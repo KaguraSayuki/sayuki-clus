@@ -52,6 +52,7 @@ Current next target:
 - [x] Phase 4 optional `subrmsd`-style atom subset controls implemented.
 - [x] Phase 4 optional PCA controls implemented.
 - [ ] Phase 5 ORCA, Gaussian, MOPAC, and Open Babel adapters implemented.
+  ORCA and Gaussian are implemented; MOPAC and Open Babel are still pending.
 - [ ] Phase 5 Linux release artifact validated on a server without Rust.
 - [ ] Phase 5 `dev` promoted to `main` and release published.
 
@@ -82,8 +83,11 @@ Current next target:
 - [ ] Full CREST-style dihedral-angle PCA plus k-Means clustering is not
   implemented.
 - [x] xTB has a first backend preset.
-- [ ] Gaussian, MOPAC, Open Babel, and richer CREST subprocess adapters
-  still need dedicated support and server validation.
+- [ ] MOPAC, Open Babel, and richer CREST subprocess adapters still need
+  dedicated support and server validation.
+- [x] Gaussian has a first route-agnostic job preset with checkpoint control,
+  common SCF/MP2-5/CC/TDDFT energy extraction, coordinate parsing, single-point
+  fallback geometry, and Error termination detection.
 
 ## Remaining Phases
 
@@ -209,7 +213,7 @@ sayukiclus isostat --mode cregen
   in `src/run.rs`.
 - [x] Add first xTB optimization preset.
 - [x] Add dedicated ORCA adapter under backend submodules.
-- [ ] Add dedicated Gaussian adapter under backend submodules.
+- [x] Add dedicated Gaussian adapter under backend submodules.
 - [ ] Add dedicated MOPAC adapter under backend submodules.
 - [ ] Add dedicated Open Babel adapter under backend submodules.
 - [ ] Add richer CREST subprocess adapter or wrapper where it belongs outside

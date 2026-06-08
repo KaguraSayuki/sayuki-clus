@@ -4,7 +4,10 @@ mod manifest;
 
 use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
-use backend::{backend_input_files, frame_spin_state, render_command, resolve_run_options};
+use backend::{
+    backend_input_files, backend_log_failure, finalize_backend_result, frame_spin_state,
+    render_command, resolve_run_options,
+};
 use manifest::write_frame_status;
 use regex::Regex;
 use std::collections::VecDeque;
@@ -64,6 +67,15 @@ pub struct RunOptions {
     pub orca_keywords: String,
     pub orca_blocks: String,
     pub orca_pal: Option<usize>,
+    pub gaussian_bin: String,
+    pub gaussian_input: String,
+    pub gaussian_route: String,
+    pub gaussian_title: String,
+    pub gaussian_link0: String,
+    pub gaussian_extra_sections: String,
+    pub gaussian_mem: Option<String>,
+    pub gaussian_nprocshared: Option<usize>,
+    pub gaussian_chk: Option<String>,
     pub charge: Option<i32>,
     pub multiplicity: Option<i32>,
     pub uhf: Option<i32>,
@@ -104,6 +116,15 @@ impl Default for RunOptions {
             orca_keywords: "B97-3c Opt XYZFILE".to_string(),
             orca_blocks: String::new(),
             orca_pal: None,
+            gaussian_bin: "g16".to_string(),
+            gaussian_input: "gaussian.gjf".to_string(),
+            gaussian_route: "#P B3LYP/6-31G(d) Opt".to_string(),
+            gaussian_title: "SayukiClus frame".to_string(),
+            gaussian_link0: String::new(),
+            gaussian_extra_sections: String::new(),
+            gaussian_mem: None,
+            gaussian_nprocshared: None,
+            gaussian_chk: Some("gaussian.chk".to_string()),
             charge: None,
             multiplicity: None,
             uhf: None,
@@ -151,7 +172,7 @@ fn run_shell_command(command: &str, cwd: &Path) -> Result<(i32, String)> {
 }
 
 fn extract_energy(log_text: &str, regex: &Regex) -> Option<f64> {
-    let captures = regex.captures(log_text)?;
+    let captures = regex.captures_iter(log_text).last()?;
     let matched = captures.get(1).or_else(|| captures.get(0))?;
     parse_float(matched.as_str()).ok()
 }
@@ -295,12 +316,21 @@ fn process_frame(
     }
 
     write_plain_xyz(frame_dir.join("input.xyz"), std::slice::from_ref(&frame))?;
-    for (relative_path, contents) in backend_input_files(options, spin)? {
-        fs::write(frame_dir.join(relative_path), contents)?;
+    for (relative_path, contents) in backend_input_files(options, spin, &frame)? {
+        let input_path = frame_dir.join(relative_path);
+        if let Some(parent) = input_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(input_path, contents)?;
     }
 
-    let (status, log_text) = run_shell_command(&command, &frame_dir)?;
+    let (mut status, log_text) = run_shell_command(&command, &frame_dir)?;
     fs::write(frame_dir.join("run.log"), &log_text)?;
+    let backend_failure = backend_log_failure(options, &log_text);
+    if status == 0 && backend_failure.is_some() {
+        status = 1;
+    }
+    finalize_backend_result(options, &frame_dir, &result_path, &frame, &log_text)?;
 
     let mut result_frame = read_result_frame(&result_path, &frame)?;
     apply_log_energy(&mut result_frame, &log_text, energy_regex);
@@ -319,12 +349,15 @@ fn process_frame(
     write_frame_status(frame_dir.join("status.json"), &run)?;
 
     if status != 0 {
-        let error = format!(
+        let mut error = format!(
             "frame {} command failed with status {}; see {}",
             index,
             status,
             frame_dir.join("run.log").display()
         );
+        if let Some(reason) = backend_failure {
+            error.push_str(&format!(" ({})", reason));
+        }
         return Ok(FrameJobOutput {
             run,
             frame: None,
@@ -454,4 +487,18 @@ pub fn run_batch(options: &RunOptions) -> Result<Vec<FrameRun>> {
         .collect::<Vec<_>>();
     write_plain_xyz(&options.output_path, &collected)?;
     Ok(runs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_energy_uses_last_match() {
+        let regex = Regex::new(r"Energy=\s*([-+0-9.EeDd]+)").unwrap();
+        assert_eq!(
+            extract_energy("Energy=-1.0\nEnergy=-2.5D+00\n", &regex),
+            Some(-2.5)
+        );
+    }
 }

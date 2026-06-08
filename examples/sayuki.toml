@@ -20,6 +20,16 @@ keywords = "B97-3c Opt XYZFILE"
 pal = 8
 # blocks = "%scf\n  maxiter 500\nend"
 
+# Switch [run].backend to "gaussian" to use this section.
+[gaussian]
+bin = "g16"
+route = "MP2/6-31G(d) Opt"
+mem = "8GB"
+nprocshared = 8
+chk = "gaussian.chk"
+# extra_sections = "1 2 F"
+# no_chk = true
+
 [isostat]
 mode = "fast"
 geom_thresh = 0.1

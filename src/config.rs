@@ -81,6 +81,7 @@ impl SayukiConfig {
 
         self.apply_xtb(options)?;
         self.apply_orca(options)?;
+        self.apply_gaussian(options)?;
         Ok(())
     }
 
@@ -151,6 +152,52 @@ impl SayukiConfig {
         }
         if let Some(value) = self.usize("orca", &["pal", "nprocs", "parallel"])? {
             options.orca_pal = Some(value);
+        }
+        Ok(())
+    }
+
+    fn apply_gaussian(&self, options: &mut RunOptions) -> Result<()> {
+        if let Some(value) = self.string("gaussian", &["bin", "gaussian_bin"])? {
+            options.gaussian_bin = value;
+        }
+        if let Some(value) =
+            self.string("gaussian", &["input", "input_name", "input_file", "gjf"])?
+        {
+            options.gaussian_input = value;
+        }
+        if let Some(value) = self.string("gaussian", &["route", "keywords"])? {
+            options.gaussian_route = value;
+        }
+        if let Some(value) = self.string("gaussian", &["title"])? {
+            options.gaussian_title = value;
+        }
+        if let Some(value) = self.string("gaussian", &["link0", "link0_lines"])? {
+            options.gaussian_link0 = value;
+        }
+        if let Some(value) =
+            self.string("gaussian", &["extra_sections", "extra_section", "sections"])?
+        {
+            options.gaussian_extra_sections = value;
+        }
+        if let Some(value) = self.string("gaussian", &["mem", "memory"])? {
+            options.gaussian_mem = Some(value);
+        }
+        if let Some(value) =
+            self.usize("gaussian", &["nprocshared", "nproc", "parallel", "threads"])?
+        {
+            options.gaussian_nprocshared = Some(value);
+        }
+        if let Some(value) = self.string("gaussian", &["chk", "checkpoint"])? {
+            if value.trim().eq_ignore_ascii_case("none") || value.trim().is_empty() {
+                options.gaussian_chk = None;
+            } else {
+                options.gaussian_chk = Some(value);
+            }
+        }
+        if let Some(value) = self.bool("gaussian", &["no_chk", "no_checkpoint"])? {
+            if value {
+                options.gaussian_chk = None;
+            }
         }
         Ok(())
     }
@@ -442,8 +489,9 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
         "generic" => Ok(RunBackend::Generic),
         "xtb" => Ok(RunBackend::Xtb),
         "orca" => Ok(RunBackend::Orca),
+        "gaussian" | "g16" | "g09" => Ok(RunBackend::Gaussian),
         other => Err(SayukiError::new(format!(
-            "backend expects generic, xtb, or orca, got {}",
+            "backend expects generic, xtb, orca, or gaussian, got {}",
             other
         ))),
     }
@@ -749,6 +797,14 @@ mod tests {
             blocks = "%scf\n  maxiter 500\nend"
             pal = 4
 
+            [gaussian]
+            bin = "g16"
+            route = "MP2/6-31G(d) Opt"
+            mem = "2GB"
+            nprocshared = 4
+            chk = "sayuki.chk"
+            extra_sections = "1 2 F"
+
             [isostat]
             mode = "cregen"
             geom_thresh = 0.12
@@ -813,6 +869,12 @@ mod tests {
         assert_eq!(run.orca_keywords, "PBE0 def2-SVP Opt");
         assert!(run.orca_blocks.contains("maxiter"));
         assert_eq!(run.orca_pal, Some(4));
+        assert_eq!(run.gaussian_bin, "g16");
+        assert_eq!(run.gaussian_route, "MP2/6-31G(d) Opt");
+        assert_eq!(run.gaussian_mem.as_deref(), Some("2GB"));
+        assert_eq!(run.gaussian_nprocshared, Some(4));
+        assert_eq!(run.gaussian_chk.as_deref(), Some("sayuki.chk"));
+        assert_eq!(run.gaussian_extra_sections, "1 2 F");
 
         let mut iso = IsostatOptions::default();
         cfg.apply_isostat(&mut iso).unwrap();

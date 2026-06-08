@@ -99,11 +99,11 @@ decision source for sampling, CREST input, and CREGEN parity work.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
-  availability/version, ORCA availability/version, and optional CREST
-  availability.
+  availability/version, ORCA availability/version, Gaussian
+  availability/version, and optional CREST availability.
 - `--config sayuki.toml`: preloads `[run]`, `[xtb]`, `[sample]`, `[crest]`,
-  `[orca]`, `[isostat]`, and `[workflow]` settings before CLI options are
-  applied.
+  `[orca]`, `[gaussian]`, `[isostat]`, and `[workflow]` settings before CLI
+  options are applied.
 - `--dry-run`: prints planned source commands without creating work directories
   or executing external programs.
 - `--backend xtb`: initial xTB optimization preset for `run` and `workflow`.
@@ -117,6 +117,14 @@ decision source for sampling, CREST input, and CREGEN parity work.
   `orca.xyz`, and extracts `FINAL SINGLE POINT ENERGY` from `run.log`.
   Structured options include ORCA executable, simple input keywords, extra input
   blocks, generated input filename, and `%pal nprocs`.
+- `--backend gaussian`: initial route-agnostic Gaussian job preset for `run`
+  and `workflow`. It writes `gaussian.gjf`, runs `g16 < gaussian.gjf`, keeps
+  `%Chk=gaussian.chk` by default, parses the last Gaussian orientation table
+  into `gaussian.xyz` when available, falls back to input geometry for
+  single-point jobs, extracts the last common SCF/MP2-5/CC/TDDFT electronic
+  energy, and treats `Error termination` in `run.log` as a failed frame. Use
+  `--energy-regex` for ONIOM, state-averaged methods, thermochemistry/Gibbs
+  values, or unusual post-HF output.
 
 Default Molclus-like file names:
 
@@ -152,6 +160,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow -i examples/traj.xyz --command "cp input.xyz result.xyz && echo E=-1.0" --result-xyz result.xyz --energy-regex 'E=([-+0-9.]+)' -o /tmp/sayuki-workflow-cluster.xyz --isomers-output /tmp/sayuki-workflow-isomers.xyz --workdir /tmp/sayuki-workflow-work
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -1.0'" --xtb-gfn 2 --xtb-opt-level tight --xtb-solvent water --xtb-solvent-model alpb --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend orca --orca-bin "sh -c 'cp input.xyz orca.xyz && echo FINAL SINGLE POINT ENERGY -1.0'" --orca-keywords "B97-3c Opt XYZFILE" --workdir /tmp/sayuki-orca-smoke --output /tmp/sayuki-orca-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend gaussian --gaussian-bin "sh -c 'cat >/dev/null; echo E2 = -0.1D+00 EUMP2 = -1.0D+00'" --gaussian-route "MP2/6-31G(d)" --workdir /tmp/sayuki-gaussian-smoke --output /tmp/sayuki-gaussian-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/traj.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --crest-runtype v3 --dry-run
 /Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/isomers.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-both-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && cp input.xyz crest_rotamers.xyz'" --collect both
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow --source sample -i examples/traj.xyz --sample-output /tmp/sayuki-workflow-sampled.xyz -o /tmp/sayuki-workflow-sample-cluster.xyz --workdir /tmp/sayuki-workflow-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --dry-run
@@ -169,8 +178,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 
 - Keep the generic backend path healthy: shell command in, result XYZ plus
   optional energy regex out.
-- Add backend-specific adapters incrementally. xTB and ORCA have first presets;
-  Gaussian, MOPAC, and Open Babel still need dedicated adapters.
+- Add backend-specific adapters incrementally. xTB, ORCA, and Gaussian have
+  first presets; MOPAC and Open Babel still need dedicated adapters.
 - Treat CREST as a sampling/CREGEN-style sorting stage, not as a hidden
   per-frame optimizer backend.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational

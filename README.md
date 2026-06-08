@@ -111,6 +111,38 @@ The ORCA preset writes `orca.inp` in each frame directory, runs
 `XYZFILE` to `--orca-keywords` if it is missing so ORCA writes an XYZ geometry
 for collection.
 
+Run a Gaussian job preset:
+
+```bash
+cargo run -- run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --backend gaussian \
+  --gaussian-bin g16 \
+  --gaussian-route "MP2/6-31G(d) Opt" \
+  --gaussian-mem 8GB \
+  --gaussian-nprocshared 8 \
+  --gaussian-chk frame.chk
+```
+
+The Gaussian preset writes `gaussian.gjf` in each frame directory and runs
+`g16 < gaussian.gjf` by default. It keeps a per-frame checkpoint file by
+default via `%Chk=gaussian.chk`; use `--gaussian-chk <name>` to choose the
+checkpoint name or `--gaussian-no-chk` to omit `%Chk`.
+
+For optimization jobs, SayukiClus parses the last `Standard orientation` or
+`Input orientation` block in `run.log` and writes `gaussian.xyz`. For single
+point jobs or logs without parseable coordinates, it falls back to the input
+geometry and still records the extracted energy. Gaussian logs containing
+`Error termination` are treated as failed jobs and are not collected into
+`isomers.xyz`.
+
+The default Gaussian energy regex takes the last matching SCF/DFT `SCF Done`,
+MP2/MP3 `EUMP2`/`EUMP3`, MP4, MP5, CCSD `E(CORR)`, CCSD(T), or TDDFT
+`Total Energy, E(TD-HF/TD-DFT)` value. Use `--energy-regex` for ONIOM,
+state-averaged methods, thermochemistry/Gibbs values, unusual post-HF output,
+or any workflow where the desired energy is not the final electronic energy.
+
 Command templates can use `{input}`, `{output}`, `{index}`, `{frame}`,
 `{workdir}`, `{charge}`, `{multiplicity}`, `{mult}`, and `{uhf}`. Charge and
 multiplicity are read from XYZ comment lines such as `0 1`; override them with
@@ -169,6 +201,16 @@ bin = "orca"
 keywords = "B97-3c Opt XYZFILE"
 pal = 8
 # blocks = "%scf\n  maxiter 500\nend"
+
+# Switch [run].backend to "gaussian" to use this section.
+[gaussian]
+bin = "g16"
+route = "MP2/6-31G(d) Opt"
+mem = "8GB"
+nprocshared = 8
+chk = "gaussian.chk"
+# extra_sections = "1 2 F"
+# no_chk = true
 
 [isostat]
 mode = "fast"
@@ -291,10 +333,13 @@ The xTB preset runs `xtb input.xyz --opt ...`, reads `xtbopt.xyz`, and extracts
 remains available for raw arguments.
 
 The ORCA preset writes `orca.inp`, runs ORCA, reads `orca.xyz`, and extracts
-`FINAL SINGLE POINT ENERGY` from `run.log`. Gaussian/MOPAC/Open Babel adapters
-will be added after this runner path is stable on real jobs. CREST is treated
-as a separate sampling/sorting stage rather than hidden inside the per-frame
-optimizer runner.
+`FINAL SINGLE POINT ENERGY` from `run.log`. The Gaussian preset writes
+`gaussian.gjf`, keeps `%Chk` by default, parses final Gaussian coordinates when
+available, falls back to input coordinates for single points, and extracts the
+last common SCF/MP2-5/CC/TDDFT electronic energy unless `--energy-regex`
+overrides it. MOPAC/Open Babel adapters will be added after this runner path is
+stable on real jobs. CREST is treated as a separate sampling/sorting stage
+rather than hidden inside the per-frame optimizer runner.
 
 Inspect a previous run:
 
@@ -314,8 +359,9 @@ sayukiclus doctor --config sayuki.toml --strict
 ```
 
 `doctor` checks the platform, current executable, working directory, config
-file, planned frame commands, and xTB/CREST availability. `--strict` returns a
-non-zero exit code when a required check fails.
+file, planned frame commands, configured xTB/ORCA/Gaussian backends, and
+optional CREST availability. `--strict` returns a non-zero exit code when a
+required check fails.
 
 ## Scope
 
@@ -340,6 +386,9 @@ Implemented:
 - xTB optimization preset with structured advanced options
 - ORCA optimization preset with generated `orca.inp`, `orca.xyz` collection,
   and `FINAL SINGLE POINT ENERGY` extraction
+- Gaussian job preset with generated `gaussian.gjf`, checkpoint control,
+  optimization-coordinate parsing, single-point fallback geometry, Error
+  termination detection, and common SCF/MP2-5/CC/TDDFT energy extraction
 - `sayuki.toml` configuration files with CLI override
 - `--dry-run` command planning without running external programs
 - `doctor` environment/config/backend checks for servers
@@ -351,7 +400,7 @@ Implemented:
 Planned:
 
 - CREGEN-style sorting improvements
-- backend adapters for Gaussian, MOPAC, and Open Babel
+- backend adapters for MOPAC and Open Babel
 - `settings.ini` compatibility importer
 - `gentor`/`genmer`-like structure generators as independent modules
 

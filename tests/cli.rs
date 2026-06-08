@@ -604,6 +604,132 @@ fn cli_run_orca_backend_generates_input_and_collects_energy() {
 }
 
 #[test]
+fn cli_run_gaussian_backend_handles_mp2_optimization() {
+    let dir = temp_dir("cli-run-gaussian-mp2-opt");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "2\n-1 2\nH 0 0 0\nH 0 0 1\n").unwrap();
+    let fake_gaussian = "sh -c 'cat >/dev/null; echo \" SCF Done:  E(RHF) =  -1.000000 A.U. after 1 cycles\"; echo \" E2 = -0.100000D+00 EUMP2 = -1.500000D+00\"; echo \" Standard orientation:\"; echo \" ---------------------------------------------------------------------\"; echo \" Center     Atomic      Atomic             Coordinates (Angstroms)\"; echo \" Number     Number       Type             X           Y           Z\"; echo \" ---------------------------------------------------------------------\"; echo \"      1          1           0        0.000000    0.000000    0.200000\"; echo \"      2          1           0        0.000000    0.000000    1.250000\"; echo \" ---------------------------------------------------------------------\"; echo \" E2 = -0.200000D+00 EUMP2 = -2.000000D+00\"; echo \" Normal termination of Gaussian\"'";
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "gaussian",
+            "--gaussian-bin",
+            fake_gaussian,
+            "--gaussian-route",
+            "MP2/6-31G(d) Opt",
+            "--gaussian-mem",
+            "2GB",
+            "--gaussian-nprocshared",
+            "4",
+            "--gaussian-chk",
+            "sayuki.chk",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-2.0));
+    assert_eq!(frames[0].atoms[1].z, 1.25);
+    let gaussian_input =
+        fs::read_to_string(workdir.join("frame_000001").join("gaussian.gjf")).unwrap();
+    assert!(gaussian_input.contains("%Chk=sayuki.chk"));
+    assert!(gaussian_input.contains("%Mem=2GB"));
+    assert!(gaussian_input.contains("%NProcShared=4"));
+    assert!(gaussian_input.contains("#P MP2/6-31G(d) Opt"));
+    assert!(gaussian_input.contains("-1 2"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("gaussian.gjf"));
+    assert!(manifest.contains("gaussian.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_gaussian_backend_handles_mp2_single_point_without_coordinates() {
+    let dir = temp_dir("cli-run-gaussian-mp2-sp");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "2\n0 1\nH 0 0 0\nH 0 0 1\n").unwrap();
+    let fake_gaussian =
+        "sh -c 'cat >/dev/null; echo \" E2 = -0.200000D+00 EUMP2 = -3.000000D+00\"'";
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "gaussian",
+            "--gaussian-bin",
+            fake_gaussian,
+            "--gaussian-route",
+            "MP2/6-31G(d)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-3.0));
+    assert_eq!(frames[0].atoms[1].z, 1.0);
+    assert!(workdir.join("frame_000001").join("gaussian.xyz").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_gaussian_backend_rejects_error_termination() {
+    let dir = temp_dir("cli-run-gaussian-fail");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+    let fake_gaussian =
+        "sh -c 'cat >/dev/null; echo \" Error termination via Lnk1e in g16/l9999.exe\"'";
+
+    let output = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "gaussian",
+            "--gaussian-bin",
+            fake_gaussian,
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Gaussian reported Error termination"));
+    assert!(!isomers.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_sample_dry_run_prints_plan_without_side_effects() {
     let dir = temp_dir("cli-sample-dry-run");
     let input = dir.join("input.xyz");

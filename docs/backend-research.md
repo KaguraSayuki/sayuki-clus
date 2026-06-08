@@ -76,6 +76,62 @@ SayukiClus implementation choice:
 - Leave constraints, frequency jobs, compound jobs, and scratch-file policy for
   later backend iterations.
 
+## Gaussian
+
+Primary docs and parser references:
+
+- <https://wanglab.hosted.uark.edu/g03guide/G03Guide/www.gaussian.com/g_ur/m_input.htm>
+- <https://wanglab.hosted.uark.edu/g03guide/G03Guide/www.gaussian.com/g_ur/m_link0.htm>
+- <https://wanglab.hosted.uark.edu/g03guide/G03Guide/www.gaussian.com/g_ur/k_hf.htm>
+- <https://www.hpc.co.jp/chem/software/gaussian/help/keywords/ccd_ccsd/>
+- <https://cclib.github.io/data_notes.html>
+- <https://cclib.github.io/data.html>
+- <https://sources.debian.org/src/cclib/1.6.2-2/cclib/parser/gaussianparser.py>
+
+Important workflow details for SayukiClus:
+
+- Gaussian input is section based: optional Link 0 lines, route section, title,
+  charge/multiplicity, coordinates, then optional method-specific sections.
+- `%Chk`, `%Mem`, and `%NProcShared` are Link 0 controls. SayukiClus writes
+  `%Chk=gaussian.chk` by default so per-frame jobs can be restarted or analyzed;
+  users can override it with `--gaussian-chk` or disable it with
+  `--gaussian-no-chk`.
+- The route section must stay raw and user-controlled. Gaussian workflows may
+  be DFT, HF, MP2, CCSD(T), TDDFT, ONIOM, constrained optimizations, single
+  points, frequency jobs, or multi-section inputs. SayukiClus should not pretend
+  to model the full Gaussian grammar.
+- For `Opt` jobs, Gaussian output commonly contains orientation tables.
+  SayukiClus parses the last `Standard orientation` or `Input orientation`
+  block and writes `gaussian.xyz` for collection. For single-point jobs without
+  parseable coordinates, SayukiClus writes the input geometry as the result and
+  still applies energy extraction.
+- Gaussian output uses different energy lines for different methods. The
+  default regex covers the final match among common SCF/DFT `SCF Done`,
+  MP2/MP3 `EUMP2`/`EUMP3`, MP4, MP5, CCSD `E(CORR)`, CCSD(T), and TDDFT
+  `Total Energy, E(TD-HF/TD-DFT)` lines.
+- cclib deliberately separates `scfenergies`, `mpenergies`, and `ccenergies`,
+  and notes that SCF energies do not necessarily include single-shot
+  perturbative or empirical corrections. SayukiClus therefore keeps
+  `--energy-regex` as the authoritative escape hatch for ONIOM, state-averaged
+  methods, thermal/Gibbs values, and unusual post-HF output.
+- Logs containing `Error termination` are treated as failed even if a wrapper
+  command exits with status 0. Failed Gaussian frames are not collected into
+  `isomers.xyz`.
+
+SayukiClus implementation choice:
+
+- The first Gaussian adapter is a route-agnostic job preset under `run`, not a
+  chemistry-policy layer.
+- Generate `gaussian.gjf` beside each frame's `input.xyz` and run
+  `g16 < gaussian.gjf` by default so stdout/stderr are captured in `run.log`.
+- Keep raw escape hatches: `--gaussian-route`, `--gaussian-link0`, and
+  `--gaussian-extra-section`.
+- Do not delete checkpoint files. Disk policy belongs to the user's scheduler
+  setup or explicit `--gaussian-no-chk`.
+- Do not integrate cclib as a dependency in v0.2; use its public parser model
+  as a guide. A future optional cclib bridge may be useful for full Gaussian log
+  parsing if SayukiClus grows a Python plugin or sidecar mode.
+
 ## CREST
 
 Primary docs:

@@ -175,6 +175,9 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
         RunBackend::Orca => {
             checks.extend(check_program(&options.orca_bin, true));
         }
+        RunBackend::Gaussian => {
+            checks.extend(check_program(&options.gaussian_bin, true));
+        }
     }
 
     match plan_batch(options) {
