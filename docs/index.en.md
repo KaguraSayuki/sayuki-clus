@@ -12,15 +12,20 @@ reviewed together with code.
 - [Configuration](config.en.md): `sayuki.toml` sections and CLI precedence.
 - [Backends](backends.en.md): xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, and
   CREST behavior.
+- [Molclus Gap](molclus-gap.en.md): current coverage, gaps, and next
+  priorities.
+- [Server Validation](server-validation.en.md): no-Rust release binary, fake
+  backend, xTB, CREST, and ASE smoke acceptance steps.
 - [Troubleshooting](troubleshooting.en.md): common failures and diagnostics.
 - [Packaging](packaging.md): release binaries and no-Rust server installation.
 
 ## Current Alpha Scope
 
-`v0.2.0-alpha.1` is a prerelease for workflow review and smoke testing. It
-implements the main `traj.xyz -> isomers.xyz -> cluster.xyz` loop, CREST-style
-sampling collection, and first backend adapters. Real production validation on
-busy servers is still pending.
+`v0.2.0-alpha.1` is a published prerelease for workflow review and smoke
+testing. It implements the main `traj.xyz -> isomers.xyz -> cluster.xyz` loop,
+CREST-style sampling collection, and first backend adapters. The next target is
+Molclus parity and production validation: failed-frame recovery, server release
+validation, generator design, and thermochemistry interop design.
 
 ## File Conventions
 
@@ -35,3 +40,7 @@ busy servers is still pending.
 - [Plan](../Plan.md) tracks checked roadmap items.
 - [Agent Notes](../AGENTS.md) records implementation conventions.
 - [Release Notes](releases/v0.2.0-alpha.1.md) describe the current prerelease.
+- [Generator Design](generator-design.zh.md) records deferred generator
+  boundaries.
+- [Thermochemistry Interop](thermochemistry-interop.zh.md) records deferred
+  Shermo/free-energy write-back boundaries.

@@ -363,4 +363,7 @@ availability. With `--strict`, any failed check returns a nonzero exit status.
 | `-h`, `--help` | false | Show help. | Reference. |
 
 `doctor` also accepts the same run/backend options as `run`; unsupported or
-misconfigured backend options are caught during planning.
+misconfigured backend options are caught during planning. Use `--no-plan` for
+no-input server environment checks, and `--config sayuki.toml --strict` before
+real jobs. It does not replace small real smoke jobs, because convergence still
+depends on the system and backend settings.

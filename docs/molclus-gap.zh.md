@@ -1,0 +1,97 @@
+# SayukiClus 与 Molclus 差距对照
+
+更新日期：2026-06-08。
+
+本文只比较公开可见的 Molclus 工作流和当前 SayukiClus 能力。SayukiClus 不依赖
+Molclus、BaneTask、BaneLib，也不复制任何私有实现。
+
+## 总览
+
+| 能力 | Molclus 常见做法 | SayukiClus 当前状态 | 下一步 |
+| --- | --- | --- | --- |
+| 任意目录运行 | 传统工作流常要求文件放在 Molclus 工作目录或按其目录约定组织。 | 已实现。工作文件默认在当前目录 `.sayukiclus/`。 | 保持。 |
+| 主循环 | `traj.xyz -> isomers.xyz -> cluster.xyz`。 | 已实现：`run -> isostat` 或 `workflow --source run`。 | 补失败 frame 回炉。 |
+| 构象生成 | `gentor` 生成构象，`genmer` 生成团簇/多聚体。 | 未实现。可用外部 CREST、ASE-MD 或用户工具生成输入。 | 先写设计，再独立实现生成器模块。 |
+| 逐帧外部程序 | 可调用 Gaussian、ORCA、MOPAC、xTB、Open Babel 等。 | 已有 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE bridge 和 generic command。 | 真实服务器验证。 |
+| 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ。 | 真实 CREST/ASE 验证。 |
+| `isostat` / CREGEN-like 后处理 | 按能量和结构差异去重、排序、输出 cluster。 | 已有能量阈值、能量窗口、RMSD、转动常数、Boltzmann、拓扑过滤、PCA 报告。 | 补更完整的分析报告和回炉文档。 |
+| 多阶段精修 | 常见流程是半经验粗筛，再 DFT 优化/频率/单点，最后按自由能排序。 | 组件已有，但还没有专用 pipeline 模板。 | 先补服务器验证手册和推荐流程。 |
+| 自由能/热化学 | 常和 Shermo 等工具配合，把热校正/自由能用于排序。 | 尚不能替代 Shermo；当前主要处理电子能或用户 regex 捕获值。 | 先定义热化学回写格式。 |
+| 失败恢复 | 用户可检查失败任务并手动回炉。 | `inspect --failed` 已有；`run --frames` 和 `--append` 尚未实现。 | 下一阶段功能优先。 |
+| 任务记录 | Molclus 有自己的目录和中间文件约定。 | 每个 frame 有 `status.json`，run root 有 `manifest.json`。 | 增加失败回炉示例。 |
+| 发布安装 | Molclus 为独立程序包。 | 已有 Linux prerelease binary 和 installer。 | 在无 Rust 服务器验证 release。 |
+
+## 已经接近 Molclus 的部分
+
+- [x] 默认文件名沿用 `traj.xyz`、`isomers.xyz`、`cluster.xyz`。
+- [x] 不要求用户把输入放到程序安装目录。
+- [x] `isostat` 已能完成最关键的去重、排序和 Boltzmann 权重统计。
+- [x] 后端调用不塞进一个大文件；外部程序 adapter 已拆到 backend 子模块。
+- [x] 支持 Gaussian 后 HF、TDDFT 等场景用 route 和 `--energy-regex` 逃生。
+- [x] 支持 ASE bridge，为 MLFF 优化或采样留出入口。
+
+## 主要缺口
+
+### 1. 失败 frame 回炉
+
+当前能用 `inspect --failed` 找失败 frame，但还不能直接只重跑这些 frame，也不能
+把回炉结果追加回已有 `isomers.xyz`。这会影响长队列任务，因为少量失败不应该
+迫使整批重跑。
+
+计划：
+
+- [ ] `sayukiclus run --frames 1,5,9-12`
+- [ ] `sayukiclus run --append`
+- [ ] `workflow --source run` 透传 `--frames` 和 `--append`
+- [ ] 文档给出 `inspect --failed -> run --frames ... --append --resume` 示例
+
+### 2. `gentor` / `genmer` 生成器
+
+SayukiClus 目前不生成 torsion scan 初始构象，也不生成团簇/多聚体初始结构。
+这不是 `run.rs` 应该承担的职责。
+
+计划：
+
+- [x] 先按 [generator-design.zh.md](generator-design.zh.md) 固定输入输出和随机种子策略。
+- [ ] `gentor`-like 扭转生成器作为独立模块。
+- [ ] `genmer`-like 团簇装配器作为独立模块。
+
+### 3. Shermo 与自由能
+
+Molclus 生产流程常需要频率、热校正、熵、Gibbs 自由能和 Boltzmann 比例。
+SayukiClus 当前不能替代 Shermo。
+
+计划：
+
+- [x] 先按 [thermochemistry-interop.zh.md](thermochemistry-interop.zh.md) 定义回写格式。
+- [ ] 允许外部 Shermo/脚本把自由能写入 XYZ comment。
+- [ ] `isostat` 后续按指定 energy key 使用自由能排序。
+
+### 4. 多阶段生产模板
+
+当前命令组件已经足够拼出粗筛、精修、单点和聚类，但还没有官方推荐模板。
+
+计划：
+
+- [ ] xTB 粗优化模板。
+- [ ] DFT 优化/频率模板。
+- [ ] 高级别单点模板。
+- [ ] 自由能回写和最终 `isostat` 模板。
+
+### 5. 真实服务器验证
+
+本地 fake backend 已能覆盖命令闭环，但真实服务器验证还没完成。
+
+计划：
+
+- [ ] 无 Rust 服务器安装 release binary。
+- [ ] fake backend smoke。
+- [ ] xTB smoke。
+- [ ] CREST smoke。
+- [ ] ASE smoke。
+
+## 参考来源
+
+- [Molclus FAQ](https://www.umsyar.com/730)
+- [ResearchGate discussion](https://www.researchgate.net/post/How_to_get_the_center_structure_of_the_primary_cluster_of_a_few_conformers)
+- [PMC article](https://pmc.ncbi.nlm.nih.gov/articles/PMC9482987/)

@@ -354,3 +354,6 @@ sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 | `-h`, `--help` | false | 显示帮助。 | 查询。 |
 
 `doctor` 还接受和 `run` 相同的 backend 选项；错误配置会在 planning 阶段暴露。
+无输入文件的服务器环境检查用 `--no-plan`，真实任务前的配置/输入检查用
+`--config sayuki.toml --strict`。它不能替代真实小体系 smoke，因为外部量化任务
+是否收敛仍取决于体系和后端设置。

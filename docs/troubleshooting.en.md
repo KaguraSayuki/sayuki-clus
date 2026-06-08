@@ -110,3 +110,13 @@ sayukiclus doctor --config sayuki.toml --strict
 ```
 
 The dry run should show the exact planned command and work directory.
+
+If you only want to check server executables and do not have input files yet,
+use:
+
+```bash
+sayukiclus doctor --backend xtb --no-plan --strict
+sayukiclus doctor --crest --no-plan --strict
+```
+
+For full acceptance steps, see the [Server Validation Guide](server-validation.en.md).

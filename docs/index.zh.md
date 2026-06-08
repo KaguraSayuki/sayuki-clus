@@ -10,14 +10,18 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 - [配置说明](config.zh.md)：`sayuki.toml` 配置段和 CLI 覆盖规则。
 - [后端说明](backends.zh.md)：xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE
   和 CREST 的行为边界。
+- [Molclus 差距对照](molclus-gap.zh.md)：当前能力、缺口和下一阶段优先级。
+- [服务器验证](server-validation.zh.md)：无 Rust release binary、fake backend、
+  xTB、CREST 和 ASE smoke 验收步骤。
 - [故障排查](troubleshooting.zh.md)：常见错误和诊断方式。
 - [打包与服务器安装](packaging.md)：release binary 和无 Rust 服务器安装。
 
 ## 当前 Alpha 范围
 
-`v0.2.0-alpha.1` 是 prerelease，用于工作流审查和 smoke test。它已经实现主
-流程 `traj.xyz -> isomers.xyz -> cluster.xyz`、CREST 风格采样结果收集，以及
-第一批后端 adapter。真实服务器上的生产验证仍未完成。
+`v0.2.0-alpha.1` 是已发布的 prerelease，用于工作流审查和 smoke test。它已经
+实现主流程 `traj.xyz -> isomers.xyz -> cluster.xyz`、CREST 风格采样结果收集，
+以及第一批后端 adapter。下一阶段是 Molclus parity 和生产验证：失败 frame 回炉、
+服务器 release 验证、生成器设计和热化学互操作设计。
 
 ## 文件约定
 
@@ -32,3 +36,6 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 - [Plan](../Plan.md) 记录路线图和已完成事项。
 - [AGENTS](../AGENTS.md) 记录实现约定。
 - [Release Notes](releases/v0.2.0-alpha.1.md) 记录当前 prerelease。
+- [gentor/genmer 设计草案](generator-design.zh.md) 记录未来生成器边界。
+- [热化学互操作设计草案](thermochemistry-interop.zh.md) 记录 Shermo/free-energy
+  回写边界。

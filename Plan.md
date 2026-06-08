@@ -27,8 +27,11 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [ ] Phase 2 and Phase 3 still need real CREST server validation.
 - [ ] Phase 4 still needs fuller cluster-analysis helpers beyond the first PCA
   report.
-- [ ] Phase 5 still needs real backend/server validation, Linux release
-  validation, and final promotion from `dev` to `main`.
+- [x] Phase 5 prerelease packaging is complete for `v0.2.0-alpha.1`: the tag
+  was published from `main`, the Linux asset was uploaded, and installer/smoke
+  scripts are included.
+- [ ] Phase 5 still needs no-Rust Linux server validation with fake, xTB,
+  CREST, and ASE smoke jobs.
 - [ ] Shermo thermochemistry/free-energy replacement is not in scope yet;
   keep Shermo as an external companion until a dedicated thermochemistry module
   is designed and validated.
@@ -43,9 +46,16 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 
 Current next target:
 
-- [x] Implement the first MLFF adapter track without embedding Python ML
-  dependencies into the Rust core.
-- [x] Expand user documentation before release preparation.
+- [ ] Molclus parity plus production validation.
+- [x] Document SayukiClus vs Molclus gaps and keep the comparison separate
+  from README.
+- [x] Document no-Rust server validation steps for release binaries and real
+  backends.
+- [x] Document deferred `gentor`/`genmer` generator boundaries.
+- [x] Document deferred Shermo/free-energy interop boundaries.
+- [ ] Implement failed-frame recovery: `run --frames`, `run --append`, and
+  `workflow --source run` passthrough.
+- [ ] Validate the prerelease binary on a real Linux server without Rust.
 
 ## Progress Tracker
 
@@ -65,18 +75,24 @@ Current next target:
 - [x] Phase 4 optional PCA controls implemented.
 - [x] Phase 5 ORCA, Gaussian, MOPAC, and Open Babel first backend presets
   implemented.
+- [x] Phase 5 `v0.2.0-alpha.1` prerelease published.
+- [x] Phase 5 Linux release artifact generated and uploaded.
 - [ ] Phase 5 Linux release artifact validated on a server without Rust.
-- [ ] Phase 5 `dev` promoted to `main` and release published.
+- [x] Phase 5 `dev` promoted to `main` for the alpha prerelease.
 - [x] Phase 6 MLFF roadmap written.
 - [x] Phase 6 generic ASE bridge backend implemented.
 - [x] Phase 6 ASE-MD sampling bridge implemented.
 - [ ] Phase 6 real ASE server validation completed.
 - [ ] Deferred MAPLE CLI preset implemented.
-- [ ] Deferred Shermo interop/replacement plan written.
-- [ ] Deferred `gentor`/`genmer` generator design written.
+- [x] Deferred Shermo interop/replacement plan written.
+- [x] Deferred `gentor`/`genmer` generator design written.
 - [x] Bilingual wiki-style docs added.
 - [x] Complete CLI option reference added in English and Chinese.
 - [x] User guide expanded with recommended usage scenarios.
+- [x] Molclus gap comparison docs added in English and Chinese.
+- [x] Server validation docs added in English and Chinese.
+- [ ] Failed-frame recovery implemented.
+- [ ] Server validation executed and recorded.
 
 ## Missing CREST Logic
 
@@ -260,9 +276,10 @@ sayukiclus isostat --mode cregen
 
 ### Phase 5: Backend, Packaging, Release
 
-- [ ] Status: backend adapter expansion partially complete.
+- [x] Status: first backend adapter expansion complete for the alpha.
+- [x] Status: prerelease promotion complete for `v0.2.0-alpha.1`.
 - [ ] Status: Linux no-Rust release validation pending.
-- [ ] Status: release promotion pending.
+- [ ] Status: production server validation pending.
 - [x] Keep backend-specific command construction out of the generic scheduler
   in `src/run.rs`.
 - [x] Add first xTB optimization preset.
@@ -283,8 +300,9 @@ sayukiclus isostat --mode cregen
 - [ ] Validate on a server with fake backends.
 - [ ] Validate on a server with real xTB smoke tests.
 - [ ] Validate on a server with real CREST smoke tests.
-- [ ] After user confirmation, merge or fast-forward `dev` into `main`.
-- [ ] Publish a tagged release from `main`.
+- [x] After user confirmation, merge or fast-forward `dev` into `main` for the
+  alpha prerelease.
+- [x] Publish a tagged prerelease from `main`.
 - [ ] Acceptance gate: a release binary can be downloaded from the private
   GitHub repository and run the documented smoke tests on a Linux server
   without a Rust toolchain.
@@ -327,16 +345,36 @@ sayukiclus isostat --mode cregen
 - [ ] Future real-server gate: run at least one MAPLE optimization on a
   server.
 
+### Phase 7: Molclus Parity And Production Validation
+
+- [ ] Status: in progress.
+- [x] Write `docs/molclus-gap.zh.md` and `docs/molclus-gap.en.md`.
+- [x] Write `docs/server-validation.zh.md` and `docs/server-validation.en.md`.
+- [x] Link Molclus gap and server validation docs from README and docs index.
+- [x] Update this roadmap so completed release/docs work is checked off.
+- [ ] Add `run --frames <LIST>` with 1-based frame numbers and ranges.
+- [ ] Add `run --append` for recovered-frame merging into existing
+  `isomers.xyz`.
+- [ ] Pass `--frames` and `--append` through `workflow --source run`.
+- [ ] Document the operational loop:
+  `inspect --failed -> run --frames ... --append --resume -> isostat`.
+- [ ] Add tests for frame-list parsing, output append merging, partial reruns,
+  and workflow passthrough.
+- [ ] Add or document a server smoke entry point that starts with no external
+  dependencies and can optionally exercise xTB, CREST, and ASE.
+- [ ] Run the release binary on a no-Rust Linux server.
+- [ ] Record fake backend, xTB, CREST, and ASE server validation results.
+
 ### Deferred: Shermo And Generator Parity
 
 - [ ] Status: intentionally deferred.
 - [ ] Keep Shermo as an external companion for thermochemistry/free-energy
   work until SayukiClus has a validated thermochemistry design.
-- [ ] Write a Shermo interop/replacement design document.
-- [ ] Define how corrected Gibbs/free energies should interact with
+- [x] Write a Shermo interop/replacement design document.
+- [x] Define how corrected Gibbs/free energies should interact with
   `isostat` sorting, reports, and XYZ comment keys.
-- [ ] Write a `gentor`-like generator design document.
-- [ ] Write a `genmer`-like generator design document.
+- [x] Write a `gentor`-like generator design document.
+- [x] Write a `genmer`-like generator design document.
 - [ ] Implement these only after the current CREST/backend/release path is
   stable and real server validation has started.
 
@@ -372,6 +410,15 @@ sayukiclus isostat --mode cregen
 - [ ] Server acceptance: real ASE MLFF smoke test.
 - [ ] Server acceptance: real ASE sampling smoke test.
 - [ ] Future server acceptance: real MAPLE smoke test.
+- [ ] Future unit tests: `--frames` parser covers single frames, ranges,
+  comma/space mixed input, dedup/sort, invalid zero, descending ranges, and
+  out-of-range selections.
+- [ ] Future integration tests: fake backend with `--frames 2,4-5` only
+  creates and collects selected frames.
+- [ ] Future integration tests: partial run followed by
+  `--append --frames ...` produces the expected final `isomers.xyz`.
+- [ ] Future integration tests: `workflow --source run --frames ... --append`
+  matches `run` behavior.
 
 ## Sources
 
@@ -393,6 +440,14 @@ sayukiclus isostat --mode cregen
   <https://www.maplechem.org/tutorials/quickstart.html>,
   <https://www.maplechem.org/tutorials/input_output.html>,
   <https://www.maplechem.org/tasks/opt/optimization.html>
+- [x] Public Molclus FAQ reviewed:
+  <https://www.umsyar.com/730>
+- [x] Public discussion of Molclus external backend and clustering behavior
+  reviewed:
+  <https://www.researchgate.net/post/How_to_get_the_center_structure_of_the_primary_cluster_of_a_few_conformers>
+- [x] Literature example using Molclus `gentor`, MOPAC PM7, and `isostat`
+  reviewed:
+  <https://pmc.ncbi.nlm.nih.gov/articles/PMC9482987/>
 
 ## Assumptions
 

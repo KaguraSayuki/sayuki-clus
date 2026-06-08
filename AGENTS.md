@@ -16,8 +16,8 @@ The old Python implementation is kept only as a reference under
 `reference/python/`. Do not add new features there unless explicitly asked.
 
 The active roadmap is tracked in `Plan.md`. Use it as the decision source for
-sampling, CREST input, CREGEN parity, backend packaging, and the planned MLFF
-adapter track.
+sampling, CREST input, CREGEN parity, backend packaging, Molclus parity,
+production validation, and the planned MLFF adapter track.
 
 ## Rust Module Layout
 
@@ -54,6 +54,14 @@ adapter track.
 - `docs/packaging.md`: release artifact and private-repository installation
   notes.
 - `docs/mlff-roadmap.md`: ASE/MAPLE MLFF integration plan.
+- `docs/molclus-gap.en.md` and `docs/molclus-gap.zh.md`: current SayukiClus vs
+  Molclus parity notes and next gaps.
+- `docs/server-validation.en.md` and `docs/server-validation.zh.md`: no-Rust
+  server validation checklist for release binaries and real backends.
+- `docs/generator-design.zh.md`: deferred `gentor`/`genmer`-style generator
+  design.
+- `docs/thermochemistry-interop.zh.md`: deferred Shermo/free-energy write-back
+  design.
 
 ## Branch Workflow
 

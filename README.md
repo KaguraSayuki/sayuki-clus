@@ -16,11 +16,12 @@ installation directory.
 
 ## Status
 
-Current target: `v0.2.0-alpha.1` prerelease.
+Latest prerelease: `v0.2.0-alpha.1`.
 
 This alpha is suitable for command-shape review, fake-backend smoke tests, and
-small local examples. Real xTB/CREST/ASE/ORCA/Gaussian/MOPAC/Open Babel server
-validation is still pending.
+small local examples. Current development is focused on Molclus parity and
+production validation: failed-frame recovery, no-Rust server smoke tests, and
+documented boundaries for generator and thermochemistry work.
 
 ## Quick Start
 
@@ -75,12 +76,16 @@ Wiki-style user docs live in `docs/` and are versioned with the code.
 | [CLI Reference](docs/cli-reference.en.md) | [CLI 参考](docs/cli-reference.zh.md) |
 | [Configuration](docs/config.en.md) | [配置说明](docs/config.zh.md) |
 | [Backends](docs/backends.en.md) | [后端说明](docs/backends.zh.md) |
+| [Molclus Gap](docs/molclus-gap.en.md) | [Molclus 差距对照](docs/molclus-gap.zh.md) |
+| [Server Validation](docs/server-validation.en.md) | [服务器验证](docs/server-validation.zh.md) |
 | [Troubleshooting](docs/troubleshooting.en.md) | [故障排查](docs/troubleshooting.zh.md) |
 
 Additional developer and roadmap notes:
 
 - [Packaging](docs/packaging.md)
 - [MLFF Roadmap](docs/mlff-roadmap.md)
+- [Generator Design](docs/generator-design.zh.md)
+- [Thermochemistry Interop](docs/thermochemistry-interop.zh.md)
 - [Backend Research Notes](docs/backend-research.md)
 - [Plan](Plan.md)
 - [Agent Notes](AGENTS.md)
@@ -128,9 +133,10 @@ Implemented highlights:
 
 Planned or deferred:
 
-- real server validation for xTB, CREST, ASE, and release binaries
+- failed-frame recovery for Molclus-style reruns
+- real server validation for release binaries, xTB, CREST, and ASE
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
-- Shermo interop or thermochemistry/free-energy replacement design
+- Shermo interop or thermochemistry/free-energy import implementation
 - Molclus `gentor`/`genmer`-like generators as independent modules
 
 The previous Python prototype is kept under `reference/python/` for comparison

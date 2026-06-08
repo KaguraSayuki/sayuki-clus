@@ -107,3 +107,12 @@ sayukiclus doctor --config sayuki.toml --strict
 ```
 
 dry run 应该显示预期命令和工作目录。
+
+如果只是确认服务器有没有后端程序、暂时没有输入文件，用：
+
+```bash
+sayukiclus doctor --backend xtb --no-plan --strict
+sayukiclus doctor --crest --no-plan --strict
+```
+
+真正的验收步骤见 [服务器验证手册](server-validation.zh.md)。
