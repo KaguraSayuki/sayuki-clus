@@ -81,11 +81,13 @@ Current runner presets:
 - ORCA
 - Gaussian
 - MOPAC
+- ASE bridge
 - Open Babel
 
 CREST is treated as a sampling command, not as a hidden per-frame optimizer
-backend. MLFF support based on ASE and MAPLE is planned next as a separate
-adapter track.
+backend. ASE support starts as a per-frame MLFF optimization bridge; ASE-based
+sampling belongs to the later `sample` track. MAPLE is planned next as a
+separate CLI preset.
 
 ## Documentation
 
@@ -110,12 +112,13 @@ Implemented highlights:
   inspection, config files, dry runs, and command placeholders
 - standalone CREST-style `sample` command with conformer/rotamer collection
 - xTB, ORCA, Gaussian, MOPAC, and Open Babel first backend presets
+- ASE bridge backend for user-provided MLFF optimization scripts
 - Linux release packaging and installer scripts for servers without Rust
 
 Planned or deferred:
 
 - real server validation for xTB, CREST, and release binaries
-- MLFF adapters through ASE and MAPLE
+- MAPLE MLFF CLI preset and ASE-based sampling
 - Shermo interop or thermochemistry/free-energy replacement design
 - Molclus `gentor`/`genmer`-like generators as independent modules
 

@@ -30,6 +30,13 @@ chk = "gaussian.chk"
 # extra_sections = "1 2 F"
 # no_chk = true
 
+[ase]
+python = "python3"
+script = "ase_runner.py"
+result = "ase.xyz"
+# energy_regex = "ASE_ENERGY=([-+0-9.EeDd]+)"
+# energy_unit = "ev"
+
 [isostat]
 mode = "fast"
 geom_thresh = 0.1

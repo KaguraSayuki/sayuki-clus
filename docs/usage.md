@@ -170,6 +170,12 @@ opt_level = "tight"
 solvent = "water"
 solvent_model = "alpb"
 
+[ase]
+python = "python3"
+script = "ase_runner.py"
+result = "ase.xyz"
+energy_unit = "ev"
+
 [isostat]
 mode = "fast"
 geom_thresh = 0.1

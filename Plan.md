@@ -34,13 +34,13 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   is designed and validated.
 - [ ] Molclus `gentor`/`genmer`-like structure generators remain deferred;
   they should be independent generator modules, not bolted onto `run.rs`.
-- [ ] Phase 6 MLFF backend work is planned next. The intended order is a
+- [x] Phase 6 MLFF backend work has started. The intended order is a
   generic ASE bridge first, followed by a MAPLE CLI preset once the bridge
   boundary is stable.
 
 Current next target:
 
-- [ ] Implement the first MLFF adapter track without embedding Python ML
+- [x] Implement the first MLFF adapter track without embedding Python ML
   dependencies into the Rust core.
 
 ## Progress Tracker
@@ -64,7 +64,7 @@ Current next target:
 - [ ] Phase 5 Linux release artifact validated on a server without Rust.
 - [ ] Phase 5 `dev` promoted to `main` and release published.
 - [x] Phase 6 MLFF roadmap written.
-- [ ] Phase 6 generic ASE bridge backend implemented.
+- [x] Phase 6 generic ASE bridge backend implemented.
 - [ ] Phase 6 MAPLE CLI preset implemented.
 - [ ] Phase 6 real ASE/MAPLE server validation completed.
 - [ ] Deferred Shermo interop/replacement plan written.
@@ -107,8 +107,8 @@ Current next target:
 - [x] Gaussian has a first route-agnostic job preset with checkpoint control,
   common SCF/MP2-5/CC/TDDFT energy extraction, coordinate parsing, single-point
   fallback geometry, and Error termination detection.
-- [ ] MLFF optimization is not implemented yet. ASE and MAPLE should be added
-  as external adapter backends, not as native Rust ML inference.
+- [x] MLFF optimization has a first ASE bridge backend. MAPLE should still be
+  added as an external CLI adapter, not as native Rust ML inference.
 
 ## Deferred External Tool TODOs
 
@@ -283,13 +283,14 @@ sayukiclus isostat --mode cregen
 
 - [ ] Status: planned.
 - [x] Write `docs/mlff-roadmap.md`.
-- [ ] Keep MLFF logic out of `src/run.rs`; add backend-specific planning under
-  backend modules.
-- [ ] Add a generic ASE bridge backend first.
-- [ ] Add `[ase]` config support.
-- [ ] Allow a user-provided ASE Python script to receive frame paths and
+- [x] Keep MLFF execution logic out of `src/run.rs`; add backend-specific
+  planning under backend modules, with only shared option fields in
+  `RunOptions`.
+- [x] Add a generic ASE bridge backend first.
+- [x] Add `[ase]` config support.
+- [x] Allow a user-provided ASE Python script to receive frame paths and
   metadata from SayukiClus.
-- [ ] Add fake-ASE integration tests without requiring ASE in CI.
+- [x] Add fake-ASE integration tests without requiring ASE in CI.
 - [ ] Add a MAPLE CLI backend after the ASE bridge boundary is stable.
 - [ ] Add `[maple]` config support.
 - [ ] Generate MAPLE input with model, device, task, and `XYZ input.xyz`
@@ -343,7 +344,7 @@ sayukiclus isostat --mode cregen
 - [ ] Server acceptance: verify fake backend smoke tests on Linux.
 - [ ] Server acceptance: verify real xTB smoke tests on Linux.
 - [ ] Server acceptance: verify real CREST smoke tests on Linux.
-- [ ] MLFF smoke target: fake ASE script through `sayukiclus run`.
+- [x] MLFF smoke target: fake ASE script through `sayukiclus run`.
 - [ ] MLFF smoke target: fake MAPLE CLI through `sayukiclus run`.
 - [ ] Server acceptance: real ASE MLFF smoke test.
 - [ ] Server acceptance: real MAPLE smoke test.

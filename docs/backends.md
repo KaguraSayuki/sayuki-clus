@@ -116,6 +116,55 @@ before writing `E=...` into collected XYZ comments.
 Use `--energy-unit ev`, `--energy-unit kj/mol`, or `--energy-unit hartree` if a
 custom `--energy-regex` captures a different quantity.
 
+## ASE Bridge
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --backend ase \
+  --ase-python python3 \
+  --ase-script ase_runner.py \
+  --ase-result ase.xyz \
+  --jobs 8
+```
+
+For a dependency-free smoke test, use the checked-in fake bridge:
+
+```bash
+sayukiclus run \
+  -i examples/traj.xyz \
+  -o /tmp/sayuki-ase-isomers.xyz \
+  --backend ase \
+  --ase-python sh \
+  --ase-script examples/fake_ase_bridge.sh \
+  --workdir /tmp/sayuki-ase-smoke
+```
+
+The ASE backend is a generic bridge for MLFF optimization or single-point
+scripts. SayukiClus copies the user-provided script into each frame directory,
+sets environment variables, runs the selected Python command, and collects the
+result XYZ.
+
+Bridge scripts receive:
+
+- `SAYUKICLUS_INPUT`: normally `input.xyz`
+- `SAYUKICLUS_OUTPUT`: result XYZ path, normally `ase.xyz`
+- `SAYUKICLUS_CHARGE`
+- `SAYUKICLUS_MULTIPLICITY`
+- `SAYUKICLUS_UHF`
+- `SAYUKICLUS_FRAME_INDEX`
+
+By default SayukiClus extracts `ASE_ENERGY=...` or `ASE_ENERGY: ...` from
+`run.log` and treats the captured value as eV, matching ASE's usual
+`get_potential_energy()` convention. Use `--ase-energy-regex` and
+`--ase-energy-unit hartree|kcal/mol|kj/mol|ev` for other log formats.
+
+The bridge is intentionally an optimization/single-point adapter first. ASE can
+also support MD and sampling workflows, but those belong under a later
+`sample --engine ase-md` style command so conformer generation remains separate
+from per-frame optimization.
+
 ## Open Babel
 
 ```bash
@@ -160,5 +209,5 @@ reimplementing iMTD-GC sampling.
 
 ## Planned MLFF Backends
 
-ASE and MAPLE support is planned as a separate MLFF adapter track. See
+MAPLE support is planned as the next MLFF CLI preset. See
 `docs/mlff-roadmap.md`.

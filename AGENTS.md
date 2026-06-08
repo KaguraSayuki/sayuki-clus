@@ -109,7 +109,7 @@ adapter track.
   availability/version, MOPAC availability/version, Open Babel
   availability/version, and optional CREST availability.
 - `--config sayuki.toml`: preloads `[run]`, `[xtb]`, `[sample]`, `[crest]`,
-  `[orca]`, `[gaussian]`, `[mopac]`, `[openbabel]`, `[isostat]`, and
+  `[orca]`, `[gaussian]`, `[mopac]`, `[ase]`, `[openbabel]`, `[isostat]`, and
   `[workflow]` settings before CLI options are applied.
 - `--dry-run`: prints planned source commands without creating work directories
   or executing external programs.
@@ -146,9 +146,14 @@ adapter track.
   `--obabel-steps`, `--obabel-crit`, `--obabel-sd`, `--obabel-newton`,
   `--obabel-log`, and `--obabel-args`. It does not define a default electronic
   energy regex.
-- Planned MLFF support: add ASE and MAPLE as external adapter backends. The
-  intended order is a generic ASE Python bridge first, then a MAPLE CLI preset.
-  Do not embed Python ML packages or model inference into the Rust core.
+- `--backend ase`: first MLFF bridge backend for per-frame optimization or
+  single-point scripts. It copies a user-provided bridge script into each frame
+  directory, sets `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`,
+  `SAYUKICLUS_CHARGE`, `SAYUKICLUS_MULTIPLICITY`, `SAYUKICLUS_UHF`, and
+  `SAYUKICLUS_FRAME_INDEX`, runs `--ase-python`, collects `ase.xyz` by
+  default, and treats default `ASE_ENERGY=...` log values as eV.
+- Planned MLFF support: add MAPLE as the next external adapter backend. Do not
+  embed Python ML packages or model inference into the Rust core.
 
 Default Molclus-like file names:
 
@@ -186,6 +191,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend orca --orca-bin "sh -c 'cp input.xyz orca.xyz && echo FINAL SINGLE POINT ENERGY -1.0'" --orca-keywords "B97-3c Opt XYZFILE" --workdir /tmp/sayuki-orca-smoke --output /tmp/sayuki-orca-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend gaussian --gaussian-bin "sh -c 'cat >/dev/null; echo E2 = -0.1D+00 EUMP2 = -1.0D+00'" --gaussian-route "MP2/6-31G(d)" --workdir /tmp/sayuki-gaussian-smoke --output /tmp/sayuki-gaussian-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend mopac --mopac-bin "sh -c 'printf \"FINAL HEAT OF FORMATION = -10.0 KCAL = -41.84 KJ\n\" > mopac.out && cp input.xyz mopac.xyz' sh" --workdir /tmp/sayuki-mopac-smoke --output /tmp/sayuki-mopac-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend ase --ase-python sh --ase-script examples/fake_ase_bridge.sh --workdir /tmp/sayuki-ase-smoke --output /tmp/sayuki-ase-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend openbabel --obabel-bin "sh -c 'cp input.xyz obabel.xyz && echo 1 molecule converted' sh" --obabel-gen3d --obabel-minimize --obabel-ff UFF --workdir /tmp/sayuki-obabel-smoke --output /tmp/sayuki-obabel-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/traj.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --crest-runtype v3 --dry-run
 /Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/isomers.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-both-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && cp input.xyz crest_rotamers.xyz'" --collect both

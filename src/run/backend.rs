@@ -9,6 +9,7 @@ const XTB_ENERGY_REGEX: &str = r"(?i)TOTAL ENERGY\s+([-+0-9.EeDd]+)";
 const ORCA_ENERGY_REGEX: &str = r"(?i)FINAL SINGLE POINT ENERGY\s+([-+0-9.EeDd]+)";
 const GAUSSIAN_ENERGY_REGEX: &str = r"(?i)(?:SCF Done:\s+E\([^)]+\)\s*=|EUMP[23]\s*=|UMP4\([^)]*\)\s*=|\bMP5\s*=|E\(CORR\)\s*=|CCSD\(T\)\s*=|Total Energy,\s*E\(TD-HF/TD-DFT\)\s*=)\s*([-+0-9.EeDd]+)";
 const MOPAC_ENERGY_REGEX: &str = r"(?i)FINAL HEAT OF FORMATION\s*=\s*([-+0-9.EeDd]+)\s*KCAL";
+const ASE_ENERGY_REGEX: &str = r"(?i)\bASE_ENERGY\s*[:=]\s*([-+0-9.EeDd]+)";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunBackend {
@@ -17,6 +18,7 @@ pub enum RunBackend {
     Orca,
     Gaussian,
     Mopac,
+    Ase,
     OpenBabel,
 }
 
@@ -510,6 +512,54 @@ fn build_openbabel_command(options: &RunOptions) -> Result<String> {
     Ok(command)
 }
 
+fn ase_script_frame_name(options: &RunOptions) -> Result<PathBuf> {
+    let Some(script) = &options.ase_script else {
+        return Err(SayukiError::new(
+            "--ase-script is required for --backend ase",
+        ));
+    };
+    let Some(name) = script.file_name().and_then(|name| name.to_str()) else {
+        return Err(SayukiError::new("--ase-script must point to a file"));
+    };
+    generated_input_path(name, "--ase-script")
+}
+
+fn validate_ase_options(options: &RunOptions) -> Result<()> {
+    if options.ase_python.trim().is_empty() {
+        return Err(SayukiError::new("--ase-python cannot be empty"));
+    }
+    let Some(script) = &options.ase_script else {
+        return Err(SayukiError::new(
+            "--ase-script is required for --backend ase",
+        ));
+    };
+    if !script.is_file() {
+        return Err(SayukiError::new(format!(
+            "--ase-script not found or not a file: {}",
+            script.display()
+        )));
+    }
+    generated_input_path(&options.ase_result, "--ase-result")?;
+    ase_script_frame_name(options)?;
+    Ok(())
+}
+
+fn build_ase_command(options: &RunOptions) -> Result<String> {
+    validate_ase_options(options)?;
+    let script_name = ase_script_frame_name(options)?;
+    let mut command = String::new();
+    command.push_str("SAYUKICLUS_INPUT='input.xyz'");
+    command.push_str(" SAYUKICLUS_OUTPUT='{output}'");
+    command.push_str(" SAYUKICLUS_CHARGE='{charge}'");
+    command.push_str(" SAYUKICLUS_MULTIPLICITY='{multiplicity}'");
+    command.push_str(" SAYUKICLUS_UHF='{uhf}'");
+    command.push_str(" SAYUKICLUS_FRAME_INDEX='{index}' ");
+    command.push_str(options.ase_python.trim());
+    command.push(' ');
+    command.push_str(&shell_word(&script_name.to_string_lossy()));
+    Ok(command)
+}
+
 pub(crate) fn backend_input_files(
     options: &RunOptions,
     spin: FrameSpinState,
@@ -529,6 +579,23 @@ pub(crate) fn backend_input_files(
             generated_input_path(&options.mopac_input, "--mopac-input-name")?,
             build_mopac_input(options, frame, spin)?,
         )]),
+        RunBackend::Ase => {
+            validate_ase_options(options)?;
+            let script = options
+                .ase_script
+                .as_ref()
+                .expect("ASE script validated by validate_ase_options");
+            Ok(vec![(
+                ase_script_frame_name(options)?,
+                fs::read_to_string(script).map_err(|err| {
+                    SayukiError::new(format!(
+                        "failed to read --ase-script {}: {}",
+                        script.display(),
+                        err
+                    ))
+                })?,
+            )])
+        }
     }
 }
 
@@ -546,6 +613,12 @@ pub(crate) fn backend_log_failure(options: &RunOptions, log_text: &str) -> Optio
         }
         RunBackend::OpenBabel if openbabel_log_failed(log_text) => {
             Some("Open Babel reported no converted molecule".to_string())
+        }
+        RunBackend::Ase
+            if log_text.contains("Traceback (most recent call last)")
+                || log_text.contains("ASE_BRIDGE_ERROR") =>
+        {
+            Some("ASE bridge reported an unsuccessful calculation".to_string())
         }
         _ => None,
     }
@@ -598,6 +671,7 @@ pub(crate) fn finalize_backend_result(
             result_frame.source_index = input_frame.source_index;
             write_plain_xyz(result_path, &[result_frame])
         }
+        RunBackend::Ase => Ok(()),
         _ => Ok(()),
     }
 }
@@ -673,6 +747,26 @@ pub(crate) fn resolve_run_options(options: &RunOptions) -> Result<RunOptions> {
             }
             if !resolved.energy_unit_explicit {
                 resolved.energy_unit = super::EnergyUnit::KcalMol;
+            }
+        }
+        RunBackend::Ase => {
+            validate_ase_options(&resolved)?;
+            if resolved.result_xyz == "input.xyz" {
+                resolved.result_xyz = resolved.ase_result.clone();
+            }
+            if resolved.command_template.trim().is_empty() {
+                resolved.command_template = build_ase_command(&resolved)?;
+            }
+            if resolved.energy_regex.is_none() {
+                resolved.energy_regex = Some(
+                    resolved
+                        .ase_energy_regex
+                        .clone()
+                        .unwrap_or_else(|| ASE_ENERGY_REGEX.to_string()),
+                );
+            }
+            if !resolved.energy_unit_explicit {
+                resolved.energy_unit = resolved.ase_energy_unit.unwrap_or(super::EnergyUnit::Ev);
             }
         }
         RunBackend::OpenBabel => {
@@ -1112,6 +1206,57 @@ mod tests {
         );
         assert_eq!(resolved.result_xyz, "obabel.xyz");
         assert!(resolved.energy_regex.is_none());
+    }
+
+    #[test]
+    fn ase_backend_supplies_bridge_command_result_energy_regex_and_unit() {
+        let dir =
+            std::env::temp_dir().join(format!("sayuki-ase-backend-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("ase_bridge.py");
+        fs::write(&script, "print('ASE_ENERGY=-27.211386245988')\n").unwrap();
+
+        let options = RunOptions {
+            backend: RunBackend::Ase,
+            ase_python: "python3".to_string(),
+            ase_script: Some(script.clone()),
+            ase_result: "relaxed.xyz".to_string(),
+            charge: Some(-1),
+            multiplicity: Some(2),
+            ..RunOptions::default()
+        };
+        let resolved = resolve_run_options(&options).unwrap();
+        assert_eq!(resolved.result_xyz, "relaxed.xyz");
+        assert_eq!(resolved.energy_regex.as_deref(), Some(ASE_ENERGY_REGEX));
+        assert_eq!(resolved.energy_unit, crate::run::EnergyUnit::Ev);
+        assert!(resolved.command_template.contains("SAYUKICLUS_INPUT"));
+        assert!(resolved.command_template.contains("SAYUKICLUS_OUTPUT"));
+        assert!(resolved.command_template.contains("SAYUKICLUS_CHARGE"));
+        assert!(resolved.command_template.contains("python3 ase_bridge.py"));
+
+        let input = backend_input_files(
+            &resolved,
+            FrameSpinState {
+                charge: -1,
+                multiplicity: 2,
+                uhf: 1,
+            },
+            &one_atom_frame(),
+        )
+        .unwrap();
+        assert_eq!(input[0].0, PathBuf::from("ase_bridge.py"));
+        assert!(input[0].1.contains("ASE_ENERGY"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ase_backend_requires_script() {
+        let options = RunOptions {
+            backend: RunBackend::Ase,
+            ..RunOptions::default()
+        };
+        let err = resolve_run_options(&options).unwrap_err();
+        assert!(err.to_string().contains("--ase-script"));
     }
 
     #[test]

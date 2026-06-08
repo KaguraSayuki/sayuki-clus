@@ -181,6 +181,26 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
         RunBackend::Mopac => {
             checks.extend(check_program(&options.mopac_bin, true));
         }
+        RunBackend::Ase => {
+            checks.extend(check_program(&options.ase_python, true));
+            match &options.ase_script {
+                Some(path) if path.is_file() => checks.push(check(
+                    CheckStatus::Ok,
+                    "ase-script",
+                    path.display().to_string(),
+                )),
+                Some(path) => checks.push(check(
+                    CheckStatus::Fail,
+                    "ase-script",
+                    format!("not found or not a file: {}", path.display()),
+                )),
+                None => checks.push(check(
+                    CheckStatus::Fail,
+                    "ase-script",
+                    "--ase-script is required for --backend ase",
+                )),
+            }
+        }
         RunBackend::OpenBabel => {
             checks.extend(check_program(&options.openbabel_bin, true));
         }

@@ -87,6 +87,7 @@ impl SayukiConfig {
         self.apply_orca(options)?;
         self.apply_gaussian(options)?;
         self.apply_mopac(options)?;
+        self.apply_ase(options)?;
         self.apply_openbabel(options)?;
         Ok(())
     }
@@ -265,6 +266,25 @@ impl SayukiConfig {
         }
         if let Some(value) = self.bool("openbabel", &["log"])? {
             options.openbabel_log = value;
+        }
+        Ok(())
+    }
+
+    fn apply_ase(&self, options: &mut RunOptions) -> Result<()> {
+        if let Some(value) = self.string("ase", &["python", "python_bin", "ase_python"])? {
+            options.ase_python = value;
+        }
+        if let Some(value) = self.path("ase", &["script", "runner", "bridge"])? {
+            options.ase_script = Some(value);
+        }
+        if let Some(value) = self.string("ase", &["result", "result_xyz", "output"])? {
+            options.ase_result = value;
+        }
+        if let Some(value) = self.string("ase", &["energy_regex"])? {
+            options.ase_energy_regex = Some(value);
+        }
+        if let Some(value) = self.string("ase", &["energy_unit", "energy_units", "unit"])? {
+            options.ase_energy_unit = Some(parse_energy_unit(&value)?);
         }
         Ok(())
     }
@@ -558,9 +578,10 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
         "orca" => Ok(RunBackend::Orca),
         "gaussian" | "g16" | "g09" => Ok(RunBackend::Gaussian),
         "mopac" => Ok(RunBackend::Mopac),
+        "ase" => Ok(RunBackend::Ase),
         "openbabel" | "obabel" => Ok(RunBackend::OpenBabel),
         other => Err(SayukiError::new(format!(
-            "backend expects generic, xtb, orca, gaussian, mopac, or openbabel, got {}",
+            "backend expects generic, xtb, orca, gaussian, mopac, ase, or openbabel, got {}",
             other
         ))),
     }
@@ -895,6 +916,13 @@ mod tests {
             title = "Sayuki MOPAC frame"
             extra_lines = "SYMMETRY"
 
+            [ase]
+            python = "python3"
+            script = "ase_bridge.py"
+            result = "ase-result.xyz"
+            energy_regex = "ASE_ENERGY=([-+0-9.]+)"
+            energy_unit = "ev"
+
             [openbabel]
             bin = "obabel"
             args = "--partialcharge gasteiger"
@@ -984,6 +1012,14 @@ mod tests {
         assert_eq!(run.mopac_input, "sayuki.mop");
         assert_eq!(run.mopac_title, "Sayuki MOPAC frame");
         assert_eq!(run.mopac_extra_lines, "SYMMETRY");
+        assert_eq!(run.ase_python, "python3");
+        assert_eq!(run.ase_script, Some(PathBuf::from("ase_bridge.py")));
+        assert_eq!(run.ase_result, "ase-result.xyz");
+        assert_eq!(
+            run.ase_energy_regex.as_deref(),
+            Some("ASE_ENERGY=([-+0-9.]+)")
+        );
+        assert_eq!(run.ase_energy_unit, Some(EnergyUnit::Ev));
         assert_eq!(run.openbabel_bin, "obabel");
         assert_eq!(run.openbabel_args, "--partialcharge gasteiger");
         assert!(run.openbabel_gen3d);

@@ -698,6 +698,60 @@ fn cli_run_openbabel_backend_generates_command_and_collects_xyz() {
 }
 
 #[test]
+fn cli_run_ase_backend_copies_bridge_script_and_collects_ev_energy() {
+    let dir = temp_dir("cli-run-ase");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    let bridge = dir.join("ase_bridge.sh");
+    fs::write(&traj, "1\n-1 3\nH 0 0 0\n").unwrap();
+    fs::write(
+        &bridge,
+        "test \"$SAYUKICLUS_INPUT\" = input.xyz\n\
+         test \"$SAYUKICLUS_OUTPUT\" = ase.xyz\n\
+         test \"$SAYUKICLUS_CHARGE\" = -1\n\
+         test \"$SAYUKICLUS_MULTIPLICITY\" = 3\n\
+         test \"$SAYUKICLUS_UHF\" = 2\n\
+         cp \"$SAYUKICLUS_INPUT\" \"$SAYUKICLUS_OUTPUT\"\n\
+         echo \"ASE_ENERGY=-27.211386245988\"\n\
+         echo \"ASE_META index=$SAYUKICLUS_FRAME_INDEX\"\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "ase",
+            "--ase-python",
+            "sh",
+            "--ase-script",
+            bridge.to_str().unwrap(),
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert!((frames[0].energy_hartree.unwrap() + 1.0).abs() < 1e-12);
+    assert!(workdir.join("frame_000001").join("ase_bridge.sh").exists());
+    let log = fs::read_to_string(workdir.join("frame_000001").join("run.log")).unwrap();
+    assert!(log.contains("ASE_META index=1"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("SAYUKICLUS_INPUT"));
+    assert!(manifest.contains("ase.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_run_gaussian_backend_handles_mp2_optimization() {
     let dir = temp_dir("cli-run-gaussian-mp2-opt");
     let traj = dir.join("traj.xyz");
@@ -1111,6 +1165,47 @@ fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
     assert!(!isomers.exists());
     assert!(!cluster.exists());
     assert!(!report.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_workflow_ase_config_dry_run_prints_bridge_plan_without_side_effects() {
+    let dir = temp_dir("cli-workflow-ase-config-dry-run");
+    let traj = dir.join("traj.xyz");
+    let bridge = dir.join("ase_bridge.sh");
+    let config = dir.join("sayuki.toml");
+    let isomers = dir.join("ase-isomers.xyz");
+    let cluster = dir.join("ase-cluster.xyz");
+    let workdir = dir.join("ase-work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(&bridge, "cp \"$SAYUKICLUS_INPUT\" \"$SAYUKICLUS_OUTPUT\"\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[run]\ninput = \"{}\"\noutput = \"{}\"\nbackend = \"ase\"\ndry_run = true\nworkdir = \"{}\"\n\n[ase]\npython = \"sh\"\nscript = \"{}\"\nresult = \"ase-out.xyz\"\n\n[workflow]\noutput = \"{}\"\n",
+            traj.display(),
+            isomers.display(),
+            workdir.display(),
+            bridge.display(),
+            cluster.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args(["workflow", "--config", config.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run: 1 frame job(s)"));
+    assert!(stdout.contains("SAYUKICLUS_INPUT"));
+    assert!(stdout.contains("ase_bridge.sh"));
+    assert!(stdout.contains("ase-out.xyz"));
+    assert!(stdout.contains(&format!("isostat would read {}", isomers.display())));
+    assert!(!workdir.exists());
+    assert!(!isomers.exists());
+    assert!(!cluster.exists());
     let _ = fs::remove_dir_all(dir);
 }
 

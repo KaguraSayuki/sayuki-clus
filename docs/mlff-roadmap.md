@@ -11,7 +11,7 @@ the ML stack into the README.
   forces through optimizers such as BFGS/LBFGS/FIRE.
 - [x] Many ML potentials already provide native or external ASE interfaces,
   including MACE, CHGNet, DeePMD-kit, M3GNet, SevenNet, OrbModels, and xTB.
-- [ ] SayukiClus should not embed the Python ML ecosystem into Rust. The first
+- [x] SayukiClus should not embed the Python ML ecosystem into Rust. The first
   design should call a Python bridge script or user-provided ASE script from
   the existing frame runner.
 
@@ -78,18 +78,19 @@ per-frame MLFF optimization and collection, because it fits the current
 
 ## Phase MLFF-1: Generic ASE Bridge
 
-- [ ] Add `RunBackend::Ase` without expanding `src/run.rs`.
-- [ ] Add `[ase]` config support.
-- [ ] Accept `--ase-python`, `--ase-script`, `--ase-result`, `--ase-log`,
+- [x] Add `RunBackend::Ase` without expanding `src/run.rs`.
+- [x] Add `[ase]` config support.
+- [x] Accept `--ase-python`, `--ase-script`, `--ase-result`,
   `--ase-energy-regex`, and `--ase-energy-unit`.
-- [ ] Copy the selected bridge script into each frame work directory.
-- [ ] Pass frame metadata through environment variables:
+- [x] Copy the selected bridge script into each frame work directory.
+- [x] Pass frame metadata through environment variables:
   `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`, `SAYUKICLUS_CHARGE`,
   `SAYUKICLUS_MULTIPLICITY`, `SAYUKICLUS_UHF`, and `SAYUKICLUS_FRAME_INDEX`.
-- [ ] Let the script write a result XYZ and either print an energy line or
+- [x] Let the script write a result XYZ and either print an energy line or
   write `E=...` in the XYZ comment.
-- [ ] Add fake-ASE integration tests using a tiny Python script, without
-  requiring ASE in CI.
+- [x] Add fake-ASE integration tests using a tiny script, without requiring ASE
+  in CI.
+- [ ] Validate a real ASE calculator script on a server.
 
 ## Phase MLFF-2: MAPLE CLI Preset
 
