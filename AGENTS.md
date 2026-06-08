@@ -29,6 +29,8 @@ The old Python implementation is kept only as a reference under
   generic scheduler.
 - `docs/backend-research.md`: notes from official xTB/CREST docs and the
   current backend roadmap.
+- `docs/packaging.md`: release artifact and private-repository installation
+  notes.
 
 ## Branch Workflow
 
@@ -37,6 +39,10 @@ The old Python implementation is kept only as a reference under
 - Merge or fast-forward `dev` into `main` only after the user confirms the
   feature works on the target machine/server.
 - Publish releases from `main`, not directly from feature work.
+- Release tags use `v*` and trigger `.github/workflows/release.yml`.
+- The first packaged artifact is
+  `sayukiclus-x86_64-unknown-linux-musl.tar.gz`, intended for Linux servers
+  without a Rust toolchain.
 
 ## Current Capabilities
 
@@ -86,6 +92,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -1.0'" --xtb-gfn 2 --xtb-opt-level tight --xtb-solvent water --xtb-solvent-model alpb --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- inspect /tmp/sayuki-xtb-smoke
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow --config examples/sayuki.toml --dry-run
+scripts/package-release.sh
 ```
 
 The first Cargo run may need network access to download crates. If sandboxed

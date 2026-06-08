@@ -12,6 +12,19 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 
 ## Usage
 
+Install a release binary on a Linux server without Rust:
+
+```bash
+gh release download v0.3.0 \
+  -R KaguraSayuki/sayuki-clus \
+  -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
+tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz
+install -m 0755 sayukiclus ~/.local/bin/sayukiclus
+```
+
+The repository is private, so release downloads require GitHub authentication.
+Packaging details are in `docs/packaging.md`.
+
 Deduplicate and sort optimized structures:
 
 ```bash

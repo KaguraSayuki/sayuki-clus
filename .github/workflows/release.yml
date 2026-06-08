@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  TARGET: x86_64-unknown-linux-musl
+  ASSET: sayukiclus-x86_64-unknown-linux-musl.tar.gz
+
+jobs:
+  build-linux-musl:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable "$TARGET"
+
+      - name: Install musl linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Test
+        run: cargo +stable test --locked
+
+      - name: Build static Linux binary
+        run: cargo +stable build --release --locked --target "$TARGET"
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          mkdir -p dist/sayukiclus
+          cp "target/$TARGET/release/sayukiclus" dist/sayukiclus/sayukiclus
+          cp README.md LICENSE dist/sayukiclus/
+          cp examples/sayuki.toml dist/sayukiclus/sayuki.toml
+          tar -C dist/sayukiclus -czf "$ASSET" .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: ${{ env.ASSET }}
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build-linux-musl
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --notes "SayukiClus $TAG"
+          fi
+          for file in artifacts/*/*.tar.gz; do
+            gh release upload "$TAG" "$file" --clobber
+          done
