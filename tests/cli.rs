@@ -1,0 +1,113 @@
+use sayuki_clus::xyz::read_xyz;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn temp_dir(name: &str) -> PathBuf {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "sayuki-clus-{}-{}-{}",
+        std::process::id(),
+        stamp,
+        name
+    ));
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn bin() -> &'static str {
+    env!("CARGO_BIN_EXE_sayukiclus")
+}
+
+#[test]
+fn cli_isostat_generates_three_clusters() {
+    let dir = temp_dir("cli-isostat");
+    let output = dir.join("cluster.xyz");
+    let status = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            "examples/isomers.xyz",
+            "-o",
+            output.to_str().unwrap(),
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(output, None).unwrap();
+    assert_eq!(frames.len(), 3);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_collects_fake_backend_results() {
+    let dir = temp_dir("cli-run");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n").unwrap();
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "cp input.xyz result.xyz && echo E=-1.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_workflow_runs_batch_then_isostat() {
+    let dir = temp_dir("cli-workflow");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let cluster = dir.join("cluster.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 0.01\n").unwrap();
+    let status = Command::new(bin())
+        .args([
+            "workflow",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            cluster.to_str().unwrap(),
+            "--isomers-output",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "cp input.xyz result.xyz && echo E=-1.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(read_xyz(isomers, None).unwrap().len(), 2);
+    assert_eq!(read_xyz(cluster, None).unwrap().len(), 1);
+    let _ = fs::remove_dir_all(dir);
+}

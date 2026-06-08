@@ -7,6 +7,6 @@ __pycache__/
 .coverage
 dist/
 build/
+target/
 .sayukiclus/
 .DS_Store
-

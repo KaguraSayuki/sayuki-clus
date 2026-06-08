@@ -1,0 +1,268 @@
+use sayuki_clus::isostat::{run_isostat, summary_table, IsostatOptions};
+use sayuki_clus::run::{run_batch, RunOptions};
+use sayuki_clus::{Result, SayukiError};
+use std::env;
+use std::path::PathBuf;
+
+fn print_help() {
+    println!(
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  workflow  Run frame jobs and then isostat in one step\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+    );
+}
+
+fn print_isostat_help() {
+    println!(
+        "USAGE:\n  sayukiclus isostat [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n      --top <N>               Keep only first N clusters after energy sorting\n      --energy-key <KEYS>     Comma/space separated comment keys used as energy labels\n  -q, --quiet                 Suppress table output"
+    );
+}
+
+fn print_run_help() {
+    println!(
+        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n  -q, --quiet                 Suppress status output"
+    );
+}
+
+fn print_workflow_help() {
+    println!(
+        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate isomers XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output"
+    );
+}
+
+fn parse_value(args: &[String], index: &mut usize, name: &str) -> Result<String> {
+    *index += 1;
+    args.get(*index)
+        .cloned()
+        .ok_or_else(|| SayukiError::new(format!("{} requires a value", name)))
+}
+
+fn parse_f64(raw: &str, name: &str) -> Result<f64> {
+    raw.parse::<f64>()
+        .map_err(|_| SayukiError::new(format!("{} expects a number, got {}", name, raw)))
+}
+
+fn parse_usize(raw: &str, name: &str) -> Result<usize> {
+    raw.parse::<usize>()
+        .map_err(|_| SayukiError::new(format!("{} expects an integer, got {}", name, raw)))
+}
+
+fn split_energy_keys(raw: &str) -> Vec<String> {
+    raw.replace(',', " ")
+        .split_whitespace()
+        .map(|item| item.to_string())
+        .collect()
+}
+
+fn parse_isostat_args(args: &[String]) -> Result<(PathBuf, PathBuf, IsostatOptions, bool)> {
+    let mut input = PathBuf::from("isomers.xyz");
+    let mut output = PathBuf::from("cluster.xyz");
+    let mut options = IsostatOptions::default();
+    let mut quiet = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_isostat_help();
+                std::process::exit(0);
+            }
+            "-i" | "--input" => input = PathBuf::from(parse_value(args, &mut index, "--input")?),
+            "-o" | "--output" => output = PathBuf::from(parse_value(args, &mut index, "--output")?),
+            "--geom-thresh" => {
+                options.geom_threshold = parse_f64(
+                    &parse_value(args, &mut index, "--geom-thresh")?,
+                    "--geom-thresh",
+                )?
+            }
+            "--energy-thresh" => {
+                options.energy_threshold_kcal = parse_f64(
+                    &parse_value(args, &mut index, "--energy-thresh")?,
+                    "--energy-thresh",
+                )?
+            }
+            "-T" | "--temperature" => {
+                options.temperature = parse_f64(&parse_value(args, &mut index, "-T")?, "-T")?
+            }
+            "--top" => {
+                options.top = Some(parse_usize(
+                    &parse_value(args, &mut index, "--top")?,
+                    "--top",
+                )?)
+            }
+            "--energy-key" => {
+                let keys = split_energy_keys(&parse_value(args, &mut index, "--energy-key")?);
+                if !keys.is_empty() {
+                    options.energy_keys = Some(keys);
+                }
+            }
+            "-q" | "--quiet" => quiet = true,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown isostat option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    Ok((input, output, options, quiet))
+}
+
+fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
+    let mut options = RunOptions::default();
+    let mut quiet = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_run_help();
+                std::process::exit(0);
+            }
+            "-i" | "--input" => {
+                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+            }
+            "-o" | "--output" => {
+                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--command" => options.command_template = parse_value(args, &mut index, "--command")?,
+            "--result-xyz" => options.result_xyz = parse_value(args, &mut index, "--result-xyz")?,
+            "--workdir" => {
+                options.work_root = Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))
+            }
+            "--first" => {
+                options.first = Some(parse_usize(
+                    &parse_value(args, &mut index, "--first")?,
+                    "--first",
+                )?)
+            }
+            "--energy-regex" => {
+                options.energy_regex = Some(parse_value(args, &mut index, "--energy-regex")?)
+            }
+            "-q" | "--quiet" => quiet = true,
+            other => return Err(SayukiError::new(format!("unknown run option: {}", other))),
+        }
+        index += 1;
+    }
+    Ok((options, quiet))
+}
+
+fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatOptions, bool)> {
+    let mut run_options = RunOptions::default();
+    let mut cluster_output = PathBuf::from("cluster.xyz");
+    let mut iso_options = IsostatOptions::default();
+    let mut quiet = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_workflow_help();
+                std::process::exit(0);
+            }
+            "-i" | "--input" => {
+                run_options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+            }
+            "-o" | "--output" => {
+                cluster_output = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--isomers-output" => {
+                run_options.output_path =
+                    PathBuf::from(parse_value(args, &mut index, "--isomers-output")?)
+            }
+            "--command" => {
+                run_options.command_template = parse_value(args, &mut index, "--command")?
+            }
+            "--result-xyz" => {
+                run_options.result_xyz = parse_value(args, &mut index, "--result-xyz")?
+            }
+            "--workdir" => {
+                run_options.work_root =
+                    Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))
+            }
+            "--first" => {
+                run_options.first = Some(parse_usize(
+                    &parse_value(args, &mut index, "--first")?,
+                    "--first",
+                )?)
+            }
+            "--energy-regex" => {
+                run_options.energy_regex = Some(parse_value(args, &mut index, "--energy-regex")?)
+            }
+            "--geom-thresh" => {
+                iso_options.geom_threshold = parse_f64(
+                    &parse_value(args, &mut index, "--geom-thresh")?,
+                    "--geom-thresh",
+                )?
+            }
+            "--energy-thresh" => {
+                iso_options.energy_threshold_kcal = parse_f64(
+                    &parse_value(args, &mut index, "--energy-thresh")?,
+                    "--energy-thresh",
+                )?
+            }
+            "-T" | "--temperature" => {
+                iso_options.temperature = parse_f64(&parse_value(args, &mut index, "-T")?, "-T")?
+            }
+            "-q" | "--quiet" => quiet = true,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown workflow option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    Ok((run_options, cluster_output, iso_options, quiet))
+}
+
+fn cmd_isostat(args: &[String]) -> Result<()> {
+    let (input, output, options, quiet) = parse_isostat_args(args)?;
+    let result = run_isostat(&input, &output, &options)?;
+    if !quiet {
+        print!("{}", summary_table(&result));
+        println!("\nWrote {}", output.display());
+    }
+    Ok(())
+}
+
+fn cmd_run(args: &[String]) -> Result<()> {
+    let (options, quiet) = parse_run_args(args)?;
+    let runs = run_batch(&options)?;
+    if !quiet {
+        println!("Completed {} frame job(s)", runs.len());
+        println!("Wrote {}", options.output_path.display());
+    }
+    Ok(())
+}
+
+fn cmd_workflow(args: &[String]) -> Result<()> {
+    let (run_options, cluster_output, iso_options, quiet) = parse_workflow_args(args)?;
+    let runs = run_batch(&run_options)?;
+    let result = run_isostat(&run_options.output_path, &cluster_output, &iso_options)?;
+    if !quiet {
+        println!("Completed {} frame job(s)", runs.len());
+        println!("Wrote {}", run_options.output_path.display());
+        print!("{}", summary_table(&result));
+        println!("\nWrote {}", cluster_output.display());
+    }
+    Ok(())
+}
+
+fn run() -> Result<()> {
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print_help();
+        return Ok(());
+    }
+    match args[0].as_str() {
+        "isostat" => cmd_isostat(&args[1..]),
+        "run" => cmd_run(&args[1..]),
+        "workflow" => cmd_workflow(&args[1..]),
+        other => Err(SayukiError::new(format!("unknown command: {}", other))),
+    }
+}
+
+fn main() {
+    if let Err(err) = run() {
+        eprintln!("sayukiclus: {}", err);
+        std::process::exit(1);
+    }
+}
