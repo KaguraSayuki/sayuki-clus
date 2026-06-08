@@ -56,8 +56,8 @@ The old Python implementation is kept only as a reference under
 - `sayukiclus isostat`: reads multi-frame `isomers.xyz`, clusters structures
   using energy plus sorted distance-matrix fingerprints, computes Boltzmann
   weights, and writes `cluster.xyz`. It also has optional energy-window, RMSD,
-  Boltzmann-weight, and topology filters for CREGEN-like cleanup and
-  deduplication.
+  rotational-constant, Boltzmann-weight, and topology filters for CREGEN-like
+  cleanup and deduplication.
 - `sayukiclus run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
   runs a generic shell command per frame, extracts optional energies from
   `run.log`, and writes `isomers.xyz`. It supports `--jobs` parallel frame
@@ -92,6 +92,7 @@ Default isostat parameters:
 - temperature: `298.15 K`
 - energy window: disabled
 - RMSD threshold: disabled
+- rotational threshold: disabled
 - Boltzmann threshold: disabled
 - topology filter: disabled
 
@@ -103,7 +104,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo test
 /Users/hikarisakurai/.cargo/bin/cargo fmt
 /Users/hikarisakurai/.cargo/bin/cargo run -- isostat -i examples/isomers.xyz -o /tmp/sayuki-cluster.xyz
-/Users/hikarisakurai/.cargo/bin/cargo run -- isostat -i examples/isomers.xyz -o /tmp/sayuki-cluster-filtered.xyz --energy-window 1.0 --rmsd-thresh 0.25 --boltzmann-thresh 0.01 --topology-check filter
+/Users/hikarisakurai/.cargo/bin/cargo run -- isostat -i examples/isomers.xyz -o /tmp/sayuki-cluster-filtered.xyz --energy-window 1.0 --rmsd-thresh 0.25 --rot-thresh 0.01 --boltzmann-thresh 0.01 --topology-check filter
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow -i examples/traj.xyz --command "cp input.xyz result.xyz && echo E=-1.0" --result-xyz result.xyz --energy-regex 'E=([-+0-9.]+)' -o /tmp/sayuki-workflow-cluster.xyz --isomers-output /tmp/sayuki-workflow-isomers.xyz --workdir /tmp/sayuki-workflow-work
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -1.0'" --xtb-gfn 2 --xtb-opt-level tight --xtb-solvent water --xtb-solvent-model alpb --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- inspect /tmp/sayuki-xtb-smoke

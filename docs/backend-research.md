@@ -77,8 +77,9 @@ SayukiClus implementation choice:
   `sayukiclus sample`, with explicit output collection from
   `crest_conformers.xyz` / `crest_rotamers.xyz`.
 - Upgrade SayukiClus sorting independently. The first implemented pieces are
-  `--energy-window`, `--rmsd-thresh`, `--boltzmann-thresh`, and
-  `--topology-check filter`; rotational-constant criteria still need to be
-  added before treating it as a CREGEN-like replacement.
+  `--energy-window`, `--rmsd-thresh`, `--rot-thresh`,
+  `--boltzmann-thresh`, and `--topology-check filter`; a dedicated CREST
+  sampling stage is still needed before treating SayukiClus as a practical
+  CREGEN-like replacement.
 - Keep the current distance-matrix `isostat` mode as a simple fast path, but do
   not let it become the only ensemble sorting model.

@@ -150,6 +150,41 @@ fn cli_isostat_applies_boltzmann_threshold() {
 }
 
 #[test]
+fn cli_isostat_applies_rotational_threshold() {
+    let dir = temp_dir("cli-isostat-rot");
+    let input = dir.join("isomers.xyz");
+    let output = dir.join("cluster.xyz");
+    fs::write(
+        &input,
+        "3\nE=-1.000000\nC 0 0 0\nH 1 0 0\nH 0 1 0\n3\nE=-0.999900\nH 0 0 0\nC 1 0 0\nH 0 1 0\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--geom-thresh",
+            "0.001",
+            "--energy-thresh",
+            "10",
+            "--rot-thresh",
+            "0.01",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(output, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert!(frames[0].metadata.contains_key("DRmin"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_run_collects_fake_backend_results() {
     let dir = temp_dir("cli-run");
     let traj = dir.join("traj.xyz");

@@ -19,6 +19,7 @@ energy_thresh = 0.25
 temperature = 298.15
 # energy_window = 6.0
 # rmsd_thresh = 0.25
+# rot_thresh = 0.01
 # boltzmann_thresh = 0.01
 # topology_check = "filter"
 # topology_scale = 1.25

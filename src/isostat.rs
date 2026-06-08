@@ -25,15 +25,18 @@ impl TopologyMode {
 pub struct Cluster {
     pub representative: Frame,
     pub fingerprint: Vec<f64>,
+    pub rotational_constants: [f64; 3],
     pub members: Vec<Frame>,
 }
 
 impl Cluster {
     pub fn new(representative: Frame, fingerprint: Vec<f64>) -> Self {
+        let rotational_constants = rotational_constants(&representative);
         Self {
             members: vec![representative.clone()],
             representative,
             fingerprint,
+            rotational_constants,
         }
     }
 
@@ -47,6 +50,7 @@ pub struct ClusterStats {
     pub delta_e_kcal: f64,
     pub struct_min_angstrom: f64,
     pub rmsd_min_angstrom: Option<f64>,
+    pub rot_min_relative: Option<f64>,
     pub boltzmann_weight: Option<f64>,
 }
 
@@ -63,6 +67,7 @@ pub struct IsostatResult {
     pub energy_threshold_kcal: f64,
     pub energy_window_kcal: Option<f64>,
     pub rmsd_threshold_angstrom: Option<f64>,
+    pub rotational_threshold: Option<f64>,
     pub boltzmann_threshold: Option<f64>,
     pub temperature: f64,
     pub topology_mode: TopologyMode,
@@ -75,6 +80,7 @@ pub struct IsostatOptions {
     pub energy_threshold_kcal: f64,
     pub energy_window_kcal: Option<f64>,
     pub rmsd_threshold_angstrom: Option<f64>,
+    pub rotational_threshold: Option<f64>,
     pub boltzmann_threshold: Option<f64>,
     pub temperature: f64,
     pub top: Option<usize>,
@@ -90,6 +96,7 @@ impl Default for IsostatOptions {
             energy_threshold_kcal: 0.25,
             energy_window_kcal: None,
             rmsd_threshold_angstrom: None,
+            rotational_threshold: None,
             boltzmann_threshold: None,
             temperature: 298.15,
             top: None,
@@ -126,6 +133,95 @@ pub fn fingerprint_diff(left: &[f64], right: &[f64]) -> f64 {
         .fold(0.0, f64::max)
 }
 
+fn atomic_mass(symbol: &str) -> f64 {
+    match normalized_symbol(symbol).as_str() {
+        "H" => 1.00784,
+        "He" => 4.002602,
+        "Li" => 6.94,
+        "Be" => 9.0121831,
+        "B" => 10.81,
+        "C" => 12.011,
+        "N" => 14.007,
+        "O" => 15.999,
+        "F" => 18.998403163,
+        "Ne" => 20.1797,
+        "Na" => 22.98976928,
+        "Mg" => 24.305,
+        "Al" => 26.9815385,
+        "Si" => 28.085,
+        "P" => 30.973761998,
+        "S" => 32.06,
+        "Cl" => 35.45,
+        "Ar" => 39.948,
+        "K" => 39.0983,
+        "Ca" => 40.078,
+        "Sc" => 44.955908,
+        "Ti" => 47.867,
+        "V" => 50.9415,
+        "Cr" => 51.9961,
+        "Mn" => 54.938044,
+        "Fe" => 55.845,
+        "Co" => 58.933194,
+        "Ni" => 58.6934,
+        "Cu" => 63.546,
+        "Zn" => 65.38,
+        "Ga" => 69.723,
+        "Ge" => 72.630,
+        "As" => 74.921595,
+        "Se" => 78.971,
+        "Br" => 79.904,
+        "Kr" => 83.798,
+        "Rb" => 85.4678,
+        "Sr" => 87.62,
+        "Y" => 88.90584,
+        "Zr" => 91.224,
+        "Nb" => 92.90637,
+        "Mo" => 95.95,
+        "Tc" => 98.0,
+        "Ru" => 101.07,
+        "Rh" => 102.90550,
+        "Pd" => 106.42,
+        "Ag" => 107.8682,
+        "Cd" => 112.414,
+        "In" => 114.818,
+        "Sn" => 118.710,
+        "Sb" => 121.760,
+        "Te" => 127.60,
+        "I" => 126.90447,
+        "Xe" => 131.293,
+        "Cs" => 132.90545196,
+        "Ba" => 137.327,
+        "La" => 138.90547,
+        "Ce" => 140.116,
+        "Pr" => 140.90766,
+        "Nd" => 144.242,
+        "Pm" => 145.0,
+        "Sm" => 150.36,
+        "Eu" => 151.964,
+        "Gd" => 157.25,
+        "Tb" => 158.92535,
+        "Dy" => 162.500,
+        "Ho" => 164.93033,
+        "Er" => 167.259,
+        "Tm" => 168.93422,
+        "Yb" => 173.045,
+        "Lu" => 174.9668,
+        "Hf" => 178.49,
+        "Ta" => 180.94788,
+        "W" => 183.84,
+        "Re" => 186.207,
+        "Os" => 190.23,
+        "Ir" => 192.217,
+        "Pt" => 195.084,
+        "Au" => 196.966569,
+        "Hg" => 200.592,
+        "Tl" => 204.38,
+        "Pb" => 207.2,
+        "Bi" => 208.98040,
+        _ => 12.0,
+    }
+}
+
 fn centroid(points: &[[f64; 3]]) -> [f64; 3] {
     let mut center = [0.0; 3];
     if points.is_empty() {
@@ -141,6 +237,130 @@ fn centroid(points: &[[f64; 3]]) -> [f64; 3] {
     center[1] /= count;
     center[2] /= count;
     center
+}
+
+fn center_of_mass(frame: &Frame) -> [f64; 3] {
+    let mut center = [0.0; 3];
+    let mut total_mass = 0.0;
+    for atom in &frame.atoms {
+        let mass = atomic_mass(&atom.symbol);
+        total_mass += mass;
+        center[0] += mass * atom.x;
+        center[1] += mass * atom.y;
+        center[2] += mass * atom.z;
+    }
+    if total_mass > 0.0 {
+        center[0] /= total_mass;
+        center[1] /= total_mass;
+        center[2] /= total_mass;
+    }
+    center
+}
+
+fn symmetric_eigenvalues_3(mut matrix: [[f64; 3]; 3]) -> [f64; 3] {
+    for _ in 0..48 {
+        let mut pivot_p = 0usize;
+        let mut pivot_q = 1usize;
+        let mut pivot_abs = matrix[0][1].abs();
+        for (p, row) in matrix.iter().enumerate() {
+            for (q, value) in row.iter().enumerate().skip(p + 1) {
+                if value.abs() > pivot_abs {
+                    pivot_abs = value.abs();
+                    pivot_p = p;
+                    pivot_q = q;
+                }
+            }
+        }
+        if pivot_abs < 1e-12 {
+            break;
+        }
+
+        let app = matrix[pivot_p][pivot_p];
+        let aqq = matrix[pivot_q][pivot_q];
+        let apq = matrix[pivot_p][pivot_q];
+        let tau = (aqq - app) / (2.0 * apq);
+        let sign = if tau >= 0.0 { 1.0 } else { -1.0 };
+        let t = sign / (tau.abs() + (1.0 + tau * tau).sqrt());
+        let c = 1.0 / (1.0 + t * t).sqrt();
+        let s = t * c;
+
+        matrix[pivot_p][pivot_p] = app - t * apq;
+        matrix[pivot_q][pivot_q] = aqq + t * apq;
+        matrix[pivot_p][pivot_q] = 0.0;
+        matrix[pivot_q][pivot_p] = 0.0;
+
+        for k in 0..3 {
+            if k == pivot_p || k == pivot_q {
+                continue;
+            }
+            let akp = matrix[k][pivot_p];
+            let akq = matrix[k][pivot_q];
+            let new_kp = c * akp - s * akq;
+            let new_kq = s * akp + c * akq;
+            matrix[k][pivot_p] = new_kp;
+            matrix[pivot_p][k] = new_kp;
+            matrix[k][pivot_q] = new_kq;
+            matrix[pivot_q][k] = new_kq;
+        }
+    }
+
+    let mut values = [matrix[0][0], matrix[1][1], matrix[2][2]];
+    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    values
+}
+
+pub fn rotational_constants(frame: &Frame) -> [f64; 3] {
+    if frame.atoms.is_empty() {
+        return [0.0; 3];
+    }
+    let center = center_of_mass(frame);
+    let mut tensor = [[0.0; 3]; 3];
+    for atom in &frame.atoms {
+        let mass = atomic_mass(&atom.symbol);
+        let x = atom.x - center[0];
+        let y = atom.y - center[1];
+        let z = atom.z - center[2];
+        tensor[0][0] += mass * (y * y + z * z);
+        tensor[1][1] += mass * (x * x + z * z);
+        tensor[2][2] += mass * (x * x + y * y);
+        tensor[0][1] -= mass * x * y;
+        tensor[0][2] -= mass * x * z;
+        tensor[1][2] -= mass * y * z;
+    }
+    tensor[1][0] = tensor[0][1];
+    tensor[2][0] = tensor[0][2];
+    tensor[2][1] = tensor[1][2];
+
+    let moments = symmetric_eigenvalues_3(tensor);
+    let mut constants = moments.map(|moment| {
+        if moment <= 1e-10 {
+            0.0
+        } else {
+            16.857_629_206 / moment
+        }
+    });
+    constants.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    constants
+}
+
+fn rotational_constants_diff_values(left: &[f64; 3], right: &[f64; 3]) -> f64 {
+    left.iter()
+        .zip(right.iter())
+        .map(|(a, b)| {
+            if a.abs() <= 1e-12 && b.abs() <= 1e-12 {
+                0.0
+            } else {
+                (a - b).abs() / a.abs().max(b.abs()).max(1e-12)
+            }
+        })
+        .fold(0.0, f64::max)
+}
+
+pub fn rotational_constants_diff(left: &Frame, right: &Frame) -> f64 {
+    if left.atoms.len() != right.atoms.len() {
+        return f64::INFINITY;
+    }
+    rotational_constants_diff_values(&rotational_constants(left), &rotational_constants(right))
 }
 
 fn centered_points(frame: &Frame) -> Vec<[f64; 3]> {
@@ -432,6 +652,9 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     if matches!(options.rmsd_threshold_angstrom, Some(value) if value <= 0.0) {
         return Err(SayukiError::new("RMSD threshold must be positive"));
     }
+    if matches!(options.rotational_threshold, Some(value) if value <= 0.0) {
+        return Err(SayukiError::new("rotational threshold must be positive"));
+    }
     if matches!(options.boltzmann_threshold, Some(value) if !(0.0..=1.0).contains(&value)) {
         return Err(SayukiError::new(
             "Boltzmann threshold must be between 0 and 1",
@@ -490,6 +713,9 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     let mut clusters: Vec<Cluster> = Vec::new();
     for frame in selected {
         let fp = distance_fingerprint(&frame);
+        let rot = options
+            .rotational_threshold
+            .map(|_| rotational_constants(&frame));
         let mut matched = None;
 
         for (idx, cluster) in clusters.iter().enumerate() {
@@ -510,6 +736,15 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
                     continue;
                 }
             }
+            if let Some(threshold) = options.rotational_threshold {
+                let delta_rot = rotational_constants_diff_values(
+                    rot.as_ref().expect("rotational constants computed"),
+                    &cluster.rotational_constants,
+                );
+                if delta_rot >= threshold {
+                    continue;
+                }
+            }
             matched = Some(idx);
             break;
         }
@@ -526,6 +761,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
             &clusters,
             options.temperature,
             options.rmsd_threshold_angstrom.is_some(),
+            options.rotational_threshold.is_some(),
         );
         let filtered =
             filter_by_boltzmann_threshold(&mut clusters, &mut stats, options.boltzmann_threshold);
@@ -542,6 +778,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
             &clusters,
             &mut stats,
             options.rmsd_threshold_angstrom.is_some(),
+            options.rotational_threshold.is_some(),
         );
         (stats, filtered)
     } else {
@@ -553,6 +790,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
                 &clusters,
                 options.temperature,
                 options.rmsd_threshold_angstrom.is_some(),
+                options.rotational_threshold.is_some(),
             ),
             0,
         )
@@ -572,6 +810,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         energy_threshold_kcal: options.energy_threshold_kcal,
         energy_window_kcal: options.energy_window_kcal,
         rmsd_threshold_angstrom: options.rmsd_threshold_angstrom,
+        rotational_threshold: options.rotational_threshold,
         boltzmann_threshold: options.boltzmann_threshold,
         temperature: options.temperature,
         topology_mode: options.topology_mode,
@@ -583,6 +822,7 @@ pub fn compute_stats(
     clusters: &[Cluster],
     temperature: f64,
     include_rmsd: bool,
+    include_rot: bool,
 ) -> Vec<ClusterStats> {
     if clusters.is_empty() {
         return Vec::new();
@@ -603,12 +843,14 @@ pub fn compute_stats(
 
     let mut stats = Vec::with_capacity(clusters.len());
     for (idx, cluster) in clusters.iter().enumerate() {
-        let (struct_min_angstrom, rmsd_min_angstrom) = pairwise_minima(clusters, idx, include_rmsd);
+        let (struct_min_angstrom, rmsd_min_angstrom, rot_min_relative) =
+            pairwise_minima(clusters, idx, include_rmsd, include_rot);
         let energy = cluster.representative.energy_hartree.unwrap();
         stats.push(ClusterStats {
             delta_e_kcal: (energy - min_energy) * HARTREE_TO_KCAL_MOL,
             struct_min_angstrom,
             rmsd_min_angstrom,
+            rot_min_relative,
             boltzmann_weight: if partition > 0.0 {
                 Some(weights[idx] / partition)
             } else {
@@ -619,14 +861,20 @@ pub fn compute_stats(
     stats
 }
 
-fn pairwise_minima(clusters: &[Cluster], idx: usize, include_rmsd: bool) -> (f64, Option<f64>) {
+fn pairwise_minima(
+    clusters: &[Cluster],
+    idx: usize,
+    include_rmsd: bool,
+    include_rot: bool,
+) -> (f64, Option<f64>, Option<f64>) {
     if clusters.len() <= 1 {
-        return (0.0, include_rmsd.then_some(0.0));
+        return (0.0, include_rmsd.then_some(0.0), include_rot.then_some(0.0));
     }
 
     let cluster = &clusters[idx];
     let mut best = f64::INFINITY;
     let mut best_rmsd = f64::INFINITY;
+    let mut best_rot = f64::INFINITY;
     for (other_idx, other) in clusters.iter().enumerate() {
         if idx == other_idx {
             continue;
@@ -634,6 +882,12 @@ fn pairwise_minima(clusters: &[Cluster], idx: usize, include_rmsd: bool) -> (f64
         best = best.min(fingerprint_diff(&cluster.fingerprint, &other.fingerprint));
         if include_rmsd {
             best_rmsd = best_rmsd.min(aligned_rmsd(&cluster.representative, &other.representative));
+        }
+        if include_rot {
+            best_rot = best_rot.min(rotational_constants_diff_values(
+                &cluster.rotational_constants,
+                &other.rotational_constants,
+            ));
         }
     }
 
@@ -643,14 +897,26 @@ fn pairwise_minima(clusters: &[Cluster], idx: usize, include_rmsd: bool) -> (f64
     } else {
         None
     };
-    (struct_min, rmsd_min)
+    let rot_min = if include_rot {
+        best_rot.is_finite().then_some(best_rot)
+    } else {
+        None
+    };
+    (struct_min, rmsd_min, rot_min)
 }
 
-fn refresh_pairwise_stats(clusters: &[Cluster], stats: &mut [ClusterStats], include_rmsd: bool) {
+fn refresh_pairwise_stats(
+    clusters: &[Cluster],
+    stats: &mut [ClusterStats],
+    include_rmsd: bool,
+    include_rot: bool,
+) {
     for idx in 0..clusters.len() {
-        let (struct_min_angstrom, rmsd_min_angstrom) = pairwise_minima(clusters, idx, include_rmsd);
+        let (struct_min_angstrom, rmsd_min_angstrom, rot_min_relative) =
+            pairwise_minima(clusters, idx, include_rmsd, include_rot);
         stats[idx].struct_min_angstrom = struct_min_angstrom;
         stats[idx].rmsd_min_angstrom = rmsd_min_angstrom;
+        stats[idx].rot_min_relative = rot_min_relative;
     }
 }
 
@@ -692,6 +958,9 @@ pub fn cluster_comment(index: usize, cluster: &Cluster, stats: &ClusterStats) ->
     ];
     if let Some(rmsd) = stats.rmsd_min_angstrom {
         pieces.push(format!("RMSDmin = {:.6} Angstrom", rmsd));
+    }
+    if let Some(delta_rot) = stats.rot_min_relative {
+        pieces.push(format!("DRmin = {:.6}", delta_rot));
     }
     if let Some(weight) = stats.boltzmann_weight {
         pieces.push(format!("Boltzmann_w = {:.8}", weight));
@@ -745,6 +1014,12 @@ pub fn summary_table(result: &IsostatResult) -> String {
             threshold
         ));
     }
+    if let Some(threshold) = result.rotational_threshold {
+        lines.push(format!(
+            "Rot thresh:   < {} relative rotational-constant difference",
+            threshold
+        ));
+    }
     if result.topology_mode != TopologyMode::Off {
         lines.push(format!(
             "Topology:     {} (scale {})",
@@ -759,24 +1034,19 @@ pub fn summary_table(result: &IsostatResult) -> String {
         ));
     }
     lines.push(String::new());
-    let header = if result.rmsd_threshold_angstrom.is_some() {
-        format!(
-            "{:>4} {:>7} {:>18} {:>14} {:>7} {:>10} {:>11} {:>12}",
-            "#",
-            "frame",
-            "energy(H)",
-            "DE(kcal/mol)",
-            "count",
-            "DGmin(A)",
-            "RMSDmin(A)",
-            "Boltzmann"
-        )
-    } else {
-        format!(
-            "{:>4} {:>7} {:>18} {:>14} {:>7} {:>10} {:>12}",
-            "#", "frame", "energy(H)", "DE(kcal/mol)", "count", "DGmin(A)", "Boltzmann"
-        )
-    };
+    let include_rmsd = result.rmsd_threshold_angstrom.is_some();
+    let include_rot = result.rotational_threshold.is_some();
+    let mut header = format!(
+        "{:>4} {:>7} {:>18} {:>14} {:>7} {:>10}",
+        "#", "frame", "energy(H)", "DE(kcal/mol)", "count", "DGmin(A)"
+    );
+    if include_rmsd {
+        header.push_str(&format!(" {:>11}", "RMSDmin(A)"));
+    }
+    if include_rot {
+        header.push_str(&format!(" {:>10}", "DRmin"));
+    }
+    header.push_str(&format!(" {:>12}", "Boltzmann"));
     lines.push(header.clone());
     lines.push("-".repeat(header.len()));
     for (idx, cluster) in result.clusters.iter().enumerate() {
@@ -785,34 +1055,31 @@ pub fn summary_table(result: &IsostatResult) -> String {
             .boltzmann_weight
             .map(|value| format!("{:.6}", value))
             .unwrap_or_default();
-        if result.rmsd_threshold_angstrom.is_some() {
+        let mut row = format!(
+            "{:>4} {:>7} {:>18.10} {:>14.6} {:>7} {:>10.6}",
+            idx + 1,
+            cluster.representative.source_index,
+            cluster.representative.energy_hartree.unwrap(),
+            stats.delta_e_kcal,
+            cluster.count(),
+            stats.struct_min_angstrom
+        );
+        if include_rmsd {
             let rmsd = stats
                 .rmsd_min_angstrom
                 .map(|value| format!("{:.6}", value))
                 .unwrap_or_default();
-            lines.push(format!(
-                "{:>4} {:>7} {:>18.10} {:>14.6} {:>7} {:>10.6} {:>11} {:>12}",
-                idx + 1,
-                cluster.representative.source_index,
-                cluster.representative.energy_hartree.unwrap(),
-                stats.delta_e_kcal,
-                cluster.count(),
-                stats.struct_min_angstrom,
-                rmsd,
-                weight
-            ));
-        } else {
-            lines.push(format!(
-                "{:>4} {:>7} {:>18.10} {:>14.6} {:>7} {:>10.6} {:>12}",
-                idx + 1,
-                cluster.representative.source_index,
-                cluster.representative.energy_hartree.unwrap(),
-                stats.delta_e_kcal,
-                cluster.count(),
-                stats.struct_min_angstrom,
-                weight
-            ));
+            row.push_str(&format!(" {:>11}", rmsd));
         }
+        if include_rot {
+            let delta_rot = stats
+                .rot_min_relative
+                .map(|value| format!("{:.6}", value))
+                .unwrap_or_default();
+            row.push_str(&format!(" {:>10}", delta_rot));
+        }
+        row.push_str(&format!(" {:>12}", weight));
+        lines.push(row);
     }
     lines.join("\n") + "\n"
 }
@@ -838,11 +1105,22 @@ mod tests {
     }
 
     fn frame_from_points(source_index: usize, energy: f64, points: &[[f64; 3]]) -> Frame {
+        let symbols = vec!["H"; points.len()];
+        frame_from_symbols_points(source_index, energy, &symbols, points)
+    }
+
+    fn frame_from_symbols_points(
+        source_index: usize,
+        energy: f64,
+        symbols: &[&str],
+        points: &[[f64; 3]],
+    ) -> Frame {
         Frame {
-            atoms: points
+            atoms: symbols
                 .iter()
-                .map(|point| Atom {
-                    symbol: "H".to_string(),
+                .zip(points.iter())
+                .map(|(symbol, point)| Atom {
+                    symbol: (*symbol).to_string(),
                     x: point[0],
                     y: point[1],
                     z: point[2],
@@ -896,6 +1174,23 @@ mod tests {
     }
 
     #[test]
+    fn rotational_constants_ignore_translation_and_rotation() {
+        let left = frame_from_symbols_points(
+            1,
+            -1.0,
+            &["C", "H", "H"],
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        );
+        let right = frame_from_symbols_points(
+            2,
+            -1.0,
+            &["C", "H", "H"],
+            &[[5.0, -2.0, 1.0], [5.0, -1.0, 1.0], [4.0, -2.0, 1.0]],
+        );
+        assert!(rotational_constants_diff(&left, &right) < 1e-8);
+    }
+
+    #[test]
     fn rmsd_threshold_splits_mirror_images_with_same_distance_fingerprint() {
         let left = frame_from_points(
             1,
@@ -941,6 +1236,46 @@ mod tests {
         .unwrap();
         assert_eq!(with_rmsd.clusters.len(), 2);
         assert!(with_rmsd.stats[0].rmsd_min_angstrom.unwrap() > 0.1);
+    }
+
+    #[test]
+    fn rotational_threshold_splits_same_distances_with_different_mass_layout() {
+        let left = frame_from_symbols_points(
+            1,
+            -1.0,
+            &["C", "H", "H"],
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        );
+        let right = frame_from_symbols_points(
+            2,
+            -0.9999,
+            &["H", "C", "H"],
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        );
+
+        let without_rot = cluster_frames(
+            &[left.clone(), right.clone()],
+            &IsostatOptions {
+                geom_threshold: 0.001,
+                energy_threshold_kcal: 10.0,
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(without_rot.clusters.len(), 1);
+
+        let with_rot = cluster_frames(
+            &[left, right],
+            &IsostatOptions {
+                geom_threshold: 0.001,
+                energy_threshold_kcal: 10.0,
+                rotational_threshold: Some(0.01),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(with_rot.clusters.len(), 2);
+        assert!(with_rot.stats[0].rot_min_relative.unwrap() > 0.01);
     }
 
     #[test]
