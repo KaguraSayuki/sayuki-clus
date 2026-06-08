@@ -264,6 +264,50 @@ fn cli_isostat_applies_subrmsd_atom_selection() {
 }
 
 #[test]
+fn cli_isostat_writes_pca_report() {
+    let dir = temp_dir("cli-isostat-pca");
+    let input = dir.join("isomers.xyz");
+    let output = dir.join("cluster.xyz");
+    let report = dir.join("report.txt");
+    fs::write(
+        &input,
+        "3\nE=-1.0\nC 0 0 0\nH 1 0 0\nH 0 1 0\n3\nE=-0.999\nC 0 0 0\nH 1.4 0 0\nH 0 1 0\n3\nE=-0.998\nC 0 0 0\nH 1 0 0\nH 0 1.5 0\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--report",
+            report.to_str().unwrap(),
+            "--geom-thresh",
+            "0.001",
+            "--energy-thresh",
+            "0.1",
+            "--pca",
+            "--pccap",
+            "2",
+            "--pcaex",
+            "1",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(read_xyz(output, None).unwrap().len(), 3);
+    let report_text = fs::read_to_string(report).unwrap();
+    assert!(report_text.contains("[pca]"));
+    assert!(report_text.contains("excluded_atoms: 1"));
+    assert!(report_text.contains("feature: sorted_distance_fingerprint"));
+    assert!(report_text.contains("  pc1:"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_isostat_applies_rotational_threshold() {
     let dir = temp_dir("cli-isostat-rot");
     let input = dir.join("isomers.xyz");

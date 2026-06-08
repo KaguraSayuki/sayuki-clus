@@ -22,17 +22,18 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] Phase 3 CREST config, input, constraint, and runtype plumbing exists at
   the CLI/config level.
 - [x] Phase 4 has the first `sample -> isostat` workflow path, split
-  conformer/rotamer outputs, CREGEN-like reports, and subrmsd-style atom subset
-  controls.
+  conformer/rotamer outputs, CREGEN-like reports, subrmsd-style atom subset
+  controls, and distance-fingerprint PCA reports.
 - [ ] Phase 2 and Phase 3 still need real CREST server validation.
-- [ ] Phase 4 still needs optional PCA or cluster-analysis helpers.
+- [ ] Phase 4 still needs fuller cluster-analysis helpers beyond the first PCA
+  report.
 - [ ] Phase 5 still needs more backend adapters, Linux release validation, and
   final promotion from `dev` to `main`.
 
 Current next target:
 
-- [ ] Finish Phase 4 optional PCA controls before moving to backend adapters
-  and release validation.
+- [ ] Decide whether to add fuller cluster-analysis helpers before moving to
+  backend adapters and release validation.
 
 ## Progress Tracker
 
@@ -49,7 +50,7 @@ Current next target:
 - [x] Phase 4 `sample -> isostat` workflow path implemented.
 - [x] Phase 4 optional CREGEN-like text report implemented.
 - [x] Phase 4 optional `subrmsd`-style atom subset controls implemented.
-- [ ] Phase 4 optional PCA controls implemented.
+- [x] Phase 4 optional PCA controls implemented.
 - [ ] Phase 5 ORCA, Gaussian, MOPAC, and Open Babel adapters implemented.
 - [ ] Phase 5 Linux release artifact validated on a server without Rust.
 - [ ] Phase 5 `dev` promoted to `main` and release published.
@@ -76,7 +77,10 @@ Current next target:
   `--topology-reference`.
 - [x] Conformer/rotamer split outputs are available for sample collection.
 - [x] CREGEN-like text reports are available through `--report`.
-- [ ] Optional PCA or cluster-analysis helpers are not implemented.
+- [x] Optional distance-fingerprint PCA coordinates and explained variance are
+  implemented for reports.
+- [ ] Full CREST-style dihedral-angle PCA plus k-Means clustering is not
+  implemented.
 - [x] xTB has a first backend preset.
 - [ ] ORCA, Gaussian, MOPAC, Open Babel, and richer CREST subprocess adapters
   still need dedicated support and server validation.
@@ -160,7 +164,8 @@ sayukiclus sample \
 - [x] Status: conformer/rotamer split outputs implemented.
 - [x] Status: optional reports implemented.
 - [x] Status: subrmsd-style atom subset controls implemented.
-- [ ] Status: optional PCA or cluster-analysis helpers pending.
+- [x] Status: optional PCA report controls implemented.
+- [ ] Status: fuller cluster-analysis helpers pending.
 - [x] Make `isostat` expose explicit sorting modes:
 
 ```bash
@@ -180,8 +185,9 @@ sayukiclus isostat --mode cregen
 - [x] Implement CREGEN-like text reports.
 - [x] Implement `subrmsd`-style atom subset controls for constrained
   geometry/RMSD comparison.
-- [ ] Add optional PCA controls.
-- [ ] Add optional cluster-analysis helpers or reports.
+- [x] Add optional PCA controls.
+- [x] Add PCA coordinates and explained variance to reports.
+- [ ] Add full dihedral-angle PCA plus k-Means style cluster-analysis helpers.
 - [x] Extend `workflow` so it can run `run -> isostat`.
 - [x] Extend `workflow` so it can run `sample -> isostat`.
 - [x] Acceptance gate: example fixtures can produce deterministic
@@ -190,8 +196,9 @@ sayukiclus isostat --mode cregen
   outputs.
 - [x] Acceptance gate: example fixtures can produce a summary table in both
   `fast` and `cregen` modes.
-- [ ] Phase-complete gate: PCA or cluster-analysis controls have tests and
-  documentation.
+- [x] Phase-complete gate: PCA report controls have tests and documentation.
+- [ ] Phase-complete gate: decide whether full k-Means style cluster-analysis
+  belongs before Phase 5.
 
 ### Phase 5: Backend, Packaging, Release
 
@@ -226,10 +233,12 @@ sayukiclus isostat --mode cregen
 - [x] Unit tests cover constraint path handling.
 - [x] Unit tests cover reference topology behavior.
 - [x] Unit tests cover subrmsd-style atom subset parsing and comparison.
+- [x] Unit tests cover PCA report coordinates and atom exclusion parsing.
 - [x] Integration tests cover fake CREST writing `crest_conformers.xyz`.
 - [x] Integration tests cover `sample`.
 - [x] Integration tests cover `sample -> isostat`.
 - [x] Integration tests cover `workflow`.
+- [x] Integration tests cover `isostat --pca --pcaex` report output.
 - [x] CLI smoke target: `sayukiclus sample --dry-run`.
 - [x] CLI smoke target: `sayukiclus isostat --mode cregen`.
 - [x] CLI smoke target: `sayukiclus doctor --crest`.

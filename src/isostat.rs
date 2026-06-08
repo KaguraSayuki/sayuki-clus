@@ -35,6 +35,14 @@ pub fn parse_isostat_mode(raw: &str) -> Result<IsostatMode> {
 }
 
 pub fn parse_atom_selection(raw: &str) -> Result<Vec<usize>> {
+    parse_atom_list(raw, 2, "subrmsd atom selection")
+}
+
+pub fn parse_atom_exclusion(raw: &str) -> Result<Vec<usize>> {
+    parse_atom_list(raw, 1, "PCA atom exclusion")
+}
+
+fn parse_atom_list(raw: &str, min_count: usize, label: &str) -> Result<Vec<usize>> {
     let mut selected = BTreeSet::new();
     for token in raw.replace(',', " ").split_whitespace() {
         let token = token.trim();
@@ -58,10 +66,13 @@ pub fn parse_atom_selection(raw: &str) -> Result<Vec<usize>> {
         }
     }
     let atoms = selected.into_iter().collect::<Vec<_>>();
-    if atoms.len() < 2 {
-        return Err(SayukiError::new(
-            "subrmsd atom selection must contain at least two atoms",
-        ));
+    if atoms.len() < min_count {
+        return Err(SayukiError::new(format!(
+            "{} must contain at least {} atom{}",
+            label,
+            min_count,
+            if min_count == 1 { "" } else { "s" }
+        )));
     }
     Ok(atoms)
 }
@@ -136,6 +147,21 @@ pub struct ClusterStats {
 }
 
 #[derive(Clone, Debug)]
+pub struct PcaClusterCoordinate {
+    pub values: Vec<f64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PcaAnalysis {
+    pub component_count: usize,
+    pub feature_count: usize,
+    pub atom_count: usize,
+    pub excluded_atoms: Option<Vec<usize>>,
+    pub explained_variance: Vec<f64>,
+    pub coordinates: Vec<PcaClusterCoordinate>,
+}
+
+#[derive(Clone, Debug)]
 pub struct IsostatResult {
     pub clusters: Vec<Cluster>,
     pub stats: Vec<ClusterStats>,
@@ -156,6 +182,7 @@ pub struct IsostatResult {
     pub topology_scale: f64,
     pub topology_reference_label: Option<String>,
     pub subrmsd_atoms: Option<Vec<usize>>,
+    pub pca: Option<PcaAnalysis>,
 }
 
 #[derive(Clone, Debug)]
@@ -176,6 +203,9 @@ pub struct IsostatOptions {
     pub topology_reference_path: Option<PathBuf>,
     pub topology_reference_label: Option<String>,
     pub subrmsd_atoms: Option<Vec<usize>>,
+    pub pca: bool,
+    pub pca_components: usize,
+    pub pca_exclude_atoms: Option<Vec<usize>>,
 }
 
 impl Default for IsostatOptions {
@@ -197,6 +227,9 @@ impl Default for IsostatOptions {
             topology_reference_path: None,
             topology_reference_label: None,
             subrmsd_atoms: None,
+            pca: false,
+            pca_components: 2,
+            pca_exclude_atoms: None,
         }
     }
 }
@@ -667,6 +700,256 @@ fn validate_subrmsd_atoms(frames: &[Frame], atoms: Option<&[usize]>) -> Result<O
     Ok(Some(atoms.to_vec()))
 }
 
+fn pca_atom_indices(
+    frame: &Frame,
+    subrmsd_atoms: Option<&[usize]>,
+    excluded_atoms: Option<&[usize]>,
+) -> Result<Vec<usize>> {
+    let mut indices = subrmsd_atoms
+        .map(|atoms| atoms.to_vec())
+        .unwrap_or_else(|| (0..frame.atoms.len()).collect());
+
+    if let Some(excluded_atoms) = excluded_atoms {
+        for &index in excluded_atoms {
+            if index >= frame.atoms.len() {
+                return Err(SayukiError::new(format!(
+                    "PCA excluded atom {} is outside frame {} atom count {}",
+                    index + 1,
+                    frame.source_index,
+                    frame.atoms.len()
+                )));
+            }
+        }
+        let excluded = excluded_atoms.iter().copied().collect::<BTreeSet<_>>();
+        indices.retain(|index| !excluded.contains(index));
+    }
+
+    if indices.len() < 2 {
+        return Err(SayukiError::new(
+            "PCA requires at least two atoms after exclusions",
+        ));
+    }
+    Ok(indices)
+}
+
+fn symmetric_eigen_decomposition(mut matrix: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
+    let n = matrix.len();
+    if n == 0 {
+        return (Vec::new(), Vec::new());
+    }
+
+    let mut vectors = vec![vec![0.0; n]; n];
+    for (idx, row) in vectors.iter_mut().enumerate() {
+        row[idx] = 1.0;
+    }
+
+    for _ in 0..(64 * n * n).max(64) {
+        let mut pivot_p = 0usize;
+        let mut pivot_q = 1usize.min(n - 1);
+        let mut pivot_abs = if n > 1 { matrix[0][pivot_q].abs() } else { 0.0 };
+        for (p, row) in matrix.iter().enumerate() {
+            for (q, value) in row.iter().enumerate().skip(p + 1) {
+                if value.abs() > pivot_abs {
+                    pivot_abs = value.abs();
+                    pivot_p = p;
+                    pivot_q = q;
+                }
+            }
+        }
+        if pivot_abs < 1e-12 || pivot_p == pivot_q {
+            break;
+        }
+
+        let app = matrix[pivot_p][pivot_p];
+        let aqq = matrix[pivot_q][pivot_q];
+        let apq = matrix[pivot_p][pivot_q];
+        let tau = (aqq - app) / (2.0 * apq);
+        let sign = if tau >= 0.0 { 1.0 } else { -1.0 };
+        let t = sign / (tau.abs() + (1.0 + tau * tau).sqrt());
+        let c = 1.0 / (1.0 + t * t).sqrt();
+        let s = t * c;
+
+        for k in 0..n {
+            if k == pivot_p || k == pivot_q {
+                continue;
+            }
+            let mkp = matrix[k][pivot_p];
+            let mkq = matrix[k][pivot_q];
+            let new_kp = c * mkp - s * mkq;
+            let new_kq = s * mkp + c * mkq;
+            matrix[k][pivot_p] = new_kp;
+            matrix[pivot_p][k] = new_kp;
+            matrix[k][pivot_q] = new_kq;
+            matrix[pivot_q][k] = new_kq;
+        }
+
+        matrix[pivot_p][pivot_p] = c * c * app - 2.0 * c * s * apq + s * s * aqq;
+        matrix[pivot_q][pivot_q] = s * s * app + 2.0 * c * s * apq + c * c * aqq;
+        matrix[pivot_p][pivot_q] = 0.0;
+        matrix[pivot_q][pivot_p] = 0.0;
+
+        for row in &mut vectors {
+            let vip = row[pivot_p];
+            let viq = row[pivot_q];
+            row[pivot_p] = c * vip - s * viq;
+            row[pivot_q] = s * vip + c * viq;
+        }
+    }
+
+    let values = (0..n).map(|idx| matrix[idx][idx]).collect::<Vec<_>>();
+    (values, vectors)
+}
+
+fn compute_pca_analysis(
+    clusters: &[Cluster],
+    component_cap: usize,
+    subrmsd_atoms: Option<&[usize]>,
+    excluded_atoms: Option<&[usize]>,
+) -> Result<PcaAnalysis> {
+    if clusters.is_empty() {
+        return Ok(PcaAnalysis {
+            component_count: 0,
+            feature_count: 0,
+            atom_count: 0,
+            excluded_atoms: excluded_atoms.map(|atoms| atoms.to_vec()),
+            explained_variance: Vec::new(),
+            coordinates: Vec::new(),
+        });
+    }
+
+    let atom_indices =
+        pca_atom_indices(&clusters[0].representative, subrmsd_atoms, excluded_atoms)?;
+    let atom_count = atom_indices.len();
+    let feature_count = atom_count.saturating_mul(atom_count.saturating_sub(1)) / 2;
+    let sample_count = clusters.len();
+    let component_count = component_cap
+        .min(sample_count.saturating_sub(1))
+        .min(feature_count);
+
+    let mut features = Vec::with_capacity(sample_count);
+    for cluster in clusters {
+        let current_indices =
+            pca_atom_indices(&cluster.representative, subrmsd_atoms, excluded_atoms)?;
+        if current_indices.len() != atom_indices.len() {
+            return Err(SayukiError::new(
+                "PCA atom selection produced inconsistent feature lengths",
+            ));
+        }
+        features.push(distance_fingerprint_for_atoms(
+            &cluster.representative,
+            &current_indices,
+        ));
+    }
+
+    let mut coordinates = vec![
+        PcaClusterCoordinate {
+            values: vec![0.0; component_count],
+        };
+        sample_count
+    ];
+    if component_count == 0 {
+        return Ok(PcaAnalysis {
+            component_count,
+            feature_count,
+            atom_count,
+            excluded_atoms: excluded_atoms.map(|atoms| atoms.to_vec()),
+            explained_variance: Vec::new(),
+            coordinates,
+        });
+    }
+
+    let mut means = vec![0.0; feature_count];
+    for row in &features {
+        for (idx, value) in row.iter().enumerate() {
+            means[idx] += value;
+        }
+    }
+    for mean in &mut means {
+        *mean /= sample_count as f64;
+    }
+
+    let mut centered = features;
+    for row in &mut centered {
+        for (value, mean) in row.iter_mut().zip(means.iter()) {
+            *value -= mean;
+        }
+    }
+
+    let denominator = (sample_count - 1) as f64;
+    let total_variance = centered
+        .iter()
+        .flat_map(|row| row.iter())
+        .map(|value| value * value)
+        .sum::<f64>()
+        / denominator;
+
+    let mut explained_variance = vec![0.0; component_count];
+    if total_variance <= 1e-20 {
+        return Ok(PcaAnalysis {
+            component_count,
+            feature_count,
+            atom_count,
+            excluded_atoms: excluded_atoms.map(|atoms| atoms.to_vec()),
+            explained_variance,
+            coordinates,
+        });
+    }
+
+    let mut gram = vec![vec![0.0; sample_count]; sample_count];
+    for i in 0..sample_count {
+        for j in i..sample_count {
+            let dot = centered[i]
+                .iter()
+                .zip(centered[j].iter())
+                .map(|(left, right)| left * right)
+                .sum::<f64>()
+                / denominator;
+            gram[i][j] = dot;
+            gram[j][i] = dot;
+        }
+    }
+
+    let (eigenvalues, eigenvectors) = symmetric_eigen_decomposition(gram);
+    let mut order = (0..eigenvalues.len()).collect::<Vec<_>>();
+    order.sort_by(|&left, &right| {
+        eigenvalues[right]
+            .partial_cmp(&eigenvalues[left])
+            .unwrap_or(Ordering::Equal)
+    });
+
+    for (component_idx, eigen_idx) in order.into_iter().take(component_count).enumerate() {
+        let eigenvalue = eigenvalues[eigen_idx].max(0.0);
+        explained_variance[component_idx] = eigenvalue / total_variance;
+        let scale = (eigenvalue * denominator).sqrt();
+        let mut values = (0..sample_count)
+            .map(|row| eigenvectors[row][eigen_idx] * scale)
+            .collect::<Vec<_>>();
+        if let Some((sign_idx, _)) = values
+            .iter()
+            .enumerate()
+            .max_by(|(_, left), (_, right)| left.abs().partial_cmp(&right.abs()).unwrap())
+        {
+            if values[sign_idx] < 0.0 {
+                for value in &mut values {
+                    *value = -*value;
+                }
+            }
+        }
+        for (row_idx, value) in values.into_iter().enumerate() {
+            coordinates[row_idx].values[component_idx] = value;
+        }
+    }
+
+    Ok(PcaAnalysis {
+        component_count,
+        feature_count,
+        atom_count,
+        excluded_atoms: excluded_atoms.map(|atoms| atoms.to_vec()),
+        explained_variance,
+        coordinates,
+    })
+}
+
 fn require_energies(frames: &[Frame]) -> Result<()> {
     let missing = frames
         .iter()
@@ -851,6 +1134,9 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     if options.topology_scale <= 0.0 {
         return Err(SayukiError::new("topology scale must be positive"));
     }
+    if options.pca && options.pca_components == 0 {
+        return Err(SayukiError::new("PCA component cap must be positive"));
+    }
 
     require_energies(frames)?;
     let subrmsd_atoms = validate_subrmsd_atoms(frames, options.subrmsd_atoms.as_deref())?;
@@ -995,6 +1281,17 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         )
     };
 
+    let pca = if options.pca {
+        Some(compute_pca_analysis(
+            &clusters,
+            options.pca_components,
+            subrmsd_atoms.as_deref(),
+            options.pca_exclude_atoms.as_deref(),
+        )?)
+    } else {
+        None
+    };
+
     Ok(IsostatResult {
         clusters,
         stats,
@@ -1017,6 +1314,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         topology_scale: options.topology_scale,
         topology_reference_label,
         subrmsd_atoms,
+        pca,
     })
 }
 
@@ -1230,6 +1528,28 @@ pub fn summary_table(result: &IsostatResult) -> String {
             atom_selection_label(atoms)
         ));
     }
+    if let Some(pca) = &result.pca {
+        let explained = if pca.explained_variance.is_empty() {
+            "n/a".to_string()
+        } else {
+            pca.explained_variance
+                .iter()
+                .map(|value| format!("{:.4}", value))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let mut detail = format!(
+            "{} PC(s), {} distance features, explained {}",
+            pca.component_count, pca.feature_count, explained
+        );
+        if let Some(excluded) = &pca.excluded_atoms {
+            detail.push_str(&format!(
+                ", excluded atoms {}",
+                atom_selection_label(excluded)
+            ));
+        }
+        lines.push(format!("PCA:          {}", detail));
+    }
     if let Some(threshold) = result.rotational_threshold {
         lines.push(format!(
             "Rot thresh:   < {} relative rotational-constant difference",
@@ -1267,6 +1587,14 @@ pub fn summary_table(result: &IsostatResult) -> String {
         header.push_str(&format!(" {:>10}", "DRmin"));
     }
     header.push_str(&format!(" {:>12}", "Boltzmann"));
+    let pca_columns = result
+        .pca
+        .as_ref()
+        .map(|analysis| analysis.component_count.min(2))
+        .unwrap_or(0);
+    for component_idx in 0..pca_columns {
+        header.push_str(&format!(" {:>12}", format!("PC{}", component_idx + 1)));
+    }
     lines.push(header.clone());
     lines.push("-".repeat(header.len()));
     for (idx, cluster) in result.clusters.iter().enumerate() {
@@ -1299,6 +1627,12 @@ pub fn summary_table(result: &IsostatResult) -> String {
             row.push_str(&format!(" {:>10}", delta_rot));
         }
         row.push_str(&format!(" {:>12}", weight));
+        if let Some(pca) = &result.pca {
+            for component_idx in 0..pca_columns {
+                let value = pca.coordinates[idx].values[component_idx];
+                row.push_str(&format!(" {:>12.6}", value));
+            }
+        }
         lines.push(row);
     }
     lines.join("\n") + "\n"
@@ -1379,6 +1713,34 @@ pub fn report_text(
         result.topology_reference_label.as_deref().unwrap_or("n/a")
     ));
     lines.push(String::new());
+    if let Some(pca) = &result.pca {
+        lines.push("[pca]".to_string());
+        lines.push("enabled: true".to_string());
+        lines.push("feature: sorted_distance_fingerprint".to_string());
+        lines.push(format!("components: {}", pca.component_count));
+        lines.push(format!("feature_count: {}", pca.feature_count));
+        lines.push(format!("atom_count: {}", pca.atom_count));
+        lines.push(format!(
+            "excluded_atoms: {}",
+            pca.excluded_atoms
+                .as_deref()
+                .map(atom_selection_label)
+                .unwrap_or_else(|| "n/a".to_string())
+        ));
+        lines.push(format!(
+            "explained_variance: {}",
+            if pca.explained_variance.is_empty() {
+                "n/a".to_string()
+            } else {
+                pca.explained_variance
+                    .iter()
+                    .map(|value| format!("{:.8}", value))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            }
+        ));
+        lines.push(String::new());
+    }
     lines.push("[clusters]".to_string());
     for (idx, cluster) in result.clusters.iter().enumerate() {
         let stats = &result.stats[idx];
@@ -1431,6 +1793,11 @@ pub fn report_text(
                 .map(|weight| format!("{:.8}", weight))
                 .unwrap_or_else(|| "n/a".to_string())
         ));
+        if let Some(pca) = &result.pca {
+            for (component_idx, value) in pca.coordinates[idx].values.iter().enumerate() {
+                lines.push(format!("  pc{}: {:.8}", component_idx + 1, value));
+            }
+        }
     }
     lines.push(String::new());
     lines.join("\n")
@@ -1810,6 +2177,56 @@ mod tests {
         assert_eq!(parse_atom_selection("1-3, 5 3").unwrap(), vec![0, 1, 2, 4]);
         let err = parse_atom_selection("3-1").unwrap_err();
         assert!(err.to_string().contains("ascending"));
+    }
+
+    #[test]
+    fn pca_analysis_reports_cluster_coordinates() {
+        let frames = vec![
+            frame_from_symbols_points(
+                1,
+                -1.0,
+                &["C", "H", "H"],
+                &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            ),
+            frame_from_symbols_points(
+                2,
+                -0.999,
+                &["C", "H", "H"],
+                &[[0.0, 0.0, 0.0], [1.4, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            ),
+            frame_from_symbols_points(
+                3,
+                -0.998,
+                &["C", "H", "H"],
+                &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.5, 0.0]],
+            ),
+        ];
+        let result = cluster_frames(
+            &frames,
+            &IsostatOptions {
+                geom_threshold: 0.001,
+                energy_threshold_kcal: 0.1,
+                pca: true,
+                pca_components: 2,
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        let pca = result.pca.as_ref().unwrap();
+        assert_eq!(pca.component_count, 2);
+        assert_eq!(pca.feature_count, 3);
+        assert_eq!(pca.coordinates.len(), 3);
+        let explained_total: f64 = pca.explained_variance.iter().sum();
+        assert!((explained_total - 1.0).abs() < 1e-8);
+        let report = report_text(&result, None, None);
+        assert!(report.contains("[pca]"));
+        assert!(report.contains("feature: sorted_distance_fingerprint"));
+        assert!(report.contains("  pc1:"));
+    }
+
+    #[test]
+    fn pca_exclusion_accepts_single_atom() {
+        assert_eq!(parse_atom_exclusion("1").unwrap(), vec![0]);
     }
 
     #[test]

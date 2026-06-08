@@ -35,6 +35,7 @@ cargo run -- isostat --geom-thresh 0.1 --energy-thresh 0.25 -T 298.15
 cargo run -- isostat --energy-window 6.0 --rmsd-thresh 0.25 --rot-thresh 0.01 --boltzmann-thresh 0.01 --topology-check filter
 cargo run -- isostat --mode cregen --topology-reference input.xyz
 cargo run -- isostat --subrmsd-atoms 2-30 --rmsd-thresh 0.25
+cargo run -- isostat --pca --pccap 2 --pcaex 1-5 --report isostat-report.txt
 cargo run -- isostat --report isostat-report.txt
 ```
 
@@ -67,6 +68,13 @@ normal all-structure data.
 Use `--report isostat-report.txt` to write a CREGEN-like text report with
 filter counts, thresholds, cluster representatives, member frame indices, and
 Boltzmann weights.
+Use `--pca` to add a lightweight cluster-analysis section to the summary and
+report. This first implementation performs PCA on SayukiClus sorted
+distance-fingerprint features for the final cluster representatives. Use
+`--pccap 2` or `--pca-components 2` to cap reported components, and
+`--pcaex 1-5` or `--pca-exclude-atoms 1-5` to exclude atoms from the PCA setup.
+It is a practical CREGEN-like report aid, not a full replacement for CREST's
+dihedral-angle PCA plus k-Means clustering.
 
 `--mode fast` is the default distance-matrix sorter. `--mode cregen` currently
 uses the same stable implementation while marking the run as the CREGEN-style
@@ -145,6 +153,9 @@ temperature = 298.15
 # energy_window = 6.0
 # rmsd_thresh = 0.25
 # subrmsd_atoms = "2-30"
+# pca = true
+# pca_components = 2
+# pca_exclude_atoms = "1-5"
 # rot_thresh = 0.01
 # boltzmann_thresh = 0.01
 # topology_check = "filter"
@@ -290,6 +301,7 @@ Implemented:
 - explicit topology reference/origin structure for topology filtering
 - subrmsd-style atom subset control for constrained geometry/RMSD comparison
 - CREGEN-like isostat text reports
+- PCA coordinates and explained variance in isostat summaries/reports
 - energy sorting
 - Boltzmann weights
 - directory-independent batch runner

@@ -1,4 +1,6 @@
-use crate::isostat::{parse_atom_selection, parse_isostat_mode, IsostatOptions, TopologyMode};
+use crate::isostat::{
+    parse_atom_exclusion, parse_atom_selection, parse_isostat_mode, IsostatOptions, TopologyMode,
+};
 use crate::run::{RunBackend, RunOptions};
 use crate::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
@@ -276,6 +278,19 @@ impl SayukiConfig {
         )? {
             if !value.is_empty() {
                 options.subrmsd_atoms = Some(parse_atom_selection(&value.join(","))?);
+            }
+        }
+        if let Some(value) = self.bool("isostat", &["pca", "cluster_analysis"])? {
+            options.pca = value;
+        }
+        if let Some(value) = self.usize("isostat", &["pca_components", "pccap", "pc_cap"])? {
+            options.pca_components = value;
+        }
+        if let Some(value) =
+            self.string_list("isostat", &["pca_exclude_atoms", "pcaex", "pca_exclude"])?
+        {
+            if !value.is_empty() {
+                options.pca_exclude_atoms = Some(parse_atom_exclusion(&value.join(","))?);
             }
         }
         if let Some(value) =
@@ -720,6 +735,9 @@ mod tests {
             topology_reference = "ref.xyz"
             energy_keys = ["E", "Energy"]
             subrmsd_atoms = "2-4,6"
+            pca = true
+            pca_components = 2
+            pca_exclude_atoms = "1"
             report = "isostat-report.txt"
 
             [workflow]
@@ -779,6 +797,9 @@ mod tests {
         assert_eq!(iso.topology_reference_path, Some(PathBuf::from("ref.xyz")));
         assert_eq!(iso.energy_keys.as_ref().unwrap().len(), 2);
         assert_eq!(iso.subrmsd_atoms, Some(vec![1, 2, 3, 5]));
+        assert!(iso.pca);
+        assert_eq!(iso.pca_components, 2);
+        assert_eq!(iso.pca_exclude_atoms, Some(vec![0]));
         assert_eq!(
             cfg.workflow_output().unwrap(),
             Some(PathBuf::from("cluster.xyz"))
