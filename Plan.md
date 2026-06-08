@@ -27,8 +27,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [ ] Phase 2 and Phase 3 still need real CREST server validation.
 - [ ] Phase 4 still needs fuller cluster-analysis helpers beyond the first PCA
   report.
-- [ ] Phase 5 still needs more backend adapters, Linux release validation, and
-  final promotion from `dev` to `main`.
+- [ ] Phase 5 still needs Open Babel adapter work, Linux release validation,
+  and final promotion from `dev` to `main`.
 - [ ] Shermo thermochemistry/free-energy replacement is not in scope yet;
   keep Shermo as an external companion until a dedicated thermochemistry module
   is designed and validated.
@@ -37,8 +37,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 
 Current next target:
 
-- [ ] Decide whether to add fuller cluster-analysis helpers before moving to
-  backend adapters and release validation.
+- [ ] Decide whether Open Babel adapter work or fuller cluster-analysis helpers
+  should be next before release validation.
 
 ## Progress Tracker
 
@@ -56,8 +56,8 @@ Current next target:
 - [x] Phase 4 optional CREGEN-like text report implemented.
 - [x] Phase 4 optional `subrmsd`-style atom subset controls implemented.
 - [x] Phase 4 optional PCA controls implemented.
-- [ ] Phase 5 ORCA, Gaussian, MOPAC, and Open Babel adapters implemented.
-  ORCA and Gaussian are implemented; MOPAC and Open Babel are still pending.
+- [x] Phase 5 ORCA, Gaussian, and MOPAC first backend presets implemented.
+- [ ] Phase 5 Open Babel adapter implemented.
 - [ ] Phase 5 Linux release artifact validated on a server without Rust.
 - [ ] Phase 5 `dev` promoted to `main` and release published.
 - [ ] Deferred Shermo interop/replacement plan written.
@@ -90,8 +90,10 @@ Current next target:
 - [ ] Full CREST-style dihedral-angle PCA plus k-Means clustering is not
   implemented.
 - [x] xTB has a first backend preset.
-- [ ] MOPAC, Open Babel, and richer CREST subprocess adapters still need
-  dedicated support and server validation.
+- [x] MOPAC has a first generated-input backend preset with `.out`/`.arc`
+  collection, coordinate recovery, and kcal/mol heat-of-formation conversion.
+- [ ] Open Babel and richer CREST subprocess adapters still need dedicated
+  support and server validation.
 - [x] Gaussian has a first route-agnostic job preset with checkpoint control,
   common SCF/MP2-5/CC/TDDFT energy extraction, coordinate parsing, single-point
   fallback geometry, and Error termination detection.
@@ -237,7 +239,7 @@ sayukiclus isostat --mode cregen
 
 ### Phase 5: Backend, Packaging, Release
 
-- [ ] Status: backend adapter expansion pending.
+- [ ] Status: backend adapter expansion partially complete.
 - [ ] Status: Linux no-Rust release validation pending.
 - [ ] Status: release promotion pending.
 - [x] Keep backend-specific command construction out of the generic scheduler
@@ -245,7 +247,7 @@ sayukiclus isostat --mode cregen
 - [x] Add first xTB optimization preset.
 - [x] Add dedicated ORCA adapter under backend submodules.
 - [x] Add dedicated Gaussian adapter under backend submodules.
-- [ ] Add dedicated MOPAC adapter under backend submodules.
+- [x] Add dedicated MOPAC adapter under backend submodules.
 - [ ] Add dedicated Open Babel adapter under backend submodules.
 - [ ] Add richer CREST subprocess adapter or wrapper where it belongs outside
   the generic per-frame runner.

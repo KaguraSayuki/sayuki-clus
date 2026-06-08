@@ -2,11 +2,13 @@ use super::RunOptions;
 use crate::xyz::{parse_float, write_plain_xyz, Atom, Frame};
 use crate::{Result, SayukiError};
 use std::env;
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 const XTB_ENERGY_REGEX: &str = r"(?i)TOTAL ENERGY\s+([-+0-9.EeDd]+)";
 const ORCA_ENERGY_REGEX: &str = r"(?i)FINAL SINGLE POINT ENERGY\s+([-+0-9.EeDd]+)";
 const GAUSSIAN_ENERGY_REGEX: &str = r"(?i)(?:SCF Done:\s+E\([^)]+\)\s*=|EUMP[23]\s*=|UMP4\([^)]*\)\s*=|\bMP5\s*=|E\(CORR\)\s*=|CCSD\(T\)\s*=|Total Energy,\s*E\(TD-HF/TD-DFT\)\s*=)\s*([-+0-9.EeDd]+)";
+const MOPAC_ENERGY_REGEX: &str = r"(?i)FINAL HEAT OF FORMATION\s*=\s*([-+0-9.EeDd]+)\s*KCAL";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunBackend {
@@ -14,6 +16,7 @@ pub enum RunBackend {
     Xtb,
     Orca,
     Gaussian,
+    Mopac,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -321,6 +324,116 @@ fn build_gaussian_command(options: &RunOptions) -> Result<String> {
     Ok(command)
 }
 
+fn keyword_present(keywords: &str, wanted: &str) -> bool {
+    keywords.split_whitespace().any(|item| {
+        let name = item
+            .split_once('=')
+            .map(|(name, _)| name)
+            .unwrap_or(item)
+            .trim_matches(|ch: char| !ch.is_ascii_alphanumeric());
+        name.eq_ignore_ascii_case(wanted)
+    })
+}
+
+fn mopac_spin_keyword(multiplicity: i32) -> String {
+    let spin_twice = multiplicity - 1;
+    if spin_twice % 2 == 0 {
+        format!("MS={}", spin_twice / 2)
+    } else {
+        format!("MS={}.5", spin_twice / 2)
+    }
+}
+
+fn build_mopac_keywords(options: &RunOptions, spin: FrameSpinState) -> Result<String> {
+    let trimmed = options.mopac_keywords.trim();
+    if trimmed.is_empty() {
+        return Err(SayukiError::new("--mopac-keywords cannot be empty"));
+    }
+    if spin.multiplicity < 1 {
+        return Err(SayukiError::new("--multiplicity must be positive"));
+    }
+
+    let mut keywords = trimmed.to_string();
+    if spin.charge != 0 && !keyword_present(&keywords, "CHARGE") {
+        keywords.push_str(&format!(" CHARGE={}", spin.charge));
+    }
+    if spin.multiplicity > 1 && !keyword_present(&keywords, "MS") {
+        keywords.push(' ');
+        keywords.push_str(&mopac_spin_keyword(spin.multiplicity));
+    }
+    if (spin.uhf > 0 || spin.multiplicity > 1) && !keyword_present(&keywords, "UHF") {
+        keywords.push_str(" UHF");
+    }
+    Ok(keywords)
+}
+
+fn build_mopac_input(options: &RunOptions, frame: &Frame, spin: FrameSpinState) -> Result<String> {
+    generated_input_path(&options.mopac_input, "--mopac-input-name")?;
+
+    let mut text = String::new();
+    text.push_str(&build_mopac_keywords(options, spin)?);
+    text.push('\n');
+    let title = options.mopac_title.trim();
+    text.push_str(if title.is_empty() {
+        "SayukiClus frame"
+    } else {
+        title
+    });
+    text.push('\n');
+    text.push_str(&format!("source_index={}\n", frame.source_index));
+    for atom in &frame.atoms {
+        text.push_str(&format!(
+            "{:<3} {:>16.8} 1 {:>16.8} 1 {:>16.8} 1\n",
+            atom.symbol, atom.x, atom.y, atom.z
+        ));
+    }
+
+    let extra = options.mopac_extra_lines.trim();
+    if !extra.is_empty() {
+        text.push_str(extra);
+        if !extra.ends_with('\n') {
+            text.push('\n');
+        }
+    }
+    Ok(text)
+}
+
+fn mopac_output_stem(input: &Path) -> PathBuf {
+    let mut output = input.to_path_buf();
+    if matches!(
+        input.extension().and_then(|ext| ext.to_str()),
+        Some(ext) if ext.eq_ignore_ascii_case("mop")
+            || ext.eq_ignore_ascii_case("dat")
+            || ext.eq_ignore_ascii_case("arc")
+    ) {
+        output.set_extension("");
+    }
+    output
+}
+
+fn build_mopac_command(options: &RunOptions) -> Result<String> {
+    let input = generated_input_path(&options.mopac_input, "--mopac-input-name")?;
+    let mut command = options.mopac_bin.trim().to_string();
+    if command.is_empty() {
+        return Err(SayukiError::new("--mopac-bin cannot be empty"));
+    }
+    command.push(' ');
+    command.push_str(&shell_word(&input.to_string_lossy()));
+    let stem = mopac_output_stem(&input);
+    let out = stem.with_extension("out").to_string_lossy().to_string();
+    let arc = stem.with_extension("arc").to_string_lossy().to_string();
+    command.push_str(" && if test -f ");
+    command.push_str(&shell_word(&out));
+    command.push_str("; then cat ");
+    command.push_str(&shell_word(&out));
+    command.push_str("; fi && if test -f ");
+    command.push_str(&shell_word(&arc));
+    command.push_str("; then cat ");
+    command.push_str(&shell_word(&arc));
+    command.push_str("; fi");
+    Ok(command)
+}
+
 pub(crate) fn backend_input_files(
     options: &RunOptions,
     spin: FrameSpinState,
@@ -336,6 +449,10 @@ pub(crate) fn backend_input_files(
             generated_input_path(&options.gaussian_input, "--gaussian-input-name")?,
             build_gaussian_input(options, frame, spin)?,
         )]),
+        RunBackend::Mopac => Ok(vec![(
+            generated_input_path(&options.mopac_input, "--mopac-input-name")?,
+            build_mopac_input(options, frame, spin)?,
+        )]),
     }
 }
 
@@ -344,36 +461,58 @@ pub(crate) fn backend_log_failure(options: &RunOptions, log_text: &str) -> Optio
         RunBackend::Gaussian if log_text.contains("Error termination") => {
             Some("Gaussian reported Error termination".to_string())
         }
+        RunBackend::Mopac
+            if log_text.contains("CALCULATION ABANDONED")
+                || log_text.contains("UNABLE TO ACHIEVE SCF")
+                || log_text.contains("NOT ENOUGH TIME FOR ANOTHER CYCLE") =>
+        {
+            Some("MOPAC reported an unsuccessful calculation".to_string())
+        }
         _ => None,
     }
 }
 
 pub(crate) fn finalize_backend_result(
     options: &RunOptions,
-    _frame_dir: &Path,
+    frame_dir: &Path,
     result_path: &Path,
     input_frame: &Frame,
     log_text: &str,
 ) -> Result<()> {
-    if options.backend != RunBackend::Gaussian || result_path.exists() {
+    if result_path.exists() {
         return Ok(());
     }
-    let mut result_frame = gaussian_frame_from_log(log_text, input_frame).unwrap_or_else(|| {
-        let mut frame = input_frame.clone();
-        if !frame.comment.contains("Gaussian") {
-            frame.comment = if frame.comment.trim().is_empty() {
-                "Gaussian single-point fallback geometry".to_string()
-            } else {
-                format!(
-                    "{} Gaussian single-point fallback geometry",
-                    frame.comment.trim()
-                )
-            };
+    match options.backend {
+        RunBackend::Gaussian => {
+            let mut result_frame =
+                gaussian_frame_from_log(log_text, input_frame).unwrap_or_else(|| {
+                    fallback_frame(input_frame, "Gaussian single-point fallback geometry")
+                });
+            result_frame.source_index = input_frame.source_index;
+            write_plain_xyz(result_path, &[result_frame])
         }
-        frame
-    });
-    result_frame.source_index = input_frame.source_index;
-    write_plain_xyz(result_path, &[result_frame])
+        RunBackend::Mopac => {
+            let mut output_text = log_text.to_string();
+            let stem = mopac_output_stem(&generated_input_path(
+                &options.mopac_input,
+                "--mopac-input-name",
+            )?);
+            for path in [
+                frame_dir.join(stem.with_extension("out")),
+                frame_dir.join(stem.with_extension("arc")),
+            ] {
+                if let Ok(text) = fs::read_to_string(path) {
+                    output_text.push('\n');
+                    output_text.push_str(&text);
+                }
+            }
+            let mut result_frame = mopac_frame_from_text(&output_text, input_frame)
+                .unwrap_or_else(|| fallback_frame(input_frame, "MOPAC fallback geometry"));
+            result_frame.source_index = input_frame.source_index;
+            write_plain_xyz(result_path, &[result_frame])
+        }
+        _ => Ok(()),
+    }
 }
 
 pub(crate) fn resolve_run_options(options: &RunOptions) -> Result<RunOptions> {
@@ -426,6 +565,29 @@ pub(crate) fn resolve_run_options(options: &RunOptions) -> Result<RunOptions> {
                 resolved.energy_regex = Some(GAUSSIAN_ENERGY_REGEX.to_string());
             }
         }
+        RunBackend::Mopac => {
+            generated_input_path(&resolved.mopac_input, "--mopac-input-name")?;
+            build_mopac_keywords(
+                &resolved,
+                FrameSpinState {
+                    charge: resolved.charge.unwrap_or(0),
+                    multiplicity: resolved.multiplicity.unwrap_or(1),
+                    uhf: resolved.uhf.unwrap_or(0),
+                },
+            )?;
+            if resolved.command_template.trim().is_empty() {
+                resolved.command_template = build_mopac_command(&resolved)?;
+            }
+            if resolved.result_xyz == "input.xyz" {
+                resolved.result_xyz = "mopac.xyz".to_string();
+            }
+            if resolved.energy_regex.is_none() {
+                resolved.energy_regex = Some(MOPAC_ENERGY_REGEX.to_string());
+            }
+            if !resolved.energy_unit_explicit {
+                resolved.energy_unit = super::EnergyUnit::KcalMol;
+            }
+        }
     }
 
     if resolved.command_template.trim().is_empty() {
@@ -435,6 +597,18 @@ pub(crate) fn resolve_run_options(options: &RunOptions) -> Result<RunOptions> {
     }
 
     Ok(resolved)
+}
+
+fn fallback_frame(input_frame: &Frame, note: &str) -> Frame {
+    let mut frame = input_frame.clone();
+    if !frame.comment.contains(note) {
+        frame.comment = if frame.comment.trim().is_empty() {
+            note.to_string()
+        } else {
+            format!("{} {}", frame.comment.trim(), note)
+        };
+    }
+    frame
 }
 
 fn gaussian_frame_from_log(log_text: &str, input_frame: &Frame) -> Option<Frame> {
@@ -515,6 +689,108 @@ fn parse_gaussian_orientation_block(
         })
         .collect::<Vec<_>>()
         .into()
+}
+
+fn mopac_frame_from_text(text: &str, input_frame: &Frame) -> Option<Frame> {
+    let atoms = last_mopac_coordinate_block(text, input_frame)?;
+    let mut frame = input_frame.clone();
+    frame.atoms = atoms;
+    Some(frame)
+}
+
+fn last_mopac_coordinate_block(text: &str, input_frame: &Frame) -> Option<Vec<Atom>> {
+    let mut last = None;
+    let mut current = Vec::new();
+    let expected = input_frame.atoms.len();
+    for line in text.lines() {
+        if let Some(atom) = parse_mopac_atom_line(line) {
+            current.push(atom);
+            if current.len() == expected {
+                last = Some(symbols_from_input(current.clone(), input_frame));
+                current.clear();
+            }
+        } else if !current.is_empty() {
+            current.clear();
+        }
+    }
+    last
+}
+
+fn symbols_from_input(mut atoms: Vec<Atom>, input_frame: &Frame) -> Vec<Atom> {
+    if atoms.len() == input_frame.atoms.len() {
+        for (atom, input) in atoms.iter_mut().zip(&input_frame.atoms) {
+            if atom.symbol == "X" {
+                atom.symbol = input.symbol.clone();
+            }
+        }
+    }
+    atoms
+}
+
+fn parse_mopac_atom_line(line: &str) -> Option<Atom> {
+    let parts = line.split_whitespace().collect::<Vec<_>>();
+    if parts.len() < 4 {
+        return None;
+    }
+
+    if let Some(symbol) = parse_atom_symbol(parts[0]) {
+        if let Some((x, y, z)) = parse_coordinate_triplet(&parts, 1, 3, 5) {
+            return Some(atom(symbol, x, y, z));
+        }
+        if let Some((x, y, z)) = parse_coordinate_triplet(&parts, 1, 2, 3) {
+            return Some(atom(symbol, x, y, z));
+        }
+    }
+
+    if parts[0].parse::<usize>().is_ok() && parts.len() >= 5 {
+        if let Some(symbol) = parse_atom_symbol(parts[1]) {
+            if let Some((x, y, z)) = parse_coordinate_triplet(&parts, 2, 4, 6) {
+                return Some(atom(symbol, x, y, z));
+            }
+            if let Some((x, y, z)) = parse_coordinate_triplet(&parts, 2, 3, 4) {
+                return Some(atom(symbol, x, y, z));
+            }
+        }
+    }
+
+    None
+}
+
+fn parse_atom_symbol(raw: &str) -> Option<String> {
+    if let Ok(number) = raw.parse::<usize>() {
+        return atomic_number_symbol(number).map(|symbol| symbol.to_string());
+    }
+    let symbol = raw
+        .trim_matches(|ch: char| !ch.is_ascii_alphabetic())
+        .split_once('(')
+        .map(|(symbol, _)| symbol)
+        .unwrap_or(raw);
+    if symbol.is_empty() || symbol.len() > 3 || !symbol.chars().all(|ch| ch.is_ascii_alphabetic()) {
+        return None;
+    }
+    Some(symbol.to_string())
+}
+
+fn parse_coordinate_triplet(
+    parts: &[&str],
+    x_index: usize,
+    y_index: usize,
+    z_index: usize,
+) -> Option<(f64, f64, f64)> {
+    let x = parse_float(parts.get(x_index)?).ok()?;
+    let y = parse_float(parts.get(y_index)?).ok()?;
+    let z = parse_float(parts.get(z_index)?).ok()?;
+    Some((x, y, z))
+}
+
+fn atom(symbol: String, x: f64, y: f64, z: f64) -> Atom {
+    Atom {
+        symbol,
+        x,
+        y,
+        z,
+        extra: Vec::new(),
+    }
 }
 
 fn atomic_number_symbol(number: usize) -> Option<&'static str> {
@@ -679,6 +955,45 @@ mod tests {
     }
 
     #[test]
+    fn mopac_backend_supplies_input_command_result_energy_regex_and_unit() {
+        let options = RunOptions {
+            backend: RunBackend::Mopac,
+            mopac_bin: "mopac".to_string(),
+            mopac_keywords: "PM6 PRECISE".to_string(),
+            mopac_input: "sayuki.mop".to_string(),
+            mopac_title: "Sayuki MOPAC".to_string(),
+            mopac_extra_lines: "SYMMETRY".to_string(),
+            charge: Some(-1),
+            multiplicity: Some(2),
+            ..RunOptions::default()
+        };
+        let resolved = resolve_run_options(&options).unwrap();
+        assert!(resolved.command_template.starts_with("mopac sayuki.mop"));
+        assert!(resolved.command_template.contains("sayuki.out"));
+        assert!(resolved.command_template.contains("sayuki.arc"));
+        assert_eq!(resolved.result_xyz, "mopac.xyz");
+        assert_eq!(resolved.energy_regex.as_deref(), Some(MOPAC_ENERGY_REGEX));
+        assert_eq!(resolved.energy_unit, crate::run::EnergyUnit::KcalMol);
+
+        let frame = one_atom_frame();
+        let input = backend_input_files(
+            &resolved,
+            FrameSpinState {
+                charge: -1,
+                multiplicity: 2,
+                uhf: 1,
+            },
+            &frame,
+        )
+        .unwrap();
+        assert_eq!(input[0].0, PathBuf::from("sayuki.mop"));
+        assert!(input[0].1.contains("PM6 PRECISE CHARGE=-1 MS=0.5 UHF"));
+        assert!(input[0].1.contains("Sayuki MOPAC"));
+        assert!(input[0].1.contains("H         0.00000000 1"));
+        assert!(input[0].1.contains("SYMMETRY"));
+    }
+
+    #[test]
     fn rejects_zero_jobs() {
         let options = RunOptions {
             command_template: "true".to_string(),
@@ -786,6 +1101,49 @@ mod tests {
         let frame = gaussian_frame_from_log(log, &input).unwrap();
         assert_eq!(frame.atoms[0].symbol, "H");
         assert_eq!(frame.atoms[1].z, 1.25);
+    }
+
+    #[test]
+    fn parses_last_mopac_coordinate_block() {
+        let input = Frame {
+            atoms: vec![
+                Atom {
+                    symbol: "O".to_string(),
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                    extra: Vec::new(),
+                },
+                Atom {
+                    symbol: "H".to_string(),
+                    x: 0.0,
+                    y: 0.0,
+                    z: 1.0,
+                    extra: Vec::new(),
+                },
+            ],
+            comment: "0 1".to_string(),
+            source_index: 1,
+            energy_hartree: None,
+            charge: Some(0),
+            multiplicity: Some(1),
+            metadata: Default::default(),
+        };
+        let text = r#"
+          CARTESIAN COORDINATES
+          NO.       ATOM         X         Y         Z
+           1         O        0.0000    0.0000    0.0000
+           2         H        0.0000    0.0000    1.0000
+        PM7
+        archived geometry
+        source_index=1
+        O      0.100000 1 0.200000 1 0.300000 1
+        H      0.400000 1 0.500000 1 1.600000 1
+        "#;
+        let frame = mopac_frame_from_text(text, &input).unwrap();
+        assert_eq!(frame.atoms[0].symbol, "O");
+        assert_eq!(frame.atoms[0].x, 0.1);
+        assert_eq!(frame.atoms[1].z, 1.6);
     }
 
     #[test]

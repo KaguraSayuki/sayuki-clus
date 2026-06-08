@@ -132,6 +132,51 @@ SayukiClus implementation choice:
   as a guide. A future optional cclib bridge may be useful for full Gaussian log
   parsing if SayukiClus grows a Python plugin or sidecar mode.
 
+## MOPAC
+
+Primary docs and parser references:
+
+- <https://openmopac.net/guides/basics/>
+- <https://openmopac.net/Manual/Running_MOPAC.html>
+- <https://openmopac.net/Manual/cart_coord.html>
+- <https://openmopac.net/Manual/ms.html>
+- <https://cclib.github.io/>
+
+Important workflow details for SayukiClus:
+
+- MOPAC is a command-line program that takes an input file path. For an input
+  named `molecule.mop`, the usual output base is `molecule`, producing
+  `molecule.out` and often `molecule.arc` in the same directory.
+- MOPAC input begins with a keyword line followed by two comment/title lines and
+  then coordinates. Cartesian coordinates can include optimization flags after
+  each coordinate, e.g. `C x 1 y 1 z 1`.
+- The default standalone MOPAC behavior is a PM7 geometry relaxation unless
+  keywords such as `1SCF` alter the job type.
+- Charge and spin are keyword-line concepts. `CHARGE=n` handles total charge;
+  `MS=n` specifies spin, and `UHF` is needed for many open-shell chemical
+  calculations. SayukiClus injects `CHARGE`, `MS`, and `UHF` only when the user
+  has not already supplied those keywords.
+- MOPAC reports `FINAL HEAT OF FORMATION` in kcal/mol and kJ/mol. cclib treats
+  this as a parsed energy with unit conversion rather than as a Hartree
+  electronic energy. SayukiClus follows the same caution by converting the
+  default kcal/mol capture to Hartree before `isostat` sees it.
+
+SayukiClus implementation choice:
+
+- Generate `mopac.mop` beside each frame's `input.xyz` and run
+  `mopac mopac.mop` by default.
+- After the command returns, append `mopac.out` and `mopac.arc` to `run.log`
+  when they exist. This keeps default energy extraction compatible with the
+  existing runner log path even though MOPAC writes result files itself.
+- Use `mopac.xyz` as the collected geometry. If no XYZ was produced, parse the
+  last complete MOPAC-like Cartesian coordinate block from `run.log`,
+  `mopac.out`, or `mopac.arc` and write `mopac.xyz`.
+- Default to `FINAL HEAT OF FORMATION` with `--energy-unit kcal/mol`. If the
+  user captures total energy in eV or another value, they should also set
+  `--energy-unit` explicitly.
+- Keep advanced MOPAC keyword policy raw through `--mopac-keywords` and
+  `--mopac-extra-lines`; do not model the full MOPAC input language in v0.2.
+
 ## Thermochemistry And Shermo
 
 Current boundary:

@@ -178,6 +178,9 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
         RunBackend::Gaussian => {
             checks.extend(check_program(&options.gaussian_bin, true));
         }
+        RunBackend::Mopac => {
+            checks.extend(check_program(&options.mopac_bin, true));
+        }
     }
 
     match plan_batch(options) {

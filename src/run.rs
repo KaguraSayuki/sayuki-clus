@@ -22,6 +22,38 @@ pub use backend::RunBackend;
 pub use inspect::{inspect_run, inspect_table, RunInspectSummary};
 pub use manifest::{write_manifest, FrameRun};
 
+const KCAL_MOL_TO_HARTREE: f64 = 1.0 / 627.5094740631;
+const KJ_MOL_TO_HARTREE: f64 = 1.0 / 2625.4996394799;
+const EV_TO_HARTREE: f64 = 1.0 / 27.211386245988;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EnergyUnit {
+    Hartree,
+    KcalMol,
+    KjMol,
+    Ev,
+}
+
+impl EnergyUnit {
+    pub fn to_hartree_factor(self) -> f64 {
+        match self {
+            Self::Hartree => 1.0,
+            Self::KcalMol => KCAL_MOL_TO_HARTREE,
+            Self::KjMol => KJ_MOL_TO_HARTREE,
+            Self::Ev => EV_TO_HARTREE,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hartree => "hartree",
+            Self::KcalMol => "kcal/mol",
+            Self::KjMol => "kj/mol",
+            Self::Ev => "ev",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct FramePlan {
     pub index: usize,
@@ -42,6 +74,8 @@ pub struct RunOptions {
     pub work_root: Option<PathBuf>,
     pub first: Option<usize>,
     pub energy_regex: Option<String>,
+    pub energy_unit: EnergyUnit,
+    pub energy_unit_explicit: bool,
     pub jobs: usize,
     pub resume: bool,
     pub dry_run: bool,
@@ -76,6 +110,11 @@ pub struct RunOptions {
     pub gaussian_mem: Option<String>,
     pub gaussian_nprocshared: Option<usize>,
     pub gaussian_chk: Option<String>,
+    pub mopac_bin: String,
+    pub mopac_input: String,
+    pub mopac_keywords: String,
+    pub mopac_title: String,
+    pub mopac_extra_lines: String,
     pub charge: Option<i32>,
     pub multiplicity: Option<i32>,
     pub uhf: Option<i32>,
@@ -91,6 +130,8 @@ impl Default for RunOptions {
             work_root: None,
             first: None,
             energy_regex: None,
+            energy_unit: EnergyUnit::Hartree,
+            energy_unit_explicit: false,
             jobs: 1,
             resume: false,
             dry_run: false,
@@ -125,6 +166,11 @@ impl Default for RunOptions {
             gaussian_mem: None,
             gaussian_nprocshared: None,
             gaussian_chk: Some("gaussian.chk".to_string()),
+            mopac_bin: "mopac".to_string(),
+            mopac_input: "mopac.mop".to_string(),
+            mopac_keywords: "PM7".to_string(),
+            mopac_title: "SayukiClus frame".to_string(),
+            mopac_extra_lines: String::new(),
             charge: None,
             multiplicity: None,
             uhf: None,
@@ -177,18 +223,24 @@ fn extract_energy(log_text: &str, regex: &Regex) -> Option<f64> {
     parse_float(matched.as_str()).ok()
 }
 
-fn apply_log_energy(frame: &mut Frame, log_text: &str, regex: Option<&Regex>) {
+fn apply_log_energy_with_unit(
+    frame: &mut Frame,
+    log_text: &str,
+    regex: Option<&Regex>,
+    unit: EnergyUnit,
+) {
     let Some(regex) = regex else {
         return;
     };
     let Some(energy) = extract_energy(log_text, regex) else {
         return;
     };
-    frame.energy_hartree = Some(energy);
+    let energy_hartree = energy * unit.to_hartree_factor();
+    frame.energy_hartree = Some(energy_hartree);
     if frame.comment.trim().is_empty() {
-        frame.comment = format!("E={:.12}", energy);
+        frame.comment = format!("E={:.12}", energy_hartree);
     } else if !frame.comment.contains("E=") {
-        frame.comment = format!("{} E={:.12}", frame.comment.trim(), energy);
+        frame.comment = format!("{} E={:.12}", frame.comment.trim(), energy_hartree);
     }
 }
 
@@ -295,7 +347,12 @@ fn process_frame(
     if options.resume && can_reuse(&status_path, &result_path) {
         let mut result_frame = read_result_frame(&result_path, &frame)?;
         if let Ok(log_text) = fs::read_to_string(frame_dir.join("run.log")) {
-            apply_log_energy(&mut result_frame, &log_text, energy_regex);
+            apply_log_energy_with_unit(
+                &mut result_frame,
+                &log_text,
+                energy_regex,
+                options.energy_unit,
+            );
         }
         let run = FrameRun {
             index,
@@ -333,7 +390,12 @@ fn process_frame(
     finalize_backend_result(options, &frame_dir, &result_path, &frame, &log_text)?;
 
     let mut result_frame = read_result_frame(&result_path, &frame)?;
-    apply_log_energy(&mut result_frame, &log_text, energy_regex);
+    apply_log_energy_with_unit(
+        &mut result_frame,
+        &log_text,
+        energy_regex,
+        options.energy_unit,
+    );
 
     let run = FrameRun {
         index,
@@ -500,5 +562,27 @@ mod tests {
             extract_energy("Energy=-1.0\nEnergy=-2.5D+00\n", &regex),
             Some(-2.5)
         );
+    }
+
+    #[test]
+    fn apply_log_energy_converts_units_to_hartree() {
+        let regex = Regex::new(r"Energy=\s*([-+0-9.EeDd]+)").unwrap();
+        let mut frame = Frame {
+            atoms: Vec::new(),
+            comment: String::new(),
+            source_index: 1,
+            energy_hartree: None,
+            charge: None,
+            multiplicity: None,
+            metadata: Default::default(),
+        };
+        apply_log_energy_with_unit(
+            &mut frame,
+            "Energy=627.5094740631",
+            Some(&regex),
+            EnergyUnit::KcalMol,
+        );
+        assert!((frame.energy_hartree.unwrap() - 1.0).abs() < 1e-12);
+        assert!(frame.comment.contains("E=1.000000000000"));
     }
 }

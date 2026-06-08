@@ -604,6 +604,52 @@ fn cli_run_orca_backend_generates_input_and_collects_energy() {
 }
 
 #[test]
+fn cli_run_mopac_backend_generates_input_collects_arc_and_converts_energy() {
+    let dir = temp_dir("cli-run-mopac");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "2\n-1 2\nH 0 0 0\nH 0 0 1\n").unwrap();
+    let fake_mopac = "sh -c 'test -f \"$1\" && printf \"FINAL HEAT OF FORMATION = -10.00000 KCAL = -41.84000 KJ\\n\" > mopac.out && printf \"PM7\\nSayuki fake archive\\nsource_index=1\\nH 0.000000 1 0.000000 1 0.200000 1\\nH 0.000000 1 0.000000 1 1.400000 1\\n\" > mopac.arc' sh";
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "mopac",
+            "--mopac-bin",
+            fake_mopac,
+            "--mopac-keywords",
+            "PM6 PRECISE",
+            "--mopac-title",
+            "Sayuki MOPAC",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert!((frames[0].energy_hartree.unwrap() - (-10.0 / 627.5094740631)).abs() < 1e-12);
+    assert_eq!(frames[0].atoms[0].z, 0.2);
+    assert_eq!(frames[0].atoms[1].z, 1.4);
+    let mopac_input = fs::read_to_string(workdir.join("frame_000001").join("mopac.mop")).unwrap();
+    assert!(mopac_input.contains("PM6 PRECISE CHARGE=-1 MS=0.5 UHF"));
+    assert!(mopac_input.contains("Sayuki MOPAC"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("mopac.mop"));
+    assert!(manifest.contains("mopac.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_run_gaussian_backend_handles_mp2_optimization() {
     let dir = temp_dir("cli-run-gaussian-mp2-opt");
     let traj = dir.join("traj.xyz");

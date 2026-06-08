@@ -143,6 +143,27 @@ MP2/MP3 `EUMP2`/`EUMP3`, MP4, MP5, CCSD `E(CORR)`, CCSD(T), or TDDFT
 state-averaged methods, thermochemistry/Gibbs values, unusual post-HF output,
 or any workflow where the desired energy is not the final electronic energy.
 
+Run a MOPAC job preset:
+
+```bash
+cargo run -- run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --backend mopac \
+  --mopac-bin mopac \
+  --mopac-keywords "PM7 PRECISE" \
+  --charge 0 \
+  --multiplicity 1
+```
+
+The MOPAC preset writes `mopac.mop`, runs `mopac mopac.mop`, captures
+`mopac.out`/`mopac.arc` into `run.log` when present, and writes `mopac.xyz`
+from the final parseable MOPAC coordinate block. The default energy target is
+`FINAL HEAT OF FORMATION` in kcal/mol, which SayukiClus converts to Hartree
+before writing `E=...` into collected XYZ comments. Use `--energy-unit ev`,
+`--energy-unit kj/mol`, or `--energy-unit hartree` if a custom
+`--energy-regex` captures a different quantity.
+
 Command templates can use `{input}`, `{output}`, `{index}`, `{frame}`,
 `{workdir}`, `{charge}`, `{multiplicity}`, `{mult}`, and `{uhf}`. Charge and
 multiplicity are read from XYZ comment lines such as `0 1`; override them with
@@ -211,6 +232,13 @@ nprocshared = 8
 chk = "gaussian.chk"
 # extra_sections = "1 2 F"
 # no_chk = true
+
+# Switch [run].backend to "mopac" to use this section.
+[mopac]
+bin = "mopac"
+keywords = "PM7 PRECISE"
+input = "mopac.mop"
+title = "SayukiClus frame"
 
 [isostat]
 mode = "fast"
@@ -337,9 +365,11 @@ The ORCA preset writes `orca.inp`, runs ORCA, reads `orca.xyz`, and extracts
 `gaussian.gjf`, keeps `%Chk` by default, parses final Gaussian coordinates when
 available, falls back to input coordinates for single points, and extracts the
 last common SCF/MP2-5/CC/TDDFT electronic energy unless `--energy-regex`
-overrides it. MOPAC/Open Babel adapters will be added after this runner path is
-stable on real jobs. CREST is treated as a separate sampling/sorting stage
-rather than hidden inside the per-frame optimizer runner.
+overrides it. The MOPAC preset writes `mopac.mop`, reads `mopac.out`/`.arc`,
+builds `mopac.xyz` when needed, and converts default heat-of-formation values
+from kcal/mol to Hartree. Open Babel adapters will be added after this runner
+path is stable on real jobs. CREST is treated as a separate sampling/sorting
+stage rather than hidden inside the per-frame optimizer runner.
 
 Inspect a previous run:
 
@@ -359,7 +389,7 @@ sayukiclus doctor --config sayuki.toml --strict
 ```
 
 `doctor` checks the platform, current executable, working directory, config
-file, planned frame commands, configured xTB/ORCA/Gaussian backends, and
+file, planned frame commands, configured xTB/ORCA/Gaussian/MOPAC backends, and
 optional CREST availability. `--strict` returns a non-zero exit code when a
 required check fails.
 
@@ -389,6 +419,9 @@ Implemented:
 - Gaussian job preset with generated `gaussian.gjf`, checkpoint control,
   optimization-coordinate parsing, single-point fallback geometry, Error
   termination detection, and common SCF/MP2-5/CC/TDDFT energy extraction
+- MOPAC job preset with generated `mopac.mop`, `mopac.out`/`.arc` collection,
+  coordinate recovery, `CHARGE`/`MS`/`UHF` keyword injection, and kcal/mol
+  heat-of-formation conversion to Hartree
 - `sayuki.toml` configuration files with CLI override
 - `--dry-run` command planning without running external programs
 - `doctor` environment/config/backend checks for servers
@@ -400,7 +433,7 @@ Implemented:
 Planned:
 
 - CREGEN-style sorting improvements
-- backend adapters for MOPAC and Open Babel
+- backend adapter for Open Babel
 - Shermo interoperability or replacement design for thermochemistry/free-energy
   post-processing; Shermo remains useful until SayukiClus can compute and
   validate ZPE, thermal corrections, entropy, enthalpy, Gibbs free energy,

@@ -5,7 +5,8 @@ use sayuki_clus::isostat::{
     write_report, IsostatOptions, TopologyMode,
 };
 use sayuki_clus::run::{
-    inspect_run, inspect_table, plan_batch, plan_table, run_batch, RunBackend, RunOptions,
+    inspect_run, inspect_table, plan_batch, plan_table, run_batch, EnergyUnit, RunBackend,
+    RunOptions,
 };
 use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
@@ -34,7 +35,7 @@ fn print_isostat_help() {
 
 fn print_run_help() {
     println!(
-        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --dry-run               Print planned frame commands without running them\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca [default: orca]\n      --orca-keywords <TEXT>  ORCA simple input keywords [default: B97-3c Opt XYZFILE]\n      --orca-blocks <TEXT>    Extra ORCA input blocks inserted before coordinates\n      --orca-pal <N>          Write %pal nprocs N end in generated ORCA input\n      --orca-input-name <PATH> Generated ORCA input filename [default: orca.inp]\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian [default: g16]\n      --gaussian-route <TEXT> Gaussian route section; leading # is optional\n      --gaussian-input-name <PATH> Generated Gaussian input filename [default: gaussian.gjf]\n      --gaussian-title <TEXT> Gaussian title section\n      --gaussian-link0 <TEXT> Extra raw Gaussian Link 0 lines\n      --gaussian-extra-section <TEXT> Extra Gaussian sections after coordinates\n      --gaussian-mem <SIZE>   Write %Mem=SIZE\n      --gaussian-nprocshared <N> Write %NProcShared=N\n      --gaussian-chk <PATH>   Write %Chk=PATH [default: gaussian.chk]\n      --gaussian-no-chk       Do not write a %Chk line\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --dry-run               Print planned frame commands without running them\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian, mopac [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca [default: orca]\n      --orca-keywords <TEXT>  ORCA simple input keywords [default: B97-3c Opt XYZFILE]\n      --orca-blocks <TEXT>    Extra ORCA input blocks inserted before coordinates\n      --orca-pal <N>          Write %pal nprocs N end in generated ORCA input\n      --orca-input-name <PATH> Generated ORCA input filename [default: orca.inp]\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian [default: g16]\n      --gaussian-route <TEXT> Gaussian route section; leading # is optional\n      --gaussian-input-name <PATH> Generated Gaussian input filename [default: gaussian.gjf]\n      --gaussian-title <TEXT> Gaussian title section\n      --gaussian-link0 <TEXT> Extra raw Gaussian Link 0 lines\n      --gaussian-extra-section <TEXT> Extra Gaussian sections after coordinates\n      --gaussian-mem <SIZE>   Write %Mem=SIZE\n      --gaussian-nprocshared <N> Write %NProcShared=N\n      --gaussian-chk <PATH>   Write %Chk=PATH [default: gaussian.chk]\n      --gaussian-no-chk       Do not write a %Chk line\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac [default: mopac]\n      --mopac-keywords <TEXT> MOPAC keyword line [default: PM7]\n      --mopac-input-name <PATH> Generated MOPAC input filename [default: mopac.mop]\n      --mopac-title <TEXT>    MOPAC first comment line\n      --mopac-extra-lines <TEXT> Extra MOPAC lines appended after coordinates\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting energy from run.log\n      --energy-unit <UNIT>    Captured energy unit: hartree, kcal/mol, kj/mol, ev [default: hartree]\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
 }
 
@@ -46,7 +47,7 @@ fn print_sample_help() {
 
 fn print_workflow_help() {
     println!(
-        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --source <NAME>         Workflow source: run, sample [default: run]\n  -i, --input <PATH>          Source input XYZ [default: traj.xyz for run, input.xyz for sample]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --report <PATH>         Write a CREGEN-like isostat text report\n      --isomers-output <PATH> Intermediate run XYZ [default: isomers.xyz]\n      --sample-output <PATH>  Intermediate sampled XYZ [default: sampled.xyz]\n      --dry-run               Print planned source command without running it\n      --workdir <PATH>        Source work root [default: .sayukiclus/run-* or sample-*]\n      --resume                Reuse completed source work where supported\n      --charge <N>            Override source charge\n      --uhf <N>               Override source unpaired electron count\n\nRUN SOURCE OPTIONS:\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca [default: orca]\n      --orca-keywords <TEXT>  ORCA simple input keywords [default: B97-3c Opt XYZFILE]\n      --orca-blocks <TEXT>    Extra ORCA input blocks inserted before coordinates\n      --orca-pal <N>          Write %pal nprocs N end in generated ORCA input\n      --orca-input-name <PATH> Generated ORCA input filename [default: orca.inp]\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian [default: g16]\n      --gaussian-route <TEXT> Gaussian route section; leading # is optional\n      --gaussian-input-name <PATH> Generated Gaussian input filename [default: gaussian.gjf]\n      --gaussian-title <TEXT> Gaussian title section\n      --gaussian-link0 <TEXT> Extra raw Gaussian Link 0 lines\n      --gaussian-extra-section <TEXT> Extra Gaussian sections after coordinates\n      --gaussian-mem <SIZE>   Write %Mem=SIZE\n      --gaussian-nprocshared <N> Write %NProcShared=N\n      --gaussian-chk <PATH>   Write %Chk=PATH [default: gaussian.chk]\n      --gaussian-no-chk       Do not write a %Chk line\n      --multiplicity <N>      Override per-frame multiplicity\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n\nSAMPLE SOURCE OPTIONS:\n      --engine <NAME>         Sampling engine: crest [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --threads <N>           Threads passed to CREST -T\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --conformers-output <PATH>  Write collected conformers separately\n      --rotamers-output <PATH>    Write collected rotamers separately\n      --keepdir               Pass --keepdir to CREST\n\nISOSTAT OPTIONS:\n      --mode <MODE>           Isostat mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --subrmsd-atoms <LIST>  Use 1-based atoms/ranges for geometry and RMSD comparison\n      --pca                   Add PCA coordinates to summary/report\n      --pca-components <N>    Number of PCA components to report [default: 2]\n      --pca-exclude-atoms <LIST>  Exclude 1-based atoms/ranges from PCA setup\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nRUN COMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --source <NAME>         Workflow source: run, sample [default: run]\n  -i, --input <PATH>          Source input XYZ [default: traj.xyz for run, input.xyz for sample]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --report <PATH>         Write a CREGEN-like isostat text report\n      --isomers-output <PATH> Intermediate run XYZ [default: isomers.xyz]\n      --sample-output <PATH>  Intermediate sampled XYZ [default: sampled.xyz]\n      --dry-run               Print planned source command without running it\n      --workdir <PATH>        Source work root [default: .sayukiclus/run-* or sample-*]\n      --resume                Reuse completed source work where supported\n      --charge <N>            Override source charge\n      --uhf <N>               Override source unpaired electron count\n\nRUN SOURCE OPTIONS:\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian, mopac [default: generic]\n      --xtb-*                 xTB preset options accepted by run\n      --orca-*                ORCA preset options accepted by run\n      --gaussian-*            Gaussian preset options accepted by run\n      --mopac-*               MOPAC preset options accepted by run\n      --multiplicity <N>      Override per-frame multiplicity\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --energy-regex <REGEX>  Regex with capture group extracting energy from run.log\n      --energy-unit <UNIT>    Captured energy unit: hartree, kcal/mol, kj/mol, ev\n\nSAMPLE SOURCE OPTIONS:\n      --engine <NAME>         Sampling engine: crest [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --threads <N>           Threads passed to CREST -T\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --conformers-output <PATH>  Write collected conformers separately\n      --rotamers-output <PATH>    Write collected rotamers separately\n      --keepdir               Pass --keepdir to CREST\n\nISOSTAT OPTIONS:\n      --mode <MODE>           Isostat mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --subrmsd-atoms <LIST>  Use 1-based atoms/ranges for geometry and RMSD comparison\n      --pca                   Add PCA coordinates to summary/report\n      --pca-components <N>    Number of PCA components to report [default: 2]\n      --pca-exclude-atoms <LIST>  Exclude 1-based atoms/ranges from PCA setup\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nRUN COMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
 }
 
@@ -58,7 +59,7 @@ fn print_inspect_help() {
 
 fn print_doctor_help() {
     println!(
-        "USAGE:\n  sayukiclus doctor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --crest                 Also check CREST availability\n      --strict                Exit non-zero if any check fails\n      --no-plan               Skip config/input planning checks\n      --backend <NAME>        Backend preset used for planning checks\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian\n      --input <PATH>          Input multi-frame XYZ used for planning checks\n      --workdir <PATH>        Work root used for planning checks\n      --first <N>             Only plan the first N frames\n  -h, --help                  Show this help\n\nDoctor accepts the same run/xTB/ORCA/Gaussian options as 'sayukiclus run' for environment checks."
+        "USAGE:\n  sayukiclus doctor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --crest                 Also check CREST availability\n      --strict                Exit non-zero if any check fails\n      --no-plan               Skip config/input planning checks\n      --backend <NAME>        Backend preset used for planning checks\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac\n      --input <PATH>          Input multi-frame XYZ used for planning checks\n      --workdir <PATH>        Work root used for planning checks\n      --first <N>             Only plan the first N frames\n  -h, --help                  Show this help\n\nDoctor accepts the same run/xTB/ORCA/Gaussian/MOPAC options as 'sayukiclus run' for environment checks."
     );
 }
 
@@ -110,8 +111,22 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
         "xtb" => Ok(RunBackend::Xtb),
         "orca" => Ok(RunBackend::Orca),
         "gaussian" | "g16" | "g09" => Ok(RunBackend::Gaussian),
+        "mopac" => Ok(RunBackend::Mopac),
         other => Err(SayukiError::new(format!(
-            "--backend expects generic, xtb, orca, or gaussian, got {}",
+            "--backend expects generic, xtb, orca, gaussian, or mopac, got {}",
+            other
+        ))),
+    }
+}
+
+fn parse_energy_unit(raw: &str) -> Result<EnergyUnit> {
+    match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+        "hartree" | "ha" | "a.u." | "au" => Ok(EnergyUnit::Hartree),
+        "kcal" | "kcal/mol" | "kcal-mol" | "kcalmol" => Ok(EnergyUnit::KcalMol),
+        "kj" | "kj/mol" | "kj-mol" | "kjmol" => Ok(EnergyUnit::KjMol),
+        "ev" | "e-v" => Ok(EnergyUnit::Ev),
+        other => Err(SayukiError::new(format!(
+            "--energy-unit expects hartree, kcal/mol, kj/mol, or ev, got {}",
             other
         ))),
     }
@@ -432,6 +447,19 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                 options.gaussian_chk = Some(parse_value(args, &mut index, "--gaussian-chk")?)
             }
             "--gaussian-no-chk" => options.gaussian_chk = None,
+            "--mopac-bin" => options.mopac_bin = parse_value(args, &mut index, "--mopac-bin")?,
+            "--mopac-keywords" => {
+                options.mopac_keywords = parse_value(args, &mut index, "--mopac-keywords")?
+            }
+            "--mopac-input-name" | "--mopac-input-file" => {
+                options.mopac_input = parse_value(args, &mut index, "--mopac-input-name")?
+            }
+            "--mopac-title" => {
+                options.mopac_title = parse_value(args, &mut index, "--mopac-title")?
+            }
+            "--mopac-extra-lines" | "--mopac-extra-section" => {
+                options.mopac_extra_lines = parse_value(args, &mut index, "--mopac-extra-lines")?
+            }
             "--charge" => {
                 options.charge = Some(parse_i32(
                     &parse_value(args, &mut index, "--charge")?,
@@ -466,6 +494,11 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
             "--resume" => options.resume = true,
             "--energy-regex" => {
                 options.energy_regex = Some(parse_value(args, &mut index, "--energy-regex")?)
+            }
+            "--energy-unit" => {
+                options.energy_unit =
+                    parse_energy_unit(&parse_value(args, &mut index, "--energy-unit")?)?;
+                options.energy_unit_explicit = true;
             }
             "-q" | "--quiet" => quiet = true,
             other => return Err(SayukiError::new(format!("unknown run option: {}", other))),
@@ -754,6 +787,20 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 run_options.gaussian_chk = Some(parse_value(args, &mut index, "--gaussian-chk")?)
             }
             "--gaussian-no-chk" => run_options.gaussian_chk = None,
+            "--mopac-bin" => run_options.mopac_bin = parse_value(args, &mut index, "--mopac-bin")?,
+            "--mopac-keywords" => {
+                run_options.mopac_keywords = parse_value(args, &mut index, "--mopac-keywords")?
+            }
+            "--mopac-input-name" | "--mopac-input-file" => {
+                run_options.mopac_input = parse_value(args, &mut index, "--mopac-input-name")?
+            }
+            "--mopac-title" => {
+                run_options.mopac_title = parse_value(args, &mut index, "--mopac-title")?
+            }
+            "--mopac-extra-lines" | "--mopac-extra-section" => {
+                run_options.mopac_extra_lines =
+                    parse_value(args, &mut index, "--mopac-extra-lines")?
+            }
             "--charge" => {
                 charge_override = Some(parse_i32(
                     &parse_value(args, &mut index, "--charge")?,
@@ -790,6 +837,11 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             "--resume" => resume_override = Some(true),
             "--energy-regex" => {
                 run_options.energy_regex = Some(parse_value(args, &mut index, "--energy-regex")?)
+            }
+            "--energy-unit" => {
+                run_options.energy_unit =
+                    parse_energy_unit(&parse_value(args, &mut index, "--energy-unit")?)?;
+                run_options.energy_unit_explicit = true;
             }
             "--engine" => {
                 sample_options.engine =

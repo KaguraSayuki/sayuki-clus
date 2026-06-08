@@ -1,7 +1,7 @@
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_isostat_mode, IsostatOptions, TopologyMode,
 };
-use crate::run::{RunBackend, RunOptions};
+use crate::run::{EnergyUnit, RunBackend, RunOptions};
 use crate::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
 };
@@ -66,6 +66,10 @@ impl SayukiConfig {
         if let Some(value) = self.string("run", &["energy_regex"])? {
             options.energy_regex = Some(value);
         }
+        if let Some(value) = self.string("run", &["energy_unit", "energy_units", "unit"])? {
+            options.energy_unit = parse_energy_unit(&value)?;
+            options.energy_unit_explicit = true;
+        }
         if let Some(value) = self.string("run", &["backend"])? {
             options.backend = parse_backend(&value)?;
         }
@@ -82,6 +86,7 @@ impl SayukiConfig {
         self.apply_xtb(options)?;
         self.apply_orca(options)?;
         self.apply_gaussian(options)?;
+        self.apply_mopac(options)?;
         Ok(())
     }
 
@@ -198,6 +203,27 @@ impl SayukiConfig {
             if value {
                 options.gaussian_chk = None;
             }
+        }
+        Ok(())
+    }
+
+    fn apply_mopac(&self, options: &mut RunOptions) -> Result<()> {
+        if let Some(value) = self.string("mopac", &["bin", "mopac_bin"])? {
+            options.mopac_bin = value;
+        }
+        if let Some(value) = self.string("mopac", &["input", "input_name", "input_file", "mop"])? {
+            options.mopac_input = value;
+        }
+        if let Some(value) = self.string("mopac", &["keywords", "keyword_line"])? {
+            options.mopac_keywords = value;
+        }
+        if let Some(value) = self.string("mopac", &["title", "comment"])? {
+            options.mopac_title = value;
+        }
+        if let Some(value) =
+            self.string("mopac", &["extra_lines", "extra_section", "extra_sections"])?
+        {
+            options.mopac_extra_lines = value;
         }
         Ok(())
     }
@@ -490,8 +516,22 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
         "xtb" => Ok(RunBackend::Xtb),
         "orca" => Ok(RunBackend::Orca),
         "gaussian" | "g16" | "g09" => Ok(RunBackend::Gaussian),
+        "mopac" => Ok(RunBackend::Mopac),
         other => Err(SayukiError::new(format!(
-            "backend expects generic, xtb, orca, or gaussian, got {}",
+            "backend expects generic, xtb, orca, gaussian, or mopac, got {}",
+            other
+        ))),
+    }
+}
+
+fn parse_energy_unit(raw: &str) -> Result<EnergyUnit> {
+    match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+        "hartree" | "ha" | "a.u." | "au" => Ok(EnergyUnit::Hartree),
+        "kcal" | "kcal/mol" | "kcal-mol" | "kcalmol" => Ok(EnergyUnit::KcalMol),
+        "kj" | "kj/mol" | "kj-mol" | "kjmol" => Ok(EnergyUnit::KjMol),
+        "ev" | "e-v" => Ok(EnergyUnit::Ev),
+        other => Err(SayukiError::new(format!(
+            "energy unit expects hartree, kcal/mol, kj/mol, or ev, got {}",
             other
         ))),
     }
@@ -784,6 +824,7 @@ mod tests {
             jobs = 8
             resume = true
             dry_run = true
+            energy_unit = "kcal/mol"
 
             [xtb]
             gfn = "2"
@@ -804,6 +845,13 @@ mod tests {
             nprocshared = 4
             chk = "sayuki.chk"
             extra_sections = "1 2 F"
+
+            [mopac]
+            bin = "mopac"
+            keywords = "PM6 PRECISE"
+            input = "sayuki.mop"
+            title = "Sayuki MOPAC frame"
+            extra_lines = "SYMMETRY"
 
             [isostat]
             mode = "cregen"
@@ -859,6 +907,8 @@ mod tests {
         assert_eq!(run.input_path, PathBuf::from("traj.xyz"));
         assert_eq!(run.output_path, PathBuf::from("isomers.xyz"));
         assert_eq!(run.backend, RunBackend::Xtb);
+        assert_eq!(run.energy_unit, EnergyUnit::KcalMol);
+        assert!(run.energy_unit_explicit);
         assert_eq!(run.jobs, 8);
         assert!(run.resume);
         assert!(run.dry_run);
@@ -875,6 +925,11 @@ mod tests {
         assert_eq!(run.gaussian_nprocshared, Some(4));
         assert_eq!(run.gaussian_chk.as_deref(), Some("sayuki.chk"));
         assert_eq!(run.gaussian_extra_sections, "1 2 F");
+        assert_eq!(run.mopac_bin, "mopac");
+        assert_eq!(run.mopac_keywords, "PM6 PRECISE");
+        assert_eq!(run.mopac_input, "sayuki.mop");
+        assert_eq!(run.mopac_title, "Sayuki MOPAC frame");
+        assert_eq!(run.mopac_extra_lines, "SYMMETRY");
 
         let mut iso = IsostatOptions::default();
         cfg.apply_isostat(&mut iso).unwrap();
