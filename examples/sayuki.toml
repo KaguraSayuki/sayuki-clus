@@ -1,0 +1,22 @@
+[run]
+input = "examples/traj.xyz"
+output = "isomers.xyz"
+backend = "xtb"
+jobs = 8
+resume = true
+
+[xtb]
+gfn = "2"
+opt_level = "tight"
+acc = "0.5"
+parallel = 4
+solvent = "water"
+solvent_model = "alpb"
+
+[isostat]
+geom_thresh = 0.1
+energy_thresh = 0.25
+temperature = 298.15
+
+[workflow]
+output = "cluster.xyz"

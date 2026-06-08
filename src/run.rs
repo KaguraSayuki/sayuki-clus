@@ -20,6 +20,17 @@ pub use inspect::{inspect_run, inspect_table, RunInspectSummary};
 pub use manifest::{write_manifest, FrameRun};
 
 #[derive(Clone, Debug)]
+pub struct FramePlan {
+    pub index: usize,
+    pub workdir: PathBuf,
+    pub command: String,
+    pub result_xyz: PathBuf,
+    pub charge: i32,
+    pub multiplicity: i32,
+    pub uhf: i32,
+}
+
+#[derive(Clone, Debug)]
 pub struct RunOptions {
     pub input_path: PathBuf,
     pub output_path: PathBuf,
@@ -30,6 +41,7 @@ pub struct RunOptions {
     pub energy_regex: Option<String>,
     pub jobs: usize,
     pub resume: bool,
+    pub dry_run: bool,
     pub backend: RunBackend,
     pub xtb_bin: String,
     pub xtb_args: String,
@@ -64,6 +76,7 @@ impl Default for RunOptions {
             energy_regex: None,
             jobs: 1,
             resume: false,
+            dry_run: false,
             backend: RunBackend::Generic,
             xtb_bin: "xtb".to_string(),
             xtb_args: String::new(),
@@ -171,6 +184,60 @@ fn can_reuse(status_path: &Path, result_path: &Path) -> bool {
         && fs::read_to_string(status_path)
             .map(|text| text.contains("\"status\":0"))
             .unwrap_or(false)
+}
+
+fn plan_frame(root: &Path, options: &RunOptions, index: usize, frame: &Frame) -> FramePlan {
+    let frame_dir = root.join(format!("frame_{:06}", index));
+    let spin = frame_spin_state(options, frame);
+    let command = render_command(
+        &options.command_template,
+        &frame_dir,
+        index,
+        &options.result_xyz,
+        spin,
+    );
+    FramePlan {
+        index,
+        workdir: frame_dir.clone(),
+        command,
+        result_xyz: frame_dir.join(&options.result_xyz),
+        charge: spin.charge,
+        multiplicity: spin.multiplicity,
+        uhf: spin.uhf,
+    }
+}
+
+pub fn plan_batch(options: &RunOptions) -> Result<Vec<FramePlan>> {
+    let options = resolve_run_options(options)?;
+    let frames = selected_frames(read_xyz(&options.input_path, None)?, options.first)?;
+    if frames.is_empty() {
+        return Err(SayukiError::new("no frames selected"));
+    }
+    let root = options.work_root.clone().unwrap_or_else(default_work_root);
+    Ok(frames
+        .iter()
+        .enumerate()
+        .map(|(offset, frame)| plan_frame(&root, &options, offset + 1, frame))
+        .collect())
+}
+
+pub fn plan_table(plans: &[FramePlan]) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("Dry run: {} frame job(s)\n", plans.len()));
+    out.push_str("INDEX CHG MULT UHF WORKDIR RESULT COMMAND\n");
+    for plan in plans {
+        out.push_str(&format!(
+            "{:>5} {:>3} {:>4} {:>3} {} {} {}\n",
+            plan.index,
+            plan.charge,
+            plan.multiplicity,
+            plan.uhf,
+            plan.workdir.display(),
+            plan.result_xyz.display(),
+            plan.command
+        ));
+    }
+    out
 }
 
 fn process_frame(

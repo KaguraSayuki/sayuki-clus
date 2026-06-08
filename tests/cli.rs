@@ -251,6 +251,50 @@ fn cli_run_xtb_backend_uses_preset_defaults() {
 }
 
 #[test]
+fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
+    let dir = temp_dir("cli-config-dry-run");
+    let traj = dir.join("traj.xyz");
+    let config = dir.join("sayuki.toml");
+    let isomers = dir.join("from-config-isomers.xyz");
+    let cluster = dir.join("from-config-cluster.xyz");
+    let workdir = dir.join("dry-work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n1\n0 1\nH 0 0 1\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[run]\ninput = \"{}\"\noutput = \"{}\"\nbackend = \"xtb\"\njobs = 3\nworkdir = \"{}\"\n\n[xtb]\nbin = \"xtb\"\ngfn = \"1\"\nopt_level = \"loose\"\nsolvent = \"water\"\n\n[isostat]\ngeom_thresh = 0.2\nenergy_thresh = 0.5\n\n[workflow]\noutput = \"{}\"\n",
+            traj.display(),
+            isomers.display(),
+            workdir.display(),
+            cluster.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "workflow",
+            "--config",
+            config.to_str().unwrap(),
+            "--dry-run",
+            "--xtb-gfn",
+            "2",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run: 2 frame job(s)"));
+    assert!(stdout.contains("--gfn 2"));
+    assert!(stdout.contains("--opt loose"));
+    assert!(stdout.contains("Workflow dry run"));
+    assert!(!workdir.exists());
+    assert!(!isomers.exists());
+    assert!(!cluster.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_workflow_runs_batch_then_isostat() {
     let dir = temp_dir("cli-workflow");
     let traj = dir.join("traj.xyz");

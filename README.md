@@ -61,6 +61,39 @@ cargo run -- workflow \
   -o cluster.xyz
 ```
 
+Use a configuration file for longer runs:
+
+```bash
+cargo run -- workflow --config examples/sayuki.toml
+cargo run -- workflow --config examples/sayuki.toml --dry-run
+```
+
+CLI options override values loaded from `--config`. A minimal `sayuki.toml`
+looks like this:
+
+```toml
+[run]
+input = "traj.xyz"
+output = "isomers.xyz"
+backend = "xtb"
+jobs = 8
+resume = true
+
+[xtb]
+gfn = "2"
+opt_level = "tight"
+solvent = "water"
+solvent_model = "alpb"
+
+[isostat]
+geom_thresh = 0.1
+energy_thresh = 0.25
+temperature = 298.15
+
+[workflow]
+output = "cluster.xyz"
+```
+
 The runner splits `traj.xyz` into per-frame work directories under
 `.sayukiclus/`, runs the command in each directory, and collects `isomers.xyz`.
 Use `--workdir` to choose a stable run directory and `--resume` to reuse frames
@@ -119,6 +152,8 @@ Implemented:
 - charge/multiplicity/uhf command placeholders
 - run inspection from `manifest.json` and `status.json`
 - xTB optimization preset with structured advanced options
+- `sayuki.toml` configuration files with CLI override
+- `--dry-run` command planning without running external programs
 - one-shot `workflow` command
 
 Planned:

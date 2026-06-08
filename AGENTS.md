@@ -23,6 +23,8 @@ The old Python implementation is kept only as a reference under
 - `src/run/manifest.rs`: `status.json` and `manifest.json` read/write.
 - `src/run/inspect.rs`: offline inspection of completed or failed run
   directories.
+- `src/config.rs`: lightweight `sayuki.toml` reader and config-to-options
+  mapping. Keep it dependency-free unless a stronger TOML need clearly appears.
 - Keep new backend-specific logic out of `src/run.rs` unless it is part of the
   generic scheduler.
 - `docs/backend-research.md`: notes from official xTB/CREST docs and the
@@ -49,6 +51,10 @@ The old Python implementation is kept only as a reference under
 - `sayukiclus workflow`: runs `run` and then `isostat` as one command.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
+- `--config sayuki.toml`: preloads `[run]`, `[xtb]`, `[isostat]`, and
+  `[workflow]` settings before CLI options are applied.
+- `--dry-run`: prints planned frame commands without creating frame directories
+  or executing external programs.
 - `--backend xtb`: initial xTB optimization preset for `run` and `workflow`.
   It runs `xtb input.xyz --opt --chrg {charge} --uhf {uhf} ...`, reads
   `xtbopt.xyz`, and extracts `TOTAL ENERGY` from `run.log`. Structured options
@@ -79,6 +85,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow -i examples/traj.xyz --command "cp input.xyz result.xyz && echo E=-1.0" --result-xyz result.xyz --energy-regex 'E=([-+0-9.]+)' -o /tmp/sayuki-workflow-cluster.xyz --isomers-output /tmp/sayuki-workflow-isomers.xyz --workdir /tmp/sayuki-workflow-work
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -1.0'" --xtb-gfn 2 --xtb-opt-level tight --xtb-solvent water --xtb-solvent-model alpb --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- inspect /tmp/sayuki-xtb-smoke
+/Users/hikarisakurai/.cargo/bin/cargo run -- workflow --config examples/sayuki.toml --dry-run
 ```
 
 The first Cargo run may need network access to download crates. If sandboxed

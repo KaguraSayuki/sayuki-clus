@@ -1,5 +1,8 @@
+use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::isostat::{run_isostat, summary_table, IsostatOptions};
-use sayuki_clus::run::{inspect_run, inspect_table, run_batch, RunBackend, RunOptions};
+use sayuki_clus::run::{
+    inspect_run, inspect_table, plan_batch, plan_table, run_batch, RunBackend, RunOptions,
+};
 use sayuki_clus::{Result, SayukiError};
 use std::env;
 use std::path::PathBuf;
@@ -12,19 +15,19 @@ fn print_help() {
 
 fn print_isostat_help() {
     println!(
-        "USAGE:\n  sayukiclus isostat [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n      --top <N>               Keep only first N clusters after energy sorting\n      --energy-key <KEYS>     Comma/space separated comment keys used as energy labels\n  -q, --quiet                 Suppress table output"
+        "USAGE:\n  sayukiclus isostat [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n      --top <N>               Keep only first N clusters after energy sorting\n      --energy-key <KEYS>     Comma/space separated comment keys used as energy labels\n  -q, --quiet                 Suppress table output"
     );
 }
 
 fn print_run_help() {
     println!(
-        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --dry-run               Print planned frame commands without running them\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
 }
 
 fn print_workflow_help() {
     println!(
-        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate isomers XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate isomers XYZ [default: isomers.xyz]\n      --dry-run               Print planned frame commands without running them\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
 }
 
@@ -39,6 +42,26 @@ fn parse_value(args: &[String], index: &mut usize, name: &str) -> Result<String>
     args.get(*index)
         .cloned()
         .ok_or_else(|| SayukiError::new(format!("{} requires a value", name)))
+}
+
+fn config_path_arg(args: &[String]) -> Result<Option<PathBuf>> {
+    let mut index = 0usize;
+    while index < args.len() {
+        if args[index] == "--config" {
+            index += 1;
+            let value = args
+                .get(index)
+                .cloned()
+                .ok_or_else(|| SayukiError::new("--config requires a value"))?;
+            return Ok(Some(PathBuf::from(value)));
+        }
+        index += 1;
+    }
+    Ok(None)
+}
+
+fn load_config_arg(args: &[String]) -> Result<Option<SayukiConfig>> {
+    config_path_arg(args)?.map(SayukiConfig::load).transpose()
 }
 
 fn parse_f64(raw: &str, name: &str) -> Result<f64> {
@@ -78,6 +101,15 @@ fn parse_isostat_args(args: &[String]) -> Result<(PathBuf, PathBuf, IsostatOptio
     let mut input = PathBuf::from("isomers.xyz");
     let mut output = PathBuf::from("cluster.xyz");
     let mut options = IsostatOptions::default();
+    if let Some(config) = load_config_arg(args)? {
+        if let Some(value) = config.isostat_input()? {
+            input = value;
+        }
+        if let Some(value) = config.isostat_output()? {
+            output = value;
+        }
+        config.apply_isostat(&mut options)?;
+    }
     let mut quiet = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -85,6 +117,9 @@ fn parse_isostat_args(args: &[String]) -> Result<(PathBuf, PathBuf, IsostatOptio
             "-h" | "--help" => {
                 print_isostat_help();
                 std::process::exit(0);
+            }
+            "--config" => {
+                let _ = parse_value(args, &mut index, "--config")?;
             }
             "-i" | "--input" => input = PathBuf::from(parse_value(args, &mut index, "--input")?),
             "-o" | "--output" => output = PathBuf::from(parse_value(args, &mut index, "--output")?),
@@ -130,6 +165,9 @@ fn parse_isostat_args(args: &[String]) -> Result<(PathBuf, PathBuf, IsostatOptio
 
 fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
     let mut options = RunOptions::default();
+    if let Some(config) = load_config_arg(args)? {
+        config.apply_run(&mut options)?;
+    }
     let mut quiet = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -138,12 +176,16 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                 print_run_help();
                 std::process::exit(0);
             }
+            "--config" => {
+                let _ = parse_value(args, &mut index, "--config")?;
+            }
             "-i" | "--input" => {
                 options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
             }
             "-o" | "--output" => {
                 options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
             }
+            "--dry-run" => options.dry_run = true,
             "--command" => options.command_template = parse_value(args, &mut index, "--command")?,
             "--backend" => {
                 options.backend = parse_backend(&parse_value(args, &mut index, "--backend")?)?
@@ -238,6 +280,19 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
     let mut run_options = RunOptions::default();
     let mut cluster_output = PathBuf::from("cluster.xyz");
     let mut iso_options = IsostatOptions::default();
+    if let Some(config) = load_config_arg(args)? {
+        config.apply_run(&mut run_options)?;
+        config.apply_isostat(&mut iso_options)?;
+        if let Some(value) = config.isostat_output()? {
+            cluster_output = value;
+        }
+        if let Some(value) = config.workflow_output()? {
+            cluster_output = value;
+        }
+        if let Some(value) = config.workflow_isomers_output()? {
+            run_options.output_path = value;
+        }
+    }
     let mut quiet = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -245,6 +300,9 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
             "-h" | "--help" => {
                 print_workflow_help();
                 std::process::exit(0);
+            }
+            "--config" => {
+                let _ = parse_value(args, &mut index, "--config")?;
             }
             "-i" | "--input" => {
                 run_options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
@@ -256,6 +314,7 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
                 run_options.output_path =
                     PathBuf::from(parse_value(args, &mut index, "--isomers-output")?)
             }
+            "--dry-run" => run_options.dry_run = true,
             "--command" => {
                 run_options.command_template = parse_value(args, &mut index, "--command")?
             }
@@ -415,6 +474,12 @@ fn cmd_isostat(args: &[String]) -> Result<()> {
 
 fn cmd_run(args: &[String]) -> Result<()> {
     let (options, quiet) = parse_run_args(args)?;
+    if options.dry_run {
+        let plans = plan_batch(&options)?;
+        print!("{}", plan_table(&plans));
+        println!("Dry run only; no frame directories were created and no commands were executed.");
+        return Ok(());
+    }
     let runs = run_batch(&options)?;
     if !quiet {
         let reused = runs.iter().filter(|run| run.reused).count();
@@ -429,6 +494,21 @@ fn cmd_run(args: &[String]) -> Result<()> {
 
 fn cmd_workflow(args: &[String]) -> Result<()> {
     let (run_options, cluster_output, iso_options, quiet) = parse_workflow_args(args)?;
+    if run_options.dry_run {
+        let plans = plan_batch(&run_options)?;
+        print!("{}", plan_table(&plans));
+        println!(
+            "Workflow dry run: isostat would read {} and write {}",
+            run_options.output_path.display(),
+            cluster_output.display()
+        );
+        println!(
+            "Isostat thresholds: geometry={} Angstrom, energy={} kcal/mol, T={} K",
+            iso_options.geom_threshold, iso_options.energy_threshold_kcal, iso_options.temperature
+        );
+        println!("Dry run only; no frame directories were created and no commands were executed.");
+        return Ok(());
+    }
     let runs = run_batch(&run_options)?;
     let result = run_isostat(&run_options.output_path, &cluster_output, &iso_options)?;
     if !quiet {

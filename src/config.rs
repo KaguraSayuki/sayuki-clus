@@ -1,0 +1,586 @@
+use crate::isostat::IsostatOptions;
+use crate::run::{RunBackend, RunOptions};
+use crate::{Result, SayukiError};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq)]
+enum ConfigValue {
+    String(String),
+    Bool(bool),
+    Integer(i64),
+    Float(f64),
+    Array(Vec<ConfigValue>),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SayukiConfig {
+    sections: HashMap<String, HashMap<String, ConfigValue>>,
+}
+
+impl SayukiConfig {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        parse_config(&fs::read_to_string(path.as_ref()).map_err(|err| {
+            SayukiError::new(format!(
+                "failed to read {}: {}",
+                path.as_ref().display(),
+                err
+            ))
+        })?)
+    }
+
+    pub fn apply_run(&self, options: &mut RunOptions) -> Result<()> {
+        if let Some(value) = self.path("run", &["input", "input_path"])? {
+            options.input_path = value;
+        }
+        if let Some(value) = self.path("run", &["output", "output_path"])? {
+            options.output_path = value;
+        }
+        if let Some(value) = self.string("run", &["command", "command_template"])? {
+            options.command_template = value;
+        }
+        if let Some(value) = self.string("run", &["result_xyz", "result"])? {
+            options.result_xyz = value;
+        }
+        if let Some(value) = self.path("run", &["workdir", "work_root"])? {
+            options.work_root = Some(value);
+        }
+        if let Some(value) = self.usize("run", &["first"])? {
+            options.first = Some(value);
+        }
+        if let Some(value) = self.usize("run", &["jobs"])? {
+            options.jobs = value;
+        }
+        if let Some(value) = self.bool("run", &["resume"])? {
+            options.resume = value;
+        }
+        if let Some(value) = self.bool("run", &["dry_run", "dry-run"])? {
+            options.dry_run = value;
+        }
+        if let Some(value) = self.string("run", &["energy_regex"])? {
+            options.energy_regex = Some(value);
+        }
+        if let Some(value) = self.string("run", &["backend"])? {
+            options.backend = parse_backend(&value)?;
+        }
+        if let Some(value) = self.i32("run", &["charge"])? {
+            options.charge = Some(value);
+        }
+        if let Some(value) = self.i32("run", &["multiplicity", "mult"])? {
+            options.multiplicity = Some(value);
+        }
+        if let Some(value) = self.i32("run", &["uhf"])? {
+            options.uhf = Some(value);
+        }
+
+        self.apply_xtb(options)?;
+        Ok(())
+    }
+
+    fn apply_xtb(&self, options: &mut RunOptions) -> Result<()> {
+        if let Some(value) = self.string("xtb", &["bin", "xtb_bin"])? {
+            options.xtb_bin = value;
+        }
+        if let Some(value) = self.string("xtb", &["args", "xtb_args"])? {
+            options.xtb_args = value;
+        }
+        if let Some(value) = self.string("xtb", &["gfn"])? {
+            options.xtb_gfn = Some(value);
+        }
+        if let Some(value) = self.string("xtb", &["opt_level", "opt"])? {
+            options.xtb_opt_level = Some(value);
+        }
+        if let Some(value) = self.string("xtb", &["acc"])? {
+            options.xtb_acc = Some(value);
+        }
+        if let Some(value) = self.string("xtb", &["etemp"])? {
+            options.xtb_etemp = Some(value);
+        }
+        if let Some(value) = self.usize("xtb", &["cycles"])? {
+            options.xtb_cycles = Some(value);
+        }
+        if let Some(value) = self.usize("xtb", &["parallel"])? {
+            options.xtb_parallel = Some(value);
+        }
+        if let Some(value) = self.string("xtb", &["solvent_model"])? {
+            options.xtb_solvent_model = Some(value);
+        }
+        if let Some(value) = self.string("xtb", &["solvent"])? {
+            options.xtb_solvent = Some(value);
+        }
+        if let Some(value) = self.string("xtb", &["solvent_reference"])? {
+            options.xtb_solvent_reference = Some(value);
+        }
+        if let Some(value) = self.path("xtb", &["input", "xcontrol"])? {
+            options.xtb_input = Some(value);
+        }
+        if let Some(value) = self.string("xtb", &["namespace"])? {
+            options.xtb_namespace = Some(value);
+        }
+        if let Some(value) = self.bool("xtb", &["strict"])? {
+            options.xtb_strict = value;
+        }
+        if let Some(value) = self.bool("xtb", &["copy_input", "copy"])? {
+            options.xtb_copy_input = value;
+        }
+        if let Some(value) = self.bool("xtb", &["no_restart", "norestart"])? {
+            options.xtb_no_restart = value;
+        }
+        Ok(())
+    }
+
+    pub fn apply_isostat(&self, options: &mut IsostatOptions) -> Result<()> {
+        if let Some(value) = self.f64("isostat", &["geom_thresh", "geom_threshold"])? {
+            options.geom_threshold = value;
+        }
+        if let Some(value) = self.f64(
+            "isostat",
+            &["energy_thresh", "energy_threshold", "energy_threshold_kcal"],
+        )? {
+            options.energy_threshold_kcal = value;
+        }
+        if let Some(value) = self.f64("isostat", &["temperature", "t"])? {
+            options.temperature = value;
+        }
+        if let Some(value) = self.usize("isostat", &["top"])? {
+            options.top = Some(value);
+        }
+        if let Some(value) = self.string_list("isostat", &["energy_key", "energy_keys"])? {
+            if !value.is_empty() {
+                options.energy_keys = Some(value);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn isostat_input(&self) -> Result<Option<PathBuf>> {
+        self.path("isostat", &["input", "input_path"])
+    }
+
+    pub fn isostat_output(&self) -> Result<Option<PathBuf>> {
+        self.path("isostat", &["output", "output_path"])
+    }
+
+    pub fn workflow_output(&self) -> Result<Option<PathBuf>> {
+        self.path("workflow", &["output", "cluster_output"])
+    }
+
+    pub fn workflow_isomers_output(&self) -> Result<Option<PathBuf>> {
+        self.path("workflow", &["isomers_output"])
+    }
+
+    fn get(&self, section: &str, keys: &[&str]) -> Option<&ConfigValue> {
+        let items = self.sections.get(section)?;
+        keys.iter().find_map(|key| items.get(*key))
+    }
+
+    fn string(&self, section: &str, keys: &[&str]) -> Result<Option<String>> {
+        self.get(section, keys)
+            .map(config_string)
+            .transpose()
+            .map_err(|err| typed_error(section, keys, "string", err))
+    }
+
+    fn string_list(&self, section: &str, keys: &[&str]) -> Result<Option<Vec<String>>> {
+        self.get(section, keys)
+            .map(config_string_list)
+            .transpose()
+            .map_err(|err| typed_error(section, keys, "string list", err))
+    }
+
+    fn path(&self, section: &str, keys: &[&str]) -> Result<Option<PathBuf>> {
+        Ok(self.string(section, keys)?.map(PathBuf::from))
+    }
+
+    fn bool(&self, section: &str, keys: &[&str]) -> Result<Option<bool>> {
+        self.get(section, keys)
+            .map(config_bool)
+            .transpose()
+            .map_err(|err| typed_error(section, keys, "boolean", err))
+    }
+
+    fn i32(&self, section: &str, keys: &[&str]) -> Result<Option<i32>> {
+        self.get(section, keys)
+            .map(config_i64)
+            .transpose()
+            .and_then(|value| {
+                value
+                    .map(|item| {
+                        i32::try_from(item).map_err(|_| "integer is outside i32 range".to_string())
+                    })
+                    .transpose()
+            })
+            .map_err(|err| typed_error(section, keys, "integer", err))
+    }
+
+    fn usize(&self, section: &str, keys: &[&str]) -> Result<Option<usize>> {
+        self.get(section, keys)
+            .map(config_i64)
+            .transpose()
+            .and_then(|value| {
+                value
+                    .map(|item| {
+                        usize::try_from(item)
+                            .map_err(|_| "integer must be non-negative".to_string())
+                    })
+                    .transpose()
+            })
+            .map_err(|err| typed_error(section, keys, "positive integer", err))
+    }
+
+    fn f64(&self, section: &str, keys: &[&str]) -> Result<Option<f64>> {
+        self.get(section, keys)
+            .map(config_f64)
+            .transpose()
+            .map_err(|err| typed_error(section, keys, "number", err))
+    }
+}
+
+fn parse_backend(raw: &str) -> Result<RunBackend> {
+    match raw.to_ascii_lowercase().as_str() {
+        "generic" => Ok(RunBackend::Generic),
+        "xtb" => Ok(RunBackend::Xtb),
+        other => Err(SayukiError::new(format!(
+            "backend expects generic or xtb, got {}",
+            other
+        ))),
+    }
+}
+
+fn typed_error(section: &str, keys: &[&str], expected: &str, message: String) -> SayukiError {
+    SayukiError::new(format!(
+        "[{}].{} expects {}; {}",
+        section,
+        keys.first().unwrap_or(&"<unknown>"),
+        expected,
+        message
+    ))
+}
+
+fn config_string(value: &ConfigValue) -> std::result::Result<String, String> {
+    match value {
+        ConfigValue::String(value) => Ok(value.clone()),
+        ConfigValue::Integer(value) => Ok(value.to_string()),
+        ConfigValue::Float(value) => Ok(value.to_string()),
+        ConfigValue::Bool(value) => Ok(value.to_string()),
+        ConfigValue::Array(_) => Err("got array".to_string()),
+    }
+}
+
+fn config_string_list(value: &ConfigValue) -> std::result::Result<Vec<String>, String> {
+    match value {
+        ConfigValue::Array(items) => items.iter().map(config_string).collect(),
+        ConfigValue::String(value) => Ok(value
+            .replace(',', " ")
+            .split_whitespace()
+            .map(|item| item.to_string())
+            .collect()),
+        _ => Err("got scalar that cannot be used as a string list".to_string()),
+    }
+}
+
+fn config_bool(value: &ConfigValue) -> std::result::Result<bool, String> {
+    match value {
+        ConfigValue::Bool(value) => Ok(*value),
+        _ => Err("got non-boolean value".to_string()),
+    }
+}
+
+fn config_i64(value: &ConfigValue) -> std::result::Result<i64, String> {
+    match value {
+        ConfigValue::Integer(value) => Ok(*value),
+        _ => Err("got non-integer value".to_string()),
+    }
+}
+
+fn config_f64(value: &ConfigValue) -> std::result::Result<f64, String> {
+    match value {
+        ConfigValue::Integer(value) => Ok(*value as f64),
+        ConfigValue::Float(value) => Ok(*value),
+        _ => Err("got non-numeric value".to_string()),
+    }
+}
+
+fn parse_config(text: &str) -> Result<SayukiConfig> {
+    let mut config = SayukiConfig::default();
+    let mut section = String::new();
+    for (line_index, raw_line) in text.lines().enumerate() {
+        let line_no = line_index + 1;
+        let line = strip_comment(raw_line).trim().to_string();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') {
+            if !line.ends_with(']') {
+                return Err(SayukiError::new(format!(
+                    "{}: malformed section header",
+                    line_no
+                )));
+            }
+            section = line[1..line.len() - 1].trim().to_ascii_lowercase();
+            if section.is_empty() {
+                return Err(SayukiError::new(format!("{}: empty section", line_no)));
+            }
+            config.sections.entry(section.clone()).or_default();
+            continue;
+        }
+        let Some((key, value)) = split_key_value(&line) else {
+            return Err(SayukiError::new(format!(
+                "{}: expected key = value",
+                line_no
+            )));
+        };
+        if section.is_empty() {
+            return Err(SayukiError::new(format!(
+                "{}: key appears before any [section]",
+                line_no
+            )));
+        }
+        let key = key.trim().to_ascii_lowercase().replace('-', "_");
+        if key.is_empty() {
+            return Err(SayukiError::new(format!("{}: empty key", line_no)));
+        }
+        let parsed = parse_value(value.trim())
+            .map_err(|err| SayukiError::new(format!("{}: {}", line_no, err)))?;
+        config
+            .sections
+            .entry(section.clone())
+            .or_default()
+            .insert(key, parsed);
+    }
+    Ok(config)
+}
+
+fn strip_comment(raw: &str) -> String {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if escaped {
+            out.push(ch);
+            escaped = false;
+            continue;
+        }
+        if in_double && ch == '\\' {
+            out.push(ch);
+            escaped = true;
+            continue;
+        }
+        match ch {
+            '\'' if !in_double => {
+                in_single = !in_single;
+                out.push(ch);
+            }
+            '"' if !in_single => {
+                in_double = !in_double;
+                out.push(ch);
+            }
+            '#' if !in_single && !in_double => break,
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn split_key_value(line: &str) -> Option<(&str, &str)> {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if in_double && ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        match ch {
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            '=' if !in_single && !in_double => return Some((&line[..idx], &line[idx + 1..])),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn parse_value(raw: &str) -> std::result::Result<ConfigValue, String> {
+    if raw.starts_with('"') || raw.starts_with('\'') {
+        return parse_string(raw).map(ConfigValue::String);
+    }
+    if raw.starts_with('[') {
+        return parse_array(raw).map(ConfigValue::Array);
+    }
+    match raw {
+        "true" => return Ok(ConfigValue::Bool(true)),
+        "false" => return Ok(ConfigValue::Bool(false)),
+        _ => {}
+    }
+    if raw.contains('.') || raw.contains('e') || raw.contains('E') {
+        return raw
+            .parse::<f64>()
+            .map(ConfigValue::Float)
+            .map_err(|_| format!("invalid value {:?}", raw));
+    }
+    raw.parse::<i64>()
+        .map(ConfigValue::Integer)
+        .map_err(|_| format!("invalid value {:?}", raw))
+}
+
+fn parse_string(raw: &str) -> std::result::Result<String, String> {
+    let quote = raw.chars().next().unwrap_or('"');
+    if !matches!(quote, '"' | '\'') {
+        return Err("expected string".to_string());
+    }
+    if !raw.ends_with(quote) || raw.len() < 2 {
+        return Err("unterminated string".to_string());
+    }
+    let inner = &raw[1..raw.len() - 1];
+    if quote == '\'' {
+        return Ok(inner.to_string());
+    }
+    let mut out = String::new();
+    let mut chars = inner.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('"') => out.push('"'),
+            Some('\\') => out.push('\\'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    Ok(out)
+}
+
+fn parse_array(raw: &str) -> std::result::Result<Vec<ConfigValue>, String> {
+    if !raw.ends_with(']') {
+        return Err("unterminated array".to_string());
+    }
+    let inner = &raw[1..raw.len() - 1];
+    let mut values = Vec::new();
+    for item in split_array_items(inner) {
+        let item = item.trim();
+        if !item.is_empty() {
+            values.push(parse_value(item)?);
+        }
+    }
+    Ok(values)
+}
+
+fn split_array_items(raw: &str) -> Vec<&str> {
+    let mut items = Vec::new();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let mut start = 0usize;
+    for (idx, ch) in raw.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if in_double && ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        match ch {
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            ',' if !in_single && !in_double => {
+                items.push(&raw[start..idx]);
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    items.push(&raw[start..]);
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_and_applies_run_xtb_and_isostat_sections() {
+        let cfg = parse_config(
+            r#"
+            [run]
+            input = "traj.xyz"
+            output = "isomers.xyz"
+            backend = "xtb"
+            jobs = 8
+            resume = true
+            dry_run = true
+
+            [xtb]
+            gfn = "2"
+            opt_level = "tight"
+            solvent = "water"
+            strict = true
+
+            [isostat]
+            geom_thresh = 0.12
+            energy_thresh = 0.3
+            energy_keys = ["E", "Energy"]
+
+            [workflow]
+            output = "cluster.xyz"
+            isomers_output = "mid.xyz"
+            "#,
+        )
+        .unwrap();
+        let mut run = RunOptions::default();
+        cfg.apply_run(&mut run).unwrap();
+        assert_eq!(run.input_path, PathBuf::from("traj.xyz"));
+        assert_eq!(run.output_path, PathBuf::from("isomers.xyz"));
+        assert_eq!(run.backend, RunBackend::Xtb);
+        assert_eq!(run.jobs, 8);
+        assert!(run.resume);
+        assert!(run.dry_run);
+        assert_eq!(run.xtb_gfn.as_deref(), Some("2"));
+        assert_eq!(run.xtb_solvent.as_deref(), Some("water"));
+        assert!(run.xtb_strict);
+
+        let mut iso = IsostatOptions::default();
+        cfg.apply_isostat(&mut iso).unwrap();
+        assert_eq!(iso.geom_threshold, 0.12);
+        assert_eq!(iso.energy_threshold_kcal, 0.3);
+        assert_eq!(iso.energy_keys.as_ref().unwrap().len(), 2);
+        assert_eq!(
+            cfg.workflow_output().unwrap(),
+            Some(PathBuf::from("cluster.xyz"))
+        );
+        assert_eq!(
+            cfg.workflow_isomers_output().unwrap(),
+            Some(PathBuf::from("mid.xyz"))
+        );
+    }
+
+    #[test]
+    fn strips_comments_outside_strings() {
+        let cfg = parse_config(
+            r#"
+            [run]
+            command = "echo # not a comment" # comment
+            "#,
+        )
+        .unwrap();
+        assert_eq!(
+            cfg.string("run", &["command"]).unwrap(),
+            Some("echo # not a comment".to_string())
+        );
+    }
+}
