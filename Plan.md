@@ -22,6 +22,31 @@ core Phase 2 `sayukiclus sample` command now exists for external CREST-style
 sampling and output collection. Phase 3 is now implemented at the CLI/config
 level; real CREST server validation remains pending.
 
+## Progress Tracker
+
+Updated: 2026-06-08. Checked items are implemented on `dev`; unchecked items
+are still pending or require real server validation.
+
+- [x] Phase 1 roadmap file committed.
+- [x] Phase 2 standalone `sayukiclus sample` command implemented.
+- [ ] Phase 2 real CREST server validation completed.
+- [x] Phase 3 `[sample]` / `[crest]` config implemented.
+- [x] Phase 3 `--crest-input`, `--crest-cinp`, and `--crest-runtype`
+  implemented.
+- [ ] Phase 3 real CREST TOML/constraint server validation completed.
+- [x] Phase 4 explicit `isostat --mode fast|cregen` implemented.
+- [x] Phase 4 explicit `--topology-reference` implemented.
+- [ ] Phase 4 conformer/rotamer split outputs implemented.
+- [ ] Phase 4 `sample -> isostat` workflow path implemented.
+- [ ] Phase 4 optional CREGEN reports, PCA, and `subrmsd`-style controls
+  implemented.
+- [ ] Phase 5 ORCA, Gaussian, MOPAC, and Open Babel adapters implemented.
+- [ ] Phase 5 Linux release artifact validated on a server without Rust.
+- [ ] Phase 5 `dev` promoted to `main` and release published.
+
+Current next target: finish the remaining Phase 4 workflow and output/report
+items before moving to backend adapters and release validation.
+
 ## Missing CREST Logic
 
 - Sampling/search is not implemented. CREST's main workflow is conformer and
