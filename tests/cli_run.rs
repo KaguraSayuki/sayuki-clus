@@ -1,0 +1,523 @@
+mod common;
+
+use common::{bin, temp_dir};
+use sayuki_clus::xyz::read_xyz;
+use std::fs;
+use std::process::Command;
+
+#[test]
+fn cli_run_collects_fake_backend_results() {
+    let dir = temp_dir("cli-run");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n").unwrap();
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "cp input.xyz result.xyz && echo E=-1.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "--jobs",
+            "2",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_run_resumes_completed_frame_directories() {
+    let dir = temp_dir("cli-run-resume");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n").unwrap();
+
+    let first = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "cp input.xyz result.xyz && echo E=-1.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(first.success());
+
+    let second = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "exit 7",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "--resume",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(second.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("\"reused\":true"));
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_run_renders_spin_placeholders_and_inspects_manifest() {
+    let dir = temp_dir("cli-run-spin-inspect");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\n-1 3\nH 0 0 0\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "cp input.xyz result.xyz && echo Q={charge} M={multiplicity} U={uhf} E=-3.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let log = fs::read_to_string(workdir.join("frame_000001").join("run.log")).unwrap();
+    assert!(log.contains("Q=-1 M=3 U=2"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("\"charge\":-1"));
+    assert!(manifest.contains("\"multiplicity\":3"));
+    assert!(manifest.contains("\"uhf\":2"));
+
+    let output = Command::new(bin())
+        .args(["inspect", workdir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Total: 1  ok: 1"));
+    assert!(stdout.contains("result.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_run_xtb_backend_uses_preset_defaults() {
+    let dir = temp_dir("cli-run-xtb");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "xtb",
+            "--xtb-bin",
+            "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -2.0'",
+            "--xtb-gfn",
+            "2",
+            "--xtb-opt-level",
+            "tight",
+            "--xtb-acc",
+            "0.5",
+            "--xtb-etemp",
+            "500",
+            "--xtb-cycles",
+            "200",
+            "--xtb-parallel",
+            "4",
+            "--xtb-solvent",
+            "water",
+            "--xtb-solvent-model",
+            "alpb",
+            "--xtb-solvent-reference",
+            "bar1M",
+            "--xtb-namespace",
+            "sayuki",
+            "--xtb-strict",
+            "--xtb-copy-input",
+            "--xtb-no-restart",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-2.0));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("xtbopt.xyz"));
+    assert!(manifest.contains("--opt tight"));
+    assert!(manifest.contains("--gfn 2"));
+    assert!(manifest.contains("--alpb water bar1M"));
+    assert!(manifest.contains("--namespace sayuki"));
+    assert!(manifest.contains("--strict"));
+    assert!(manifest.contains("--copy"));
+    assert!(manifest.contains("--norestart"));
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_run_orca_backend_generates_input_and_collects_energy() {
+    let dir = temp_dir("cli-run-orca");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "2\n-1 2\nH 0 0 0\nH 0 0 1\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "orca",
+            "--orca-bin",
+            "sh -c 'test -f orca.inp && cp input.xyz orca.xyz && echo FINAL SINGLE POINT ENERGY -3.0'",
+            "--orca-keywords",
+            "PBE0 def2-SVP Opt",
+            "--orca-blocks",
+            "%scf\n  maxiter 500\nend",
+            "--orca-pal",
+            "4",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-3.0));
+    let orca_input = fs::read_to_string(workdir.join("frame_000001").join("orca.inp")).unwrap();
+    assert!(orca_input.contains("! PBE0 def2-SVP Opt XYZFILE"));
+    assert!(orca_input.contains("%pal nprocs 4 end"));
+    assert!(orca_input.contains("%scf"));
+    assert!(orca_input.contains("* xyzfile -1 2 input.xyz"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("orca.inp"));
+    assert!(manifest.contains("orca.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_run_mopac_backend_generates_input_collects_arc_and_converts_energy() {
+    let dir = temp_dir("cli-run-mopac");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "2\n-1 2\nH 0 0 0\nH 0 0 1\n").unwrap();
+    let fake_mopac = "sh -c 'test -f \"$1\" && printf \"FINAL HEAT OF FORMATION = -10.00000 KCAL = -41.84000 KJ\\n\" > mopac.out && printf \"PM7\\nSayuki fake archive\\nsource_index=1\\nH 0.000000 1 0.000000 1 0.200000 1\\nH 0.000000 1 0.000000 1 1.400000 1\\n\" > mopac.arc' sh";
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "mopac",
+            "--mopac-bin",
+            fake_mopac,
+            "--mopac-keywords",
+            "PM6 PRECISE",
+            "--mopac-title",
+            "Sayuki MOPAC",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert!((frames[0].energy_hartree.unwrap() - (-10.0 / 627.5094740631)).abs() < 1e-12);
+    assert_eq!(frames[0].atoms[0].z, 0.2);
+    assert_eq!(frames[0].atoms[1].z, 1.4);
+    let mopac_input = fs::read_to_string(workdir.join("frame_000001").join("mopac.mop")).unwrap();
+    assert!(mopac_input.contains("PM6 PRECISE CHARGE=-1 MS=0.5 UHF"));
+    assert!(mopac_input.contains("Sayuki MOPAC"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("mopac.mop"));
+    assert!(manifest.contains("mopac.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_run_openbabel_backend_generates_command_and_collects_xyz() {
+    let dir = temp_dir("cli-run-openbabel");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "2\nframe1\nH 0 0 0\nH 0 0 1\n").unwrap();
+    let fake_obabel = "sh -c 'test \"$1\" = input.xyz && test \"$2\" = -O && test \"$3\" = obabel.xyz && cp input.xyz obabel.xyz && echo \"1 molecule converted\"' sh";
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "openbabel",
+            "--obabel-bin",
+            fake_obabel,
+            "--obabel-gen3d",
+            "--obabel-minimize",
+            "--obabel-ff",
+            "UFF",
+            "--obabel-steps",
+            "250",
+            "--obabel-sd",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].atoms[1].z, 1.0);
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("obabel.xyz"));
+    assert!(manifest.contains("--gen3d"));
+    assert!(manifest.contains("--minimize"));
+    assert!(manifest.contains("--ff UFF"));
+    assert!(manifest.contains("--steps 250"));
+    assert!(manifest.contains("--sd"));
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_run_ase_backend_copies_bridge_script_and_collects_ev_energy() {
+    let dir = temp_dir("cli-run-ase");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    let bridge = dir.join("ase_bridge.sh");
+    fs::write(&traj, "1\n-1 3\nH 0 0 0\n").unwrap();
+    fs::write(
+        &bridge,
+        "test \"$SAYUKICLUS_INPUT\" = input.xyz\n\
+         test \"$SAYUKICLUS_OUTPUT\" = ase.xyz\n\
+         test \"$SAYUKICLUS_CHARGE\" = -1\n\
+         test \"$SAYUKICLUS_MULTIPLICITY\" = 3\n\
+         test \"$SAYUKICLUS_UHF\" = 2\n\
+         cp \"$SAYUKICLUS_INPUT\" \"$SAYUKICLUS_OUTPUT\"\n\
+         echo \"ASE_ENERGY=-27.211386245988\"\n\
+         echo \"ASE_META index=$SAYUKICLUS_FRAME_INDEX\"\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "ase",
+            "--ase-python",
+            "sh",
+            "--ase-script",
+            bridge.to_str().unwrap(),
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert!((frames[0].energy_hartree.unwrap() + 1.0).abs() < 1e-12);
+    assert!(workdir.join("frame_000001").join("ase_bridge.sh").exists());
+    let log = fs::read_to_string(workdir.join("frame_000001").join("run.log")).unwrap();
+    assert!(log.contains("ASE_META index=1"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("SAYUKICLUS_INPUT"));
+    assert!(manifest.contains("ase.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_run_gaussian_backend_handles_mp2_optimization() {
+    let dir = temp_dir("cli-run-gaussian-mp2-opt");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "2\n-1 2\nH 0 0 0\nH 0 0 1\n").unwrap();
+    let fake_gaussian = "sh -c 'cat >/dev/null; echo \" SCF Done:  E(RHF) =  -1.000000 A.U. after 1 cycles\"; echo \" E2 = -0.100000D+00 EUMP2 = -1.500000D+00\"; echo \" Standard orientation:\"; echo \" ---------------------------------------------------------------------\"; echo \" Center     Atomic      Atomic             Coordinates (Angstroms)\"; echo \" Number     Number       Type             X           Y           Z\"; echo \" ---------------------------------------------------------------------\"; echo \"      1          1           0        0.000000    0.000000    0.200000\"; echo \"      2          1           0        0.000000    0.000000    1.250000\"; echo \" ---------------------------------------------------------------------\"; echo \" E2 = -0.200000D+00 EUMP2 = -2.000000D+00\"; echo \" Normal termination of Gaussian\"'";
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "gaussian",
+            "--gaussian-bin",
+            fake_gaussian,
+            "--gaussian-route",
+            "MP2/6-31G(d) Opt",
+            "--gaussian-mem",
+            "2GB",
+            "--gaussian-nprocshared",
+            "4",
+            "--gaussian-chk",
+            "sayuki.chk",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-2.0));
+    assert_eq!(frames[0].atoms[1].z, 1.25);
+    let gaussian_input =
+        fs::read_to_string(workdir.join("frame_000001").join("gaussian.gjf")).unwrap();
+    assert!(gaussian_input.contains("%Chk=sayuki.chk"));
+    assert!(gaussian_input.contains("%Mem=2GB"));
+    assert!(gaussian_input.contains("%NProcShared=4"));
+    assert!(gaussian_input.contains("#P MP2/6-31G(d) Opt"));
+    assert!(gaussian_input.contains("-1 2"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("gaussian.gjf"));
+    assert!(manifest.contains("gaussian.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_run_gaussian_backend_handles_mp2_single_point_without_coordinates() {
+    let dir = temp_dir("cli-run-gaussian-mp2-sp");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "2\n0 1\nH 0 0 0\nH 0 0 1\n").unwrap();
+    let fake_gaussian =
+        "sh -c 'cat >/dev/null; echo \" E2 = -0.200000D+00 EUMP2 = -3.000000D+00\"'";
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "gaussian",
+            "--gaussian-bin",
+            fake_gaussian,
+            "--gaussian-route",
+            "MP2/6-31G(d)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-3.0));
+    assert_eq!(frames[0].atoms[1].z, 1.0);
+    assert!(workdir.join("frame_000001").join("gaussian.xyz").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_run_gaussian_backend_rejects_error_termination() {
+    let dir = temp_dir("cli-run-gaussian-fail");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+    let fake_gaussian =
+        "sh -c 'cat >/dev/null; echo \" Error termination via Lnk1e in g16/l9999.exe\"'";
+
+    let output = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "gaussian",
+            "--gaussian-bin",
+            fake_gaussian,
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Gaussian reported Error termination"));
+    assert!(!isomers.exists());
+    let _ = fs::remove_dir_all(dir);
+}

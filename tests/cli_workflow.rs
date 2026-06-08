@@ -1,0 +1,223 @@
+mod common;
+
+use common::{bin, temp_dir};
+use sayuki_clus::xyz::read_xyz;
+use std::fs;
+use std::process::Command;
+
+#[test]
+fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
+    let dir = temp_dir("cli-config-dry-run");
+    let traj = dir.join("traj.xyz");
+    let reference = dir.join("reference.xyz");
+    let config = dir.join("sayuki.toml");
+    let isomers = dir.join("from-config-isomers.xyz");
+    let cluster = dir.join("from-config-cluster.xyz");
+    let report = dir.join("from-config-report.txt");
+    let workdir = dir.join("dry-work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n1\n0 1\nH 0 0 1\n").unwrap();
+    fs::write(&reference, "1\nreference\nH 0 0 0\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[run]\ninput = \"{}\"\noutput = \"{}\"\nbackend = \"xtb\"\njobs = 3\nworkdir = \"{}\"\n\n[xtb]\nbin = \"xtb\"\ngfn = \"1\"\nopt_level = \"loose\"\nsolvent = \"water\"\n\n[isostat]\ngeom_thresh = 0.2\nenergy_thresh = 0.5\n\n[workflow]\noutput = \"{}\"\nreport = \"{}\"\n",
+            traj.display(),
+            isomers.display(),
+            workdir.display(),
+            cluster.display(),
+            report.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "workflow",
+            "--config",
+            config.to_str().unwrap(),
+            "--dry-run",
+            "--xtb-gfn",
+            "2",
+            "--mode",
+            "cregen",
+            "--topology-reference",
+            reference.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run: 2 frame job(s)"));
+    assert!(stdout.contains("--gfn 2"));
+    assert!(stdout.contains("--opt loose"));
+    assert!(stdout.contains("Workflow dry run"));
+    assert!(stdout.contains("report would write"));
+    assert!(stdout.contains("Isostat mode: cregen"));
+    assert!(stdout.contains("Isostat topology reference"));
+    assert!(!workdir.exists());
+    assert!(!isomers.exists());
+    assert!(!cluster.exists());
+    assert!(!report.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_workflow_ase_config_dry_run_prints_bridge_plan_without_side_effects() {
+    let dir = temp_dir("cli-workflow-ase-config-dry-run");
+    let traj = dir.join("traj.xyz");
+    let bridge = dir.join("ase_bridge.sh");
+    let config = dir.join("sayuki.toml");
+    let isomers = dir.join("ase-isomers.xyz");
+    let cluster = dir.join("ase-cluster.xyz");
+    let workdir = dir.join("ase-work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(&bridge, "cp \"$SAYUKICLUS_INPUT\" \"$SAYUKICLUS_OUTPUT\"\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[run]\ninput = \"{}\"\noutput = \"{}\"\nbackend = \"ase\"\ndry_run = true\nworkdir = \"{}\"\n\n[ase]\npython = \"sh\"\nscript = \"{}\"\nresult = \"ase-out.xyz\"\n\n[workflow]\noutput = \"{}\"\n",
+            traj.display(),
+            isomers.display(),
+            workdir.display(),
+            bridge.display(),
+            cluster.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args(["workflow", "--config", config.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run: 1 frame job(s)"));
+    assert!(stdout.contains("SAYUKICLUS_INPUT"));
+    assert!(stdout.contains("ase_bridge.sh"));
+    assert!(stdout.contains("ase-out.xyz"));
+    assert!(stdout.contains(&format!("isostat would read {}", isomers.display())));
+    assert!(!workdir.exists());
+    assert!(!isomers.exists());
+    assert!(!cluster.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_workflow_sample_config_dry_run_prints_plan_without_side_effects() {
+    let dir = temp_dir("cli-workflow-sample-config-dry-run");
+    let input = dir.join("input.xyz");
+    let sampled = dir.join("workflow-sampled.xyz");
+    let cluster = dir.join("cluster.xyz");
+    let workdir = dir.join("sample-work");
+    let config = dir.join("sayuki.toml");
+    fs::write(&input, "1\nE=-1.0\nH 0 0 0\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[workflow]\nsource = \"sample\"\noutput = \"{}\"\nsample_output = \"{}\"\n\n[sample]\ninput = \"{}\"\nworkdir = \"{}\"\ndry_run = true\nthreads = 2\n\n[crest]\nbin = \"crest\"\nruntype = \"v3\"\n",
+            cluster.display(),
+            sampled.display(),
+            input.display(),
+            workdir.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "workflow",
+            "--config",
+            config.to_str().unwrap(),
+            "--threads",
+            "5",
+            "--collect",
+            "both",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run: CREST sampling"));
+    assert!(stdout.contains("Workflow source: sample"));
+    assert!(stdout.contains("COLLECT both"));
+    assert!(stdout.contains("-T 5"));
+    assert!(stdout.contains(&format!("isostat would read {}", sampled.display())));
+    assert!(!workdir.exists());
+    assert!(!sampled.exists());
+    assert!(!cluster.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_workflow_runs_batch_then_isostat() {
+    let dir = temp_dir("cli-workflow");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let cluster = dir.join("cluster.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 0.01\n").unwrap();
+    let status = Command::new(bin())
+        .args([
+            "workflow",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            cluster.to_str().unwrap(),
+            "--isomers-output",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "cp input.xyz result.xyz && echo E=-1.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(read_xyz(isomers, None).unwrap().len(), 2);
+    assert_eq!(read_xyz(cluster, None).unwrap().len(), 1);
+    let _ = fs::remove_dir_all(dir);
+}
+#[test]
+fn cli_workflow_runs_sample_then_isostat() {
+    let dir = temp_dir("cli-workflow-sample");
+    let input = dir.join("input.xyz");
+    let sampled = dir.join("sampled.xyz");
+    let cluster = dir.join("cluster.xyz");
+    let workdir = dir.join("sample-work");
+    fs::write(
+        &input,
+        "1\nE=-1.000000\nH 0 0 0\n1\nE=-0.999990\nH 0 0 0.01\n",
+    )
+    .unwrap();
+    let status = Command::new(bin())
+        .args([
+            "workflow",
+            "--source",
+            "sample",
+            "-i",
+            input.to_str().unwrap(),
+            "--sample-output",
+            sampled.to_str().unwrap(),
+            "-o",
+            cluster.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--crest-bin",
+            "sh -c 'cp input.xyz crest_conformers.xyz && echo sample-ok'",
+            "--geom-thresh",
+            "10",
+            "--energy-thresh",
+            "10",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(read_xyz(sampled, None).unwrap().len(), 2);
+    assert_eq!(read_xyz(cluster, None).unwrap().len(), 1);
+    let log = fs::read_to_string(workdir.join("sample.log")).unwrap();
+    assert!(log.contains("sample-ok"));
+    let _ = fs::remove_dir_all(dir);
+}

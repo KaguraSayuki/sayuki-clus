@@ -347,6 +347,7 @@ sayukiclus isostat --mode cregen
 - [x] Integration tests cover `sample -> isostat`.
 - [x] Integration tests cover `workflow`.
 - [x] Integration tests cover `isostat --pca --pcaex` report output.
+- [x] CLI integration tests are split by command family.
 - [x] CLI smoke target: `sayukiclus sample --dry-run`.
 - [x] CLI smoke target: `sayukiclus isostat --mode cregen`.
 - [x] CLI smoke target: `sayukiclus doctor --crest`.

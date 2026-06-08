@@ -251,6 +251,15 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 
 ## Test Expectations
 
+Integration tests are split by CLI surface:
+
+- `tests/cli_isostat.rs`: `isostat` sorting/report behavior.
+- `tests/cli_run.rs`: `run` and runner backend presets.
+- `tests/cli_sample.rs`: CREST-style `sample` behavior.
+- `tests/cli_sample_ase.rs`: ASE-MD sampling bridge behavior.
+- `tests/cli_workflow.rs`: `workflow` source pipelines.
+- `tests/cli_misc.rs`: version and doctor checks.
+
 Before committing Rust changes, run:
 
 ```bash
