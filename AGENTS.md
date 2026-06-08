@@ -22,14 +22,15 @@ adapter track.
 ## Rust Module Layout
 
 - `src/run.rs`: frame scheduling, job execution, collection into `isomers.xyz`.
-- `src/run/backend.rs`: backend presets, command template rendering, charge /
-  multiplicity / UHF resolution.
+- `src/run/backend.rs`: backend preset dispatch, command template rendering,
+  charge / multiplicity / UHF resolution. Keep external-program logic in
+  backend submodules such as `src/run/backend/ase.rs`.
 - `src/run/manifest.rs`: `status.json` and `manifest.json` read/write.
 - `src/run/inspect.rs`: offline inspection of completed or failed run
   directories.
-- `src/sample.rs`: standalone CREST-style sampling command planning,
-  subprocess execution, and `crest_conformers.xyz` / `crest_rotamers.xyz`
-  collection plus optional split outputs.
+- `src/sample.rs`: standalone sampling command planning, subprocess execution,
+  CREST conformer/rotamer collection, and ASE-MD sample collection. Keep
+  engine-specific logic in `src/sample/` modules.
 - `src/config.rs`: lightweight `sayuki.toml` reader and config-to-options
   mapping. Keep it dependency-free unless a stronger TOML need clearly appears.
 - Keep new backend-specific logic out of `src/run.rs` unless it is part of the
@@ -39,7 +40,8 @@ adapter track.
 - `docs/usage.md`: user-facing command examples. Keep bulky CLI examples here,
   not in the README.
 - `docs/backends.md`: user-facing backend preset details for xTB, ORCA,
-  Gaussian, MOPAC, Open Babel, CREST sampling, and planned MLFF backends.
+  Gaussian, MOPAC, Open Babel, CREST sampling, ASE, and deferred MLFF
+  backends.
 - `docs/packaging.md`: release artifact and private-repository installation
   notes.
 - `docs/mlff-roadmap.md`: ASE/MAPLE MLFF integration plan.
@@ -93,15 +95,18 @@ adapter track.
   command. `--source run` is the default `traj.xyz -> isomers.xyz ->
   cluster.xyz` loop, while `--source sample` runs CREST-style sampling into
   `sampled.xyz` and clusters that ensemble.
-- `sayukiclus sample`: runs an external CREST-style sampling command in
+- `sayukiclus sample`: runs an external sampling command in
   `.sayukiclus/sample-*/`, copies the input to `input.xyz`, and collects
-  `crest_conformers.xyz`, `crest_rotamers.xyz`, or both into `sampled.xyz`.
+  CREST `crest_conformers.xyz`, `crest_rotamers.xyz`, or ASE-MD
+  `ase_sampled.xyz` into `sampled.xyz`.
   `--collect both` also writes split outputs such as
   `sampled.conformers.xyz` and `sampled.rotamers.xyz`; explicit
   `--conformers-output` / `--rotamers-output` paths are supported.
   It supports `[sample]` and `[crest]` config, CREST TOML input copying via
   `--crest-input`, constraint copying via `--crest-cinp`, and structured
   `--crest-runtype v3|v4|nci|entropy|screen|mdopt`.
+  It also supports `--engine ase-md`, `[ase_sample]`, and
+  `SAYUKICLUS_INPUT` / `SAYUKICLUS_OUTPUT` style script metadata.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
@@ -152,8 +157,14 @@ adapter track.
   `SAYUKICLUS_CHARGE`, `SAYUKICLUS_MULTIPLICITY`, `SAYUKICLUS_UHF`, and
   `SAYUKICLUS_FRAME_INDEX`, runs `--ase-python`, collects `ase.xyz` by
   default, and treats default `ASE_ENERGY=...` log values as eV.
-- Planned MLFF support: add MAPLE as the next external adapter backend. Do not
-  embed Python ML packages or model inference into the Rust core.
+- `sample --engine ase-md`: first MLFF sampling bridge. It copies a
+  user-provided sampler script into the sample work directory, sets
+  `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`, `SAYUKICLUS_CHARGE`,
+  `SAYUKICLUS_UHF`, and optional `SAYUKICLUS_THREADS`, then collects the
+  sampler's multi-frame XYZ output.
+- Deferred MLFF support: add MAPLE later as an external adapter backend after
+  its interface settles. Do not embed Python ML packages or model inference
+  into the Rust core.
 
 Default Molclus-like file names:
 
@@ -192,6 +203,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend gaussian --gaussian-bin "sh -c 'cat >/dev/null; echo E2 = -0.1D+00 EUMP2 = -1.0D+00'" --gaussian-route "MP2/6-31G(d)" --workdir /tmp/sayuki-gaussian-smoke --output /tmp/sayuki-gaussian-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend mopac --mopac-bin "sh -c 'printf \"FINAL HEAT OF FORMATION = -10.0 KCAL = -41.84 KJ\n\" > mopac.out && cp input.xyz mopac.xyz' sh" --workdir /tmp/sayuki-mopac-smoke --output /tmp/sayuki-mopac-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend ase --ase-python sh --ase-script examples/fake_ase_bridge.sh --workdir /tmp/sayuki-ase-smoke --output /tmp/sayuki-ase-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/traj.xyz -o /tmp/sayuki-ase-sampled.xyz --engine ase-md --ase-python sh --ase-script examples/fake_ase_sampler.sh --workdir /tmp/sayuki-ase-sample-work
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend openbabel --obabel-bin "sh -c 'cp input.xyz obabel.xyz && echo 1 molecule converted' sh" --obabel-gen3d --obabel-minimize --obabel-ff UFF --workdir /tmp/sayuki-obabel-smoke --output /tmp/sayuki-obabel-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/traj.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --crest-runtype v3 --dry-run
 /Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/isomers.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-both-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && cp input.xyz crest_rotamers.xyz'" --collect both
@@ -214,10 +226,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   Open Babel have first presets; real-server validation is still pending.
 - Treat CREST as a sampling/CREGEN-style sorting stage, not as a hidden
   per-frame optimizer backend.
-- Treat ASE/MAPLE MLFF support as backend adapters. Use external Python/MAPLE
-  processes and frame-directory files for the first implementation; do not make
+- Treat ASE/MAPLE MLFF support as external adapters. Use Python/MAPLE
+  processes and work-directory files for the first implementation; do not make
   Rust own Python environments, GPU dependencies, model downloads, or native ML
-  inference.
+  inference. MAPLE is currently deferred while its interface is still moving.
 - Treat Shermo as an external companion for now. SayukiClus can extract
   electronic energies for clustering, but it does not yet replace
   thermochemistry/free-energy workflows involving ZPE, thermal corrections,

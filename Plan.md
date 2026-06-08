@@ -34,9 +34,9 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   is designed and validated.
 - [ ] Molclus `gentor`/`genmer`-like structure generators remain deferred;
   they should be independent generator modules, not bolted onto `run.rs`.
-- [x] Phase 6 MLFF backend work has started. The intended order is a
-  generic ASE bridge first, followed by a MAPLE CLI preset once the bridge
-  boundary is stable.
+- [x] Phase 6 MLFF backend work has started. The current order is a generic
+  ASE bridge first, an ASE-MD sampling bridge second, and MAPLE later after
+  its early active development settles.
 
 Current next target:
 
@@ -65,8 +65,9 @@ Current next target:
 - [ ] Phase 5 `dev` promoted to `main` and release published.
 - [x] Phase 6 MLFF roadmap written.
 - [x] Phase 6 generic ASE bridge backend implemented.
-- [ ] Phase 6 MAPLE CLI preset implemented.
-- [ ] Phase 6 real ASE/MAPLE server validation completed.
+- [x] Phase 6 ASE-MD sampling bridge implemented.
+- [ ] Phase 6 real ASE server validation completed.
+- [ ] Deferred MAPLE CLI preset implemented.
 - [ ] Deferred Shermo interop/replacement plan written.
 - [ ] Deferred `gentor`/`genmer` generator design written.
 
@@ -107,8 +108,9 @@ Current next target:
 - [x] Gaussian has a first route-agnostic job preset with checkpoint control,
   common SCF/MP2-5/CC/TDDFT energy extraction, coordinate parsing, single-point
   fallback geometry, and Error termination detection.
-- [x] MLFF optimization has a first ASE bridge backend. MAPLE should still be
-  added as an external CLI adapter, not as native Rust ML inference.
+- [x] MLFF optimization has a first ASE bridge backend and ASE-MD has a first
+  sampling bridge. MAPLE remains a future external CLI adapter, not native Rust
+  ML inference.
 
 ## Deferred External Tool TODOs
 
@@ -279,9 +281,9 @@ sayukiclus isostat --mode cregen
   GitHub repository and run the documented smoke tests on a Linux server
   without a Rust toolchain.
 
-### Phase 6: MLFF Backends
+### Phase 6: MLFF Backends And Sampling
 
-- [ ] Status: planned.
+- [ ] Status: in progress.
 - [x] Write `docs/mlff-roadmap.md`.
 - [x] Keep MLFF execution logic out of `src/run.rs`; add backend-specific
   planning under backend modules, with only shared option fields in
@@ -291,7 +293,11 @@ sayukiclus isostat --mode cregen
 - [x] Allow a user-provided ASE Python script to receive frame paths and
   metadata from SayukiClus.
 - [x] Add fake-ASE integration tests without requiring ASE in CI.
-- [ ] Add a MAPLE CLI backend after the ASE bridge boundary is stable.
+- [x] Add `sample --engine ase-md` for user-provided ASE/MD sampling scripts.
+- [x] Add `[ase_sample]` config support.
+- [x] Add fake ASE sampler integration tests without requiring ASE in CI.
+- [ ] Add a MAPLE CLI backend after MAPLE's interface is stable enough to
+  commit to a preset.
 - [ ] Add `[maple]` config support.
 - [ ] Generate MAPLE input with model, device, task, and `XYZ input.xyz`
   references.
@@ -300,11 +306,18 @@ sayukiclus isostat --mode cregen
 - [ ] Collect MAPLE `*_opt.xyz` for optimization jobs.
 - [ ] Add `doctor --ase` and `doctor --maple` checks.
 - [ ] Document CPU-only and GPU server setup separately.
-- [ ] Acceptance gate: fake ASE and fake MAPLE backends run through
-  `sayukiclus run` and produce `isomers.xyz`.
+- [x] Acceptance gate: fake ASE backend runs through `sayukiclus run` and
+  produces `isomers.xyz`.
+- [x] Acceptance gate: fake ASE sampler runs through `sayukiclus sample` and
+  `workflow --source sample`.
+- [ ] Future MAPLE gate: fake MAPLE backend runs through `sayukiclus run` and
+  produces `isomers.xyz`.
 - [ ] Real-server gate: run at least one ASE-backed MLFF optimization on a
   server.
-- [ ] Real-server gate: run at least one MAPLE optimization on a server.
+- [ ] Real-server gate: run at least one ASE-backed sampling workflow on a
+  server.
+- [ ] Future real-server gate: run at least one MAPLE optimization on a
+  server.
 
 ### Deferred: Shermo And Generator Parity
 
@@ -345,9 +358,11 @@ sayukiclus isostat --mode cregen
 - [ ] Server acceptance: verify real xTB smoke tests on Linux.
 - [ ] Server acceptance: verify real CREST smoke tests on Linux.
 - [x] MLFF smoke target: fake ASE script through `sayukiclus run`.
-- [ ] MLFF smoke target: fake MAPLE CLI through `sayukiclus run`.
+- [x] MLFF smoke target: fake ASE sampler through `sayukiclus sample`.
+- [ ] Future MLFF smoke target: fake MAPLE CLI through `sayukiclus run`.
 - [ ] Server acceptance: real ASE MLFF smoke test.
-- [ ] Server acceptance: real MAPLE smoke test.
+- [ ] Server acceptance: real ASE sampling smoke test.
+- [ ] Future server acceptance: real MAPLE smoke test.
 
 ## Sources
 

@@ -1,7 +1,7 @@
 # MLFF Roadmap
 
-Status: planned. This document records the next backend family without mixing
-the ML stack into the README.
+Status: in progress. This document records the MLFF adapter family without
+mixing the ML stack into the README.
 
 ## Why ASE First
 
@@ -15,7 +15,7 @@ the ML stack into the README.
   design should call a Python bridge script or user-provided ASE script from
   the existing frame runner.
 
-## Why MAPLE Also Belongs
+## Why MAPLE Is Deferred But Still Belongs
 
 - [x] MAPLE is a machine-learning-potential toolkit with a `maple` CLI and a
   Python package.
@@ -29,6 +29,8 @@ the ML stack into the README.
 - [ ] A MAPLE preset should be separate from the generic ASE bridge, because
   MAPLE has its own CLI, input format, output naming, model choices, and task
   controls.
+- [x] MAPLE is still in early active development, so SayukiClus should keep it
+  as a future adapter instead of freezing a CLI contract too early.
 
 ## Proposed CLI Shape
 
@@ -46,7 +48,7 @@ sayukiclus run \
   --jobs 8
 ```
 
-MAPLE preset, for MAPLE-native jobs:
+Future MAPLE preset, for MAPLE-native jobs:
 
 ```bash
 sayukiclus run \
@@ -62,19 +64,20 @@ sayukiclus run \
   --jobs 8
 ```
 
-Later sampling path:
+ASE sampling path:
 
 ```bash
 sayukiclus sample \
   -i input.xyz \
   -o sampled.xyz \
   --engine ase-md \
+  --ase-python python3 \
   --ase-script mlff_md.py
 ```
 
-The sampling path is deliberately later. The first target should be reliable
-per-frame MLFF optimization and collection, because it fits the current
-`traj.xyz -> isomers.xyz -> cluster.xyz` loop.
+ASE sampling is a bridge to a user-provided script. It keeps trajectory
+generation separate from per-frame optimization while still feeding the same
+`sampled.xyz -> isostat` post-processing path.
 
 ## Phase MLFF-1: Generic ASE Bridge
 
@@ -92,7 +95,7 @@ per-frame MLFF optimization and collection, because it fits the current
   in CI.
 - [ ] Validate a real ASE calculator script on a server.
 
-## Phase MLFF-2: MAPLE CLI Preset
+## Phase MLFF-2: Deferred MAPLE CLI Preset
 
 - [ ] Add `RunBackend::Maple`.
 - [ ] Add `[maple]` config support.
@@ -110,17 +113,25 @@ per-frame MLFF optimization and collection, because it fits the current
 - [ ] Add fake-MAPLE integration tests that generate `*_opt.xyz` and an
   `Energy:` line.
 
-## Phase MLFF-3: MLFF Sampling
+## Phase MLFF-3: ASE Sampling
 
-- [ ] Decide whether MLFF sampling belongs under `sample --engine ase-md`,
-  `sample --engine maple`, or both.
+- [x] Use `sample --engine ase-md` as the current MLFF sampling entry point.
+- [x] Add `[ase_sample]` config support.
+- [x] Copy the selected ASE sampler into the sample work directory.
+- [x] Pass `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`, `SAYUKICLUS_CHARGE`,
+  `SAYUKICLUS_UHF`, and optional `SAYUKICLUS_THREADS`.
+- [x] Add fake ASE sampler integration tests without requiring ASE in CI.
+- [ ] Validate a real ASE MD or sampling script on a server.
+
+## Phase MLFF-4: Sampling Refinements
+
 - [ ] Define how MD trajectories are thinned before `isostat`.
 - [ ] Preserve temperature, timestep, friction, model, seed, and device
   metadata in reports.
 - [ ] Keep active-learning or uncertainty-driven selection out of the first
   implementation unless the chosen MLFF backend exposes robust uncertainty.
 
-## Phase MLFF-4: Validation And Packaging
+## Phase MLFF-5: Validation And Packaging
 
 - [ ] Add `doctor --ase` checks for Python, ASE importability, and user script
   readability.
@@ -128,7 +139,8 @@ per-frame MLFF optimization and collection, because it fits the current
   help output.
 - [ ] Document CPU-only and GPU server setup separately.
 - [ ] Run fake-backend smoke tests on the no-Rust Linux release binary.
-- [ ] Run real ASE and MAPLE smoke tests on a server when one is available.
+- [ ] Run real ASE smoke tests on a server when one is available.
+- [ ] Revisit MAPLE smoke tests after the MAPLE adapter is no longer deferred.
 
 ## Sources
 

@@ -85,9 +85,10 @@ Current runner presets:
 - Open Babel
 
 CREST is treated as a sampling command, not as a hidden per-frame optimizer
-backend. ASE support starts as a per-frame MLFF optimization bridge; ASE-based
-sampling belongs to the later `sample` track. MAPLE is planned next as a
-separate CLI preset.
+backend. ASE now has two explicit roles: `run --backend ase` for per-frame
+MLFF optimization/single-point bridge scripts, and `sample --engine ase-md`
+for user-provided ASE/MD conformer generation scripts. MAPLE is deferred until
+its still-moving interface is stable enough for a separate preset.
 
 ## Documentation
 
@@ -110,7 +111,8 @@ Implemented highlights:
   topology, Boltzmann weights, reports, atom-subset RMSD, and PCA report aids
 - directory-independent frame runner with parallel jobs, resume, manifests,
   inspection, config files, dry runs, and command placeholders
-- standalone CREST-style `sample` command with conformer/rotamer collection
+- standalone `sample` command with CREST conformer/rotamer collection and an
+  ASE-MD sampling bridge
 - xTB, ORCA, Gaussian, MOPAC, and Open Babel first backend presets
 - ASE bridge backend for user-provided MLFF optimization scripts
 - Linux release packaging and installer scripts for servers without Rust
@@ -118,7 +120,7 @@ Implemented highlights:
 Planned or deferred:
 
 - real server validation for xTB, CREST, and release binaries
-- MAPLE MLFF CLI preset and ASE-based sampling
+- MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
 - Shermo interop or thermochemistry/free-energy replacement design
 - Molclus `gentor`/`genmer`-like generators as independent modules
 

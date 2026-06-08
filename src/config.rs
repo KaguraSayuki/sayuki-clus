@@ -314,6 +314,22 @@ impl SayukiConfig {
         if let Some(value) = self.string("sample", &["collect"])? {
             options.collect = parse_sample_collect(&value)?;
         }
+        self.apply_shared_ase_sample(options)?;
+        if let Some(value) = self.string("sample", &["ase_python", "ase_python_bin"])? {
+            options.ase_python = value;
+        }
+        if let Some(value) = self.path("sample", &["ase_script", "ase_runner", "ase_bridge"])? {
+            options.ase_script = Some(value);
+        }
+        if let Some(value) = self.string(
+            "sample",
+            &["ase_output", "ase_sample_output", "ase_sampled_output"],
+        )? {
+            options.ase_sample_output = value;
+        }
+        if let Some(value) = self.string("sample", &["ase_args"])? {
+            options.ase_args = value;
+        }
         if let Some(value) = self.path(
             "sample",
             &["conformers_output", "conformer_output", "conf_output"],
@@ -348,6 +364,7 @@ impl SayukiConfig {
         }
 
         self.apply_crest(options)?;
+        self.apply_ase_sample(options)?;
         Ok(())
     }
 
@@ -366,6 +383,44 @@ impl SayukiConfig {
         }
         if let Some(value) = self.string("crest", &["runtype", "run_type"])? {
             options.crest_runtype = Some(parse_crest_runtype(&value)?);
+        }
+        Ok(())
+    }
+
+    fn apply_shared_ase_sample(&self, options: &mut SampleOptions) -> Result<()> {
+        if let Some(value) = self.string("ase", &["python", "python_bin", "ase_python"])? {
+            options.ase_python = value;
+        }
+        if let Some(value) = self.path("ase", &["script", "runner", "bridge"])? {
+            options.ase_script = Some(value);
+        }
+        if let Some(value) = self.string("ase", &["args", "sample_args", "ase_args"])? {
+            options.ase_args = value;
+        }
+        if let Some(value) = self.string(
+            "ase",
+            &["sample_output", "sampled_output", "ase_sample_output"],
+        )? {
+            options.ase_sample_output = value;
+        }
+        Ok(())
+    }
+
+    fn apply_ase_sample(&self, options: &mut SampleOptions) -> Result<()> {
+        if let Some(value) = self.string("ase_sample", &["python", "python_bin", "ase_python"])? {
+            options.ase_python = value;
+        }
+        if let Some(value) = self.path("ase_sample", &["script", "runner", "bridge"])? {
+            options.ase_script = Some(value);
+        }
+        if let Some(value) = self.string(
+            "ase_sample",
+            &["output", "sample_output", "sampled_output", "result"],
+        )? {
+            options.ase_sample_output = value;
+        }
+        if let Some(value) = self.string("ase_sample", &["args", "ase_args"])? {
+            options.ase_args = value;
         }
         Ok(())
     }
@@ -975,6 +1030,12 @@ mod tests {
             resume = true
             keepdir = true
 
+            [ase_sample]
+            python = "sh"
+            script = "ase_sampler.sh"
+            output = "ase-sampled.xyz"
+            args = "--nsteps 20"
+
             [crest]
             bin = "crest"
             args = "--gfn2"
@@ -1095,6 +1156,10 @@ mod tests {
         assert_eq!(sample.crest_cinp, Some(PathBuf::from("constraints.inp")));
         assert_eq!(sample.crest_runtype.unwrap().as_str(), "v4");
         assert_eq!(sample.collect.as_str(), "both");
+        assert_eq!(sample.ase_python, "sh");
+        assert_eq!(sample.ase_script, Some(PathBuf::from("ase_sampler.sh")));
+        assert_eq!(sample.ase_sample_output, "ase-sampled.xyz");
+        assert_eq!(sample.ase_args, "--nsteps 20");
     }
 
     #[test]

@@ -115,6 +115,24 @@ and passes it to CREST. `--crest-cinp` copies a CREST/xTB constraint file and
 passes it with `--cinp`. SayukiClus does not generate constraints
 automatically.
 
+Run a user-provided ASE/MD sampler instead:
+
+```bash
+sayukiclus sample \
+  -i input.xyz \
+  -o sampled.xyz \
+  --engine ase-md \
+  --ase-python python3 \
+  --ase-script ase_sampler.py \
+  --ase-output ase_sampled.xyz \
+  --threads 8
+```
+
+The ASE sampler receives `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`,
+`SAYUKICLUS_CHARGE`, `SAYUKICLUS_UHF`, and optional `SAYUKICLUS_THREADS`.
+It writes a multi-frame XYZ to `SAYUKICLUS_OUTPUT`; SayukiClus collects that
+file into `sampled.xyz`.
+
 ## workflow
 
 Run the Molclus-style runner loop and sorter in one command:
@@ -198,6 +216,11 @@ collect = "conformers"
 bin = "crest"
 runtype = "v3"
 args = "--gfn2 --gbsa h2o"
+
+[ase_sample]
+python = "python3"
+script = "ase_sampler.py"
+output = "ase_sampled.xyz"
 ```
 
 See `examples/sayuki.toml` for backend-specific optional sections.

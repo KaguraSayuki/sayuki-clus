@@ -5,24 +5,36 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod ase;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SampleEngine {
     Crest,
+    AseMd,
 }
 
 impl SampleEngine {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Crest => "crest",
+            Self::AseMd => "ase-md",
+        }
+    }
+
+    fn display_name(self) -> &'static str {
+        match self {
+            Self::Crest => "CREST",
+            Self::AseMd => "ASE-MD",
         }
     }
 }
 
 pub fn parse_sample_engine(raw: &str) -> Result<SampleEngine> {
-    match raw.trim().to_ascii_lowercase().as_str() {
+    match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
         "crest" => Ok(SampleEngine::Crest),
+        "ase" | "ase-md" | "ase-sample" | "ase-sampling" => Ok(SampleEngine::AseMd),
         other => Err(SayukiError::new(format!(
-            "sample engine expects crest, got {}",
+            "sample engine expects crest or ase-md, got {}",
             other
         ))),
     }
@@ -190,6 +202,10 @@ pub struct SampleOptions {
     pub crest_input: Option<PathBuf>,
     pub crest_cinp: Option<PathBuf>,
     pub crest_runtype: Option<CrestRuntype>,
+    pub ase_python: String,
+    pub ase_script: Option<PathBuf>,
+    pub ase_sample_output: String,
+    pub ase_args: String,
     pub threads: Option<usize>,
     pub charge: Option<i32>,
     pub uhf: Option<i32>,
@@ -213,6 +229,10 @@ impl Default for SampleOptions {
             crest_input: None,
             crest_cinp: None,
             crest_runtype: None,
+            ase_python: "python3".to_string(),
+            ase_script: None,
+            ase_sample_output: "ase_sampled.xyz".to_string(),
+            ase_args: String::new(),
             threads: None,
             charge: None,
             uhf: None,
@@ -228,6 +248,7 @@ impl Default for SampleOptions {
 
 #[derive(Clone, Debug)]
 pub struct SamplePlan {
+    pub engine: SampleEngine,
     pub workdir: PathBuf,
     pub input_path: PathBuf,
     pub input_copy: PathBuf,
@@ -235,6 +256,8 @@ pub struct SamplePlan {
     pub crest_input_copy: Option<PathBuf>,
     pub crest_cinp_path: Option<PathBuf>,
     pub crest_cinp_copy: Option<PathBuf>,
+    pub ase_script_path: Option<PathBuf>,
+    pub ase_script_copy: Option<PathBuf>,
     pub output_path: PathBuf,
     pub command: String,
     pub runtype: Option<CrestRuntype>,
@@ -431,11 +454,11 @@ fn sample_split_outputs(options: &SampleOptions) -> Result<Vec<SampleSplitOutput
 }
 
 pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
-    match options.engine {
-        SampleEngine::Crest => {}
-    }
     let workdir = options.work_root.clone().unwrap_or_else(default_work_root);
-    let command = build_crest_command(options)?;
+    let command = match options.engine {
+        SampleEngine::Crest => build_crest_command(options)?,
+        SampleEngine::AseMd => ase::build_command(options)?,
+    };
     let crest_input_copy = options
         .crest_input
         .as_ref()
@@ -444,18 +467,26 @@ pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
         .crest_cinp
         .as_ref()
         .map(|_| workdir.join(CREST_CINP_COPY_NAME));
-    let collect_paths = options
-        .collect
-        .specs()
-        .into_iter()
-        .map(|spec| SampleCollectPath {
-            kind: spec.kind,
-            path: workdir.join(spec.file_name),
-        })
-        .collect::<Vec<_>>();
+    let ase_script_copy = match options.engine {
+        SampleEngine::Crest => None,
+        SampleEngine::AseMd => Some(workdir.join(ase::script_copy_name(options)?)),
+    };
+    let collect_paths = match options.engine {
+        SampleEngine::Crest => options
+            .collect
+            .specs()
+            .into_iter()
+            .map(|spec| SampleCollectPath {
+                kind: spec.kind,
+                path: workdir.join(spec.file_name),
+            })
+            .collect::<Vec<_>>(),
+        SampleEngine::AseMd => ase::collect_paths(options, &workdir)?,
+    };
     let split_outputs = sample_split_outputs(options)?;
 
     Ok(SamplePlan {
+        engine: options.engine,
         workdir: workdir.clone(),
         input_path: options.input_path.clone(),
         input_copy: workdir.join("input.xyz"),
@@ -463,6 +494,8 @@ pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
         crest_input_copy,
         crest_cinp_path: options.crest_cinp.clone(),
         crest_cinp_copy,
+        ase_script_path: options.ase_script.clone(),
+        ase_script_copy,
         output_path: options.output_path.clone(),
         command,
         runtype: options.crest_runtype,
@@ -492,7 +525,8 @@ pub fn sample_plan_table(plan: &SamplePlan) -> String {
         )
     };
     format!(
-        "Dry run: CREST sampling\nINPUT {}\nWORKDIR {}\nINPUT_COPY {}\n{}{}OUTPUT {}\n{}RUNTYPE {}\nCOLLECT {} ({})\nCOMMAND {}\n",
+        "Dry run: {} sampling\nINPUT {}\nWORKDIR {}\nINPUT_COPY {}\n{}{}{}OUTPUT {}\n{}RUNTYPE {}\nCOLLECT {} ({})\nCOMMAND {}\n",
+        plan.engine.display_name(),
         plan.input_path.display(),
         plan.workdir.display(),
         plan.input_copy.display(),
@@ -510,11 +544,20 @@ pub fn sample_plan_table(plan: &SamplePlan) -> String {
             .zip(plan.crest_cinp_copy.as_ref())
             .map(|(source, copy)| format!("CREST_CINP {} -> {}\n", source.display(), copy.display()))
             .unwrap_or_default(),
+        plan.ase_script_path
+            .as_ref()
+            .zip(plan.ase_script_copy.as_ref())
+            .map(|(source, copy)| format!("ASE_SCRIPT {} -> {}\n", source.display(), copy.display()))
+            .unwrap_or_default(),
         plan.output_path.display(),
         split_outputs,
         plan.runtype
             .map(CrestRuntype::as_str)
-            .unwrap_or("default"),
+            .unwrap_or(if plan.engine == SampleEngine::Crest {
+                "default"
+            } else {
+                "n/a"
+            }),
         plan.collect.as_str(),
         collect,
         plan.command
@@ -542,7 +585,7 @@ fn collect_frames(plan: &SamplePlan) -> Result<CollectedFrames> {
     for item in &plan.collect_paths {
         if !item.path.exists() {
             return Err(SayukiError::new(format!(
-                "expected CREST output not found: {}",
+                "expected sample output not found: {}",
                 item.path.display()
             )));
         }
@@ -556,7 +599,7 @@ fn collect_frames(plan: &SamplePlan) -> Result<CollectedFrames> {
         frames.append(&mut items);
     }
     if frames.is_empty() {
-        return Err(SayukiError::new("CREST output contained no frames"));
+        return Err(SayukiError::new("sample output contained no frames"));
     }
     reset_source_indices(&mut frames);
     Ok(CollectedFrames {
@@ -591,6 +634,16 @@ fn copy_required_file(source: &Path, destination: &Path, label: &str) -> Result<
     Ok(())
 }
 
+fn create_parent_dir(path: &Path) -> Result<()> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent)?;
+    }
+    Ok(())
+}
+
 pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
     let plan = plan_sample(options)?;
 
@@ -618,6 +671,14 @@ pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
         {
             copy_required_file(source, destination, "CREST constraint input")?;
         }
+        if let (Some(source), Some(destination)) =
+            (plan.ase_script_path.as_ref(), plan.ase_script_copy.as_ref())
+        {
+            copy_required_file(source, destination, "ASE sample script")?;
+        }
+        for item in &plan.collect_paths {
+            create_parent_dir(&item.path)?;
+        }
         let (status, log_text) = run_shell_command(&plan.command, &plan.workdir)?;
         fs::write(plan.workdir.join("sample.log"), &log_text)?;
         if status != 0 {
@@ -631,12 +692,14 @@ pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
     };
 
     let collected = collect_frames(&plan)?;
+    create_parent_dir(&plan.output_path)?;
     write_plain_xyz(&plan.output_path, &collected.frames)?;
     for split in &plan.split_outputs {
         let frames = match split.kind {
             SampleOutputKind::Conformers => &collected.conformers,
             SampleOutputKind::Rotamers => &collected.rotamers,
         };
+        create_parent_dir(&split.path)?;
         write_plain_xyz(&split.path, frames)?;
     }
 
@@ -717,6 +780,49 @@ mod tests {
     }
 
     #[test]
+    fn plans_ase_md_command_with_script_and_metadata() {
+        let dir = std::env::temp_dir().join(format!("sayuki-sample-ase-{}", timestamp()));
+        fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("ase sample.sh");
+        fs::write(&script, "echo ok\n").unwrap();
+        let options = SampleOptions {
+            engine: SampleEngine::AseMd,
+            ase_python: "sh".to_string(),
+            ase_script: Some(script.clone()),
+            ase_sample_output: "nested/ase sampled.xyz".to_string(),
+            ase_args: "--steps 20".to_string(),
+            threads: Some(4),
+            charge: Some(-1),
+            uhf: Some(2),
+            work_root: Some(PathBuf::from("work")),
+            ..SampleOptions::default()
+        };
+        let plan = plan_sample(&options).unwrap();
+        assert_eq!(plan.engine, SampleEngine::AseMd);
+        assert_eq!(
+            plan.ase_script_copy,
+            Some(PathBuf::from("work/ase sample.sh"))
+        );
+        assert_eq!(
+            plan.collect_paths,
+            vec![SampleCollectPath {
+                kind: SampleOutputKind::Conformers,
+                path: PathBuf::from("work/nested/ase sampled.xyz")
+            }]
+        );
+        assert!(plan.command.contains("SAYUKICLUS_ENGINE=ase-md"));
+        assert!(plan.command.contains("SAYUKICLUS_INPUT=input.xyz"));
+        assert!(plan
+            .command
+            .contains("SAYUKICLUS_OUTPUT='nested/ase sampled.xyz'"));
+        assert!(plan.command.contains("SAYUKICLUS_THREADS=4"));
+        assert!(plan.command.contains("SAYUKICLUS_CHARGE=-1"));
+        assert!(plan.command.contains("SAYUKICLUS_UHF=2"));
+        assert!(plan.command.contains("sh 'ase sample.sh' --steps 20"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn rejects_zero_threads() {
         let options = SampleOptions {
             threads: Some(0),
@@ -724,6 +830,24 @@ mod tests {
         };
         let err = plan_sample(&options).unwrap_err();
         assert!(err.to_string().contains("--threads"));
+    }
+
+    #[test]
+    fn rejects_ase_md_rotamer_collection() {
+        let dir = std::env::temp_dir().join(format!("sayuki-sample-ase-rot-{}", timestamp()));
+        fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("sample.sh");
+        fs::write(&script, "echo ok\n").unwrap();
+        let err = plan_sample(&SampleOptions {
+            engine: SampleEngine::AseMd,
+            ase_python: "sh".to_string(),
+            ase_script: Some(script.clone()),
+            collect: SampleCollect::Both,
+            ..SampleOptions::default()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("--collect conformers"));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

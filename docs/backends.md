@@ -160,10 +160,35 @@ By default SayukiClus extracts `ASE_ENERGY=...` or `ASE_ENERGY: ...` from
 `get_potential_energy()` convention. Use `--ase-energy-regex` and
 `--ase-energy-unit hartree|kcal/mol|kj/mol|ev` for other log formats.
 
-The bridge is intentionally an optimization/single-point adapter first. ASE can
-also support MD and sampling workflows, but those belong under a later
-`sample --engine ase-md` style command so conformer generation remains separate
-from per-frame optimization.
+The bridge is intentionally an optimization/single-point adapter. ASE sampling
+is exposed separately through `sample --engine ase-md` so conformer generation
+does not become hidden inside the per-frame runner.
+
+## ASE-MD Sampling
+
+```bash
+sayukiclus sample \
+  -i input.xyz \
+  -o sampled.xyz \
+  --engine ase-md \
+  --ase-python python3 \
+  --ase-script ase_sampler.py \
+  --ase-output ase_sampled.xyz \
+  --threads 8
+```
+
+The script is copied into `.sayukiclus/sample-*/` and run with these
+environment variables:
+
+- `SAYUKICLUS_ENGINE`: `ase-md`
+- `SAYUKICLUS_INPUT`: normally `input.xyz`
+- `SAYUKICLUS_OUTPUT`: output XYZ path inside the sample work directory
+- `SAYUKICLUS_CHARGE`
+- `SAYUKICLUS_UHF`
+- `SAYUKICLUS_THREADS`, when `--threads` is provided
+
+The first bridge collects a single conformer ensemble output, so
+`--collect conformers` is the only accepted collection mode for `ase-md`.
 
 ## Open Babel
 
@@ -207,7 +232,7 @@ sayukiclus sample \
 The first implementation collects existing CREST outputs rather than
 reimplementing iMTD-GC sampling.
 
-## Planned MLFF Backends
+## Deferred MLFF Backends
 
-MAPLE support is planned as the next MLFF CLI preset. See
-`docs/mlff-roadmap.md`.
+MAPLE support remains on the roadmap, but it is deferred while MAPLE is still
+in early active development. See `docs/mlff-roadmap.md`.
