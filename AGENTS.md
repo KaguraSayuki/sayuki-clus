@@ -73,6 +73,9 @@ decision source for sampling, CREST input, and CREGEN parity work.
 - `sayukiclus sample`: runs an external CREST-style sampling command in
   `.sayukiclus/sample-*/`, copies the input to `input.xyz`, and collects
   `crest_conformers.xyz`, `crest_rotamers.xyz`, or both into `sampled.xyz`.
+  It supports `[sample]` and `[crest]` config, CREST TOML input copying via
+  `--crest-input`, constraint copying via `--crest-cinp`, and structured
+  `--crest-runtype v3|v4|nci|entropy|screen|mdopt`.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
@@ -116,7 +119,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- isostat -i examples/isomers.xyz -o /tmp/sayuki-cluster-filtered.xyz --energy-window 1.0 --rmsd-thresh 0.25 --rot-thresh 0.01 --boltzmann-thresh 0.01 --topology-check filter
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow -i examples/traj.xyz --command "cp input.xyz result.xyz && echo E=-1.0" --result-xyz result.xyz --energy-regex 'E=([-+0-9.]+)' -o /tmp/sayuki-workflow-cluster.xyz --isomers-output /tmp/sayuki-workflow-isomers.xyz --workdir /tmp/sayuki-workflow-work
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -1.0'" --xtb-gfn 2 --xtb-opt-level tight --xtb-solvent water --xtb-solvent-model alpb --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
-/Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/traj.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --dry-run
+/Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/traj.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --crest-runtype v3 --dry-run
 /Users/hikarisakurai/.cargo/bin/cargo run -- inspect /tmp/sayuki-xtb-smoke
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow --config examples/sayuki.toml --dry-run
 /Users/hikarisakurai/.cargo/bin/cargo run -- doctor --config examples/sayuki.toml --crest

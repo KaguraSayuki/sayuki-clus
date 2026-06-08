@@ -18,6 +18,16 @@ impl SampleEngine {
     }
 }
 
+pub fn parse_sample_engine(raw: &str) -> Result<SampleEngine> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "crest" => Ok(SampleEngine::Crest),
+        other => Err(SayukiError::new(format!(
+            "sample engine expects crest, got {}",
+            other
+        ))),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SampleCollect {
     Conformers,
@@ -43,6 +53,71 @@ impl SampleCollect {
     }
 }
 
+pub fn parse_sample_collect(raw: &str) -> Result<SampleCollect> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "conformers" | "conformer" | "conf" => Ok(SampleCollect::Conformers),
+        "rotamers" | "rotamer" | "rot" => Ok(SampleCollect::Rotamers),
+        "both" | "all" => Ok(SampleCollect::Both),
+        other => Err(SayukiError::new(format!(
+            "sample collect expects conformers, rotamers, or both, got {}",
+            other
+        ))),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CrestRuntype {
+    V3,
+    V4,
+    Nci,
+    Entropy,
+    Screen,
+    Mdopt,
+}
+
+impl CrestRuntype {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::V3 => "v3",
+            Self::V4 => "v4",
+            Self::Nci => "nci",
+            Self::Entropy => "entropy",
+            Self::Screen => "screen",
+            Self::Mdopt => "mdopt",
+        }
+    }
+
+    fn flag(self) -> &'static str {
+        match self {
+            Self::V3 => "--v3",
+            Self::V4 => "--v4",
+            Self::Nci => "--nci",
+            Self::Entropy => "--entropy",
+            Self::Screen => "--screen",
+            Self::Mdopt => "--mdopt",
+        }
+    }
+
+    fn consumes_input_file(self) -> bool {
+        matches!(self, Self::Screen | Self::Mdopt)
+    }
+}
+
+pub fn parse_crest_runtype(raw: &str) -> Result<CrestRuntype> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "v3" => Ok(CrestRuntype::V3),
+        "v4" => Ok(CrestRuntype::V4),
+        "nci" => Ok(CrestRuntype::Nci),
+        "entropy" => Ok(CrestRuntype::Entropy),
+        "screen" => Ok(CrestRuntype::Screen),
+        "mdopt" => Ok(CrestRuntype::Mdopt),
+        other => Err(SayukiError::new(format!(
+            "CREST runtype expects v3, v4, nci, entropy, screen, or mdopt, got {}",
+            other
+        ))),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SampleOptions {
     pub input_path: PathBuf,
@@ -51,6 +126,9 @@ pub struct SampleOptions {
     pub engine: SampleEngine,
     pub crest_bin: String,
     pub crest_args: String,
+    pub crest_input: Option<PathBuf>,
+    pub crest_cinp: Option<PathBuf>,
+    pub crest_runtype: Option<CrestRuntype>,
     pub threads: Option<usize>,
     pub charge: Option<i32>,
     pub uhf: Option<i32>,
@@ -69,6 +147,9 @@ impl Default for SampleOptions {
             engine: SampleEngine::Crest,
             crest_bin: "crest".to_string(),
             crest_args: String::new(),
+            crest_input: None,
+            crest_cinp: None,
+            crest_runtype: None,
             threads: None,
             charge: None,
             uhf: None,
@@ -85,8 +166,13 @@ pub struct SamplePlan {
     pub workdir: PathBuf,
     pub input_path: PathBuf,
     pub input_copy: PathBuf,
+    pub crest_input_path: Option<PathBuf>,
+    pub crest_input_copy: Option<PathBuf>,
+    pub crest_cinp_path: Option<PathBuf>,
+    pub crest_cinp_copy: Option<PathBuf>,
     pub output_path: PathBuf,
     pub command: String,
+    pub runtype: Option<CrestRuntype>,
     pub collect: SampleCollect,
     pub collect_paths: Vec<PathBuf>,
 }
@@ -101,6 +187,9 @@ pub struct SampleResult {
     pub frame_count: usize,
     pub collected_paths: Vec<PathBuf>,
 }
+
+const CREST_INPUT_COPY_NAME: &str = "crest-input.toml";
+const CREST_CINP_COPY_NAME: &str = "crest-constraints.inp";
 
 fn timestamp() -> String {
     let now = SystemTime::now()
@@ -154,7 +243,17 @@ fn build_crest_command(options: &SampleOptions) -> Result<String> {
         return Err(SayukiError::new("--threads must be positive when provided"));
     }
 
-    let mut command = format!("{} input.xyz", bin);
+    let mut command = bin.to_string();
+    match options.crest_runtype {
+        Some(runtype) if runtype.consumes_input_file() => {
+            push_value(&mut command, runtype.flag(), "input.xyz");
+        }
+        Some(runtype) => {
+            command.push_str(" input.xyz");
+            push_flag(&mut command, runtype.flag());
+        }
+        None => command.push_str(" input.xyz"),
+    }
     if let Some(threads) = options.threads {
         push_value(&mut command, "-T", threads);
     }
@@ -166,6 +265,12 @@ fn build_crest_command(options: &SampleOptions) -> Result<String> {
     }
     if options.keepdir {
         push_flag(&mut command, "--keepdir");
+    }
+    if options.crest_input.is_some() {
+        push_value(&mut command, "--input", CREST_INPUT_COPY_NAME);
+    }
+    if options.crest_cinp.is_some() {
+        push_value(&mut command, "--cinp", CREST_CINP_COPY_NAME);
     }
     let args = options.crest_args.trim();
     if !args.is_empty() {
@@ -181,6 +286,14 @@ pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
     }
     let workdir = options.work_root.clone().unwrap_or_else(default_work_root);
     let command = build_crest_command(options)?;
+    let crest_input_copy = options
+        .crest_input
+        .as_ref()
+        .map(|_| workdir.join(CREST_INPUT_COPY_NAME));
+    let crest_cinp_copy = options
+        .crest_cinp
+        .as_ref()
+        .map(|_| workdir.join(CREST_CINP_COPY_NAME));
     let collect_paths = options
         .collect
         .files()
@@ -192,8 +305,13 @@ pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
         workdir: workdir.clone(),
         input_path: options.input_path.clone(),
         input_copy: workdir.join("input.xyz"),
+        crest_input_path: options.crest_input.clone(),
+        crest_input_copy,
+        crest_cinp_path: options.crest_cinp.clone(),
+        crest_cinp_copy,
         output_path: options.output_path.clone(),
         command,
+        runtype: options.crest_runtype,
         collect: options.collect,
         collect_paths,
     })
@@ -207,11 +325,28 @@ pub fn sample_plan_table(plan: &SamplePlan) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "Dry run: CREST sampling\nINPUT {}\nWORKDIR {}\nINPUT_COPY {}\nOUTPUT {}\nCOLLECT {} ({})\nCOMMAND {}\n",
+        "Dry run: CREST sampling\nINPUT {}\nWORKDIR {}\nINPUT_COPY {}\n{}{}OUTPUT {}\nRUNTYPE {}\nCOLLECT {} ({})\nCOMMAND {}\n",
         plan.input_path.display(),
         plan.workdir.display(),
         plan.input_copy.display(),
+        plan.crest_input_path
+            .as_ref()
+            .zip(plan.crest_input_copy.as_ref())
+            .map(|(source, copy)| format!(
+                "CREST_INPUT {} -> {}\n",
+                source.display(),
+                copy.display()
+            ))
+            .unwrap_or_default(),
+        plan.crest_cinp_path
+            .as_ref()
+            .zip(plan.crest_cinp_copy.as_ref())
+            .map(|(source, copy)| format!("CREST_CINP {} -> {}\n", source.display(), copy.display()))
+            .unwrap_or_default(),
         plan.output_path.display(),
+        plan.runtype
+            .map(CrestRuntype::as_str)
+            .unwrap_or("default"),
         plan.collect.as_str(),
         collect,
         plan.command
@@ -245,6 +380,26 @@ fn can_reuse(plan: &SamplePlan) -> bool {
     plan.collect_paths.iter().all(|path| path.exists())
 }
 
+fn copy_required_file(source: &Path, destination: &Path, label: &str) -> Result<()> {
+    if !source.exists() {
+        return Err(SayukiError::new(format!(
+            "{} not found: {}",
+            label,
+            source.display()
+        )));
+    }
+    fs::copy(source, destination).map_err(|err| {
+        SayukiError::new(format!(
+            "failed to copy {} {} to {}: {}",
+            label,
+            source.display(),
+            destination.display(),
+            err
+        ))
+    })?;
+    Ok(())
+}
+
 pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
     let plan = plan_sample(options)?;
 
@@ -260,7 +415,18 @@ pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
             )));
         }
         fs::create_dir_all(&plan.workdir)?;
-        fs::copy(&plan.input_path, &plan.input_copy)?;
+        copy_required_file(&plan.input_path, &plan.input_copy, "sample input")?;
+        if let (Some(source), Some(destination)) = (
+            plan.crest_input_path.as_ref(),
+            plan.crest_input_copy.as_ref(),
+        ) {
+            copy_required_file(source, destination, "CREST input")?;
+        }
+        if let (Some(source), Some(destination)) =
+            (plan.crest_cinp_path.as_ref(), plan.crest_cinp_copy.as_ref())
+        {
+            copy_required_file(source, destination, "CREST constraint input")?;
+        }
         let (status, log_text) = run_shell_command(&plan.command, &plan.workdir)?;
         fs::write(plan.workdir.join("sample.log"), &log_text)?;
         if status != 0 {
@@ -312,6 +478,40 @@ mod tests {
             plan.collect_paths,
             vec![PathBuf::from("work/crest_conformers.xyz")]
         );
+    }
+
+    #[test]
+    fn plans_crest_input_constraints_and_runtype() {
+        let options = SampleOptions {
+            crest_input: Some(PathBuf::from("crest.toml")),
+            crest_cinp: Some(PathBuf::from("constraints.inp")),
+            crest_runtype: Some(CrestRuntype::V4),
+            work_root: Some(PathBuf::from("work")),
+            ..SampleOptions::default()
+        };
+        let plan = plan_sample(&options).unwrap();
+        assert_eq!(
+            plan.command,
+            "crest input.xyz --v4 --input crest-input.toml --cinp crest-constraints.inp"
+        );
+        assert_eq!(
+            plan.crest_input_copy,
+            Some(PathBuf::from("work/crest-input.toml"))
+        );
+        assert_eq!(
+            plan.crest_cinp_copy,
+            Some(PathBuf::from("work/crest-constraints.inp"))
+        );
+    }
+
+    #[test]
+    fn plans_file_consuming_standalone_runtype() {
+        let options = SampleOptions {
+            crest_runtype: Some(CrestRuntype::Screen),
+            ..SampleOptions::default()
+        };
+        let plan = plan_sample(&options).unwrap();
+        assert_eq!(plan.command, "crest --screen input.xyz");
     }
 
     #[test]

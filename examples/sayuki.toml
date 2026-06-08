@@ -26,3 +26,23 @@ temperature = 298.15
 
 [workflow]
 output = "cluster.xyz"
+
+[sample]
+input = "input.xyz"
+output = "sampled.xyz"
+engine = "crest"
+threads = 8
+collect = "conformers"
+# workdir = ".sayukiclus/sample-demo"
+# charge = 0
+# uhf = 0
+# dry_run = true
+# resume = true
+# keepdir = true
+
+[crest]
+bin = "crest"
+runtype = "v3"
+# input = "crest.toml"
+# cinp = "constraints.inp"
+# args = "--gfn2 --gbsa h2o"

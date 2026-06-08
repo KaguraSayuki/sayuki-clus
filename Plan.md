@@ -19,23 +19,23 @@ backend interoperability, and release validation on servers without Rust.
 
 The roadmap was originally split into 5 phases. Phase 1 is complete, and the
 core Phase 2 `sayukiclus sample` command now exists for external CREST-style
-sampling and output collection. The next major phase is CREST input and
-constraint support.
+sampling and output collection. Phase 3 is now implemented at the CLI/config
+level; real CREST server validation remains pending.
 
 ## Missing CREST Logic
 
 - Sampling/search is not implemented. CREST's main workflow is conformer and
   rotamer ensemble sampling, especially iMTD-GC style searches, while
   SayukiClus currently has a per-frame runner plus ensemble post-processing.
-- CREST 3 input modeling is not implemented. CREST supports TOML input files
-  with general settings, `[calculation]`, `[[calculation.level]]`,
-  `[dynamics]`, and `[cregen]` sections, with command-line options overriding
-  TOML values at runtime.
-- CREST constraints and advanced sampling controls are not implemented.
+- Full CREST 3 input modeling is not implemented. SayukiClus can pass a CREST
+  TOML file through `--crest-input`, but it does not yet parse or generate the
+  CREST TOML schema with general settings, `[calculation]`,
+  `[[calculation.level]]`, `[dynamics]`, and `[cregen]` sections.
+- CREST constraints can be passed through `--crest-cinp`, but advanced
+  constraint generation and wall-potential helpers are not implemented.
   Constraints passed through CREST's `--cinp` path affect all internal xTB
   calculations in the CREST workflow, including MD, MTD, optimizations, and
-  singlepoints. SayukiClus currently only passes xTB detailed input to the xTB
-  optimization preset.
+  singlepoints.
 - CREGEN parity is incomplete. The core filters exist, but SayukiClus still
   needs reference/origin topology handling, `subrmsd`-style controls, optional
   PCA or cluster reports, and conformer/rotamer output separation.
@@ -89,6 +89,9 @@ Acceptance gate: a fake CREST command can write `crest_conformers.xyz`, and
 `sayukiclus sample` collects it into `sampled.xyz` from any working directory.
 
 ### Phase 3: CREST Input And Constraints
+
+Status: CLI/config implementation complete; real CREST server validation is
+pending.
 
 - Add `[sample]` and `[crest]` config sections to `sayuki.toml`; CLI options
   keep overriding config values.

@@ -5,7 +5,8 @@ use sayuki_clus::run::{
     inspect_run, inspect_table, plan_batch, plan_table, run_batch, RunBackend, RunOptions,
 };
 use sayuki_clus::sample::{
-    plan_sample, run_sample, sample_plan_table, SampleCollect, SampleEngine, SampleOptions,
+    parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
+    sample_plan_table, SampleOptions,
 };
 use sayuki_clus::{Result, SayukiError};
 use std::env;
@@ -32,7 +33,7 @@ fn print_run_help() {
 
 fn print_sample_help() {
     println!(
-        "USAGE:\n  sayukiclus sample [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input XYZ [default: input.xyz]\n  -o, --output <PATH>         Output sampled XYZ [default: sampled.xyz]\n      --engine <NAME>         Sampling engine: crest [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --threads <N>           Threads passed to CREST -T\n      --charge <N>            Molecular charge passed to CREST --chrg\n      --uhf <N>               Unpaired electron count passed to CREST --uhf\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --workdir <PATH>        Work root [default: .sayukiclus/sample-<timestamp>]\n      --dry-run               Print the planned sampling command without running it\n      --resume                Reuse existing collected CREST output in --workdir\n      --keepdir               Pass --keepdir to CREST\n  -q, --quiet                 Suppress status output"
+        "USAGE:\n  sayukiclus sample [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input XYZ [default: input.xyz]\n  -o, --output <PATH>         Output sampled XYZ [default: sampled.xyz]\n      --engine <NAME>         Sampling engine: crest [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --threads <N>           Threads passed to CREST -T\n      --charge <N>            Molecular charge passed to CREST --chrg\n      --uhf <N>               Unpaired electron count passed to CREST --uhf\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --workdir <PATH>        Work root [default: .sayukiclus/sample-<timestamp>]\n      --dry-run               Print the planned sampling command without running it\n      --resume                Reuse existing collected CREST output in --workdir\n      --keepdir               Pass --keepdir to CREST\n  -q, --quiet                 Suppress status output"
     );
 }
 
@@ -102,28 +103,6 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
         "xtb" => Ok(RunBackend::Xtb),
         other => Err(SayukiError::new(format!(
             "--backend expects generic or xtb, got {}",
-            other
-        ))),
-    }
-}
-
-fn parse_sample_engine(raw: &str) -> Result<SampleEngine> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "crest" => Ok(SampleEngine::Crest),
-        other => Err(SayukiError::new(format!(
-            "--engine expects crest, got {}",
-            other
-        ))),
-    }
-}
-
-fn parse_sample_collect(raw: &str) -> Result<SampleCollect> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "conformers" | "conformer" | "conf" => Ok(SampleCollect::Conformers),
-        "rotamers" | "rotamer" | "rot" => Ok(SampleCollect::Rotamers),
-        "both" | "all" => Ok(SampleCollect::Both),
-        other => Err(SayukiError::new(format!(
-            "--collect expects conformers, rotamers, or both, got {}",
             other
         ))),
     }
@@ -362,6 +341,9 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
 
 fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
     let mut options = SampleOptions::default();
+    if let Some(config) = load_config_arg(args)? {
+        config.apply_sample(&mut options)?;
+    }
     let mut quiet = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -369,6 +351,9 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
             "-h" | "--help" => {
                 print_sample_help();
                 std::process::exit(0);
+            }
+            "--config" => {
+                let _ = parse_value(args, &mut index, "--config")?;
             }
             "-i" | "--input" => {
                 options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
@@ -380,6 +365,27 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
                 options.engine = parse_sample_engine(&parse_value(args, &mut index, "--engine")?)?
             }
             "--crest-bin" => options.crest_bin = parse_value(args, &mut index, "--crest-bin")?,
+            "--crest-input" => {
+                options.crest_input = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--crest-input",
+                )?))
+            }
+            "--crest-cinp" => {
+                options.crest_cinp = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--crest-cinp",
+                )?))
+            }
+            "--crest-runtype" => {
+                options.crest_runtype = Some(parse_crest_runtype(&parse_value(
+                    args,
+                    &mut index,
+                    "--crest-runtype",
+                )?)?)
+            }
             "--crest-args" => options.crest_args = parse_value(args, &mut index, "--crest-args")?,
             "--threads" | "-T" => {
                 options.threads = Some(parse_usize(

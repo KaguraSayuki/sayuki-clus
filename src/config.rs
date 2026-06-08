@@ -1,5 +1,8 @@
 use crate::isostat::{IsostatOptions, TopologyMode};
 use crate::run::{RunBackend, RunOptions};
+use crate::sample::{
+    parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
+};
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
 use std::fs;
@@ -126,6 +129,75 @@ impl SayukiConfig {
         }
         if let Some(value) = self.bool("xtb", &["no_restart", "norestart"])? {
             options.xtb_no_restart = value;
+        }
+        Ok(())
+    }
+
+    pub fn apply_sample(&self, options: &mut SampleOptions) -> Result<()> {
+        if let Some(value) = self.path("sample", &["input", "input_path"])? {
+            options.input_path = value;
+        }
+        if let Some(value) = self.path("sample", &["output", "output_path"])? {
+            options.output_path = value;
+        }
+        if let Some(value) = self.path("sample", &["workdir", "work_root"])? {
+            options.work_root = Some(value);
+        }
+        if let Some(value) = self.string("sample", &["engine"])? {
+            options.engine = parse_sample_engine(&value)?;
+        }
+        if let Some(value) = self.usize("sample", &["threads", "t"])? {
+            options.threads = Some(value);
+        }
+        if let Some(value) = self.i32("sample", &["charge"])? {
+            options.charge = Some(value);
+        }
+        if let Some(value) = self.i32("sample", &["uhf"])? {
+            options.uhf = Some(value);
+        }
+        if let Some(value) = self.string("sample", &["collect"])? {
+            options.collect = parse_sample_collect(&value)?;
+        }
+        if let Some(value) = self.bool("sample", &["dry_run", "dry-run"])? {
+            options.dry_run = value;
+        }
+        if let Some(value) = self.bool("sample", &["resume"])? {
+            options.resume = value;
+        }
+        if let Some(value) = self.bool("sample", &["keepdir", "keep_dir"])? {
+            options.keepdir = value;
+        }
+        if let Some(value) =
+            self.path("sample", &["crest_input", "crest_input_path", "input_toml"])?
+        {
+            options.crest_input = Some(value);
+        }
+        if let Some(value) = self.path("sample", &["crest_cinp", "cinp", "constraints"])? {
+            options.crest_cinp = Some(value);
+        }
+        if let Some(value) = self.string("sample", &["crest_runtype", "runtype", "run_type"])? {
+            options.crest_runtype = Some(parse_crest_runtype(&value)?);
+        }
+
+        self.apply_crest(options)?;
+        Ok(())
+    }
+
+    fn apply_crest(&self, options: &mut SampleOptions) -> Result<()> {
+        if let Some(value) = self.string("crest", &["bin", "crest_bin"])? {
+            options.crest_bin = value;
+        }
+        if let Some(value) = self.string("crest", &["args", "crest_args"])? {
+            options.crest_args = value;
+        }
+        if let Some(value) = self.path("crest", &["input", "input_toml", "toml"])? {
+            options.crest_input = Some(value);
+        }
+        if let Some(value) = self.path("crest", &["cinp", "constraints", "constraint_input"])? {
+            options.crest_cinp = Some(value);
+        }
+        if let Some(value) = self.string("crest", &["runtype", "run_type"])? {
+            options.crest_runtype = Some(parse_crest_runtype(&value)?);
         }
         Ok(())
     }
@@ -596,6 +668,26 @@ mod tests {
             [workflow]
             output = "cluster.xyz"
             isomers_output = "mid.xyz"
+
+            [sample]
+            input = "input.xyz"
+            output = "sampled.xyz"
+            workdir = "sample-work"
+            engine = "crest"
+            threads = 4
+            charge = -1
+            uhf = 2
+            collect = "both"
+            dry_run = true
+            resume = true
+            keepdir = true
+
+            [crest]
+            bin = "crest"
+            args = "--gfn2"
+            input = "crest.toml"
+            cinp = "constraints.inp"
+            runtype = "v4"
             "#,
         )
         .unwrap();
@@ -630,6 +722,24 @@ mod tests {
             cfg.workflow_isomers_output().unwrap(),
             Some(PathBuf::from("mid.xyz"))
         );
+
+        let mut sample = SampleOptions::default();
+        cfg.apply_sample(&mut sample).unwrap();
+        assert_eq!(sample.input_path, PathBuf::from("input.xyz"));
+        assert_eq!(sample.output_path, PathBuf::from("sampled.xyz"));
+        assert_eq!(sample.work_root, Some(PathBuf::from("sample-work")));
+        assert_eq!(sample.threads, Some(4));
+        assert_eq!(sample.charge, Some(-1));
+        assert_eq!(sample.uhf, Some(2));
+        assert!(sample.dry_run);
+        assert!(sample.resume);
+        assert!(sample.keepdir);
+        assert_eq!(sample.crest_bin, "crest");
+        assert_eq!(sample.crest_args, "--gfn2");
+        assert_eq!(sample.crest_input, Some(PathBuf::from("crest.toml")));
+        assert_eq!(sample.crest_cinp, Some(PathBuf::from("constraints.inp")));
+        assert_eq!(sample.crest_runtype.unwrap().as_str(), "v4");
+        assert_eq!(sample.collect.as_str(), "both");
     }
 
     #[test]

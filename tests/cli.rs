@@ -515,6 +515,102 @@ fn cli_sample_collects_both_conformers_and_rotamers() {
 }
 
 #[test]
+fn cli_sample_config_dry_run_applies_crest_sections_and_cli_overrides() {
+    let dir = temp_dir("cli-sample-config-dry-run");
+    let input = dir.join("input.xyz");
+    let output = dir.join("sampled.xyz");
+    let workdir = dir.join("sample-work");
+    let config = dir.join("sayuki.toml");
+    let crest_input = dir.join("crest.toml");
+    let constraints = dir.join("constraints.inp");
+    fs::write(&input, "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(&crest_input, "[calculation]\n").unwrap();
+    fs::write(&constraints, "$constrain\n$end\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[sample]\ninput = \"{}\"\noutput = \"{}\"\nworkdir = \"{}\"\nthreads = 2\ncollect = \"both\"\ndry_run = true\n\n[crest]\nbin = \"crest\"\nargs = \"--gfn2\"\ninput = \"{}\"\ncinp = \"{}\"\nruntype = \"v4\"\n",
+            input.display(),
+            output.display(),
+            workdir.display(),
+            crest_input.display(),
+            constraints.display()
+        ),
+    )
+    .unwrap();
+
+    let output_run = Command::new(bin())
+        .args([
+            "sample",
+            "--config",
+            config.to_str().unwrap(),
+            "--threads",
+            "6",
+            "--collect",
+            "conformers",
+        ])
+        .output()
+        .unwrap();
+    assert!(output_run.status.success());
+    let stdout = String::from_utf8_lossy(&output_run.stdout);
+    assert!(stdout.contains("Dry run: CREST sampling"));
+    assert!(stdout.contains("CREST_INPUT"));
+    assert!(stdout.contains("CREST_CINP"));
+    assert!(stdout.contains("RUNTYPE v4"));
+    assert!(stdout.contains("COLLECT conformers"));
+    assert!(stdout.contains("--v4"));
+    assert!(stdout.contains("-T 6"));
+    assert!(stdout.contains("--input crest-input.toml"));
+    assert!(stdout.contains("--cinp crest-constraints.inp"));
+    assert!(stdout.contains("--gfn2"));
+    assert!(!workdir.exists());
+    assert!(!output.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_sample_copies_crest_input_and_constraints() {
+    let dir = temp_dir("cli-sample-copy-inputs");
+    let input = dir.join("input.xyz");
+    let output = dir.join("sampled.xyz");
+    let workdir = dir.join("sample-work");
+    let crest_input = dir.join("crest.toml");
+    let constraints = dir.join("constraints.inp");
+    fs::write(&input, "1\nE=-1.0\nH 0 0 0\n").unwrap();
+    fs::write(&crest_input, "[calculation]\n").unwrap();
+    fs::write(&constraints, "$constrain\n$end\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "sample",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--crest-input",
+            crest_input.to_str().unwrap(),
+            "--crest-cinp",
+            constraints.to_str().unwrap(),
+            "--crest-runtype",
+            "nci",
+            "--crest-bin",
+            "sh -c 'test -f crest-input.toml && test -f crest-constraints.inp && cp input.xyz crest_conformers.xyz'",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert!(workdir.join("crest-input.toml").exists());
+    assert!(workdir.join("crest-constraints.inp").exists());
+    let log = fs::read_to_string(workdir.join("sample.log")).unwrap();
+    assert_eq!(log, "");
+    assert_eq!(read_xyz(&output, None).unwrap().len(), 1);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
     let dir = temp_dir("cli-config-dry-run");
     let traj = dir.join("traj.xyz");

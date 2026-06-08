@@ -118,6 +118,20 @@ temperature = 298.15
 
 [workflow]
 output = "cluster.xyz"
+
+[sample]
+input = "input.xyz"
+output = "sampled.xyz"
+engine = "crest"
+threads = 8
+collect = "conformers"
+
+[crest]
+bin = "crest"
+runtype = "v3"
+# input = "crest.toml"
+# cinp = "constraints.inp"
+# args = "--gfn2 --gbsa h2o"
 ```
 
 The runner splits `traj.xyz` into per-frame work directories under
@@ -133,6 +147,9 @@ cargo run -- sample \
   -o sampled.xyz \
   --engine crest \
   --crest-bin crest \
+  --crest-runtype v3 \
+  --crest-input crest.toml \
+  --crest-cinp constraints.inp \
   --threads 8 \
   --charge 0 \
   --uhf 0 \
@@ -146,6 +163,16 @@ collection target is `crest_conformers.xyz`; use `--collect rotamers` for
 `crest_rotamers.xyz` or `--collect both` to concatenate both files. `--dry-run`
 prints the planned command without creating the work directory, and `--resume`
 reuses existing collected CREST output in a stable `--workdir`.
+
+`--crest-input` copies a CREST 3 TOML input file into the sample work directory
+as `crest-input.toml` and passes it with `--input crest-input.toml`.
+`--crest-cinp` copies an xTB-style CREST constraint file as
+`crest-constraints.inp` and passes it with `--cinp crest-constraints.inp`.
+SayukiClus does not generate constraints automatically; user-supplied CREST
+constraints are passed through and can affect all xTB calculations inside a
+CREST workflow. Supported structured runtypes are `v3`, `v4`, `nci`,
+`entropy`, `screen`, and `mdopt`; raw CREST options can still be appended with
+`--crest-args`.
 
 There is also an initial xTB preset:
 
@@ -218,10 +245,11 @@ Implemented:
 - `doctor` environment/config/backend checks for servers
 - one-shot `workflow` command
 - standalone `sample` command for external CREST-style sampling and collection
+- `[sample]` / `[crest]` config for CREST TOML input, constraints, and runtype
 
 Planned:
 
-- CREST TOML/constraint handling and CREGEN-style sorting improvements
+- CREGEN-style sorting improvements
 - backend adapters for ORCA, Gaussian, MOPAC, and Open Babel
 - `settings.ini` compatibility importer
 - `gentor`/`genmer`-like structure generators as independent modules
