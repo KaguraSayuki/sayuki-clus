@@ -88,6 +88,13 @@ jobs:
               gh release create "$TAG" --title "$TAG" "${release_flags[@]}" --notes "SayukiClus $TAG"
             fi
           fi
-          for file in artifacts/*/*.tar.gz; do
+          found=0
+          while IFS= read -r -d '' file; do
             gh release upload "$TAG" "$file" --clobber
-          done
+            found=1
+          done < <(find artifacts -type f -name '*.tar.gz' -print0)
+          if [ "$found" -eq 0 ]; then
+            echo "no release archives found under artifacts/" >&2
+            find artifacts -maxdepth 3 -type f -print >&2
+            exit 1
+          fi
