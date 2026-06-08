@@ -35,6 +35,7 @@ trap 'rm -rf "$stage"' EXIT
 
 cp "$binary" "$stage/sayukiclus"
 cp README.md LICENSE "$stage/"
+cp -R docs "$stage/docs"
 cp examples/sayuki.toml "$stage/sayuki.toml"
 mkdir -p "$stage/scripts"
 cp scripts/smoke-release.sh "$stage/scripts/"

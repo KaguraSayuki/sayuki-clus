@@ -15,6 +15,7 @@ libraries. The archive contains:
 - `sayukiclus`
 - `README.md`
 - `LICENSE`
+- `docs/`
 - `sayuki.toml`
 - `scripts/smoke-release.sh`
 
@@ -32,7 +33,9 @@ git push origin main v0.2.0-alpha.1
 ```
 
 Pushing a `v*` tag builds the Linux musl binary, runs the release smoke test,
-and attaches the archive to the GitHub release.
+and attaches the archive to the GitHub release. Tags containing a hyphen, such
+as `v0.2.0-alpha.1`, are published as GitHub prereleases. If
+`docs/releases/<tag>.md` exists, it is used as the release notes.
 
 ## Private Repository Install
 

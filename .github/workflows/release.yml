@@ -42,6 +42,7 @@ jobs:
           mkdir -p dist/sayukiclus
           cp "target/$TARGET/release/sayukiclus" dist/sayukiclus/sayukiclus
           cp README.md LICENSE dist/sayukiclus/
+          cp -R docs dist/sayukiclus/docs
           cp examples/sayuki.toml dist/sayukiclus/sayuki.toml
           mkdir -p dist/sayukiclus/scripts
           cp scripts/smoke-release.sh dist/sayukiclus/scripts/
@@ -61,6 +62,9 @@ jobs:
     needs: build-linux-musl
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
       - name: Download artifacts
         uses: actions/download-artifact@v7
         with:
@@ -72,8 +76,17 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          release_flags=()
+          case "$TAG" in
+            *-*) release_flags+=(--prerelease) ;;
+          esac
+          notes_file="docs/releases/$TAG.md"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "$TAG" --notes "SayukiClus $TAG"
+            if [ -f "$notes_file" ]; then
+              gh release create "$TAG" --title "$TAG" "${release_flags[@]}" --notes-file "$notes_file"
+            else
+              gh release create "$TAG" --title "$TAG" "${release_flags[@]}" --notes "SayukiClus $TAG"
+            fi
           fi
           for file in artifacts/*/*.tar.gz; do
             gh release upload "$TAG" "$file" --clobber
