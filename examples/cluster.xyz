@@ -1,0 +1,12 @@
+2
+Energy = -1.000000000000 a.u. DE = 0.000000 kcal/mol cluster = 1 count = 2 source_frame = 1 DGmin = 0.000000 Angstrom Boltzmann_w = 0.74250745 original_comment = '0 1 E=-1.000000'
+H      0.0000000000     0.0000000000     0.0000000000
+H      0.0000000000     0.0000000000     1.0000000000
+2
+Energy = -0.999000000000 a.u. DE = 0.627509 kcal/mol cluster = 2 count = 1 source_frame = 4 DGmin = 0.300000 Angstrom Boltzmann_w = 0.25747388 original_comment = '0 1 E=-0.999000'
+H      0.0000000000     0.0000000000     0.0000000000
+H      0.0000000000     0.0000000000     1.3000000000
+2
+Energy = -0.990000000000 a.u. DE = 6.275095 kcal/mol cluster = 3 count = 1 source_frame = 3 DGmin = 0.000000 Angstrom Boltzmann_w = 0.00001866 original_comment = '0 1 E=-0.990000'
+H      0.0000000000     0.0000000000     0.0000000000
+H      0.0000000000     0.0000000000     1.0000000000

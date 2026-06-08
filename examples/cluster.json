@@ -1,0 +1,36 @@
+{
+  "cluster_count": 3,
+  "clusters": [
+    {
+      "boltzmann_weight": 0.7425074532092296,
+      "delta_e_kcal_mol": 0.0,
+      "energy_hartree": -1.0,
+      "index": 1,
+      "member_count": 2,
+      "source_frame": 1,
+      "struct_min_angstrom": 0.0
+    },
+    {
+      "boltzmann_weight": 0.2574738819429798,
+      "delta_e_kcal_mol": 0.6275094740631005,
+      "energy_hartree": -0.999,
+      "index": 2,
+      "member_count": 1,
+      "source_frame": 4,
+      "struct_min_angstrom": 0.30000000000000004
+    },
+    {
+      "boltzmann_weight": 1.8664847790636934e-05,
+      "delta_e_kcal_mol": 6.275094740631006,
+      "energy_hartree": -0.99,
+      "index": 3,
+      "member_count": 1,
+      "source_frame": 3,
+      "struct_min_angstrom": 0.0
+    }
+  ],
+  "energy_threshold_kcal_mol": 0.25,
+  "geom_threshold_angstrom": 0.1,
+  "input_count": 4,
+  "temperature_k": 298.15
+}
