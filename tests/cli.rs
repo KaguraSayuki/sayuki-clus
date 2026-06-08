@@ -45,6 +45,46 @@ fn cli_isostat_generates_three_clusters() {
 }
 
 #[test]
+fn cli_isostat_applies_energy_window_and_topology_filter() {
+    let dir = temp_dir("cli-isostat-filters");
+    let input = dir.join("isomers.xyz");
+    let output = dir.join("cluster.xyz");
+    fs::write(
+        &input,
+        "2\nE=-1.000000\nH 0 0 0\nH 0 0 0.70\n2\nE=-0.999900\nH 0 0 0\nH 0 0 2.00\n2\nE=-0.990000\nH 0 0 0\nH 0 0 0.70\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--geom-thresh",
+            "10",
+            "--energy-thresh",
+            "10",
+            "--energy-window",
+            "1",
+            "--topology-check",
+            "filter",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(output, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(
+        frames[0].metadata.get("count").map(String::as_str),
+        Some("1")
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_run_collects_fake_backend_results() {
     let dir = temp_dir("cli-run");
     let traj = dir.join("traj.xyz");

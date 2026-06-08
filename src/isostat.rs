@@ -6,6 +6,21 @@ use std::path::Path;
 pub const HARTREE_TO_KCAL_MOL: f64 = 627.5094740631;
 pub const KB_HARTREE_PER_K: f64 = 3.166811563e-6;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TopologyMode {
+    Off,
+    Filter,
+}
+
+impl TopologyMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Filter => "filter",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Cluster {
     pub representative: Frame,
@@ -39,18 +54,27 @@ pub struct IsostatResult {
     pub clusters: Vec<Cluster>,
     pub stats: Vec<ClusterStats>,
     pub input_count: usize,
+    pub selected_count: usize,
+    pub energy_window_filtered_count: usize,
+    pub topology_filtered_count: usize,
     pub geom_threshold: f64,
     pub energy_threshold_kcal: f64,
+    pub energy_window_kcal: Option<f64>,
     pub temperature: f64,
+    pub topology_mode: TopologyMode,
+    pub topology_scale: f64,
 }
 
 #[derive(Clone, Debug)]
 pub struct IsostatOptions {
     pub geom_threshold: f64,
     pub energy_threshold_kcal: f64,
+    pub energy_window_kcal: Option<f64>,
     pub temperature: f64,
     pub top: Option<usize>,
     pub energy_keys: Option<Vec<String>>,
+    pub topology_mode: TopologyMode,
+    pub topology_scale: f64,
 }
 
 impl Default for IsostatOptions {
@@ -58,9 +82,12 @@ impl Default for IsostatOptions {
         Self {
             geom_threshold: 0.1,
             energy_threshold_kcal: 0.25,
+            energy_window_kcal: None,
             temperature: 298.15,
             top: None,
             energy_keys: None,
+            topology_mode: TopologyMode::Off,
+            topology_scale: 1.25,
         }
     }
 }
@@ -108,6 +135,143 @@ fn require_energies(frames: &[Frame]) -> Result<()> {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TopologySignature {
+    symbols: Vec<String>,
+    bonds: Vec<(usize, usize)>,
+}
+
+fn normalized_symbol(symbol: &str) -> String {
+    let mut chars = symbol.trim().chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    let mut normalized = String::new();
+    normalized.push(first.to_ascii_uppercase());
+    for ch in chars {
+        normalized.push(ch.to_ascii_lowercase());
+    }
+    normalized
+}
+
+fn covalent_radius(symbol: &str) -> f64 {
+    match normalized_symbol(symbol).as_str() {
+        "H" => 0.31,
+        "He" => 0.28,
+        "Li" => 1.28,
+        "Be" => 0.96,
+        "B" => 0.84,
+        "C" => 0.76,
+        "N" => 0.71,
+        "O" => 0.66,
+        "F" => 0.57,
+        "Ne" => 0.58,
+        "Na" => 1.66,
+        "Mg" => 1.41,
+        "Al" => 1.21,
+        "Si" => 1.11,
+        "P" => 1.07,
+        "S" => 1.05,
+        "Cl" => 1.02,
+        "Ar" => 1.06,
+        "K" => 2.03,
+        "Ca" => 1.76,
+        "Sc" => 1.70,
+        "Ti" => 1.60,
+        "V" => 1.53,
+        "Cr" => 1.39,
+        "Mn" => 1.39,
+        "Fe" => 1.32,
+        "Co" => 1.26,
+        "Ni" => 1.24,
+        "Cu" => 1.32,
+        "Zn" => 1.22,
+        "Ga" => 1.22,
+        "Ge" => 1.20,
+        "As" => 1.19,
+        "Se" => 1.20,
+        "Br" => 1.20,
+        "Kr" => 1.16,
+        "Rb" => 2.20,
+        "Sr" => 1.95,
+        "Y" => 1.90,
+        "Zr" => 1.75,
+        "Nb" => 1.64,
+        "Mo" => 1.54,
+        "Tc" => 1.47,
+        "Ru" => 1.46,
+        "Rh" => 1.42,
+        "Pd" => 1.39,
+        "Ag" => 1.45,
+        "Cd" => 1.44,
+        "In" => 1.42,
+        "Sn" => 1.39,
+        "Sb" => 1.39,
+        "Te" => 1.38,
+        "I" => 1.39,
+        "Xe" => 1.40,
+        "Cs" => 2.44,
+        "Ba" => 2.15,
+        "La" => 2.07,
+        "Ce" => 2.04,
+        "Pr" => 2.03,
+        "Nd" => 2.01,
+        "Pm" => 1.99,
+        "Sm" => 1.98,
+        "Eu" => 1.98,
+        "Gd" => 1.96,
+        "Tb" => 1.94,
+        "Dy" => 1.92,
+        "Ho" => 1.92,
+        "Er" => 1.89,
+        "Tm" => 1.90,
+        "Yb" => 1.87,
+        "Lu" => 1.87,
+        "Hf" => 1.75,
+        "Ta" => 1.70,
+        "W" => 1.62,
+        "Re" => 1.51,
+        "Os" => 1.44,
+        "Ir" => 1.41,
+        "Pt" => 1.36,
+        "Au" => 1.36,
+        "Hg" => 1.32,
+        "Tl" => 1.45,
+        "Pb" => 1.46,
+        "Bi" => 1.48,
+        _ => 0.77,
+    }
+}
+
+fn atom_distance(frame: &Frame, left: usize, right: usize) -> f64 {
+    let left_atom = &frame.atoms[left];
+    let right_atom = &frame.atoms[right];
+    let dx = left_atom.x - right_atom.x;
+    let dy = left_atom.y - right_atom.y;
+    let dz = left_atom.z - right_atom.z;
+    (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+fn topology_signature(frame: &Frame, scale: f64) -> TopologySignature {
+    let symbols = frame
+        .atoms
+        .iter()
+        .map(|atom| normalized_symbol(&atom.symbol))
+        .collect::<Vec<_>>();
+    let mut bonds = Vec::new();
+    for i in 0..frame.atoms.len() {
+        for j in (i + 1)..frame.atoms.len() {
+            let cutoff = scale
+                * (covalent_radius(&frame.atoms[i].symbol)
+                    + covalent_radius(&frame.atoms[j].symbol));
+            if atom_distance(frame, i, j) <= cutoff {
+                bonds.push((i, j));
+            }
+        }
+    }
+    TopologySignature { symbols, bonds }
+}
+
 pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<IsostatResult> {
     if options.geom_threshold <= 0.0 {
         return Err(SayukiError::new("geometry threshold must be positive"));
@@ -115,11 +279,17 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     if options.energy_threshold_kcal <= 0.0 {
         return Err(SayukiError::new("energy threshold must be positive"));
     }
+    if matches!(options.energy_window_kcal, Some(value) if value < 0.0) {
+        return Err(SayukiError::new("energy window must be non-negative"));
+    }
     if options.temperature <= 0.0 {
         return Err(SayukiError::new("temperature must be positive"));
     }
     if matches!(options.top, Some(0)) {
         return Err(SayukiError::new("--top must be a positive integer"));
+    }
+    if options.topology_scale <= 0.0 {
+        return Err(SayukiError::new("topology scale must be positive"));
     }
 
     require_energies(frames)?;
@@ -131,8 +301,39 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
             .unwrap_or(Ordering::Equal)
     });
 
-    let mut clusters: Vec<Cluster> = Vec::new();
+    let min_energy = ordered
+        .first()
+        .and_then(|frame| frame.energy_hartree)
+        .unwrap_or(f64::INFINITY);
+    let reference_topology = match options.topology_mode {
+        TopologyMode::Off => None,
+        TopologyMode::Filter => ordered
+            .first()
+            .map(|frame| topology_signature(frame, options.topology_scale)),
+    };
+    let mut selected = Vec::with_capacity(ordered.len());
+    let mut energy_window_filtered_count = 0usize;
+    let mut topology_filtered_count = 0usize;
     for frame in ordered {
+        if let Some(window) = options.energy_window_kcal {
+            let delta_e = (frame.energy_hartree.unwrap() - min_energy) * HARTREE_TO_KCAL_MOL;
+            if delta_e > window {
+                energy_window_filtered_count += 1;
+                continue;
+            }
+        }
+        if let Some(reference) = &reference_topology {
+            let current = topology_signature(&frame, options.topology_scale);
+            if current != *reference {
+                topology_filtered_count += 1;
+                continue;
+            }
+        }
+        selected.push(frame);
+    }
+
+    let mut clusters: Vec<Cluster> = Vec::new();
+    for frame in selected {
         let fp = distance_fingerprint(&frame);
         let mut matched = None;
 
@@ -168,9 +369,17 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         clusters,
         stats,
         input_count: frames.len(),
+        selected_count: frames
+            .len()
+            .saturating_sub(energy_window_filtered_count + topology_filtered_count),
+        energy_window_filtered_count,
+        topology_filtered_count,
         geom_threshold: options.geom_threshold,
         energy_threshold_kcal: options.energy_threshold_kcal,
+        energy_window_kcal: options.energy_window_kcal,
         temperature: options.temperature,
+        topology_mode: options.topology_mode,
+        topology_scale: options.topology_scale,
     })
 }
 
@@ -258,11 +467,29 @@ pub fn write_cluster_xyz(path: impl AsRef<Path>, result: &IsostatResult) -> Resu
 pub fn summary_table(result: &IsostatResult) -> String {
     let mut lines = Vec::new();
     lines.push(format!("Input frames: {}", result.input_count));
+    if result.energy_window_filtered_count > 0 || result.topology_filtered_count > 0 {
+        lines.push(format!(
+            "Retained:     {} (energy-window filtered: {}, topology filtered: {})",
+            result.selected_count,
+            result.energy_window_filtered_count,
+            result.topology_filtered_count
+        ));
+    }
     lines.push(format!("Clusters:     {}", result.clusters.len()));
     lines.push(format!(
         "Thresholds:   geometry < {} A, energy < {} kcal/mol",
         result.geom_threshold, result.energy_threshold_kcal
     ));
+    if let Some(window) = result.energy_window_kcal {
+        lines.push(format!("Energy win:   <= {} kcal/mol from minimum", window));
+    }
+    if result.topology_mode != TopologyMode::Off {
+        lines.push(format!(
+            "Topology:     {} (scale {})",
+            result.topology_mode.as_str(),
+            result.topology_scale
+        ));
+    }
     lines.push(String::new());
     let header = format!(
         "{:>4} {:>7} {:>18} {:>14} {:>7} {:>10} {:>12}",
@@ -337,6 +564,57 @@ mod tests {
         };
         let result = cluster_frames(&sample_frames(), &options).unwrap();
         assert_eq!(result.clusters.len(), 4);
+    }
+
+    #[test]
+    fn energy_window_filters_high_energy_frames_before_clustering() {
+        let options = IsostatOptions {
+            energy_window_kcal: Some(0.5),
+            ..IsostatOptions::default()
+        };
+        let result = cluster_frames(&sample_frames(), &options).unwrap();
+        assert_eq!(result.input_count, 4);
+        assert_eq!(result.selected_count, 2);
+        assert_eq!(result.energy_window_filtered_count, 2);
+        assert_eq!(result.clusters.len(), 1);
+        assert_eq!(result.clusters[0].count(), 2);
+    }
+
+    #[test]
+    fn topology_filter_rejects_changed_bond_graph() {
+        let frames = read_xyz("examples/isomers.xyz", None).unwrap();
+        let mut bonded = frames[0].clone();
+        bonded.atoms[1].z = 0.70;
+        bonded.energy_hartree = Some(-1.0);
+        let mut unbonded = frames[0].clone();
+        unbonded.source_index = 2;
+        unbonded.atoms[1].z = 2.00;
+        unbonded.energy_hartree = Some(-0.9999);
+
+        let without_topology = cluster_frames(
+            &[bonded.clone(), unbonded.clone()],
+            &IsostatOptions {
+                geom_threshold: 10.0,
+                energy_threshold_kcal: 10.0,
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(without_topology.clusters[0].count(), 2);
+
+        let with_topology = cluster_frames(
+            &[bonded, unbonded],
+            &IsostatOptions {
+                geom_threshold: 10.0,
+                energy_threshold_kcal: 10.0,
+                topology_mode: TopologyMode::Filter,
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(with_topology.selected_count, 1);
+        assert_eq!(with_topology.topology_filtered_count, 1);
+        assert_eq!(with_topology.clusters[0].count(), 1);
     }
 
     #[test]

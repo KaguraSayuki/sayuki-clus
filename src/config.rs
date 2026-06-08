@@ -1,4 +1,4 @@
-use crate::isostat::IsostatOptions;
+use crate::isostat::{IsostatOptions, TopologyMode};
 use crate::run::{RunBackend, RunOptions};
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
@@ -140,6 +140,11 @@ impl SayukiConfig {
         )? {
             options.energy_threshold_kcal = value;
         }
+        if let Some(value) =
+            self.f64("isostat", &["energy_window", "energy_window_kcal", "ewin"])?
+        {
+            options.energy_window_kcal = Some(value);
+        }
         if let Some(value) = self.f64("isostat", &["temperature", "t"])? {
             options.temperature = value;
         }
@@ -150,6 +155,14 @@ impl SayukiConfig {
             if !value.is_empty() {
                 options.energy_keys = Some(value);
             }
+        }
+        if let Some(value) =
+            self.string("isostat", &["topology", "topology_check", "topology_mode"])?
+        {
+            options.topology_mode = parse_topology_mode(&value)?;
+        }
+        if let Some(value) = self.f64("isostat", &["topology_scale", "bond_scale"])? {
+            options.topology_scale = value;
         }
         Ok(())
     }
@@ -243,6 +256,17 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
         "xtb" => Ok(RunBackend::Xtb),
         other => Err(SayukiError::new(format!(
             "backend expects generic or xtb, got {}",
+            other
+        ))),
+    }
+}
+
+fn parse_topology_mode(raw: &str) -> Result<TopologyMode> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "off" | "none" | "false" | "no" => Ok(TopologyMode::Off),
+        "filter" | "on" | "true" | "yes" => Ok(TopologyMode::Filter),
+        other => Err(SayukiError::new(format!(
+            "topology mode expects off or filter, got {}",
             other
         ))),
     }
@@ -534,6 +558,9 @@ mod tests {
             [isostat]
             geom_thresh = 0.12
             energy_thresh = 0.3
+            energy_window = 6.0
+            topology_check = "filter"
+            topology_scale = 1.30
             energy_keys = ["E", "Energy"]
 
             [workflow]
@@ -558,6 +585,9 @@ mod tests {
         cfg.apply_isostat(&mut iso).unwrap();
         assert_eq!(iso.geom_threshold, 0.12);
         assert_eq!(iso.energy_threshold_kcal, 0.3);
+        assert_eq!(iso.energy_window_kcal, Some(6.0));
+        assert_eq!(iso.topology_mode, TopologyMode::Filter);
+        assert_eq!(iso.topology_scale, 1.30);
         assert_eq!(iso.energy_keys.as_ref().unwrap().len(), 2);
         assert_eq!(
             cfg.workflow_output().unwrap(),

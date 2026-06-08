@@ -17,6 +17,9 @@ solvent_model = "alpb"
 geom_thresh = 0.1
 energy_thresh = 0.25
 temperature = 298.15
+# energy_window = 6.0
+# topology_check = "filter"
+# topology_scale = 1.25
 
 [workflow]
 output = "cluster.xyz"
