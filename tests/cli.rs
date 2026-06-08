@@ -27,6 +27,7 @@ fn bin() -> &'static str {
 fn cli_isostat_generates_three_clusters() {
     let dir = temp_dir("cli-isostat");
     let output = dir.join("cluster.xyz");
+    let report = dir.join("report.txt");
     let status = Command::new(bin())
         .args([
             "isostat",
@@ -34,6 +35,8 @@ fn cli_isostat_generates_three_clusters() {
             "examples/isomers.xyz",
             "-o",
             output.to_str().unwrap(),
+            "--report",
+            report.to_str().unwrap(),
             "-q",
         ])
         .status()
@@ -41,6 +44,10 @@ fn cli_isostat_generates_three_clusters() {
     assert!(status.success());
     let frames = read_xyz(output, None).unwrap();
     assert_eq!(frames.len(), 3);
+    let report_text = fs::read_to_string(report).unwrap();
+    assert!(report_text.contains("# SayukiClus Isostat Report"));
+    assert!(report_text.contains("clusters: 3"));
+    assert!(report_text.contains("member_frames: 1,2"));
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -699,17 +706,19 @@ fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
     let config = dir.join("sayuki.toml");
     let isomers = dir.join("from-config-isomers.xyz");
     let cluster = dir.join("from-config-cluster.xyz");
+    let report = dir.join("from-config-report.txt");
     let workdir = dir.join("dry-work");
     fs::write(&traj, "1\n0 1\nH 0 0 0\n1\n0 1\nH 0 0 1\n").unwrap();
     fs::write(&reference, "1\nreference\nH 0 0 0\n").unwrap();
     fs::write(
         &config,
         format!(
-            "[run]\ninput = \"{}\"\noutput = \"{}\"\nbackend = \"xtb\"\njobs = 3\nworkdir = \"{}\"\n\n[xtb]\nbin = \"xtb\"\ngfn = \"1\"\nopt_level = \"loose\"\nsolvent = \"water\"\n\n[isostat]\ngeom_thresh = 0.2\nenergy_thresh = 0.5\n\n[workflow]\noutput = \"{}\"\n",
+            "[run]\ninput = \"{}\"\noutput = \"{}\"\nbackend = \"xtb\"\njobs = 3\nworkdir = \"{}\"\n\n[xtb]\nbin = \"xtb\"\ngfn = \"1\"\nopt_level = \"loose\"\nsolvent = \"water\"\n\n[isostat]\ngeom_thresh = 0.2\nenergy_thresh = 0.5\n\n[workflow]\noutput = \"{}\"\nreport = \"{}\"\n",
             traj.display(),
             isomers.display(),
             workdir.display(),
-            cluster.display()
+            cluster.display(),
+            report.display()
         ),
     )
     .unwrap();
@@ -735,11 +744,13 @@ fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
     assert!(stdout.contains("--gfn 2"));
     assert!(stdout.contains("--opt loose"));
     assert!(stdout.contains("Workflow dry run"));
+    assert!(stdout.contains("report would write"));
     assert!(stdout.contains("Isostat mode: cregen"));
     assert!(stdout.contains("Isostat topology reference"));
     assert!(!workdir.exists());
     assert!(!isomers.exists());
     assert!(!cluster.exists());
+    assert!(!report.exists());
     let _ = fs::remove_dir_all(dir);
 }
 

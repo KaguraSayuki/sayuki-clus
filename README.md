@@ -34,6 +34,7 @@ cargo run -- isostat --mode cregen
 cargo run -- isostat --geom-thresh 0.1 --energy-thresh 0.25 -T 298.15
 cargo run -- isostat --energy-window 6.0 --rmsd-thresh 0.25 --rot-thresh 0.01 --boltzmann-thresh 0.01 --topology-check filter
 cargo run -- isostat --mode cregen --topology-reference input.xyz
+cargo run -- isostat --report isostat-report.txt
 ```
 
 Defaults follow the common Molclus `isostat` convention:
@@ -58,6 +59,9 @@ whose bond graph differs from the minimum-energy reference.
 Use `--topology-reference input.xyz` to compare against an explicit reference
 or origin structure instead; providing a reference enables topology filtering
 unless a later `--topology-check off` overrides it.
+Use `--report isostat-report.txt` to write a CREGEN-like text report with
+filter counts, thresholds, cluster representatives, member frame indices, and
+Boltzmann weights.
 
 `--mode fast` is the default distance-matrix sorter. `--mode cregen` currently
 uses the same stable implementation while marking the run as the CREGEN-style
@@ -132,6 +136,7 @@ mode = "fast"
 geom_thresh = 0.1
 energy_thresh = 0.25
 temperature = 298.15
+# report = "isostat-report.txt"
 # energy_window = 6.0
 # rmsd_thresh = 0.25
 # rot_thresh = 0.01
@@ -143,6 +148,7 @@ temperature = 298.15
 [workflow]
 source = "run"
 output = "cluster.xyz"
+# report = "workflow-report.txt"
 # isomers_output = "isomers.xyz"
 # sample_output = "sampled.xyz"
 
@@ -276,6 +282,7 @@ Implemented:
   weight, and topology filters
 - explicit `isostat --mode fast|cregen` entry point
 - explicit topology reference/origin structure for topology filtering
+- CREGEN-like isostat text reports
 - energy sorting
 - Boltzmann weights
 - directory-independent batch runner

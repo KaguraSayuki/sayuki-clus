@@ -1,6 +1,7 @@
 use crate::xyz::{read_xyz, write_xyz, Frame};
 use crate::{Result, SayukiError};
 use std::cmp::Ordering;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const HARTREE_TO_KCAL_MOL: f64 = 627.5094740631;
@@ -1158,6 +1159,140 @@ pub fn summary_table(result: &IsostatResult) -> String {
     lines.join("\n") + "\n"
 }
 
+fn optional_f64(value: Option<f64>) -> String {
+    value
+        .map(|item| format!("{:.6}", item))
+        .unwrap_or_else(|| "n/a".to_string())
+}
+
+pub fn report_text(
+    result: &IsostatResult,
+    input_path: Option<&Path>,
+    output_path: Option<&Path>,
+) -> String {
+    let mut lines = Vec::new();
+    lines.push("# SayukiClus Isostat Report".to_string());
+    lines.push(String::new());
+    lines.push(format!("mode: {}", result.mode.as_str()));
+    if let Some(path) = input_path {
+        lines.push(format!("input: {}", path.display()));
+    }
+    if let Some(path) = output_path {
+        lines.push(format!("output: {}", path.display()));
+    }
+    lines.push(format!("input_frames: {}", result.input_count));
+    lines.push(format!("retained_frames: {}", result.selected_count));
+    lines.push(format!(
+        "energy_window_filtered_frames: {}",
+        result.energy_window_filtered_count
+    ));
+    lines.push(format!(
+        "topology_filtered_frames: {}",
+        result.topology_filtered_count
+    ));
+    lines.push(format!(
+        "population_filtered_clusters: {}",
+        result.population_filtered_count
+    ));
+    lines.push(format!("clusters: {}", result.clusters.len()));
+    lines.push(String::new());
+    lines.push("[thresholds]".to_string());
+    lines.push(format!("geometry_angstrom: {:.6}", result.geom_threshold));
+    lines.push(format!(
+        "energy_kcal_mol: {:.6}",
+        result.energy_threshold_kcal
+    ));
+    lines.push(format!("temperature_k: {:.6}", result.temperature));
+    lines.push(format!(
+        "energy_window_kcal_mol: {}",
+        optional_f64(result.energy_window_kcal)
+    ));
+    lines.push(format!(
+        "rmsd_angstrom: {}",
+        optional_f64(result.rmsd_threshold_angstrom)
+    ));
+    lines.push(format!(
+        "rotational_relative: {}",
+        optional_f64(result.rotational_threshold)
+    ));
+    lines.push(format!(
+        "boltzmann_weight: {}",
+        optional_f64(result.boltzmann_threshold)
+    ));
+    lines.push(format!("topology_mode: {}", result.topology_mode.as_str()));
+    lines.push(format!("topology_scale: {:.6}", result.topology_scale));
+    lines.push(format!(
+        "topology_reference: {}",
+        result.topology_reference_label.as_deref().unwrap_or("n/a")
+    ));
+    lines.push(String::new());
+    lines.push("[clusters]".to_string());
+    for (idx, cluster) in result.clusters.iter().enumerate() {
+        let stats = &result.stats[idx];
+        let member_frames = cluster
+            .members
+            .iter()
+            .map(|frame| frame.source_index.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        let member_energies = cluster
+            .members
+            .iter()
+            .map(|frame| {
+                frame
+                    .energy_hartree
+                    .map(|energy| format!("{:.12}", energy))
+                    .unwrap_or_else(|| "n/a".to_string())
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        lines.push(format!("cluster: {}", idx + 1));
+        lines.push(format!(
+            "  representative_frame: {}",
+            cluster.representative.source_index
+        ));
+        lines.push(format!(
+            "  representative_energy_hartree: {:.12}",
+            cluster.representative.energy_hartree.unwrap()
+        ));
+        lines.push(format!("  delta_e_kcal_mol: {:.6}", stats.delta_e_kcal));
+        lines.push(format!("  count: {}", cluster.count()));
+        lines.push(format!("  member_frames: {}", member_frames));
+        lines.push(format!("  member_energies_hartree: {}", member_energies));
+        lines.push(format!(
+            "  dgmin_angstrom: {:.6}",
+            stats.struct_min_angstrom
+        ));
+        lines.push(format!(
+            "  rmsdmin_angstrom: {}",
+            optional_f64(stats.rmsd_min_angstrom)
+        ));
+        lines.push(format!(
+            "  drmin_relative: {}",
+            optional_f64(stats.rot_min_relative)
+        ));
+        lines.push(format!(
+            "  boltzmann_weight: {}",
+            stats
+                .boltzmann_weight
+                .map(|weight| format!("{:.8}", weight))
+                .unwrap_or_else(|| "n/a".to_string())
+        ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+pub fn write_report(
+    path: impl AsRef<Path>,
+    result: &IsostatResult,
+    input_path: Option<&Path>,
+    output_path: Option<&Path>,
+) -> Result<()> {
+    fs::write(path, report_text(result, input_path, output_path))?;
+    Ok(())
+}
+
 pub fn run_isostat(
     input_path: impl AsRef<Path>,
     output_path: impl AsRef<Path>,
@@ -1482,5 +1617,20 @@ mod tests {
             .filter_map(|stats| stats.boltzmann_weight)
             .sum();
         assert!((total - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn report_includes_counts_and_cluster_members() {
+        let result = cluster_frames(&sample_frames(), &IsostatOptions::default()).unwrap();
+        let report = report_text(
+            &result,
+            Some(Path::new("isomers.xyz")),
+            Some(Path::new("cluster.xyz")),
+        );
+        assert!(report.contains("# SayukiClus Isostat Report"));
+        assert!(report.contains("input_frames: 4"));
+        assert!(report.contains("clusters: 3"));
+        assert!(report.contains("member_frames: 1,2"));
+        assert!(report.contains("boltzmann_weight:"));
     }
 }

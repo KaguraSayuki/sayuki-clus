@@ -22,7 +22,8 @@ core Phase 2 `sayukiclus sample` command now exists for external CREST-style
 sampling and output collection. Phase 3 is now implemented at the CLI/config
 level; real CREST server validation remains pending. Phase 4 now has the
 first `sample -> isostat` workflow path and conformer/rotamer split outputs;
-reporting work remains open.
+basic CREGEN-like reporting is implemented, while PCA and subrmsd-style
+controls remain open.
 
 ## Progress Tracker
 
@@ -40,15 +41,14 @@ are still pending or require real server validation.
 - [x] Phase 4 explicit `--topology-reference` implemented.
 - [x] Phase 4 conformer/rotamer split outputs implemented.
 - [x] Phase 4 `sample -> isostat` workflow path implemented.
-- [ ] Phase 4 optional CREGEN reports, PCA, and `subrmsd`-style controls
-  implemented.
+- [x] Phase 4 optional CREGEN-like text report implemented.
+- [ ] Phase 4 optional PCA and `subrmsd`-style controls implemented.
 - [ ] Phase 5 ORCA, Gaussian, MOPAC, and Open Babel adapters implemented.
 - [ ] Phase 5 Linux release artifact validated on a server without Rust.
 - [ ] Phase 5 `dev` promoted to `main` and release published.
 
-Current next target: finish the remaining Phase 4 optional report, PCA, and
-subrmsd-style controls before moving to backend adapters and release
-validation.
+Current next target: finish the remaining Phase 4 optional PCA and
+subrmsd-style controls before moving to backend adapters and release validation.
 
 ## Missing CREST Logic
 

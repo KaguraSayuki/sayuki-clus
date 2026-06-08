@@ -18,6 +18,7 @@ mode = "fast"
 geom_thresh = 0.1
 energy_thresh = 0.25
 temperature = 298.15
+# report = "isostat-report.txt"
 # energy_window = 6.0
 # rmsd_thresh = 0.25
 # rot_thresh = 0.01
@@ -29,6 +30,7 @@ temperature = 298.15
 [workflow]
 source = "run"
 output = "cluster.xyz"
+# report = "workflow-report.txt"
 # isomers_output = "isomers.xyz"
 # sample_output = "sampled.xyz"
 

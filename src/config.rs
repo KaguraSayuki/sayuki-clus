@@ -303,8 +303,16 @@ impl SayukiConfig {
         self.path("isostat", &["output", "output_path"])
     }
 
+    pub fn isostat_report_output(&self) -> Result<Option<PathBuf>> {
+        self.path("isostat", &["report", "report_output", "report_path"])
+    }
+
     pub fn workflow_output(&self) -> Result<Option<PathBuf>> {
         self.path("workflow", &["output", "cluster_output"])
+    }
+
+    pub fn workflow_report_output(&self) -> Result<Option<PathBuf>> {
+        self.path("workflow", &["report", "report_output", "report_path"])
     }
 
     pub fn workflow_isomers_output(&self) -> Result<Option<PathBuf>> {
@@ -703,10 +711,12 @@ mod tests {
             topology_scale = 1.30
             topology_reference = "ref.xyz"
             energy_keys = ["E", "Energy"]
+            report = "isostat-report.txt"
 
             [workflow]
             source = "sample"
             output = "cluster.xyz"
+            report = "workflow-report.txt"
             isomers_output = "mid.xyz"
             sample_output = "workflow-sampled.xyz"
 
@@ -762,6 +772,14 @@ mod tests {
         assert_eq!(
             cfg.workflow_output().unwrap(),
             Some(PathBuf::from("cluster.xyz"))
+        );
+        assert_eq!(
+            cfg.isostat_report_output().unwrap(),
+            Some(PathBuf::from("isostat-report.txt"))
+        );
+        assert_eq!(
+            cfg.workflow_report_output().unwrap(),
+            Some(PathBuf::from("workflow-report.txt"))
         );
         assert_eq!(
             cfg.workflow_isomers_output().unwrap(),
