@@ -8,6 +8,10 @@ For every backend flag, default, alias, and validation rule, see
 [CLI Reference](cli-reference.en.md). This page focuses on what each backend is
 good for.
 
+For production work, still put these settings in `sayuki.toml` and review the
+plan with `workflow --config sayuki.toml --dry-run`. Long commands on this page
+are mainly adapter mechanics, temporary overrides, and debugging examples.
+
 ## Backend Selection
 
 | Need | Recommended backend | Notes |

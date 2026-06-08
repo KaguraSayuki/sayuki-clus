@@ -1,10 +1,12 @@
 # CLI Usage
 
 This page is kept as supplemental examples. The maintained user-facing entry
-points are [User Guide](user-guide.en.md), [CLI Reference](cli-reference.en.md),
-and their Chinese counterparts.
+points are [User Guide](user-guide.en.md), [Configuration](config.en.md),
+[CLI Reference](cli-reference.en.md), and their Chinese counterparts.
 
-This page keeps the day-to-day command examples out of the README.
+This page keeps older command examples out of the README. New projects should
+prefer `sayukiclus workflow --config sayuki.toml --dry-run` and use long CLI
+forms as temporary overrides or debugging aids.
 
 When developing from source, use `cargo run --` before the command name:
 

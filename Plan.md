@@ -43,18 +43,27 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] Bilingual user documentation has a wiki-style entry point, scenario
   guides, complete CLI option references, backend notes, configuration
   references, and troubleshooting pages.
+- [x] The documented user-facing direction is now config-first: `sayuki.toml`
+  is the durable task file, and long CLI forms are an override/debug/script
+  layer.
 
 Current next target:
 
 - [ ] Molclus parity plus production validation.
+- [ ] Config-first UX hardening.
 - [x] Document SayukiClus vs Molclus gaps and keep the comparison separate
   from README.
 - [x] Document no-Rust server validation steps for release binaries and real
   backends.
 - [x] Document deferred `gentor`/`genmer` generator boundaries.
 - [x] Document deferred Shermo/free-energy interop boundaries.
+- [x] Update README, docs index, user guide, config guide, and CLI reference
+  so the recommended entry point is
+  `sayukiclus workflow --config sayuki.toml --dry-run`.
 - [ ] Implement failed-frame recovery: `run --frames`, `run --append`, and
   `workflow --source run` passthrough.
+- [ ] Decide whether to implement `sayukiclus init`, `sayukiclus recipe`, and
+  wrapper script generation before or after failed-frame recovery.
 - [ ] Validate the prerelease binary on a real Linux server without Rust.
 
 ## Progress Tracker
@@ -92,6 +101,8 @@ Current next target:
 - [x] User guide expanded with recommended usage scenarios.
 - [x] Molclus gap comparison docs added in English and Chinese.
 - [x] Server validation docs added in English and Chinese.
+- [x] Config-first UX docs drafted in README, wiki index, user guide,
+  configuration guide, and CLI reference.
 - [ ] Failed-frame recovery implemented.
 - [ ] Server validation executed and recorded.
 
@@ -366,6 +377,36 @@ sayukiclus isostat --mode cregen
   dependencies and can optionally exercise xTB, CREST, and ASE.
 - [ ] Run the release binary on a no-Rust Linux server.
 - [ ] Record fake backend, xTB, CREST, and ASE server validation results.
+
+### Phase 8: Config-First UX
+
+- [ ] Status: in progress.
+- [x] Adopt the UX direction: configuration files are the primary task state,
+  and CLI flags remain a complete override/debug/script interface.
+- [x] Update README Quick Start to lead with:
+  `cp examples/sayuki.toml sayuki.toml`,
+  `sayukiclus workflow --config sayuki.toml --dry-run`, then
+  `sayukiclus workflow --config sayuki.toml`.
+- [x] Update docs index pages to point new users at the user guide and
+  configuration guide before the CLI reference.
+- [x] Add user-guide templates for xTB prescreen, Gaussian/ORCA refinement,
+  CREST sampling, and ASE bridge workflows.
+- [x] Reframe configuration docs as task-file guides before the complete key
+  reference.
+- [x] Document the recommended project layout:
+  `sayuki.toml`, `traj.xyz`, `constraints.inp`, `outputs/`, and
+  `.sayukiclus/`.
+- [x] Document the recommended multi-stage style:
+  `xtb.toml`, `dft-opt.toml`, `sp.toml`, `crest.toml`, and `ase.toml`.
+- [x] Mark CLI reference pages as complete low-level references rather than
+  new-user tutorials.
+- [ ] Add `sayukiclus init --template xtb`.
+- [ ] Add `sayukiclus init --template crest`.
+- [ ] Add `sayukiclus recipe list`.
+- [ ] Add `sayukiclus recipe write xtb-preopt`.
+- [ ] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
+- [ ] Acceptance gate: a new user can start from an example config, dry-run it,
+  and launch a workflow without reading a long CLI command first.
 
 ### Deferred: Shermo And Generator Parity
 

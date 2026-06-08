@@ -20,8 +20,8 @@ Latest prerelease: `v0.2.0-alpha.1`.
 
 This alpha is suitable for command-shape review, fake-backend smoke tests, and
 small local examples. Current development is focused on Molclus parity and
-production validation: failed-frame recovery, no-Rust server smoke tests, and
-documented boundaries for generator and thermochemistry work.
+config-first production UX: failed-frame recovery, no-Rust server smoke tests,
+and documented boundaries for generator and thermochemistry work.
 
 ## Quick Start
 
@@ -32,35 +32,39 @@ gh auth login
 scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
 ```
 
-Run the CREGEN-like sorter:
+Create a project-local task file:
 
 ```bash
+cp examples/sayuki.toml sayuki.toml
+```
+
+Edit `sayuki.toml` for the current stage, then review the planned commands
+before spending compute time:
+
+```bash
+sayukiclus workflow --config sayuki.toml --dry-run
+```
+
+Run the workflow after the dry-run looks correct:
+
+```bash
+sayukiclus workflow --config sayuki.toml
+```
+
+On a server, use the same task file as the durable state:
+
+```bash
+sayukiclus doctor --config sayuki.toml --strict
+sayukiclus workflow --config sayuki.toml --resume
+```
+
+Long CLI commands are still supported, but they are mainly for temporary
+overrides, smoke tests, debugging, or wrapper scripts:
+
+```bash
+sayukiclus workflow --config sayuki.toml --jobs 32
+sayukiclus run --config sayuki.toml --first 1 --dry-run
 sayukiclus isostat -i isomers.xyz -o cluster.xyz
-sayukiclus isostat --mode cregen --energy-window 6.0 --rmsd-thresh 0.25
-```
-
-Run per-frame jobs and collect optimized structures:
-
-```bash
-sayukiclus run \
-  -i traj.xyz \
-  -o isomers.xyz \
-  --command "cp input.xyz result.xyz && echo E=-1.0" \
-  --result-xyz result.xyz \
-  --energy-regex 'E=([-+0-9.]+)' \
-  --jobs 4
-```
-
-Run sampling first, then cluster:
-
-```bash
-sayukiclus workflow \
-  --source sample \
-  -i input.xyz \
-  --sample-output sampled.xyz \
-  --crest-bin crest \
-  --crest-runtype v3 \
-  -o cluster.xyz
 ```
 
 When developing from source, replace `sayukiclus` with `cargo run --`.
@@ -73,8 +77,8 @@ Wiki-style user docs live in `docs/` and are versioned with the code.
 | --- | --- |
 | [Wiki Home](docs/index.en.md) | [文档首页](docs/index.zh.md) |
 | [User Guide](docs/user-guide.en.md) | [用户指南](docs/user-guide.zh.md) |
-| [CLI Reference](docs/cli-reference.en.md) | [CLI 参考](docs/cli-reference.zh.md) |
 | [Configuration](docs/config.en.md) | [配置说明](docs/config.zh.md) |
+| [CLI Reference](docs/cli-reference.en.md) | [CLI 参考](docs/cli-reference.zh.md) |
 | [Backends](docs/backends.en.md) | [后端说明](docs/backends.zh.md) |
 | [Molclus Gap](docs/molclus-gap.en.md) | [Molclus 差距对照](docs/molclus-gap.zh.md) |
 | [Server Validation](docs/server-validation.en.md) | [服务器验证](docs/server-validation.zh.md) |

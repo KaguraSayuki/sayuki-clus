@@ -6,10 +6,12 @@ reviewed together with code.
 
 ## Start Here
 
-- [User Guide](user-guide.en.md): everyday workflows and command examples.
-- [CLI Reference](cli-reference.en.md): every command-line option, default,
-  and recommended usage scenario.
-- [Configuration](config.en.md): `sayuki.toml` sections and CLI precedence.
+- [User Guide](user-guide.en.md): config-first everyday workflows and a small
+  set of command examples.
+- [Configuration](config.en.md): `sayuki.toml` task files, project layout, and
+  CLI precedence.
+- [CLI Reference](cli-reference.en.md): the full low-level command surface for
+  overrides, debugging, and scripts.
 - [Backends](backends.en.md): xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, and
   CREST behavior.
 - [Molclus Gap](molclus-gap.en.md): current coverage, gaps, and next
@@ -24,8 +26,9 @@ reviewed together with code.
 `v0.2.0-alpha.1` is a published prerelease for workflow review and smoke
 testing. It implements the main `traj.xyz -> isomers.xyz -> cluster.xyz` loop,
 CREST-style sampling collection, and first backend adapters. The next target is
-Molclus parity and production validation: failed-frame recovery, server release
-validation, generator design, and thermochemistry interop design.
+Molclus parity, config-first UX, and production validation: failed-frame
+recovery, server release validation, generator design, and thermochemistry
+interop design.
 
 ## File Conventions
 
@@ -34,6 +37,12 @@ validation, generator design, and thermochemistry interop design.
 - `sampled.xyz`: sampled ensemble from `sample`.
 - `cluster.xyz`: final clustered ensemble from `isostat`.
 - `.sayukiclus/`: local work directories and frame logs.
+
+Treat `sayuki.toml` as the project task file. The recommended daily entry point
+is `sayukiclus workflow --config sayuki.toml --dry-run` to review the plan,
+then `sayukiclus workflow --config sayuki.toml` for the real run. Long CLI
+forms are mainly for one-off overrides, smoke tests, debugging, and wrapper
+scripts.
 
 ## Development Notes
 

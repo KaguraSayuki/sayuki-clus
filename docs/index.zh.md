@@ -5,9 +5,9 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 
 ## 从这里开始
 
-- [用户指南](user-guide.zh.md)：日常工作流和命令示例。
-- [CLI 参考](cli-reference.zh.md)：所有命令行选项、默认值和建议使用场景。
-- [配置说明](config.zh.md)：`sayuki.toml` 配置段和 CLI 覆盖规则。
+- [用户指南](user-guide.zh.md)：配置优先的日常工作流和少量命令示例。
+- [配置说明](config.zh.md)：`sayuki.toml` 任务文件、项目布局和 CLI 覆盖规则。
+- [CLI 参考](cli-reference.zh.md)：完整低层命令行选项，适合覆盖、调试和脚本。
 - [后端说明](backends.zh.md)：xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE
   和 CREST 的行为边界。
 - [Molclus 差距对照](molclus-gap.zh.md)：当前能力、缺口和下一阶段优先级。
@@ -20,8 +20,8 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 
 `v0.2.0-alpha.1` 是已发布的 prerelease，用于工作流审查和 smoke test。它已经
 实现主流程 `traj.xyz -> isomers.xyz -> cluster.xyz`、CREST 风格采样结果收集，
-以及第一批后端 adapter。下一阶段是 Molclus parity 和生产验证：失败 frame 回炉、
-服务器 release 验证、生成器设计和热化学互操作设计。
+以及第一批后端 adapter。下一阶段是 Molclus parity、配置优先 UX 和生产验证：
+失败 frame 回炉、服务器 release 验证、生成器设计和热化学互操作设计。
 
 ## 文件约定
 
@@ -30,6 +30,11 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 - `sampled.xyz`：`sample` 得到的采样集合。
 - `cluster.xyz`：`isostat` 输出的最终聚类集合。
 - `.sayukiclus/`：本地工作目录、frame 日志和中间文件。
+
+推荐把 `sayuki.toml` 当作项目任务文件：日常运行使用
+`sayukiclus workflow --config sayuki.toml --dry-run` 审核计划，再用
+`sayukiclus workflow --config sayuki.toml` 正式执行。CLI 长参数主要用于一次性
+覆盖、smoke test、调试和 wrapper 脚本内部调用。
 
 ## 开发说明
 

@@ -3,6 +3,10 @@
 本页记录当前 SayukiClus 的命令行接口。`sayukiclus <command> --help` 适合快速
 查选项；这里补充默认值、可选值、实际含义和建议使用场景。
 
+这是一份完整低层接口参考，不是新用户教程。日常任务建议先读
+[用户指南](user-guide.zh.md) 和 [配置说明](config.zh.md)，把稳定设置放进
+`sayuki.toml`，只用 CLI 做临时覆盖、smoke test、调试和 wrapper 脚本内部调用。
+
 ## 通用规则
 
 - `--config <PATH>` 会先读取 `sayuki.toml`，然后再应用 CLI 参数；CLI 总是覆盖
@@ -47,6 +51,9 @@
 sayukiclus isostat -i isomers.xyz -o cluster.xyz
 ```
 
+多数用户应通过 `[isostat]` 配置这些值；CLI 形式主要用于快速比较阈值或脚本覆
+盖。
+
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 把稳定阈值放到 `sayuki.toml`。 |
@@ -90,6 +97,9 @@ sayukiclus run -i traj.xyz -o isomers.xyz --backend xtb --jobs 8
 
 ### 核心选项
 
+多数用户应通过 `[run]` 和后端配置段设置这些值；CLI 形式主要用于一次性覆盖或
+先跑 `--first 1 --dry-run`。
+
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 把 backend 默认参数写入 `sayuki.toml`。 |
@@ -127,6 +137,9 @@ sayukiclus run -i traj.xyz -o isomers.xyz --backend xtb --jobs 8
 xTB preset 构造 `xtb input.xyz --opt ...`，收集 `xtbopt.xyz`，提取 Hartree 单
 位的 `TOTAL ENERGY`。
 
+多数用户应通过 `[xtb]` 设置这些值；CLI 形式适合临时测试 GFN、并行数或收敛参
+数。
+
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB 可执行程序。 | 服务器上可设为 module wrapper 或绝对路径。 |
@@ -151,6 +164,9 @@ xTB preset 构造 `xtb input.xyz --opt ...`，收集 `xtbopt.xyz`，提取 Hartr
 ORCA preset 写 `orca.inp`，执行 `orca orca.inp`，收集 `orca.xyz`，提取
 `FINAL SINGLE POINT ENERGY`。
 
+多数用户应通过 `[orca]` 设置这些值；CLI 形式适合临时试 route、pal 或 wrapper
+路径。
+
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--orca-bin <COMMAND>` | `orca` | ORCA 可执行程序。 | 服务器上常设为完整 ORCA 路径或 wrapper。 |
@@ -165,6 +181,9 @@ Gaussian preset 写 `gaussian.gjf`，执行 `g16 < gaussian.gjf`，提取常见 
 MPn、CCSD(T)、TD-HF/TD-DFT 能量，并从最后一个 orientation block 恢复坐标。
 日志含 `Error termination` 时 frame 失败。若日志成功但没有可解析优化坐标，则
 把输入几何作为 single-point fallback 写出。
+
+多数用户应通过 `[gaussian]` 设置这些值；CLI 形式适合临时改 route、资源或 chk
+策略。
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
@@ -191,6 +210,8 @@ MOPAC preset 写 `mopac.mop`，执行 MOPAC，把 `.out` 和 `.arc` 合入 `run.
 收集 `mopac.xyz`。SayukiClus MOPAC adapter 会把 `FINAL HEAT OF FORMATION`
 按 kcal/mol 解析。
 
+多数用户应通过 `[mopac]` 设置这些值；CLI 形式适合临时改关键字或可执行程序。
+
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--mopac-bin <COMMAND>` | `mopac` | MOPAC 可执行程序。 | 服务器 wrapper 或绝对路径。 |
@@ -202,6 +223,9 @@ MOPAC preset 写 `mopac.mop`，执行 MOPAC，把 `.out` 和 `.arc` 合入 `run.
 ### ASE Bridge 选项
 
 `run --backend ase` 用用户脚本逐帧优化或单点。脚本会复制进每个 frame 目录。
+
+多数用户应通过 `[ase]` 设置这些值；CLI 形式适合临时换 Python 环境、脚本或能
+量解析规则。
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
@@ -227,6 +251,8 @@ MOPAC preset 写 `mopac.mop`，执行 MOPAC，把 `.out` 和 `.arc` 合入 `run.
 Open Babel preset 用于格式转换、加/删氢、3D 坐标生成和力场预优化。它不设置默
 认能量 regex。
 
+多数用户应通过 `[openbabel]` 设置这些值；CLI 形式适合临时调整力场预处理。
+
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel 可执行程序。 | 服务器 wrapper 或绝对路径。 |
@@ -249,6 +275,9 @@ Open Babel preset 用于格式转换、加/删氢、3D 坐标生成和力场预�
 ```bash
 sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
 ```
+
+多数用户应通过 `[sample]`、`[crest]` 或 `[ase_sample]` 配置这些值；CLI 形式
+适合 dry-run、服务器 smoke test 或临时采样参数。
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
@@ -297,6 +326,9 @@ sayukiclus workflow --source run -i traj.xyz -o cluster.xyz --backend xtb
 sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 ```
 
+多数用户应通过 `[workflow]` 加 source/backend/isostat 配置段描述完整流程；CLI
+形式适合一次性覆盖 source、输出名或资源参数。
+
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 可复用生产流程建议用配置。 |
@@ -337,6 +369,9 @@ sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 
 `doctor` 检查平台、配置读取、输入规划和 backend 可执行程序。`--strict` 会让任
 何失败检查返回非零退出码。
+
+多数用户应通过 `doctor --config sayuki.toml --strict` 检查真实任务，通过
+`doctor --no-plan` 检查没有输入文件时的服务器环境。
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |

@@ -6,6 +6,10 @@ SayukiClus 通过小型 adapter 调用外部程序。调度器保持通用；后
 所有 backend flag、默认值、别名和校验规则见 [CLI 参考](cli-reference.zh.md)。
 本页重点说明各后端适合做什么。
 
+日常生产任务仍建议把这些设置写入 `sayuki.toml`，并用
+`workflow --config sayuki.toml --dry-run` 审核计划。本页的长命令主要用于展示
+adapter 机制、临时覆盖和调试。
+
 ## 后端选择
 
 | 需求 | 推荐后端 | 说明 |

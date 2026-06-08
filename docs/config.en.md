@@ -1,18 +1,71 @@
 # Configuration
 
-SayukiClus can load a lightweight TOML-like config file with `--config`.
-Command-line options always override config values.
+The recommended SayukiClus workflow is config-first. Treat `sayuki.toml` as the
+task file for the current project or calculation stage: inputs, backend
+settings, parallelism, thresholds, and output names live here. The CLI selects
+the config, reviews plans with dry-run, resumes work, and applies small
+one-off overrides.
 
 ```bash
+cp examples/sayuki.toml sayuki.toml
 sayukiclus workflow --config sayuki.toml --dry-run
+sayukiclus workflow --config sayuki.toml
 ```
 
 Use `examples/sayuki.toml` as a full template.
 
 For the command-line version of the same options, see
-[CLI Reference](cli-reference.en.md).
+[CLI Reference](cli-reference.en.md). The CLI reference is the low-level
+interface, not the recommended new-user tutorial.
 
-## Minimal Run Config
+## Recommended Project Layout
+
+```text
+project/
+  sayuki.toml
+  traj.xyz
+  constraints.inp
+  outputs/
+  .sayukiclus/
+```
+
+- `sayuki.toml`: task file for the current stage; normally version-controlled.
+- `traj.xyz`: candidate structures for `run`; sampling stages may use
+  `input.xyz` instead.
+- `constraints.inp`: optional CREST/xTB constraint file referenced by config.
+- `outputs/`: recommended place for final or staged results such as
+  `cluster.xtb.xyz` and `cluster.dft.xyz`.
+- `.sayukiclus/`: automatically created work directories, frame logs, and
+  intermediates.
+
+Paths may be relative to the current working directory or absolute. Scripts,
+CREST inputs, and constraint files that must be copied into frame/sample work
+directories are resolved during planning.
+
+## Multi-Stage Task Files
+
+For complex work, prefer one config file per stage instead of one giant TOML
+containing every prescreen, optimization, frequency, single-point, and sampling
+setting:
+
+```text
+xtb.toml       # xTB preoptimization and first isostat cleanup
+dft-opt.toml   # Gaussian/ORCA optimization for selected candidates
+sp.toml        # high-level single points or special energy parsing
+crest.toml     # CREST sampling followed by clustering
+ase.toml       # ASE/MLFF bridge experiments
+```
+
+This mirrors the calculation record: each file describes one reproducible
+stage, and stages are connected by `input` and `output` files. Temporary
+experiments can still be CLI overrides:
+
+```bash
+sayukiclus workflow --config xtb.toml --jobs 32
+sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
+```
+
+## Minimal Task File
 
 ```toml
 [run]
@@ -40,6 +93,9 @@ output = "cluster.xyz"
 ```
 
 ## Full Section Reference
+
+Most users should set these values through configuration files. CLI flags are
+for one-off overrides, debugging, and wrapper scripts.
 
 ### `[run]`
 
@@ -244,14 +300,18 @@ CREST sampling options:
 
 ## CLI Precedence
 
-Config is loaded first, then command-line options are applied. For example:
+Config is loaded first, then command-line options are applied. The config file
+is the reproducible state; CLI overrides are best reserved for one-off
+experiments, smoke tests, debugging, or server resource differences. For
+example:
 
 ```bash
 sayukiclus workflow --config sayuki.toml --xtb-gfn 1 --jobs 16
 ```
 
 This keeps the config file reusable while allowing quick experiment-specific
-overrides.
+overrides. Once an override becomes part of the intended workflow, write it
+back into the stage's TOML file.
 
 ## Path Rules
 

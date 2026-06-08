@@ -19,6 +19,11 @@ The active roadmap is tracked in `Plan.md`. Use it as the decision source for
 sampling, CREST input, CREGEN parity, backend packaging, Molclus parity,
 production validation, and the planned MLFF adapter track.
 
+The current user-facing UX direction is config-first: present `sayuki.toml` as
+the durable task file, use `workflow --config sayuki.toml --dry-run` as the
+primary review step, and treat long CLI forms as overrides, smoke tests,
+debugging aids, or wrapper internals.
+
 ## Rust Module Layout
 
 - `src/run.rs`: frame scheduling, job execution, collection into `isomers.xyz`.

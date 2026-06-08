@@ -1,8 +1,11 @@
 # Backend Presets
 
 This page is kept as supplemental backend examples. The maintained user-facing
-entry points are [Backend Guide](backends.en.md), [CLI Reference](cli-reference.en.md),
-and their Chinese counterparts.
+entry points are [Backend Guide](backends.en.md), [Configuration](config.en.md),
+[CLI Reference](cli-reference.en.md), and their Chinese counterparts.
+
+For new projects, prefer putting backend settings in `sayuki.toml` and using
+long CLI forms only as temporary overrides, adapter examples, or debugging aids.
 
 SayukiClus keeps backend-specific command construction out of the generic frame
 scheduler. The `run` command can always use a raw shell command, while presets

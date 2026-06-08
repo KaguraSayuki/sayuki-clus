@@ -13,7 +13,9 @@ files to live inside the program directory. The core jobs are:
 The tool does not replace xTB, CREST, ORCA, Gaussian, MOPAC, Open Babel, ASE,
 or Shermo. It provides a reproducible wrapper around them.
 
-For every flag and default value, see [CLI Reference](cli-reference.en.md).
+Put stable settings in a [configuration file](config.en.md), then use CLI flags
+for small one-off overrides. For every flag and default value, see
+[CLI Reference](cli-reference.en.md).
 
 ## Installation
 
@@ -37,6 +39,141 @@ If the shell cannot find `cargo`, use the full path:
 ```bash
 /Users/hikarisakurai/.cargo/bin/cargo test
 ```
+
+## Recommended Usage
+
+For ordinary work, treat `sayuki.toml` as the project task file rather than
+preserving a long CLI command as the main state. The daily entry point stays
+short:
+
+```bash
+cp examples/sayuki.toml sayuki.toml
+# edit sayuki.toml
+sayukiclus workflow --config sayuki.toml --dry-run
+sayukiclus workflow --config sayuki.toml
+```
+
+Use the same task file on servers:
+
+```bash
+sayukiclus doctor --config sayuki.toml --strict
+sayukiclus workflow --config sayuki.toml --resume
+```
+
+CLI flags are best used as an override layer, for example `--jobs 32`,
+`--first 1 --dry-run`, `--workdir .sayukiclus/xtb-prod`, or `--resume`.
+Configuration is loaded first and CLI values are applied afterward, so
+`sayuki.toml` records the reproducible state and the command line records only
+the temporary variation for one run.
+
+### Common Config Templates
+
+xTB prescreen:
+
+```toml
+[run]
+input = "traj.xyz"
+output = "isomers.xtb.xyz"
+backend = "xtb"
+jobs = 8
+resume = true
+
+[xtb]
+gfn = "2"
+opt_level = "tight"
+solvent = "water"
+solvent_model = "alpb"
+
+[isostat]
+mode = "cregen"
+energy_window = 6.0
+rmsd_thresh = 0.25
+report = "xtb-isostat.txt"
+
+[workflow]
+source = "run"
+output = "cluster.xtb.xyz"
+```
+
+Gaussian/ORCA refinement:
+
+```toml
+[run]
+input = "cluster.xtb.xyz"
+output = "isomers.dft.xyz"
+backend = "gaussian"
+jobs = 2
+resume = true
+
+[gaussian]
+route = "MP2/6-31G(d) Opt"
+mem = "8GB"
+nprocshared = 8
+chk = "gaussian.chk"
+
+[orca]
+keywords = "PBE0 def2-TZVP TightSCF XYZFILE"
+pal = 8
+
+[workflow]
+source = "run"
+output = "cluster.dft.xyz"
+```
+
+To use ORCA for that stage, change `[run].backend` to `orca` and adjust the
+`[orca]` section. For post-HF, TDDFT, thermochemistry, or state-specific
+energies, confirm the target value in the backend log and override
+`energy_regex` when needed.
+
+CREST sampling:
+
+```toml
+[sample]
+input = "input.xyz"
+output = "sampled.xyz"
+engine = "crest"
+threads = 8
+collect = "both"
+
+[crest]
+bin = "crest"
+runtype = "v3"
+cinp = "constraints.inp"
+
+[isostat]
+mode = "cregen"
+energy_window = 6.0
+rmsd_thresh = 0.25
+
+[workflow]
+source = "sample"
+output = "cluster.crest.xyz"
+```
+
+ASE bridge:
+
+```toml
+[run]
+input = "traj.xyz"
+output = "isomers.ase.xyz"
+backend = "ase"
+jobs = 4
+resume = true
+
+[ase]
+python = "python3"
+script = "ase_runner.py"
+result = "ase.xyz"
+energy_unit = "ev"
+
+[workflow]
+source = "run"
+output = "cluster.ase.xyz"
+```
+
+ASE can also be the sampling bridge: set `[sample].engine` to `ase-md` and set
+the sampling script in `[ase_sample]`. MAPLE-specific presets are deferred for
+now; use ASE scripts as the stable bridge to early MLFF tooling.
 
 ## Choosing A Workflow
 

@@ -4,6 +4,11 @@ This page documents the current SayukiClus command line surface. It is meant
 to complement `sayukiclus <command> --help`: help output is compact, while this
 page explains defaults, accepted values, and when an option is useful.
 
+This is the complete low-level interface reference, not the new-user tutorial.
+For daily work, start with the [User Guide](user-guide.en.md) and
+[Configuration](config.en.md), put stable settings in `sayuki.toml`, and use
+CLI flags for temporary overrides, smoke tests, debugging, and wrapper scripts.
+
 ## General Rules
 
 - `--config <PATH>` loads `sayuki.toml` first. CLI options override config.
@@ -49,6 +54,9 @@ energy, computes Boltzmann weights, and optionally writes a CREGEN-like report.
 sayukiclus isostat -i isomers.xyz -o cluster.xyz
 ```
 
+Most users should set these values through `[isostat]`; CLI forms are mainly
+for quick threshold comparisons or script overrides.
+
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config before CLI overrides. | Keep stable thresholds in `sayuki.toml`. |
@@ -93,6 +101,10 @@ sayukiclus run -i traj.xyz -o isomers.xyz --backend xtb --jobs 8
 
 ### Core Options
 
+Most users should set these values through `[run]` and backend-specific config
+sections; CLI forms are mainly for one-off overrides or `--first 1 --dry-run`
+checks.
+
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config before CLI overrides. | Keep backend settings in `sayuki.toml`. |
@@ -130,6 +142,9 @@ Command placeholders for generic commands and presets:
 The xTB preset builds `xtb input.xyz --opt ...`, collects `xtbopt.xyz`, and
 extracts `TOTAL ENERGY` in Hartree.
 
+Most users should set these values through `[xtb]`; CLI forms are useful for
+temporarily testing GFN levels, parallelism, or convergence controls.
+
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB executable. | Set to a module path or wrapper script on servers. |
@@ -154,6 +169,9 @@ extracts `TOTAL ENERGY` in Hartree.
 The ORCA preset writes `orca.inp`, runs `orca orca.inp`, collects `orca.xyz`,
 and extracts `FINAL SINGLE POINT ENERGY`.
 
+Most users should set these values through `[orca]`; CLI forms are useful for
+temporarily testing routes, `pal`, or wrapper paths.
+
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--orca-bin <COMMAND>` | `orca` | ORCA executable. | Set to the full ORCA path or a module wrapper. |
@@ -169,6 +187,9 @@ common SCF, MPn, CCSD(T), and TD-HF/TD-DFT energies, and recovers coordinates
 from the last orientation block. Logs containing `Error termination` fail the
 frame. If no optimized coordinates are parseable and the log is otherwise
 successful, SayukiClus writes the input geometry as a single-point fallback.
+
+Most users should set these values through `[gaussian]`; CLI forms are useful
+for temporarily changing the route, resources, or checkpoint policy.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
@@ -198,6 +219,9 @@ The MOPAC preset writes `mopac.mop`, runs MOPAC, cats `.out` and `.arc` into
 `run.log`, collects `mopac.xyz`, and extracts `FINAL HEAT OF FORMATION` as
 kcal/mol unless `--energy-unit` is explicitly set.
 
+Most users should set these values through `[mopac]`; CLI forms are useful for
+temporary keyword or executable changes.
+
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--mopac-bin <COMMAND>` | `mopac` | MOPAC executable. | Set to a module wrapper on servers. |
@@ -210,6 +234,9 @@ kcal/mol unless `--energy-unit` is explicitly set.
 
 `run --backend ase` is for user-provided Python scripts that optimize or
 single-point each frame. The script is copied into every frame directory.
+
+Most users should set these values through `[ase]`; CLI forms are useful for
+temporarily changing the Python environment, script, or energy parser.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
@@ -236,6 +263,9 @@ The Open Babel preset is for conversion, hydrogen handling, 3D generation, and
 force-field preoptimization. SayukiClus does not set an energy regex for this
 adapter.
 
+Most users should set these values through `[openbabel]`; CLI forms are useful
+for temporary force-field preprocessing changes.
+
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel executable. | Set to a module wrapper if needed. |
@@ -259,6 +289,10 @@ multi-frame XYZ.
 ```bash
 sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
 ```
+
+Most users should set these values through `[sample]`, `[crest]`, or
+`[ase_sample]`; CLI forms are useful for dry-runs, server smoke tests, or
+temporary sampling controls.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
@@ -307,6 +341,10 @@ sayukiclus workflow --source run -i traj.xyz -o cluster.xyz --backend xtb
 sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 ```
 
+Most users should describe full pipelines through `[workflow]` plus the
+source/backend/isostat config sections; CLI forms are useful for one-off source,
+output, or resource overrides.
+
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config before CLI overrides. | Preferred for repeatable production runs. |
@@ -348,6 +386,9 @@ ensemble before clustering.
 
 `doctor` checks platform, config loading, input planning, and backend binary
 availability. With `--strict`, any failed check returns a nonzero exit status.
+
+Most users should use `doctor --config sayuki.toml --strict` for real task
+checks and `doctor --no-plan` for no-input server environment checks.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |

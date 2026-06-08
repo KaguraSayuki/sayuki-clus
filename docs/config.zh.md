@@ -1,17 +1,62 @@
 # 配置说明
 
-SayukiClus 可以通过 `--config` 读取轻量 TOML-like 配置文件。命令行参数总是
-覆盖配置文件。
+SayukiClus 的推荐用法是配置文件优先。把 `sayuki.toml` 当作当前项目或当前计
+算阶段的任务文件：输入、后端、并行数、阈值和输出名都写在这里；CLI 只负责选
+择配置、dry-run 审核、续跑和少量一次性覆盖。
 
 ```bash
+cp examples/sayuki.toml sayuki.toml
 sayukiclus workflow --config sayuki.toml --dry-run
+sayukiclus workflow --config sayuki.toml
 ```
 
 完整模板见 `examples/sayuki.toml`。
 
-同一组选项的命令行形式见 [CLI 参考](cli-reference.zh.md)。
+同一组选项的命令行形式见 [CLI 参考](cli-reference.zh.md)。CLI 参考是低层接口
+说明，不建议新用户把长命令当作主要工作方式。
 
-## 最小 run 配置
+## 推荐项目布局
+
+```text
+project/
+  sayuki.toml
+  traj.xyz
+  constraints.inp
+  outputs/
+  .sayukiclus/
+```
+
+- `sayuki.toml`：当前阶段的任务文件，建议纳入版本控制。
+- `traj.xyz`：`run` 的候选结构输入；采样任务也可以用 `input.xyz`。
+- `constraints.inp`：可选的 CREST/xTB 约束文件，需要时在配置中引用。
+- `outputs/`：建议放最终或阶段性结果，例如 `cluster.xtb.xyz`、`cluster.dft.xyz`。
+- `.sayukiclus/`：SayukiClus 自动创建的工作目录、frame 日志和中间文件。
+
+路径可以相对当前工作目录，也可以写绝对路径。对需要复制进 frame/sample 工作
+目录的脚本、CREST input 和 constraint 文件，SayukiClus 会在计划阶段解析路径。
+
+## 多阶段任务文件
+
+复杂流程建议一个阶段一个配置文件，而不是把所有预筛、优化、频率、单点和采样
+都塞进一个巨大 TOML：
+
+```text
+xtb.toml       # xTB 粗优化和第一轮 isostat
+dft-opt.toml   # Gaussian/ORCA 优化少量候选
+sp.toml        # 高级单点或特殊能量解析
+crest.toml     # CREST sampling 后聚类
+ase.toml       # ASE/MLFF 桥接实验
+```
+
+这种写法更接近实际计算记录：每个文件对应一个可复现阶段，阶段之间通过
+`input`/`output` 文件衔接。临时试验可在命令行覆盖，例如：
+
+```bash
+sayukiclus workflow --config xtb.toml --jobs 32
+sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
+```
+
+## 最小任务文件
 
 ```toml
 [run]
@@ -39,6 +84,9 @@ output = "cluster.xyz"
 ```
 
 ## 完整配置段参考
+
+多数用户应优先在配置文件中设置这些值；CLI 参数只用于一次性覆盖、调试或脚本
+内部调用。
 
 ### `[run]`
 
@@ -243,13 +291,15 @@ CREST 采样选项：
 
 ## CLI 覆盖规则
 
-配置文件先加载，命令行参数后应用。例如：
+配置文件先加载，命令行参数后应用。配置文件是可复现的主状态；CLI 覆盖只推荐
+用于一次性试验、smoke test、调试或服务器资源差异。例如：
 
 ```bash
 sayukiclus workflow --config sayuki.toml --xtb-gfn 1 --jobs 16
 ```
 
-这样可以保留可复用配置，同时快速覆盖某次实验的参数。
+这样可以保留可复用配置，同时快速覆盖某次实验的参数。确认覆盖有价值后，再把
+它写回对应阶段的 TOML 文件。
 
 ## 路径规则
 

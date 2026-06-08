@@ -13,7 +13,8 @@ SayukiClus 用来协调构象搜索、优化、聚类工作流，而且不要求
 它不替代 xTB、CREST、ORCA、Gaussian、MOPAC、Open Babel、ASE 或 Shermo，而
 是给这些程序提供一个可复现的调度和后处理入口。
 
-完整选项、默认值和别名见 [CLI 参考](cli-reference.zh.md)。
+推荐把稳定参数写入 [配置文件](config.zh.md)，再用少量 CLI 参数做临时覆盖。完整
+选项、默认值和别名见 [CLI 参考](cli-reference.zh.md)。
 
 ## 安装
 
@@ -37,6 +38,137 @@ cargo run -- isostat -i examples/isomers.xyz -o /tmp/cluster.xyz
 ```bash
 /Users/hikarisakurai/.cargo/bin/cargo test
 ```
+
+## 推荐使用方式
+
+普通用户建议把 `sayuki.toml` 当作项目任务文件，而不是把一长串 CLI 参数当作主
+状态保存。日常入口保持很短：
+
+```bash
+cp examples/sayuki.toml sayuki.toml
+# edit sayuki.toml
+sayukiclus workflow --config sayuki.toml --dry-run
+sayukiclus workflow --config sayuki.toml
+```
+
+上服务器时同样使用配置文件：
+
+```bash
+sayukiclus doctor --config sayuki.toml --strict
+sayukiclus workflow --config sayuki.toml --resume
+```
+
+CLI 参数适合作为一次性覆盖层，例如 `--jobs 32`、`--first 1 --dry-run`、
+`--workdir .sayukiclus/xtb-prod` 或 `--resume`。配置文件先加载，CLI 后应用；因
+此 `sayuki.toml` 记录可复现的主状态，CLI 记录本次实验的临时变化。
+
+### 常用配置模板
+
+xTB 粗筛：
+
+```toml
+[run]
+input = "traj.xyz"
+output = "isomers.xtb.xyz"
+backend = "xtb"
+jobs = 8
+resume = true
+
+[xtb]
+gfn = "2"
+opt_level = "tight"
+solvent = "water"
+solvent_model = "alpb"
+
+[isostat]
+mode = "cregen"
+energy_window = 6.0
+rmsd_thresh = 0.25
+report = "xtb-isostat.txt"
+
+[workflow]
+source = "run"
+output = "cluster.xtb.xyz"
+```
+
+Gaussian/ORCA 精修：
+
+```toml
+[run]
+input = "cluster.xtb.xyz"
+output = "isomers.dft.xyz"
+backend = "gaussian"
+jobs = 2
+resume = true
+
+[gaussian]
+route = "MP2/6-31G(d) Opt"
+mem = "8GB"
+nprocshared = 8
+chk = "gaussian.chk"
+
+[orca]
+keywords = "PBE0 def2-TZVP TightSCF XYZFILE"
+pal = 8
+
+[workflow]
+source = "run"
+output = "cluster.dft.xyz"
+```
+
+如果本阶段改用 ORCA，把 `[run].backend` 改成 `orca`，并调整 `[orca]` 段。后
+HF、TDDFT、热化学或特定态能量需要确认后端日志中的目标能量，必要时用
+`energy_regex` 覆盖解析规则。
+
+CREST sampling：
+
+```toml
+[sample]
+input = "input.xyz"
+output = "sampled.xyz"
+engine = "crest"
+threads = 8
+collect = "both"
+
+[crest]
+bin = "crest"
+runtype = "v3"
+cinp = "constraints.inp"
+
+[isostat]
+mode = "cregen"
+energy_window = 6.0
+rmsd_thresh = 0.25
+
+[workflow]
+source = "sample"
+output = "cluster.crest.xyz"
+```
+
+ASE bridge：
+
+```toml
+[run]
+input = "traj.xyz"
+output = "isomers.ase.xyz"
+backend = "ase"
+jobs = 4
+resume = true
+
+[ase]
+python = "python3"
+script = "ase_runner.py"
+result = "ase.xyz"
+energy_unit = "ev"
+
+[workflow]
+source = "run"
+output = "cluster.ase.xyz"
+```
+
+ASE 也可以作为采样桥接点：把 `[sample].engine` 设成 `ase-md`，并在
+`[ase_sample]` 中指定采样脚本。MAPLE 专用 preset 暂缓；当前建议先通过 ASE 脚
+本桥接早期 MLFF 工具。
 
 ## 怎么选择工作流
 
