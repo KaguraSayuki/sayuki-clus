@@ -15,8 +15,9 @@ The maintained implementation is the Rust crate at the repository root:
 The old Python implementation is kept only as a reference under
 `reference/python/`. Do not add new features there unless explicitly asked.
 
-The active CREST/CREGEN roadmap is tracked in `Plan.md`. Use it as the
-decision source for sampling, CREST input, and CREGEN parity work.
+The active roadmap is tracked in `Plan.md`. Use it as the decision source for
+sampling, CREST input, CREGEN parity, backend packaging, and the planned MLFF
+adapter track.
 
 ## Rust Module Layout
 
@@ -35,8 +36,13 @@ decision source for sampling, CREST input, and CREGEN parity work.
   generic scheduler.
 - `docs/backend-research.md`: notes from official xTB/CREST docs and the
   current backend roadmap.
+- `docs/usage.md`: user-facing command examples. Keep bulky CLI examples here,
+  not in the README.
+- `docs/backends.md`: user-facing backend preset details for xTB, ORCA,
+  Gaussian, MOPAC, Open Babel, CREST sampling, and planned MLFF backends.
 - `docs/packaging.md`: release artifact and private-repository installation
   notes.
+- `docs/mlff-roadmap.md`: ASE/MAPLE MLFF integration plan.
 
 ## Branch Workflow
 
@@ -140,6 +146,9 @@ decision source for sampling, CREST input, and CREGEN parity work.
   `--obabel-steps`, `--obabel-crit`, `--obabel-sd`, `--obabel-newton`,
   `--obabel-log`, and `--obabel-args`. It does not define a default electronic
   energy regex.
+- Planned MLFF support: add ASE and MAPLE as external adapter backends. The
+  intended order is a generic ASE Python bridge first, then a MAPLE CLI preset.
+  Do not embed Python ML packages or model inference into the Rust core.
 
 Default Molclus-like file names:
 
@@ -199,6 +208,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   Open Babel have first presets; real-server validation is still pending.
 - Treat CREST as a sampling/CREGEN-style sorting stage, not as a hidden
   per-frame optimizer backend.
+- Treat ASE/MAPLE MLFF support as backend adapters. Use external Python/MAPLE
+  processes and frame-directory files for the first implementation; do not make
+  Rust own Python environments, GPU dependencies, model downloads, or native ML
+  inference.
 - Treat Shermo as an external companion for now. SayukiClus can extract
   electronic energies for clustering, but it does not yet replace
   thermochemistry/free-energy workflows involving ZPE, thermal corrections,

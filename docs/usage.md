@@ -1,0 +1,218 @@
+# CLI Usage
+
+This page keeps the day-to-day command examples out of the README.
+
+When developing from source, use `cargo run --` before the command name:
+
+```bash
+cargo run -- isostat -i examples/isomers.xyz -o /tmp/cluster.xyz
+```
+
+For an installed release binary, use `sayukiclus` directly.
+
+## Defaults
+
+- Input trajectory for frame jobs: `traj.xyz`
+- Optimized ensemble: `isomers.xyz`
+- Clustered output: `cluster.xyz`
+- Work root: `.sayukiclus/`
+- Geometry threshold: `0.1 Angstrom`
+- Energy threshold: `0.25 kcal/mol`
+- Temperature: `298.15 K`
+
+## isostat
+
+Deduplicate and sort optimized structures:
+
+```bash
+sayukiclus isostat
+sayukiclus isostat -i isomers.xyz -o cluster.xyz
+sayukiclus isostat --mode cregen
+sayukiclus isostat --geom-thresh 0.1 --energy-thresh 0.25 -T 298.15
+```
+
+Useful CREGEN-like filters:
+
+```bash
+sayukiclus isostat \
+  --energy-window 6.0 \
+  --rmsd-thresh 0.25 \
+  --rot-thresh 0.01 \
+  --boltzmann-thresh 0.01 \
+  --topology-check filter \
+  --report isostat-report.txt
+```
+
+Reference topology and atom-subset comparison:
+
+```bash
+sayukiclus isostat --mode cregen --topology-reference input.xyz
+sayukiclus isostat --subrmsd-atoms 2-30,45 --rmsd-thresh 0.25
+```
+
+Lightweight PCA report:
+
+```bash
+sayukiclus isostat --pca --pccap 2 --pcaex 1-5 --report isostat-report.txt
+```
+
+`isostat` reads multi-frame XYZ comments such as `E=-40.0`,
+`Energy = -40.0 a.u.`, or `0 1 E=-40.0`. It writes cluster representatives in
+ascending energy order and includes Boltzmann weights in output comments.
+
+## run
+
+Run a generic per-frame command and collect `isomers.xyz`:
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --command "cp input.xyz result.xyz && echo E=-1.0" \
+  --result-xyz result.xyz \
+  --energy-regex 'E=([-+0-9.]+)' \
+  --jobs 4
+```
+
+Command templates can use `{input}`, `{output}`, `{index}`, `{frame}`,
+`{workdir}`, `{charge}`, `{multiplicity}`, `{mult}`, and `{uhf}`. Charge and
+multiplicity are read from XYZ comments such as `0 1`; override them with
+`--charge`, `--multiplicity`, or `--uhf` when needed.
+
+The runner splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`, executes
+the command in each frame directory, and collects the requested result XYZ.
+Use `--workdir` for a stable run directory and `--resume` to reuse completed
+frames.
+
+## sample
+
+Run an external CREST-style sampling stage:
+
+```bash
+sayukiclus sample \
+  -i input.xyz \
+  -o sampled.xyz \
+  --engine crest \
+  --crest-bin crest \
+  --crest-runtype v3 \
+  --crest-input crest.toml \
+  --crest-cinp constraints.inp \
+  --threads 8 \
+  --charge 0 \
+  --uhf 0 \
+  --collect both \
+  --conformers-output sampled.conformers.xyz \
+  --rotamers-output sampled.rotamers.xyz \
+  --crest-args "--gfn2 --gbsa h2o"
+```
+
+The default collection target is `crest_conformers.xyz`. Use
+`--collect rotamers` for `crest_rotamers.xyz` or `--collect both` to
+concatenate both files and write optional split outputs.
+
+`--crest-input` copies a CREST 3 TOML input file into the sample work directory
+and passes it to CREST. `--crest-cinp` copies a CREST/xTB constraint file and
+passes it with `--cinp`. SayukiClus does not generate constraints
+automatically.
+
+## workflow
+
+Run the Molclus-style runner loop and sorter in one command:
+
+```bash
+sayukiclus workflow \
+  -i traj.xyz \
+  --command "cp input.xyz result.xyz && echo E=-1.0" \
+  --result-xyz result.xyz \
+  --energy-regex 'E=([-+0-9.]+)' \
+  -o cluster.xyz
+```
+
+Run sampling first, then cluster:
+
+```bash
+sayukiclus workflow \
+  --source sample \
+  -i input.xyz \
+  --sample-output sampled.xyz \
+  --crest-bin crest \
+  --crest-runtype v3 \
+  -o cluster.xyz
+```
+
+`workflow --source run` is the default `traj.xyz -> isomers.xyz ->
+cluster.xyz` path. `workflow --source sample` runs `sample` first and feeds
+`sampled.xyz` into `isostat`.
+
+## Configuration
+
+Use a config file for longer runs:
+
+```bash
+sayukiclus workflow --config examples/sayuki.toml
+sayukiclus workflow --config examples/sayuki.toml --dry-run
+```
+
+CLI options override values loaded from `--config`. A compact config looks
+like this:
+
+```toml
+[run]
+input = "traj.xyz"
+output = "isomers.xyz"
+backend = "xtb"
+jobs = 8
+resume = true
+
+[xtb]
+gfn = "2"
+opt_level = "tight"
+solvent = "water"
+solvent_model = "alpb"
+
+[isostat]
+mode = "fast"
+geom_thresh = 0.1
+energy_thresh = 0.25
+temperature = 298.15
+report = "isostat-report.txt"
+
+[workflow]
+source = "run"
+output = "cluster.xyz"
+
+[sample]
+input = "input.xyz"
+output = "sampled.xyz"
+engine = "crest"
+threads = 8
+collect = "conformers"
+
+[crest]
+bin = "crest"
+runtype = "v3"
+args = "--gfn2 --gbsa h2o"
+```
+
+See `examples/sayuki.toml` for backend-specific optional sections.
+
+## inspect and doctor
+
+Inspect a previous run:
+
+```bash
+sayukiclus inspect .sayukiclus/run-1234567890-12345
+sayukiclus inspect --workdir .sayukiclus --failed
+```
+
+Check a server before running real jobs:
+
+```bash
+sayukiclus doctor --config sayuki.toml --crest
+sayukiclus doctor --config sayuki.toml --strict
+```
+
+`doctor` checks the platform, current executable, working directory, config
+file, planned frame commands, configured backends, and optional CREST
+availability. `--strict` returns a non-zero exit code when a required check
+fails.
