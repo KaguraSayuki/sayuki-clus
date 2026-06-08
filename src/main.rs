@@ -35,13 +35,13 @@ fn print_run_help() {
 
 fn print_sample_help() {
     println!(
-        "USAGE:\n  sayukiclus sample [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input XYZ [default: input.xyz]\n  -o, --output <PATH>         Output sampled XYZ [default: sampled.xyz]\n      --engine <NAME>         Sampling engine: crest [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --threads <N>           Threads passed to CREST -T\n      --charge <N>            Molecular charge passed to CREST --chrg\n      --uhf <N>               Unpaired electron count passed to CREST --uhf\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --workdir <PATH>        Work root [default: .sayukiclus/sample-<timestamp>]\n      --dry-run               Print the planned sampling command without running it\n      --resume                Reuse existing collected CREST output in --workdir\n      --keepdir               Pass --keepdir to CREST\n  -q, --quiet                 Suppress status output"
+        "USAGE:\n  sayukiclus sample [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input XYZ [default: input.xyz]\n  -o, --output <PATH>         Output sampled XYZ [default: sampled.xyz]\n      --engine <NAME>         Sampling engine: crest [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --threads <N>           Threads passed to CREST -T\n      --charge <N>            Molecular charge passed to CREST --chrg\n      --uhf <N>               Unpaired electron count passed to CREST --uhf\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --conformers-output <PATH>  Write collected conformers separately\n      --rotamers-output <PATH>    Write collected rotamers separately\n      --workdir <PATH>        Work root [default: .sayukiclus/sample-<timestamp>]\n      --dry-run               Print the planned sampling command without running it\n      --resume                Reuse existing collected CREST output in --workdir\n      --keepdir               Pass --keepdir to CREST\n  -q, --quiet                 Suppress status output"
     );
 }
 
 fn print_workflow_help() {
     println!(
-        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --source <NAME>         Workflow source: run, sample [default: run]\n  -i, --input <PATH>          Source input XYZ [default: traj.xyz for run, input.xyz for sample]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate run XYZ [default: isomers.xyz]\n      --sample-output <PATH>  Intermediate sampled XYZ [default: sampled.xyz]\n      --dry-run               Print planned source command without running it\n      --workdir <PATH>        Source work root [default: .sayukiclus/run-* or sample-*]\n      --resume                Reuse completed source work where supported\n      --charge <N>            Override source charge\n      --uhf <N>               Override source unpaired electron count\n\nRUN SOURCE OPTIONS:\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --multiplicity <N>      Override per-frame multiplicity\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n\nSAMPLE SOURCE OPTIONS:\n      --engine <NAME>         Sampling engine: crest [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --threads <N>           Threads passed to CREST -T\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --keepdir               Pass --keepdir to CREST\n\nISOSTAT OPTIONS:\n      --mode <MODE>           Isostat mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nRUN COMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --source <NAME>         Workflow source: run, sample [default: run]\n  -i, --input <PATH>          Source input XYZ [default: traj.xyz for run, input.xyz for sample]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate run XYZ [default: isomers.xyz]\n      --sample-output <PATH>  Intermediate sampled XYZ [default: sampled.xyz]\n      --dry-run               Print planned source command without running it\n      --workdir <PATH>        Source work root [default: .sayukiclus/run-* or sample-*]\n      --resume                Reuse completed source work where supported\n      --charge <N>            Override source charge\n      --uhf <N>               Override source unpaired electron count\n\nRUN SOURCE OPTIONS:\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --multiplicity <N>      Override per-frame multiplicity\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n\nSAMPLE SOURCE OPTIONS:\n      --engine <NAME>         Sampling engine: crest [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --threads <N>           Threads passed to CREST -T\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --conformers-output <PATH>  Write collected conformers separately\n      --rotamers-output <PATH>    Write collected rotamers separately\n      --keepdir               Pass --keepdir to CREST\n\nISOSTAT OPTIONS:\n      --mode <MODE>           Isostat mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nRUN COMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
 }
 
@@ -459,6 +459,20 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
                 options.collect =
                     parse_sample_collect(&parse_value(args, &mut index, "--collect")?)?
             }
+            "--conformers-output" => {
+                options.conformers_output_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--conformers-output",
+                )?))
+            }
+            "--rotamers-output" => {
+                options.rotamers_output_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--rotamers-output",
+                )?))
+            }
             "--workdir" => {
                 options.work_root = Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))
             }
@@ -673,6 +687,20 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             "--collect" => {
                 sample_options.collect =
                     parse_sample_collect(&parse_value(args, &mut index, "--collect")?)?
+            }
+            "--conformers-output" => {
+                sample_options.conformers_output_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--conformers-output",
+                )?))
+            }
+            "--rotamers-output" => {
+                sample_options.rotamers_output_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--rotamers-output",
+                )?))
             }
             "--keepdir" => sample_options.keepdir = true,
             "--mode" => {
@@ -934,8 +962,15 @@ fn cmd_sample(args: &[String]) -> Result<()> {
         }
         println!("Workdir {}", result.workdir.display());
         println!("Wrote {}", result.output_path.display());
+        print_sample_split_outputs(&result.split_outputs);
     }
     Ok(())
+}
+
+fn print_sample_split_outputs(outputs: &[sayuki_clus::sample::SampleSplitOutput]) {
+    for output in outputs {
+        println!("Wrote {} {}", output.kind.as_str(), output.path.display());
+    }
 }
 
 fn print_workflow_isostat_plan(
@@ -1043,6 +1078,7 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
                 }
                 println!("Workdir {}", sample.workdir.display());
                 println!("Wrote {}", sample.output_path.display());
+                print_sample_split_outputs(&sample.split_outputs);
                 print!("{}", summary_table(&result));
                 println!("\nWrote {}", workflow.cluster_output.display());
             }

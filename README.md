@@ -152,6 +152,8 @@ output = "sampled.xyz"
 engine = "crest"
 threads = 8
 collect = "conformers"
+# conformers_output = "sampled.conformers.xyz"
+# rotamers_output = "sampled.rotamers.xyz"
 
 [crest]
 bin = "crest"
@@ -180,6 +182,9 @@ cargo run -- sample \
   --threads 8 \
   --charge 0 \
   --uhf 0 \
+  --collect both \
+  --conformers-output sampled.conformers.xyz \
+  --rotamers-output sampled.rotamers.xyz \
   --crest-args "--gfn2 --gbsa h2o"
 ```
 
@@ -187,9 +192,13 @@ The `sample` command runs one external sampling engine in
 `.sayukiclus/sample-*`, copies the user input to `input.xyz` inside that work
 directory, and collects CREST-style outputs into `sampled.xyz`. The default
 collection target is `crest_conformers.xyz`; use `--collect rotamers` for
-`crest_rotamers.xyz` or `--collect both` to concatenate both files. `--dry-run`
-prints the planned command without creating the work directory, and `--resume`
-reuses existing collected CREST output in a stable `--workdir`.
+`crest_rotamers.xyz` or `--collect both` to concatenate both files. When
+collecting both, SayukiClus also writes split outputs beside the main file,
+for example `sampled.conformers.xyz` and `sampled.rotamers.xyz`. Use
+`--conformers-output` or `--rotamers-output` to choose explicit paths.
+`--dry-run` prints the planned command and split outputs without creating the
+work directory, and `--resume` reuses existing collected CREST output in a
+stable `--workdir`.
 
 `--crest-input` copies a CREST 3 TOML input file into the sample work directory
 as `crest-input.toml` and passes it with `--input crest-input.toml`.
@@ -280,6 +289,7 @@ Implemented:
 - `doctor` environment/config/backend checks for servers
 - one-shot `workflow` command
 - standalone `sample` command for external CREST-style sampling and collection
+- conformer/rotamer split outputs for `sample --collect both`
 - `[sample]` / `[crest]` config for CREST TOML input, constraints, and runtype
 
 Planned:

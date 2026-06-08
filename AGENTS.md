@@ -28,7 +28,7 @@ decision source for sampling, CREST input, and CREGEN parity work.
   directories.
 - `src/sample.rs`: standalone CREST-style sampling command planning,
   subprocess execution, and `crest_conformers.xyz` / `crest_rotamers.xyz`
-  collection.
+  collection plus optional split outputs.
 - `src/config.rs`: lightweight `sayuki.toml` reader and config-to-options
   mapping. Keep it dependency-free unless a stronger TOML need clearly appears.
 - Keep new backend-specific logic out of `src/run.rs` unless it is part of the
@@ -79,6 +79,9 @@ decision source for sampling, CREST input, and CREGEN parity work.
 - `sayukiclus sample`: runs an external CREST-style sampling command in
   `.sayukiclus/sample-*/`, copies the input to `input.xyz`, and collects
   `crest_conformers.xyz`, `crest_rotamers.xyz`, or both into `sampled.xyz`.
+  `--collect both` also writes split outputs such as
+  `sampled.conformers.xyz` and `sampled.rotamers.xyz`; explicit
+  `--conformers-output` / `--rotamers-output` paths are supported.
   It supports `[sample]` and `[crest]` config, CREST TOML input copying via
   `--crest-input`, constraint copying via `--crest-cinp`, and structured
   `--crest-runtype v3|v4|nci|entropy|screen|mdopt`.
@@ -128,6 +131,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow -i examples/traj.xyz --command "cp input.xyz result.xyz && echo E=-1.0" --result-xyz result.xyz --energy-regex 'E=([-+0-9.]+)' -o /tmp/sayuki-workflow-cluster.xyz --isomers-output /tmp/sayuki-workflow-isomers.xyz --workdir /tmp/sayuki-workflow-work
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -1.0'" --xtb-gfn 2 --xtb-opt-level tight --xtb-solvent water --xtb-solvent-model alpb --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/traj.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --crest-runtype v3 --dry-run
+/Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/isomers.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-both-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && cp input.xyz crest_rotamers.xyz'" --collect both
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow --source sample -i examples/traj.xyz --sample-output /tmp/sayuki-workflow-sampled.xyz -o /tmp/sayuki-workflow-sample-cluster.xyz --workdir /tmp/sayuki-workflow-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --dry-run
 /Users/hikarisakurai/.cargo/bin/cargo run -- inspect /tmp/sayuki-xtb-smoke
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow --config examples/sayuki.toml --dry-run

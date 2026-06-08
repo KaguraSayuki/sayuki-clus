@@ -555,6 +555,8 @@ fn cli_sample_collects_both_conformers_and_rotamers() {
     let dir = temp_dir("cli-sample-both");
     let input = dir.join("input.xyz");
     let output = dir.join("sampled.xyz");
+    let conformers = dir.join("sampled.conformers.xyz");
+    let rotamers = dir.join("sampled.rotamers.xyz");
     let workdir = dir.join("sample-work");
     fs::write(&input, "1\nE=-1.0\nH 0 0 0\n").unwrap();
 
@@ -568,7 +570,7 @@ fn cli_sample_collects_both_conformers_and_rotamers() {
             "--workdir",
             workdir.to_str().unwrap(),
             "--crest-bin",
-            "sh -c 'cp input.xyz crest_conformers.xyz && cp input.xyz crest_rotamers.xyz'",
+            "sh -c 'printf \"1\\nE=-1.0\\nH 0 0 0\\n\" > crest_conformers.xyz && printf \"1\\nE=-0.9\\nH 0 0 1\\n\" > crest_rotamers.xyz'",
             "--collect",
             "both",
             "-q",
@@ -577,6 +579,12 @@ fn cli_sample_collects_both_conformers_and_rotamers() {
         .unwrap();
     assert!(status.success());
     assert_eq!(read_xyz(&output, None).unwrap().len(), 2);
+    let conformer_frames = read_xyz(&conformers, None).unwrap();
+    let rotamer_frames = read_xyz(&rotamers, None).unwrap();
+    assert_eq!(conformer_frames.len(), 1);
+    assert_eq!(rotamer_frames.len(), 1);
+    assert_eq!(conformer_frames[0].energy_hartree, Some(-1.0));
+    assert_eq!(rotamer_frames[0].energy_hartree, Some(-0.9));
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -585,6 +593,8 @@ fn cli_sample_config_dry_run_applies_crest_sections_and_cli_overrides() {
     let dir = temp_dir("cli-sample-config-dry-run");
     let input = dir.join("input.xyz");
     let output = dir.join("sampled.xyz");
+    let conformers = dir.join("conf.xyz");
+    let rotamers = dir.join("rot.xyz");
     let workdir = dir.join("sample-work");
     let config = dir.join("sayuki.toml");
     let crest_input = dir.join("crest.toml");
@@ -595,9 +605,11 @@ fn cli_sample_config_dry_run_applies_crest_sections_and_cli_overrides() {
     fs::write(
         &config,
         format!(
-            "[sample]\ninput = \"{}\"\noutput = \"{}\"\nworkdir = \"{}\"\nthreads = 2\ncollect = \"both\"\ndry_run = true\n\n[crest]\nbin = \"crest\"\nargs = \"--gfn2\"\ninput = \"{}\"\ncinp = \"{}\"\nruntype = \"v4\"\n",
+            "[sample]\ninput = \"{}\"\noutput = \"{}\"\nconformers_output = \"{}\"\nrotamers_output = \"{}\"\nworkdir = \"{}\"\nthreads = 2\ncollect = \"both\"\ndry_run = true\n\n[crest]\nbin = \"crest\"\nargs = \"--gfn2\"\ninput = \"{}\"\ncinp = \"{}\"\nruntype = \"v4\"\n",
             input.display(),
             output.display(),
+            conformers.display(),
+            rotamers.display(),
             workdir.display(),
             crest_input.display(),
             constraints.display()
@@ -612,8 +624,6 @@ fn cli_sample_config_dry_run_applies_crest_sections_and_cli_overrides() {
             config.to_str().unwrap(),
             "--threads",
             "6",
-            "--collect",
-            "conformers",
         ])
         .output()
         .unwrap();
@@ -623,7 +633,10 @@ fn cli_sample_config_dry_run_applies_crest_sections_and_cli_overrides() {
     assert!(stdout.contains("CREST_INPUT"));
     assert!(stdout.contains("CREST_CINP"));
     assert!(stdout.contains("RUNTYPE v4"));
-    assert!(stdout.contains("COLLECT conformers"));
+    assert!(stdout.contains("COLLECT both"));
+    assert!(stdout.contains("SPLIT_OUTPUTS"));
+    assert!(stdout.contains(&format!("conformers={}", conformers.display())));
+    assert!(stdout.contains(&format!("rotamers={}", rotamers.display())));
     assert!(stdout.contains("--v4"));
     assert!(stdout.contains("-T 6"));
     assert!(stdout.contains("--input crest-input.toml"));
@@ -631,6 +644,8 @@ fn cli_sample_config_dry_run_applies_crest_sections_and_cli_overrides() {
     assert!(stdout.contains("--gfn2"));
     assert!(!workdir.exists());
     assert!(!output.exists());
+    assert!(!conformers.exists());
+    assert!(!rotamers.exists());
     let _ = fs::remove_dir_all(dir);
 }
 

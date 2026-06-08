@@ -158,6 +158,18 @@ impl SayukiConfig {
         if let Some(value) = self.string("sample", &["collect"])? {
             options.collect = parse_sample_collect(&value)?;
         }
+        if let Some(value) = self.path(
+            "sample",
+            &["conformers_output", "conformer_output", "conf_output"],
+        )? {
+            options.conformers_output_path = Some(value);
+        }
+        if let Some(value) = self.path(
+            "sample",
+            &["rotamers_output", "rotamer_output", "rot_output"],
+        )? {
+            options.rotamers_output_path = Some(value);
+        }
         if let Some(value) = self.bool("sample", &["dry_run", "dry-run"])? {
             options.dry_run = value;
         }
@@ -707,6 +719,8 @@ mod tests {
             charge = -1
             uhf = 2
             collect = "both"
+            conformers_output = "sample-conformers.xyz"
+            rotamers_output = "sample-rotamers.xyz"
             dry_run = true
             resume = true
             keepdir = true
@@ -770,6 +784,14 @@ mod tests {
         assert!(sample.dry_run);
         assert!(sample.resume);
         assert!(sample.keepdir);
+        assert_eq!(
+            sample.conformers_output_path,
+            Some(PathBuf::from("sample-conformers.xyz"))
+        );
+        assert_eq!(
+            sample.rotamers_output_path,
+            Some(PathBuf::from("sample-rotamers.xyz"))
+        );
         assert_eq!(sample.crest_bin, "crest");
         assert_eq!(sample.crest_args, "--gfn2");
         assert_eq!(sample.crest_input, Some(PathBuf::from("crest.toml")));

@@ -44,11 +44,23 @@ impl SampleCollect {
         }
     }
 
-    fn files(self) -> &'static [&'static str] {
+    fn includes(self, kind: SampleOutputKind) -> bool {
+        matches!(
+            (self, kind),
+            (Self::Conformers, SampleOutputKind::Conformers)
+                | (Self::Rotamers, SampleOutputKind::Rotamers)
+                | (Self::Both, _)
+        )
+    }
+
+    fn specs(self) -> Vec<SampleCollectSpec> {
         match self {
-            Self::Conformers => &["crest_conformers.xyz"],
-            Self::Rotamers => &["crest_rotamers.xyz"],
-            Self::Both => &["crest_conformers.xyz", "crest_rotamers.xyz"],
+            Self::Conformers => vec![SampleCollectSpec::conformers()],
+            Self::Rotamers => vec![SampleCollectSpec::rotamers()],
+            Self::Both => vec![
+                SampleCollectSpec::conformers(),
+                SampleCollectSpec::rotamers(),
+            ],
         }
     }
 }
@@ -63,6 +75,55 @@ pub fn parse_sample_collect(raw: &str) -> Result<SampleCollect> {
             other
         ))),
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SampleOutputKind {
+    Conformers,
+    Rotamers,
+}
+
+impl SampleOutputKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Conformers => "conformers",
+            Self::Rotamers => "rotamers",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SampleCollectSpec {
+    pub kind: SampleOutputKind,
+    pub file_name: &'static str,
+}
+
+impl SampleCollectSpec {
+    fn conformers() -> Self {
+        Self {
+            kind: SampleOutputKind::Conformers,
+            file_name: "crest_conformers.xyz",
+        }
+    }
+
+    fn rotamers() -> Self {
+        Self {
+            kind: SampleOutputKind::Rotamers,
+            file_name: "crest_rotamers.xyz",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SampleCollectPath {
+    pub kind: SampleOutputKind,
+    pub path: PathBuf,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SampleSplitOutput {
+    pub kind: SampleOutputKind,
+    pub path: PathBuf,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -133,6 +194,8 @@ pub struct SampleOptions {
     pub charge: Option<i32>,
     pub uhf: Option<i32>,
     pub collect: SampleCollect,
+    pub conformers_output_path: Option<PathBuf>,
+    pub rotamers_output_path: Option<PathBuf>,
     pub dry_run: bool,
     pub resume: bool,
     pub keepdir: bool,
@@ -154,6 +217,8 @@ impl Default for SampleOptions {
             charge: None,
             uhf: None,
             collect: SampleCollect::Conformers,
+            conformers_output_path: None,
+            rotamers_output_path: None,
             dry_run: false,
             resume: false,
             keepdir: false,
@@ -174,7 +239,8 @@ pub struct SamplePlan {
     pub command: String,
     pub runtype: Option<CrestRuntype>,
     pub collect: SampleCollect,
-    pub collect_paths: Vec<PathBuf>,
+    pub collect_paths: Vec<SampleCollectPath>,
+    pub split_outputs: Vec<SampleSplitOutput>,
 }
 
 #[derive(Clone, Debug)]
@@ -186,6 +252,7 @@ pub struct SampleResult {
     pub reused: bool,
     pub frame_count: usize,
     pub collected_paths: Vec<PathBuf>,
+    pub split_outputs: Vec<SampleSplitOutput>,
 }
 
 const CREST_INPUT_COPY_NAME: &str = "crest-input.toml";
@@ -201,6 +268,25 @@ fn timestamp() -> String {
 
 fn default_work_root() -> PathBuf {
     PathBuf::from(".sayukiclus").join(format!("sample-{}", timestamp()))
+}
+
+fn default_split_output_path(output_path: &Path, kind: SampleOutputKind) -> PathBuf {
+    let stem = output_path
+        .file_stem()
+        .and_then(|item| item.to_str())
+        .filter(|item| !item.is_empty())
+        .unwrap_or("sampled");
+    let extension = output_path
+        .extension()
+        .and_then(|item| item.to_str())
+        .filter(|item| !item.is_empty())
+        .unwrap_or("xyz");
+    let file_name = format!("{}.{}.{}", stem, kind.as_str(), extension);
+    output_path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(|parent| parent.join(&file_name))
+        .unwrap_or_else(|| PathBuf::from(file_name))
 }
 
 fn run_shell_command(command: &str, cwd: &Path) -> Result<(i32, String)> {
@@ -280,6 +366,70 @@ fn build_crest_command(options: &SampleOptions) -> Result<String> {
     Ok(command)
 }
 
+fn sample_split_outputs(options: &SampleOptions) -> Result<Vec<SampleSplitOutput>> {
+    if options.conformers_output_path.is_some()
+        && !options.collect.includes(SampleOutputKind::Conformers)
+    {
+        return Err(SayukiError::new(
+            "--conformers-output requires --collect conformers or both",
+        ));
+    }
+    if options.rotamers_output_path.is_some()
+        && !options.collect.includes(SampleOutputKind::Rotamers)
+    {
+        return Err(SayukiError::new(
+            "--rotamers-output requires --collect rotamers or both",
+        ));
+    }
+
+    let mut outputs = Vec::new();
+    if options.collect.includes(SampleOutputKind::Conformers) {
+        if let Some(path) = options.conformers_output_path.clone() {
+            outputs.push(SampleSplitOutput {
+                kind: SampleOutputKind::Conformers,
+                path,
+            });
+        } else if options.collect == SampleCollect::Both {
+            outputs.push(SampleSplitOutput {
+                kind: SampleOutputKind::Conformers,
+                path: default_split_output_path(&options.output_path, SampleOutputKind::Conformers),
+            });
+        }
+    }
+    if options.collect.includes(SampleOutputKind::Rotamers) {
+        if let Some(path) = options.rotamers_output_path.clone() {
+            outputs.push(SampleSplitOutput {
+                kind: SampleOutputKind::Rotamers,
+                path,
+            });
+        } else if options.collect == SampleCollect::Both {
+            outputs.push(SampleSplitOutput {
+                kind: SampleOutputKind::Rotamers,
+                path: default_split_output_path(&options.output_path, SampleOutputKind::Rotamers),
+            });
+        }
+    }
+
+    for output in &outputs {
+        if output.path == options.output_path {
+            return Err(SayukiError::new(format!(
+                "{} split output must differ from main output {}",
+                output.kind.as_str(),
+                options.output_path.display()
+            )));
+        }
+    }
+    if let (Some(first), Some(second)) = (outputs.first(), outputs.get(1)) {
+        if first.path == second.path {
+            return Err(SayukiError::new(
+                "conformers and rotamers split outputs must differ",
+            ));
+        }
+    }
+
+    Ok(outputs)
+}
+
 pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
     match options.engine {
         SampleEngine::Crest => {}
@@ -296,10 +446,14 @@ pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
         .map(|_| workdir.join(CREST_CINP_COPY_NAME));
     let collect_paths = options
         .collect
-        .files()
-        .iter()
-        .map(|name| workdir.join(name))
+        .specs()
+        .into_iter()
+        .map(|spec| SampleCollectPath {
+            kind: spec.kind,
+            path: workdir.join(spec.file_name),
+        })
         .collect::<Vec<_>>();
+    let split_outputs = sample_split_outputs(options)?;
 
     Ok(SamplePlan {
         workdir: workdir.clone(),
@@ -314,6 +468,7 @@ pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
         runtype: options.crest_runtype,
         collect: options.collect,
         collect_paths,
+        split_outputs,
     })
 }
 
@@ -321,11 +476,23 @@ pub fn sample_plan_table(plan: &SamplePlan) -> String {
     let collect = plan
         .collect_paths
         .iter()
-        .map(|path| path.display().to_string())
+        .map(|item| format!("{}={}", item.kind.as_str(), item.path.display()))
         .collect::<Vec<_>>()
         .join(", ");
+    let split_outputs = if plan.split_outputs.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "SPLIT_OUTPUTS {}\n",
+            plan.split_outputs
+                .iter()
+                .map(|item| format!("{}={}", item.kind.as_str(), item.path.display()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
     format!(
-        "Dry run: CREST sampling\nINPUT {}\nWORKDIR {}\nINPUT_COPY {}\n{}{}OUTPUT {}\nRUNTYPE {}\nCOLLECT {} ({})\nCOMMAND {}\n",
+        "Dry run: CREST sampling\nINPUT {}\nWORKDIR {}\nINPUT_COPY {}\n{}{}OUTPUT {}\n{}RUNTYPE {}\nCOLLECT {} ({})\nCOMMAND {}\n",
         plan.input_path.display(),
         plan.workdir.display(),
         plan.input_copy.display(),
@@ -344,6 +511,7 @@ pub fn sample_plan_table(plan: &SamplePlan) -> String {
             .map(|(source, copy)| format!("CREST_CINP {} -> {}\n", source.display(), copy.display()))
             .unwrap_or_default(),
         plan.output_path.display(),
+        split_outputs,
         plan.runtype
             .map(CrestRuntype::as_str)
             .unwrap_or("default"),
@@ -353,31 +521,54 @@ pub fn sample_plan_table(plan: &SamplePlan) -> String {
     )
 }
 
-fn collect_frames(plan: &SamplePlan) -> Result<(Vec<Frame>, Vec<PathBuf>)> {
+struct CollectedFrames {
+    frames: Vec<Frame>,
+    conformers: Vec<Frame>,
+    rotamers: Vec<Frame>,
+    paths: Vec<PathBuf>,
+}
+
+fn reset_source_indices(frames: &mut [Frame]) {
+    for (offset, frame) in frames.iter_mut().enumerate() {
+        frame.source_index = offset + 1;
+    }
+}
+
+fn collect_frames(plan: &SamplePlan) -> Result<CollectedFrames> {
     let mut frames = Vec::new();
+    let mut conformers = Vec::new();
+    let mut rotamers = Vec::new();
     let mut collected = Vec::new();
-    for path in &plan.collect_paths {
-        if !path.exists() {
+    for item in &plan.collect_paths {
+        if !item.path.exists() {
             return Err(SayukiError::new(format!(
                 "expected CREST output not found: {}",
-                path.display()
+                item.path.display()
             )));
         }
-        let mut items = read_xyz(path, None)?;
-        collected.push(path.clone());
+        let mut items = read_xyz(&item.path, None)?;
+        reset_source_indices(&mut items);
+        match item.kind {
+            SampleOutputKind::Conformers => conformers = items.clone(),
+            SampleOutputKind::Rotamers => rotamers = items.clone(),
+        }
+        collected.push(item.path.clone());
         frames.append(&mut items);
     }
     if frames.is_empty() {
         return Err(SayukiError::new("CREST output contained no frames"));
     }
-    for (offset, frame) in frames.iter_mut().enumerate() {
-        frame.source_index = offset + 1;
-    }
-    Ok((frames, collected))
+    reset_source_indices(&mut frames);
+    Ok(CollectedFrames {
+        frames,
+        conformers,
+        rotamers,
+        paths: collected,
+    })
 }
 
 fn can_reuse(plan: &SamplePlan) -> bool {
-    plan.collect_paths.iter().all(|path| path.exists())
+    plan.collect_paths.iter().all(|item| item.path.exists())
 }
 
 fn copy_required_file(source: &Path, destination: &Path, label: &str) -> Result<()> {
@@ -439,8 +630,15 @@ pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
         status
     };
 
-    let (frames, collected_paths) = collect_frames(&plan)?;
-    write_plain_xyz(&plan.output_path, &frames)?;
+    let collected = collect_frames(&plan)?;
+    write_plain_xyz(&plan.output_path, &collected.frames)?;
+    for split in &plan.split_outputs {
+        let frames = match split.kind {
+            SampleOutputKind::Conformers => &collected.conformers,
+            SampleOutputKind::Rotamers => &collected.rotamers,
+        };
+        write_plain_xyz(&split.path, frames)?;
+    }
 
     Ok(SampleResult {
         workdir: plan.workdir,
@@ -448,8 +646,9 @@ pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
         command: plan.command,
         status,
         reused,
-        frame_count: frames.len(),
-        collected_paths,
+        frame_count: collected.frames.len(),
+        collected_paths: collected.paths,
+        split_outputs: plan.split_outputs,
     })
 }
 
@@ -476,7 +675,10 @@ mod tests {
         assert_eq!(plan.input_copy, PathBuf::from("work/input.xyz"));
         assert_eq!(
             plan.collect_paths,
-            vec![PathBuf::from("work/crest_conformers.xyz")]
+            vec![SampleCollectPath {
+                kind: SampleOutputKind::Conformers,
+                path: PathBuf::from("work/crest_conformers.xyz")
+            }]
         );
     }
 
@@ -522,5 +724,48 @@ mod tests {
         };
         let err = plan_sample(&options).unwrap_err();
         assert!(err.to_string().contains("--threads"));
+    }
+
+    #[test]
+    fn plans_default_split_outputs_when_collecting_both() {
+        let options = SampleOptions {
+            output_path: PathBuf::from("out/sampled.xyz"),
+            collect: SampleCollect::Both,
+            ..SampleOptions::default()
+        };
+        let plan = plan_sample(&options).unwrap();
+        assert_eq!(
+            plan.split_outputs,
+            vec![
+                SampleSplitOutput {
+                    kind: SampleOutputKind::Conformers,
+                    path: PathBuf::from("out/sampled.conformers.xyz"),
+                },
+                SampleSplitOutput {
+                    kind: SampleOutputKind::Rotamers,
+                    path: PathBuf::from("out/sampled.rotamers.xyz"),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn validates_requested_split_outputs() {
+        let err = plan_sample(&SampleOptions {
+            collect: SampleCollect::Conformers,
+            rotamers_output_path: Some(PathBuf::from("rotamers.xyz")),
+            ..SampleOptions::default()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("--rotamers-output"));
+
+        let err = plan_sample(&SampleOptions {
+            collect: SampleCollect::Both,
+            conformers_output_path: Some(PathBuf::from("same.xyz")),
+            rotamers_output_path: Some(PathBuf::from("same.xyz")),
+            ..SampleOptions::default()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("must differ"));
     }
 }
