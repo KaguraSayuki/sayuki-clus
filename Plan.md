@@ -22,8 +22,8 @@ core Phase 2 `sayukiclus sample` command now exists for external CREST-style
 sampling and output collection. Phase 3 is now implemented at the CLI/config
 level; real CREST server validation remains pending. Phase 4 now has the
 first `sample -> isostat` workflow path and conformer/rotamer split outputs;
-basic CREGEN-like reporting is implemented, while PCA and subrmsd-style
-controls remain open.
+basic CREGEN-like reporting and subrmsd-style atom subset controls are
+implemented, while PCA remains open.
 
 ## Progress Tracker
 
@@ -42,13 +42,14 @@ are still pending or require real server validation.
 - [x] Phase 4 conformer/rotamer split outputs implemented.
 - [x] Phase 4 `sample -> isostat` workflow path implemented.
 - [x] Phase 4 optional CREGEN-like text report implemented.
-- [ ] Phase 4 optional PCA and `subrmsd`-style controls implemented.
+- [x] Phase 4 optional `subrmsd`-style atom subset controls implemented.
+- [ ] Phase 4 optional PCA controls implemented.
 - [ ] Phase 5 ORCA, Gaussian, MOPAC, and Open Babel adapters implemented.
 - [ ] Phase 5 Linux release artifact validated on a server without Rust.
 - [ ] Phase 5 `dev` promoted to `main` and release published.
 
-Current next target: finish the remaining Phase 4 optional PCA and
-subrmsd-style controls before moving to backend adapters and release validation.
+Current next target: finish the remaining Phase 4 optional PCA controls before
+moving to backend adapters and release validation.
 
 ## Missing CREST Logic
 
@@ -64,9 +65,9 @@ subrmsd-style controls before moving to backend adapters and release validation.
   Constraints passed through CREST's `--cinp` path affect all internal xTB
   calculations in the CREST workflow, including MD, MTD, optimizations, and
   singlepoints.
-- CREGEN parity is incomplete. The core filters exist, but SayukiClus still
-  needs reference/origin topology handling, `subrmsd`-style controls, optional
-  PCA or cluster reports, and conformer/rotamer output separation.
+- CREGEN parity is incomplete. The core filters, reference/origin topology,
+  subrmsd-style atom subsets, conformer/rotamer split outputs, and text reports
+  exist, but SayukiClus still needs optional PCA or cluster-analysis helpers.
 - Production backend coverage is incomplete. xTB has a first preset, but
   ORCA, Gaussian, MOPAC, Open Babel, and CREST subprocess wrappers still need
   dedicated support and server validation.

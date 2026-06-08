@@ -1,6 +1,7 @@
 use crate::xyz::{read_xyz, write_xyz, Frame};
 use crate::{Result, SayukiError};
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -31,6 +32,59 @@ pub fn parse_isostat_mode(raw: &str) -> Result<IsostatMode> {
             other
         ))),
     }
+}
+
+pub fn parse_atom_selection(raw: &str) -> Result<Vec<usize>> {
+    let mut selected = BTreeSet::new();
+    for token in raw.replace(',', " ").split_whitespace() {
+        let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        if let Some((start, end)) = token.split_once('-') {
+            let start = parse_atom_index(start, token)?;
+            let end = parse_atom_index(end, token)?;
+            if end < start {
+                return Err(SayukiError::new(format!(
+                    "atom range {} must be ascending",
+                    token
+                )));
+            }
+            for index in start..=end {
+                selected.insert(index);
+            }
+        } else {
+            selected.insert(parse_atom_index(token, token)?);
+        }
+    }
+    let atoms = selected.into_iter().collect::<Vec<_>>();
+    if atoms.len() < 2 {
+        return Err(SayukiError::new(
+            "subrmsd atom selection must contain at least two atoms",
+        ));
+    }
+    Ok(atoms)
+}
+
+fn parse_atom_index(raw: &str, label: &str) -> Result<usize> {
+    let value = raw
+        .trim()
+        .parse::<usize>()
+        .map_err(|_| SayukiError::new(format!("invalid atom selection token {}", label)))?;
+    if value == 0 {
+        return Err(SayukiError::new(
+            "atom selections are 1-based and must be positive",
+        ));
+    }
+    Ok(value - 1)
+}
+
+fn atom_selection_label(indices: &[usize]) -> String {
+    indices
+        .iter()
+        .map(|index| (index + 1).to_string())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +155,7 @@ pub struct IsostatResult {
     pub topology_mode: TopologyMode,
     pub topology_scale: f64,
     pub topology_reference_label: Option<String>,
+    pub subrmsd_atoms: Option<Vec<usize>>,
 }
 
 #[derive(Clone, Debug)]
@@ -120,6 +175,7 @@ pub struct IsostatOptions {
     pub topology_reference: Option<Frame>,
     pub topology_reference_path: Option<PathBuf>,
     pub topology_reference_label: Option<String>,
+    pub subrmsd_atoms: Option<Vec<usize>>,
 }
 
 impl Default for IsostatOptions {
@@ -140,6 +196,7 @@ impl Default for IsostatOptions {
             topology_reference: None,
             topology_reference_path: None,
             topology_reference_label: None,
+            subrmsd_atoms: None,
         }
     }
 }
@@ -177,6 +234,31 @@ pub fn distance_fingerprint(frame: &Frame) -> Vec<f64> {
     }
     values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
     values
+}
+
+fn distance_fingerprint_for_atoms(frame: &Frame, indices: &[usize]) -> Vec<f64> {
+    let mut values = Vec::with_capacity(
+        indices
+            .len()
+            .saturating_mul(indices.len().saturating_sub(1))
+            / 2,
+    );
+    for (offset, &i) in indices.iter().enumerate() {
+        for &j in indices.iter().skip(offset + 1) {
+            let dx = frame.atoms[i].x - frame.atoms[j].x;
+            let dy = frame.atoms[i].y - frame.atoms[j].y;
+            let dz = frame.atoms[i].z - frame.atoms[j].z;
+            values.push((dx * dx + dy * dy + dz * dz).sqrt());
+        }
+    }
+    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    values
+}
+
+fn comparison_fingerprint(frame: &Frame, subrmsd_atoms: Option<&[usize]>) -> Vec<f64> {
+    subrmsd_atoms
+        .map(|indices| distance_fingerprint_for_atoms(frame, indices))
+        .unwrap_or_else(|| distance_fingerprint(frame))
 }
 
 pub fn fingerprint_diff(left: &[f64], right: &[f64]) -> f64 {
@@ -541,6 +623,50 @@ pub fn aligned_rmsd(left: &Frame, right: &Frame) -> f64 {
     mean_square.sqrt()
 }
 
+fn aligned_rmsd_for_atoms(left: &Frame, right: &Frame, indices: &[usize]) -> f64 {
+    let mut left_subset = left.clone();
+    let mut right_subset = right.clone();
+    left_subset.atoms = indices
+        .iter()
+        .map(|&index| left.atoms[index].clone())
+        .collect();
+    right_subset.atoms = indices
+        .iter()
+        .map(|&index| right.atoms[index].clone())
+        .collect();
+    aligned_rmsd(&left_subset, &right_subset)
+}
+
+fn comparison_rmsd(left: &Frame, right: &Frame, subrmsd_atoms: Option<&[usize]>) -> f64 {
+    subrmsd_atoms
+        .map(|indices| aligned_rmsd_for_atoms(left, right, indices))
+        .unwrap_or_else(|| aligned_rmsd(left, right))
+}
+
+fn validate_subrmsd_atoms(frames: &[Frame], atoms: Option<&[usize]>) -> Result<Option<Vec<usize>>> {
+    let Some(atoms) = atoms else {
+        return Ok(None);
+    };
+    if atoms.len() < 2 {
+        return Err(SayukiError::new(
+            "subrmsd atom selection must contain at least two atoms",
+        ));
+    }
+    for frame in frames {
+        for &index in atoms {
+            if index >= frame.atoms.len() {
+                return Err(SayukiError::new(format!(
+                    "subrmsd atom {} is outside frame {} atom count {}",
+                    index + 1,
+                    frame.source_index,
+                    frame.atoms.len()
+                )));
+            }
+        }
+    }
+    Ok(Some(atoms.to_vec()))
+}
+
 fn require_energies(frames: &[Frame]) -> Result<()> {
     let missing = frames
         .iter()
@@ -727,6 +853,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     }
 
     require_energies(frames)?;
+    let subrmsd_atoms = validate_subrmsd_atoms(frames, options.subrmsd_atoms.as_deref())?;
     let mut ordered = frames.to_vec();
     ordered.sort_by(|a, b| {
         a.energy_hartree
@@ -780,7 +907,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
 
     let mut clusters: Vec<Cluster> = Vec::new();
     for frame in selected {
-        let fp = distance_fingerprint(&frame);
+        let fp = comparison_fingerprint(&frame, subrmsd_atoms.as_deref());
         let rot = options
             .rotational_threshold
             .map(|_| rotational_constants(&frame));
@@ -799,7 +926,8 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
                 continue;
             }
             if let Some(threshold) = options.rmsd_threshold_angstrom {
-                let rmsd = aligned_rmsd(&frame, &cluster.representative);
+                let rmsd =
+                    comparison_rmsd(&frame, &cluster.representative, subrmsd_atoms.as_deref());
                 if rmsd >= threshold {
                     continue;
                 }
@@ -830,6 +958,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
             options.temperature,
             options.rmsd_threshold_angstrom.is_some(),
             options.rotational_threshold.is_some(),
+            subrmsd_atoms.as_deref(),
         );
         let filtered =
             filter_by_boltzmann_threshold(&mut clusters, &mut stats, options.boltzmann_threshold);
@@ -847,6 +976,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
             &mut stats,
             options.rmsd_threshold_angstrom.is_some(),
             options.rotational_threshold.is_some(),
+            subrmsd_atoms.as_deref(),
         );
         (stats, filtered)
     } else {
@@ -859,6 +989,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
                 options.temperature,
                 options.rmsd_threshold_angstrom.is_some(),
                 options.rotational_threshold.is_some(),
+                subrmsd_atoms.as_deref(),
             ),
             0,
         )
@@ -885,6 +1016,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         topology_mode: options.topology_mode,
         topology_scale: options.topology_scale,
         topology_reference_label,
+        subrmsd_atoms,
     })
 }
 
@@ -893,6 +1025,7 @@ pub fn compute_stats(
     temperature: f64,
     include_rmsd: bool,
     include_rot: bool,
+    subrmsd_atoms: Option<&[usize]>,
 ) -> Vec<ClusterStats> {
     if clusters.is_empty() {
         return Vec::new();
@@ -914,7 +1047,7 @@ pub fn compute_stats(
     let mut stats = Vec::with_capacity(clusters.len());
     for (idx, cluster) in clusters.iter().enumerate() {
         let (struct_min_angstrom, rmsd_min_angstrom, rot_min_relative) =
-            pairwise_minima(clusters, idx, include_rmsd, include_rot);
+            pairwise_minima(clusters, idx, include_rmsd, include_rot, subrmsd_atoms);
         let energy = cluster.representative.energy_hartree.unwrap();
         stats.push(ClusterStats {
             delta_e_kcal: (energy - min_energy) * HARTREE_TO_KCAL_MOL,
@@ -936,6 +1069,7 @@ fn pairwise_minima(
     idx: usize,
     include_rmsd: bool,
     include_rot: bool,
+    subrmsd_atoms: Option<&[usize]>,
 ) -> (f64, Option<f64>, Option<f64>) {
     if clusters.len() <= 1 {
         return (0.0, include_rmsd.then_some(0.0), include_rot.then_some(0.0));
@@ -951,7 +1085,11 @@ fn pairwise_minima(
         }
         best = best.min(fingerprint_diff(&cluster.fingerprint, &other.fingerprint));
         if include_rmsd {
-            best_rmsd = best_rmsd.min(aligned_rmsd(&cluster.representative, &other.representative));
+            best_rmsd = best_rmsd.min(comparison_rmsd(
+                &cluster.representative,
+                &other.representative,
+                subrmsd_atoms,
+            ));
         }
         if include_rot {
             best_rot = best_rot.min(rotational_constants_diff_values(
@@ -980,10 +1118,11 @@ fn refresh_pairwise_stats(
     stats: &mut [ClusterStats],
     include_rmsd: bool,
     include_rot: bool,
+    subrmsd_atoms: Option<&[usize]>,
 ) {
     for idx in 0..clusters.len() {
         let (struct_min_angstrom, rmsd_min_angstrom, rot_min_relative) =
-            pairwise_minima(clusters, idx, include_rmsd, include_rot);
+            pairwise_minima(clusters, idx, include_rmsd, include_rot, subrmsd_atoms);
         stats[idx].struct_min_angstrom = struct_min_angstrom;
         stats[idx].rmsd_min_angstrom = rmsd_min_angstrom;
         stats[idx].rot_min_relative = rot_min_relative;
@@ -1083,6 +1222,12 @@ pub fn summary_table(result: &IsostatResult) -> String {
         lines.push(format!(
             "RMSD thresh:  < {} A after optimal alignment",
             threshold
+        ));
+    }
+    if let Some(atoms) = &result.subrmsd_atoms {
+        lines.push(format!(
+            "SubRMSD:      geometry/RMSD atoms {}",
+            atom_selection_label(atoms)
         ));
     }
     if let Some(threshold) = result.rotational_threshold {
@@ -1218,6 +1363,14 @@ pub fn report_text(
     lines.push(format!(
         "boltzmann_weight: {}",
         optional_f64(result.boltzmann_threshold)
+    ));
+    lines.push(format!(
+        "subrmsd_atoms: {}",
+        result
+            .subrmsd_atoms
+            .as_deref()
+            .map(atom_selection_label)
+            .unwrap_or_else(|| "n/a".to_string())
     ));
     lines.push(format!("topology_mode: {}", result.topology_mode.as_str()));
     lines.push(format!("topology_scale: {:.6}", result.topology_scale));
@@ -1606,6 +1759,57 @@ mod tests {
             result.topology_reference_label.as_deref(),
             Some("reference.xyz")
         );
+    }
+
+    #[test]
+    fn subrmsd_atoms_restrict_geometry_and_rmsd_comparison() {
+        let left = frame_from_symbols_points(
+            1,
+            -1.0,
+            &["C", "H", "H"],
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
+        );
+        let right = frame_from_symbols_points(
+            2,
+            -0.99999,
+            &["C", "H", "H"],
+            &[[0.0, 5.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
+        );
+
+        let without_subset = cluster_frames(
+            &[left.clone(), right.clone()],
+            &IsostatOptions {
+                geom_threshold: 0.1,
+                energy_threshold_kcal: 10.0,
+                rmsd_threshold_angstrom: Some(0.1),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(without_subset.clusters.len(), 2);
+
+        let with_subset = cluster_frames(
+            &[left, right],
+            &IsostatOptions {
+                geom_threshold: 0.1,
+                energy_threshold_kcal: 10.0,
+                rmsd_threshold_angstrom: Some(0.1),
+                subrmsd_atoms: Some(parse_atom_selection("2-3").unwrap()),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(with_subset.clusters.len(), 1);
+        assert_eq!(with_subset.clusters[0].count(), 2);
+        assert_eq!(with_subset.subrmsd_atoms, Some(vec![1, 2]));
+        assert_eq!(with_subset.stats[0].rmsd_min_angstrom, Some(0.0));
+    }
+
+    #[test]
+    fn parses_subrmsd_atom_ranges() {
+        assert_eq!(parse_atom_selection("1-3, 5 3").unwrap(), vec![0, 1, 2, 4]);
+        let err = parse_atom_selection("3-1").unwrap_err();
+        assert!(err.to_string().contains("ascending"));
     }
 
     #[test]

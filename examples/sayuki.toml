@@ -21,6 +21,7 @@ temperature = 298.15
 # report = "isostat-report.txt"
 # energy_window = 6.0
 # rmsd_thresh = 0.25
+# subrmsd_atoms = "2-30"
 # rot_thresh = 0.01
 # boltzmann_thresh = 0.01
 # topology_check = "filter"

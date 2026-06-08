@@ -34,6 +34,7 @@ cargo run -- isostat --mode cregen
 cargo run -- isostat --geom-thresh 0.1 --energy-thresh 0.25 -T 298.15
 cargo run -- isostat --energy-window 6.0 --rmsd-thresh 0.25 --rot-thresh 0.01 --boltzmann-thresh 0.01 --topology-check filter
 cargo run -- isostat --mode cregen --topology-reference input.xyz
+cargo run -- isostat --subrmsd-atoms 2-30 --rmsd-thresh 0.25
 cargo run -- isostat --report isostat-report.txt
 ```
 
@@ -59,6 +60,10 @@ whose bond graph differs from the minimum-energy reference.
 Use `--topology-reference input.xyz` to compare against an explicit reference
 or origin structure instead; providing a reference enables topology filtering
 unless a later `--topology-check off` overrides it.
+Use `--subrmsd-atoms 2-30,45` for constrained or surface-bound systems where
+only a selected, 1-based atom subset should drive geometry and RMSD
+comparisons. Energy, topology, and rotational-constant filters still use their
+normal all-structure data.
 Use `--report isostat-report.txt` to write a CREGEN-like text report with
 filter counts, thresholds, cluster representatives, member frame indices, and
 Boltzmann weights.
@@ -139,6 +144,7 @@ temperature = 298.15
 # report = "isostat-report.txt"
 # energy_window = 6.0
 # rmsd_thresh = 0.25
+# subrmsd_atoms = "2-30"
 # rot_thresh = 0.01
 # boltzmann_thresh = 0.01
 # topology_check = "filter"
@@ -282,6 +288,7 @@ Implemented:
   weight, and topology filters
 - explicit `isostat --mode fast|cregen` entry point
 - explicit topology reference/origin structure for topology filtering
+- subrmsd-style atom subset control for constrained geometry/RMSD comparison
 - CREGEN-like isostat text reports
 - energy sorting
 - Boltzmann weights

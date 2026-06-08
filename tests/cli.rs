@@ -223,6 +223,47 @@ fn cli_isostat_applies_boltzmann_threshold() {
 }
 
 #[test]
+fn cli_isostat_applies_subrmsd_atom_selection() {
+    let dir = temp_dir("cli-isostat-subrmsd");
+    let input = dir.join("isomers.xyz");
+    let output = dir.join("cluster.xyz");
+    let report = dir.join("report.txt");
+    fs::write(
+        &input,
+        "3\nE=-1.0\nC 0 0 0\nH 1 0 0\nH 2 0 0\n3\nE=-0.99999\nC 0 5 0\nH 1 0 0\nH 2 0 0\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--report",
+            report.to_str().unwrap(),
+            "--geom-thresh",
+            "0.1",
+            "--energy-thresh",
+            "10",
+            "--rmsd-thresh",
+            "0.1",
+            "--subrmsd-atoms",
+            "2-3",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(read_xyz(output, None).unwrap().len(), 1);
+    let report_text = fs::read_to_string(report).unwrap();
+    assert!(report_text.contains("subrmsd_atoms: 2,3"));
+    assert!(report_text.contains("member_frames: 1,2"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_isostat_applies_rotational_threshold() {
     let dir = temp_dir("cli-isostat-rot");
     let input = dir.join("isomers.xyz");
