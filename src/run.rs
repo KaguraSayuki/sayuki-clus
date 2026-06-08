@@ -1,5 +1,11 @@
+mod backend;
+mod inspect;
+mod manifest;
+
 use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
+use backend::{frame_spin_state, render_command, resolve_run_options};
+use manifest::write_frame_status;
 use regex::Regex;
 use std::collections::VecDeque;
 use std::fs;
@@ -9,13 +15,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const XTB_ENERGY_REGEX: &str = r"(?i)TOTAL ENERGY\s+([-+0-9.EeDd]+)";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RunBackend {
-    Generic,
-    Xtb,
-}
+pub use backend::RunBackend;
+pub use inspect::{inspect_run, inspect_table, RunInspectSummary};
+pub use manifest::{write_manifest, FrameRun};
 
 #[derive(Clone, Debug)]
 pub struct RunOptions {
@@ -31,6 +33,9 @@ pub struct RunOptions {
     pub backend: RunBackend,
     pub xtb_bin: String,
     pub xtb_args: String,
+    pub charge: Option<i32>,
+    pub multiplicity: Option<i32>,
+    pub uhf: Option<i32>,
 }
 
 impl Default for RunOptions {
@@ -48,18 +53,11 @@ impl Default for RunOptions {
             backend: RunBackend::Generic,
             xtb_bin: "xtb".to_string(),
             xtb_args: String::new(),
+            charge: None,
+            multiplicity: None,
+            uhf: None,
         }
     }
-}
-
-#[derive(Clone, Debug)]
-pub struct FrameRun {
-    pub index: usize,
-    pub workdir: PathBuf,
-    pub command: String,
-    pub status: i32,
-    pub result_xyz: Option<PathBuf>,
-    pub reused: bool,
 }
 
 #[derive(Debug)]
@@ -79,56 +77,6 @@ fn timestamp() -> String {
 
 fn default_work_root() -> PathBuf {
     PathBuf::from(".sayukiclus").join(format!("run-{}", timestamp()))
-}
-
-fn build_xtb_command(xtb_bin: &str, xtb_args: &str) -> String {
-    let mut command = format!("{} input.xyz --opt", xtb_bin.trim());
-    let args = xtb_args.trim();
-    if !args.is_empty() {
-        command.push(' ');
-        command.push_str(args);
-    }
-    command
-}
-
-fn resolve_run_options(options: &RunOptions) -> Result<RunOptions> {
-    if options.jobs == 0 {
-        return Err(SayukiError::new("--jobs must be positive"));
-    }
-
-    let mut resolved = options.clone();
-    match resolved.backend {
-        RunBackend::Generic => {}
-        RunBackend::Xtb => {
-            if resolved.command_template.trim().is_empty() {
-                resolved.command_template =
-                    build_xtb_command(&resolved.xtb_bin, &resolved.xtb_args);
-            }
-            if resolved.result_xyz == "input.xyz" {
-                resolved.result_xyz = "xtbopt.xyz".to_string();
-            }
-            if resolved.energy_regex.is_none() {
-                resolved.energy_regex = Some(XTB_ENERGY_REGEX.to_string());
-            }
-        }
-    }
-
-    if resolved.command_template.trim().is_empty() {
-        return Err(SayukiError::new(
-            "--command is required unless a backend preset supplies one",
-        ));
-    }
-
-    Ok(resolved)
-}
-
-fn render_command(template: &str, frame_dir: &Path, index: usize, result_xyz: &str) -> String {
-    template
-        .replace("{input}", "input.xyz")
-        .replace("{output}", result_xyz)
-        .replace("{index}", &index.to_string())
-        .replace("{frame}", &index.to_string())
-        .replace("{workdir}", &frame_dir.to_string_lossy())
 }
 
 fn run_shell_command(command: &str, cwd: &Path) -> Result<(i32, String)> {
@@ -207,11 +155,13 @@ fn process_frame(
     let frame_dir = root.join(format!("frame_{:06}", index));
     fs::create_dir_all(&frame_dir)?;
 
+    let spin = frame_spin_state(options, &frame);
     let command = render_command(
         &options.command_template,
         &frame_dir,
         index,
         &options.result_xyz,
+        spin,
     );
     let result_path = frame_dir.join(&options.result_xyz);
     let status_path = frame_dir.join("status.json");
@@ -228,6 +178,9 @@ fn process_frame(
             status: 0,
             result_xyz: Some(result_path),
             reused: true,
+            charge: spin.charge,
+            multiplicity: spin.multiplicity,
+            uhf: spin.uhf,
         };
         return Ok(FrameJobOutput {
             run,
@@ -251,6 +204,9 @@ fn process_frame(
         status,
         result_xyz: result_path.exists().then_some(result_path),
         reused: false,
+        charge: spin.charge,
+        multiplicity: spin.multiplicity,
+        uhf: spin.uhf,
     };
     write_frame_status(frame_dir.join("status.json"), &run)?;
 
@@ -390,88 +346,4 @@ pub fn run_batch(options: &RunOptions) -> Result<Vec<FrameRun>> {
         .collect::<Vec<_>>();
     write_plain_xyz(&options.output_path, &collected)?;
     Ok(runs)
-}
-
-fn json_escape(raw: &str) -> String {
-    raw.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-fn json_path(path: Option<&PathBuf>) -> String {
-    path.map(|path| format!("\"{}\"", json_escape(&path.to_string_lossy())))
-        .unwrap_or_else(|| "null".to_string())
-}
-
-fn write_frame_status(path: impl AsRef<Path>, run: &FrameRun) -> Result<()> {
-    let path = path.as_ref();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let out = format!(
-        "{{\n  \"index\":{},\n  \"workdir\":\"{}\",\n  \"command\":\"{}\",\n  \"status\":{},\n  \"result_xyz\":{},\n  \"reused\":{}\n}}\n",
-        run.index,
-        json_escape(&run.workdir.to_string_lossy()),
-        json_escape(&run.command),
-        run.status,
-        json_path(run.result_xyz.as_ref()),
-        run.reused
-    );
-    fs::write(path, out)?;
-    Ok(())
-}
-
-pub fn write_manifest(path: impl AsRef<Path>, runs: &[FrameRun]) -> Result<()> {
-    let path = path.as_ref();
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut out = String::from("[\n");
-    for (idx, run) in runs.iter().enumerate() {
-        if idx > 0 {
-            out.push_str(",\n");
-        }
-        out.push_str(&format!(
-            "  {{\"index\":{},\"workdir\":\"{}\",\"command\":\"{}\",\"status\":{},\"result_xyz\":{},\"reused\":{}}}",
-            run.index,
-            json_escape(&run.workdir.to_string_lossy()),
-            json_escape(&run.command),
-            run.status,
-            json_path(run.result_xyz.as_ref()),
-            run.reused
-        ));
-    }
-    out.push_str("\n]\n");
-    fs::write(path, out)?;
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn xtb_backend_supplies_command_result_and_energy_regex() {
-        let options = RunOptions {
-            backend: RunBackend::Xtb,
-            xtb_args: "--gfn 2 --chrg 0".to_string(),
-            ..RunOptions::default()
-        };
-        let resolved = resolve_run_options(&options).unwrap();
-        assert_eq!(
-            resolved.command_template,
-            "xtb input.xyz --opt --gfn 2 --chrg 0"
-        );
-        assert_eq!(resolved.result_xyz, "xtbopt.xyz");
-        assert_eq!(resolved.energy_regex.as_deref(), Some(XTB_ENERGY_REGEX));
-    }
-
-    #[test]
-    fn rejects_zero_jobs() {
-        let options = RunOptions {
-            command_template: "true".to_string(),
-            jobs: 0,
-            ..RunOptions::default()
-        };
-        let err = resolve_run_options(&options).unwrap_err();
-        assert!(err.to_string().contains("--jobs"));
-    }
 }

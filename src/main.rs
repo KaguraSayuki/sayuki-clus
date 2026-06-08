@@ -1,12 +1,12 @@
 use sayuki_clus::isostat::{run_isostat, summary_table, IsostatOptions};
-use sayuki_clus::run::{run_batch, RunBackend, RunOptions};
+use sayuki_clus::run::{inspect_run, inspect_table, run_batch, RunBackend, RunOptions};
 use sayuki_clus::{Result, SayukiError};
 use std::env;
 use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  workflow  Run frame jobs and then isostat in one step\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  workflow  Run frame jobs and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -18,13 +18,19 @@ fn print_isostat_help() {
 
 fn print_run_help() {
     println!(
-        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-args <ARGS>       Extra xTB arguments appended after --opt\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n  -q, --quiet                 Suppress status output"
+        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-args <ARGS>       Extra xTB arguments appended after --opt\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
 }
 
 fn print_workflow_help() {
     println!(
-        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate isomers XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-args <ARGS>       Extra xTB arguments appended after --opt\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output"
+        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate isomers XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-args <ARGS>       Extra xTB arguments appended after --opt\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+    );
+}
+
+fn print_inspect_help() {
+    println!(
+        "USAGE:\n  sayukiclus inspect [PATH] [OPTIONS]\n\nOPTIONS:\n  -w, --workdir <PATH>        Run root or .sayukiclus directory [default: .sayukiclus]\n      --failed                Show only failed frame jobs\n  -h, --help                  Show this help"
     );
 }
 
@@ -42,6 +48,11 @@ fn parse_f64(raw: &str, name: &str) -> Result<f64> {
 
 fn parse_usize(raw: &str, name: &str) -> Result<usize> {
     raw.parse::<usize>()
+        .map_err(|_| SayukiError::new(format!("{} expects an integer, got {}", name, raw)))
+}
+
+fn parse_i32(raw: &str, name: &str) -> Result<i32> {
+    raw.parse::<i32>()
         .map_err(|_| SayukiError::new(format!("{} expects an integer, got {}", name, raw)))
 }
 
@@ -139,6 +150,24 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
             }
             "--xtb-bin" => options.xtb_bin = parse_value(args, &mut index, "--xtb-bin")?,
             "--xtb-args" => options.xtb_args = parse_value(args, &mut index, "--xtb-args")?,
+            "--charge" => {
+                options.charge = Some(parse_i32(
+                    &parse_value(args, &mut index, "--charge")?,
+                    "--charge",
+                )?)
+            }
+            "--multiplicity" | "--mult" => {
+                options.multiplicity = Some(parse_i32(
+                    &parse_value(args, &mut index, "--multiplicity")?,
+                    "--multiplicity",
+                )?)
+            }
+            "--uhf" => {
+                options.uhf = Some(parse_i32(
+                    &parse_value(args, &mut index, "--uhf")?,
+                    "--uhf",
+                )?)
+            }
             "--result-xyz" => options.result_xyz = parse_value(args, &mut index, "--result-xyz")?,
             "--workdir" => {
                 options.work_root = Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))
@@ -194,6 +223,24 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
             }
             "--xtb-bin" => run_options.xtb_bin = parse_value(args, &mut index, "--xtb-bin")?,
             "--xtb-args" => run_options.xtb_args = parse_value(args, &mut index, "--xtb-args")?,
+            "--charge" => {
+                run_options.charge = Some(parse_i32(
+                    &parse_value(args, &mut index, "--charge")?,
+                    "--charge",
+                )?)
+            }
+            "--multiplicity" | "--mult" => {
+                run_options.multiplicity = Some(parse_i32(
+                    &parse_value(args, &mut index, "--multiplicity")?,
+                    "--multiplicity",
+                )?)
+            }
+            "--uhf" => {
+                run_options.uhf = Some(parse_i32(
+                    &parse_value(args, &mut index, "--uhf")?,
+                    "--uhf",
+                )?)
+            }
             "--result-xyz" => {
                 run_options.result_xyz = parse_value(args, &mut index, "--result-xyz")?
             }
@@ -242,6 +289,38 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
     Ok((run_options, cluster_output, iso_options, quiet))
 }
 
+fn parse_inspect_args(args: &[String]) -> Result<(PathBuf, bool)> {
+    let mut path = PathBuf::from(".sayukiclus");
+    let mut path_was_set = false;
+    let mut failed_only = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_inspect_help();
+                std::process::exit(0);
+            }
+            "-w" | "--workdir" => {
+                path = PathBuf::from(parse_value(args, &mut index, "--workdir")?);
+                path_was_set = true;
+            }
+            "--failed" => failed_only = true,
+            other if !other.starts_with('-') && !path_was_set => {
+                path = PathBuf::from(other);
+                path_was_set = true;
+            }
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown inspect option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    Ok((path, failed_only))
+}
+
 fn cmd_isostat(args: &[String]) -> Result<()> {
     let (input, output, options, quiet) = parse_isostat_args(args)?;
     let result = run_isostat(&input, &output, &options)?;
@@ -283,6 +362,13 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn cmd_inspect(args: &[String]) -> Result<()> {
+    let (path, failed_only) = parse_inspect_args(args)?;
+    let summary = inspect_run(path)?;
+    print!("{}", inspect_table(&summary, failed_only));
+    Ok(())
+}
+
 fn run() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
@@ -293,6 +379,7 @@ fn run() -> Result<()> {
         "isostat" => cmd_isostat(&args[1..]),
         "run" => cmd_run(&args[1..]),
         "workflow" => cmd_workflow(&args[1..]),
+        "inspect" => cmd_inspect(&args[1..]),
         other => Err(SayukiError::new(format!("unknown command: {}", other))),
     }
 }

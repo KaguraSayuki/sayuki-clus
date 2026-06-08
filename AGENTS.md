@@ -15,6 +15,17 @@ The maintained implementation is the Rust crate at the repository root:
 The old Python implementation is kept only as a reference under
 `reference/python/`. Do not add new features there unless explicitly asked.
 
+## Rust Module Layout
+
+- `src/run.rs`: frame scheduling, job execution, collection into `isomers.xyz`.
+- `src/run/backend.rs`: backend presets, command template rendering, charge /
+  multiplicity / UHF resolution.
+- `src/run/manifest.rs`: `status.json` and `manifest.json` read/write.
+- `src/run/inspect.rs`: offline inspection of completed or failed run
+  directories.
+- Keep new backend-specific logic out of `src/run.rs` unless it is part of the
+  generic scheduler.
+
 ## Branch Workflow
 
 - Keep `main` as the stable release branch.
@@ -31,11 +42,14 @@ The old Python implementation is kept only as a reference under
 - `sayukiclus run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
   runs a generic shell command per frame, extracts optional energies from
   `run.log`, and writes `isomers.xyz`. It supports `--jobs` parallel frame
-  execution and `--resume` reuse of completed frame directories.
+  execution, `--resume` reuse of completed frame directories, and command
+  placeholders for `{charge}`, `{multiplicity}`, and `{uhf}`.
 - `sayukiclus workflow`: runs `run` and then `isostat` as one command.
+- `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
+  per-frame `status.json` files.
 - `--backend xtb`: initial xTB optimization preset for `run` and `workflow`.
-  It runs `xtb input.xyz --opt ...`, reads `xtbopt.xyz`, and extracts
-  `TOTAL ENERGY` from `run.log`.
+  It runs `xtb input.xyz --opt --chrg {charge} --uhf {uhf} ...`, reads
+  `xtbopt.xyz`, and extracts `TOTAL ENERGY` from `run.log`.
 
 Default Molclus-like file names:
 
@@ -59,6 +73,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- isostat -i examples/isomers.xyz -o /tmp/sayuki-cluster.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow -i examples/traj.xyz --command "cp input.xyz result.xyz && echo E=-1.0" --result-xyz result.xyz --energy-regex 'E=([-+0-9.]+)' -o /tmp/sayuki-workflow-cluster.xyz --isomers-output /tmp/sayuki-workflow-isomers.xyz --workdir /tmp/sayuki-workflow-work
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -1.0'" --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- inspect /tmp/sayuki-xtb-smoke
 ```
 
 The first Cargo run may need network access to download crates. If sandboxed

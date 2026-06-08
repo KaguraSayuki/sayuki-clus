@@ -139,6 +139,53 @@ fn cli_run_resumes_completed_frame_directories() {
 }
 
 #[test]
+fn cli_run_renders_spin_placeholders_and_inspects_manifest() {
+    let dir = temp_dir("cli-run-spin-inspect");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\n-1 3\nH 0 0 0\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "cp input.xyz result.xyz && echo Q={charge} M={multiplicity} U={uhf} E=-3.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let log = fs::read_to_string(workdir.join("frame_000001").join("run.log")).unwrap();
+    assert!(log.contains("Q=-1 M=3 U=2"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("\"charge\":-1"));
+    assert!(manifest.contains("\"multiplicity\":3"));
+    assert!(manifest.contains("\"uhf\":2"));
+
+    let output = Command::new(bin())
+        .args(["inspect", workdir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Total: 1  ok: 1"));
+    assert!(stdout.contains("result.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_run_xtb_backend_uses_preset_defaults() {
     let dir = temp_dir("cli-run-xtb");
     let traj = dir.join("traj.xyz");

@@ -45,6 +45,11 @@ cargo run -- run \
   --jobs 4
 ```
 
+Command templates can use `{input}`, `{output}`, `{index}`, `{frame}`,
+`{workdir}`, `{charge}`, `{multiplicity}`, `{mult}`, and `{uhf}`. Charge and
+multiplicity are read from XYZ comment lines such as `0 1`; override them with
+`--charge`, `--multiplicity`, or `--uhf` when needed.
+
 Run the full loop in one command:
 
 ```bash
@@ -74,8 +79,19 @@ cargo run -- workflow \
 ```
 
 The xTB preset runs `xtb input.xyz --opt ...`, reads `xtbopt.xyz`, and extracts
-`TOTAL ENERGY` from `run.log`. ORCA/Gaussian/MOPAC/Open Babel adapters will be
+`TOTAL ENERGY` from `run.log`. It automatically appends `--chrg {charge}` and
+`--uhf {uhf}` to the command. ORCA/Gaussian/MOPAC/Open Babel adapters will be
 added after this runner path is stable on real jobs.
+
+Inspect a previous run:
+
+```bash
+cargo run -- inspect .sayukiclus/run-1234567890-12345
+cargo run -- inspect --workdir .sayukiclus --failed
+```
+
+`inspect` reads `manifest.json` or per-frame `status.json` files and prints a
+compact status table without rerunning calculations.
 
 ## Scope
 
@@ -88,6 +104,8 @@ Implemented:
 - directory-independent batch runner
 - parallel frame jobs with `--jobs`
 - resume/reuse for completed frame directories
+- charge/multiplicity/uhf command placeholders
+- run inspection from `manifest.json` and `status.json`
 - initial xTB optimization preset
 - one-shot `workflow` command
 
