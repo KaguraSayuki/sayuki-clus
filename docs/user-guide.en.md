@@ -1,0 +1,294 @@
+# User Guide
+
+## What SayukiClus Does
+
+SayukiClus coordinates conformer and cluster workflows without requiring input
+files to live inside the program directory. The core jobs are:
+
+1. Split structures into local work directories.
+2. Run an external optimizer, sampler, or bridge script.
+3. Collect multi-frame XYZ files.
+4. Deduplicate and sort structures with CREGEN-like filters.
+
+The tool does not replace xTB, CREST, ORCA, Gaussian, MOPAC, Open Babel, ASE,
+or Shermo. It provides a reproducible wrapper around them.
+
+For every flag and default value, see [CLI Reference](cli-reference.en.md).
+
+## Installation
+
+For prerelease binaries on a private GitHub repository:
+
+```bash
+gh auth login
+scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+```
+
+For source builds:
+
+```bash
+cargo test
+cargo run -- --help
+cargo run -- isostat -i examples/isomers.xyz -o /tmp/cluster.xyz
+```
+
+If the shell cannot find `cargo`, use the full path:
+
+```bash
+/Users/hikarisakurai/.cargo/bin/cargo test
+```
+
+## Choosing A Workflow
+
+| Situation | Start with | Why |
+| --- | --- | --- |
+| You already have an optimized ensemble. | `isostat` | It only clusters, filters, and reports. |
+| You have many input frames that each need optimization or single points. | `run` | It creates one frame directory per structure and collects results. |
+| You have one starting structure and want conformer sampling. | `sample` | It calls CREST or an ASE-MD sampler once and collects sampled structures. |
+| You want a repeatable one-command pipeline. | `workflow` | It chains `run -> isostat` or `sample -> isostat`. |
+| You are testing server readiness. | `doctor` plus `--dry-run` | It catches missing binaries and bad command plans early. |
+| A previous run partly failed. | `inspect --failed` plus `--resume` | It identifies failed frames and avoids rerunning successful ones. |
+
+## Scenario 1: Sort Existing Isomers
+
+Use `isostat` when you already have `isomers.xyz`:
+
+```bash
+sayukiclus isostat -i isomers.xyz -o cluster.xyz
+```
+
+Useful options:
+
+```bash
+sayukiclus isostat \
+  --mode cregen \
+  --energy-window 6.0 \
+  --rmsd-thresh 0.25 \
+  --rot-thresh 0.01 \
+  --topology-check filter \
+  --report isostat-report.txt
+```
+
+Default thresholds:
+
+- geometry: `0.1 Angstrom`
+- energy: `0.25 kcal/mol`
+- temperature: `298.15 K`
+
+Recommended choices:
+
+- Use `--mode cregen --energy-window 6.0 --rmsd-thresh 0.25` for a CREGEN-like
+  first cleanup.
+- Add `--topology-check filter --topology-reference input.xyz` when
+  optimizations may dissociate, rearrange, or switch bonding pattern.
+- Use `--subrmsd-atoms` for constrained, surface-bound, or host-guest systems
+  where only part of the structure should define conformer identity.
+- Write `--report isostat-report.txt` whenever the result will be compared,
+  shared, or revisited.
+
+## Scenario 2: Run Per-Frame Jobs
+
+Use `run` for `traj.xyz -> isomers.xyz`:
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --command "cp input.xyz result.xyz && echo E=-1.0" \
+  --result-xyz result.xyz \
+  --energy-regex 'E=([-+0-9.]+)' \
+  --jobs 4
+```
+
+SayukiClus creates `.sayukiclus/run-*/frame_000001/`, writes `input.xyz`, runs
+the command there, and collects the requested result XYZ.
+
+Placeholders for generic commands:
+
+- `{input}`: normally `input.xyz`
+- `{output}`: configured result XYZ
+- `{index}` / `{frame}`: 1-based frame index
+- `{workdir}`: frame directory
+- `{charge}`, `{multiplicity}`, `{mult}`, `{uhf}`: spin metadata
+
+Useful habits:
+
+- Start with `--first 1 --dry-run` to inspect the planned command.
+- Use `--jobs` for frame-level parallelism and backend thread options such as
+  `--xtb-parallel`, `--orca-pal`, or `--gaussian-nprocshared` for per-frame
+  parallelism. Avoid multiplying them beyond your allocation.
+- Use a stable `--workdir` together with `--resume` for expensive runs.
+- Use `--energy-regex` and `--energy-unit` for unsupported programs or
+  nonstandard energies.
+
+## Scenario 3: xTB Optimization Before Clustering
+
+xTB is the most convenient first backend for many conformer sets:
+
+```bash
+sayukiclus workflow \
+  --source run \
+  -i traj.xyz \
+  --backend xtb \
+  --xtb-gfn 2 \
+  --xtb-opt-level tight \
+  --jobs 8 \
+  --energy-window 6.0 \
+  --rmsd-thresh 0.25 \
+  --report xtb-isostat.txt \
+  -o cluster.xyz
+```
+
+Suggested use:
+
+- `loose` or `normal` optimization for cheap prefilters.
+- `tight` or `vtight` before final xTB-level clustering.
+- Solvent options when relative conformer ordering depends on medium.
+
+## Scenario 4: High-Level Quantum Chemistry
+
+For ORCA, Gaussian, and MOPAC, SayukiClus prepares input files and parses common
+energies. This is useful for optimizing selected frames or doing high-level
+single points after a cheaper prefilter.
+
+Gaussian MP2 optimization example:
+
+```bash
+sayukiclus run \
+  -i selected.xyz \
+  -o mp2-isomers.xyz \
+  --backend gaussian \
+  --gaussian-route "MP2/6-31G(d) Opt" \
+  --gaussian-mem 8GB \
+  --gaussian-nprocshared 8 \
+  --jobs 2 \
+  --resume
+```
+
+ORCA single-point example:
+
+```bash
+sayukiclus run \
+  -i cluster.xyz \
+  -o orca-sp.xyz \
+  --backend orca \
+  --orca-keywords "PBE0 def2-TZVP TightSCF XYZFILE" \
+  --orca-pal 8
+```
+
+Suggested use:
+
+- Use `--top N` in `isostat` to export a smaller set before expensive methods.
+- Keep Gaussian chk files with `--gaussian-chk` when restarts, frequencies, or
+  orbital analysis may be needed.
+- Use `--gaussian-no-chk` only when scratch policy or storage pressure requires
+  it.
+- For TDDFT, ONIOM, thermochemistry, or state-specific quantities, set a custom
+  `--energy-regex` so the collected energy is the one you mean.
+
+## Scenario 5: Sample Then Cluster
+
+Use CREST-style sampling:
+
+```bash
+sayukiclus workflow \
+  --source sample \
+  -i input.xyz \
+  --sample-output sampled.xyz \
+  --crest-bin crest \
+  --crest-runtype v3 \
+  -o cluster.xyz
+```
+
+Use an ASE/MD sampler script:
+
+```bash
+sayukiclus workflow \
+  --source sample \
+  -i input.xyz \
+  --sample-output sampled.xyz \
+  --engine ase-md \
+  --ase-python python3 \
+  --ase-script ase_sampler.py \
+  -o cluster.xyz
+```
+
+Suggested use:
+
+- Use CREST when you want the established CREST sampling program and its
+  `crest_conformers.xyz` / `crest_rotamers.xyz` outputs.
+- Use `--collect both` when rotamers should be preserved separately.
+- Use `--crest-input` for CREST TOML input and `--crest-cinp` for constraints.
+- Use ASE-MD when you want a custom sampling strategy, a local MLFF, or an
+  experimental calculator stack.
+- Keep MAPLE-specific CLI support deferred for now; ASE scripts are the stable
+  bridge point.
+
+## Scenario 6: Open Babel Preoptimization
+
+Open Babel is useful before quantum optimization when inputs need hydrogens,
+3D coordinates, or a cheap force-field cleanup:
+
+```bash
+sayukiclus run \
+  -i rough.xyz \
+  -o preopt.xyz \
+  --backend openbabel \
+  --obabel-gen3d \
+  --obabel-add-hydrogens \
+  --obabel-minimize \
+  --obabel-ff MMFF94 \
+  --obabel-steps 1500
+```
+
+Open Babel output normally should not be treated as final electronic ranking.
+Use it as preparation for xTB or higher-level methods.
+
+## Work Directories And Resume
+
+All temporary files are written below the current directory unless `--workdir`
+is given. Use stable work directories for repeatable runs:
+
+```bash
+sayukiclus run --workdir .sayukiclus/xtb-test --resume ...
+```
+
+`--resume` reuses completed frame directories when their result files are
+present.
+
+Recommended pattern for expensive tasks:
+
+```bash
+sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --dry-run
+sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --resume
+sayukiclus inspect .sayukiclus/xtb-prod --failed
+```
+
+## Inspect And Doctor
+
+Inspect past frame jobs:
+
+```bash
+sayukiclus inspect .sayukiclus/run-1234567890-12345
+sayukiclus inspect --workdir .sayukiclus --failed
+```
+
+Check the environment and config before spending server time:
+
+```bash
+sayukiclus doctor --config sayuki.toml
+sayukiclus doctor --config sayuki.toml --crest --strict
+```
+
+Use `doctor --no-plan` when you only want to check whether binaries are visible
+on the server and do not have input files ready yet.
+
+## Alpha Limitations
+
+- Real server validation for xTB, CREST, ASE, and quantum-chemistry programs is
+  still pending.
+- CREST sampling is invoked externally; SayukiClus does not reimplement
+  iMTD-GC.
+- Shermo-style thermochemistry and Gibbs/free-energy replacement is deferred.
+- Molclus `gentor`/`genmer` style generators are deferred.
+- MAPLE support is deferred while MAPLE is still changing quickly.

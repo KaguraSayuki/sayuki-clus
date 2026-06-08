@@ -4,23 +4,31 @@ SayukiClus is an independent Rust CLI for conformer and cluster workflows. It
 is inspired by the public Molclus workflow, but it does not depend on Molclus,
 BaneTask, BaneLib, or private source code.
 
-The current practical loop is:
+The practical loop is:
 
 ```text
 traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 ```
 
-SayukiClus keeps every working directory under the current project, normally
-`.sayukiclus/`, so the tool can be used from arbitrary folders instead of a
-program installation directory.
+SayukiClus keeps work files under the current project, normally
+`.sayukiclus/`, so it can be used from arbitrary folders instead of a program
+installation directory.
+
+## Status
+
+Current target: `v0.2.0-alpha.1` prerelease.
+
+This alpha is suitable for command-shape review, fake-backend smoke tests, and
+small local examples. Real xTB/CREST/ASE/ORCA/Gaussian/MOPAC/Open Babel server
+validation is still pending.
 
 ## Quick Start
 
-Install a release binary on a Linux server without Rust:
+Install a prerelease binary on a Linux server without Rust:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.3.0 --prefix ~/.local --force
+scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
 ```
 
 Run the CREGEN-like sorter:
@@ -42,7 +50,7 @@ sayukiclus run \
   --jobs 4
 ```
 
-Run an external CREST-style sampling stage and cluster the result:
+Run sampling first, then cluster:
 
 ```bash
 sayukiclus workflow \
@@ -56,21 +64,37 @@ sayukiclus workflow \
 
 When developing from source, replace `sayukiclus` with `cargo run --`.
 
+## Documentation
+
+Wiki-style user docs live in `docs/` and are versioned with the code.
+
+| English | 中文 |
+| --- | --- |
+| [Wiki Home](docs/index.en.md) | [文档首页](docs/index.zh.md) |
+| [User Guide](docs/user-guide.en.md) | [用户指南](docs/user-guide.zh.md) |
+| [CLI Reference](docs/cli-reference.en.md) | [CLI 参考](docs/cli-reference.zh.md) |
+| [Configuration](docs/config.en.md) | [配置说明](docs/config.zh.md) |
+| [Backends](docs/backends.en.md) | [后端说明](docs/backends.zh.md) |
+| [Troubleshooting](docs/troubleshooting.en.md) | [故障排查](docs/troubleshooting.zh.md) |
+
+Additional developer and roadmap notes:
+
+- [Packaging](docs/packaging.md)
+- [MLFF Roadmap](docs/mlff-roadmap.md)
+- [Backend Research Notes](docs/backend-research.md)
+- [Plan](Plan.md)
+- [Agent Notes](AGENTS.md)
+
 ## Main Commands
 
-- `isostat`: read multi-frame `isomers.xyz`, deduplicate, sort by energy, and
-  write `cluster.xyz`.
-- `run`: split `traj.xyz` into per-frame jobs, run a shell command or backend
-  preset, and collect `isomers.xyz`.
-- `sample`: run an external CREST-like sampler and collect conformers,
-  rotamers, or both.
+- `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
+- `run`: split `traj.xyz`, run a generic command or backend preset per frame,
+  and collect `isomers.xyz`.
+- `sample`: run CREST-style sampling or an ASE-MD bridge and collect
+  `sampled.xyz`.
 - `workflow`: run `run -> isostat` or `sample -> isostat` in one command.
 - `inspect`: summarize previous `.sayukiclus/run-*` directories.
 - `doctor`: check config, paths, platform, and external backend availability.
-
-Default names follow the Molclus convention: `traj.xyz`, `isomers.xyz`, and
-`cluster.xyz`. The default `isostat` thresholds are `0.1 Angstrom`,
-`0.25 kcal/mol`, and `298.15 K`.
 
 ## Backends
 
@@ -84,42 +108,27 @@ Current runner presets:
 - ASE bridge
 - Open Babel
 
-CREST is treated as a sampling command, not as a hidden per-frame optimizer
-backend. ASE now has two explicit roles: `run --backend ase` for per-frame
-MLFF optimization/single-point bridge scripts, and `sample --engine ase-md`
-for user-provided ASE/MD conformer generation scripts. MAPLE is deferred until
-its still-moving interface is stable enough for a separate preset.
-
-## Documentation
-
-- [docs/usage.md](docs/usage.md): everyday CLI examples and config shape.
-- [docs/backends.md](docs/backends.md): backend-specific behavior and options.
-- [docs/packaging.md](docs/packaging.md): private release binaries and
-  no-Rust server installation.
-- [docs/mlff-roadmap.md](docs/mlff-roadmap.md): ASE/MAPLE MLFF integration
-  plan.
-- [docs/backend-research.md](docs/backend-research.md): backend research notes.
-- [Plan.md](Plan.md): checked roadmap and remaining implementation phases.
-- [AGENTS.md](AGENTS.md): working notes for future coding agents.
+CREST is exposed as sampling through `sample`, not as `run --backend crest`.
+ASE has two roles: `run --backend ase` for per-frame optimization/single-point
+bridge scripts, and `sample --engine ase-md` for user-provided ASE/MD
+conformer generation scripts.
 
 ## Scope
 
 Implemented highlights:
 
-- multi-frame XYZ read/write with energy parsing
-- CREGEN-like `isostat` filters: energy window, RMSD, rotational constants,
-  topology, Boltzmann weights, reports, atom-subset RMSD, and PCA report aids
+- multi-frame XYZ read/write with energy, charge, and spin parsing
+- CREGEN-like filters: energy window, RMSD, rotational constants, topology,
+  Boltzmann weights, atom-subset RMSD, PCA report aids, and text reports
 - directory-independent frame runner with parallel jobs, resume, manifests,
   inspection, config files, dry runs, and command placeholders
 - standalone `sample` command with CREST conformer/rotamer collection and an
   ASE-MD sampling bridge
-- xTB, ORCA, Gaussian, MOPAC, and Open Babel first backend presets
-- ASE bridge backend for user-provided MLFF optimization scripts
 - Linux release packaging and installer scripts for servers without Rust
 
 Planned or deferred:
 
-- real server validation for xTB, CREST, and release binaries
+- real server validation for xTB, CREST, ASE, and release binaries
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
 - Shermo interop or thermochemistry/free-energy replacement design
 - Molclus `gentor`/`genmer`-like generators as independent modules

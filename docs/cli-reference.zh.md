@@ -1,0 +1,356 @@
+# CLI 参考
+
+本页记录当前 SayukiClus 的命令行接口。`sayukiclus <command> --help` 适合快速
+查选项；这里补充默认值、可选值、实际含义和建议使用场景。
+
+## 通用规则
+
+- `--config <PATH>` 会先读取 `sayuki.toml`，然后再应用 CLI 参数；CLI 总是覆盖
+  配置。
+- 主输入/输出路径可以是相对路径或绝对路径。`--gaussian-input-name` 这类 frame
+  内生成文件名必须是相对路径，且不能包含 `..`。
+- 工作目录默认在当前目录下的 `.sayukiclus/run-*` 或 `.sayukiclus/sample-*`，
+  不需要把输入文件放到程序安装目录。
+- `run` 写入 XYZ comment 的能量会规范化为 Hartree；`isostat` 报告能量差时使
+  用 kcal/mol。
+- 原子列表是 1-based，可用逗号、空格和范围，例如 `1-6,9,12`。
+- 在 `isostat` 和 `workflow` 中，`-T` 表示温度；在 `sample` 中，`-T` 是
+  `--threads` 的别名。
+
+## 命令地图
+
+顶层选项：
+
+| 选项 | 含义 |
+| --- | --- |
+| `-h`, `--help` | 显示命令帮助；子命令也接受。 |
+| `--version` | 打印 SayukiClus 版本。 |
+
+| 命令 | 主要作用 | 常见输入 | 常见输出 | 适合场景 |
+| --- | --- | --- | --- | --- |
+| `isostat` | 对构象集合聚类、排序、筛选 | `isomers.xyz` | `cluster.xyz` | 已经有优化或采样后的 multi-frame XYZ。 |
+| `run` | 对每个 XYZ frame 跑一次外部程序 | `traj.xyz` | `isomers.xyz` | 逐帧调用 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE 或自定义命令。 |
+| `sample` | 调用一个采样引擎 | `input.xyz` | `sampled.xyz` | 调用 CREST 采样，或用 ASE-MD 脚本生成构象。 |
+| `workflow` | source stage 加 `isostat` | `traj.xyz` 或 `input.xyz` | `cluster.xyz` | 一条命令完成 `run -> isostat` 或 `sample -> isostat`。 |
+| `inspect` | 查看之前的 frame jobs | `.sayukiclus` | 终端表格 | 想知道哪些 frame 成功、失败或被复用。 |
+| `doctor` | 检查环境和计划命令 | config/input | 终端表格 | 上服务器前检查程序、路径和配置。 |
+
+## `isostat`
+
+`isostat` 读取 multi-frame XYZ，合并相似结构，按能量排序，计算 Boltzmann 权
+重，并可写出 CREGEN-like 文本报告。
+
+```bash
+sayukiclus isostat -i isomers.xyz -o cluster.xyz
+```
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 把稳定阈值放到 `sayuki.toml`。 |
+| `-i`, `--input <PATH>` | `isomers.xyz` | 输入 multi-frame XYZ。 | 脚本中建议显式指定。 |
+| `-o`, `--output <PATH>` | `cluster.xyz` | 输出聚类后的 XYZ。 | 比较不同阈值时使用不同文件名。 |
+| `--report <PATH>`, `--report-output <PATH>` | 无 | 写出筛选统计、代表结构、成员 frame 和权重。 | 正式任务建议总是开启。 |
+| `--mode <fast|cregen>` | `fast` | 选择 sorter 模式标签。目前仍保留快速距离矩阵路径，同时支持 CREGEN-like 过滤和报告。 | 想按 CREST/CREGEN 风格记录后处理时用 `cregen`。 |
+| `--geom-thresh <VALUE>` | `0.1` | 距离矩阵几何阈值，单位 Angstrom。 | 刚性分子可收紧；优化噪声大时可略放宽。 |
+| `--energy-thresh <VALUE>` | `0.25` | 合并重复结构时允许的能量差，单位 kcal/mol。 | 半经验噪声大可略增；高精度单点后保持较小。 |
+| `--energy-window <VALUE>`, `--ewin` | 关闭 | 只保留相对最低能在该 kcal/mol 窗口内的结构。 | CREGEN-like 常用 `6.0` 左右先清低贡献结构。 |
+| `--rmsd-thresh <VALUE>`, `--rmsd-threshold`, `--rmsd` | 关闭 | 最佳叠合 RMSD 阈值，单位 Angstrom。 | 柔性分子只靠距离指纹不够时启用。 |
+| `--subrmsd-atoms <LIST>`, `--subrmsd` | 关闭 | 只用选定原子做几何/RMSD 比较。 | 表面体系、约束扫描、想忽略溶剂/质子时使用。 |
+| `--pca`, `--cluster-analysis` | false | 在 summary/report 中加入距离指纹 PCA 坐标。 | 用于诊断构象多样性，不建议作为最终热化学依据。 |
+| `--pca-components <N>`, `--pccap`, `--pc-cap` | `2` | 输出 PCA 主成分数量。 | 快速画图用 `2`；族群分离不清可用 `3`。 |
+| `--pca-exclude-atoms <LIST>`, `--pcaex`, `--pca-exclude` | 关闭 | PCA 构建时排除指定原子。 | 忽略 counterion、表面原子或固定骨架。 |
+| `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | 关闭 | 相对转动常数阈值。 | 距离指纹相近但形状不同的小分子可加这一项。 |
+| `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | 关闭 | 删除 Boltzmann 权重小于 `F` 的 cluster。 | 只有能量可靠后再用，例如 `0.001`。 |
+| `--topology-check <off|filter>`, `--topology` | `off` | 按推断键连通关系过滤拓扑变化结构。 | 量化优化可能断键、重排、解离时使用。 |
+| `--topology-scale <VALUE>`, `--bond-scale` | `1.25` | 推断成键时的半径放大因子。 | 正常键被漏判时略增；过小会误删结构。 |
+| `--topology-reference <PATH>`, `--reference`, `--origin` | 最低能 frame | 用外部 XYZ 作为拓扑参考；若 topology 关闭则自动启用。 | 最低能结构不是目标拓扑时，用初始反应物/产物作参考。 |
+| `-T <VALUE>`, `--temperature <VALUE>` | `298.15` | Boltzmann 权重温度，单位 K。 | 与实验或模拟温度一致。 |
+| `--top <N>` | 关闭 | 能量排序后只保留前 `N` 个 cluster。 | 给昂贵单点快速导出少量候选。 |
+| `--energy-key <KEYS>` | 内置 key | XYZ comment 中用于识别能量的 key，逗号或空格分隔。 | 输入 XYZ 的能量标签不标准时使用。 |
+| `-q`, `--quiet` | false | 不打印表格。 | 批处理脚本只关心文件和退出码时使用。 |
+
+推荐组合：
+
+- xTB/CREST 后第一轮：`--mode cregen --energy-window 6.0 --rmsd-thresh 0.25 --report isostat.txt`。
+- 担心断键或异构化：加 `--topology-check filter --topology-reference input.xyz`。
+- 表面/约束体系：用 `--subrmsd-atoms`，必要时再用 `--pca-exclude-atoms`。
+- 高级别单点排序：阈值保持较紧；不要过早用 Boltzmann 权重删结构。
+
+## `run`
+
+`run` 把 multi-frame XYZ 拆成 frame 目录，在每个目录执行命令或 backend preset，
+最后收集结果到 `isomers.xyz`。
+
+```bash
+sayukiclus run -i traj.xyz -o isomers.xyz --backend xtb --jobs 8
+```
+
+### 核心选项
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 把 backend 默认参数写入 `sayuki.toml`。 |
+| `-i`, `--input <PATH>` | `traj.xyz` | 输入 multi-frame XYZ。 | 优化候选构象集合时使用。 |
+| `-o`, `--output <PATH>` | `isomers.xyz` | 收集后的 multi-frame XYZ。 | 预优化、正式优化、单点可用不同文件名。 |
+| `--dry-run` | false | 只打印计划命令，不执行。 | 新后端或上服务器前强烈建议先跑。 |
+| `--command <COMMAND>` | generic 必填 | 在每个 frame 目录执行的 shell 命令。 | 暂不支持的外部程序或手写 wrapper。 |
+| `--backend <NAME>` | `generic` | `generic`, `xtb`, `orca`, `gaussian`, `mopac`, `ase`, `openbabel`；别名包括 `g16`, `g09`, `obabel`。 | 有 preset 时优先用 preset，因为会自动设置 result 和能量 regex。 |
+| `--charge <N>` | frame comment 或 `0` | 覆盖所有 frame 的电荷。 | XYZ comment 没有电荷时使用。 |
+| `--multiplicity <N>`, `--mult` | frame comment 或 `1` | 覆盖自旋多重度。 | 自由基、离子、过渡金属体系常需要。 |
+| `--uhf <N>` | `multiplicity - 1` | 覆盖未成对电子数。 | xTB/CREST 的 UHF 计数和 multiplicity 约定不同，必要时单独给。 |
+| `--result-xyz <PATH>` | `input.xyz`，preset 会改 | 每个 frame 目录中产生的结果 XYZ。 | generic 命令通常需要显式指定。 |
+| `--workdir <PATH>` | `.sayukiclus/run-*` | frame 工作根目录。 | 配合 `--resume` 使用固定目录。 |
+| `--first <N>` | 全部 | 只处理前 `N` 个 frame。 | 后端 smoke test。 |
+| `--jobs <N>` | `1` | 并行 frame 数，必须为正。 | 按 CPU、许可证或队列资源设置。 |
+| `--resume` | false | 复用 `--workdir` 中已成功的 frame。 | 中断后继续，不重复成功 frame。 |
+| `--energy-regex <REGEX>` | preset 相关 | 从 `run.log` 抽取能量，第一个捕获组为能量值。 | 非标准日志、激发态、热化学、ONIOM 等需要自定义。 |
+| `--energy-unit <UNIT>` | `hartree`，preset 可改 | 捕获能量单位：`hartree`, `kcal/mol`, `kj/mol`, `ev`。 | 自定义 regex 捕获的不是 Hartree 时必须设。 |
+| `-q`, `--quiet` | false | 不打印状态输出。 | 批处理脚本。 |
+
+通用命令和 preset 可用占位符：
+
+| 占位符 | 展开为 |
+| --- | --- |
+| `{input}` | `input.xyz` |
+| `{output}` | 配置的结果文件名 |
+| `{index}`, `{frame}` | 从 1 开始的 frame 编号 |
+| `{workdir}` | frame 目录路径 |
+| `{charge}` | 解析后的电荷 |
+| `{multiplicity}`, `{mult}` | 解析后的多重度 |
+| `{uhf}` | 解析后的 UHF 数 |
+
+### xTB 选项
+
+xTB preset 构造 `xtb input.xyz --opt ...`，收集 `xtbopt.xyz`，提取 Hartree 单
+位的 `TOTAL ENERGY`。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--xtb-bin <COMMAND>` | `xtb` | xTB 可执行程序。 | 服务器上可设为 module wrapper 或绝对路径。 |
+| `--xtb-gfn <N>` | 无 | 传给 `--gfn N`。 | 常规有机构象常用 `2`；重元素可按经验选择。 |
+| `--xtb-opt-level <LEVEL>`, `--xtb-opt` | xTB 默认 | 传给 `--opt <LEVEL>`。 | 预筛可 `loose`，正式聚类前建议 `tight`/`vtight`。 |
+| `--xtb-acc <REAL>` | xTB 默认 | 传给 `-a`，数值越小越严格。 | SCF 噪声影响排序时收紧。 |
+| `--xtb-etemp <REAL>` | xTB 默认 | 传给 `--etemp`。 | 电子收敛困难时尝试。 |
+| `--xtb-cycles <N>` | xTB 默认 | 传给 `--cycles`。 | 难优化体系增加步数。 |
+| `--xtb-parallel <N>` | xTB 默认 | 传给 `-P`。 | 注意总核数约为 `jobs * xtb_parallel`。 |
+| `--xtb-solvent <NAME>` | 无 | 隐式溶剂名称。 | 构象能量明显受溶剂影响时使用。 |
+| `--xtb-solvent-model <alpb|gbsa>` | 设置 solvent 时为 `alpb` | 溶剂模型，要求同时设置 `--xtb-solvent`。 | 一般保留 `alpb`，需要兼容时用 `gbsa`。 |
+| `--xtb-solvent-reference <REF>` | 无 | 额外 solvation reference token，要求 solvent。 | 例如 `bar1M`。 |
+| `--xtb-input <PATH>` | 无 | 传给 xTB `--input`，会转成绝对路径。 | xcontrol、约束和高级 xTB block。 |
+| `--xtb-namespace <NAME>` | 无 | 传给 `--namespace`。 | 特殊 xTB 流程避免文件冲突。 |
+| `--xtb-strict` | false | 传给 `--strict`。 | 把 xTB warning 变成失败。 |
+| `--xtb-copy-input` | false | 传给 `--copy`。 | 把 xcontrol 复制进每个 run。 |
+| `--xtb-no-restart` | false | 传给 `--norestart`。 | 避免旧 restart 影响。 |
+| `--xtb-args <ARGS>` | 空 | 最后追加原始 xTB 参数。 | 当前未建模选项的逃生口。 |
+
+### ORCA 选项
+
+ORCA preset 写 `orca.inp`，执行 `orca orca.inp`，收集 `orca.xyz`，提取
+`FINAL SINGLE POINT ENERGY`。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--orca-bin <COMMAND>` | `orca` | ORCA 可执行程序。 | 服务器上常设为完整 ORCA 路径或 wrapper。 |
+| `--orca-keywords <TEXT>`, `--orca-simple-input` | `B97-3c Opt XYZFILE` | `!` 后的 simple input；缺少 `XYZFILE` 时自动补。 | 写方法、基组、Opt/SP、XYZFILE 相关选项。 |
+| `--orca-blocks <TEXT>` | 空 | 坐标前额外 ORCA blocks。 | 添加 `%scf`、`%mdci`、`%cpcm`、约束、内存等。 |
+| `--orca-pal <N>` | 无 | 写 `%pal nprocs N end`，必须为正。 | 和 `--jobs` 协调，避免超核。 |
+| `--orca-input-name <PATH>`, `--orca-input-file` | `orca.inp` | frame 内生成输入文件名。 | 一般保持默认。 |
+
+### Gaussian 选项
+
+Gaussian preset 写 `gaussian.gjf`，执行 `g16 < gaussian.gjf`，提取常见 SCF、
+MPn、CCSD(T)、TD-HF/TD-DFT 能量，并从最后一个 orientation block 恢复坐标。
+日志含 `Error termination` 时 frame 失败。若日志成功但没有可解析优化坐标，则
+把输入几何作为 single-point fallback 写出。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--gaussian-bin <COMMAND>` | `g16` | Gaussian 可执行程序；`g16`/`g09` 也可作为 backend 别名。 | 设为集群 wrapper 或版本命令。 |
+| `--gaussian-route <TEXT>`, `--gaussian-keywords` | `#P B3LYP/6-31G(d) Opt` | route section，开头 `#` 可省略。 | MP2、后 HF、TDDFT、频率、单点都写在这里。 |
+| `--gaussian-input-name <PATH>`, `--gaussian-input-file` | `gaussian.gjf` | frame 内生成输入文件名。 | wrapper 要求固定名时改。 |
+| `--gaussian-title <TEXT>` | `SayukiClus frame` | title section。 | 方便追踪 batch job。 |
+| `--gaussian-link0 <TEXT>` | 空 | 额外 Link 0 行。 | `%OldChk`、`%RWF`、`%NoSave`、站点特殊设置。 |
+| `--gaussian-extra-section <TEXT>`, `--gaussian-extra-sections` | 空 | 坐标后的额外 section。 | ModRedundant 约束、基组/ECP、扫描定义。 |
+| `--gaussian-mem <SIZE>` | 无 | 写 `%Mem=SIZE`。 | 按队列分配设置，例如 `8GB`。 |
+| `--gaussian-nprocshared <N>`, `--gaussian-nproc`, `--gaussian-parallel` | 无 | 写 `%NProcShared=N`，必须为正。 | 与 `--jobs` 和调度核数协调。 |
+| `--gaussian-chk <PATH>` | `gaussian.chk` | 写 `%Chk=PATH`。 | 需要重启、频率、轨道分析时保留 chk。 |
+| `--gaussian-no-chk` | false | 不写 `%Chk`。 | scratch 策略不允许保留 chk 时使用。 |
+
+Gaussian 建议：
+
+- MP2 优化：`--gaussian-route "MP2/6-31G(d) Opt"`，通常保留 `--gaussian-chk`。
+- TDDFT 单点：route 写 TDDFT；如果需要特定激发态能量，用 `--energy-regex` 指定。
+- 优化失败：用 `sayukiclus inspect --failed` 找 frame，再看对应 `run.log`。
+
+### MOPAC 选项
+
+MOPAC preset 写 `mopac.mop`，执行 MOPAC，把 `.out` 和 `.arc` 合入 `run.log`，
+收集 `mopac.xyz`，默认把 `FINAL HEAT OF FORMATION` 当 kcal/mol 处理。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--mopac-bin <COMMAND>` | `mopac` | MOPAC 可执行程序。 | 服务器 wrapper 或绝对路径。 |
+| `--mopac-keywords <TEXT>` | `PM7` | MOPAC keyword line。 | 加 `PRECISE`、溶剂、电荷/自旋、方法等。 |
+| `--mopac-input-name <PATH>`, `--mopac-input-file` | `mopac.mop` | frame 内生成输入文件名。 | 一般保持默认。 |
+| `--mopac-title <TEXT>` | `SayukiClus frame` | 第一行 comment。 | 方便追踪日志。 |
+| `--mopac-extra-lines <TEXT>`, `--mopac-extra-section` | 空 | 坐标后的额外 MOPAC 行。 | 写额外 section。 |
+
+### ASE Bridge 选项
+
+`run --backend ase` 用用户脚本逐帧优化或单点。脚本会复制进每个 frame 目录。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--ase-python <COMMAND>`, `--ase-python-bin` | `python3` | 运行脚本的 Python/shell 命令。 | 服务器上用 virtualenv/Conda Python。 |
+| `--ase-script <PATH>`, `--ase-runner`, `--ase-bridge` | 必填 | 用户 ASE bridge 脚本。 | MLFF、自定义 calculator、约束或 calculator chain。 |
+| `--ase-result <PATH>`, `--ase-result-xyz` | `ase.xyz` | 脚本写出的结果 XYZ。 | 必须和脚本实际输出一致。 |
+| `--ase-energy-regex <REGEX>` | `ASE_ENERGY=...` 或 `ASE_ENERGY: ...` | 从 `run.log` 抽取能量。 | 脚本日志使用其他标签时覆盖。 |
+| `--ase-energy-unit <UNIT>` | `ev` | ASE 能量单位，除非全局 `--energy-unit` 覆盖。 | ASE calculator 通常是 eV。 |
+
+传给 ASE run 脚本的环境变量：
+
+| 变量 | 含义 |
+| --- | --- |
+| `SAYUKICLUS_INPUT` | 输入 XYZ，通常是 `input.xyz`。 |
+| `SAYUKICLUS_OUTPUT` | 预期输出 XYZ。 |
+| `SAYUKICLUS_CHARGE` | 解析后的电荷。 |
+| `SAYUKICLUS_MULTIPLICITY` | 解析后的多重度。 |
+| `SAYUKICLUS_UHF` | 解析后的 UHF 数。 |
+| `SAYUKICLUS_FRAME_INDEX` | 从 1 开始的 frame 编号。 |
+
+### Open Babel 选项
+
+Open Babel preset 用于格式转换、加/删氢、3D 坐标生成和力场预优化。它不设置默
+认能量 regex。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel 可执行程序。 | 服务器 wrapper 或绝对路径。 |
+| `--obabel-gen3d`, `--openbabel-gen3d` | false | 传 `--gen3d`。 | 从稀疏输入生成初始 3D。 |
+| `--obabel-add-hydrogens`, `--openbabel-add-hydrogens` | false | 传 `-h`，不能和 delete hydrogens 同用。 | 力场预优化前加氢。 |
+| `--obabel-delete-hydrogens`, `--openbabel-delete-hydrogens` | false | 传 `-d`，不能和 add hydrogens 同用。 | 只比较重原子时删氢。 |
+| `--obabel-minimize`, `--openbabel-minimize` | false | 传 `--minimize`。 | 便宜的预优化。 |
+| `--obabel-ff <NAME>`, `--obabel-forcefield`, `--openbabel-ff` | 无 | 力场名称。 | 常见 `MMFF94` 或 `UFF`。 |
+| `--obabel-steps <N>`, `--openbabel-steps` | Open Babel 默认 | 优化步数，必须为正。 | 粗糙初始结构可增加。 |
+| `--obabel-crit <VALUE>`, `--openbabel-crit` | Open Babel 默认 | 收敛阈值。 | 想让预优化更一致时调。 |
+| `--obabel-sd`, `--openbabel-sd` | false | 使用 steepest descent。 | 很粗糙结构可先用。 |
+| `--obabel-newton`, `--openbabel-newton` | false | 使用 Newton2Num。 | SD 卡住时尝试。 |
+| `--obabel-log`, `--openbabel-log` | false | 打印优化日志。 | 排查失败时开启。 |
+| `--obabel-args <ARGS>`, `--openbabel-args` | 空 | 最后追加原始 Open Babel 参数。 | 当前未建模选项的逃生口。 |
+
+## `sample`
+
+`sample` 在一个采样工作目录中运行采样命令，并收集 multi-frame XYZ。
+
+```bash
+sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
+```
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 保存 CREST 或 ASE 采样默认值。 |
+| `-i`, `--input <PATH>` | `input.xyz` | 输入 XYZ，会复制到 workdir 中并命名为 `input.xyz`。 | 单个起始结构采样。 |
+| `-o`, `--output <PATH>` | `sampled.xyz` | 收集后的采样集合。 | 后续交给 `isostat`。 |
+| `--engine <crest|ase-md>` | `crest` | 采样引擎；ASE 别名包括 `ase`, `ase-sample`, `ase-sampling`。 | CREST 做成熟 iMTD-GC 风格采样；ASE-MD 做自定义 MLFF/MD。 |
+| `--crest-bin <COMMAND>` | `crest` | CREST 可执行程序或命令前缀。 | module wrapper 或绝对路径。 |
+| `--crest-input <PATH>` | 无 | 复制 CREST 3 TOML input 到 sample workdir。 | 使用结构化 CREST v3/v4 input。 |
+| `--crest-cinp <PATH>` | 无 | 复制 CREST xTB constraint input 到 sample workdir。 | 约束要贯穿 CREST 内部 xTB 阶段时使用。 |
+| `--crest-runtype <TYPE>` | CREST 默认 | `v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`。 | 显式选择 CREST workflow。 |
+| `--crest-args <ARGS>` | 空 | 最后追加原始 CREST 参数。 | 当前未建模 CREST 选项。 |
+| `--ase-python <COMMAND>` | `python3` | `--engine ase-md` 使用的 Python/shell 命令。 | virtualenv、Conda 或 MLFF 环境。 |
+| `--ase-script <PATH>` | ase-md 必填 | 用户 ASE 采样脚本，会复制到 workdir。 | MD、随机扰动、MLFF、启发式构象生成。 |
+| `--ase-output <PATH>`, `--ase-sample-output`, `--ase-sampled-output` | `ase_sampled.xyz` | ASE 脚本在 workdir 中写出的文件。 | 必须和脚本一致。 |
+| `--ase-args <ARGS>` | 空 | 追加在 ASE 脚本后的原始参数。 | 传温度、步数、随机种子、模型路径等。 |
+| `--threads <N>`, `-T <N>` | 无 | 传给采样引擎的线程数，提供时必须为正。 | 与服务器资源一致。 |
+| `--charge <N>` | ASE-MD 默认 `0` | 分子电荷。 | 带电体系需要。 |
+| `--uhf <N>` | ASE-MD 默认 `0` | 未成对电子数。 | 开壳层体系需要。 |
+| `--collect <MODE>` | `conformers` | `conformers`, `rotamers`, `both`。ASE-MD 目前只支持 `conformers`。 | CREST rotamer 对后续分析重要时用 `both`。 |
+| `--conformers-output <PATH>` | 自动派生 | 单独写 conformers。 | 想保留 CREST conformer/rotamer 分流。 |
+| `--rotamers-output <PATH>` | 自动派生 | 单独写 rotamers。 | 保留 CREST rotamer 输出。 |
+| `--workdir <PATH>` | `.sayukiclus/sample-*` | 采样工作目录。 | 长 CREST job 配合 `--resume`。 |
+| `--dry-run` | false | 打印计划采样命令。 | 正式跑 CREST/ASE 前建议先用。 |
+| `--resume` | false | 复用 workdir 中已有的采样输出。 | 中断后继续。 |
+| `--keepdir` | false | 给 CREST 传 `--keepdir`。 | 调试 CREST 内部目录。 |
+| `-q`, `--quiet` | false | 不打印状态输出。 | 批处理脚本。 |
+
+ASE-MD sample 脚本会收到：
+
+| 变量 | 含义 |
+| --- | --- |
+| `SAYUKICLUS_ENGINE` | `ase-md`。 |
+| `SAYUKICLUS_INPUT` | 输入 XYZ，通常是 `input.xyz`。 |
+| `SAYUKICLUS_OUTPUT` | 预期输出 XYZ，通常是 `ase_sampled.xyz`。 |
+| `SAYUKICLUS_CHARGE` | 电荷，默认 `0`。 |
+| `SAYUKICLUS_UHF` | UHF 数，默认 `0`。 |
+| `SAYUKICLUS_THREADS` | 只有设置 `--threads` 时存在。 |
+
+## `workflow`
+
+`workflow` 先运行 source stage，再自动调用 `isostat`。
+
+```bash
+sayukiclus workflow --source run -i traj.xyz -o cluster.xyz --backend xtb
+sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
+```
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 可复用生产流程建议用配置。 |
+| `--source <run|sample>` | `run` | source stage；别名包括 `runner`, `frames`, `sampling`, `crest`。 | 逐帧优化用 `run`，CREST/ASE-MD 采样用 `sample`。 |
+| `-i`, `--input <PATH>` | run 为 `traj.xyz`，sample 为 `input.xyz` | source 输入 XYZ。 | 不改后处理参数即可切换 source。 |
+| `-o`, `--output <PATH>` | `cluster.xyz` | 最终聚类输出，不是中间集合。 | 正式结果文件。 |
+| `--report <PATH>`, `--report-output <PATH>` | 无 | 写 `isostat` 报告。 | 正式工作流建议开启。 |
+| `--isomers-output <PATH>` | `isomers.xyz` | `--source run` 的中间输出。 | 保留优化后结构，便于后续单点。 |
+| `--sample-output <PATH>` | `sampled.xyz` | `--source sample` 的中间输出。 | 保留原始采样集合。 |
+| `--dry-run` | false | source stage dry-run。 | 检查命令但不执行外部程序。 |
+| `--workdir <PATH>` | source 默认 | source 工作目录。 | 配合 `--resume`。 |
+| `--resume` | false | 复用已完成 source 工作。 | 中断后继续。 |
+| `--charge <N>` | source 默认 | 覆盖 source 电荷。 | 根据 `--source` 传给 run 或 sample。 |
+| `--uhf <N>` | source 默认 | 覆盖 source UHF 数。 | 根据 `--source` 传给 run 或 sample。 |
+| `-q`, `--quiet` | false | 不打印状态输出。 | 批处理脚本。 |
+
+`workflow` 还接受：
+
+- `--source run` 时的所有 `run` 核心和 backend 选项。
+- `--source sample` 时的所有 `sample` 选项。
+- 最终聚类阶段的所有 `isostat` 选项。
+
+如果中间 `isomers.xyz` 或 `sampled.xyz` 需要人工检查、删改或重命名，建议分开跑
+`run`/`sample` 和 `isostat`。如果流程固定且想一条命令复现，使用 `workflow`。
+
+## `inspect`
+
+`inspect` 从 run root 或 `.sayukiclus` 汇总 frame job 状态。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| positional `PATH` | `.sayukiclus` | run root 或 `.sayukiclus` 目录。 | 指向具体 `.sayukiclus/run-*` 可只看一次 run。 |
+| `-w`, `--workdir <PATH>` | `.sayukiclus` | 与 positional path 相同。 | 脚本中不方便放位置参数时使用。 |
+| `--failed` | false | 只显示失败 frame。 | 快速定位需要看日志或重跑的 frame。 |
+| `-h`, `--help` | false | 显示帮助。 | 查询。 |
+
+## `doctor`
+
+`doctor` 检查平台、配置读取、输入规划和 backend 可执行程序。`--strict` 会让任
+何失败检查返回非零退出码。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--config <PATH>` | 无 | 加载配置做规划检查。 | 上服务器前验证 `sayuki.toml`。 |
+| `--crest` | false | 额外检查 CREST。 | 跑 `sample --engine crest` 前使用。 |
+| `--strict` | false | 有失败检查就非零退出。 | CI 或服务器 preflight。 |
+| `--no-plan` | false | 跳过 config/input planning。 | 只检查可执行程序是否存在。 |
+| `--backend <NAME>` | `generic` 或 config | planning check 使用的 backend。 | 搭配各 `--*-bin` 检查 wrapper。 |
+| `--xtb-bin <COMMAND>` | `xtb` | xTB 可执行程序。 | 检查 module wrapper。 |
+| `--orca-bin <COMMAND>` | `orca` | ORCA 可执行程序。 | 检查 ORCA 路径/版本。 |
+| `--gaussian-bin <COMMAND>` | `g16` | Gaussian 可执行程序。 | 检查 `g16`、`g09` 或 wrapper。 |
+| `--mopac-bin <COMMAND>` | `mopac` | MOPAC 可执行程序。 | 检查 MOPAC 路径。 |
+| `--ase-python <COMMAND>` | `python3` | ASE bridge 使用的 Python。 | 检查 virtualenv/Conda。 |
+| `--ase-script <PATH>` | 无 | planning check 使用的 ASE 脚本。 | 检查 `--backend ase` 时需要。 |
+| `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel 可执行程序。 | 检查 Open Babel 路径。 |
+| `--input <PATH>` | `traj.xyz` 或 config | planning check 使用的输入。 | 指向小型测试 trajectory。 |
+| `--workdir <PATH>` | source 默认 | planning check 使用的工作目录。 | 检查续跑路径或权限。 |
+| `--first <N>` | 全部 | 只规划前 `N` 个 frame。 | 快速 preflight。 |
+| `-h`, `--help` | false | 显示帮助。 | 查询。 |
+
+`doctor` 还接受和 `run` 相同的 backend 选项；错误配置会在 planning 阶段暴露。

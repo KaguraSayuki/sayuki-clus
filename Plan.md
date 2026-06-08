@@ -37,11 +37,15 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] Phase 6 MLFF backend work has started. The current order is a generic
   ASE bridge first, an ASE-MD sampling bridge second, and MAPLE later after
   its early active development settles.
+- [x] Bilingual user documentation has a wiki-style entry point, scenario
+  guides, complete CLI option references, backend notes, configuration
+  references, and troubleshooting pages.
 
 Current next target:
 
 - [x] Implement the first MLFF adapter track without embedding Python ML
   dependencies into the Rust core.
+- [x] Expand user documentation before release preparation.
 
 ## Progress Tracker
 
@@ -70,6 +74,9 @@ Current next target:
 - [ ] Deferred MAPLE CLI preset implemented.
 - [ ] Deferred Shermo interop/replacement plan written.
 - [ ] Deferred `gentor`/`genmer` generator design written.
+- [x] Bilingual wiki-style docs added.
+- [x] Complete CLI option reference added in English and Chinese.
+- [x] User guide expanded with recommended usage scenarios.
 
 ## Missing CREST Logic
 

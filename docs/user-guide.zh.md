@@ -1,0 +1,277 @@
+# 用户指南
+
+## SayukiClus 做什么
+
+SayukiClus 用来协调构象搜索、优化、聚类工作流，而且不要求输入文件放在程序
+目录里。核心任务是：
+
+1. 把结构拆到当前目录下的工作目录。
+2. 调用外部优化器、采样器或桥接脚本。
+3. 收集 multi-frame XYZ。
+4. 用 CREGEN-like 规则去重、排序、筛选结构。
+
+它不替代 xTB、CREST、ORCA、Gaussian、MOPAC、Open Babel、ASE 或 Shermo，而
+是给这些程序提供一个可复现的调度和后处理入口。
+
+完整选项、默认值和别名见 [CLI 参考](cli-reference.zh.md)。
+
+## 安装
+
+私有仓库 prerelease binary：
+
+```bash
+gh auth login
+scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+```
+
+源码运行：
+
+```bash
+cargo test
+cargo run -- --help
+cargo run -- isostat -i examples/isomers.xyz -o /tmp/cluster.xyz
+```
+
+如果 shell 找不到 `cargo`，可以使用绝对路径：
+
+```bash
+/Users/hikarisakurai/.cargo/bin/cargo test
+```
+
+## 怎么选择工作流
+
+| 现在的情况 | 从哪个命令开始 | 原因 |
+| --- | --- | --- |
+| 已经有优化后的构象集合。 | `isostat` | 只需要聚类、筛选和报告。 |
+| 有很多 frame，每个都要优化或单点。 | `run` | 它会为每个结构创建工作目录并收集结果。 |
+| 有一个起始结构，想做构象采样。 | `sample` | 它调用一次 CREST 或 ASE-MD sampler 并收集采样结构。 |
+| 想用一条命令复现整个流程。 | `workflow` | 它串起 `run -> isostat` 或 `sample -> isostat`。 |
+| 想检查服务器环境。 | `doctor` 加 `--dry-run` | 先发现缺程序、路径错误或命令计划错误。 |
+| 之前的 run 部分失败。 | `inspect --failed` 加 `--resume` | 找出失败 frame，同时避免重跑成功 frame。 |
+
+## 场景 1：已有 isomers 后直接聚类
+
+已有 `isomers.xyz` 时使用 `isostat`：
+
+```bash
+sayukiclus isostat -i isomers.xyz -o cluster.xyz
+```
+
+常用筛选项：
+
+```bash
+sayukiclus isostat \
+  --mode cregen \
+  --energy-window 6.0 \
+  --rmsd-thresh 0.25 \
+  --rot-thresh 0.01 \
+  --topology-check filter \
+  --report isostat-report.txt
+```
+
+默认阈值：
+
+- 几何：`0.1 Angstrom`
+- 能量：`0.25 kcal/mol`
+- 温度：`298.15 K`
+
+推荐选择：
+
+- CREGEN-like 第一轮清理：`--mode cregen --energy-window 6.0 --rmsd-thresh 0.25`。
+- 担心断键、解离或重排：加 `--topology-check filter --topology-reference input.xyz`。
+- 约束/表面/主客体体系：用 `--subrmsd-atoms` 只比较真正关心的原子。
+- 结果需要复查、对比或给别人看：加 `--report isostat-report.txt`。
+
+## 场景 2：逐帧运行外部程序
+
+`run` 对应 `traj.xyz -> isomers.xyz`：
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --command "cp input.xyz result.xyz && echo E=-1.0" \
+  --result-xyz result.xyz \
+  --energy-regex 'E=([-+0-9.]+)' \
+  --jobs 4
+```
+
+SayukiClus 会创建 `.sayukiclus/run-*/frame_000001/`，写入 `input.xyz`，在
+该目录中执行命令，并收集指定的结果 XYZ。
+
+通用命令可用占位符：
+
+- `{input}`：通常是 `input.xyz`
+- `{output}`：配置的结果 XYZ
+- `{index}` / `{frame}`：从 1 开始的 frame 编号
+- `{workdir}`：frame 工作目录
+- `{charge}`, `{multiplicity}`, `{mult}`, `{uhf}`：电荷和自旋信息
+
+使用习惯：
+
+- 新命令先用 `--first 1 --dry-run` 看计划。
+- `--jobs` 是 frame 级并行；`--xtb-parallel`、`--orca-pal`、
+  `--gaussian-nprocshared` 是单个 frame 内的并行。总核数不要超过队列分配。
+- 昂贵任务用固定 `--workdir` 加 `--resume`。
+- 不支持的程序或非标准能量用 `--energy-regex` 和 `--energy-unit`。
+
+## 场景 3：xTB 优化后聚类
+
+xTB 是许多构象集合第一轮优化最方便的后端：
+
+```bash
+sayukiclus workflow \
+  --source run \
+  -i traj.xyz \
+  --backend xtb \
+  --xtb-gfn 2 \
+  --xtb-opt-level tight \
+  --jobs 8 \
+  --energy-window 6.0 \
+  --rmsd-thresh 0.25 \
+  --report xtb-isostat.txt \
+  -o cluster.xyz
+```
+
+建议：
+
+- 预筛可用 `loose` 或 `normal`。
+- 最终 xTB-level 聚类前建议 `tight` 或 `vtight`。
+- 构象能量明显受介质影响时设置 solvent。
+
+## 场景 4：高级量化优化或单点
+
+ORCA、Gaussian、MOPAC preset 会准备输入文件并解析常见能量。它们适合在便宜方
+法预筛后，对少量结构做高级别优化或单点。
+
+Gaussian MP2 优化示例：
+
+```bash
+sayukiclus run \
+  -i selected.xyz \
+  -o mp2-isomers.xyz \
+  --backend gaussian \
+  --gaussian-route "MP2/6-31G(d) Opt" \
+  --gaussian-mem 8GB \
+  --gaussian-nprocshared 8 \
+  --jobs 2 \
+  --resume
+```
+
+ORCA 单点示例：
+
+```bash
+sayukiclus run \
+  -i cluster.xyz \
+  -o orca-sp.xyz \
+  --backend orca \
+  --orca-keywords "PBE0 def2-TZVP TightSCF XYZFILE" \
+  --orca-pal 8
+```
+
+建议：
+
+- 昂贵方法前可在 `isostat` 中用 `--top N` 导出少量候选。
+- Gaussian 后续可能要重启、频率或轨道分析时保留 `--gaussian-chk`。
+- 只有 scratch 策略或存储压力要求时才用 `--gaussian-no-chk`。
+- TDDFT、ONIOM、热化学或特定态能量需要自定义 `--energy-regex`，确保收集的
+  是你真正想排序的能量。
+
+## 场景 5：先采样再聚类
+
+调用 CREST 风格采样：
+
+```bash
+sayukiclus workflow \
+  --source sample \
+  -i input.xyz \
+  --sample-output sampled.xyz \
+  --crest-bin crest \
+  --crest-runtype v3 \
+  -o cluster.xyz
+```
+
+调用 ASE/MD 采样脚本：
+
+```bash
+sayukiclus workflow \
+  --source sample \
+  -i input.xyz \
+  --sample-output sampled.xyz \
+  --engine ase-md \
+  --ase-python python3 \
+  --ase-script ase_sampler.py \
+  -o cluster.xyz
+```
+
+建议：
+
+- 想用成熟 CREST 采样流程时选 CREST，并收集 `crest_conformers.xyz` /
+  `crest_rotamers.xyz`。
+- rotamer 对后续分析有价值时用 `--collect both`。
+- CREST TOML input 用 `--crest-input`，约束文件用 `--crest-cinp`。
+- 想用自定义采样策略、本地 MLFF 或实验性 calculator chain 时用 ASE-MD。
+- MAPLE 专用 CLI 暂缓；现阶段把 ASE 脚本作为稳定桥接点。
+
+## 场景 6：Open Babel 预优化
+
+Open Babel 适合在量化优化前做加氢、生成 3D 坐标或便宜力场预优化：
+
+```bash
+sayukiclus run \
+  -i rough.xyz \
+  -o preopt.xyz \
+  --backend openbabel \
+  --obabel-gen3d \
+  --obabel-add-hydrogens \
+  --obabel-minimize \
+  --obabel-ff MMFF94 \
+  --obabel-steps 1500
+```
+
+Open Babel 结果通常不应作为最终电子能量排序，只建议作为 xTB 或更高级方法前的
+准备步骤。
+
+## 工作目录和续跑
+
+默认所有中间文件都在当前目录下；也可以显式指定 `--workdir`：
+
+```bash
+sayukiclus run --workdir .sayukiclus/xtb-test --resume ...
+```
+
+`--resume` 会复用已有的成功 frame 目录。
+
+昂贵任务推荐模式：
+
+```bash
+sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --dry-run
+sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --resume
+sayukiclus inspect .sayukiclus/xtb-prod --failed
+```
+
+## Inspect 和 Doctor
+
+查看已经完成或失败的 frame：
+
+```bash
+sayukiclus inspect .sayukiclus/run-1234567890-12345
+sayukiclus inspect --workdir .sayukiclus --failed
+```
+
+在服务器正式跑任务前检查环境和配置：
+
+```bash
+sayukiclus doctor --config sayuki.toml
+sayukiclus doctor --config sayuki.toml --crest --strict
+```
+
+只想检查服务器上二进制是否可见、暂时没有输入文件时，用 `doctor --no-plan`。
+
+## Alpha 限制
+
+- xTB、CREST、ASE 和各量化程序的真实服务器验证仍未完成。
+- CREST 由外部程序调用；SayukiClus 不重写 iMTD-GC。
+- Shermo 风格的热化学和 Gibbs/free-energy 替代暂缓。
+- Molclus `gentor`/`genmer` 风格结构生成器暂缓。
+- MAPLE 因仍在早期快速变化中，暂缓实现。

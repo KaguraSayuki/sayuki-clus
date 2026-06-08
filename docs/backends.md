@@ -1,5 +1,9 @@
 # Backend Presets
 
+This page is kept as supplemental backend examples. The maintained user-facing
+entry points are [Backend Guide](backends.en.md), [CLI Reference](cli-reference.en.md),
+and their Chinese counterparts.
+
 SayukiClus keeps backend-specific command construction out of the generic frame
 scheduler. The `run` command can always use a raw shell command, while presets
 generate common inputs and output parsing rules.

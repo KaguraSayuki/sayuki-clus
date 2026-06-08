@@ -1,5 +1,9 @@
 # CLI Usage
 
+This page is kept as supplemental examples. The maintained user-facing entry
+points are [User Guide](user-guide.en.md), [CLI Reference](cli-reference.en.md),
+and their Chinese counterparts.
+
 This page keeps the day-to-day command examples out of the README.
 
 When developing from source, use `cargo run --` before the command name:

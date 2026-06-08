@@ -1,0 +1,262 @@
+# Configuration
+
+SayukiClus can load a lightweight TOML-like config file with `--config`.
+Command-line options always override config values.
+
+```bash
+sayukiclus workflow --config sayuki.toml --dry-run
+```
+
+Use `examples/sayuki.toml` as a full template.
+
+For the command-line version of the same options, see
+[CLI Reference](cli-reference.en.md).
+
+## Minimal Run Config
+
+```toml
+[run]
+input = "traj.xyz"
+output = "isomers.xyz"
+backend = "xtb"
+jobs = 8
+resume = true
+
+[xtb]
+gfn = "2"
+opt_level = "tight"
+solvent = "water"
+solvent_model = "alpb"
+
+[isostat]
+mode = "cregen"
+energy_window = 6.0
+rmsd_thresh = 0.25
+report = "isostat-report.txt"
+
+[workflow]
+source = "run"
+output = "cluster.xyz"
+```
+
+## Full Section Reference
+
+### `[run]`
+
+Controls `sayukiclus run` and `workflow --source run`.
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `input` | `input_path` | Input multi-frame XYZ. |
+| `output` | `output_path` | Collected output XYZ. |
+| `backend` | none | `generic`, `xtb`, `orca`, `gaussian`, `mopac`, `ase`, or `openbabel`. |
+| `command` | `command_template` | Generic shell command template. |
+| `result_xyz` | `result` | Result XYZ expected in each frame directory. |
+| `workdir` | `work_root` | Work root for frame directories. |
+| `first` | none | Only plan/process the first N frames. |
+| `jobs` | none | Concurrent frame jobs. |
+| `resume` | none | Reuse successful frame directories. |
+| `dry_run` | `dry-run` | Print planned commands without running. |
+| `energy_regex` | none | Regex extracting energy from `run.log`. |
+| `energy_unit` | `energy_units`, `unit` | `hartree`, `kcal/mol`, `kj/mol`, or `ev`. |
+| `charge` | none | Override charge. |
+| `multiplicity` | `mult` | Override multiplicity. |
+| `uhf` | none | Override unpaired electron count. |
+
+### `[isostat]`
+
+Controls ensemble sorting and clustering.
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `input` | `input_path` | Input ensemble for standalone `isostat`. |
+| `output` | `output_path` | Clustered output for standalone `isostat`. |
+| `report` | `report_output`, `report_path` | CREGEN-like text report. |
+| `mode` | none | `fast` or `cregen`. |
+| `geom_thresh` | `geom_threshold` | Distance-matrix geometry threshold. |
+| `energy_thresh` | `energy_threshold`, `energy_threshold_kcal` | Duplicate energy threshold in kcal/mol. |
+| `energy_window` | `energy_window_kcal`, `ewin` | Window from minimum energy in kcal/mol. |
+| `rmsd_thresh` | `rmsd_threshold`, `rmsd_threshold_angstrom` | Best-fit RMSD threshold. |
+| `rot_thresh` | `rot_threshold`, `rotational_threshold`, `bthr` | Relative rotational-constant threshold. |
+| `boltzmann_thresh` | `boltzmann_threshold`, `min_boltzmann_weight` | Minimum Boltzmann fraction to keep. |
+| `temperature` | `t` | Boltzmann temperature in K. |
+| `top` | none | Keep first N clusters after sorting. |
+| `energy_key` | `energy_keys` | Energy comment keys. String or array accepted. |
+| `subrmsd_atoms` | `subrmsd`, `rmsd_atoms`, `compare_atoms` | 1-based atom list for geometry/RMSD comparison. |
+| `pca` | `cluster_analysis` | Enable PCA coordinates in summary/report. |
+| `pca_components` | `pccap`, `pc_cap` | Number of PCA components. |
+| `pca_exclude_atoms` | `pcaex`, `pca_exclude` | 1-based atom list excluded from PCA. |
+| `topology` | `topology_check`, `topology_mode` | `off` or `filter`. |
+| `topology_scale` | `bond_scale` | Bond cutoff scale. |
+| `topology_reference` | `reference`, `reference_topology`, `origin` | Reference XYZ for topology filtering. |
+
+### `[workflow]`
+
+Controls one-command pipelines.
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `source` | `pipeline` | `run` or `sample`. |
+| `output` | `cluster_output` | Final clustered output. |
+| `report` | `report_output`, `report_path` | Final isostat report. |
+| `isomers_output` | `intermediate_output` | Intermediate output for `source = "run"`. |
+| `sample_output` | `sampled_output` | Intermediate output for `source = "sample"`. |
+
+Other source and isostat options come from `[run]`, `[sample]`, backend
+sections, and `[isostat]`.
+
+### `[sample]`
+
+Controls `sayukiclus sample` and `workflow --source sample`.
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `input` | `input_path` | Input XYZ for sampling. |
+| `output` | `output_path` | Collected sampled XYZ. |
+| `workdir` | `work_root` | Sample work root. |
+| `engine` | none | `crest` or `ase-md`. |
+| `threads` | `t` | Threads passed to the sampler. |
+| `charge` | none | Molecular charge. |
+| `uhf` | none | Unpaired electron count. |
+| `collect` | none | `conformers`, `rotamers`, or `both`. |
+| `conformers_output` | `conformer_output`, `conf_output` | Separate conformer output path. |
+| `rotamers_output` | `rotamer_output`, `rot_output` | Separate rotamer output path. |
+| `dry_run` | `dry-run` | Print the planned sampler command. |
+| `resume` | none | Reuse existing collected sample output. |
+| `keepdir` | `keep_dir` | Pass `--keepdir` to CREST. |
+| `crest_input` | `crest_input_path`, `input_toml` | CREST TOML input shortcut. |
+| `crest_cinp` | `cinp`, `constraints` | CREST constraint input shortcut. |
+| `crest_runtype` | `runtype`, `run_type` | CREST runtype shortcut. |
+| `ase_python` | `ase_python_bin` | Python/shell command for ASE-MD. |
+| `ase_script` | `ase_runner`, `ase_bridge` | ASE sampling script. |
+| `ase_output` | `ase_sample_output`, `ase_sampled_output` | ASE-MD script output inside workdir. |
+| `ase_args` | none | Raw args appended after ASE script. |
+
+### `[crest]`
+
+CREST sampling options:
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `bin` | `crest_bin` | CREST executable or command prefix. |
+| `args` | `crest_args` | Raw CREST args appended last. |
+| `input` | `input_toml`, `toml` | CREST TOML input copied into workdir. |
+| `cinp` | `constraints`, `constraint_input` | CREST constraint input copied into workdir. |
+| `runtype` | `run_type` | `v3`, `v4`, `nci`, `entropy`, `screen`, or `mdopt`. |
+
+### `[xtb]`
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `bin` | `xtb_bin` | xTB executable. |
+| `args` | `xtb_args` | Raw xTB args appended last. |
+| `gfn` | none | xTB GFN level. |
+| `opt_level` | `opt` | xTB optimization level. |
+| `acc` | none | SCC accuracy. |
+| `etemp` | none | Electronic temperature. |
+| `cycles` | none | Optimization cycles. |
+| `parallel` | none | xTB `-P` processes. |
+| `solvent_model` | none | `alpb` or `gbsa`. |
+| `solvent` | none | Implicit solvent name. |
+| `solvent_reference` | none | Extra solvation reference token. |
+| `input` | `xcontrol` | xTB input/xcontrol file. |
+| `namespace` | none | xTB namespace. |
+| `strict` | none | Pass xTB `--strict`. |
+| `copy_input` | `copy` | Pass xTB `--copy`. |
+| `no_restart` | `norestart` | Pass xTB `--norestart`. |
+
+### `[orca]`
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `bin` | `orca_bin` | ORCA executable. |
+| `input` | `input_name`, `input_file` | Generated ORCA input filename. |
+| `keywords` | `simple_input` | ORCA simple input line. |
+| `blocks` | `extra_blocks` | Extra ORCA blocks. |
+| `pal` | `nprocs`, `parallel` | ORCA `%pal` nprocs. |
+
+### `[gaussian]`
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `bin` | `gaussian_bin` | Gaussian executable. |
+| `input` | `input_name`, `input_file`, `gjf` | Generated Gaussian input filename. |
+| `route` | `keywords` | Gaussian route section. |
+| `title` | none | Gaussian title section. |
+| `link0` | `link0_lines` | Extra Link 0 lines. |
+| `extra_sections` | `extra_section`, `sections` | Extra sections after coordinates. |
+| `mem` | `memory` | `%Mem`. |
+| `nprocshared` | `nproc`, `parallel`, `threads` | `%NProcShared`. |
+| `chk` | `checkpoint` | `%Chk`; use `none` or empty string to disable. |
+| `no_chk` | `no_checkpoint` | Disable `%Chk` when true. |
+
+### `[mopac]`
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `bin` | `mopac_bin` | MOPAC executable. |
+| `input` | `input_name`, `input_file`, `mop` | Generated MOPAC input filename. |
+| `keywords` | `keyword_line` | MOPAC keyword line. |
+| `title` | `comment` | MOPAC title/comment line. |
+| `extra_lines` | `extra_section`, `extra_sections` | Extra lines after coordinates. |
+
+### `[openbabel]`
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `bin` | `obabel_bin`, `openbabel_bin` | Open Babel executable. |
+| `args` | `obabel_args` | Raw Open Babel args appended last. |
+| `gen3d` | none | Pass `--gen3d`. |
+| `add_hydrogens` | `hydrogens`, `h` | Pass `-h`. |
+| `delete_hydrogens` | `delete_h`, `d` | Pass `-d`. |
+| `minimize` | `minimise` | Pass `--minimize`. |
+| `ff` | `forcefield`, `force_field` | Force field. |
+| `steps` | none | Minimization steps. |
+| `crit` | `criterion` | Minimization criterion. |
+| `sd` | `steepest_descent` | Use steepest descent. |
+| `newton` | `newton2num` | Use Newton2Num. |
+| `log` | none | Print minimization log. |
+
+### `[ase]`
+
+`[ase]` is shared by `run --backend ase` and `sample --engine ase-md`.
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `python` | `python_bin`, `ase_python` | Python/shell command. |
+| `script` | `runner`, `bridge` | ASE script path. |
+| `result` | `result_xyz`, `output` | Run bridge result XYZ. |
+| `energy_regex` | none | Run bridge energy regex. |
+| `energy_unit` | `energy_units`, `unit` | Run bridge energy unit. |
+| `args` | `sample_args`, `ase_args` | ASE-MD sample args. |
+| `sample_output` | `sampled_output`, `ase_sample_output` | ASE-MD sample output. |
+
+### `[ase_sample]`
+
+`[ase_sample]` overrides ASE-MD sampling only.
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `python` | `python_bin`, `ase_python` | Python/shell command. |
+| `script` | `runner`, `bridge` | ASE sampling script. |
+| `output` | `sample_output`, `sampled_output`, `result` | ASE-MD sample output. |
+| `args` | `ase_args` | ASE-MD sample args. |
+
+## CLI Precedence
+
+Config is loaded first, then command-line options are applied. For example:
+
+```bash
+sayukiclus workflow --config sayuki.toml --xtb-gfn 1 --jobs 16
+```
+
+This keeps the config file reusable while allowing quick experiment-specific
+overrides.
+
+## Path Rules
+
+- Main input/output paths can be relative or absolute.
+- Generated input filenames for backend frame directories must be relative and
+  cannot contain `..`.
+- CREST input and constraint files are copied into the sample work directory.
+- ASE bridge scripts are copied into frame or sample work directories.

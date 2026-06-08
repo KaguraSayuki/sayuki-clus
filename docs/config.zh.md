@@ -1,0 +1,259 @@
+# 配置说明
+
+SayukiClus 可以通过 `--config` 读取轻量 TOML-like 配置文件。命令行参数总是
+覆盖配置文件。
+
+```bash
+sayukiclus workflow --config sayuki.toml --dry-run
+```
+
+完整模板见 `examples/sayuki.toml`。
+
+同一组选项的命令行形式见 [CLI 参考](cli-reference.zh.md)。
+
+## 最小 run 配置
+
+```toml
+[run]
+input = "traj.xyz"
+output = "isomers.xyz"
+backend = "xtb"
+jobs = 8
+resume = true
+
+[xtb]
+gfn = "2"
+opt_level = "tight"
+solvent = "water"
+solvent_model = "alpb"
+
+[isostat]
+mode = "cregen"
+energy_window = 6.0
+rmsd_thresh = 0.25
+report = "isostat-report.txt"
+
+[workflow]
+source = "run"
+output = "cluster.xyz"
+```
+
+## 完整配置段参考
+
+### `[run]`
+
+控制 `sayukiclus run` 和 `workflow --source run`。
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `input` | `input_path` | 输入 multi-frame XYZ。 |
+| `output` | `output_path` | 收集后的输出 XYZ。 |
+| `backend` | 无 | `generic`, `xtb`, `orca`, `gaussian`, `mopac`, `ase`, `openbabel`。 |
+| `command` | `command_template` | 通用 shell 命令模板。 |
+| `result_xyz` | `result` | 每个 frame 目录中的结果 XYZ。 |
+| `workdir` | `work_root` | frame 工作根目录。 |
+| `first` | 无 | 只规划/处理前 N 个 frame。 |
+| `jobs` | 无 | 并行 frame 数。 |
+| `resume` | 无 | 复用已成功 frame 目录。 |
+| `dry_run` | `dry-run` | 只打印计划命令。 |
+| `energy_regex` | 无 | 从 `run.log` 抽取能量。 |
+| `energy_unit` | `energy_units`, `unit` | `hartree`, `kcal/mol`, `kj/mol`, `ev`。 |
+| `charge` | 无 | 覆盖电荷。 |
+| `multiplicity` | `mult` | 覆盖自旋多重度。 |
+| `uhf` | 无 | 覆盖未成对电子数。 |
+
+### `[isostat]`
+
+控制构象集合排序和聚类。
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `input` | `input_path` | standalone `isostat` 输入集合。 |
+| `output` | `output_path` | standalone `isostat` 输出集合。 |
+| `report` | `report_output`, `report_path` | CREGEN-like 文本报告。 |
+| `mode` | 无 | `fast` 或 `cregen`。 |
+| `geom_thresh` | `geom_threshold` | 距离矩阵几何阈值。 |
+| `energy_thresh` | `energy_threshold`, `energy_threshold_kcal` | 重复结构能量阈值，kcal/mol。 |
+| `energy_window` | `energy_window_kcal`, `ewin` | 相对最低能窗口，kcal/mol。 |
+| `rmsd_thresh` | `rmsd_threshold`, `rmsd_threshold_angstrom` | 最佳叠合 RMSD 阈值。 |
+| `rot_thresh` | `rot_threshold`, `rotational_threshold`, `bthr` | 相对转动常数阈值。 |
+| `boltzmann_thresh` | `boltzmann_threshold`, `min_boltzmann_weight` | 最小 Boltzmann 权重。 |
+| `temperature` | `t` | Boltzmann 温度，K。 |
+| `top` | 无 | 排序后只保留前 N 个 cluster。 |
+| `energy_key` | `energy_keys` | XYZ comment 能量 key；可用字符串或数组。 |
+| `subrmsd_atoms` | `subrmsd`, `rmsd_atoms`, `compare_atoms` | 几何/RMSD 比较使用的 1-based 原子列表。 |
+| `pca` | `cluster_analysis` | 在 summary/report 中启用 PCA 坐标。 |
+| `pca_components` | `pccap`, `pc_cap` | PCA 主成分数量。 |
+| `pca_exclude_atoms` | `pcaex`, `pca_exclude` | PCA 中排除的 1-based 原子列表。 |
+| `topology` | `topology_check`, `topology_mode` | `off` 或 `filter`。 |
+| `topology_scale` | `bond_scale` | 成键判断 scale。 |
+| `topology_reference` | `reference`, `reference_topology`, `origin` | 拓扑过滤参考 XYZ。 |
+
+### `[workflow]`
+
+控制一键工作流。
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `source` | `pipeline` | `run` 或 `sample`。 |
+| `output` | `cluster_output` | 最终聚类输出。 |
+| `report` | `report_output`, `report_path` | 最终 `isostat` 报告。 |
+| `isomers_output` | `intermediate_output` | `source = "run"` 的中间输出。 |
+| `sample_output` | `sampled_output` | `source = "sample"` 的中间输出。 |
+
+其他 source 和 `isostat` 选项来自 `[run]`、`[sample]`、后端配置段和
+`[isostat]`。
+
+### `[sample]`
+
+控制 `sayukiclus sample` 和 `workflow --source sample`。
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `input` | `input_path` | 采样输入 XYZ。 |
+| `output` | `output_path` | 收集后的采样 XYZ。 |
+| `workdir` | `work_root` | sample 工作根目录。 |
+| `engine` | 无 | `crest` 或 `ase-md`。 |
+| `threads` | `t` | 传给 sampler 的线程数。 |
+| `charge` | 无 | 分子电荷。 |
+| `uhf` | 无 | 未成对电子数。 |
+| `collect` | 无 | `conformers`, `rotamers`, `both`。 |
+| `conformers_output` | `conformer_output`, `conf_output` | 单独 conformer 输出。 |
+| `rotamers_output` | `rotamer_output`, `rot_output` | 单独 rotamer 输出。 |
+| `dry_run` | `dry-run` | 只打印采样命令。 |
+| `resume` | 无 | 复用已有采样输出。 |
+| `keepdir` | `keep_dir` | 给 CREST 传 `--keepdir`。 |
+| `crest_input` | `crest_input_path`, `input_toml` | CREST TOML input 快捷键。 |
+| `crest_cinp` | `cinp`, `constraints` | CREST constraint input 快捷键。 |
+| `crest_runtype` | `runtype`, `run_type` | CREST runtype 快捷键。 |
+| `ase_python` | `ase_python_bin` | ASE-MD Python/shell 命令。 |
+| `ase_script` | `ase_runner`, `ase_bridge` | ASE 采样脚本。 |
+| `ase_output` | `ase_sample_output`, `ase_sampled_output` | ASE-MD workdir 内输出文件。 |
+| `ase_args` | 无 | 追加给 ASE 脚本的原始参数。 |
+
+### `[crest]`
+
+CREST 采样选项：
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `bin` | `crest_bin` | CREST 可执行程序或命令前缀。 |
+| `args` | `crest_args` | 最后追加的原始 CREST 参数。 |
+| `input` | `input_toml`, `toml` | 复制到 workdir 的 CREST TOML input。 |
+| `cinp` | `constraints`, `constraint_input` | 复制到 workdir 的 CREST 约束输入。 |
+| `runtype` | `run_type` | `v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`。 |
+
+### `[xtb]`
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `bin` | `xtb_bin` | xTB 可执行程序。 |
+| `args` | `xtb_args` | 最后追加的原始 xTB 参数。 |
+| `gfn` | 无 | xTB GFN level。 |
+| `opt_level` | `opt` | xTB 优化等级。 |
+| `acc` | 无 | SCC accuracy。 |
+| `etemp` | 无 | 电子温度。 |
+| `cycles` | 无 | 优化 cycles。 |
+| `parallel` | 无 | xTB `-P` 进程数。 |
+| `solvent_model` | 无 | `alpb` 或 `gbsa`。 |
+| `solvent` | 无 | 隐式溶剂名。 |
+| `solvent_reference` | 无 | 额外 solvation reference token。 |
+| `input` | `xcontrol` | xTB input/xcontrol 文件。 |
+| `namespace` | 无 | xTB namespace。 |
+| `strict` | 无 | 传 xTB `--strict`。 |
+| `copy_input` | `copy` | 传 xTB `--copy`。 |
+| `no_restart` | `norestart` | 传 xTB `--norestart`。 |
+
+### `[orca]`
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `bin` | `orca_bin` | ORCA 可执行程序。 |
+| `input` | `input_name`, `input_file` | 生成的 ORCA 输入文件名。 |
+| `keywords` | `simple_input` | ORCA simple input 行。 |
+| `blocks` | `extra_blocks` | 额外 ORCA blocks。 |
+| `pal` | `nprocs`, `parallel` | ORCA `%pal` nprocs。 |
+
+### `[gaussian]`
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `bin` | `gaussian_bin` | Gaussian 可执行程序。 |
+| `input` | `input_name`, `input_file`, `gjf` | 生成的 Gaussian 输入文件名。 |
+| `route` | `keywords` | Gaussian route section。 |
+| `title` | 无 | Gaussian title section。 |
+| `link0` | `link0_lines` | 额外 Link 0 行。 |
+| `extra_sections` | `extra_section`, `sections` | 坐标后的额外 section。 |
+| `mem` | `memory` | `%Mem`。 |
+| `nprocshared` | `nproc`, `parallel`, `threads` | `%NProcShared`。 |
+| `chk` | `checkpoint` | `%Chk`；设为 `none` 或空字符串可关闭。 |
+| `no_chk` | `no_checkpoint` | 为 true 时关闭 `%Chk`。 |
+
+### `[mopac]`
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `bin` | `mopac_bin` | MOPAC 可执行程序。 |
+| `input` | `input_name`, `input_file`, `mop` | 生成的 MOPAC 输入文件名。 |
+| `keywords` | `keyword_line` | MOPAC keyword line。 |
+| `title` | `comment` | MOPAC title/comment。 |
+| `extra_lines` | `extra_section`, `extra_sections` | 坐标后的额外行。 |
+
+### `[openbabel]`
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `bin` | `obabel_bin`, `openbabel_bin` | Open Babel 可执行程序。 |
+| `args` | `obabel_args` | 最后追加的原始 Open Babel 参数。 |
+| `gen3d` | 无 | 传 `--gen3d`。 |
+| `add_hydrogens` | `hydrogens`, `h` | 传 `-h`。 |
+| `delete_hydrogens` | `delete_h`, `d` | 传 `-d`。 |
+| `minimize` | `minimise` | 传 `--minimize`。 |
+| `ff` | `forcefield`, `force_field` | 力场。 |
+| `steps` | 无 | 最小化步数。 |
+| `crit` | `criterion` | 最小化收敛阈值。 |
+| `sd` | `steepest_descent` | 使用 steepest descent。 |
+| `newton` | `newton2num` | 使用 Newton2Num。 |
+| `log` | 无 | 打印最小化日志。 |
+
+### `[ase]`
+
+`[ase]` 同时作用于 `run --backend ase` 和 `sample --engine ase-md`。
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `python` | `python_bin`, `ase_python` | Python/shell 命令。 |
+| `script` | `runner`, `bridge` | ASE 脚本路径。 |
+| `result` | `result_xyz`, `output` | run bridge 结果 XYZ。 |
+| `energy_regex` | 无 | run bridge 能量 regex。 |
+| `energy_unit` | `energy_units`, `unit` | run bridge 能量单位。 |
+| `args` | `sample_args`, `ase_args` | ASE-MD 采样参数。 |
+| `sample_output` | `sampled_output`, `ase_sample_output` | ASE-MD 采样输出。 |
+
+### `[ase_sample]`
+
+`[ase_sample]` 只覆盖 ASE-MD sampling。
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `python` | `python_bin`, `ase_python` | Python/shell 命令。 |
+| `script` | `runner`, `bridge` | ASE 采样脚本。 |
+| `output` | `sample_output`, `sampled_output`, `result` | ASE-MD 采样输出。 |
+| `args` | `ase_args` | ASE-MD 采样参数。 |
+
+## CLI 覆盖规则
+
+配置文件先加载，命令行参数后应用。例如：
+
+```bash
+sayukiclus workflow --config sayuki.toml --xtb-gfn 1 --jobs 16
+```
+
+这样可以保留可复用配置，同时快速覆盖某次实验的参数。
+
+## 路径规则
+
+- 主输入/输出路径可以是相对路径或绝对路径。
+- 后端在 frame 目录中生成的输入文件名必须是相对路径，且不能包含 `..`。
+- CREST input 和 constraint 文件会被复制到 sample 工作目录。
+- ASE bridge 脚本会被复制到 frame 或 sample 工作目录。

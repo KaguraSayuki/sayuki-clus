@@ -40,11 +40,17 @@ adapter track.
   generic scheduler.
 - `docs/backend-research.md`: notes from official xTB/CREST docs and the
   current backend roadmap.
-- `docs/usage.md`: user-facing command examples. Keep bulky CLI examples here,
-  not in the README.
-- `docs/backends.md`: user-facing backend preset details for xTB, ORCA,
-  Gaussian, MOPAC, Open Babel, CREST sampling, ASE, and deferred MLFF
-  backends.
+- `docs/cli-reference.en.md` and `docs/cli-reference.zh.md`: complete
+  user-facing option reference. Keep these aligned with `sayukiclus --help`
+  whenever CLI flags change.
+- `docs/user-guide.en.md` and `docs/user-guide.zh.md`: primary scenario-driven
+  user guides. Keep practical recommendations here.
+- `docs/backends.en.md` and `docs/backends.zh.md`: primary backend behavior
+  guides for xTB, ORCA, Gaussian, MOPAC, Open Babel, CREST sampling, ASE, and
+  deferred MLFF backends.
+- `docs/usage.md` and `docs/backends.md`: older supplemental English examples.
+  Keep them consistent enough to avoid contradiction, but prefer the bilingual
+  docs for new content.
 - `docs/packaging.md`: release artifact and private-repository installation
   notes.
 - `docs/mlff-roadmap.md`: ASE/MAPLE MLFF integration plan.

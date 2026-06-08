@@ -1,0 +1,209 @@
+# 后端说明
+
+SayukiClus 通过小型 adapter 调用外部程序。调度器保持通用；后端模块只负责准
+备输入、构造命令、提取能量和收集结果。
+
+所有 backend flag、默认值、别名和校验规则见 [CLI 参考](cli-reference.zh.md)。
+本页重点说明各后端适合做什么。
+
+## 后端选择
+
+| 需求 | 推荐后端 | 说明 |
+| --- | --- | --- |
+| 便宜几何优化和第一轮构象清理 | xTB | 最适合先打通 `traj.xyz -> isomers.xyz`。 |
+| 从单个结构做成熟构象采样 | `sample` 调 CREST | 用 `sample` 或 `workflow --source sample`，不是 `run`。 |
+| 高级 DFT、后 HF、TDDFT 或生产单点 | ORCA 或 Gaussian | 如果目标能量不是默认解析的 total energy，用 `--energy-regex`。 |
+| 传统半经验流程 | MOPAC | 默认把 heat of formation 当 kcal/mol 处理。 |
+| 格式转换、加/删氢、力场预优化 | Open Babel | 适合作准备步骤，不适合作最终电子能量排序。 |
+| 自定义 calculator、MLFF、实验性采样/优化 | ASE bridge 或 ASE-MD | 用户脚本负责化学逻辑，SayukiClus 负责调度和收集。 |
+
+## 通用命令
+
+不支持的程序可以先走通用命令：
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --command "cp input.xyz result.xyz && echo E=-1.0" \
+  --result-xyz result.xyz \
+  --energy-regex 'E=([-+0-9.]+)'
+```
+
+默认捕获能量单位是 Hartree。需要时使用 `--energy-unit ev`、
+`--energy-unit kcal/mol` 或 `--energy-unit kj/mol`。
+
+## xTB
+
+xTB preset 执行 `xtb input.xyz --opt ...`，收集 `xtbopt.xyz`，并提取
+`TOTAL ENERGY`。
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --backend xtb \
+  --xtb-gfn 2 \
+  --xtb-opt-level tight \
+  --xtb-solvent water \
+  --xtb-solvent-model alpb \
+  --jobs 8
+```
+
+适合便宜预筛、溶剂敏感的构象排序，以及高级单点前的半经验清理。注意总并行：
+`--jobs 8 --xtb-parallel 4` 大约会请求 32 个核心。
+
+## ORCA
+
+ORCA preset 写出 `orca.inp`，执行 `orca orca.inp`，收集 `orca.xyz`，并提取
+`FINAL SINGLE POINT ENERGY`。
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --backend orca \
+  --orca-keywords "B97-3c Opt XYZFILE" \
+  --orca-pal 8
+```
+
+如果 `--orca-keywords` 中没有 `XYZFILE`，SayukiClus 会自动补上。
+
+适合 DFT、double-hybrid、local correlation 等生产优化或单点。方法、基组、
+`Opt` 或单点设置写在 `--orca-keywords`；多行 `%scf`、溶剂等控制写在
+`--orca-blocks`。
+
+## Gaussian
+
+Gaussian preset 写出 `gaussian.gjf`，执行 `g16 < gaussian.gjf`，提取常见
+SCF/MPn/CC/TDDFT 能量，并从最后一个 orientation block 恢复优化坐标。
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --backend gaussian \
+  --gaussian-route "MP2/6-31G(d) Opt" \
+  --gaussian-mem 8GB \
+  --gaussian-nprocshared 8 \
+  --gaussian-chk frame.chk
+```
+
+如果 Gaussian 没有可解析坐标，SayukiClus 会把输入几何作为 single-point
+fallback 写出。包含 `Error termination` 的日志会使该 frame 失败。
+
+如果目标能量是 ONIOM、热化学、某个特定激发态或其他非默认量，请使用自定义
+`--energy-regex`。
+
+后续可能要频率、重启或轨道分析时保留 `%Chk`。只有存储策略要求时才使用
+`--gaussian-no-chk`。后 HF 和 TDDFT 任务建议先用一个 frame dry-run，确认
+`run.log` 中解析的是想要的能量。
+
+## MOPAC
+
+MOPAC preset 写出 `mopac.mop`，运行 MOPAC，捕获 `mopac.out` 和 `mopac.arc`，
+收集 `mopac.xyz`，并把 `FINAL HEAT OF FORMATION` 从 kcal/mol 转成 Hartree。
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --backend mopac \
+  --mopac-keywords "PM7 PRECISE"
+```
+
+适合需要兼容既有半经验流程的场景。日志中出现 abandoned 或 SCF 失败时，
+SayukiClus 会把该 frame 标为失败。
+
+## Open Babel
+
+Open Babel preset 用于格式转换、氢处理、3D 坐标生成和力场预优化。它不设置默
+认电子能量 regex。
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o preopt.xyz \
+  --backend openbabel \
+  --obabel-gen3d \
+  --obabel-minimize \
+  --obabel-ff MMFF94 \
+  --obabel-steps 1500
+```
+
+适合 xTB 或量化计算前的输入清理。除非明确采用力场模型，否则不要把力场能量当
+最终构象布居。
+
+## ASE Bridge
+
+`run --backend ase` 用于用户提供的优化或单点脚本。脚本会被复制到每个 frame
+目录，并收到：
+
+- `SAYUKICLUS_INPUT`
+- `SAYUKICLUS_OUTPUT`
+- `SAYUKICLUS_CHARGE`
+- `SAYUKICLUS_MULTIPLICITY`
+- `SAYUKICLUS_UHF`
+- `SAYUKICLUS_FRAME_INDEX`
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --backend ase \
+  --ase-python python3 \
+  --ase-script ase_runner.py \
+  --ase-result ase.xyz
+```
+
+默认 ASE 日志能量行是 `ASE_ENERGY=...` 或 `ASE_ENERGY: ...`，单位按 eV 处
+理。
+
+当每个输入 frame 都要独立优化或单点时使用 run bridge。早期 MLFF calculator
+目前也建议先通过这个入口接入。
+
+## CREST Sampling
+
+CREST 是采样来源，不是逐帧优化后端。
+
+```bash
+sayukiclus sample \
+  -i input.xyz \
+  -o sampled.xyz \
+  --engine crest \
+  --crest-bin crest \
+  --crest-runtype v3 \
+  --collect conformers
+```
+
+收集目标：
+
+- `crest_conformers.xyz`
+- `crest_rotamers.xyz`
+
+`--crest-input` 和 `--crest-cinp` 会把文件复制到 sample 工作目录。
+
+## ASE-MD Sampling
+
+`sample --engine ase-md` 运行用户提供的采样脚本，并收集脚本输出。
+
+```bash
+sayukiclus sample \
+  -i input.xyz \
+  -o sampled.xyz \
+  --engine ase-md \
+  --ase-python python3 \
+  --ase-script ase_sampler.py \
+  --ase-output ase_sampled.xyz
+```
+
+采样脚本会收到 `SAYUKICLUS_INPUT`、`SAYUKICLUS_OUTPUT`、
+`SAYUKICLUS_CHARGE`、`SAYUKICLUS_UHF`，以及可选的 `SAYUKICLUS_THREADS`。
+
+当 ASE 负责生成构象，而不是只优化已有 frame 时，使用 ASE-MD。采样脚本应把
+multi-frame XYZ 写到 `SAYUKICLUS_OUTPUT`。
+
+## 暂缓后端
+
+MAPLE 等其接口更稳定后再实现。Shermo 和 Molclus `gentor`/`genmer` 对齐在
+`Plan.md` 中单独跟踪。
