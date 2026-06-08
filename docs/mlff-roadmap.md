@@ -101,8 +101,8 @@ generation separate from per-frame optimization while still feeding the same
 - [ ] Add `[maple]` config support.
 - [ ] Generate `maple.inp` with `#model`, optional `#device`, task header, and
   an `XYZ input.xyz` coordinate reference.
-- [ ] Support `--maple-task sp|opt|freq|ts|irc|scan` initially validating only
-  `sp` and `opt` for collection.
+- [ ] Support `--maple-task` values `sp`, `opt`, `freq`, `ts`, `irc`, and
+  `scan`, initially validating only `sp` and `opt` for collection.
 - [ ] Support optimization controls: method, level, max iterations, and
   trajectory writing.
 - [ ] Collect `*_opt.xyz` for optimization and fall back to input geometry for

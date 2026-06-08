@@ -92,7 +92,7 @@ production validation, and the planned MLFF adapter track.
   using energy plus sorted distance-matrix fingerprints, computes Boltzmann
   weights, and writes `cluster.xyz`. It also has optional energy-window, RMSD,
   rotational-constant, Boltzmann-weight, and topology filters for CREGEN-like
-  cleanup and deduplication. `--mode fast|cregen` is available; `cregen`
+  cleanup and deduplication. `--mode` accepts `fast` and `cregen`; `cregen`
   currently marks the richer sorting path without changing cluster behavior.
   `--topology-reference <xyz>` can compare candidate structures against an
   explicit reference/origin structure instead of the minimum-energy input frame.
@@ -121,7 +121,8 @@ production validation, and the planned MLFF adapter track.
   `--conformers-output` / `--rotamers-output` paths are supported.
   It supports `[sample]` and `[crest]` config, CREST TOML input copying via
   `--crest-input`, constraint copying via `--crest-cinp`, and structured
-  `--crest-runtype v3|v4|nci|entropy|screen|mdopt`.
+  `--crest-runtype` values `v3`, `v4`, `nci`, `entropy`, `screen`, and
+  `mdopt`.
   It also supports `--engine ase-md`, `[ase_sample]`, and
   `SAYUKICLUS_INPUT` / `SAYUKICLUS_OUTPUT` style script metadata.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
@@ -148,7 +149,8 @@ production validation, and the planned MLFF adapter track.
   blocks, generated input filename, and `%pal nprocs`.
 - `--backend gaussian`: initial route-agnostic Gaussian job preset for `run`
   and `workflow`. It writes `gaussian.gjf`, runs `g16 < gaussian.gjf`, keeps
-  `%Chk=gaussian.chk` by default, parses the last Gaussian orientation table
+  `%Chk=gaussian.chk` unless `--gaussian-no-chk` is used, parses the last
+  Gaussian orientation table
   into `gaussian.xyz` when available, falls back to input geometry for
   single-point jobs, extracts the last common SCF/MP2-5/CC/TDDFT electronic
   energy, and treats `Error termination` in `run.log` as a failed frame. Use
@@ -158,7 +160,7 @@ production validation, and the planned MLFF adapter track.
   writes `mopac.mop`, runs `mopac mopac.mop`, reads `mopac.out`/`mopac.arc`
   through `run.log`, recovers final coordinates into `mopac.xyz`, injects
   `CHARGE`, `MS`, and `UHF` keywords when not already provided, and converts
-  the default `FINAL HEAT OF FORMATION` kcal/mol value to Hartree before
+  the built-in `FINAL HEAT OF FORMATION` kcal/mol value to Hartree before
   writing collected XYZ comments. Use `--energy-unit` when a custom
   `--energy-regex` captures eV, kJ/mol, or Hartree.
 - `--backend openbabel` / `--backend obabel`: initial Open Babel
@@ -166,14 +168,14 @@ production validation, and the planned MLFF adapter track.
   `obabel input.xyz -O obabel.xyz ...`, collects `obabel.xyz`, and exposes
   `--obabel-gen3d`, hydrogen controls, `--obabel-minimize`, `--obabel-ff`,
   `--obabel-steps`, `--obabel-crit`, `--obabel-sd`, `--obabel-newton`,
-  `--obabel-log`, and `--obabel-args`. It does not define a default electronic
-  energy regex.
+  `--obabel-log`, and `--obabel-args`. It does not define an electronic energy
+  regex for this adapter.
 - `--backend ase`: first MLFF bridge backend for per-frame optimization or
   single-point scripts. It copies a user-provided bridge script into each frame
   directory, sets `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`,
   `SAYUKICLUS_CHARGE`, `SAYUKICLUS_MULTIPLICITY`, `SAYUKICLUS_UHF`, and
   `SAYUKICLUS_FRAME_INDEX`, runs `--ase-python`, collects `ase.xyz` by
-  default, and treats default `ASE_ENERGY=...` log values as eV.
+  default, and treats built-in `ASE_ENERGY=...` log values as eV.
 - `sample --engine ase-md`: first MLFF sampling bridge. It copies a
   user-provided sampler script into the sample work directory, sets
   `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`, `SAYUKICLUS_CHARGE`,

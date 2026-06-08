@@ -13,7 +13,8 @@
 ## `--command is required unless a backend preset supplies one`
 
 你运行了 `run`，但既没有提供通用命令，也没有选择已知后端。添加 `--command`，
-或设置 `--backend xtb|orca|gaussian|mopac|ase|openbabel`。
+或把 `--backend` 设为 `xtb`、`orca`、`gaussian`、`mopac`、`ase` 或
+`openbabel`。
 
 ## `expected sample output not found`
 
@@ -44,7 +45,8 @@
 --energy-regex 'FINAL ENERGY = ([-+0-9.EeDd]+)'
 ```
 
-如果捕获值不是 Hartree，设置 `--energy-unit hartree|kcal/mol|kj/mol|ev`。
+如果捕获值不是 Hartree，把 `--energy-unit` 设为 `hartree`、`kcal/mol`、
+`kj/mol` 或 `ev`。
 
 Gaussian post-HF 和 TDDFT 的常见输出已有默认覆盖，但特殊方法仍可能需要自定
 义 regex。

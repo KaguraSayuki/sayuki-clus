@@ -66,7 +66,8 @@ Current next target:
 - [x] Phase 3 `--crest-input`, `--crest-cinp`, and `--crest-runtype`
   implemented.
 - [ ] Phase 3 real CREST TOML/constraint server validation completed.
-- [x] Phase 4 explicit `isostat --mode fast|cregen` implemented.
+- [x] Phase 4 explicit `isostat --mode` values `fast` and `cregen`
+  implemented.
 - [x] Phase 4 explicit `--topology-reference` implemented.
 - [x] Phase 4 conformer/rotamer split outputs implemented.
 - [x] Phase 4 `sample -> isostat` workflow path implemented.
@@ -197,7 +198,7 @@ sayukiclus sample \
 - [x] `--dry-run` control implemented.
 - [x] `--resume` control implemented.
 - [x] `--keepdir` control implemented.
-- [x] `--collect conformers|rotamers|both` control implemented.
+- [x] `--collect` values `conformers`, `rotamers`, and `both` implemented.
 - [x] Initial collection prefers `crest_conformers.xyz`.
 - [x] Rotamer collection from `crest_rotamers.xyz` is supported.
 - [x] Collected frame comments and extracted energies are preserved when
@@ -216,7 +217,8 @@ sayukiclus sample \
 - [x] Keep CLI options overriding config values.
 - [x] Support `--crest-input input.toml`.
 - [x] Support `--crest-cinp constraints.inp`.
-- [x] Support `--crest-runtype v3|v4|nci|entropy|screen|mdopt`.
+- [x] Support `--crest-runtype` values `v3`, `v4`, `nci`, `entropy`,
+  `screen`, and `mdopt`.
 - [x] Support `--crest-args "..."`.
 - [x] Resolve or copy relative input, TOML, and constraint paths before
   entering `.sayukiclus/sample-*` so sampling works from arbitrary
@@ -233,7 +235,7 @@ sayukiclus sample \
 
 ### Phase 4: CREGEN Parity Improvements
 
-- [x] Status: explicit `--mode fast|cregen` entry points implemented.
+- [x] Status: explicit `--mode` values `fast` and `cregen` implemented.
 - [x] Status: reference/origin topology implemented.
 - [x] Status: conformer/rotamer split outputs implemented.
 - [x] Status: optional reports implemented.

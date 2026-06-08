@@ -20,8 +20,8 @@ sayukiclus run \
 ```
 
 Use this path for unsupported programs or workflows that already know how to
-write a result XYZ. Use `--energy-unit hartree|kcal/mol|kj/mol|ev` when the
-captured energy is not Hartree.
+write a result XYZ. Use `--energy-unit` with `hartree`, `kcal/mol`, `kj/mol`,
+or `ev` when the captured energy is not Hartree.
 
 ## xTB
 
@@ -82,9 +82,9 @@ sayukiclus run \
   --gaussian-chk frame.chk
 ```
 
-The Gaussian preset writes `gaussian.gjf` and runs `g16 < gaussian.gjf`. It
-keeps `%Chk=gaussian.chk` by default; use `--gaussian-chk <name>` to choose the
-checkpoint name or `--gaussian-no-chk` to omit `%Chk`.
+The Gaussian preset writes `gaussian.gjf` and runs `g16 < gaussian.gjf`.
+SayukiClus writes `%Chk=gaussian.chk` unless `--gaussian-chk <name>` changes
+the checkpoint name or `--gaussian-no-chk` omits `%Chk`.
 
 For optimization jobs, SayukiClus parses the last `Standard orientation` or
 `Input orientation` block in `run.log` and writes `gaussian.xyz`. For single
@@ -92,11 +92,12 @@ points or logs without parseable coordinates, it falls back to the input
 geometry and still records the extracted energy. Logs containing
 `Error termination` are treated as failed frames.
 
-The default Gaussian energy regex takes the last common SCF/DFT `SCF Done`,
-MP2/MP3 `EUMP2`/`EUMP3`, MP4, MP5, CCSD `E(CORR)`, CCSD(T), or TDDFT
-`Total Energy, E(TD-HF/TD-DFT)` value. Use `--energy-regex` for ONIOM,
-state-averaged methods, thermochemistry/Gibbs values, unusual post-HF output,
-or any workflow where the desired energy is not the final electronic energy.
+The SayukiClus Gaussian adapter's built-in energy patterns take the last common
+SCF/DFT `SCF Done`, MP2/MP3 `EUMP2`/`EUMP3`, MP4, MP5, CCSD `E(CORR)`,
+CCSD(T), or TDDFT `Total Energy, E(TD-HF/TD-DFT)` value. Use
+`--energy-regex` for ONIOM, state-averaged methods, thermochemistry/Gibbs
+values, unusual post-HF output, or any workflow where the desired energy is not
+the final electronic energy.
 
 ## MOPAC
 
@@ -113,9 +114,9 @@ sayukiclus run \
 
 The MOPAC preset writes `mopac.mop`, runs `mopac mopac.mop`, captures
 `mopac.out`/`mopac.arc` into `run.log` when present, and writes `mopac.xyz`
-from the final parseable MOPAC coordinate block. The default energy target is
-`FINAL HEAT OF FORMATION` in kcal/mol, which SayukiClus converts to Hartree
-before writing `E=...` into collected XYZ comments.
+from the final parseable MOPAC coordinate block. The SayukiClus MOPAC adapter
+targets `FINAL HEAT OF FORMATION` in kcal/mol and converts it to Hartree before
+writing `E=...` into collected XYZ comments.
 
 Use `--energy-unit ev`, `--energy-unit kj/mol`, or `--energy-unit hartree` if a
 custom `--energy-regex` captures a different quantity.
@@ -159,10 +160,11 @@ Bridge scripts receive:
 - `SAYUKICLUS_UHF`
 - `SAYUKICLUS_FRAME_INDEX`
 
-By default SayukiClus extracts `ASE_ENERGY=...` or `ASE_ENERGY: ...` from
+The SayukiClus ASE adapter extracts `ASE_ENERGY=...` or `ASE_ENERGY: ...` from
 `run.log` and treats the captured value as eV, matching ASE's usual
-`get_potential_energy()` convention. Use `--ase-energy-regex` and
-`--ase-energy-unit hartree|kcal/mol|kj/mol|ev` for other log formats.
+`get_potential_energy()` convention. Use `--ase-energy-regex` and an explicit
+`--ase-energy-unit` value such as `hartree`, `kcal/mol`, `kj/mol`, or `ev` for
+other log formats.
 
 The bridge is intentionally an optimization/single-point adapter. ASE sampling
 is exposed separately through `sample --engine ase-md` so conformer generation
@@ -211,8 +213,9 @@ sayukiclus run \
 The Open Babel preset runs `obabel input.xyz -O obabel.xyz ...` inside each
 frame directory and collects `obabel.xyz`. It is intended for coordinate
 conversion, hydrogen handling, 3D coordinate generation, and force-field
-preoptimization. It does not set a default electronic-energy regex; use it as a
-preprocessing stage or provide explicit energies before running `isostat`.
+preoptimization. SayukiClus does not set an electronic-energy regex for this
+adapter; use it as a preprocessing stage or provide explicit energies before
+running `isostat`.
 
 Useful controls include `--obabel-gen3d`, `--obabel-add-hydrogens`,
 `--obabel-delete-hydrogens`, `--obabel-minimize`, `--obabel-ff`,

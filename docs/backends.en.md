@@ -14,8 +14,8 @@ good for.
 | --- | --- | --- |
 | Cheap geometry optimization and first conformer cleanup | xTB | Best first target for `traj.xyz -> isomers.xyz`. |
 | Established conformer sampling from one structure | CREST via `sample` | Use `sample` or `workflow --source sample`, not `run`. |
-| High-level DFT, post-HF, TDDFT, or production single points | ORCA or Gaussian | Use `--energy-regex` when the desired energy is not the default parsed total. |
-| Semiempirical legacy workflows | MOPAC | Energies default to heat of formation in kcal/mol. |
+| High-level DFT, post-HF, TDDFT, or production single points | ORCA or Gaussian | Use `--energy-regex` when the desired energy is not the SayukiClus adapter's parsed total energy. |
+| Semiempirical legacy workflows | MOPAC | The SayukiClus MOPAC adapter treats heat of formation as kcal/mol before conversion to Hartree. |
 | Format conversion, hydrogen handling, and force-field preoptimization | Open Babel | Good preparation step, not final electronic ranking. |
 | Custom calculators, MLFF, or experimental sampling/optimization | ASE bridge or ASE-MD | User script owns the chemistry; SayukiClus owns scheduling and collection. |
 
@@ -32,7 +32,8 @@ sayukiclus run \
   --energy-regex 'E=([-+0-9.]+)'
 ```
 
-Captured energies are Hartree by default. Use `--energy-unit ev`,
+The generic `run` path treats captured energies as Hartree unless
+`--energy-unit` is set. Use `--energy-unit ev`,
 `--energy-unit kcal/mol`, or `--energy-unit kj/mol` when needed.
 
 ## xTB
@@ -100,8 +101,8 @@ geometry as a single-point fallback. Logs containing `Error termination` fail
 the frame.
 
 Use a custom `--energy-regex` when the desired energy is ONIOM,
-thermochemistry, a state-specific excited-state value, or another non-default
-quantity.
+thermochemistry, a state-specific excited-state value, or another quantity not
+covered by the SayukiClus Gaussian adapter's built-in energy patterns.
 
 Keep `%Chk` when follow-up frequency, restart, or orbital analysis is likely.
 Use `--gaussian-no-chk` only when storage policy demands it. For post-HF and
@@ -129,7 +130,8 @@ frames.
 ## Open Babel
 
 The Open Babel preset is for conversion, hydrogen handling, 3D generation, and
-force-field preoptimization. It does not set a default electronic-energy regex.
+force-field preoptimization. SayukiClus does not set an electronic-energy regex
+for this adapter.
 
 ```bash
 sayukiclus run \
@@ -168,8 +170,8 @@ sayukiclus run \
   --ase-result ase.xyz
 ```
 
-Default ASE log energy lines are `ASE_ENERGY=...` or `ASE_ENERGY: ...`, treated
-as eV.
+The SayukiClus ASE adapter recognizes `ASE_ENERGY=...` or `ASE_ENERGY: ...` in
+logs and treats those values as eV.
 
 Use the run bridge when each input frame should be optimized or evaluated
 independently. This is the current recommended integration point for early

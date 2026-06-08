@@ -12,8 +12,8 @@ SayukiClus 通过小型 adapter 调用外部程序。调度器保持通用；后
 | --- | --- | --- |
 | 便宜几何优化和第一轮构象清理 | xTB | 最适合先打通 `traj.xyz -> isomers.xyz`。 |
 | 从单个结构做成熟构象采样 | `sample` 调 CREST | 用 `sample` 或 `workflow --source sample`，不是 `run`。 |
-| 高级 DFT、后 HF、TDDFT 或生产单点 | ORCA 或 Gaussian | 如果目标能量不是默认解析的 total energy，用 `--energy-regex`。 |
-| 传统半经验流程 | MOPAC | 默认把 heat of formation 当 kcal/mol 处理。 |
+| 高级 DFT、后 HF、TDDFT 或生产单点 | ORCA 或 Gaussian | 如果目标能量不是 SayukiClus adapter 内置解析的 total energy，用 `--energy-regex`。 |
+| 传统半经验流程 | MOPAC | SayukiClus MOPAC adapter 会先把 heat of formation 当 kcal/mol，再转换为 Hartree。 |
 | 格式转换、加/删氢、力场预优化 | Open Babel | 适合作准备步骤，不适合作最终电子能量排序。 |
 | 自定义 calculator、MLFF、实验性采样/优化 | ASE bridge 或 ASE-MD | 用户脚本负责化学逻辑，SayukiClus 负责调度和收集。 |
 
@@ -30,8 +30,8 @@ sayukiclus run \
   --energy-regex 'E=([-+0-9.]+)'
 ```
 
-默认捕获能量单位是 Hartree。需要时使用 `--energy-unit ev`、
-`--energy-unit kcal/mol` 或 `--energy-unit kj/mol`。
+generic `run` 路径在未设置 `--energy-unit` 时把捕获能量当 Hartree。需要时使用
+`--energy-unit ev`、`--energy-unit kcal/mol` 或 `--energy-unit kj/mol`。
 
 ## xTB
 
@@ -92,8 +92,8 @@ sayukiclus run \
 如果 Gaussian 没有可解析坐标，SayukiClus 会把输入几何作为 single-point
 fallback 写出。包含 `Error termination` 的日志会使该 frame 失败。
 
-如果目标能量是 ONIOM、热化学、某个特定激发态或其他非默认量，请使用自定义
-`--energy-regex`。
+如果目标能量是 ONIOM、热化学、某个特定激发态，或不在 SayukiClus Gaussian
+adapter 内置能量模式中的其他量，请使用自定义 `--energy-regex`。
 
 后续可能要频率、重启或轨道分析时保留 `%Chk`。只有存储策略要求时才使用
 `--gaussian-no-chk`。后 HF 和 TDDFT 任务建议先用一个 frame dry-run，确认
@@ -117,8 +117,8 @@ SayukiClus 会把该 frame 标为失败。
 
 ## Open Babel
 
-Open Babel preset 用于格式转换、氢处理、3D 坐标生成和力场预优化。它不设置默
-认电子能量 regex。
+Open Babel preset 用于格式转换、氢处理、3D 坐标生成和力场预优化。SayukiClus
+不会为这个 adapter 设置电子能量 regex。
 
 ```bash
 sayukiclus run \
@@ -156,8 +156,8 @@ sayukiclus run \
   --ase-result ase.xyz
 ```
 
-默认 ASE 日志能量行是 `ASE_ENERGY=...` 或 `ASE_ENERGY: ...`，单位按 eV 处
-理。
+SayukiClus ASE adapter 默认识别日志中的 `ASE_ENERGY=...` 或
+`ASE_ENERGY: ...`，并按 eV 处理。
 
 当每个输入 frame 都要独立优化或单点时使用 run bridge。早期 MLFF calculator
 目前也建议先通过这个入口接入。

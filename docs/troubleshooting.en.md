@@ -13,7 +13,8 @@ Release binaries do not require Cargo on servers.
 ## `--command is required unless a backend preset supplies one`
 
 You selected `run` without a generic command or known backend preset. Add
-`--command`, or set `--backend xtb|orca|gaussian|mopac|ase|openbabel`.
+`--command`, or set `--backend` to `xtb`, `orca`, `gaussian`, `mopac`, `ase`,
+or `openbabel`.
 
 ## `expected sample output not found`
 
@@ -44,11 +45,11 @@ Use `--energy-regex` with a capture group:
 --energy-regex 'FINAL ENERGY = ([-+0-9.EeDd]+)'
 ```
 
-Set `--energy-unit hartree|kcal/mol|kj/mol|ev` if the captured value is not
-Hartree.
+Set `--energy-unit` to `hartree`, `kcal/mol`, `kj/mol`, or `ev` if the captured
+value is not Hartree.
 
-Gaussian post-HF and TDDFT outputs are partially covered by default, but
-method-specific energies may still need custom regexes.
+The SayukiClus Gaussian adapter has built-in patterns for common post-HF and
+TDDFT outputs, but method-specific energies may still need custom regexes.
 
 ## Gaussian Frame Fails
 

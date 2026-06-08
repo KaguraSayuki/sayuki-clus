@@ -14,6 +14,10 @@ page explains defaults, accepted values, and when an option is useful.
   executable.
 - Energy values written by `run` are normalized to Hartree in XYZ comments.
   `isostat` reports energy differences in kcal/mol.
+- In option tables, "SayukiClus default" means the CLI sets that value.
+  "xTB/CREST/Open Babel internal default" means SayukiClus omits the
+  corresponding flag and lets the external program decide. "Source-derived"
+  means the value follows the selected `--source` stage.
 - Atom lists are 1-based. Use commas, spaces, and ranges such as `1-6,9,12`.
 - In `isostat` and `workflow`, `-T` means temperature. In `sample`, `-T` is an
   alias for `--threads`.
@@ -51,7 +55,7 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 | `-i`, `--input <PATH>` | `isomers.xyz` | Input multi-frame XYZ. | Use explicit paths in scripted workflows. |
 | `-o`, `--output <PATH>` | `cluster.xyz` | Output clustered XYZ. | Use a run-specific name when comparing thresholds. |
 | `--report <PATH>`, `--report-output <PATH>` | none | Write a text report with filters, representatives, members, and weights. | Recommended for serious runs and later review. |
-| `--mode <fast|cregen>` | `fast` | Select sorter mode label. Current behavior keeps the fast distance-matrix path while enabling CREGEN-like reporting/filter options. | Use `cregen` when documenting CREST/CREGEN-style cleanup. |
+| `--mode <MODE>` | `fast` | Select sorter mode label. Accepted values: `fast`, `cregen`. Current behavior keeps the fast distance-matrix path while enabling CREGEN-like reporting/filter options. | Use `cregen` when documenting CREST/CREGEN-style cleanup. |
 | `--geom-thresh <VALUE>` | `0.1` | Distance-matrix geometry threshold in Angstrom. | Tighten for rigid molecules; loosen when noisy optimizations split duplicates. |
 | `--energy-thresh <VALUE>` | `0.25` | Maximum energy difference in kcal/mol for structures to merge as duplicates. | Increase slightly for noisy semiempirical jobs; keep small for high-level single points. |
 | `--energy-window <VALUE>`, `--ewin <VALUE>` | off | Keep only frames within this kcal/mol window from the minimum. | Common CREGEN-like cleanup uses around `6.0`. |
@@ -62,7 +66,7 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 | `--pca-exclude-atoms <LIST>`, `--pcaex`, `--pca-exclude` | off | Exclude atoms from PCA setup. | Ignore counterions, surface atoms, or a fixed scaffold in diagnostic PCA. |
 | `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | off | Relative rotational-constant threshold. | Add to reduce false duplicates for compact molecules with similar distance fingerprints. |
 | `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | off | Drop clusters with Boltzmann weight below fraction `F`. | Use only after energies are reliable; e.g. `0.001` for tiny populations. |
-| `--topology-check <off|filter>`, `--topology` | `off` | Filter structures whose inferred bond graph differs from the reference. | Use after quantum optimizations that may dissociate or rearrange. |
+| `--topology-check <MODE>`, `--topology` | `off` | Filter structures whose inferred bond graph differs from the reference. Accepted values: `off`, `filter`. | Use after quantum optimizations that may dissociate or rearrange. |
 | `--topology-scale <VALUE>`, `--bond-scale` | `1.25` | Bond cutoff scale for topology inference. | Increase only when normal bonds are missed; lowering can over-filter. |
 | `--topology-reference <PATH>`, `--reference`, `--origin` | minimum-energy frame | Reference XYZ for topology filtering. Enables topology filtering if it was off. | Use an initial reactant/product geometry when the minimum frame is not the desired topology. |
 | `-T <VALUE>`, `--temperature <VALUE>` | `298.15` | Temperature in K for Boltzmann weights. | Match the experimental or simulation temperature. |
@@ -95,18 +99,18 @@ sayukiclus run -i traj.xyz -o isomers.xyz --backend xtb --jobs 8
 | `-i`, `--input <PATH>` | `traj.xyz` | Input multi-frame XYZ. | Use for candidate ensembles before optimization. |
 | `-o`, `--output <PATH>` | `isomers.xyz` | Collected multi-frame XYZ. | Use separate names for preopt, opt, and single-point stages. |
 | `--dry-run` | false | Print planned commands without executing them. | Always run before a new backend or server queue. |
-| `--command <COMMAND>` | required for generic | Shell command run inside each frame directory. | Use for unsupported programs or hand-written wrappers. |
+| `--command <COMMAND>` | required with `--backend generic` | Shell command run inside each frame directory. | Use for unsupported programs or hand-written wrappers. |
 | `--backend <NAME>` | `generic` | `generic`, `xtb`, `orca`, `gaussian`, `mopac`, `ase`, `openbabel`; aliases include `g16`, `g09`, `obabel`. | Prefer presets when available because they set result files and energy regexes. |
 | `--charge <N>` | from frame comment or `0` | Override charge for every frame. | Use when XYZ comments do not contain charge. |
 | `--multiplicity <N>`, `--mult <N>` | from frame comment or `1` | Override spin multiplicity. | Needed for radicals, ions, and transition-metal guesses. |
 | `--uhf <N>` | `multiplicity - 1` | Override unpaired electron count. | xTB/CREST-style UHF count may differ from multiplicity convention. |
-| `--result-xyz <PATH>` | `input.xyz`, preset dependent | Result XYZ produced in each frame directory. | Required for generic commands unless the command edits `input.xyz`. |
+| `--result-xyz <PATH>` | generic: `input.xyz`; presets may override | Result XYZ produced in each frame directory. | Required for generic commands unless the command edits `input.xyz`. |
 | `--workdir <PATH>` | `.sayukiclus/run-*` | Work root for frame directories. | Use a stable path with `--resume`. |
 | `--first <N>` | all frames | Process only first `N` frames. | Smoke test a backend before launching all frames. |
 | `--jobs <N>` | `1` | Number of concurrent frame jobs. Must be positive. | Match cores, licenses, or scheduler allocation. |
 | `--resume` | false | Reuse successful frame directories in `--workdir`. | Continue interrupted runs without rerunning completed frames. |
-| `--energy-regex <REGEX>` | preset dependent | Regex with first capture group extracting energy from `run.log`. | Override for nonstandard logs, excited states, thermochemistry, or ONIOM. |
-| `--energy-unit <UNIT>` | `hartree`, preset dependent | Captured energy unit: `hartree`, `kcal/mol`, `kj/mol`, `ev`. | Required when custom regex does not capture Hartree. |
+| `--energy-regex <REGEX>` | chosen backend preset decides | Regex with first capture group extracting energy from `run.log`. | Override for nonstandard logs, excited states, thermochemistry, or ONIOM. |
+| `--energy-unit <UNIT>` | generic: `hartree`; presets may override | Captured energy unit: `hartree`, `kcal/mol`, `kj/mol`, `ev`. | Required when custom regex does not capture Hartree. |
 | `-q`, `--quiet` | false | Suppress status output. | Use in batch scripts. |
 
 Command placeholders for generic commands and presets:
@@ -130,13 +134,13 @@ extracts `TOTAL ENERGY` in Hartree.
 | --- | --- | --- | --- |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB executable. | Set to a module path or wrapper script on servers. |
 | `--xtb-gfn <N>` | none | Pass `--gfn N`. | Use `2` for typical organic conformers, `1` when appropriate for heavier systems. |
-| `--xtb-opt-level <LEVEL>`, `--xtb-opt` | xTB default | Pass `--opt <LEVEL>`. | Use `tight`/`vtight` before final clustering; `loose` for prefilters. |
-| `--xtb-acc <REAL>` | xTB default | Pass `-a`. Lower is tighter. | Tighten if SCF noise affects ranking. |
-| `--xtb-etemp <REAL>` | xTB default | Pass `--etemp`. | Useful for difficult electronic convergence. |
-| `--xtb-cycles <N>` | xTB default | Pass `--cycles`. | Increase for difficult optimizations. |
-| `--xtb-parallel <N>` | xTB default | Pass `-P`. | Coordinate with `--jobs`: total cores are roughly `jobs * xtb_parallel`. |
+| `--xtb-opt-level <LEVEL>`, `--xtb-opt` | xTB internal default | Pass `--opt <LEVEL>`. SayukiClus omits this flag when unset. | Use `tight`/`vtight` before final clustering; `loose` for prefilters. |
+| `--xtb-acc <REAL>` | xTB internal default | Pass `-a`. SayukiClus omits this flag when unset. Lower is tighter. | Tighten if SCF noise affects ranking. |
+| `--xtb-etemp <REAL>` | xTB internal default | Pass `--etemp`. SayukiClus omits this flag when unset. | Useful for difficult electronic convergence. |
+| `--xtb-cycles <N>` | xTB internal default | Pass `--cycles`. SayukiClus omits this flag when unset. | Increase for difficult optimizations. |
+| `--xtb-parallel <N>` | xTB internal default | Pass `-P`. SayukiClus omits this flag when unset. | Coordinate with `--jobs`: total cores are roughly `jobs * xtb_parallel`. |
 | `--xtb-solvent <NAME>` | none | Solvent name for implicit solvent. | Use when conformer ordering depends on solvent. |
-| `--xtb-solvent-model <alpb|gbsa>` | `alpb` if solvent is set | Select solvent model. Requires `--xtb-solvent`. | Keep `alpb` unless you need `gbsa` compatibility. |
+| `--xtb-solvent-model <MODEL>` | `alpb` if solvent is set | Select solvent model. Accepted values: `alpb`, `gbsa`. Requires `--xtb-solvent`. | Keep `alpb` unless you need `gbsa` compatibility. |
 | `--xtb-solvent-reference <REF>` | none | Extra solvation reference token. Requires `--xtb-solvent`. | Use for xTB reference states such as `bar1M`. |
 | `--xtb-input <PATH>` | none | Pass an absolute path to xTB `--input`. | Use for xcontrol constraints or advanced xTB blocks. |
 | `--xtb-namespace <NAME>` | none | Pass `--namespace`. | Avoid file collisions in unusual xTB workflows. |
@@ -183,7 +187,8 @@ Suggested Gaussian scenarios:
 
 - MP2 optimization: `--gaussian-route "MP2/6-31G(d) Opt"` and keep `--gaussian-chk`.
 - TDDFT single point: use a TD route and set `--energy-regex` if you need a
-  specific excited-state value rather than the default parsed total energy.
+  specific excited-state value rather than the SayukiClus Gaussian adapter's
+  built-in total-energy patterns.
 - Failed optimizations: inspect `frame_*/run.log`; frames with `Error
   termination` are failed and can be reviewed with `inspect --failed`.
 
@@ -228,7 +233,8 @@ Environment variables passed to the ASE run script:
 ### Open Babel Options
 
 The Open Babel preset is for conversion, hydrogen handling, 3D generation, and
-force-field preoptimization. It does not set a default energy regex.
+force-field preoptimization. SayukiClus does not set an energy regex for this
+adapter.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
@@ -238,8 +244,8 @@ force-field preoptimization. It does not set a default energy regex.
 | `--obabel-delete-hydrogens`, `--openbabel-delete-hydrogens` | false | Pass `-d`. Cannot combine with add hydrogens. | Remove hydrogens for heavy-atom comparisons. |
 | `--obabel-minimize`, `--openbabel-minimize` | false | Pass `--minimize`. | Run cheap preoptimization. |
 | `--obabel-ff <NAME>`, `--obabel-forcefield`, `--openbabel-ff` | none | Force field for minimization. | Typical values are `MMFF94` or `UFF`. |
-| `--obabel-steps <N>`, `--openbabel-steps` | Open Babel default | Minimization steps. Must be positive. | Increase for rough initial geometries. |
-| `--obabel-crit <VALUE>`, `--openbabel-crit` | Open Babel default | Convergence criterion. | Tighten only for preoptimization consistency. |
+| `--obabel-steps <N>`, `--openbabel-steps` | Open Babel internal default | Minimization steps. SayukiClus omits this flag when unset. Must be positive. | Increase for rough initial geometries. |
+| `--obabel-crit <VALUE>`, `--openbabel-crit` | Open Babel internal default | Convergence criterion. SayukiClus omits this flag when unset. | Tighten only for preoptimization consistency. |
 | `--obabel-sd`, `--openbabel-sd` | false | Use steepest descent. | Useful for very rough structures. |
 | `--obabel-newton`, `--openbabel-newton` | false | Use Newton2Num. | Try when steepest descent stalls. |
 | `--obabel-log`, `--openbabel-log` | false | Print minimization log. | Enable for troubleshooting. |
@@ -259,19 +265,19 @@ sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
 | `--config <PATH>` | none | Load config before CLI overrides. | Store CREST or ASE sampling defaults. |
 | `-i`, `--input <PATH>` | `input.xyz` | Input XYZ copied into the sample workdir as `input.xyz`. | Use one starting structure for CREST or ASE-MD sampling. |
 | `-o`, `--output <PATH>` | `sampled.xyz` | Collected sampled ensemble. | Feed this into `isostat` or `workflow`. |
-| `--engine <crest|ase-md>` | `crest` | Sampling engine. Aliases for ASE include `ase`, `ase-sample`, `ase-sampling`. | Use CREST for established iMTD-GC style sampling; ASE-MD for custom MLFF/MD scripts. |
+| `--engine <ENGINE>` | `crest` | Sampling engine. Accepted values: `crest`, `ase-md`. Aliases for ASE include `ase`, `ase-sample`, `ase-sampling`. | Use CREST for established iMTD-GC style sampling; ASE-MD for custom MLFF/MD scripts. |
 | `--crest-bin <COMMAND>` | `crest` | CREST executable or shell command prefix. | Use module wrappers or full paths. |
 | `--crest-input <PATH>` | none | CREST 3 TOML input copied into the sample workdir. | Use for structured CREST v3/v4 inputs. |
 | `--crest-cinp <PATH>` | none | CREST xTB constraint input copied into the sample workdir. | Use when constraints should apply throughout CREST's internal xTB stages. |
-| `--crest-runtype <TYPE>` | CREST default | `v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`. | Select the CREST workflow explicitly. |
+| `--crest-runtype <TYPE>` | CREST internal default | Accepted values: `v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`. SayukiClus omits this flag when unset. | Select the CREST workflow explicitly. |
 | `--crest-args <ARGS>` | empty | Append raw CREST args last. | Use for CREST options not modeled yet. |
 | `--ase-python <COMMAND>` | `python3` | Python/shell command for `--engine ase-md`. | Use a virtualenv or MLFF environment. |
 | `--ase-script <PATH>` | required for `ase-md` | User ASE sampling script copied into the workdir. | Generate conformers with MD, random distortions, MLFF, or custom heuristics. |
 | `--ase-output <PATH>`, `--ase-sample-output`, `--ase-sampled-output` | `ase_sampled.xyz` | Output file the ASE script writes inside the workdir. | Must match the script. |
 | `--ase-args <ARGS>` | empty | Extra raw args after the ASE script. | Pass script-specific temperatures, steps, seeds, or model paths. |
 | `--threads <N>`, `-T <N>` | none | Threads passed to the sampling engine. Must be positive when provided. | Match server allocation. |
-| `--charge <N>` | `0` for ASE-MD, passed when set | Molecular charge. | Required for charged systems. |
-| `--uhf <N>` | `0` for ASE-MD, passed when set | Unpaired electron count. | Required for open-shell systems. |
+| `--charge <N>` | CREST: omitted unless set; ASE-MD: `0` | Molecular charge. | Required for charged systems. |
+| `--uhf <N>` | CREST: omitted unless set; ASE-MD: `0` | Unpaired electron count. | Required for open-shell systems. |
 | `--collect <MODE>` | `conformers` | `conformers`, `rotamers`, or `both`. ASE-MD currently supports `conformers` only. | Use `both` when CREST rotamers matter for downstream analysis. |
 | `--conformers-output <PATH>` | derived split path | Write collected conformers separately. | Keep CREST conformers and rotamers separate. |
 | `--rotamers-output <PATH>` | derived split path | Write collected rotamers separately. | Preserve CREST rotamer output. |
@@ -288,8 +294,8 @@ ASE-MD sample scripts receive:
 | `SAYUKICLUS_ENGINE` | `ase-md`. |
 | `SAYUKICLUS_INPUT` | Input XYZ, normally `input.xyz`. |
 | `SAYUKICLUS_OUTPUT` | Expected output XYZ, normally `ase_sampled.xyz`. |
-| `SAYUKICLUS_CHARGE` | Charge, default `0`. |
-| `SAYUKICLUS_UHF` | UHF count, default `0`. |
+| `SAYUKICLUS_CHARGE` | Charge resolved for ASE-MD; fallback `0`. |
+| `SAYUKICLUS_UHF` | UHF count resolved for ASE-MD; fallback `0`. |
 | `SAYUKICLUS_THREADS` | Present only when `--threads` is set. |
 
 ## `workflow`
@@ -304,17 +310,17 @@ sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config before CLI overrides. | Preferred for repeatable production runs. |
-| `--source <run|sample>` | `run` | Select source stage. Aliases include `runner`, `frames`, `sampling`, `crest`. | Use `run` for per-frame optimizers; `sample` for CREST/ASE-MD. |
+| `--source <SOURCE>` | `run` | Select source stage. Accepted values: `run`, `sample`. Aliases include `runner`, `frames`, `sampling`, `crest`. | Use `run` for per-frame optimizers; `sample` for CREST/ASE-MD. |
 | `-i`, `--input <PATH>` | `traj.xyz` for `run`, `input.xyz` for `sample` | Source input XYZ. | One command can switch source without changing downstream isostat options. |
 | `-o`, `--output <PATH>` | `cluster.xyz` | Final clustered XYZ. | This is not the intermediate ensemble. |
 | `--report <PATH>`, `--report-output <PATH>` | none | Write isostat report. | Recommended for production workflows. |
 | `--isomers-output <PATH>` | `isomers.xyz` | Intermediate output for `--source run`. | Keep optimized structures for later single points. |
 | `--sample-output <PATH>` | `sampled.xyz` | Intermediate output for `--source sample`. | Keep raw sampled ensemble before clustering. |
 | `--dry-run` | false | Dry-run the source stage. | Check commands without running source jobs. |
-| `--workdir <PATH>` | source default | Source work root. | Use with `--resume`. |
+| `--workdir <PATH>` | source-derived | Source work root: `.sayukiclus/run-*` for `run`, `.sayukiclus/sample-*` for `sample`. | Use with `--resume`. |
 | `--resume` | false | Reuse completed source work where supported. | Continue interrupted workflows. |
-| `--charge <N>` | source default | Override source charge. | Passed to run or sample depending on `--source`. |
-| `--uhf <N>` | source default | Override source UHF count. | Passed to run or sample depending on `--source`. |
+| `--charge <N>` | source-derived | Override source charge. `run` falls back to frame comments or `0`; `sample` follows sample rules. | Passed to run or sample depending on `--source`. |
+| `--uhf <N>` | source-derived | Override source UHF count. `run` derives from multiplicity; `sample` follows sample rules. | Passed to run or sample depending on `--source`. |
 | `-q`, `--quiet` | false | Suppress status output. | Use in batch scripts. |
 
 `workflow` also accepts:
@@ -349,7 +355,7 @@ availability. With `--strict`, any failed check returns a nonzero exit status.
 | `--crest` | false | Also check CREST availability. | Use before `sample --engine crest`. |
 | `--strict` | false | Exit nonzero if any check fails. | Use in CI or server preflight scripts. |
 | `--no-plan` | false | Skip config/input planning checks. | Check binary availability without requiring input files. |
-| `--backend <NAME>` | `generic` or config | Backend preset for planning checks. | Use with backend-specific `--*-bin` options. |
+| `--backend <NAME>` | CLI: `generic`; config may override | Backend preset for planning checks. | Use with backend-specific `--*-bin` options. |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB executable for checks. | Verify module wrappers. |
 | `--orca-bin <COMMAND>` | `orca` | ORCA executable for checks. | Verify ORCA path/version. |
 | `--gaussian-bin <COMMAND>` | `g16` | Gaussian executable for checks. | Verify `g16`, `g09`, or wrapper availability. |
@@ -358,7 +364,7 @@ availability. With `--strict`, any failed check returns a nonzero exit status.
 | `--ase-script <PATH>` | none | ASE script used for planning checks. | Required when checking `--backend ase`. |
 | `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel executable for checks. | Verify Open Babel path. |
 | `--input <PATH>` | `traj.xyz` or config | Input used for planning checks. | Point at a small test trajectory. |
-| `--workdir <PATH>` | source default | Work root used for planning checks. | Check resume paths or permissions. |
+| `--workdir <PATH>` | source-derived | Work root used for planning checks. | Check resume paths or permissions. |
 | `--first <N>` | all frames | Plan only first `N` frames. | Fast preflight. |
 | `-h`, `--help` | false | Show help. | Reference. |
 

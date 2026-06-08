@@ -93,9 +93,8 @@ Important workflow details for SayukiClus:
 - Gaussian input is section based: optional Link 0 lines, route section, title,
   charge/multiplicity, coordinates, then optional method-specific sections.
 - `%Chk`, `%Mem`, and `%NProcShared` are Link 0 controls. SayukiClus writes
-  `%Chk=gaussian.chk` by default so per-frame jobs can be restarted or analyzed;
-  users can override it with `--gaussian-chk` or disable it with
-  `--gaussian-no-chk`.
+  `%Chk=gaussian.chk` unless users override it with `--gaussian-chk` or disable
+  it with `--gaussian-no-chk`; this keeps restart and analysis files available.
 - The route section must stay raw and user-controlled. Gaussian workflows may
   be DFT, HF, MP2, CCSD(T), TDDFT, ONIOM, constrained optimizations, single
   points, frequency jobs, or multi-section inputs. SayukiClus should not pretend
@@ -106,9 +105,9 @@ Important workflow details for SayukiClus:
   parseable coordinates, SayukiClus writes the input geometry as the result and
   still applies energy extraction.
 - Gaussian output uses different energy lines for different methods. The
-  default regex covers the final match among common SCF/DFT `SCF Done`,
-  MP2/MP3 `EUMP2`/`EUMP3`, MP4, MP5, CCSD `E(CORR)`, CCSD(T), and TDDFT
-  `Total Energy, E(TD-HF/TD-DFT)` lines.
+  SayukiClus Gaussian adapter's built-in patterns cover the final match among
+  common SCF/DFT `SCF Done`, MP2/MP3 `EUMP2`/`EUMP3`, MP4, MP5, CCSD
+  `E(CORR)`, CCSD(T), and TDDFT `Total Energy, E(TD-HF/TD-DFT)` lines.
 - cclib deliberately separates `scfenergies`, `mpenergies`, and `ccenergies`,
   and notes that SCF energies do not necessarily include single-shot
   perturbative or empirical corrections. SayukiClus therefore keeps
@@ -123,7 +122,7 @@ SayukiClus implementation choice:
 - The first Gaussian adapter is a route-agnostic job preset under `run`, not a
   chemistry-policy layer.
 - Generate `gaussian.gjf` beside each frame's `input.xyz` and run
-  `g16 < gaussian.gjf` by default so stdout/stderr are captured in `run.log`.
+  `g16 < gaussian.gjf` so stdout/stderr are captured in `run.log`.
 - Keep raw escape hatches: `--gaussian-route`, `--gaussian-link0`, and
   `--gaussian-extra-section`.
 - Do not delete checkpoint files. Disk policy belongs to the user's scheduler
@@ -159,15 +158,16 @@ Important workflow details for SayukiClus:
 - MOPAC reports `FINAL HEAT OF FORMATION` in kcal/mol and kJ/mol. cclib treats
   this as a parsed energy with unit conversion rather than as a Hartree
   electronic energy. SayukiClus follows the same caution by converting the
-  default kcal/mol capture to Hartree before `isostat` sees it.
+  built-in kcal/mol capture to Hartree before `isostat` sees it.
 
 SayukiClus implementation choice:
 
 - Generate `mopac.mop` beside each frame's `input.xyz` and run
-  `mopac mopac.mop` by default.
+  `mopac mopac.mop`.
 - After the command returns, append `mopac.out` and `mopac.arc` to `run.log`
-  when they exist. This keeps default energy extraction compatible with the
-  existing runner log path even though MOPAC writes result files itself.
+  when they exist. This keeps the SayukiClus MOPAC adapter's built-in energy
+  extraction compatible with the existing runner log path even though MOPAC
+  writes result files itself.
 - Use `mopac.xyz` as the collected geometry. If no XYZ was produced, parse the
   last complete MOPAC-like Cartesian coordinate block from `run.log`,
   `mopac.out`, or `mopac.arc` and write `mopac.xyz`.
