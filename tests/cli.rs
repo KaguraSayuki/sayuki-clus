@@ -66,6 +66,8 @@ fn cli_run_collects_fake_backend_results() {
             "result.xyz",
             "--energy-regex",
             r"E=([-+0-9.]+)",
+            "--jobs",
+            "2",
             "-q",
         ])
         .status()
@@ -74,6 +76,100 @@ fn cli_run_collects_fake_backend_results() {
     let frames = read_xyz(isomers, None).unwrap();
     assert_eq!(frames.len(), 2);
     assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_resumes_completed_frame_directories() {
+    let dir = temp_dir("cli-run-resume");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n").unwrap();
+
+    let first = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "cp input.xyz result.xyz && echo E=-1.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(first.success());
+
+    let second = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "exit 7",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "--resume",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(second.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("\"reused\":true"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_xtb_backend_uses_preset_defaults() {
+    let dir = temp_dir("cli-run-xtb");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "xtb",
+            "--xtb-bin",
+            "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -2.0'",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-2.0));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("xtbopt.xyz"));
     let _ = fs::remove_dir_all(dir);
 }
 

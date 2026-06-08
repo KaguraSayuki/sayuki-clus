@@ -41,7 +41,8 @@ cargo run -- run \
   -o isomers.xyz \
   --command "cp input.xyz result.xyz && echo E=-1.0" \
   --result-xyz result.xyz \
-  --energy-regex 'E=([-+0-9.]+)'
+  --energy-regex 'E=([-+0-9.]+)' \
+  --jobs 4
 ```
 
 Run the full loop in one command:
@@ -57,8 +58,24 @@ cargo run -- workflow \
 
 The runner splits `traj.xyz` into per-frame work directories under
 `.sayukiclus/`, runs the command in each directory, and collects `isomers.xyz`.
-It is intentionally generic for now; backend-specific Gaussian/ORCA/MOPAC/xTB
-adapters will be added as separate modules.
+Use `--workdir` to choose a stable run directory and `--resume` to reuse frames
+whose `status.json` says they completed successfully.
+
+There is also an initial xTB preset:
+
+```bash
+cargo run -- workflow \
+  -i traj.xyz \
+  --backend xtb \
+  --xtb-args "--gfn 2 --chrg 0" \
+  --jobs 8 \
+  --isomers-output isomers.xyz \
+  -o cluster.xyz
+```
+
+The xTB preset runs `xtb input.xyz --opt ...`, reads `xtbopt.xyz`, and extracts
+`TOTAL ENERGY` from `run.log`. ORCA/Gaussian/MOPAC/Open Babel adapters will be
+added after this runner path is stable on real jobs.
 
 ## Scope
 
@@ -69,12 +86,14 @@ Implemented:
 - energy sorting
 - Boltzmann weights
 - directory-independent batch runner
+- parallel frame jobs with `--jobs`
+- resume/reuse for completed frame directories
+- initial xTB optimization preset
 - one-shot `workflow` command
 
 Planned:
 
-- backend adapters for xTB, ORCA, Gaussian, MOPAC, and Open Babel
-- resume/reuse logic for previously completed frame jobs
+- backend adapters for ORCA, Gaussian, MOPAC, and Open Babel
 - `settings.ini` compatibility importer
 - `gentor`/`genmer`-like structure generators as independent modules
 

@@ -1,5 +1,5 @@
 use sayuki_clus::isostat::{run_isostat, summary_table, IsostatOptions};
-use sayuki_clus::run::{run_batch, RunOptions};
+use sayuki_clus::run::{run_batch, RunBackend, RunOptions};
 use sayuki_clus::{Result, SayukiError};
 use std::env;
 use std::path::PathBuf;
@@ -18,13 +18,13 @@ fn print_isostat_help() {
 
 fn print_run_help() {
     println!(
-        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n  -q, --quiet                 Suppress status output"
+        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-args <ARGS>       Extra xTB arguments appended after --opt\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n  -q, --quiet                 Suppress status output"
     );
 }
 
 fn print_workflow_help() {
     println!(
-        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate isomers XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output"
+        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate isomers XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-args <ARGS>       Extra xTB arguments appended after --opt\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output"
     );
 }
 
@@ -43,6 +43,17 @@ fn parse_f64(raw: &str, name: &str) -> Result<f64> {
 fn parse_usize(raw: &str, name: &str) -> Result<usize> {
     raw.parse::<usize>()
         .map_err(|_| SayukiError::new(format!("{} expects an integer, got {}", name, raw)))
+}
+
+fn parse_backend(raw: &str) -> Result<RunBackend> {
+    match raw.to_ascii_lowercase().as_str() {
+        "generic" => Ok(RunBackend::Generic),
+        "xtb" => Ok(RunBackend::Xtb),
+        other => Err(SayukiError::new(format!(
+            "--backend expects generic or xtb, got {}",
+            other
+        ))),
+    }
 }
 
 fn split_energy_keys(raw: &str) -> Vec<String> {
@@ -123,6 +134,11 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                 options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
             }
             "--command" => options.command_template = parse_value(args, &mut index, "--command")?,
+            "--backend" => {
+                options.backend = parse_backend(&parse_value(args, &mut index, "--backend")?)?
+            }
+            "--xtb-bin" => options.xtb_bin = parse_value(args, &mut index, "--xtb-bin")?,
+            "--xtb-args" => options.xtb_args = parse_value(args, &mut index, "--xtb-args")?,
             "--result-xyz" => options.result_xyz = parse_value(args, &mut index, "--result-xyz")?,
             "--workdir" => {
                 options.work_root = Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))
@@ -133,6 +149,10 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                     "--first",
                 )?)
             }
+            "--jobs" => {
+                options.jobs = parse_usize(&parse_value(args, &mut index, "--jobs")?, "--jobs")?
+            }
+            "--resume" => options.resume = true,
             "--energy-regex" => {
                 options.energy_regex = Some(parse_value(args, &mut index, "--energy-regex")?)
             }
@@ -169,6 +189,11 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
             "--command" => {
                 run_options.command_template = parse_value(args, &mut index, "--command")?
             }
+            "--backend" => {
+                run_options.backend = parse_backend(&parse_value(args, &mut index, "--backend")?)?
+            }
+            "--xtb-bin" => run_options.xtb_bin = parse_value(args, &mut index, "--xtb-bin")?,
+            "--xtb-args" => run_options.xtb_args = parse_value(args, &mut index, "--xtb-args")?,
             "--result-xyz" => {
                 run_options.result_xyz = parse_value(args, &mut index, "--result-xyz")?
             }
@@ -182,6 +207,10 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
                     "--first",
                 )?)
             }
+            "--jobs" => {
+                run_options.jobs = parse_usize(&parse_value(args, &mut index, "--jobs")?, "--jobs")?
+            }
+            "--resume" => run_options.resume = true,
             "--energy-regex" => {
                 run_options.energy_regex = Some(parse_value(args, &mut index, "--energy-regex")?)
             }
@@ -227,7 +256,11 @@ fn cmd_run(args: &[String]) -> Result<()> {
     let (options, quiet) = parse_run_args(args)?;
     let runs = run_batch(&options)?;
     if !quiet {
+        let reused = runs.iter().filter(|run| run.reused).count();
         println!("Completed {} frame job(s)", runs.len());
+        if reused > 0 {
+            println!("Reused {} completed frame job(s)", reused);
+        }
         println!("Wrote {}", options.output_path.display());
     }
     Ok(())
@@ -238,7 +271,11 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
     let runs = run_batch(&run_options)?;
     let result = run_isostat(&run_options.output_path, &cluster_output, &iso_options)?;
     if !quiet {
+        let reused = runs.iter().filter(|run| run.reused).count();
         println!("Completed {} frame job(s)", runs.len());
+        if reused > 0 {
+            println!("Reused {} completed frame job(s)", reused);
+        }
         println!("Wrote {}", run_options.output_path.display());
         print!("{}", summary_table(&result));
         println!("\nWrote {}", cluster_output.display());
