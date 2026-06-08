@@ -15,6 +15,9 @@ The maintained implementation is the Rust crate at the repository root:
 The old Python implementation is kept only as a reference under
 `reference/python/`. Do not add new features there unless explicitly asked.
 
+The active CREST/CREGEN roadmap is tracked in `Plan.md`. Use it as the
+decision source for sampling, CREST input, and CREGEN parity work.
+
 ## Rust Module Layout
 
 - `src/run.rs`: frame scheduling, job execution, collection into `isomers.xyz`.
