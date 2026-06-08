@@ -391,6 +391,130 @@ fn cli_run_xtb_backend_uses_preset_defaults() {
 }
 
 #[test]
+fn cli_sample_dry_run_prints_plan_without_side_effects() {
+    let dir = temp_dir("cli-sample-dry-run");
+    let input = dir.join("input.xyz");
+    let output = dir.join("sampled.xyz");
+    let workdir = dir.join("sample-work");
+    fs::write(&input, "1\n0 1\nH 0 0 0\n").unwrap();
+
+    let output_run = Command::new(bin())
+        .args([
+            "sample",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--dry-run",
+            "--threads",
+            "4",
+            "--charge",
+            "-1",
+            "--uhf",
+            "2",
+            "--keepdir",
+            "--crest-args",
+            "--gfn2 --gbsa h2o",
+        ])
+        .output()
+        .unwrap();
+    assert!(output_run.status.success());
+    let stdout = String::from_utf8_lossy(&output_run.stdout);
+    assert!(stdout.contains("Dry run: CREST sampling"));
+    assert!(stdout.contains("-T 4"));
+    assert!(stdout.contains("--chrg -1"));
+    assert!(stdout.contains("--uhf 2"));
+    assert!(stdout.contains("--keepdir"));
+    assert!(stdout.contains("--gfn2 --gbsa h2o"));
+    assert!(!workdir.exists());
+    assert!(!output.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_sample_collects_fake_crest_conformers() {
+    let dir = temp_dir("cli-sample");
+    let input = dir.join("input.xyz");
+    let output = dir.join("sampled.xyz");
+    let workdir = dir.join("sample-work");
+    fs::write(&input, "1\nE=-1.0\nH 0 0 0\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "sample",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--crest-bin",
+            "sh -c 'cp input.xyz crest_conformers.xyz && echo crest-ok'",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(&output, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    let log = fs::read_to_string(workdir.join("sample.log")).unwrap();
+    assert!(log.contains("crest-ok"));
+
+    let resumed = Command::new(bin())
+        .args([
+            "sample",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--crest-bin",
+            "sh -c 'exit 7'",
+            "--resume",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(resumed.success());
+    assert_eq!(read_xyz(&output, None).unwrap().len(), 1);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_sample_collects_both_conformers_and_rotamers() {
+    let dir = temp_dir("cli-sample-both");
+    let input = dir.join("input.xyz");
+    let output = dir.join("sampled.xyz");
+    let workdir = dir.join("sample-work");
+    fs::write(&input, "1\nE=-1.0\nH 0 0 0\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "sample",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--crest-bin",
+            "sh -c 'cp input.xyz crest_conformers.xyz && cp input.xyz crest_rotamers.xyz'",
+            "--collect",
+            "both",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(read_xyz(&output, None).unwrap().len(), 2);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
     let dir = temp_dir("cli-config-dry-run");
     let traj = dir.join("traj.xyz");

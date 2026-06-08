@@ -125,6 +125,28 @@ The runner splits `traj.xyz` into per-frame work directories under
 Use `--workdir` to choose a stable run directory and `--resume` to reuse frames
 whose `status.json` says they completed successfully.
 
+Run a CREST-like sampling stage as a separate workflow:
+
+```bash
+cargo run -- sample \
+  -i input.xyz \
+  -o sampled.xyz \
+  --engine crest \
+  --crest-bin crest \
+  --threads 8 \
+  --charge 0 \
+  --uhf 0 \
+  --crest-args "--gfn2 --gbsa h2o"
+```
+
+The `sample` command runs one external sampling engine in
+`.sayukiclus/sample-*`, copies the user input to `input.xyz` inside that work
+directory, and collects CREST-style outputs into `sampled.xyz`. The default
+collection target is `crest_conformers.xyz`; use `--collect rotamers` for
+`crest_rotamers.xyz` or `--collect both` to concatenate both files. `--dry-run`
+prints the planned command without creating the work directory, and `--resume`
+reuses existing collected CREST output in a stable `--workdir`.
+
 There is also an initial xTB preset:
 
 ```bash
@@ -195,10 +217,11 @@ Implemented:
 - `--dry-run` command planning without running external programs
 - `doctor` environment/config/backend checks for servers
 - one-shot `workflow` command
+- standalone `sample` command for external CREST-style sampling and collection
 
 Planned:
 
-- CREST-like sampling stage and CREGEN-style sorting improvements
+- CREST TOML/constraint handling and CREGEN-style sorting improvements
 - backend adapters for ORCA, Gaussian, MOPAC, and Open Babel
 - `settings.ini` compatibility importer
 - `gentor`/`genmer`-like structure generators as independent modules

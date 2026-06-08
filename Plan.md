@@ -17,7 +17,10 @@ optimizer hidden inside `run.rs`. The missing pieces are an independent
 sampling stage, CREST-style input and constraint handling, fuller CREGEN parity,
 backend interoperability, and release validation on servers without Rust.
 
-The roadmap is split into 5 remaining phases.
+The roadmap was originally split into 5 phases. Phase 1 is complete, and the
+core Phase 2 `sayukiclus sample` command now exists for external CREST-style
+sampling and output collection. The next major phase is CREST input and
+constraint support.
 
 ## Missing CREST Logic
 
@@ -44,6 +47,8 @@ The roadmap is split into 5 remaining phases.
 
 ### Phase 1: Roadmap File
 
+Status: complete.
+
 - Add this root-level `Plan.md` as the single roadmap for CREST/CREGEN logic.
 - Link to `Plan.md` from `AGENTS.md` so future agents do not scatter roadmap
   state across unrelated docs.
@@ -52,6 +57,9 @@ The roadmap is split into 5 remaining phases.
 Acceptance gate: the roadmap is committed on `dev` and the worktree is clean.
 
 ### Phase 2: CREST-like Sampling Command
+
+Status: core command implemented; real CREST server validation is still
+pending.
 
 - Add a standalone `sayukiclus sample` command. Do not model CREST as
   `run --backend crest`, because CREST is a sampling workflow rather than a

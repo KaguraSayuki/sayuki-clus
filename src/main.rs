@@ -4,6 +4,9 @@ use sayuki_clus::isostat::{run_isostat, summary_table, IsostatOptions, TopologyM
 use sayuki_clus::run::{
     inspect_run, inspect_table, plan_batch, plan_table, run_batch, RunBackend, RunOptions,
 };
+use sayuki_clus::sample::{
+    plan_sample, run_sample, sample_plan_table, SampleCollect, SampleEngine, SampleOptions,
+};
 use sayuki_clus::{Result, SayukiError};
 use std::env;
 use std::io::{self, Write};
@@ -11,7 +14,7 @@ use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  workflow  Run frame jobs and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run frame jobs and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -24,6 +27,12 @@ fn print_isostat_help() {
 fn print_run_help() {
     println!(
         "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --dry-run               Print planned frame commands without running them\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+    );
+}
+
+fn print_sample_help() {
+    println!(
+        "USAGE:\n  sayukiclus sample [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input XYZ [default: input.xyz]\n  -o, --output <PATH>         Output sampled XYZ [default: sampled.xyz]\n      --engine <NAME>         Sampling engine: crest [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --threads <N>           Threads passed to CREST -T\n      --charge <N>            Molecular charge passed to CREST --chrg\n      --uhf <N>               Unpaired electron count passed to CREST --uhf\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --workdir <PATH>        Work root [default: .sayukiclus/sample-<timestamp>]\n      --dry-run               Print the planned sampling command without running it\n      --resume                Reuse existing collected CREST output in --workdir\n      --keepdir               Pass --keepdir to CREST\n  -q, --quiet                 Suppress status output"
     );
 }
 
@@ -93,6 +102,28 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
         "xtb" => Ok(RunBackend::Xtb),
         other => Err(SayukiError::new(format!(
             "--backend expects generic or xtb, got {}",
+            other
+        ))),
+    }
+}
+
+fn parse_sample_engine(raw: &str) -> Result<SampleEngine> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "crest" => Ok(SampleEngine::Crest),
+        other => Err(SayukiError::new(format!(
+            "--engine expects crest, got {}",
+            other
+        ))),
+    }
+}
+
+fn parse_sample_collect(raw: &str) -> Result<SampleCollect> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "conformers" | "conformer" | "conf" => Ok(SampleCollect::Conformers),
+        "rotamers" | "rotamer" | "rot" => Ok(SampleCollect::Rotamers),
+        "both" | "all" => Ok(SampleCollect::Both),
+        other => Err(SayukiError::new(format!(
+            "--collect expects conformers, rotamers, or both, got {}",
             other
         ))),
     }
@@ -323,6 +354,68 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
             }
             "-q" | "--quiet" => quiet = true,
             other => return Err(SayukiError::new(format!("unknown run option: {}", other))),
+        }
+        index += 1;
+    }
+    Ok((options, quiet))
+}
+
+fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
+    let mut options = SampleOptions::default();
+    let mut quiet = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_sample_help();
+                std::process::exit(0);
+            }
+            "-i" | "--input" => {
+                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+            }
+            "-o" | "--output" => {
+                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--engine" => {
+                options.engine = parse_sample_engine(&parse_value(args, &mut index, "--engine")?)?
+            }
+            "--crest-bin" => options.crest_bin = parse_value(args, &mut index, "--crest-bin")?,
+            "--crest-args" => options.crest_args = parse_value(args, &mut index, "--crest-args")?,
+            "--threads" | "-T" => {
+                options.threads = Some(parse_usize(
+                    &parse_value(args, &mut index, "--threads")?,
+                    "--threads",
+                )?)
+            }
+            "--charge" => {
+                options.charge = Some(parse_i32(
+                    &parse_value(args, &mut index, "--charge")?,
+                    "--charge",
+                )?)
+            }
+            "--uhf" => {
+                options.uhf = Some(parse_i32(
+                    &parse_value(args, &mut index, "--uhf")?,
+                    "--uhf",
+                )?)
+            }
+            "--collect" => {
+                options.collect =
+                    parse_sample_collect(&parse_value(args, &mut index, "--collect")?)?
+            }
+            "--workdir" => {
+                options.work_root = Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))
+            }
+            "--dry-run" => options.dry_run = true,
+            "--resume" => options.resume = true,
+            "--keepdir" => options.keepdir = true,
+            "-q" | "--quiet" => quiet = true,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown sample option: {}",
+                    other
+                )))
+            }
         }
         index += 1;
     }
@@ -616,6 +709,29 @@ fn cmd_run(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn cmd_sample(args: &[String]) -> Result<()> {
+    let (options, quiet) = parse_sample_args(args)?;
+    if options.dry_run {
+        let plan = plan_sample(&options)?;
+        print!("{}", sample_plan_table(&plan));
+        println!("Dry run only; no sample directory was created and no command was executed.");
+        return Ok(());
+    }
+    let result = run_sample(&options)?;
+    if !quiet {
+        println!("Sampled {} frame(s)", result.frame_count);
+        if result.reused {
+            println!(
+                "Reused existing CREST output in {}",
+                result.workdir.display()
+            );
+        }
+        println!("Workdir {}", result.workdir.display());
+        println!("Wrote {}", result.output_path.display());
+    }
+    Ok(())
+}
+
 fn cmd_workflow(args: &[String]) -> Result<()> {
     let (run_options, cluster_output, iso_options, quiet) = parse_workflow_args(args)?;
     if run_options.dry_run {
@@ -694,6 +810,7 @@ fn run() -> Result<()> {
     match args[0].as_str() {
         "isostat" => cmd_isostat(&args[1..]),
         "run" => cmd_run(&args[1..]),
+        "sample" => cmd_sample(&args[1..]),
         "workflow" => cmd_workflow(&args[1..]),
         "inspect" => cmd_inspect(&args[1..]),
         "doctor" => cmd_doctor(&args[1..]),

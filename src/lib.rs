@@ -3,6 +3,7 @@ pub mod doctor;
 pub mod error;
 pub mod isostat;
 pub mod run;
+pub mod sample;
 pub mod xyz;
 
 pub use error::{Result, SayukiError};
