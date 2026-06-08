@@ -1,27 +1,9 @@
+mod common;
+
+use common::{bin, temp_dir};
 use sayuki_clus::xyz::read_xyz;
 use std::fs;
-use std::path::PathBuf;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-fn temp_dir(name: &str) -> PathBuf {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let path = std::env::temp_dir().join(format!(
-        "sayuki-clus-{}-{}-{}",
-        std::process::id(),
-        stamp,
-        name
-    ));
-    fs::create_dir_all(&path).unwrap();
-    path
-}
-
-fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_sayukiclus")
-}
 
 #[test]
 fn cli_prints_version() {
