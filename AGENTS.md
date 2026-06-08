@@ -100,11 +100,11 @@ decision source for sampling, CREST input, and CREGEN parity work.
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
   availability/version, ORCA availability/version, Gaussian
-  availability/version, MOPAC availability/version, and optional CREST
-  availability.
+  availability/version, MOPAC availability/version, Open Babel
+  availability/version, and optional CREST availability.
 - `--config sayuki.toml`: preloads `[run]`, `[xtb]`, `[sample]`, `[crest]`,
-  `[orca]`, `[gaussian]`, `[mopac]`, `[isostat]`, and `[workflow]` settings
-  before CLI options are applied.
+  `[orca]`, `[gaussian]`, `[mopac]`, `[openbabel]`, `[isostat]`, and
+  `[workflow]` settings before CLI options are applied.
 - `--dry-run`: prints planned source commands without creating work directories
   or executing external programs.
 - `--backend xtb`: initial xTB optimization preset for `run` and `workflow`.
@@ -133,6 +133,13 @@ decision source for sampling, CREST input, and CREGEN parity work.
   the default `FINAL HEAT OF FORMATION` kcal/mol value to Hartree before
   writing collected XYZ comments. Use `--energy-unit` when a custom
   `--energy-regex` captures eV, kJ/mol, or Hartree.
+- `--backend openbabel` / `--backend obabel`: initial Open Babel
+  conversion/preoptimization preset for `run` and `workflow`. It runs
+  `obabel input.xyz -O obabel.xyz ...`, collects `obabel.xyz`, and exposes
+  `--obabel-gen3d`, hydrogen controls, `--obabel-minimize`, `--obabel-ff`,
+  `--obabel-steps`, `--obabel-crit`, `--obabel-sd`, `--obabel-newton`,
+  `--obabel-log`, and `--obabel-args`. It does not define a default electronic
+  energy regex.
 
 Default Molclus-like file names:
 
@@ -170,6 +177,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend orca --orca-bin "sh -c 'cp input.xyz orca.xyz && echo FINAL SINGLE POINT ENERGY -1.0'" --orca-keywords "B97-3c Opt XYZFILE" --workdir /tmp/sayuki-orca-smoke --output /tmp/sayuki-orca-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend gaussian --gaussian-bin "sh -c 'cat >/dev/null; echo E2 = -0.1D+00 EUMP2 = -1.0D+00'" --gaussian-route "MP2/6-31G(d)" --workdir /tmp/sayuki-gaussian-smoke --output /tmp/sayuki-gaussian-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend mopac --mopac-bin "sh -c 'printf \"FINAL HEAT OF FORMATION = -10.0 KCAL = -41.84 KJ\n\" > mopac.out && cp input.xyz mopac.xyz' sh" --workdir /tmp/sayuki-mopac-smoke --output /tmp/sayuki-mopac-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend openbabel --obabel-bin "sh -c 'cp input.xyz obabel.xyz && echo 1 molecule converted' sh" --obabel-gen3d --obabel-minimize --obabel-ff UFF --workdir /tmp/sayuki-obabel-smoke --output /tmp/sayuki-obabel-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/traj.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --crest-runtype v3 --dry-run
 /Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/isomers.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-both-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && cp input.xyz crest_rotamers.xyz'" --collect both
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow --source sample -i examples/traj.xyz --sample-output /tmp/sayuki-workflow-sampled.xyz -o /tmp/sayuki-workflow-sample-cluster.xyz --workdir /tmp/sayuki-workflow-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --dry-run
@@ -187,8 +195,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 
 - Keep the generic backend path healthy: shell command in, result XYZ plus
   optional energy regex out.
-- Add backend-specific adapters incrementally. xTB, ORCA, Gaussian, and MOPAC
-  have first presets; Open Babel still needs a dedicated adapter.
+- Add backend-specific adapters incrementally. xTB, ORCA, Gaussian, MOPAC, and
+  Open Babel have first presets; real-server validation is still pending.
 - Treat CREST as a sampling/CREGEN-style sorting stage, not as a hidden
   per-frame optimizer backend.
 - Treat Shermo as an external companion for now. SayukiClus can extract

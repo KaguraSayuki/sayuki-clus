@@ -87,6 +87,7 @@ impl SayukiConfig {
         self.apply_orca(options)?;
         self.apply_gaussian(options)?;
         self.apply_mopac(options)?;
+        self.apply_openbabel(options)?;
         Ok(())
     }
 
@@ -224,6 +225,46 @@ impl SayukiConfig {
             self.string("mopac", &["extra_lines", "extra_section", "extra_sections"])?
         {
             options.mopac_extra_lines = value;
+        }
+        Ok(())
+    }
+
+    fn apply_openbabel(&self, options: &mut RunOptions) -> Result<()> {
+        if let Some(value) = self.string("openbabel", &["bin", "obabel_bin", "openbabel_bin"])? {
+            options.openbabel_bin = value;
+        }
+        if let Some(value) = self.string("openbabel", &["args", "obabel_args"])? {
+            options.openbabel_args = value;
+        }
+        if let Some(value) = self.bool("openbabel", &["gen3d"])? {
+            options.openbabel_gen3d = value;
+        }
+        if let Some(value) = self.bool("openbabel", &["add_hydrogens", "hydrogens", "h"])? {
+            options.openbabel_add_hydrogens = value;
+        }
+        if let Some(value) = self.bool("openbabel", &["delete_hydrogens", "delete_h", "d"])? {
+            options.openbabel_delete_hydrogens = value;
+        }
+        if let Some(value) = self.bool("openbabel", &["minimize", "minimise"])? {
+            options.openbabel_minimize = value;
+        }
+        if let Some(value) = self.string("openbabel", &["ff", "forcefield", "force_field"])? {
+            options.openbabel_forcefield = Some(value);
+        }
+        if let Some(value) = self.usize("openbabel", &["steps"])? {
+            options.openbabel_steps = Some(value);
+        }
+        if let Some(value) = self.string("openbabel", &["crit", "criterion"])? {
+            options.openbabel_crit = Some(value);
+        }
+        if let Some(value) = self.bool("openbabel", &["sd", "steepest_descent"])? {
+            options.openbabel_sd = value;
+        }
+        if let Some(value) = self.bool("openbabel", &["newton", "newton2num"])? {
+            options.openbabel_newton = value;
+        }
+        if let Some(value) = self.bool("openbabel", &["log"])? {
+            options.openbabel_log = value;
         }
         Ok(())
     }
@@ -517,8 +558,9 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
         "orca" => Ok(RunBackend::Orca),
         "gaussian" | "g16" | "g09" => Ok(RunBackend::Gaussian),
         "mopac" => Ok(RunBackend::Mopac),
+        "openbabel" | "obabel" => Ok(RunBackend::OpenBabel),
         other => Err(SayukiError::new(format!(
-            "backend expects generic, xtb, orca, gaussian, or mopac, got {}",
+            "backend expects generic, xtb, orca, gaussian, mopac, or openbabel, got {}",
             other
         ))),
     }
@@ -853,6 +895,18 @@ mod tests {
             title = "Sayuki MOPAC frame"
             extra_lines = "SYMMETRY"
 
+            [openbabel]
+            bin = "obabel"
+            args = "--partialcharge gasteiger"
+            gen3d = true
+            add_hydrogens = true
+            minimize = true
+            ff = "MMFF94"
+            steps = 250
+            crit = "1e-6"
+            sd = true
+            log = true
+
             [isostat]
             mode = "cregen"
             geom_thresh = 0.12
@@ -930,6 +984,16 @@ mod tests {
         assert_eq!(run.mopac_input, "sayuki.mop");
         assert_eq!(run.mopac_title, "Sayuki MOPAC frame");
         assert_eq!(run.mopac_extra_lines, "SYMMETRY");
+        assert_eq!(run.openbabel_bin, "obabel");
+        assert_eq!(run.openbabel_args, "--partialcharge gasteiger");
+        assert!(run.openbabel_gen3d);
+        assert!(run.openbabel_add_hydrogens);
+        assert!(run.openbabel_minimize);
+        assert_eq!(run.openbabel_forcefield.as_deref(), Some("MMFF94"));
+        assert_eq!(run.openbabel_steps, Some(250));
+        assert_eq!(run.openbabel_crit.as_deref(), Some("1e-6"));
+        assert!(run.openbabel_sd);
+        assert!(run.openbabel_log);
 
         let mut iso = IsostatOptions::default();
         cfg.apply_isostat(&mut iso).unwrap();

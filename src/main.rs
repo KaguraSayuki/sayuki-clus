@@ -37,6 +37,9 @@ fn print_run_help() {
     println!(
         "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --dry-run               Print planned frame commands without running them\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian, mopac [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca [default: orca]\n      --orca-keywords <TEXT>  ORCA simple input keywords [default: B97-3c Opt XYZFILE]\n      --orca-blocks <TEXT>    Extra ORCA input blocks inserted before coordinates\n      --orca-pal <N>          Write %pal nprocs N end in generated ORCA input\n      --orca-input-name <PATH> Generated ORCA input filename [default: orca.inp]\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian [default: g16]\n      --gaussian-route <TEXT> Gaussian route section; leading # is optional\n      --gaussian-input-name <PATH> Generated Gaussian input filename [default: gaussian.gjf]\n      --gaussian-title <TEXT> Gaussian title section\n      --gaussian-link0 <TEXT> Extra raw Gaussian Link 0 lines\n      --gaussian-extra-section <TEXT> Extra Gaussian sections after coordinates\n      --gaussian-mem <SIZE>   Write %Mem=SIZE\n      --gaussian-nprocshared <N> Write %NProcShared=N\n      --gaussian-chk <PATH>   Write %Chk=PATH [default: gaussian.chk]\n      --gaussian-no-chk       Do not write a %Chk line\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac [default: mopac]\n      --mopac-keywords <TEXT> MOPAC keyword line [default: PM7]\n      --mopac-input-name <PATH> Generated MOPAC input filename [default: mopac.mop]\n      --mopac-title <TEXT>    MOPAC first comment line\n      --mopac-extra-lines <TEXT> Extra MOPAC lines appended after coordinates\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting energy from run.log\n      --energy-unit <UNIT>    Captured energy unit: hartree, kcal/mol, kj/mol, ev [default: hartree]\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
+    println!(
+        "\nOPEN BABEL PRESET OPTIONS:\n      --backend openbabel|obabel\n      --obabel-bin <COMMAND>  Open Babel executable [default: obabel]\n      --obabel-gen3d          Pass --gen3d\n      --obabel-add-hydrogens  Pass -h\n      --obabel-delete-hydrogens Pass -d\n      --obabel-minimize       Pass --minimize\n      --obabel-ff <NAME>      Force field, e.g. MMFF94 or UFF\n      --obabel-steps <N>      Minimization steps\n      --obabel-crit <VALUE>   Minimization convergence criterion\n      --obabel-sd             Use steepest descent minimization\n      --obabel-newton         Use Newton2Num minimization\n      --obabel-log            Print minimization log\n      --obabel-args <ARGS>    Extra raw Open Babel arguments appended last"
+    );
 }
 
 fn print_sample_help() {
@@ -61,6 +64,8 @@ fn print_doctor_help() {
     println!(
         "USAGE:\n  sayukiclus doctor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --crest                 Also check CREST availability\n      --strict                Exit non-zero if any check fails\n      --no-plan               Skip config/input planning checks\n      --backend <NAME>        Backend preset used for planning checks\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac\n      --input <PATH>          Input multi-frame XYZ used for planning checks\n      --workdir <PATH>        Work root used for planning checks\n      --first <N>             Only plan the first N frames\n  -h, --help                  Show this help\n\nDoctor accepts the same run/xTB/ORCA/Gaussian/MOPAC options as 'sayukiclus run' for environment checks."
     );
+    println!("      --obabel-bin <COMMAND>  Open Babel executable used by --backend openbabel");
+    println!("Doctor also accepts Open Babel options from 'sayukiclus run'.");
 }
 
 fn parse_value(args: &[String], index: &mut usize, name: &str) -> Result<String> {
@@ -112,8 +117,9 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
         "orca" => Ok(RunBackend::Orca),
         "gaussian" | "g16" | "g09" => Ok(RunBackend::Gaussian),
         "mopac" => Ok(RunBackend::Mopac),
+        "openbabel" | "obabel" => Ok(RunBackend::OpenBabel),
         other => Err(SayukiError::new(format!(
-            "--backend expects generic, xtb, orca, gaussian, or mopac, got {}",
+            "--backend expects generic, xtb, orca, gaussian, mopac, or openbabel, got {}",
             other
         ))),
     }
@@ -460,6 +466,35 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
             "--mopac-extra-lines" | "--mopac-extra-section" => {
                 options.mopac_extra_lines = parse_value(args, &mut index, "--mopac-extra-lines")?
             }
+            "--obabel-bin" | "--openbabel-bin" => {
+                options.openbabel_bin = parse_value(args, &mut index, "--obabel-bin")?
+            }
+            "--obabel-gen3d" | "--openbabel-gen3d" => options.openbabel_gen3d = true,
+            "--obabel-add-hydrogens" | "--openbabel-add-hydrogens" => {
+                options.openbabel_add_hydrogens = true
+            }
+            "--obabel-delete-hydrogens" | "--openbabel-delete-hydrogens" => {
+                options.openbabel_delete_hydrogens = true
+            }
+            "--obabel-minimize" | "--openbabel-minimize" => options.openbabel_minimize = true,
+            "--obabel-ff" | "--obabel-forcefield" | "--openbabel-ff" => {
+                options.openbabel_forcefield = Some(parse_value(args, &mut index, "--obabel-ff")?)
+            }
+            "--obabel-steps" | "--openbabel-steps" => {
+                options.openbabel_steps = Some(parse_usize(
+                    &parse_value(args, &mut index, "--obabel-steps")?,
+                    "--obabel-steps",
+                )?)
+            }
+            "--obabel-crit" | "--openbabel-crit" => {
+                options.openbabel_crit = Some(parse_value(args, &mut index, "--obabel-crit")?)
+            }
+            "--obabel-sd" | "--openbabel-sd" => options.openbabel_sd = true,
+            "--obabel-newton" | "--openbabel-newton" => options.openbabel_newton = true,
+            "--obabel-log" | "--openbabel-log" => options.openbabel_log = true,
+            "--obabel-args" | "--openbabel-args" => {
+                options.openbabel_args = parse_value(args, &mut index, "--obabel-args")?
+            }
             "--charge" => {
                 options.charge = Some(parse_i32(
                     &parse_value(args, &mut index, "--charge")?,
@@ -800,6 +835,36 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             "--mopac-extra-lines" | "--mopac-extra-section" => {
                 run_options.mopac_extra_lines =
                     parse_value(args, &mut index, "--mopac-extra-lines")?
+            }
+            "--obabel-bin" | "--openbabel-bin" => {
+                run_options.openbabel_bin = parse_value(args, &mut index, "--obabel-bin")?
+            }
+            "--obabel-gen3d" | "--openbabel-gen3d" => run_options.openbabel_gen3d = true,
+            "--obabel-add-hydrogens" | "--openbabel-add-hydrogens" => {
+                run_options.openbabel_add_hydrogens = true
+            }
+            "--obabel-delete-hydrogens" | "--openbabel-delete-hydrogens" => {
+                run_options.openbabel_delete_hydrogens = true
+            }
+            "--obabel-minimize" | "--openbabel-minimize" => run_options.openbabel_minimize = true,
+            "--obabel-ff" | "--obabel-forcefield" | "--openbabel-ff" => {
+                run_options.openbabel_forcefield =
+                    Some(parse_value(args, &mut index, "--obabel-ff")?)
+            }
+            "--obabel-steps" | "--openbabel-steps" => {
+                run_options.openbabel_steps = Some(parse_usize(
+                    &parse_value(args, &mut index, "--obabel-steps")?,
+                    "--obabel-steps",
+                )?)
+            }
+            "--obabel-crit" | "--openbabel-crit" => {
+                run_options.openbabel_crit = Some(parse_value(args, &mut index, "--obabel-crit")?)
+            }
+            "--obabel-sd" | "--openbabel-sd" => run_options.openbabel_sd = true,
+            "--obabel-newton" | "--openbabel-newton" => run_options.openbabel_newton = true,
+            "--obabel-log" | "--openbabel-log" => run_options.openbabel_log = true,
+            "--obabel-args" | "--openbabel-args" => {
+                run_options.openbabel_args = parse_value(args, &mut index, "--obabel-args")?
             }
             "--charge" => {
                 charge_override = Some(parse_i32(

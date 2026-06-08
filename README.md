@@ -164,6 +164,26 @@ before writing `E=...` into collected XYZ comments. Use `--energy-unit ev`,
 `--energy-unit kj/mol`, or `--energy-unit hartree` if a custom
 `--energy-regex` captures a different quantity.
 
+Run an Open Babel conversion or molecular-mechanics preoptimization preset:
+
+```bash
+cargo run -- run \
+  -i traj.xyz \
+  -o preopt.xyz \
+  --backend openbabel \
+  --obabel-bin obabel \
+  --obabel-gen3d \
+  --obabel-minimize \
+  --obabel-ff MMFF94 \
+  --obabel-steps 1500
+```
+
+The Open Babel preset runs `obabel input.xyz -O obabel.xyz ...` inside each
+frame directory and collects `obabel.xyz`. It is intended for coordinate
+conversion, hydrogen handling, 3D coordinate generation, and force-field
+preoptimization. It does not set a default electronic-energy regex; use it as a
+preprocessing stage or provide explicit energies before running `isostat`.
+
 Command templates can use `{input}`, `{output}`, `{index}`, `{frame}`,
 `{workdir}`, `{charge}`, `{multiplicity}`, `{mult}`, and `{uhf}`. Charge and
 multiplicity are read from XYZ comment lines such as `0 1`; override them with
@@ -239,6 +259,14 @@ bin = "mopac"
 keywords = "PM7 PRECISE"
 input = "mopac.mop"
 title = "SayukiClus frame"
+
+# Switch [run].backend to "openbabel" to use this section.
+[openbabel]
+bin = "obabel"
+gen3d = true
+minimize = true
+ff = "MMFF94"
+steps = 1500
 
 [isostat]
 mode = "fast"
@@ -367,9 +395,10 @@ available, falls back to input coordinates for single points, and extracts the
 last common SCF/MP2-5/CC/TDDFT electronic energy unless `--energy-regex`
 overrides it. The MOPAC preset writes `mopac.mop`, reads `mopac.out`/`.arc`,
 builds `mopac.xyz` when needed, and converts default heat-of-formation values
-from kcal/mol to Hartree. Open Babel adapters will be added after this runner
-path is stable on real jobs. CREST is treated as a separate sampling/sorting
-stage rather than hidden inside the per-frame optimizer runner.
+from kcal/mol to Hartree. The Open Babel preset writes `obabel.xyz` after
+conversion, hydrogen manipulation, `--gen3d`, or force-field minimization.
+CREST is treated as a separate sampling/sorting stage rather than hidden inside
+the per-frame optimizer runner.
 
 Inspect a previous run:
 
@@ -389,9 +418,9 @@ sayukiclus doctor --config sayuki.toml --strict
 ```
 
 `doctor` checks the platform, current executable, working directory, config
-file, planned frame commands, configured xTB/ORCA/Gaussian/MOPAC backends, and
-optional CREST availability. `--strict` returns a non-zero exit code when a
-required check fails.
+file, planned frame commands, configured xTB/ORCA/Gaussian/MOPAC/Open Babel
+backends, and optional CREST availability. `--strict` returns a non-zero exit
+code when a required check fails.
 
 ## Scope
 
@@ -422,6 +451,8 @@ Implemented:
 - MOPAC job preset with generated `mopac.mop`, `mopac.out`/`.arc` collection,
   coordinate recovery, `CHARGE`/`MS`/`UHF` keyword injection, and kcal/mol
   heat-of-formation conversion to Hartree
+- Open Babel conversion/preoptimization preset with `obabel.xyz` collection,
+  `--gen3d`, hydrogen controls, and force-field minimization options
 - `sayuki.toml` configuration files with CLI override
 - `--dry-run` command planning without running external programs
 - `doctor` environment/config/backend checks for servers
@@ -433,7 +464,6 @@ Implemented:
 Planned:
 
 - CREGEN-style sorting improvements
-- backend adapter for Open Babel
 - Shermo interoperability or replacement design for thermochemistry/free-energy
   post-processing; Shermo remains useful until SayukiClus can compute and
   validate ZPE, thermal corrections, entropy, enthalpy, Gibbs free energy,

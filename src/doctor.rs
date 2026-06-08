@@ -181,6 +181,9 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
         RunBackend::Mopac => {
             checks.extend(check_program(&options.mopac_bin, true));
         }
+        RunBackend::OpenBabel => {
+            checks.extend(check_program(&options.openbabel_bin, true));
+        }
     }
 
     match plan_batch(options) {

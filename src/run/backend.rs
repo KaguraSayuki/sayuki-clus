@@ -17,6 +17,7 @@ pub enum RunBackend {
     Orca,
     Gaussian,
     Mopac,
+    OpenBabel,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -434,13 +435,88 @@ fn build_mopac_command(options: &RunOptions) -> Result<String> {
     Ok(command)
 }
 
+fn openbabel_minimize_enabled(options: &RunOptions) -> bool {
+    options.openbabel_minimize
+        || options.openbabel_forcefield.is_some()
+        || options.openbabel_steps.is_some()
+        || options.openbabel_crit.is_some()
+        || options.openbabel_sd
+        || options.openbabel_newton
+        || options.openbabel_log
+}
+
+fn validate_openbabel_options(options: &RunOptions) -> Result<()> {
+    if options.openbabel_add_hydrogens && options.openbabel_delete_hydrogens {
+        return Err(SayukiError::new(
+            "--obabel-add-hydrogens and --obabel-delete-hydrogens cannot be used together",
+        ));
+    }
+    if matches!(options.openbabel_steps, Some(0)) {
+        return Err(SayukiError::new("--obabel-steps must be positive"));
+    }
+    if matches!(options.openbabel_crit.as_deref(), Some(value) if value.trim().is_empty()) {
+        return Err(SayukiError::new("--obabel-crit cannot be empty"));
+    }
+    if matches!(
+        options.openbabel_forcefield.as_deref(),
+        Some(value) if value.trim().is_empty()
+    ) {
+        return Err(SayukiError::new("--obabel-ff cannot be empty"));
+    }
+    Ok(())
+}
+
+fn build_openbabel_command(options: &RunOptions) -> Result<String> {
+    validate_openbabel_options(options)?;
+
+    let mut command = options.openbabel_bin.trim().to_string();
+    if command.is_empty() {
+        return Err(SayukiError::new("--obabel-bin cannot be empty"));
+    }
+    command.push(' ');
+    command.push_str("input.xyz");
+    push_flag_value(&mut command, "-O", "{output}");
+    if options.openbabel_gen3d {
+        push_flag(&mut command, "--gen3d");
+    }
+    if options.openbabel_add_hydrogens {
+        push_flag(&mut command, "-h");
+    }
+    if options.openbabel_delete_hydrogens {
+        push_flag(&mut command, "-d");
+    }
+    if openbabel_minimize_enabled(options) {
+        push_flag(&mut command, "--minimize");
+        push_optional_value(&mut command, "--ff", options.openbabel_forcefield.as_ref());
+        if let Some(steps) = options.openbabel_steps {
+            push_flag_value(&mut command, "--steps", &steps.to_string());
+        }
+        push_optional_value(&mut command, "--crit", options.openbabel_crit.as_ref());
+        if options.openbabel_sd {
+            push_flag(&mut command, "--sd");
+        }
+        if options.openbabel_newton {
+            push_flag(&mut command, "--newton");
+        }
+        if options.openbabel_log {
+            push_flag(&mut command, "--log");
+        }
+    }
+    let args = options.openbabel_args.trim();
+    if !args.is_empty() {
+        command.push(' ');
+        command.push_str(args);
+    }
+    Ok(command)
+}
+
 pub(crate) fn backend_input_files(
     options: &RunOptions,
     spin: FrameSpinState,
     frame: &Frame,
 ) -> Result<Vec<(PathBuf, String)>> {
     match options.backend {
-        RunBackend::Generic | RunBackend::Xtb => Ok(Vec::new()),
+        RunBackend::Generic | RunBackend::Xtb | RunBackend::OpenBabel => Ok(Vec::new()),
         RunBackend::Orca => Ok(vec![(
             generated_input_path(&options.orca_input, "--orca-input-name")?,
             build_orca_input(options, spin)?,
@@ -468,8 +544,19 @@ pub(crate) fn backend_log_failure(options: &RunOptions, log_text: &str) -> Optio
         {
             Some("MOPAC reported an unsuccessful calculation".to_string())
         }
+        RunBackend::OpenBabel if openbabel_log_failed(log_text) => {
+            Some("Open Babel reported no converted molecule".to_string())
+        }
         _ => None,
     }
+}
+
+fn openbabel_log_failed(log_text: &str) -> bool {
+    log_text.contains("Open Babel Error")
+        || log_text.lines().any(|line| {
+            let line = line.trim();
+            line.starts_with("0 molecule converted") || line.starts_with("0 molecules converted")
+        })
 }
 
 pub(crate) fn finalize_backend_result(
@@ -586,6 +673,15 @@ pub(crate) fn resolve_run_options(options: &RunOptions) -> Result<RunOptions> {
             }
             if !resolved.energy_unit_explicit {
                 resolved.energy_unit = super::EnergyUnit::KcalMol;
+            }
+        }
+        RunBackend::OpenBabel => {
+            validate_openbabel_options(&resolved)?;
+            if resolved.result_xyz == "input.xyz" {
+                resolved.result_xyz = "obabel.xyz".to_string();
+            }
+            if resolved.command_template.trim().is_empty() {
+                resolved.command_template = build_openbabel_command(&resolved)?;
             }
         }
     }
@@ -991,6 +1087,50 @@ mod tests {
         assert!(input[0].1.contains("Sayuki MOPAC"));
         assert!(input[0].1.contains("H         0.00000000 1"));
         assert!(input[0].1.contains("SYMMETRY"));
+    }
+
+    #[test]
+    fn openbabel_backend_supplies_conversion_and_minimization_command() {
+        let options = RunOptions {
+            backend: RunBackend::OpenBabel,
+            openbabel_bin: "obabel".to_string(),
+            openbabel_gen3d: true,
+            openbabel_add_hydrogens: true,
+            openbabel_minimize: true,
+            openbabel_forcefield: Some("MMFF94".to_string()),
+            openbabel_steps: Some(250),
+            openbabel_crit: Some("1e-6".to_string()),
+            openbabel_sd: true,
+            openbabel_log: true,
+            openbabel_args: "--partialcharge gasteiger".to_string(),
+            ..RunOptions::default()
+        };
+        let resolved = resolve_run_options(&options).unwrap();
+        assert_eq!(
+            resolved.command_template,
+            "obabel input.xyz -O {output} --gen3d -h --minimize --ff MMFF94 --steps 250 --crit 1e-6 --sd --log --partialcharge gasteiger"
+        );
+        assert_eq!(resolved.result_xyz, "obabel.xyz");
+        assert!(resolved.energy_regex.is_none());
+    }
+
+    #[test]
+    fn openbabel_backend_rejects_conflicting_hydrogen_options() {
+        let options = RunOptions {
+            backend: RunBackend::OpenBabel,
+            openbabel_add_hydrogens: true,
+            openbabel_delete_hydrogens: true,
+            ..RunOptions::default()
+        };
+        let err = resolve_run_options(&options).unwrap_err();
+        assert!(err.to_string().contains("hydrogens"));
+    }
+
+    #[test]
+    fn openbabel_failure_detection_does_not_match_ten_molecules() {
+        assert!(!openbabel_log_failed("10 molecules converted"));
+        assert!(openbabel_log_failed("0 molecules converted"));
+        assert!(openbabel_log_failed("Open Babel Error in conversion"));
     }
 
     #[test]

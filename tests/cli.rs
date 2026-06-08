@@ -650,6 +650,54 @@ fn cli_run_mopac_backend_generates_input_collects_arc_and_converts_energy() {
 }
 
 #[test]
+fn cli_run_openbabel_backend_generates_command_and_collects_xyz() {
+    let dir = temp_dir("cli-run-openbabel");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "2\nframe1\nH 0 0 0\nH 0 0 1\n").unwrap();
+    let fake_obabel = "sh -c 'test \"$1\" = input.xyz && test \"$2\" = -O && test \"$3\" = obabel.xyz && cp input.xyz obabel.xyz && echo \"1 molecule converted\"' sh";
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "openbabel",
+            "--obabel-bin",
+            fake_obabel,
+            "--obabel-gen3d",
+            "--obabel-minimize",
+            "--obabel-ff",
+            "UFF",
+            "--obabel-steps",
+            "250",
+            "--obabel-sd",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].atoms[1].z, 1.0);
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("obabel.xyz"));
+    assert!(manifest.contains("--gen3d"));
+    assert!(manifest.contains("--minimize"));
+    assert!(manifest.contains("--ff UFF"));
+    assert!(manifest.contains("--steps 250"));
+    assert!(manifest.contains("--sd"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_run_gaussian_backend_handles_mp2_optimization() {
     let dir = temp_dir("cli-run-gaussian-mp2-opt");
     let traj = dir.join("traj.xyz");

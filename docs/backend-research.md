@@ -177,6 +177,46 @@ SayukiClus implementation choice:
 - Keep advanced MOPAC keyword policy raw through `--mopac-keywords` and
   `--mopac-extra-lines`; do not model the full MOPAC input language in v0.2.
 
+## Open Babel
+
+Primary docs:
+
+- <https://openbabel.org/docs/Command-line_tools/babel.html>
+- <https://openbabel.org/docs/Forcefields/Overview.html>
+
+Important workflow details for SayukiClus:
+
+- `obabel` is primarily a command-line tool for interconverting molecular file
+  formats, filtering molecules, and doing simple manipulations.
+- The normal conversion form is `obabel infile -O outfile [OPTIONS]`; Open
+  Babel can infer file formats from extensions when only input and output files
+  are supplied.
+- Open Babel does not generate coordinates unless requested. `--gen3d` is the
+  explicit command-line operation for 3D coordinate generation.
+- Hydrogen manipulation is exposed with `-h` to add explicit hydrogens and `-d`
+  to remove hydrogens.
+- Force-field minimization is exposed through `--minimize`; options include
+  `--ff <forcefield-id>`, `--steps <number>`, `--crit <converge>`, `--sd`,
+  `--newton`, and `--log`.
+- Supported force fields include GAFF, Ghemical, MMFF94, MMFF94s, and UFF.
+  Open Babel documentation positions these as molecular-mechanics force fields,
+  not electronic-structure methods.
+
+SayukiClus implementation choice:
+
+- Treat Open Babel as a conversion/preoptimization backend, not as a quantum
+  optimizer and not as a CREST-like sampler.
+- Generate no input deck. Each frame already has `input.xyz`, so the adapter
+  runs `obabel input.xyz -O obabel.xyz ...` and collects `obabel.xyz`.
+- Keep output fixed to XYZ in this runner path. Arbitrary file conversion would
+  not feed back into SayukiClus' multi-frame XYZ collection model.
+- Do not define a default energy regex. Open Babel force-field values can be
+  useful diagnostically, but they are not electronic energies and should not be
+  silently mixed with xTB/ORCA/Gaussian/MOPAC energies.
+- Keep `--obabel-args` as the escape hatch for less common Open Babel
+  operations while exposing stable structure-generation and minimization
+  controls directly.
+
 ## Thermochemistry And Shermo
 
 Current boundary:
