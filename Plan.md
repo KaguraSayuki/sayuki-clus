@@ -2,33 +2,39 @@
 
 ## Summary
 
-SayukiClus already covers the first practical Molclus-style loop:
+Updated: 2026-06-08. Checked items are implemented on `dev`; unchecked items
+are pending, intentionally deferred, or still require real server validation.
+
+- [x] SayukiClus covers the first practical Molclus-style loop:
 
 ```text
 traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 ```
 
-The current Rust implementation also contains a CREGEN-like post-processing
-core in `isostat`: energy windows, RMSD checks, rotational-constant checks,
-Boltzmann filtering, and topology filtering are already available.
+- [x] The Rust implementation contains a CREGEN-like post-processing core in
+  `isostat`: energy windows, RMSD checks, rotational-constant checks,
+  Boltzmann filtering, and topology filtering are available.
+- [x] CREST-style sampling is represented as a standalone `sample` command,
+  rather than being hidden inside `run.rs`.
+- [x] Phase 1 roadmap documentation is complete.
+- [x] Phase 2 core `sayukiclus sample` command exists for external CREST-style
+  sampling and output collection.
+- [x] Phase 3 CREST config, input, constraint, and runtype plumbing exists at
+  the CLI/config level.
+- [x] Phase 4 has the first `sample -> isostat` workflow path, split
+  conformer/rotamer outputs, CREGEN-like reports, and subrmsd-style atom subset
+  controls.
+- [ ] Phase 2 and Phase 3 still need real CREST server validation.
+- [ ] Phase 4 still needs optional PCA or cluster-analysis helpers.
+- [ ] Phase 5 still needs more backend adapters, Linux release validation, and
+  final promotion from `dev` to `main`.
 
-Compared with the public CREST workflow, the remaining work is not another
-optimizer hidden inside `run.rs`. The missing pieces are an independent
-sampling stage, CREST-style input and constraint handling, fuller CREGEN parity,
-backend interoperability, and release validation on servers without Rust.
+Current next target:
 
-The roadmap was originally split into 5 phases. Phase 1 is complete, and the
-core Phase 2 `sayukiclus sample` command now exists for external CREST-style
-sampling and output collection. Phase 3 is now implemented at the CLI/config
-level; real CREST server validation remains pending. Phase 4 now has the
-first `sample -> isostat` workflow path and conformer/rotamer split outputs;
-basic CREGEN-like reporting and subrmsd-style atom subset controls are
-implemented, while PCA remains open.
+- [ ] Finish Phase 4 optional PCA controls before moving to backend adapters
+  and release validation.
 
 ## Progress Tracker
-
-Updated: 2026-06-08. Checked items are implemented on `dev`; unchecked items
-are still pending or require real server validation.
 
 - [x] Phase 1 roadmap file committed.
 - [x] Phase 2 standalone `sayukiclus sample` command implemented.
@@ -48,52 +54,54 @@ are still pending or require real server validation.
 - [ ] Phase 5 Linux release artifact validated on a server without Rust.
 - [ ] Phase 5 `dev` promoted to `main` and release published.
 
-Current next target: finish the remaining Phase 4 optional PCA controls before
-moving to backend adapters and release validation.
-
 ## Missing CREST Logic
 
-- Sampling/search is not implemented. CREST's main workflow is conformer and
-  rotamer ensemble sampling, especially iMTD-GC style searches, while
-  SayukiClus currently has a per-frame runner plus ensemble post-processing.
-- Full CREST 3 input modeling is not implemented. SayukiClus can pass a CREST
-  TOML file through `--crest-input`, but it does not yet parse or generate the
-  CREST TOML schema with general settings, `[calculation]`,
+- [ ] Native sampling/search is not implemented. CREST's main workflow is
+  conformer and rotamer ensemble sampling, especially iMTD-GC style searches,
+  while SayukiClus currently calls external sampling tools and then
+  post-processes ensembles.
+- [x] External CREST-style sampling command plumbing exists through
+  `sayukiclus sample`.
+- [ ] Full CREST 3 input modeling is not implemented. SayukiClus can pass a
+  CREST TOML file through `--crest-input`, but it does not yet parse or
+  generate the full CREST TOML schema with general settings, `[calculation]`,
   `[[calculation.level]]`, `[dynamics]`, and `[cregen]` sections.
-- CREST constraints can be passed through `--crest-cinp`, but advanced
-  constraint generation and wall-potential helpers are not implemented.
-  Constraints passed through CREST's `--cinp` path affect all internal xTB
-  calculations in the CREST workflow, including MD, MTD, optimizations, and
-  singlepoints.
-- CREGEN parity is incomplete. The core filters, reference/origin topology,
-  subrmsd-style atom subsets, conformer/rotamer split outputs, and text reports
-  exist, but SayukiClus still needs optional PCA or cluster-analysis helpers.
-- Production backend coverage is incomplete. xTB has a first preset, but
-  ORCA, Gaussian, MOPAC, Open Babel, and CREST subprocess wrappers still need
-  dedicated support and server validation.
+- [x] CREST constraints can be passed through `--crest-cinp`.
+- [ ] Advanced constraint generation and wall-potential helpers are not
+  implemented.
+- [x] Core CREGEN-like filters are implemented: energy windows, RMSD,
+  rotational constants, Boltzmann filtering, topology filtering, and
+  subrmsd-style atom subsets.
+- [x] Reference/origin topology checks are available through
+  `--topology-reference`.
+- [x] Conformer/rotamer split outputs are available for sample collection.
+- [x] CREGEN-like text reports are available through `--report`.
+- [ ] Optional PCA or cluster-analysis helpers are not implemented.
+- [x] xTB has a first backend preset.
+- [ ] ORCA, Gaussian, MOPAC, Open Babel, and richer CREST subprocess adapters
+  still need dedicated support and server validation.
 
 ## Remaining Phases
 
 ### Phase 1: Roadmap File
 
-Status: complete.
-
-- Add this root-level `Plan.md` as the single roadmap for CREST/CREGEN logic.
-- Link to `Plan.md` from `AGENTS.md` so future agents do not scatter roadmap
-  state across unrelated docs.
-- Commit as `docs: add crest logic roadmap`.
-
-Acceptance gate: the roadmap is committed on `dev` and the worktree is clean.
+- [x] Status: complete.
+- [x] Add this root-level `Plan.md` as the single roadmap for CREST/CREGEN
+  logic.
+- [x] Link to `Plan.md` from `AGENTS.md` so future agents do not scatter
+  roadmap state across unrelated docs.
+- [x] Commit as `docs: add crest logic roadmap`.
+- [x] Acceptance gate: the roadmap is committed on `dev` and the worktree is
+  clean.
 
 ### Phase 2: CREST-like Sampling Command
 
-Status: core command implemented; real CREST server validation is still
-pending.
-
-- Add a standalone `sayukiclus sample` command. Do not model CREST as
-  `run --backend crest`, because CREST is a sampling workflow rather than a
-  per-frame optimizer backend.
-- Initial CLI:
+- [x] Status: core command implemented.
+- [ ] Status: real CREST server validation pending.
+- [x] Add a standalone `sayukiclus sample` command.
+- [x] Keep CREST out of `run --backend crest`, because CREST is a sampling
+  workflow rather than a per-frame optimizer backend.
+- [x] Initial CLI shape implemented:
 
 ```bash
 sayukiclus sample \
@@ -107,115 +115,151 @@ sayukiclus sample \
   --crest-args "--gfn2 --gbsa h2o"
 ```
 
-- Default work root: `.sayukiclus/sample-<timestamp>/`.
-- Required controls: `--dry-run`, `--resume`, `--keepdir`, and
-  `--collect conformers|rotamers|both`.
-- Initial collection behavior: prefer `crest_conformers.xyz`; allow rotamer
-  collection from `crest_rotamers.xyz`; preserve collected frame comments and
-  extracted energies when possible.
-
-Acceptance gate: a fake CREST command can write `crest_conformers.xyz`, and
-`sayukiclus sample` collects it into `sampled.xyz` from any working directory.
+- [x] Default work root: `.sayukiclus/sample-<timestamp>/`.
+- [x] `--dry-run` control implemented.
+- [x] `--resume` control implemented.
+- [x] `--keepdir` control implemented.
+- [x] `--collect conformers|rotamers|both` control implemented.
+- [x] Initial collection prefers `crest_conformers.xyz`.
+- [x] Rotamer collection from `crest_rotamers.xyz` is supported.
+- [x] Collected frame comments and extracted energies are preserved when
+  possible.
+- [x] Acceptance gate: a fake CREST command can write `crest_conformers.xyz`,
+  and `sayukiclus sample` collects it into `sampled.xyz` from any working
+  directory.
+- [ ] Real-server gate: run the same sample flow with an actual CREST binary.
 
 ### Phase 3: CREST Input And Constraints
 
-Status: CLI/config implementation complete; real CREST server validation is
-pending.
-
-- Add `[sample]` and `[crest]` config sections to `sayuki.toml`; CLI options
-  keep overriding config values.
-- Support:
-  - `--crest-input input.toml`
-  - `--crest-cinp constraints.inp`
-  - `--crest-runtype v3|v4|nci|entropy|screen|mdopt`
-  - `--crest-args "..."`
-- Resolve or copy relative input, TOML, and constraint paths before entering
-  `.sayukiclus/sample-*` so sampling works from arbitrary directories.
-- Document that SayukiClus does not automatically generate constraints in this
-  phase, and that user-supplied CREST constraints can bias every internal xTB
+- [x] Status: CLI/config implementation complete.
+- [ ] Status: real CREST server validation pending.
+- [x] Add `[sample]` config section to `sayuki.toml`.
+- [x] Add `[crest]` config section to `sayuki.toml`.
+- [x] Keep CLI options overriding config values.
+- [x] Support `--crest-input input.toml`.
+- [x] Support `--crest-cinp constraints.inp`.
+- [x] Support `--crest-runtype v3|v4|nci|entropy|screen|mdopt`.
+- [x] Support `--crest-args "..."`.
+- [x] Resolve or copy relative input, TOML, and constraint paths before
+  entering `.sayukiclus/sample-*` so sampling works from arbitrary
+  directories.
+- [x] Document that SayukiClus does not automatically generate constraints in
+  this phase.
+- [x] Document that user-supplied CREST constraints can bias every internal xTB
   calculation in the CREST workflow.
-
-Acceptance gate: `sayukiclus sample --config sayuki.toml --dry-run` shows the
-resolved CREST command, input paths, constraint paths, and output collection
-plan without creating frame directories.
+- [x] Acceptance gate: `sayukiclus sample --config sayuki.toml --dry-run`
+  shows the resolved CREST command, input paths, constraint paths, and output
+  collection plan without creating frame directories.
+- [ ] Real-server gate: validate a CREST TOML input and a `--crest-cinp`
+  constraint file with an actual CREST binary.
 
 ### Phase 4: CREGEN Parity Improvements
 
-Status: explicit `--mode fast|cregen` and `--topology-reference` entry points
-implemented; conformer/rotamer split outputs and optional reports are still
-pending.
-
-- Make `isostat` expose explicit sorting modes:
+- [x] Status: explicit `--mode fast|cregen` entry points implemented.
+- [x] Status: reference/origin topology implemented.
+- [x] Status: conformer/rotamer split outputs implemented.
+- [x] Status: optional reports implemented.
+- [x] Status: subrmsd-style atom subset controls implemented.
+- [ ] Status: optional PCA or cluster-analysis helpers pending.
+- [x] Make `isostat` expose explicit sorting modes:
 
 ```bash
 sayukiclus isostat --mode fast
 sayukiclus isostat --mode cregen
 ```
 
-- Keep the current distance-matrix path as `fast`.
-- Use `cregen` mode for the richer CREGEN-like filter stack: energy window,
-  RMSD, rotational constants, Boltzmann weight, topology reference checks, and
-  future report outputs.
-- Add reference/origin topology controls and conformer/rotamer output
-  separation.
-- Add optional PCA or cluster reports only after the base `cregen` mode is
-  stable and tested.
-- Extend `workflow` so it can run either `run -> isostat` or
-  `sample -> isostat`.
-
-Acceptance gate: example fixtures can produce deterministic `cluster.xyz`,
-optional conformer/rotamer outputs, and a summary table in both `fast` and
-`cregen` modes.
+- [x] Keep the current distance-matrix path as `fast`.
+- [x] Use `cregen` mode for the richer CREGEN-like filter stack.
+- [x] Implement energy-window filtering.
+- [x] Implement RMSD filtering.
+- [x] Implement rotational-constant filtering.
+- [x] Implement Boltzmann-weight filtering.
+- [x] Implement topology reference checks.
+- [x] Implement reference/origin topology controls.
+- [x] Implement conformer/rotamer output separation.
+- [x] Implement CREGEN-like text reports.
+- [x] Implement `subrmsd`-style atom subset controls for constrained
+  geometry/RMSD comparison.
+- [ ] Add optional PCA controls.
+- [ ] Add optional cluster-analysis helpers or reports.
+- [x] Extend `workflow` so it can run `run -> isostat`.
+- [x] Extend `workflow` so it can run `sample -> isostat`.
+- [x] Acceptance gate: example fixtures can produce deterministic
+  `cluster.xyz`.
+- [x] Acceptance gate: example fixtures can produce optional conformer/rotamer
+  outputs.
+- [x] Acceptance gate: example fixtures can produce a summary table in both
+  `fast` and `cregen` modes.
+- [ ] Phase-complete gate: PCA or cluster-analysis controls have tests and
+  documentation.
 
 ### Phase 5: Backend, Packaging, Release
 
-- Add dedicated adapters for ORCA, Gaussian, MOPAC, and Open Babel under backend
-  submodules. Keep backend-specific command construction out of the generic
-  scheduler in `src/run.rs`.
-- Complete Linux release documentation and artifact checks for servers without
-  Rust.
-- Validate on a server with fake backends first, then with real xTB and CREST
-  smoke tests.
-- After user confirmation, merge or fast-forward `dev` into `main` and publish
-  a tagged release from `main`.
-
-Acceptance gate: a release binary can be downloaded from the private GitHub
-repository and run the documented smoke tests on a Linux server without a Rust
-toolchain.
+- [ ] Status: backend adapter expansion pending.
+- [ ] Status: Linux no-Rust release validation pending.
+- [ ] Status: release promotion pending.
+- [x] Keep backend-specific command construction out of the generic scheduler
+  in `src/run.rs`.
+- [x] Add first xTB optimization preset.
+- [ ] Add dedicated ORCA adapter under backend submodules.
+- [ ] Add dedicated Gaussian adapter under backend submodules.
+- [ ] Add dedicated MOPAC adapter under backend submodules.
+- [ ] Add dedicated Open Babel adapter under backend submodules.
+- [ ] Add richer CREST subprocess adapter or wrapper where it belongs outside
+  the generic per-frame runner.
+- [x] Add Linux release documentation.
+- [ ] Complete Linux release artifact checks for servers without Rust.
+- [ ] Validate on a server with fake backends.
+- [ ] Validate on a server with real xTB smoke tests.
+- [ ] Validate on a server with real CREST smoke tests.
+- [ ] After user confirmation, merge or fast-forward `dev` into `main`.
+- [ ] Publish a tagged release from `main`.
+- [ ] Acceptance gate: a release binary can be downloaded from the private
+  GitHub repository and run the documented smoke tests on a Linux server
+  without a Rust toolchain.
 
 ## Test Plan
 
-- Unit tests: sample command planning, CREST output discovery, config
-  precedence, constraint path handling, and reference topology behavior.
-- Integration tests: fake CREST backend writes `crest_conformers.xyz`; verify
-  `sample`, `sample -> isostat`, and `workflow` behavior.
-- CLI smoke tests:
-
-```bash
-sayukiclus sample --dry-run
-sayukiclus isostat --mode cregen
-sayukiclus doctor --crest --strict
-```
-
-- Server acceptance: download the release binary, run without Rust installed,
-  and verify fake plus real xTB/CREST smoke tests.
+- [x] Unit tests cover sample command planning.
+- [x] Unit tests cover CREST output discovery.
+- [x] Unit tests cover config precedence.
+- [x] Unit tests cover constraint path handling.
+- [x] Unit tests cover reference topology behavior.
+- [x] Unit tests cover subrmsd-style atom subset parsing and comparison.
+- [x] Integration tests cover fake CREST writing `crest_conformers.xyz`.
+- [x] Integration tests cover `sample`.
+- [x] Integration tests cover `sample -> isostat`.
+- [x] Integration tests cover `workflow`.
+- [x] CLI smoke target: `sayukiclus sample --dry-run`.
+- [x] CLI smoke target: `sayukiclus isostat --mode cregen`.
+- [x] CLI smoke target: `sayukiclus doctor --crest`.
+- [ ] CLI smoke target: `sayukiclus doctor --crest --strict` with real CREST
+  installed.
+- [ ] Server acceptance: download the release binary and run without Rust
+  installed.
+- [ ] Server acceptance: verify fake backend smoke tests on Linux.
+- [ ] Server acceptance: verify real xTB smoke tests on Linux.
+- [ ] Server acceptance: verify real CREST smoke tests on Linux.
 
 ## Sources
 
-- CREST command, runtype, and CREGEN keywords:
+- [x] CREST command, runtype, and CREGEN keywords reviewed:
   <https://crest-lab.github.io/crest-docs/page/documentation/keywords.html>
-- CREST 3 TOML input model:
+- [x] CREST 3 TOML input model reviewed:
   <https://crest-lab.github.io/crest-docs/page/documentation/inputfiles.html>
-- Standard iMTD-GC workflow and CREGEN thresholds:
+- [x] Standard iMTD-GC workflow and CREGEN thresholds reviewed:
   <https://crest-lab.github.io/crest-docs/page/examples/example_1.html>
-- Constraint behavior and `--cinp`:
+- [x] Constraint behavior and `--cinp` reviewed:
   <https://crest-lab.github.io/crest-docs/page/examples/example_4.html>
 
 ## Assumptions
 
-- New work lands on `dev` first. `main` remains the stable release branch.
-- The first sampling implementation calls an external CREST binary; it does not
-  reimplement CREST's iMTD-GC algorithm.
-- `sample` is a standalone command. CREST should not be hidden behind
-  `run --backend crest`.
-- The previous Python prototype remains reference-only under `reference/python/`.
+- [x] New work lands on `dev` first.
+- [x] `main` remains the stable release branch.
+- [x] The first sampling implementation calls an external CREST binary.
+- [x] SayukiClus does not reimplement CREST's iMTD-GC algorithm in the first
+  sampling phase.
+- [x] `sample` is a standalone command.
+- [x] CREST should not be hidden behind `run --backend crest`.
+- [x] The previous Python prototype remains reference-only under
+  `reference/python/`.
