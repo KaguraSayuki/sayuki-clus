@@ -120,6 +120,36 @@ fn cli_isostat_applies_rmsd_threshold() {
 }
 
 #[test]
+fn cli_isostat_applies_boltzmann_threshold() {
+    let dir = temp_dir("cli-isostat-boltzmann");
+    let output = dir.join("cluster.xyz");
+    let status = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            "examples/isomers.xyz",
+            "-o",
+            output.to_str().unwrap(),
+            "--boltzmann-thresh",
+            "0.3",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(output, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    let weight = frames[0]
+        .metadata
+        .get("Boltzmann_w")
+        .unwrap()
+        .parse::<f64>()
+        .unwrap();
+    assert!(weight > 0.7);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_run_collects_fake_backend_results() {
     let dir = temp_dir("cli-run");
     let traj = dir.join("traj.xyz");

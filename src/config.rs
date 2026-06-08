@@ -151,6 +151,16 @@ impl SayukiConfig {
         )? {
             options.rmsd_threshold_angstrom = Some(value);
         }
+        if let Some(value) = self.f64(
+            "isostat",
+            &[
+                "boltzmann_thresh",
+                "boltzmann_threshold",
+                "min_boltzmann_weight",
+            ],
+        )? {
+            options.boltzmann_threshold = Some(value);
+        }
         if let Some(value) = self.f64("isostat", &["temperature", "t"])? {
             options.temperature = value;
         }
@@ -566,6 +576,7 @@ mod tests {
             energy_thresh = 0.3
             energy_window = 6.0
             rmsd_thresh = 0.25
+            boltzmann_thresh = 0.05
             topology_check = "filter"
             topology_scale = 1.30
             energy_keys = ["E", "Energy"]
@@ -594,6 +605,7 @@ mod tests {
         assert_eq!(iso.energy_threshold_kcal, 0.3);
         assert_eq!(iso.energy_window_kcal, Some(6.0));
         assert_eq!(iso.rmsd_threshold_angstrom, Some(0.25));
+        assert_eq!(iso.boltzmann_threshold, Some(0.05));
         assert_eq!(iso.topology_mode, TopologyMode::Filter);
         assert_eq!(iso.topology_scale, 1.30);
         assert_eq!(iso.energy_keys.as_ref().unwrap().len(), 2);

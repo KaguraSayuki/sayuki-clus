@@ -58,10 +58,12 @@ pub struct IsostatResult {
     pub selected_count: usize,
     pub energy_window_filtered_count: usize,
     pub topology_filtered_count: usize,
+    pub population_filtered_count: usize,
     pub geom_threshold: f64,
     pub energy_threshold_kcal: f64,
     pub energy_window_kcal: Option<f64>,
     pub rmsd_threshold_angstrom: Option<f64>,
+    pub boltzmann_threshold: Option<f64>,
     pub temperature: f64,
     pub topology_mode: TopologyMode,
     pub topology_scale: f64,
@@ -73,6 +75,7 @@ pub struct IsostatOptions {
     pub energy_threshold_kcal: f64,
     pub energy_window_kcal: Option<f64>,
     pub rmsd_threshold_angstrom: Option<f64>,
+    pub boltzmann_threshold: Option<f64>,
     pub temperature: f64,
     pub top: Option<usize>,
     pub energy_keys: Option<Vec<String>>,
@@ -87,6 +90,7 @@ impl Default for IsostatOptions {
             energy_threshold_kcal: 0.25,
             energy_window_kcal: None,
             rmsd_threshold_angstrom: None,
+            boltzmann_threshold: None,
             temperature: 298.15,
             top: None,
             energy_keys: None,
@@ -428,6 +432,11 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     if matches!(options.rmsd_threshold_angstrom, Some(value) if value <= 0.0) {
         return Err(SayukiError::new("RMSD threshold must be positive"));
     }
+    if matches!(options.boltzmann_threshold, Some(value) if !(0.0..=1.0).contains(&value)) {
+        return Err(SayukiError::new(
+            "Boltzmann threshold must be between 0 and 1",
+        ));
+    }
     if options.temperature <= 0.0 {
         return Err(SayukiError::new("temperature must be positive"));
     }
@@ -512,15 +521,43 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         }
     }
 
-    if let Some(top) = options.top {
-        clusters.truncate(top);
-    }
+    let (stats, population_filtered_count) = if options.boltzmann_threshold.is_some() {
+        let mut stats = compute_stats(
+            &clusters,
+            options.temperature,
+            options.rmsd_threshold_angstrom.is_some(),
+        );
+        let filtered =
+            filter_by_boltzmann_threshold(&mut clusters, &mut stats, options.boltzmann_threshold);
+        if clusters.is_empty() && filtered > 0 {
+            return Err(SayukiError::new(
+                "Boltzmann threshold filtered out all clusters",
+            ));
+        }
+        if let Some(top) = options.top {
+            clusters.truncate(top);
+            stats.truncate(top);
+        }
+        refresh_pairwise_stats(
+            &clusters,
+            &mut stats,
+            options.rmsd_threshold_angstrom.is_some(),
+        );
+        (stats, filtered)
+    } else {
+        if let Some(top) = options.top {
+            clusters.truncate(top);
+        }
+        (
+            compute_stats(
+                &clusters,
+                options.temperature,
+                options.rmsd_threshold_angstrom.is_some(),
+            ),
+            0,
+        )
+    };
 
-    let stats = compute_stats(
-        &clusters,
-        options.temperature,
-        options.rmsd_threshold_angstrom.is_some(),
-    );
     Ok(IsostatResult {
         clusters,
         stats,
@@ -530,10 +567,12 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
             .saturating_sub(energy_window_filtered_count + topology_filtered_count),
         energy_window_filtered_count,
         topology_filtered_count,
+        population_filtered_count,
         geom_threshold: options.geom_threshold,
         energy_threshold_kcal: options.energy_threshold_kcal,
         energy_window_kcal: options.energy_window_kcal,
         rmsd_threshold_angstrom: options.rmsd_threshold_angstrom,
+        boltzmann_threshold: options.boltzmann_threshold,
         temperature: options.temperature,
         topology_mode: options.topology_mode,
         topology_scale: options.topology_scale,
@@ -564,37 +603,12 @@ pub fn compute_stats(
 
     let mut stats = Vec::with_capacity(clusters.len());
     for (idx, cluster) in clusters.iter().enumerate() {
-        let mut best = f64::INFINITY;
-        let mut best_rmsd = f64::INFINITY;
-        for (other_idx, other) in clusters.iter().enumerate() {
-            if idx == other_idx {
-                continue;
-            }
-            best = best.min(fingerprint_diff(&cluster.fingerprint, &other.fingerprint));
-            if include_rmsd {
-                best_rmsd =
-                    best_rmsd.min(aligned_rmsd(&cluster.representative, &other.representative));
-            }
-        }
-        if best.is_infinite() {
-            best = 0.0;
-        }
-        let rmsd_min = if include_rmsd {
-            if clusters.len() == 1 {
-                Some(0.0)
-            } else if best_rmsd.is_finite() {
-                Some(best_rmsd)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
+        let (struct_min_angstrom, rmsd_min_angstrom) = pairwise_minima(clusters, idx, include_rmsd);
         let energy = cluster.representative.energy_hartree.unwrap();
         stats.push(ClusterStats {
             delta_e_kcal: (energy - min_energy) * HARTREE_TO_KCAL_MOL,
-            struct_min_angstrom: best,
-            rmsd_min_angstrom: rmsd_min,
+            struct_min_angstrom,
+            rmsd_min_angstrom,
             boltzmann_weight: if partition > 0.0 {
                 Some(weights[idx] / partition)
             } else {
@@ -603,6 +617,67 @@ pub fn compute_stats(
         });
     }
     stats
+}
+
+fn pairwise_minima(clusters: &[Cluster], idx: usize, include_rmsd: bool) -> (f64, Option<f64>) {
+    if clusters.len() <= 1 {
+        return (0.0, include_rmsd.then_some(0.0));
+    }
+
+    let cluster = &clusters[idx];
+    let mut best = f64::INFINITY;
+    let mut best_rmsd = f64::INFINITY;
+    for (other_idx, other) in clusters.iter().enumerate() {
+        if idx == other_idx {
+            continue;
+        }
+        best = best.min(fingerprint_diff(&cluster.fingerprint, &other.fingerprint));
+        if include_rmsd {
+            best_rmsd = best_rmsd.min(aligned_rmsd(&cluster.representative, &other.representative));
+        }
+    }
+
+    let struct_min = if best.is_infinite() { 0.0 } else { best };
+    let rmsd_min = if include_rmsd {
+        best_rmsd.is_finite().then_some(best_rmsd)
+    } else {
+        None
+    };
+    (struct_min, rmsd_min)
+}
+
+fn refresh_pairwise_stats(clusters: &[Cluster], stats: &mut [ClusterStats], include_rmsd: bool) {
+    for idx in 0..clusters.len() {
+        let (struct_min_angstrom, rmsd_min_angstrom) = pairwise_minima(clusters, idx, include_rmsd);
+        stats[idx].struct_min_angstrom = struct_min_angstrom;
+        stats[idx].rmsd_min_angstrom = rmsd_min_angstrom;
+    }
+}
+
+fn filter_by_boltzmann_threshold(
+    clusters: &mut Vec<Cluster>,
+    stats: &mut Vec<ClusterStats>,
+    threshold: Option<f64>,
+) -> usize {
+    let Some(threshold) = threshold else {
+        return 0;
+    };
+    let before = clusters.len();
+    let mut retained_clusters = Vec::with_capacity(clusters.len());
+    let mut retained_stats = Vec::with_capacity(stats.len());
+    for (cluster, stat) in clusters.drain(..).zip(stats.drain(..)) {
+        if stat
+            .boltzmann_weight
+            .map(|weight| weight >= threshold)
+            .unwrap_or(false)
+        {
+            retained_clusters.push(cluster);
+            retained_stats.push(stat);
+        }
+    }
+    *clusters = retained_clusters;
+    *stats = retained_stats;
+    before.saturating_sub(clusters.len())
 }
 
 pub fn cluster_comment(index: usize, cluster: &Cluster, stats: &ClusterStats) -> String {
@@ -675,6 +750,12 @@ pub fn summary_table(result: &IsostatResult) -> String {
             "Topology:     {} (scale {})",
             result.topology_mode.as_str(),
             result.topology_scale
+        ));
+    }
+    if let Some(threshold) = result.boltzmann_threshold {
+        lines.push(format!(
+            "Population:   >= {} Boltzmann weight (filtered: {})",
+            threshold, result.population_filtered_count
         ));
     }
     lines.push(String::new());
@@ -874,6 +955,38 @@ mod tests {
         assert_eq!(result.energy_window_filtered_count, 2);
         assert_eq!(result.clusters.len(), 1);
         assert_eq!(result.clusters[0].count(), 2);
+    }
+
+    #[test]
+    fn boltzmann_threshold_filters_low_population_clusters() {
+        let options = IsostatOptions {
+            boltzmann_threshold: Some(0.3),
+            ..IsostatOptions::default()
+        };
+        let result = cluster_frames(&sample_frames(), &options).unwrap();
+        assert_eq!(result.population_filtered_count, 2);
+        assert_eq!(result.clusters.len(), 1);
+        assert!(result.stats[0].boltzmann_weight.unwrap() > 0.7);
+    }
+
+    #[test]
+    fn rejects_invalid_boltzmann_threshold() {
+        let options = IsostatOptions {
+            boltzmann_threshold: Some(1.5),
+            ..IsostatOptions::default()
+        };
+        let err = cluster_frames(&sample_frames(), &options).unwrap_err();
+        assert!(err.to_string().contains("Boltzmann"));
+    }
+
+    #[test]
+    fn rejects_boltzmann_threshold_that_removes_every_cluster() {
+        let options = IsostatOptions {
+            boltzmann_threshold: Some(0.99),
+            ..IsostatOptions::default()
+        };
+        let err = cluster_frames(&sample_frames(), &options).unwrap_err();
+        assert!(err.to_string().contains("filtered out all"));
     }
 
     #[test]

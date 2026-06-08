@@ -65,8 +65,10 @@ Important workflow details for SayukiClus:
   constraints supplied via `--cinp` apply to all xTB calculations in the CREST
   workflow, including MD, MTD, optimizations, and singlepoints.
 - CREST exposes `--dry`, `--T`, `--keepdir`, `--origin`, `--noreftopo`,
-  `--notopo`, `--subrmsd`, `--ewin`, `--rthr`, `--ethr`, and `--bthr`, which
-  suggest where SayukiClus should grow beyond Molclus-style `isostat`.
+  `--notopo`, `--subrmsd`, `--ewin`, `--rthr`, `--ethr`, `--bthr`, and `--pthr`.
+  The official keyword page currently marks `--pthr` as unused, so SayukiClus
+  exposes its active Boltzmann weight filter as `--boltzmann-thresh` instead of
+  using the CREST name.
 
 SayukiClus implementation choice:
 
@@ -75,8 +77,8 @@ SayukiClus implementation choice:
   `sayukiclus sample`, with explicit output collection from
   `crest_conformers.xyz` / `crest_rotamers.xyz`.
 - Upgrade SayukiClus sorting independently. The first implemented pieces are
-  `--energy-window`, `--rmsd-thresh`, and `--topology-check filter`;
-  rotational-constant criteria and population thresholds still need to be added
-  before treating it as a CREGEN-like replacement.
+  `--energy-window`, `--rmsd-thresh`, `--boltzmann-thresh`, and
+  `--topology-check filter`; rotational-constant criteria still need to be
+  added before treating it as a CREGEN-like replacement.
 - Keep the current distance-matrix `isostat` mode as a simple fast path, but do
   not let it become the only ensemble sorting model.
