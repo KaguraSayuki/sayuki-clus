@@ -81,6 +81,7 @@ After installation:
 
 ```bash
 sayukiclus --help
+sayukiclus doctor --config sayuki.toml --crest
 sayukiclus workflow --config sayuki.toml --dry-run
 ```
 

@@ -57,6 +57,8 @@ The old Python implementation is kept only as a reference under
 - `sayukiclus workflow`: runs `run` and then `isostat` as one command.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
+- `sayukiclus doctor`: checks platform, config loading, input planning, xTB
+  availability/version, and optional CREST availability.
 - `--config sayuki.toml`: preloads `[run]`, `[xtb]`, `[isostat]`, and
   `[workflow]` settings before CLI options are applied.
 - `--dry-run`: prints planned frame commands without creating frame directories
@@ -92,6 +94,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -1.0'" --xtb-gfn 2 --xtb-opt-level tight --xtb-solvent water --xtb-solvent-model alpb --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- inspect /tmp/sayuki-xtb-smoke
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow --config examples/sayuki.toml --dry-run
+/Users/hikarisakurai/.cargo/bin/cargo run -- doctor --config examples/sayuki.toml --crest
 scripts/package-release.sh
 ```
 

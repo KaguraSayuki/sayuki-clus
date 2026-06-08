@@ -151,6 +151,17 @@ cargo run -- inspect --workdir .sayukiclus --failed
 `inspect` reads `manifest.json` or per-frame `status.json` files and prints a
 compact status table without rerunning calculations.
 
+Check a server before running real jobs:
+
+```bash
+sayukiclus doctor --config sayuki.toml --crest
+sayukiclus doctor --config sayuki.toml --strict
+```
+
+`doctor` checks the platform, current executable, working directory, config
+file, planned frame commands, and xTB/CREST availability. `--strict` returns a
+non-zero exit code when a required check fails.
+
 ## Scope
 
 Implemented:
@@ -167,6 +178,7 @@ Implemented:
 - xTB optimization preset with structured advanced options
 - `sayuki.toml` configuration files with CLI override
 - `--dry-run` command planning without running external programs
+- `doctor` environment/config/backend checks for servers
 - one-shot `workflow` command
 
 Planned:

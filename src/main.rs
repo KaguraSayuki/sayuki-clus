@@ -1,15 +1,17 @@
 use sayuki_clus::config::SayukiConfig;
+use sayuki_clus::doctor::{doctor_table, run_doctor, strict_result, DoctorOptions};
 use sayuki_clus::isostat::{run_isostat, summary_table, IsostatOptions};
 use sayuki_clus::run::{
     inspect_run, inspect_table, plan_batch, plan_table, run_batch, RunBackend, RunOptions,
 };
 use sayuki_clus::{Result, SayukiError};
 use std::env;
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  workflow  Run frame jobs and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  workflow  Run frame jobs and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -34,6 +36,12 @@ fn print_workflow_help() {
 fn print_inspect_help() {
     println!(
         "USAGE:\n  sayukiclus inspect [PATH] [OPTIONS]\n\nOPTIONS:\n  -w, --workdir <PATH>        Run root or .sayukiclus directory [default: .sayukiclus]\n      --failed                Show only failed frame jobs\n  -h, --help                  Show this help"
+    );
+}
+
+fn print_doctor_help() {
+    println!(
+        "USAGE:\n  sayukiclus doctor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --crest                 Also check CREST availability\n      --strict                Exit non-zero if any check fails\n      --no-plan               Skip config/input planning checks\n      --backend <NAME>        Backend preset used for planning checks\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb\n      --input <PATH>          Input multi-frame XYZ used for planning checks\n      --workdir <PATH>        Work root used for planning checks\n      --first <N>             Only plan the first N frames\n  -h, --help                  Show this help\n\nDoctor accepts the same run/xTB options as 'sayukiclus run' for environment checks."
     );
 }
 
@@ -462,6 +470,43 @@ fn parse_inspect_args(args: &[String]) -> Result<(PathBuf, bool)> {
     Ok((path, failed_only))
 }
 
+fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
+    let mut options = DoctorOptions::default();
+    options.config_path = config_path_arg(args)?;
+    let mut no_plan = false;
+    let mut passthrough = Vec::new();
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_doctor_help();
+                std::process::exit(0);
+            }
+            "--crest" => options.check_crest = true,
+            "--strict" => options.strict = true,
+            "--no-plan" => no_plan = true,
+            "--config" => {
+                passthrough.push(args[index].clone());
+                passthrough.push(parse_value(args, &mut index, "--config")?);
+            }
+            _ => passthrough.push(args[index].clone()),
+        }
+        index += 1;
+    }
+    if !no_plan
+        && options
+            .config_path
+            .as_ref()
+            .map(|path| path.exists())
+            .unwrap_or(true)
+    {
+        let (mut run_options, _) = parse_run_args(&passthrough)?;
+        run_options.dry_run = true;
+        options.run_options = Some(run_options);
+    }
+    Ok(options)
+}
+
 fn cmd_isostat(args: &[String]) -> Result<()> {
     let (input, output, options, quiet) = parse_isostat_args(args)?;
     let result = run_isostat(&input, &output, &options)?;
@@ -531,6 +576,17 @@ fn cmd_inspect(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn cmd_doctor(args: &[String]) -> Result<()> {
+    let options = parse_doctor_args(args)?;
+    let report = run_doctor(&options);
+    print!("{}", doctor_table(&report));
+    io::stdout().flush()?;
+    if options.strict {
+        strict_result(&report)?;
+    }
+    Ok(())
+}
+
 fn run() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
@@ -542,6 +598,7 @@ fn run() -> Result<()> {
         "run" => cmd_run(&args[1..]),
         "workflow" => cmd_workflow(&args[1..]),
         "inspect" => cmd_inspect(&args[1..]),
+        "doctor" => cmd_doctor(&args[1..]),
         other => Err(SayukiError::new(format!("unknown command: {}", other))),
     }
 }
