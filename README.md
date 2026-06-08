@@ -31,7 +31,7 @@ Deduplicate and sort optimized structures:
 cargo run -- isostat
 cargo run -- isostat -i isomers.xyz -o cluster.xyz
 cargo run -- isostat --geom-thresh 0.1 --energy-thresh 0.25 -T 298.15
-cargo run -- isostat --energy-window 6.0 --topology-check filter
+cargo run -- isostat --energy-window 6.0 --rmsd-thresh 0.25 --topology-check filter
 ```
 
 Defaults follow the common Molclus `isostat` convention:
@@ -47,8 +47,9 @@ such as `E=-40.0`, `Energy = -40.0 a.u.`, or `0 1 E=-40.0`, removes duplicate
 structures using a sorted distance-matrix fingerprint, sorts cluster
 representatives by energy, and writes a new multi-frame XYZ. Optional
 CREGEN-like guardrails include `--energy-window` to discard high-energy frames
-before clustering and `--topology-check filter` to discard structures whose
-bond graph differs from the minimum-energy reference.
+before clustering, `--rmsd-thresh` to require best-fit RMSD agreement during
+deduplication, and `--topology-check filter` to discard structures whose bond
+graph differs from the minimum-energy reference.
 
 Run a generic per-frame backend and collect `isomers.xyz`:
 
@@ -107,6 +108,7 @@ geom_thresh = 0.1
 energy_thresh = 0.25
 temperature = 298.15
 # energy_window = 6.0
+# rmsd_thresh = 0.25
 # topology_check = "filter"
 # topology_scale = 1.25
 
@@ -175,7 +177,7 @@ Implemented:
 
 - multi-frame XYZ read/write
 - `isostat`-style energy + distance-matrix deduplication
-- optional `isostat` energy-window and topology filters
+- optional `isostat` energy-window, RMSD, and topology filters
 - energy sorting
 - Boltzmann weights
 - directory-independent batch runner

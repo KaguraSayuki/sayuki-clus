@@ -145,6 +145,12 @@ impl SayukiConfig {
         {
             options.energy_window_kcal = Some(value);
         }
+        if let Some(value) = self.f64(
+            "isostat",
+            &["rmsd_thresh", "rmsd_threshold", "rmsd_threshold_angstrom"],
+        )? {
+            options.rmsd_threshold_angstrom = Some(value);
+        }
         if let Some(value) = self.f64("isostat", &["temperature", "t"])? {
             options.temperature = value;
         }
@@ -559,6 +565,7 @@ mod tests {
             geom_thresh = 0.12
             energy_thresh = 0.3
             energy_window = 6.0
+            rmsd_thresh = 0.25
             topology_check = "filter"
             topology_scale = 1.30
             energy_keys = ["E", "Energy"]
@@ -586,6 +593,7 @@ mod tests {
         assert_eq!(iso.geom_threshold, 0.12);
         assert_eq!(iso.energy_threshold_kcal, 0.3);
         assert_eq!(iso.energy_window_kcal, Some(6.0));
+        assert_eq!(iso.rmsd_threshold_angstrom, Some(0.25));
         assert_eq!(iso.topology_mode, TopologyMode::Filter);
         assert_eq!(iso.topology_scale, 1.30);
         assert_eq!(iso.energy_keys.as_ref().unwrap().len(), 2);

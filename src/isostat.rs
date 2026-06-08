@@ -46,6 +46,7 @@ impl Cluster {
 pub struct ClusterStats {
     pub delta_e_kcal: f64,
     pub struct_min_angstrom: f64,
+    pub rmsd_min_angstrom: Option<f64>,
     pub boltzmann_weight: Option<f64>,
 }
 
@@ -60,6 +61,7 @@ pub struct IsostatResult {
     pub geom_threshold: f64,
     pub energy_threshold_kcal: f64,
     pub energy_window_kcal: Option<f64>,
+    pub rmsd_threshold_angstrom: Option<f64>,
     pub temperature: f64,
     pub topology_mode: TopologyMode,
     pub topology_scale: f64,
@@ -70,6 +72,7 @@ pub struct IsostatOptions {
     pub geom_threshold: f64,
     pub energy_threshold_kcal: f64,
     pub energy_window_kcal: Option<f64>,
+    pub rmsd_threshold_angstrom: Option<f64>,
     pub temperature: f64,
     pub top: Option<usize>,
     pub energy_keys: Option<Vec<String>>,
@@ -83,6 +86,7 @@ impl Default for IsostatOptions {
             geom_threshold: 0.1,
             energy_threshold_kcal: 0.25,
             energy_window_kcal: None,
+            rmsd_threshold_angstrom: None,
             temperature: 298.15,
             top: None,
             energy_keys: None,
@@ -116,6 +120,145 @@ pub fn fingerprint_diff(left: &[f64], right: &[f64]) -> f64 {
         .zip(right.iter())
         .map(|(a, b)| (a - b).abs())
         .fold(0.0, f64::max)
+}
+
+fn centroid(points: &[[f64; 3]]) -> [f64; 3] {
+    let mut center = [0.0; 3];
+    if points.is_empty() {
+        return center;
+    }
+    for point in points {
+        center[0] += point[0];
+        center[1] += point[1];
+        center[2] += point[2];
+    }
+    let count = points.len() as f64;
+    center[0] /= count;
+    center[1] /= count;
+    center[2] /= count;
+    center
+}
+
+fn centered_points(frame: &Frame) -> Vec<[f64; 3]> {
+    let points = frame
+        .atoms
+        .iter()
+        .map(|atom| [atom.x, atom.y, atom.z])
+        .collect::<Vec<_>>();
+    let center = centroid(&points);
+    points
+        .into_iter()
+        .map(|point| {
+            [
+                point[0] - center[0],
+                point[1] - center[1],
+                point[2] - center[2],
+            ]
+        })
+        .collect()
+}
+
+fn same_ordered_elements(left: &Frame, right: &Frame) -> bool {
+    left.atoms.len() == right.atoms.len()
+        && left
+            .atoms
+            .iter()
+            .zip(right.atoms.iter())
+            .all(|(a, b)| normalized_symbol(&a.symbol) == normalized_symbol(&b.symbol))
+}
+
+fn largest_symmetric_eigenvalue_4(mut matrix: [[f64; 4]; 4]) -> f64 {
+    for _ in 0..64 {
+        let mut pivot_p = 0usize;
+        let mut pivot_q = 1usize;
+        let mut pivot_abs = matrix[0][1].abs();
+        for (p, row) in matrix.iter().enumerate() {
+            for (q, value) in row.iter().enumerate().skip(p + 1) {
+                if value.abs() > pivot_abs {
+                    pivot_abs = value.abs();
+                    pivot_p = p;
+                    pivot_q = q;
+                }
+            }
+        }
+        if pivot_abs < 1e-12 {
+            break;
+        }
+
+        let app = matrix[pivot_p][pivot_p];
+        let aqq = matrix[pivot_q][pivot_q];
+        let apq = matrix[pivot_p][pivot_q];
+        let tau = (aqq - app) / (2.0 * apq);
+        let sign = if tau >= 0.0 { 1.0 } else { -1.0 };
+        let t = sign / (tau.abs() + (1.0 + tau * tau).sqrt());
+        let c = 1.0 / (1.0 + t * t).sqrt();
+        let s = t * c;
+
+        matrix[pivot_p][pivot_p] = app - t * apq;
+        matrix[pivot_q][pivot_q] = aqq + t * apq;
+        matrix[pivot_p][pivot_q] = 0.0;
+        matrix[pivot_q][pivot_p] = 0.0;
+
+        for k in 0..4 {
+            if k == pivot_p || k == pivot_q {
+                continue;
+            }
+            let akp = matrix[k][pivot_p];
+            let akq = matrix[k][pivot_q];
+            let new_kp = c * akp - s * akq;
+            let new_kq = s * akp + c * akq;
+            matrix[k][pivot_p] = new_kp;
+            matrix[pivot_p][k] = new_kp;
+            matrix[k][pivot_q] = new_kq;
+            matrix[pivot_q][k] = new_kq;
+        }
+    }
+
+    (0..4)
+        .map(|idx| matrix[idx][idx])
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+pub fn aligned_rmsd(left: &Frame, right: &Frame) -> f64 {
+    if !same_ordered_elements(left, right) {
+        return f64::INFINITY;
+    }
+    if left.atoms.is_empty() {
+        return 0.0;
+    }
+
+    let left_points = centered_points(left);
+    let right_points = centered_points(right);
+    let mut covariance = [[0.0; 3]; 3];
+    let mut norm_sum = 0.0;
+    for (a, b) in left_points.iter().zip(right_points.iter()) {
+        norm_sum += a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+        norm_sum += b[0] * b[0] + b[1] * b[1] + b[2] * b[2];
+        for i in 0..3 {
+            for (j, value) in b.iter().enumerate().take(3) {
+                covariance[i][j] += a[i] * *value;
+            }
+        }
+    }
+
+    let sxx = covariance[0][0];
+    let sxy = covariance[0][1];
+    let sxz = covariance[0][2];
+    let syx = covariance[1][0];
+    let syy = covariance[1][1];
+    let syz = covariance[1][2];
+    let szx = covariance[2][0];
+    let szy = covariance[2][1];
+    let szz = covariance[2][2];
+    let key_matrix = [
+        [sxx + syy + szz, syz - szy, szx - sxz, sxy - syx],
+        [syz - szy, sxx - syy - szz, sxy + syx, szx + sxz],
+        [szx - sxz, sxy + syx, -sxx + syy - szz, syz + szy],
+        [sxy - syx, szx + sxz, syz + szy, -sxx - syy + szz],
+    ];
+    let lambda = largest_symmetric_eigenvalue_4(key_matrix);
+    let mean_square = (norm_sum - 2.0 * lambda).max(0.0) / left.atoms.len() as f64;
+    mean_square.sqrt()
 }
 
 fn require_energies(frames: &[Frame]) -> Result<()> {
@@ -282,6 +425,9 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     if matches!(options.energy_window_kcal, Some(value) if value < 0.0) {
         return Err(SayukiError::new("energy window must be non-negative"));
     }
+    if matches!(options.rmsd_threshold_angstrom, Some(value) if value <= 0.0) {
+        return Err(SayukiError::new("RMSD threshold must be positive"));
+    }
     if options.temperature <= 0.0 {
         return Err(SayukiError::new("temperature must be positive"));
     }
@@ -349,6 +495,12 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
             if delta_g >= options.geom_threshold {
                 continue;
             }
+            if let Some(threshold) = options.rmsd_threshold_angstrom {
+                let rmsd = aligned_rmsd(&frame, &cluster.representative);
+                if rmsd >= threshold {
+                    continue;
+                }
+            }
             matched = Some(idx);
             break;
         }
@@ -364,7 +516,11 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         clusters.truncate(top);
     }
 
-    let stats = compute_stats(&clusters, options.temperature);
+    let stats = compute_stats(
+        &clusters,
+        options.temperature,
+        options.rmsd_threshold_angstrom.is_some(),
+    );
     Ok(IsostatResult {
         clusters,
         stats,
@@ -377,13 +533,18 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         geom_threshold: options.geom_threshold,
         energy_threshold_kcal: options.energy_threshold_kcal,
         energy_window_kcal: options.energy_window_kcal,
+        rmsd_threshold_angstrom: options.rmsd_threshold_angstrom,
         temperature: options.temperature,
         topology_mode: options.topology_mode,
         topology_scale: options.topology_scale,
     })
 }
 
-pub fn compute_stats(clusters: &[Cluster], temperature: f64) -> Vec<ClusterStats> {
+pub fn compute_stats(
+    clusters: &[Cluster],
+    temperature: f64,
+    include_rmsd: bool,
+) -> Vec<ClusterStats> {
     if clusters.is_empty() {
         return Vec::new();
     }
@@ -404,19 +565,36 @@ pub fn compute_stats(clusters: &[Cluster], temperature: f64) -> Vec<ClusterStats
     let mut stats = Vec::with_capacity(clusters.len());
     for (idx, cluster) in clusters.iter().enumerate() {
         let mut best = f64::INFINITY;
+        let mut best_rmsd = f64::INFINITY;
         for (other_idx, other) in clusters.iter().enumerate() {
             if idx == other_idx {
                 continue;
             }
             best = best.min(fingerprint_diff(&cluster.fingerprint, &other.fingerprint));
+            if include_rmsd {
+                best_rmsd =
+                    best_rmsd.min(aligned_rmsd(&cluster.representative, &other.representative));
+            }
         }
         if best.is_infinite() {
             best = 0.0;
         }
+        let rmsd_min = if include_rmsd {
+            if clusters.len() == 1 {
+                Some(0.0)
+            } else if best_rmsd.is_finite() {
+                Some(best_rmsd)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let energy = cluster.representative.energy_hartree.unwrap();
         stats.push(ClusterStats {
             delta_e_kcal: (energy - min_energy) * HARTREE_TO_KCAL_MOL,
             struct_min_angstrom: best,
+            rmsd_min_angstrom: rmsd_min,
             boltzmann_weight: if partition > 0.0 {
                 Some(weights[idx] / partition)
             } else {
@@ -437,6 +615,9 @@ pub fn cluster_comment(index: usize, cluster: &Cluster, stats: &ClusterStats) ->
         format!("source_frame = {}", cluster.representative.source_index),
         format!("DGmin = {:.6} Angstrom", stats.struct_min_angstrom),
     ];
+    if let Some(rmsd) = stats.rmsd_min_angstrom {
+        pieces.push(format!("RMSDmin = {:.6} Angstrom", rmsd));
+    }
     if let Some(weight) = stats.boltzmann_weight {
         pieces.push(format!("Boltzmann_w = {:.8}", weight));
     }
@@ -483,6 +664,12 @@ pub fn summary_table(result: &IsostatResult) -> String {
     if let Some(window) = result.energy_window_kcal {
         lines.push(format!("Energy win:   <= {} kcal/mol from minimum", window));
     }
+    if let Some(threshold) = result.rmsd_threshold_angstrom {
+        lines.push(format!(
+            "RMSD thresh:  < {} A after optimal alignment",
+            threshold
+        ));
+    }
     if result.topology_mode != TopologyMode::Off {
         lines.push(format!(
             "Topology:     {} (scale {})",
@@ -491,10 +678,24 @@ pub fn summary_table(result: &IsostatResult) -> String {
         ));
     }
     lines.push(String::new());
-    let header = format!(
-        "{:>4} {:>7} {:>18} {:>14} {:>7} {:>10} {:>12}",
-        "#", "frame", "energy(H)", "DE(kcal/mol)", "count", "DGmin(A)", "Boltzmann"
-    );
+    let header = if result.rmsd_threshold_angstrom.is_some() {
+        format!(
+            "{:>4} {:>7} {:>18} {:>14} {:>7} {:>10} {:>11} {:>12}",
+            "#",
+            "frame",
+            "energy(H)",
+            "DE(kcal/mol)",
+            "count",
+            "DGmin(A)",
+            "RMSDmin(A)",
+            "Boltzmann"
+        )
+    } else {
+        format!(
+            "{:>4} {:>7} {:>18} {:>14} {:>7} {:>10} {:>12}",
+            "#", "frame", "energy(H)", "DE(kcal/mol)", "count", "DGmin(A)", "Boltzmann"
+        )
+    };
     lines.push(header.clone());
     lines.push("-".repeat(header.len()));
     for (idx, cluster) in result.clusters.iter().enumerate() {
@@ -503,16 +704,34 @@ pub fn summary_table(result: &IsostatResult) -> String {
             .boltzmann_weight
             .map(|value| format!("{:.6}", value))
             .unwrap_or_default();
-        lines.push(format!(
-            "{:>4} {:>7} {:>18.10} {:>14.6} {:>7} {:>10.6} {:>12}",
-            idx + 1,
-            cluster.representative.source_index,
-            cluster.representative.energy_hartree.unwrap(),
-            stats.delta_e_kcal,
-            cluster.count(),
-            stats.struct_min_angstrom,
-            weight
-        ));
+        if result.rmsd_threshold_angstrom.is_some() {
+            let rmsd = stats
+                .rmsd_min_angstrom
+                .map(|value| format!("{:.6}", value))
+                .unwrap_or_default();
+            lines.push(format!(
+                "{:>4} {:>7} {:>18.10} {:>14.6} {:>7} {:>10.6} {:>11} {:>12}",
+                idx + 1,
+                cluster.representative.source_index,
+                cluster.representative.energy_hartree.unwrap(),
+                stats.delta_e_kcal,
+                cluster.count(),
+                stats.struct_min_angstrom,
+                rmsd,
+                weight
+            ));
+        } else {
+            lines.push(format!(
+                "{:>4} {:>7} {:>18.10} {:>14.6} {:>7} {:>10.6} {:>12}",
+                idx + 1,
+                cluster.representative.source_index,
+                cluster.representative.energy_hartree.unwrap(),
+                stats.delta_e_kcal,
+                cluster.count(),
+                stats.struct_min_angstrom,
+                weight
+            ));
+        }
     }
     lines.join("\n") + "\n"
 }
@@ -531,9 +750,31 @@ pub fn run_isostat(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::xyz::Atom;
 
     fn sample_frames() -> Vec<Frame> {
         read_xyz("examples/isomers.xyz", None).unwrap()
+    }
+
+    fn frame_from_points(source_index: usize, energy: f64, points: &[[f64; 3]]) -> Frame {
+        Frame {
+            atoms: points
+                .iter()
+                .map(|point| Atom {
+                    symbol: "H".to_string(),
+                    x: point[0],
+                    y: point[1],
+                    z: point[2],
+                    extra: Vec::new(),
+                })
+                .collect(),
+            comment: format!("E={}", energy),
+            source_index,
+            energy_hartree: Some(energy),
+            charge: None,
+            multiplicity: None,
+            metadata: Default::default(),
+        }
     }
 
     #[test]
@@ -564,6 +805,61 @@ mod tests {
         };
         let result = cluster_frames(&sample_frames(), &options).unwrap();
         assert_eq!(result.clusters.len(), 4);
+    }
+
+    #[test]
+    fn aligned_rmsd_ignores_translation_and_rotation() {
+        let left = frame_from_points(1, -1.0, &[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]);
+        let right = frame_from_points(2, -1.0, &[[5.0, -2.0, 1.0], [6.0, -2.0, 1.0]]);
+        assert!(aligned_rmsd(&left, &right) < 1e-8);
+    }
+
+    #[test]
+    fn rmsd_threshold_splits_mirror_images_with_same_distance_fingerprint() {
+        let left = frame_from_points(
+            1,
+            -1.0,
+            &[
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0],
+            ],
+        );
+        let right = frame_from_points(
+            2,
+            -0.9999,
+            &[
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, -1.0],
+            ],
+        );
+
+        let without_rmsd = cluster_frames(
+            &[left.clone(), right.clone()],
+            &IsostatOptions {
+                geom_threshold: 0.001,
+                energy_threshold_kcal: 10.0,
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(without_rmsd.clusters.len(), 1);
+
+        let with_rmsd = cluster_frames(
+            &[left, right],
+            &IsostatOptions {
+                geom_threshold: 0.001,
+                energy_threshold_kcal: 10.0,
+                rmsd_threshold_angstrom: Some(0.1),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(with_rmsd.clusters.len(), 2);
+        assert!(with_rmsd.stats[0].rmsd_min_angstrom.unwrap() > 0.1);
     }
 
     #[test]
