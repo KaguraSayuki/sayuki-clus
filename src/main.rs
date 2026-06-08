@@ -978,8 +978,10 @@ fn parse_inspect_args(args: &[String]) -> Result<(PathBuf, bool)> {
 }
 
 fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
-    let mut options = DoctorOptions::default();
-    options.config_path = config_path_arg(args)?;
+    let mut options = DoctorOptions {
+        config_path: config_path_arg(args)?,
+        ..DoctorOptions::default()
+    };
     let mut no_plan = false;
     let mut passthrough = Vec::new();
     let mut index = 0usize;

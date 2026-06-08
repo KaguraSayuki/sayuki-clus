@@ -460,8 +460,10 @@ fn symmetric_eigenvalues_3(mut matrix: [[f64; 3]; 3]) -> [f64; 3] {
         matrix[pivot_p][pivot_q] = 0.0;
         matrix[pivot_q][pivot_p] = 0.0;
 
-        for k in 0..3 {
+        let mut k = 0;
+        while k < 3 {
             if k == pivot_p || k == pivot_q {
+                k += 1;
                 continue;
             }
             let akp = matrix[k][pivot_p];
@@ -472,6 +474,7 @@ fn symmetric_eigenvalues_3(mut matrix: [[f64; 3]; 3]) -> [f64; 3] {
             matrix[pivot_p][k] = new_kp;
             matrix[k][pivot_q] = new_kq;
             matrix[pivot_q][k] = new_kq;
+            k += 1;
         }
     }
 
@@ -594,8 +597,10 @@ fn largest_symmetric_eigenvalue_4(mut matrix: [[f64; 4]; 4]) -> f64 {
         matrix[pivot_p][pivot_q] = 0.0;
         matrix[pivot_q][pivot_p] = 0.0;
 
-        for k in 0..4 {
+        let mut k = 0;
+        while k < 4 {
             if k == pivot_p || k == pivot_q {
+                k += 1;
                 continue;
             }
             let akp = matrix[k][pivot_p];
@@ -606,6 +611,7 @@ fn largest_symmetric_eigenvalue_4(mut matrix: [[f64; 4]; 4]) -> f64 {
             matrix[pivot_p][k] = new_kp;
             matrix[k][pivot_q] = new_kq;
             matrix[pivot_q][k] = new_kq;
+            k += 1;
         }
     }
 
@@ -769,8 +775,10 @@ fn symmetric_eigen_decomposition(mut matrix: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Ve
         let c = 1.0 / (1.0 + t * t).sqrt();
         let s = t * c;
 
-        for k in 0..n {
+        let mut k = 0;
+        while k < n {
             if k == pivot_p || k == pivot_q {
+                k += 1;
                 continue;
             }
             let mkp = matrix[k][pivot_p];
@@ -781,6 +789,7 @@ fn symmetric_eigen_decomposition(mut matrix: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Ve
             matrix[pivot_p][k] = new_kp;
             matrix[k][pivot_q] = new_kq;
             matrix[pivot_q][k] = new_kq;
+            k += 1;
         }
 
         matrix[pivot_p][pivot_p] = c * c * app - 2.0 * c * s * apq + s * s * aqq;
@@ -1418,12 +1427,12 @@ fn refresh_pairwise_stats(
     include_rot: bool,
     subrmsd_atoms: Option<&[usize]>,
 ) {
-    for idx in 0..clusters.len() {
+    for (idx, stat) in stats[..clusters.len()].iter_mut().enumerate() {
         let (struct_min_angstrom, rmsd_min_angstrom, rot_min_relative) =
             pairwise_minima(clusters, idx, include_rmsd, include_rot, subrmsd_atoms);
-        stats[idx].struct_min_angstrom = struct_min_angstrom;
-        stats[idx].rmsd_min_angstrom = rmsd_min_angstrom;
-        stats[idx].rot_min_relative = rot_min_relative;
+        stat.struct_min_angstrom = struct_min_angstrom;
+        stat.rmsd_min_angstrom = rmsd_min_angstrom;
+        stat.rot_min_relative = rot_min_relative;
     }
 }
 

@@ -186,7 +186,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 Before committing Rust changes, run:
 
 ```bash
-/Users/hikarisakurai/.cargo/bin/cargo fmt
+/Users/hikarisakurai/.cargo/bin/cargo fmt -- --check
+/Users/hikarisakurai/.cargo/bin/cargo clippy --all-targets -- -D warnings
 /Users/hikarisakurai/.cargo/bin/cargo test
 ```
 
