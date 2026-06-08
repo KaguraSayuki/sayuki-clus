@@ -259,6 +259,7 @@ sayukiclus isostat --mode cregen
 - [x] Keep backend-specific command construction out of the generic scheduler
   in `src/run.rs`.
 - [x] Add first xTB optimization preset.
+- [x] Add dedicated xTB adapter under backend submodules.
 - [x] Add dedicated ORCA adapter under backend submodules.
 - [x] Add dedicated Gaussian adapter under backend submodules.
 - [x] Add dedicated MOPAC adapter under backend submodules.

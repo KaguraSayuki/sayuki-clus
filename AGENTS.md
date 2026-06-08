@@ -24,7 +24,10 @@ adapter track.
 - `src/run.rs`: frame scheduling, job execution, collection into `isomers.xyz`.
 - `src/run/backend.rs`: backend preset dispatch, command template rendering,
   charge / multiplicity / UHF resolution. Keep external-program logic in
-  backend submodules such as `src/run/backend/ase.rs`.
+  backend submodules such as `src/run/backend/xtb.rs`,
+  `src/run/backend/orca.rs`, `src/run/backend/gaussian.rs`,
+  `src/run/backend/mopac.rs`, `src/run/backend/openbabel.rs`, and
+  `src/run/backend/ase.rs`.
 - `src/run/manifest.rs`: `status.json` and `manifest.json` read/write.
 - `src/run/inspect.rs`: offline inspection of completed or failed run
   directories.

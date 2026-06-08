@@ -1,0 +1,218 @@
+use super::{generated_input_path, shell_word, FrameSpinState};
+use crate::run::RunOptions;
+use crate::xyz::{parse_float, Atom, Frame};
+use crate::{Result, SayukiError};
+use std::path::PathBuf;
+
+pub(super) const ENERGY_REGEX: &str = r"(?i)(?:SCF Done:\s+E\([^)]+\)\s*=|EUMP[23]\s*=|UMP4\([^)]*\)\s*=|\bMP5\s*=|E\(CORR\)\s*=|CCSD\(T\)\s*=|Total Energy,\s*E\(TD-HF/TD-DFT\)\s*=)\s*([-+0-9.EeDd]+)";
+
+fn route(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(SayukiError::new("--gaussian-route cannot be empty"));
+    }
+    if trimmed.starts_with('#') {
+        Ok(trimmed.to_string())
+    } else {
+        Ok(format!("#P {}", trimmed))
+    }
+}
+
+fn push_link0_line(text: &mut String, name: &str, value: &str) -> Result<()> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(SayukiError::new(format!("{} cannot be empty", name)));
+    }
+    text.push('%');
+    text.push_str(name);
+    text.push('=');
+    text.push_str(trimmed);
+    text.push('\n');
+    Ok(())
+}
+
+pub(super) fn validate_options(options: &RunOptions) -> Result<()> {
+    if matches!(options.gaussian_nprocshared, Some(0)) {
+        return Err(SayukiError::new("--gaussian-nprocshared must be positive"));
+    }
+    generated_input_path(&options.gaussian_input, "--gaussian-input-name")?;
+    route(&options.gaussian_route)?;
+    Ok(())
+}
+
+fn build_input(options: &RunOptions, frame: &Frame, spin: FrameSpinState) -> Result<String> {
+    validate_options(options)?;
+
+    let mut text = String::new();
+    if let Some(chk) = &options.gaussian_chk {
+        push_link0_line(&mut text, "Chk", chk)?;
+    }
+    if let Some(mem) = &options.gaussian_mem {
+        push_link0_line(&mut text, "Mem", mem)?;
+    }
+    if let Some(nproc) = options.gaussian_nprocshared {
+        text.push_str(&format!("%NProcShared={}\n", nproc));
+    }
+    let link0 = options.gaussian_link0.trim();
+    if !link0.is_empty() {
+        text.push_str(link0);
+        if !link0.ends_with('\n') {
+            text.push('\n');
+        }
+    }
+
+    text.push_str(&route(&options.gaussian_route)?);
+    text.push_str("\n\n");
+    let title = options.gaussian_title.trim();
+    if title.is_empty() {
+        text.push_str("SayukiClus frame\n\n");
+    } else {
+        text.push_str(title);
+        text.push_str("\n\n");
+    }
+    text.push_str(&format!("{} {}\n", spin.charge, spin.multiplicity));
+    for atom in &frame.atoms {
+        text.push_str(&format!(
+            "{:<3} {:>16.8} {:>16.8} {:>16.8}\n",
+            atom.symbol, atom.x, atom.y, atom.z
+        ));
+    }
+    text.push('\n');
+
+    let sections = options.gaussian_extra_sections.trim();
+    if !sections.is_empty() {
+        text.push_str(sections);
+        if !sections.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push('\n');
+    }
+    Ok(text)
+}
+
+pub(super) fn build_command(options: &RunOptions) -> Result<String> {
+    let input = generated_input_path(&options.gaussian_input, "--gaussian-input-name")?;
+    let mut command = options.gaussian_bin.trim().to_string();
+    if command.is_empty() {
+        return Err(SayukiError::new("--gaussian-bin cannot be empty"));
+    }
+    command.push_str(" < ");
+    command.push_str(&shell_word(&input.to_string_lossy()));
+    Ok(command)
+}
+
+pub(super) fn input_files(
+    options: &RunOptions,
+    frame: &Frame,
+    spin: FrameSpinState,
+) -> Result<Vec<(PathBuf, String)>> {
+    Ok(vec![(
+        generated_input_path(&options.gaussian_input, "--gaussian-input-name")?,
+        build_input(options, frame, spin)?,
+    )])
+}
+
+pub(super) fn log_failure(log_text: &str) -> Option<String> {
+    if log_text.contains("Error termination") {
+        Some("Gaussian reported Error termination".to_string())
+    } else {
+        None
+    }
+}
+
+pub(super) fn frame_from_log(log_text: &str, input_frame: &Frame) -> Option<Frame> {
+    let atoms = last_orientation(log_text, input_frame)?;
+    let mut frame = input_frame.clone();
+    frame.atoms = atoms;
+    Some(frame)
+}
+
+fn last_orientation(log_text: &str, input_frame: &Frame) -> Option<Vec<Atom>> {
+    let lines = log_text.lines().collect::<Vec<_>>();
+    let mut last = None;
+    for (index, line) in lines.iter().enumerate() {
+        if line.contains("Standard orientation:") || line.contains("Input orientation:") {
+            if let Some(atoms) = parse_orientation_block(&lines, index, input_frame) {
+                last = Some(atoms);
+            }
+        }
+    }
+    last
+}
+
+fn parse_orientation_block(
+    lines: &[&str],
+    header_index: usize,
+    input_frame: &Frame,
+) -> Option<Vec<Atom>> {
+    let mut rows = Vec::new();
+    let mut dash_count = 0usize;
+    let mut in_rows = false;
+    for line in lines.iter().skip(header_index + 1) {
+        if line.trim_start().starts_with("-----") {
+            dash_count += 1;
+            if dash_count == 2 {
+                in_rows = true;
+                continue;
+            }
+            if dash_count >= 3 {
+                break;
+            }
+            continue;
+        }
+        if !in_rows {
+            continue;
+        }
+        let parts = line.split_whitespace().collect::<Vec<_>>();
+        if parts.len() < 6 {
+            continue;
+        }
+        let atomic_number = parts[1].parse::<usize>().ok()?;
+        let x = parse_float(parts[3]).ok()?;
+        let y = parse_float(parts[4]).ok()?;
+        let z = parse_float(parts[5]).ok()?;
+        rows.push((atomic_number, x, y, z));
+    }
+    if rows.is_empty() {
+        return None;
+    }
+
+    let use_input_symbols = rows.len() == input_frame.atoms.len();
+    rows.into_iter()
+        .enumerate()
+        .map(|(index, (atomic_number, x, y, z))| {
+            let symbol = if use_input_symbols {
+                input_frame.atoms[index].symbol.clone()
+            } else {
+                atomic_number_symbol(atomic_number)
+                    .unwrap_or("X")
+                    .to_string()
+            };
+            Atom {
+                symbol,
+                x,
+                y,
+                z,
+                extra: Vec::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
+fn atomic_number_symbol(number: usize) -> Option<&'static str> {
+    const SYMBOLS: [&str; 119] = [
+        "", "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si", "P", "S",
+        "Cl", "Ar", "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga",
+        "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd",
+        "Ag", "Cd", "In", "Sn", "Sb", "Te", "I", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm",
+        "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W", "Re", "Os",
+        "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa",
+        "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr", "Rf", "Db", "Sg",
+        "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og",
+    ];
+    SYMBOLS
+        .get(number)
+        .copied()
+        .filter(|symbol| !symbol.is_empty())
+}
