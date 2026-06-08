@@ -215,6 +215,11 @@ sayukiclus isostat --mode cregen
 - [ ] Add richer CREST subprocess adapter or wrapper where it belongs outside
   the generic per-frame runner.
 - [x] Add Linux release documentation.
+- [x] Add private-release installer script for servers without Rust.
+- [x] Add no-Rust release smoke script.
+- [x] Include release smoke script in local and CI release archives.
+- [x] Run release smoke automatically when the target binary can execute on the
+  build host.
 - [ ] Complete Linux release artifact checks for servers without Rust.
 - [ ] Validate on a server with fake backends.
 - [ ] Validate on a server with real xTB smoke tests.
@@ -242,6 +247,7 @@ sayukiclus isostat --mode cregen
 - [x] CLI smoke target: `sayukiclus sample --dry-run`.
 - [x] CLI smoke target: `sayukiclus isostat --mode cregen`.
 - [x] CLI smoke target: `sayukiclus doctor --crest`.
+- [x] CLI smoke target: `scripts/smoke-release.sh` with a local binary.
 - [ ] CLI smoke target: `sayukiclus doctor --crest --strict` with real CREST
   installed.
 - [ ] Server acceptance: download the release binary and run without Rust

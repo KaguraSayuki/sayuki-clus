@@ -36,6 +36,22 @@ trap 'rm -rf "$stage"' EXIT
 cp "$binary" "$stage/sayukiclus"
 cp README.md LICENSE "$stage/"
 cp examples/sayuki.toml "$stage/sayuki.toml"
+mkdir -p "$stage/scripts"
+cp scripts/smoke-release.sh "$stage/scripts/"
+
+host="$(uname -s)-$(uname -m)"
+can_smoke=0
+if [ -z "$target" ]; then
+  can_smoke=1
+elif [ "$target" = "x86_64-unknown-linux-musl" ] && [ "$host" = "Linux-x86_64" ]; then
+  can_smoke=1
+fi
+
+if [ "${SKIP_SMOKE:-0}" != "1" ] && [ "$can_smoke" -eq 1 ]; then
+  SAYUKICLUS_BIN="$binary" scripts/smoke-release.sh
+elif [ "${SKIP_SMOKE:-0}" != "1" ]; then
+  echo "Skipping smoke test for target $suffix on host $host"
+fi
 
 archive="dist/sayukiclus-$suffix.tar.gz"
 tar -C "$stage" -czf "$archive" .

@@ -22,6 +22,10 @@ fn print_help() {
     );
 }
 
+fn print_version() {
+    println!("sayukiclus {}", env!("CARGO_PKG_VERSION"));
+}
+
 fn print_isostat_help() {
     println!(
         "USAGE:\n  sayukiclus isostat [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --report <PATH>         Write a CREGEN-like text report\n      --mode <MODE>           Sorting mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --subrmsd-atoms <LIST>  Use 1-based atoms/ranges for geometry and RMSD comparison\n      --pca                   Add PCA coordinates to summary/report\n      --pca-components <N>    Number of PCA components to report [default: 2]\n      --pca-exclude-atoms <LIST>  Exclude 1-based atoms/ranges from PCA setup\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n      --top <N>               Keep only first N clusters after energy sorting\n      --energy-key <KEYS>     Comma/space separated comment keys used as energy labels\n  -q, --quiet                 Suppress table output"
@@ -1232,6 +1236,10 @@ fn run() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
         print_help();
+        return Ok(());
+    }
+    if matches!(args[0].as_str(), "-V" | "--version" | "version") {
+        print_version();
         return Ok(());
     }
     match args[0].as_str() {

@@ -43,7 +43,12 @@ jobs:
           cp "target/$TARGET/release/sayukiclus" dist/sayukiclus/sayukiclus
           cp README.md LICENSE dist/sayukiclus/
           cp examples/sayuki.toml dist/sayukiclus/sayuki.toml
+          mkdir -p dist/sayukiclus/scripts
+          cp scripts/smoke-release.sh dist/sayukiclus/scripts/
           tar -C dist/sayukiclus -czf "$ASSET" .
+
+      - name: Smoke packaged binary
+        run: SAYUKICLUS_BIN="target/$TARGET/release/sayukiclus" scripts/smoke-release.sh
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7

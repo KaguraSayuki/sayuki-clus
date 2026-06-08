@@ -24,6 +24,14 @@ fn bin() -> &'static str {
 }
 
 #[test]
+fn cli_prints_version() {
+    let output = Command::new(bin()).arg("--version").output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("sayukiclus "));
+}
+
+#[test]
 fn cli_isostat_generates_three_clusters() {
     let dir = temp_dir("cli-isostat");
     let output = dir.join("cluster.xyz");

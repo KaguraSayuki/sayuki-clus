@@ -49,6 +49,10 @@ decision source for sampling, CREST input, and CREGEN parity work.
 - The first packaged artifact is
   `sayukiclus-x86_64-unknown-linux-musl.tar.gz`, intended for Linux servers
   without a Rust toolchain.
+- Release archives include `scripts/smoke-release.sh`. The installer
+  `scripts/install-release.sh` downloads private GitHub release assets via
+  `gh` or `GH_TOKEN`, installs the binary, and runs the no-Rust smoke test by
+  default.
 
 ## Commit Messages
 
@@ -147,6 +151,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow --config examples/sayuki.toml --dry-run
 /Users/hikarisakurai/.cargo/bin/cargo run -- doctor --config examples/sayuki.toml --crest
 scripts/package-release.sh
+SAYUKICLUS_BIN=target/release/sayukiclus scripts/smoke-release.sh
 ```
 
 The first Cargo run may need network access to download crates. If sandboxed
