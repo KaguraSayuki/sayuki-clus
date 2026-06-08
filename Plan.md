@@ -20,7 +20,9 @@ backend interoperability, and release validation on servers without Rust.
 The roadmap was originally split into 5 phases. Phase 1 is complete, and the
 core Phase 2 `sayukiclus sample` command now exists for external CREST-style
 sampling and output collection. Phase 3 is now implemented at the CLI/config
-level; real CREST server validation remains pending.
+level; real CREST server validation remains pending. Phase 4 now has the
+first `sample -> isostat` workflow path, with output split/reporting work still
+open.
 
 ## Progress Tracker
 
@@ -37,15 +39,16 @@ are still pending or require real server validation.
 - [x] Phase 4 explicit `isostat --mode fast|cregen` implemented.
 - [x] Phase 4 explicit `--topology-reference` implemented.
 - [ ] Phase 4 conformer/rotamer split outputs implemented.
-- [ ] Phase 4 `sample -> isostat` workflow path implemented.
+- [x] Phase 4 `sample -> isostat` workflow path implemented.
 - [ ] Phase 4 optional CREGEN reports, PCA, and `subrmsd`-style controls
   implemented.
 - [ ] Phase 5 ORCA, Gaussian, MOPAC, and Open Babel adapters implemented.
 - [ ] Phase 5 Linux release artifact validated on a server without Rust.
 - [ ] Phase 5 `dev` promoted to `main` and release published.
 
-Current next target: finish the remaining Phase 4 workflow and output/report
-items before moving to backend adapters and release validation.
+Current next target: finish the remaining Phase 4 conformer/rotamer split
+outputs and optional report/PCA/subrmsd items before moving to backend adapters
+and release validation.
 
 ## Missing CREST Logic
 

@@ -729,6 +729,52 @@ fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
 }
 
 #[test]
+fn cli_workflow_sample_config_dry_run_prints_plan_without_side_effects() {
+    let dir = temp_dir("cli-workflow-sample-config-dry-run");
+    let input = dir.join("input.xyz");
+    let sampled = dir.join("workflow-sampled.xyz");
+    let cluster = dir.join("cluster.xyz");
+    let workdir = dir.join("sample-work");
+    let config = dir.join("sayuki.toml");
+    fs::write(&input, "1\nE=-1.0\nH 0 0 0\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[workflow]\nsource = \"sample\"\noutput = \"{}\"\nsample_output = \"{}\"\n\n[sample]\ninput = \"{}\"\nworkdir = \"{}\"\ndry_run = true\nthreads = 2\n\n[crest]\nbin = \"crest\"\nruntype = \"v3\"\n",
+            cluster.display(),
+            sampled.display(),
+            input.display(),
+            workdir.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "workflow",
+            "--config",
+            config.to_str().unwrap(),
+            "--threads",
+            "5",
+            "--collect",
+            "both",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run: CREST sampling"));
+    assert!(stdout.contains("Workflow source: sample"));
+    assert!(stdout.contains("COLLECT both"));
+    assert!(stdout.contains("-T 5"));
+    assert!(stdout.contains(&format!("isostat would read {}", sampled.display())));
+    assert!(!workdir.exists());
+    assert!(!sampled.exists());
+    assert!(!cluster.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_doctor_reports_config_and_plan_status() {
     let dir = temp_dir("cli-doctor");
     let traj = dir.join("traj.xyz");
@@ -802,5 +848,48 @@ fn cli_workflow_runs_batch_then_isostat() {
     assert!(status.success());
     assert_eq!(read_xyz(isomers, None).unwrap().len(), 2);
     assert_eq!(read_xyz(cluster, None).unwrap().len(), 1);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_workflow_runs_sample_then_isostat() {
+    let dir = temp_dir("cli-workflow-sample");
+    let input = dir.join("input.xyz");
+    let sampled = dir.join("sampled.xyz");
+    let cluster = dir.join("cluster.xyz");
+    let workdir = dir.join("sample-work");
+    fs::write(
+        &input,
+        "1\nE=-1.000000\nH 0 0 0\n1\nE=-0.999990\nH 0 0 0.01\n",
+    )
+    .unwrap();
+    let status = Command::new(bin())
+        .args([
+            "workflow",
+            "--source",
+            "sample",
+            "-i",
+            input.to_str().unwrap(),
+            "--sample-output",
+            sampled.to_str().unwrap(),
+            "-o",
+            cluster.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--crest-bin",
+            "sh -c 'cp input.xyz crest_conformers.xyz && echo sample-ok'",
+            "--geom-thresh",
+            "10",
+            "--energy-thresh",
+            "10",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(read_xyz(sampled, None).unwrap().len(), 2);
+    assert_eq!(read_xyz(cluster, None).unwrap().len(), 1);
+    let log = fs::read_to_string(workdir.join("sample.log")).unwrap();
+    assert!(log.contains("sample-ok"));
     let _ = fs::remove_dir_all(dir);
 }

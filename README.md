@@ -80,7 +80,7 @@ Command templates can use `{input}`, `{output}`, `{index}`, `{frame}`,
 multiplicity are read from XYZ comment lines such as `0 1`; override them with
 `--charge`, `--multiplicity`, or `--uhf` when needed.
 
-Run the full loop in one command:
+Run the frame-runner loop in one command:
 
 ```bash
 cargo run -- workflow \
@@ -88,6 +88,18 @@ cargo run -- workflow \
   --command "cp input.xyz result.xyz && echo E=-1.0" \
   --result-xyz result.xyz \
   --energy-regex 'E=([-+0-9.]+)' \
+  -o cluster.xyz
+```
+
+Or run a sampling source and then cluster the sampled ensemble:
+
+```bash
+cargo run -- workflow \
+  --source sample \
+  -i input.xyz \
+  --sample-output sampled.xyz \
+  --crest-bin crest \
+  --crest-runtype v3 \
   -o cluster.xyz
 ```
 
@@ -129,7 +141,10 @@ temperature = 298.15
 # topology_reference = "input.xyz"
 
 [workflow]
+source = "run"
 output = "cluster.xyz"
+# isomers_output = "isomers.xyz"
+# sample_output = "sampled.xyz"
 
 [sample]
 input = "input.xyz"
@@ -201,6 +216,12 @@ cargo run -- workflow \
   --isomers-output isomers.xyz \
   -o cluster.xyz
 ```
+
+`workflow --source run` keeps the Molclus-style `traj.xyz -> isomers.xyz ->
+cluster.xyz` path. `workflow --source sample` runs `sample` first and feeds the
+intermediate `sampled.xyz` into `isostat`, so CREST-style sampling can be used
+from arbitrary working directories without treating CREST as a per-frame
+optimizer backend.
 
 The xTB preset runs `xtb input.xyz --opt ...`, reads `xtbopt.xyz`, and extracts
 `TOTAL ENERGY` from `run.log`. It automatically appends `--chrg {charge}` and

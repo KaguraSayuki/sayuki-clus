@@ -27,7 +27,10 @@ temperature = 298.15
 # topology_reference = "input.xyz"
 
 [workflow]
+source = "run"
 output = "cluster.xyz"
+# isomers_output = "isomers.xyz"
+# sample_output = "sampled.xyz"
 
 [sample]
 input = "input.xyz"

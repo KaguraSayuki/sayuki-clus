@@ -296,7 +296,15 @@ impl SayukiConfig {
     }
 
     pub fn workflow_isomers_output(&self) -> Result<Option<PathBuf>> {
-        self.path("workflow", &["isomers_output"])
+        self.path("workflow", &["isomers_output", "intermediate_output"])
+    }
+
+    pub fn workflow_sample_output(&self) -> Result<Option<PathBuf>> {
+        self.path("workflow", &["sample_output", "sampled_output"])
+    }
+
+    pub fn workflow_source(&self) -> Result<Option<String>> {
+        self.string("workflow", &["source", "pipeline"])
     }
 
     fn get(&self, section: &str, keys: &[&str]) -> Option<&ConfigValue> {
@@ -685,8 +693,10 @@ mod tests {
             energy_keys = ["E", "Energy"]
 
             [workflow]
+            source = "sample"
             output = "cluster.xyz"
             isomers_output = "mid.xyz"
+            sample_output = "workflow-sampled.xyz"
 
             [sample]
             input = "input.xyz"
@@ -742,6 +752,11 @@ mod tests {
         assert_eq!(
             cfg.workflow_isomers_output().unwrap(),
             Some(PathBuf::from("mid.xyz"))
+        );
+        assert_eq!(cfg.workflow_source().unwrap().as_deref(), Some("sample"));
+        assert_eq!(
+            cfg.workflow_sample_output().unwrap(),
+            Some(PathBuf::from("workflow-sampled.xyz"))
         );
 
         let mut sample = SampleOptions::default();

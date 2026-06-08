@@ -72,7 +72,10 @@ decision source for sampling, CREST input, and CREGEN parity work.
   `run.log`, and writes `isomers.xyz`. It supports `--jobs` parallel frame
   execution, `--resume` reuse of completed frame directories, and command
   placeholders for `{charge}`, `{multiplicity}`, and `{uhf}`.
-- `sayukiclus workflow`: runs `run` and then `isostat` as one command.
+- `sayukiclus workflow`: runs a source stage and then `isostat` as one
+  command. `--source run` is the default `traj.xyz -> isomers.xyz ->
+  cluster.xyz` loop, while `--source sample` runs CREST-style sampling into
+  `sampled.xyz` and clusters that ensemble.
 - `sayukiclus sample`: runs an external CREST-style sampling command in
   `.sayukiclus/sample-*/`, copies the input to `input.xyz`, and collects
   `crest_conformers.xyz`, `crest_rotamers.xyz`, or both into `sampled.xyz`.
@@ -83,9 +86,9 @@ decision source for sampling, CREST input, and CREGEN parity work.
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
   availability/version, and optional CREST availability.
-- `--config sayuki.toml`: preloads `[run]`, `[xtb]`, `[isostat]`, and
-  `[workflow]` settings before CLI options are applied.
-- `--dry-run`: prints planned frame commands without creating frame directories
+- `--config sayuki.toml`: preloads `[run]`, `[xtb]`, `[sample]`, `[crest]`,
+  `[isostat]`, and `[workflow]` settings before CLI options are applied.
+- `--dry-run`: prints planned source commands without creating work directories
   or executing external programs.
 - `--backend xtb`: initial xTB optimization preset for `run` and `workflow`.
   It runs `xtb input.xyz --opt --chrg {charge} --uhf {uhf} ...`, reads
@@ -125,6 +128,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow -i examples/traj.xyz --command "cp input.xyz result.xyz && echo E=-1.0" --result-xyz result.xyz --energy-regex 'E=([-+0-9.]+)' -o /tmp/sayuki-workflow-cluster.xyz --isomers-output /tmp/sayuki-workflow-isomers.xyz --workdir /tmp/sayuki-workflow-work
 /Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -1.0'" --xtb-gfn 2 --xtb-opt-level tight --xtb-solvent water --xtb-solvent-model alpb --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/traj.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --crest-runtype v3 --dry-run
+/Users/hikarisakurai/.cargo/bin/cargo run -- workflow --source sample -i examples/traj.xyz --sample-output /tmp/sayuki-workflow-sampled.xyz -o /tmp/sayuki-workflow-sample-cluster.xyz --workdir /tmp/sayuki-workflow-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --dry-run
 /Users/hikarisakurai/.cargo/bin/cargo run -- inspect /tmp/sayuki-xtb-smoke
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow --config examples/sayuki.toml --dry-run
 /Users/hikarisakurai/.cargo/bin/cargo run -- doctor --config examples/sayuki.toml --crest

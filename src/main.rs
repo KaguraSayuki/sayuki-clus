@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run frame jobs and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -41,7 +41,7 @@ fn print_sample_help() {
 
 fn print_workflow_help() {
     println!(
-        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate isomers XYZ [default: isomers.xyz]\n      --dry-run               Print planned frame commands without running them\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n      --mode <MODE>           Isostat mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --source <NAME>         Workflow source: run, sample [default: run]\n  -i, --input <PATH>          Source input XYZ [default: traj.xyz for run, input.xyz for sample]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate run XYZ [default: isomers.xyz]\n      --sample-output <PATH>  Intermediate sampled XYZ [default: sampled.xyz]\n      --dry-run               Print planned source command without running it\n      --workdir <PATH>        Source work root [default: .sayukiclus/run-* or sample-*]\n      --resume                Reuse completed source work where supported\n      --charge <N>            Override source charge\n      --uhf <N>               Override source unpaired electron count\n\nRUN SOURCE OPTIONS:\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --multiplicity <N>      Override per-frame multiplicity\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n\nSAMPLE SOURCE OPTIONS:\n      --engine <NAME>         Sampling engine: crest [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --threads <N>           Threads passed to CREST -T\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --keepdir               Pass --keepdir to CREST\n\nISOSTAT OPTIONS:\n      --mode <MODE>           Isostat mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nRUN COMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
 }
 
@@ -116,6 +116,41 @@ fn parse_topology_mode(raw: &str) -> Result<TopologyMode> {
         "filter" | "on" | "true" | "yes" => Ok(TopologyMode::Filter),
         other => Err(SayukiError::new(format!(
             "--topology-check expects off or filter, got {}",
+            other
+        ))),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WorkflowSource {
+    Run,
+    Sample,
+}
+
+impl WorkflowSource {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Run => "run",
+            Self::Sample => "sample",
+        }
+    }
+}
+
+struct WorkflowArgs {
+    source: WorkflowSource,
+    run_options: RunOptions,
+    sample_options: SampleOptions,
+    cluster_output: PathBuf,
+    iso_options: IsostatOptions,
+    quiet: bool,
+}
+
+fn parse_workflow_source(raw: &str) -> Result<WorkflowSource> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "run" | "runner" | "frames" | "frame" => Ok(WorkflowSource::Run),
+        "sample" | "sampling" | "crest" => Ok(WorkflowSource::Sample),
+        other => Err(SayukiError::new(format!(
+            "--source expects run or sample, got {}",
             other
         ))),
     }
@@ -443,13 +478,19 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
     Ok((options, quiet))
 }
 
-fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatOptions, bool)> {
+fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
+    let mut source = WorkflowSource::Run;
     let mut run_options = RunOptions::default();
+    let mut sample_options = SampleOptions::default();
     let mut cluster_output = PathBuf::from("cluster.xyz");
     let mut iso_options = IsostatOptions::default();
     if let Some(config) = load_config_arg(args)? {
         config.apply_run(&mut run_options)?;
+        config.apply_sample(&mut sample_options)?;
         config.apply_isostat(&mut iso_options)?;
+        if let Some(value) = config.workflow_source()? {
+            source = parse_workflow_source(&value)?;
+        }
         if let Some(value) = config.isostat_output()? {
             cluster_output = value;
         }
@@ -459,8 +500,19 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
         if let Some(value) = config.workflow_isomers_output()? {
             run_options.output_path = value;
         }
+        if let Some(value) = config.workflow_sample_output()? {
+            sample_options.output_path = value;
+        }
     }
     let mut quiet = false;
+    let mut input_override = None;
+    let mut workdir_override = None;
+    let mut isomers_output_override = None;
+    let mut sample_output_override = None;
+    let mut dry_run_override = None;
+    let mut resume_override = None;
+    let mut charge_override = None;
+    let mut uhf_override = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -471,17 +523,30 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
             "--config" => {
                 let _ = parse_value(args, &mut index, "--config")?;
             }
+            "--source" => {
+                source = parse_workflow_source(&parse_value(args, &mut index, "--source")?)?
+            }
             "-i" | "--input" => {
-                run_options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+                input_override = Some(PathBuf::from(parse_value(args, &mut index, "--input")?))
             }
             "-o" | "--output" => {
                 cluster_output = PathBuf::from(parse_value(args, &mut index, "--output")?)
             }
             "--isomers-output" => {
-                run_options.output_path =
-                    PathBuf::from(parse_value(args, &mut index, "--isomers-output")?)
+                isomers_output_override = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--isomers-output",
+                )?))
             }
-            "--dry-run" => run_options.dry_run = true,
+            "--sample-output" => {
+                sample_output_override = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--sample-output",
+                )?))
+            }
+            "--dry-run" => dry_run_override = Some(true),
             "--command" => {
                 run_options.command_template = parse_value(args, &mut index, "--command")?
             }
@@ -532,7 +597,7 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
             "--xtb-no-restart" => run_options.xtb_no_restart = true,
             "--xtb-args" => run_options.xtb_args = parse_value(args, &mut index, "--xtb-args")?,
             "--charge" => {
-                run_options.charge = Some(parse_i32(
+                charge_override = Some(parse_i32(
                     &parse_value(args, &mut index, "--charge")?,
                     "--charge",
                 )?)
@@ -544,7 +609,7 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
                 )?)
             }
             "--uhf" => {
-                run_options.uhf = Some(parse_i32(
+                uhf_override = Some(parse_i32(
                     &parse_value(args, &mut index, "--uhf")?,
                     "--uhf",
                 )?)
@@ -553,8 +618,7 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
                 run_options.result_xyz = parse_value(args, &mut index, "--result-xyz")?
             }
             "--workdir" => {
-                run_options.work_root =
-                    Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))
+                workdir_override = Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))
             }
             "--first" => {
                 run_options.first = Some(parse_usize(
@@ -565,10 +629,52 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
             "--jobs" => {
                 run_options.jobs = parse_usize(&parse_value(args, &mut index, "--jobs")?, "--jobs")?
             }
-            "--resume" => run_options.resume = true,
+            "--resume" => resume_override = Some(true),
             "--energy-regex" => {
                 run_options.energy_regex = Some(parse_value(args, &mut index, "--energy-regex")?)
             }
+            "--engine" => {
+                sample_options.engine =
+                    parse_sample_engine(&parse_value(args, &mut index, "--engine")?)?
+            }
+            "--crest-bin" => {
+                sample_options.crest_bin = parse_value(args, &mut index, "--crest-bin")?
+            }
+            "--crest-input" => {
+                sample_options.crest_input = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--crest-input",
+                )?))
+            }
+            "--crest-cinp" => {
+                sample_options.crest_cinp = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--crest-cinp",
+                )?))
+            }
+            "--crest-runtype" => {
+                sample_options.crest_runtype = Some(parse_crest_runtype(&parse_value(
+                    args,
+                    &mut index,
+                    "--crest-runtype",
+                )?)?)
+            }
+            "--crest-args" => {
+                sample_options.crest_args = parse_value(args, &mut index, "--crest-args")?
+            }
+            "--threads" => {
+                sample_options.threads = Some(parse_usize(
+                    &parse_value(args, &mut index, "--threads")?,
+                    "--threads",
+                )?)
+            }
+            "--collect" => {
+                sample_options.collect =
+                    parse_sample_collect(&parse_value(args, &mut index, "--collect")?)?
+            }
+            "--keepdir" => sample_options.keepdir = true,
             "--mode" => {
                 iso_options.mode = parse_isostat_mode(&parse_value(args, &mut index, "--mode")?)?
             }
@@ -631,6 +737,18 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
             "-T" | "--temperature" => {
                 iso_options.temperature = parse_f64(&parse_value(args, &mut index, "-T")?, "-T")?
             }
+            "--top" => {
+                iso_options.top = Some(parse_usize(
+                    &parse_value(args, &mut index, "--top")?,
+                    "--top",
+                )?)
+            }
+            "--energy-key" => {
+                let keys = split_energy_keys(&parse_value(args, &mut index, "--energy-key")?);
+                if !keys.is_empty() {
+                    iso_options.energy_keys = Some(keys);
+                }
+            }
             "-q" | "--quiet" => quiet = true,
             other => {
                 return Err(SayukiError::new(format!(
@@ -641,7 +759,61 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
         }
         index += 1;
     }
-    Ok((run_options, cluster_output, iso_options, quiet))
+
+    if let Some(path) = isomers_output_override.clone() {
+        run_options.output_path = path.clone();
+        if source == WorkflowSource::Sample && sample_output_override.is_none() {
+            sample_options.output_path = path;
+        }
+    }
+    if let Some(path) = sample_output_override {
+        sample_options.output_path = path;
+    }
+    if let Some(path) = input_override {
+        match source {
+            WorkflowSource::Run => run_options.input_path = path,
+            WorkflowSource::Sample => sample_options.input_path = path,
+        }
+    }
+    if let Some(path) = workdir_override {
+        match source {
+            WorkflowSource::Run => run_options.work_root = Some(path),
+            WorkflowSource::Sample => sample_options.work_root = Some(path),
+        }
+    }
+    if let Some(value) = dry_run_override {
+        match source {
+            WorkflowSource::Run => run_options.dry_run = value,
+            WorkflowSource::Sample => sample_options.dry_run = value,
+        }
+    }
+    if let Some(value) = resume_override {
+        match source {
+            WorkflowSource::Run => run_options.resume = value,
+            WorkflowSource::Sample => sample_options.resume = value,
+        }
+    }
+    if let Some(value) = charge_override {
+        match source {
+            WorkflowSource::Run => run_options.charge = Some(value),
+            WorkflowSource::Sample => sample_options.charge = Some(value),
+        }
+    }
+    if let Some(value) = uhf_override {
+        match source {
+            WorkflowSource::Run => run_options.uhf = Some(value),
+            WorkflowSource::Sample => sample_options.uhf = Some(value),
+        }
+    }
+
+    Ok(WorkflowArgs {
+        source,
+        run_options,
+        sample_options,
+        cluster_output,
+        iso_options,
+        quiet,
+    })
 }
 
 fn parse_inspect_args(args: &[String]) -> Result<(PathBuf, bool)> {
@@ -766,57 +938,115 @@ fn cmd_sample(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn print_workflow_isostat_plan(
+    input: &std::path::Path,
+    output: &std::path::Path,
+    options: &IsostatOptions,
+) {
+    println!(
+        "Workflow dry run: isostat would read {} and write {}",
+        input.display(),
+        output.display()
+    );
+    println!(
+        "Isostat thresholds: geometry={} Angstrom, energy={} kcal/mol, T={} K",
+        options.geom_threshold, options.energy_threshold_kcal, options.temperature
+    );
+    println!("Isostat mode: {}", options.mode.as_str());
+    if let Some(window) = options.energy_window_kcal {
+        println!("Isostat energy window: {} kcal/mol", window);
+    }
+    if let Some(threshold) = options.rmsd_threshold_angstrom {
+        println!("Isostat RMSD threshold: {} Angstrom", threshold);
+    }
+    if let Some(threshold) = options.rotational_threshold {
+        println!("Isostat rotational threshold: {}", threshold);
+    }
+    if let Some(threshold) = options.boltzmann_threshold {
+        println!("Isostat Boltzmann threshold: {}", threshold);
+    }
+    if options.topology_mode != TopologyMode::Off {
+        println!(
+            "Isostat topology: {} (scale {})",
+            options.topology_mode.as_str(),
+            options.topology_scale
+        );
+        if let Some(reference) = &options.topology_reference_path {
+            println!("Isostat topology reference: {}", reference.display());
+        }
+    }
+}
+
 fn cmd_workflow(args: &[String]) -> Result<()> {
-    let (run_options, cluster_output, iso_options, quiet) = parse_workflow_args(args)?;
-    if run_options.dry_run {
-        let plans = plan_batch(&run_options)?;
-        print!("{}", plan_table(&plans));
-        println!(
-            "Workflow dry run: isostat would read {} and write {}",
-            run_options.output_path.display(),
-            cluster_output.display()
-        );
-        println!(
-            "Isostat thresholds: geometry={} Angstrom, energy={} kcal/mol, T={} K",
-            iso_options.geom_threshold, iso_options.energy_threshold_kcal, iso_options.temperature
-        );
-        println!("Isostat mode: {}", iso_options.mode.as_str());
-        if let Some(window) = iso_options.energy_window_kcal {
-            println!("Isostat energy window: {} kcal/mol", window);
-        }
-        if let Some(threshold) = iso_options.rmsd_threshold_angstrom {
-            println!("Isostat RMSD threshold: {} Angstrom", threshold);
-        }
-        if let Some(threshold) = iso_options.rotational_threshold {
-            println!("Isostat rotational threshold: {}", threshold);
-        }
-        if let Some(threshold) = iso_options.boltzmann_threshold {
-            println!("Isostat Boltzmann threshold: {}", threshold);
-        }
-        if iso_options.topology_mode != TopologyMode::Off {
-            println!(
-                "Isostat topology: {} (scale {})",
-                iso_options.topology_mode.as_str(),
-                iso_options.topology_scale
-            );
-            if let Some(reference) = &iso_options.topology_reference_path {
-                println!("Isostat topology reference: {}", reference.display());
+    let workflow = parse_workflow_args(args)?;
+    match workflow.source {
+        WorkflowSource::Run => {
+            if workflow.run_options.dry_run {
+                let plans = plan_batch(&workflow.run_options)?;
+                print!("{}", plan_table(&plans));
+                print_workflow_isostat_plan(
+                    &workflow.run_options.output_path,
+                    &workflow.cluster_output,
+                    &workflow.iso_options,
+                );
+                println!(
+                    "Dry run only; no frame directories were created and no commands were executed."
+                );
+                return Ok(());
+            }
+            let runs = run_batch(&workflow.run_options)?;
+            let result = run_isostat(
+                &workflow.run_options.output_path,
+                &workflow.cluster_output,
+                &workflow.iso_options,
+            )?;
+            if !workflow.quiet {
+                let reused = runs.iter().filter(|run| run.reused).count();
+                println!("Completed {} frame job(s)", runs.len());
+                if reused > 0 {
+                    println!("Reused {} completed frame job(s)", reused);
+                }
+                println!("Wrote {}", workflow.run_options.output_path.display());
+                print!("{}", summary_table(&result));
+                println!("\nWrote {}", workflow.cluster_output.display());
             }
         }
-        println!("Dry run only; no frame directories were created and no commands were executed.");
-        return Ok(());
-    }
-    let runs = run_batch(&run_options)?;
-    let result = run_isostat(&run_options.output_path, &cluster_output, &iso_options)?;
-    if !quiet {
-        let reused = runs.iter().filter(|run| run.reused).count();
-        println!("Completed {} frame job(s)", runs.len());
-        if reused > 0 {
-            println!("Reused {} completed frame job(s)", reused);
+        WorkflowSource::Sample => {
+            if workflow.sample_options.dry_run {
+                let plan = plan_sample(&workflow.sample_options)?;
+                print!("{}", sample_plan_table(&plan));
+                println!("Workflow source: {}", workflow.source.as_str());
+                print_workflow_isostat_plan(
+                    &workflow.sample_options.output_path,
+                    &workflow.cluster_output,
+                    &workflow.iso_options,
+                );
+                println!(
+                    "Dry run only; no sample directory was created and no command was executed."
+                );
+                return Ok(());
+            }
+            let sample = run_sample(&workflow.sample_options)?;
+            let result = run_isostat(
+                &workflow.sample_options.output_path,
+                &workflow.cluster_output,
+                &workflow.iso_options,
+            )?;
+            if !workflow.quiet {
+                println!("Workflow source: {}", workflow.source.as_str());
+                println!("Sampled {} frame(s)", sample.frame_count);
+                if sample.reused {
+                    println!(
+                        "Reused existing CREST output in {}",
+                        sample.workdir.display()
+                    );
+                }
+                println!("Workdir {}", sample.workdir.display());
+                println!("Wrote {}", sample.output_path.display());
+                print!("{}", summary_table(&result));
+                println!("\nWrote {}", workflow.cluster_output.display());
+            }
         }
-        println!("Wrote {}", run_options.output_path.display());
-        print!("{}", summary_table(&result));
-        println!("\nWrote {}", cluster_output.display());
     }
     Ok(())
 }
