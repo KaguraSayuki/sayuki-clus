@@ -266,6 +266,20 @@ impl SayukiConfig {
         if let Some(value) = self.f64("isostat", &["topology_scale", "bond_scale"])? {
             options.topology_scale = value;
         }
+        if let Some(value) = self.path(
+            "isostat",
+            &[
+                "topology_reference",
+                "reference",
+                "reference_topology",
+                "origin",
+            ],
+        )? {
+            options.topology_reference_path = Some(value);
+            if options.topology_mode == TopologyMode::Off {
+                options.topology_mode = TopologyMode::Filter;
+            }
+        }
         Ok(())
     }
 
@@ -667,6 +681,7 @@ mod tests {
             boltzmann_thresh = 0.05
             topology_check = "filter"
             topology_scale = 1.30
+            topology_reference = "ref.xyz"
             energy_keys = ["E", "Energy"]
 
             [workflow]
@@ -718,6 +733,7 @@ mod tests {
         assert_eq!(iso.boltzmann_threshold, Some(0.05));
         assert_eq!(iso.topology_mode, TopologyMode::Filter);
         assert_eq!(iso.topology_scale, 1.30);
+        assert_eq!(iso.topology_reference_path, Some(PathBuf::from("ref.xyz")));
         assert_eq!(iso.energy_keys.as_ref().unwrap().len(), 2);
         assert_eq!(
             cfg.workflow_output().unwrap(),

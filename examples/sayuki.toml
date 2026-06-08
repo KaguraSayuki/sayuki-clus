@@ -24,6 +24,7 @@ temperature = 298.15
 # boltzmann_thresh = 0.01
 # topology_check = "filter"
 # topology_scale = 1.25
+# topology_reference = "input.xyz"
 
 [workflow]
 output = "cluster.xyz"

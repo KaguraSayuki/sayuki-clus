@@ -65,6 +65,8 @@ decision source for sampling, CREST input, and CREGEN parity work.
   rotational-constant, Boltzmann-weight, and topology filters for CREGEN-like
   cleanup and deduplication. `--mode fast|cregen` is available; `cregen`
   currently marks the richer sorting path without changing cluster behavior.
+  `--topology-reference <xyz>` can compare candidate structures against an
+  explicit reference/origin structure instead of the minimum-energy input frame.
 - `sayukiclus run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
   runs a generic shell command per frame, extracts optional energies from
   `run.log`, and writes `isomers.xyz`. It supports `--jobs` parallel frame
@@ -109,6 +111,7 @@ Default isostat parameters:
 - rotational threshold: disabled
 - Boltzmann threshold: disabled
 - topology filter: disabled
+- topology reference: disabled
 
 ## Development Commands
 

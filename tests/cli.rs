@@ -109,6 +109,48 @@ fn cli_isostat_applies_energy_window_and_topology_filter() {
 }
 
 #[test]
+fn cli_isostat_uses_explicit_topology_reference() {
+    let dir = temp_dir("cli-isostat-topology-reference");
+    let input = dir.join("isomers.xyz");
+    let reference = dir.join("reference.xyz");
+    let output = dir.join("cluster.xyz");
+    fs::write(&reference, "2\nreference\nH 0 0 0\nH 0 0 0.70\n").unwrap();
+    fs::write(
+        &input,
+        "2\nE=-1.000000\nH 0 0 0\nH 0 0 2.00\n2\nE=-0.999900\nH 0 0 0\nH 0 0 0.70\n",
+    )
+    .unwrap();
+
+    let run = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--geom-thresh",
+            "10",
+            "--energy-thresh",
+            "10",
+            "--topology-reference",
+            reference.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("reference:"));
+    assert!(stdout.contains(reference.to_str().unwrap()));
+    let frames = read_xyz(output, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(
+        frames[0].metadata.get("source_frame").map(String::as_str),
+        Some("2")
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_isostat_applies_rmsd_threshold() {
     let dir = temp_dir("cli-isostat-rmsd");
     let input = dir.join("isomers.xyz");
@@ -638,11 +680,13 @@ fn cli_sample_copies_crest_input_and_constraints() {
 fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
     let dir = temp_dir("cli-config-dry-run");
     let traj = dir.join("traj.xyz");
+    let reference = dir.join("reference.xyz");
     let config = dir.join("sayuki.toml");
     let isomers = dir.join("from-config-isomers.xyz");
     let cluster = dir.join("from-config-cluster.xyz");
     let workdir = dir.join("dry-work");
     fs::write(&traj, "1\n0 1\nH 0 0 0\n1\n0 1\nH 0 0 1\n").unwrap();
+    fs::write(&reference, "1\nreference\nH 0 0 0\n").unwrap();
     fs::write(
         &config,
         format!(
@@ -665,6 +709,8 @@ fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
             "2",
             "--mode",
             "cregen",
+            "--topology-reference",
+            reference.to_str().unwrap(),
         ])
         .output()
         .unwrap();
@@ -675,6 +721,7 @@ fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
     assert!(stdout.contains("--opt loose"));
     assert!(stdout.contains("Workflow dry run"));
     assert!(stdout.contains("Isostat mode: cregen"));
+    assert!(stdout.contains("Isostat topology reference"));
     assert!(!workdir.exists());
     assert!(!isomers.exists());
     assert!(!cluster.exists());

@@ -1,7 +1,7 @@
 use crate::xyz::{read_xyz, write_xyz, Frame};
 use crate::{Result, SayukiError};
 use std::cmp::Ordering;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const HARTREE_TO_KCAL_MOL: f64 = 627.5094740631;
 pub const KB_HARTREE_PER_K: f64 = 3.166811563e-6;
@@ -99,6 +99,7 @@ pub struct IsostatResult {
     pub temperature: f64,
     pub topology_mode: TopologyMode,
     pub topology_scale: f64,
+    pub topology_reference_label: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -115,6 +116,9 @@ pub struct IsostatOptions {
     pub energy_keys: Option<Vec<String>>,
     pub topology_mode: TopologyMode,
     pub topology_scale: f64,
+    pub topology_reference: Option<Frame>,
+    pub topology_reference_path: Option<PathBuf>,
+    pub topology_reference_label: Option<String>,
 }
 
 impl Default for IsostatOptions {
@@ -132,8 +136,30 @@ impl Default for IsostatOptions {
             energy_keys: None,
             topology_mode: TopologyMode::Off,
             topology_scale: 1.25,
+            topology_reference: None,
+            topology_reference_path: None,
+            topology_reference_label: None,
         }
     }
+}
+
+fn resolve_topology_reference(options: &IsostatOptions) -> Result<IsostatOptions> {
+    let mut resolved = options.clone();
+    if resolved.topology_mode == TopologyMode::Off {
+        return Ok(resolved);
+    }
+    if resolved.topology_reference.is_none() {
+        if let Some(path) = &resolved.topology_reference_path {
+            let mut frames = read_xyz(path, None)?;
+            let reference = frames.remove(0);
+            resolved.topology_reference = Some(reference);
+            resolved.topology_reference_label = Some(path.display().to_string());
+        }
+    }
+    if resolved.topology_reference.is_some() && resolved.topology_reference_label.is_none() {
+        resolved.topology_reference_label = Some("provided reference".to_string());
+    }
+    Ok(resolved)
 }
 
 pub fn distance_fingerprint(frame: &Frame) -> Vec<f64> {
@@ -712,11 +738,23 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         .first()
         .and_then(|frame| frame.energy_hartree)
         .unwrap_or(f64::INFINITY);
-    let reference_topology = match options.topology_mode {
-        TopologyMode::Off => None,
-        TopologyMode::Filter => ordered
-            .first()
-            .map(|frame| topology_signature(frame, options.topology_scale)),
+    let (reference_topology, topology_reference_label) = match options.topology_mode {
+        TopologyMode::Off => (None, None),
+        TopologyMode::Filter => {
+            if let Some(reference) = &options.topology_reference {
+                (
+                    Some(topology_signature(reference, options.topology_scale)),
+                    options.topology_reference_label.clone(),
+                )
+            } else {
+                (
+                    ordered
+                        .first()
+                        .map(|frame| topology_signature(frame, options.topology_scale)),
+                    Some("minimum-energy input frame".to_string()),
+                )
+            }
+        }
     };
     let mut selected = Vec::with_capacity(ordered.len());
     let mut energy_window_filtered_count = 0usize;
@@ -845,6 +883,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         temperature: options.temperature,
         topology_mode: options.topology_mode,
         topology_scale: options.topology_scale,
+        topology_reference_label,
     })
 }
 
@@ -1052,11 +1091,15 @@ pub fn summary_table(result: &IsostatResult) -> String {
         ));
     }
     if result.topology_mode != TopologyMode::Off {
-        lines.push(format!(
+        let mut topology = format!(
             "Topology:     {} (scale {})",
             result.topology_mode.as_str(),
             result.topology_scale
-        ));
+        );
+        if let Some(reference) = &result.topology_reference_label {
+            topology.push_str(&format!(", reference: {}", reference));
+        }
+        lines.push(topology);
     }
     if let Some(threshold) = result.boltzmann_threshold {
         lines.push(format!(
@@ -1121,7 +1164,8 @@ pub fn run_isostat(
     options: &IsostatOptions,
 ) -> Result<IsostatResult> {
     let frames = read_xyz(input_path, options.energy_keys.as_deref())?;
-    let result = cluster_frames(&frames, options)?;
+    let options = resolve_topology_reference(options)?;
+    let result = cluster_frames(&frames, &options)?;
     write_cluster_xyz(output_path, &result)?;
     Ok(result)
 }
@@ -1390,6 +1434,43 @@ mod tests {
         assert_eq!(with_topology.selected_count, 1);
         assert_eq!(with_topology.topology_filtered_count, 1);
         assert_eq!(with_topology.clusters[0].count(), 1);
+    }
+
+    #[test]
+    fn topology_filter_can_use_explicit_reference() {
+        let frames = read_xyz("examples/isomers.xyz", None).unwrap();
+        let mut reference = frames[0].clone();
+        reference.atoms[1].z = 0.70;
+        reference.energy_hartree = None;
+
+        let mut unbonded_min = frames[0].clone();
+        unbonded_min.atoms[1].z = 2.00;
+        unbonded_min.energy_hartree = Some(-1.0);
+
+        let mut bonded_higher = frames[0].clone();
+        bonded_higher.source_index = 2;
+        bonded_higher.atoms[1].z = 0.70;
+        bonded_higher.energy_hartree = Some(-0.9999);
+
+        let result = cluster_frames(
+            &[unbonded_min, bonded_higher],
+            &IsostatOptions {
+                geom_threshold: 10.0,
+                energy_threshold_kcal: 10.0,
+                topology_mode: TopologyMode::Filter,
+                topology_reference: Some(reference),
+                topology_reference_label: Some("reference.xyz".to_string()),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.selected_count, 1);
+        assert_eq!(result.topology_filtered_count, 1);
+        assert_eq!(result.clusters[0].representative.source_index, 2);
+        assert_eq!(
+            result.topology_reference_label.as_deref(),
+            Some("reference.xyz")
+        );
     }
 
     #[test]

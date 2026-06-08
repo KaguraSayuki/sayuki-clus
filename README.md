@@ -33,6 +33,7 @@ cargo run -- isostat -i isomers.xyz -o cluster.xyz
 cargo run -- isostat --mode cregen
 cargo run -- isostat --geom-thresh 0.1 --energy-thresh 0.25 -T 298.15
 cargo run -- isostat --energy-window 6.0 --rmsd-thresh 0.25 --rot-thresh 0.01 --boltzmann-thresh 0.01 --topology-check filter
+cargo run -- isostat --mode cregen --topology-reference input.xyz
 ```
 
 Defaults follow the common Molclus `isostat` convention:
@@ -54,6 +55,9 @@ deduplication, `--rot-thresh` to require similar mass-weighted rotational
 constants, `--boltzmann-thresh` to discard clusters below a Boltzmann weight
 fraction after clustering, and `--topology-check filter` to discard structures
 whose bond graph differs from the minimum-energy reference.
+Use `--topology-reference input.xyz` to compare against an explicit reference
+or origin structure instead; providing a reference enables topology filtering
+unless a later `--topology-check off` overrides it.
 
 `--mode fast` is the default distance-matrix sorter. `--mode cregen` currently
 uses the same stable implementation while marking the run as the CREGEN-style
@@ -122,6 +126,7 @@ temperature = 298.15
 # boltzmann_thresh = 0.01
 # topology_check = "filter"
 # topology_scale = 1.25
+# topology_reference = "input.xyz"
 
 [workflow]
 output = "cluster.xyz"
@@ -240,6 +245,7 @@ Implemented:
 - optional `isostat` energy-window, RMSD, rotational-constant, Boltzmann
   weight, and topology filters
 - explicit `isostat --mode fast|cregen` entry point
+- explicit topology reference/origin structure for topology filtering
 - energy sorting
 - Boltzmann weights
 - directory-independent batch runner

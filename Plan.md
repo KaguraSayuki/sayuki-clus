@@ -112,8 +112,8 @@ plan without creating frame directories.
 
 ### Phase 4: CREGEN Parity Improvements
 
-Status: explicit `--mode fast|cregen` entry point implemented; reference
-topology, conformer/rotamer split outputs, and optional reports are still
+Status: explicit `--mode fast|cregen` and `--topology-reference` entry points
+implemented; conformer/rotamer split outputs and optional reports are still
 pending.
 
 - Make `isostat` expose explicit sorting modes:
