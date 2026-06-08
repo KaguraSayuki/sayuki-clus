@@ -172,6 +172,9 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
         RunBackend::Xtb => {
             checks.extend(check_program(&options.xtb_bin, true));
         }
+        RunBackend::Orca => {
+            checks.extend(check_program(&options.orca_bin, true));
+        }
     }
 
     match plan_batch(options) {

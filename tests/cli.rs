@@ -557,6 +557,53 @@ fn cli_run_xtb_backend_uses_preset_defaults() {
 }
 
 #[test]
+fn cli_run_orca_backend_generates_input_and_collects_energy() {
+    let dir = temp_dir("cli-run-orca");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "2\n-1 2\nH 0 0 0\nH 0 0 1\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "orca",
+            "--orca-bin",
+            "sh -c 'test -f orca.inp && cp input.xyz orca.xyz && echo FINAL SINGLE POINT ENERGY -3.0'",
+            "--orca-keywords",
+            "PBE0 def2-SVP Opt",
+            "--orca-blocks",
+            "%scf\n  maxiter 500\nend",
+            "--orca-pal",
+            "4",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-3.0));
+    let orca_input = fs::read_to_string(workdir.join("frame_000001").join("orca.inp")).unwrap();
+    assert!(orca_input.contains("! PBE0 def2-SVP Opt XYZFILE"));
+    assert!(orca_input.contains("%pal nprocs 4 end"));
+    assert!(orca_input.contains("%scf"));
+    assert!(orca_input.contains("* xyzfile -1 2 input.xyz"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("orca.inp"));
+    assert!(manifest.contains("orca.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_sample_dry_run_prints_plan_without_side_effects() {
     let dir = temp_dir("cli-sample-dry-run");
     let input = dir.join("input.xyz");

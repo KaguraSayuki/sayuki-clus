@@ -80,6 +80,7 @@ impl SayukiConfig {
         }
 
         self.apply_xtb(options)?;
+        self.apply_orca(options)?;
         Ok(())
     }
 
@@ -131,6 +132,25 @@ impl SayukiConfig {
         }
         if let Some(value) = self.bool("xtb", &["no_restart", "norestart"])? {
             options.xtb_no_restart = value;
+        }
+        Ok(())
+    }
+
+    fn apply_orca(&self, options: &mut RunOptions) -> Result<()> {
+        if let Some(value) = self.string("orca", &["bin", "orca_bin"])? {
+            options.orca_bin = value;
+        }
+        if let Some(value) = self.string("orca", &["input", "input_name", "input_file"])? {
+            options.orca_input = value;
+        }
+        if let Some(value) = self.string("orca", &["keywords", "simple_input"])? {
+            options.orca_keywords = value;
+        }
+        if let Some(value) = self.string("orca", &["blocks", "extra_blocks"])? {
+            options.orca_blocks = value;
+        }
+        if let Some(value) = self.usize("orca", &["pal", "nprocs", "parallel"])? {
+            options.orca_pal = Some(value);
         }
         Ok(())
     }
@@ -421,8 +441,9 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
     match raw.to_ascii_lowercase().as_str() {
         "generic" => Ok(RunBackend::Generic),
         "xtb" => Ok(RunBackend::Xtb),
+        "orca" => Ok(RunBackend::Orca),
         other => Err(SayukiError::new(format!(
-            "backend expects generic or xtb, got {}",
+            "backend expects generic, xtb, or orca, got {}",
             other
         ))),
     }
@@ -722,6 +743,12 @@ mod tests {
             solvent = "water"
             strict = true
 
+            [orca]
+            bin = "orca"
+            keywords = "PBE0 def2-SVP Opt"
+            blocks = "%scf\n  maxiter 500\nend"
+            pal = 4
+
             [isostat]
             mode = "cregen"
             geom_thresh = 0.12
@@ -782,6 +809,10 @@ mod tests {
         assert_eq!(run.xtb_gfn.as_deref(), Some("2"));
         assert_eq!(run.xtb_solvent.as_deref(), Some("water"));
         assert!(run.xtb_strict);
+        assert_eq!(run.orca_bin, "orca");
+        assert_eq!(run.orca_keywords, "PBE0 def2-SVP Opt");
+        assert!(run.orca_blocks.contains("maxiter"));
+        assert_eq!(run.orca_pal, Some(4));
 
         let mut iso = IsostatOptions::default();
         cfg.apply_isostat(&mut iso).unwrap();

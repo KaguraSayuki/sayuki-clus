@@ -2,14 +2,16 @@ use super::RunOptions;
 use crate::xyz::Frame;
 use crate::{Result, SayukiError};
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const XTB_ENERGY_REGEX: &str = r"(?i)TOTAL ENERGY\s+([-+0-9.EeDd]+)";
+const ORCA_ENERGY_REGEX: &str = r"(?i)FINAL SINGLE POINT ENERGY\s+([-+0-9.EeDd]+)";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunBackend {
     Generic,
     Xtb,
+    Orca,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -153,6 +155,76 @@ fn build_xtb_command(options: &RunOptions) -> Result<String> {
     Ok(command)
 }
 
+fn keywords_with_xyzfile(keywords: &str) -> String {
+    let trimmed = keywords.trim();
+    if trimmed
+        .split_whitespace()
+        .any(|item| item.eq_ignore_ascii_case("xyzfile"))
+    {
+        trimmed.to_string()
+    } else if trimmed.is_empty() {
+        "XYZFILE".to_string()
+    } else {
+        format!("{} XYZFILE", trimmed)
+    }
+}
+
+fn build_orca_input(options: &RunOptions, spin: FrameSpinState) -> Result<String> {
+    if options.orca_input.trim().is_empty() {
+        return Err(SayukiError::new("--orca-input-name cannot be empty"));
+    }
+    if matches!(options.orca_pal, Some(0)) {
+        return Err(SayukiError::new("--orca-pal must be positive"));
+    }
+
+    let mut text = String::new();
+    text.push_str("! ");
+    text.push_str(&keywords_with_xyzfile(&options.orca_keywords));
+    text.push('\n');
+    if let Some(nprocs) = options.orca_pal {
+        text.push_str(&format!("%pal nprocs {} end\n", nprocs));
+    }
+    let blocks = options.orca_blocks.trim();
+    if !blocks.is_empty() {
+        text.push_str(blocks);
+        if !blocks.ends_with('\n') {
+            text.push('\n');
+        }
+    }
+    text.push_str(&format!(
+        "* xyzfile {} {} input.xyz\n",
+        spin.charge, spin.multiplicity
+    ));
+    Ok(text)
+}
+
+fn build_orca_command(options: &RunOptions) -> Result<String> {
+    let input = options.orca_input.trim();
+    if input.is_empty() {
+        return Err(SayukiError::new("--orca-input-name cannot be empty"));
+    }
+    let mut command = options.orca_bin.trim().to_string();
+    if command.is_empty() {
+        return Err(SayukiError::new("--orca-bin cannot be empty"));
+    }
+    command.push(' ');
+    command.push_str(&shell_word(input));
+    Ok(command)
+}
+
+pub(crate) fn backend_input_files(
+    options: &RunOptions,
+    spin: FrameSpinState,
+) -> Result<Vec<(PathBuf, String)>> {
+    match options.backend {
+        RunBackend::Generic | RunBackend::Xtb => Ok(Vec::new()),
+        RunBackend::Orca => Ok(vec![(
+            PathBuf::from(options.orca_input.trim()),
+            build_orca_input(options, spin)?,
+        )]),
+    }
+}
+
 pub(crate) fn resolve_run_options(options: &RunOptions) -> Result<RunOptions> {
     if options.jobs == 0 {
         return Err(SayukiError::new("--jobs must be positive"));
@@ -170,6 +242,20 @@ pub(crate) fn resolve_run_options(options: &RunOptions) -> Result<RunOptions> {
             }
             if resolved.energy_regex.is_none() {
                 resolved.energy_regex = Some(XTB_ENERGY_REGEX.to_string());
+            }
+        }
+        RunBackend::Orca => {
+            if matches!(resolved.orca_pal, Some(0)) {
+                return Err(SayukiError::new("--orca-pal must be positive"));
+            }
+            if resolved.command_template.trim().is_empty() {
+                resolved.command_template = build_orca_command(&resolved)?;
+            }
+            if resolved.result_xyz == "input.xyz" {
+                resolved.result_xyz = "orca.xyz".to_string();
+            }
+            if resolved.energy_regex.is_none() {
+                resolved.energy_regex = Some(ORCA_ENERGY_REGEX.to_string());
             }
         }
     }
@@ -234,6 +320,38 @@ mod tests {
     }
 
     #[test]
+    fn orca_backend_supplies_input_command_result_and_energy_regex() {
+        let options = RunOptions {
+            backend: RunBackend::Orca,
+            orca_bin: "orca".to_string(),
+            orca_keywords: "PBE0 def2-SVP Opt".to_string(),
+            orca_blocks: "%scf\n  maxiter 500\nend".to_string(),
+            orca_pal: Some(4),
+            charge: Some(-1),
+            multiplicity: Some(2),
+            ..RunOptions::default()
+        };
+        let resolved = resolve_run_options(&options).unwrap();
+        assert_eq!(resolved.command_template, "orca orca.inp");
+        assert_eq!(resolved.result_xyz, "orca.xyz");
+        assert_eq!(resolved.energy_regex.as_deref(), Some(ORCA_ENERGY_REGEX));
+        let input = backend_input_files(
+            &resolved,
+            FrameSpinState {
+                charge: -1,
+                multiplicity: 2,
+                uhf: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(input[0].0, PathBuf::from("orca.inp"));
+        assert!(input[0].1.contains("! PBE0 def2-SVP Opt XYZFILE"));
+        assert!(input[0].1.contains("%pal nprocs 4 end"));
+        assert!(input[0].1.contains("%scf"));
+        assert!(input[0].1.contains("* xyzfile -1 2 input.xyz"));
+    }
+
+    #[test]
     fn rejects_zero_jobs() {
         let options = RunOptions {
             command_template: "true".to_string(),
@@ -270,5 +388,16 @@ mod tests {
         };
         let err = resolve_run_options(&options).unwrap_err();
         assert!(err.to_string().contains("--xtb-solvent"));
+    }
+
+    #[test]
+    fn rejects_zero_orca_pal() {
+        let options = RunOptions {
+            backend: RunBackend::Orca,
+            orca_pal: Some(0),
+            ..RunOptions::default()
+        };
+        let err = resolve_run_options(&options).unwrap_err();
+        assert!(err.to_string().contains("--orca-pal"));
     }
 }

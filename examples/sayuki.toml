@@ -13,6 +13,13 @@ parallel = 4
 solvent = "water"
 solvent_model = "alpb"
 
+# Switch [run].backend to "orca" to use this section.
+[orca]
+bin = "orca"
+keywords = "B97-3c Opt XYZFILE"
+pal = 8
+# blocks = "%scf\n  maxiter 500\nend"
+
 [isostat]
 mode = "fast"
 geom_thresh = 0.1

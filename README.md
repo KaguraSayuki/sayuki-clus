@@ -91,6 +91,26 @@ cargo run -- run \
   --jobs 4
 ```
 
+Run an ORCA optimization preset:
+
+```bash
+cargo run -- run \
+  -i traj.xyz \
+  -o isomers.xyz \
+  --backend orca \
+  --orca-bin orca \
+  --orca-keywords "B97-3c Opt XYZFILE" \
+  --orca-pal 8 \
+  --charge 0 \
+  --multiplicity 1
+```
+
+The ORCA preset writes `orca.inp` in each frame directory, runs
+`orca orca.inp`, reads `orca.xyz` by default, and extracts
+`FINAL SINGLE POINT ENERGY` from `run.log`. SayukiClus automatically appends
+`XYZFILE` to `--orca-keywords` if it is missing so ORCA writes an XYZ geometry
+for collection.
+
 Command templates can use `{input}`, `{output}`, `{index}`, `{frame}`,
 `{workdir}`, `{charge}`, `{multiplicity}`, `{mult}`, and `{uhf}`. Charge and
 multiplicity are read from XYZ comment lines such as `0 1`; override them with
@@ -142,6 +162,13 @@ gfn = "2"
 opt_level = "tight"
 solvent = "water"
 solvent_model = "alpb"
+
+# Switch [run].backend to "orca" to use this section.
+[orca]
+bin = "orca"
+keywords = "B97-3c Opt XYZFILE"
+pal = 8
+# blocks = "%scf\n  maxiter 500\nend"
 
 [isostat]
 mode = "fast"
@@ -263,9 +290,11 @@ The xTB preset runs `xtb input.xyz --opt ...`, reads `xtbopt.xyz`, and extracts
 `--xtb-strict`, `--xtb-copy-input`, and `--xtb-no-restart`. `--xtb-args`
 remains available for raw arguments.
 
-ORCA/Gaussian/MOPAC/Open Babel adapters will be added after this runner path is
-stable on real jobs. CREST will be treated as a separate sampling/sorting stage
-rather than hidden inside the per-frame optimizer runner.
+The ORCA preset writes `orca.inp`, runs ORCA, reads `orca.xyz`, and extracts
+`FINAL SINGLE POINT ENERGY` from `run.log`. Gaussian/MOPAC/Open Babel adapters
+will be added after this runner path is stable on real jobs. CREST is treated
+as a separate sampling/sorting stage rather than hidden inside the per-frame
+optimizer runner.
 
 Inspect a previous run:
 
@@ -309,6 +338,8 @@ Implemented:
 - charge/multiplicity/uhf command placeholders
 - run inspection from `manifest.json` and `status.json`
 - xTB optimization preset with structured advanced options
+- ORCA optimization preset with generated `orca.inp`, `orca.xyz` collection,
+  and `FINAL SINGLE POINT ENERGY` extraction
 - `sayuki.toml` configuration files with CLI override
 - `--dry-run` command planning without running external programs
 - `doctor` environment/config/backend checks for servers
@@ -320,7 +351,7 @@ Implemented:
 Planned:
 
 - CREGEN-style sorting improvements
-- backend adapters for ORCA, Gaussian, MOPAC, and Open Babel
+- backend adapters for Gaussian, MOPAC, and Open Babel
 - `settings.ini` compatibility importer
 - `gentor`/`genmer`-like structure generators as independent modules
 

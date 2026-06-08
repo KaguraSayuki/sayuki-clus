@@ -82,7 +82,7 @@ Current next target:
 - [ ] Full CREST-style dihedral-angle PCA plus k-Means clustering is not
   implemented.
 - [x] xTB has a first backend preset.
-- [ ] ORCA, Gaussian, MOPAC, Open Babel, and richer CREST subprocess adapters
+- [ ] Gaussian, MOPAC, Open Babel, and richer CREST subprocess adapters
   still need dedicated support and server validation.
 
 ## Remaining Phases
@@ -208,7 +208,7 @@ sayukiclus isostat --mode cregen
 - [x] Keep backend-specific command construction out of the generic scheduler
   in `src/run.rs`.
 - [x] Add first xTB optimization preset.
-- [ ] Add dedicated ORCA adapter under backend submodules.
+- [x] Add dedicated ORCA adapter under backend submodules.
 - [ ] Add dedicated Gaussian adapter under backend submodules.
 - [ ] Add dedicated MOPAC adapter under backend submodules.
 - [ ] Add dedicated Open Babel adapter under backend submodules.

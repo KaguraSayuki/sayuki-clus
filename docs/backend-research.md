@@ -39,6 +39,43 @@ SayukiClus implementation choice:
 - Resolve relative `--xtb-input` paths before entering per-frame work
   directories.
 
+## ORCA
+
+Primary docs:
+
+- <https://orca-manual.mpi-muelheim.mpg.de/contents/essentialelements/coordinates.html>
+- <https://www.faccts.de/docs/orca/6.1/tutorials/first_steps/input_output.html>
+- <https://www.faccts.de/docs/orca/6.0/manual/contents/structure.html>
+- <https://orca-manual.mpi-muelheim.mpg.de/contents/essentialelements/output.html>
+
+Important workflow details for SayukiClus:
+
+- ORCA simple input starts with `!`; runtypes such as `Opt` are selected there.
+- Cartesian coordinates can be embedded with `* xyz charge multiplicity ... *`
+  or read from an external XYZ file with `* xyzfile charge multiplicity file`.
+- ORCA output reports converged energies with `FINAL SINGLE POINT ENERGY`,
+  which is the default SayukiClus ORCA energy extraction target.
+- The `XYZFILE` output keyword asks ORCA to write an XYZ coordinate file. With
+  the generated `orca.inp` name, SayukiClus expects `orca.xyz` as the default
+  result file.
+- Parallel execution can be represented in generated input with `%pal nprocs N
+  end`, but scheduler-level resource allocation is still the user's
+  responsibility.
+
+SayukiClus implementation choice:
+
+- The first ORCA adapter is a per-frame optimization preset under `run`, not a
+  sampling workflow.
+- Generate `orca.inp` next to each frame's `input.xyz` and use
+  `* xyzfile {charge} {multiplicity} input.xyz` so arbitrary working
+  directories are safe.
+- Keep `--orca-keywords` and `--orca-blocks` as explicit escape hatches instead
+  of trying to model the full ORCA input schema in v0.2.
+- Automatically append `XYZFILE` to ORCA simple input if the user omits it,
+  because collection needs an XYZ result.
+- Leave constraints, frequency jobs, compound jobs, and scratch-file policy for
+  later backend iterations.
+
 ## CREST
 
 Primary docs:

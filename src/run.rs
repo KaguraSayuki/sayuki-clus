@@ -4,7 +4,7 @@ mod manifest;
 
 use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
-use backend::{frame_spin_state, render_command, resolve_run_options};
+use backend::{backend_input_files, frame_spin_state, render_command, resolve_run_options};
 use manifest::write_frame_status;
 use regex::Regex;
 use std::collections::VecDeque;
@@ -59,6 +59,11 @@ pub struct RunOptions {
     pub xtb_strict: bool,
     pub xtb_copy_input: bool,
     pub xtb_no_restart: bool,
+    pub orca_bin: String,
+    pub orca_input: String,
+    pub orca_keywords: String,
+    pub orca_blocks: String,
+    pub orca_pal: Option<usize>,
     pub charge: Option<i32>,
     pub multiplicity: Option<i32>,
     pub uhf: Option<i32>,
@@ -94,6 +99,11 @@ impl Default for RunOptions {
             xtb_strict: false,
             xtb_copy_input: false,
             xtb_no_restart: false,
+            orca_bin: "orca".to_string(),
+            orca_input: "orca.inp".to_string(),
+            orca_keywords: "B97-3c Opt XYZFILE".to_string(),
+            orca_blocks: String::new(),
+            orca_pal: None,
             charge: None,
             multiplicity: None,
             uhf: None,
@@ -285,6 +295,9 @@ fn process_frame(
     }
 
     write_plain_xyz(frame_dir.join("input.xyz"), std::slice::from_ref(&frame))?;
+    for (relative_path, contents) in backend_input_files(options, spin)? {
+        fs::write(frame_dir.join(relative_path), contents)?;
+    }
 
     let (status, log_text) = run_shell_command(&command, &frame_dir)?;
     fs::write(frame_dir.join("run.log"), &log_text)?;
