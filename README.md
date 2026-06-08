@@ -30,6 +30,7 @@ Deduplicate and sort optimized structures:
 ```bash
 cargo run -- isostat
 cargo run -- isostat -i isomers.xyz -o cluster.xyz
+cargo run -- isostat --mode cregen
 cargo run -- isostat --geom-thresh 0.1 --energy-thresh 0.25 -T 298.15
 cargo run -- isostat --energy-window 6.0 --rmsd-thresh 0.25 --rot-thresh 0.01 --boltzmann-thresh 0.01 --topology-check filter
 ```
@@ -38,6 +39,7 @@ Defaults follow the common Molclus `isostat` convention:
 
 - input: `isomers.xyz`
 - output: `cluster.xyz`
+- mode: `fast`
 - geometry threshold: `0.1 Angstrom`
 - energy threshold: `0.25 kcal/mol`
 - temperature: `298.15 K`
@@ -52,6 +54,10 @@ deduplication, `--rot-thresh` to require similar mass-weighted rotational
 constants, `--boltzmann-thresh` to discard clusters below a Boltzmann weight
 fraction after clustering, and `--topology-check filter` to discard structures
 whose bond graph differs from the minimum-energy reference.
+
+`--mode fast` is the default distance-matrix sorter. `--mode cregen` currently
+uses the same stable implementation while marking the run as the CREGEN-style
+path for upcoming reference-topology and report features.
 
 Run a generic per-frame backend and collect `isomers.xyz`:
 
@@ -106,6 +112,7 @@ solvent = "water"
 solvent_model = "alpb"
 
 [isostat]
+mode = "fast"
 geom_thresh = 0.1
 energy_thresh = 0.25
 temperature = 298.15
@@ -232,6 +239,7 @@ Implemented:
 - `isostat`-style energy + distance-matrix deduplication
 - optional `isostat` energy-window, RMSD, rotational-constant, Boltzmann
   weight, and topology filters
+- explicit `isostat --mode fast|cregen` entry point
 - energy sorting
 - Boltzmann weights
 - directory-independent batch runner

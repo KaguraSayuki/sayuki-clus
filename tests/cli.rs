@@ -45,6 +45,30 @@ fn cli_isostat_generates_three_clusters() {
 }
 
 #[test]
+fn cli_isostat_accepts_cregen_mode() {
+    let dir = temp_dir("cli-isostat-mode");
+    let output = dir.join("cluster.xyz");
+    let run = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            "examples/isomers.xyz",
+            "-o",
+            output.to_str().unwrap(),
+            "--mode",
+            "cregen",
+        ])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("Mode:         cregen"));
+    let frames = read_xyz(output, None).unwrap();
+    assert_eq!(frames.len(), 3);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_isostat_applies_energy_window_and_topology_filter() {
     let dir = temp_dir("cli-isostat-filters");
     let input = dir.join("isomers.xyz");
@@ -639,6 +663,8 @@ fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
             "--dry-run",
             "--xtb-gfn",
             "2",
+            "--mode",
+            "cregen",
         ])
         .output()
         .unwrap();
@@ -648,6 +674,7 @@ fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
     assert!(stdout.contains("--gfn 2"));
     assert!(stdout.contains("--opt loose"));
     assert!(stdout.contains("Workflow dry run"));
+    assert!(stdout.contains("Isostat mode: cregen"));
     assert!(!workdir.exists());
     assert!(!isomers.exists());
     assert!(!cluster.exists());

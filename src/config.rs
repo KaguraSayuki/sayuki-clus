@@ -1,4 +1,4 @@
-use crate::isostat::{IsostatOptions, TopologyMode};
+use crate::isostat::{parse_isostat_mode, IsostatOptions, TopologyMode};
 use crate::run::{RunBackend, RunOptions};
 use crate::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
@@ -203,6 +203,9 @@ impl SayukiConfig {
     }
 
     pub fn apply_isostat(&self, options: &mut IsostatOptions) -> Result<()> {
+        if let Some(value) = self.string("isostat", &["mode"])? {
+            options.mode = parse_isostat_mode(&value)?;
+        }
         if let Some(value) = self.f64("isostat", &["geom_thresh", "geom_threshold"])? {
             options.geom_threshold = value;
         }
@@ -655,6 +658,7 @@ mod tests {
             strict = true
 
             [isostat]
+            mode = "cregen"
             geom_thresh = 0.12
             energy_thresh = 0.3
             energy_window = 6.0
@@ -705,6 +709,7 @@ mod tests {
 
         let mut iso = IsostatOptions::default();
         cfg.apply_isostat(&mut iso).unwrap();
+        assert_eq!(iso.mode.as_str(), "cregen");
         assert_eq!(iso.geom_threshold, 0.12);
         assert_eq!(iso.energy_threshold_kcal, 0.3);
         assert_eq!(iso.energy_window_kcal, Some(6.0));

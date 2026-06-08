@@ -14,6 +14,7 @@ solvent = "water"
 solvent_model = "alpb"
 
 [isostat]
+mode = "fast"
 geom_thresh = 0.1
 energy_thresh = 0.25
 temperature = 298.15

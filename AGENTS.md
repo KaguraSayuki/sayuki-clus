@@ -63,7 +63,8 @@ decision source for sampling, CREST input, and CREGEN parity work.
   using energy plus sorted distance-matrix fingerprints, computes Boltzmann
   weights, and writes `cluster.xyz`. It also has optional energy-window, RMSD,
   rotational-constant, Boltzmann-weight, and topology filters for CREGEN-like
-  cleanup and deduplication.
+  cleanup and deduplication. `--mode fast|cregen` is available; `cregen`
+  currently marks the richer sorting path without changing cluster behavior.
 - `sayukiclus run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
   runs a generic shell command per frame, extracts optional energies from
   `run.log`, and writes `isomers.xyz`. It supports `--jobs` parallel frame
@@ -99,6 +100,7 @@ Default Molclus-like file names:
 
 Default isostat parameters:
 
+- mode: `fast`
 - geometry threshold: `0.1 Angstrom`
 - energy threshold: `0.25 kcal/mol`
 - temperature: `298.15 K`

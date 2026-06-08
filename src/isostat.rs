@@ -7,6 +7,32 @@ pub const HARTREE_TO_KCAL_MOL: f64 = 627.5094740631;
 pub const KB_HARTREE_PER_K: f64 = 3.166811563e-6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IsostatMode {
+    Fast,
+    Cregen,
+}
+
+impl IsostatMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fast => "fast",
+            Self::Cregen => "cregen",
+        }
+    }
+}
+
+pub fn parse_isostat_mode(raw: &str) -> Result<IsostatMode> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "fast" => Ok(IsostatMode::Fast),
+        "cregen" => Ok(IsostatMode::Cregen),
+        other => Err(SayukiError::new(format!(
+            "isostat mode expects fast or cregen, got {}",
+            other
+        ))),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TopologyMode {
     Off,
     Filter,
@@ -58,6 +84,7 @@ pub struct ClusterStats {
 pub struct IsostatResult {
     pub clusters: Vec<Cluster>,
     pub stats: Vec<ClusterStats>,
+    pub mode: IsostatMode,
     pub input_count: usize,
     pub selected_count: usize,
     pub energy_window_filtered_count: usize,
@@ -76,6 +103,7 @@ pub struct IsostatResult {
 
 #[derive(Clone, Debug)]
 pub struct IsostatOptions {
+    pub mode: IsostatMode,
     pub geom_threshold: f64,
     pub energy_threshold_kcal: f64,
     pub energy_window_kcal: Option<f64>,
@@ -92,6 +120,7 @@ pub struct IsostatOptions {
 impl Default for IsostatOptions {
     fn default() -> Self {
         Self {
+            mode: IsostatMode::Fast,
             geom_threshold: 0.1,
             energy_threshold_kcal: 0.25,
             energy_window_kcal: None,
@@ -799,6 +828,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     Ok(IsostatResult {
         clusters,
         stats,
+        mode: options.mode,
         input_count: frames.len(),
         selected_count: frames
             .len()
@@ -991,6 +1021,7 @@ pub fn write_cluster_xyz(path: impl AsRef<Path>, result: &IsostatResult) -> Resu
 
 pub fn summary_table(result: &IsostatResult) -> String {
     let mut lines = Vec::new();
+    lines.push(format!("Mode:         {}", result.mode.as_str()));
     lines.push(format!("Input frames: {}", result.input_count));
     if result.energy_window_filtered_count > 0 || result.topology_filtered_count > 0 {
         lines.push(format!(
