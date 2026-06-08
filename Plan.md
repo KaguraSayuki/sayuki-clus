@@ -29,6 +29,11 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   report.
 - [ ] Phase 5 still needs more backend adapters, Linux release validation, and
   final promotion from `dev` to `main`.
+- [ ] Shermo thermochemistry/free-energy replacement is not in scope yet;
+  keep Shermo as an external companion until a dedicated thermochemistry module
+  is designed and validated.
+- [ ] Molclus `gentor`/`genmer`-like structure generators remain deferred;
+  they should be independent generator modules, not bolted onto `run.rs`.
 
 Current next target:
 
@@ -55,6 +60,8 @@ Current next target:
   ORCA and Gaussian are implemented; MOPAC and Open Babel are still pending.
 - [ ] Phase 5 Linux release artifact validated on a server without Rust.
 - [ ] Phase 5 `dev` promoted to `main` and release published.
+- [ ] Deferred Shermo interop/replacement plan written.
+- [ ] Deferred `gentor`/`genmer` generator design written.
 
 ## Missing CREST Logic
 
@@ -88,6 +95,30 @@ Current next target:
 - [x] Gaussian has a first route-agnostic job preset with checkpoint control,
   common SCF/MP2-5/CC/TDDFT energy extraction, coordinate parsing, single-point
   fallback geometry, and Error termination detection.
+
+## Deferred External Tool TODOs
+
+- [ ] Shermo cannot be fully discarded yet. SayukiClus currently extracts
+  electronic energies for clustering, but it does not compute ZPE, thermal
+  corrections, entropy, enthalpy, Gibbs free energy, quasi-harmonic corrections,
+  temperature/pressure variants, or frequency scaling. Until those are designed
+  and validated, Shermo remains the recommended external companion for
+  thermochemistry and free-energy post-processing.
+- [ ] Add a Shermo interop plan before attempting replacement: define accepted
+  inputs, expected outputs, unit conventions, temperature/pressure controls,
+  frequency-scale handling, and how corrected free energies should be written
+  back into XYZ comments or reports.
+- [ ] Do not treat `--energy-regex` as a Shermo replacement. It can select a
+  number from a backend log, but it does not define the thermochemical model
+  behind that number.
+- [ ] Molclus `gentor`-like torsion/rotor conformer generation is deferred.
+  It should become a standalone generator module after the runner, sampler, and
+  sorter are stable.
+- [ ] Molclus `genmer`-like multimer/cluster assembly is deferred. It should
+  become a standalone generator module with its own placement, collision,
+  symmetry, and randomization controls.
+- [ ] Add example-driven specifications for both generator families before
+  implementing them; do not fold them into `run.rs` or `sample.rs`.
 
 ## Remaining Phases
 
@@ -233,6 +264,19 @@ sayukiclus isostat --mode cregen
 - [ ] Acceptance gate: a release binary can be downloaded from the private
   GitHub repository and run the documented smoke tests on a Linux server
   without a Rust toolchain.
+
+### Deferred: Shermo And Generator Parity
+
+- [ ] Status: intentionally deferred.
+- [ ] Keep Shermo as an external companion for thermochemistry/free-energy
+  work until SayukiClus has a validated thermochemistry design.
+- [ ] Write a Shermo interop/replacement design document.
+- [ ] Define how corrected Gibbs/free energies should interact with
+  `isostat` sorting, reports, and XYZ comment keys.
+- [ ] Write a `gentor`-like generator design document.
+- [ ] Write a `genmer`-like generator design document.
+- [ ] Implement these only after the current CREST/backend/release path is
+  stable and real server validation has started.
 
 ## Test Plan
 

@@ -132,6 +132,23 @@ SayukiClus implementation choice:
   as a guide. A future optional cclib bridge may be useful for full Gaussian log
   parsing if SayukiClus grows a Python plugin or sidecar mode.
 
+## Thermochemistry And Shermo
+
+Current boundary:
+
+- SayukiClus can extract electronic energies from backend logs and use them for
+  clustering, ranking, Boltzmann weights, and reports.
+- This is not equivalent to Shermo-style thermochemistry. A real replacement
+  would need validated handling for frequency data, ZPE, thermal corrections,
+  entropy, enthalpy, Gibbs free energy, quasi-harmonic corrections, scaling
+  factors, temperature, pressure, and method-dependent conventions.
+- Until that design exists and is tested against real cases, keep Shermo as an
+  external companion tool rather than treating `--energy-regex` or Gaussian log
+  parsing as a free-energy workflow.
+- Future interop should define how corrected energies are imported back into
+  SayukiClus, likely through explicit XYZ comment keys and report columns rather
+  than by overwriting raw electronic energies.
+
 ## CREST
 
 Primary docs:

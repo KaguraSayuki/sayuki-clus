@@ -182,6 +182,14 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   first presets; MOPAC and Open Babel still need dedicated adapters.
 - Treat CREST as a sampling/CREGEN-style sorting stage, not as a hidden
   per-frame optimizer backend.
+- Treat Shermo as an external companion for now. SayukiClus can extract
+  electronic energies for clustering, but it does not yet replace
+  thermochemistry/free-energy workflows involving ZPE, thermal corrections,
+  entropy, enthalpy, Gibbs free energy, quasi-harmonic corrections, frequency
+  scaling, or temperature/pressure variants.
+- Keep Molclus `gentor`/`genmer` parity deferred. When implemented, they should
+  be standalone generator modules with their own design docs, not additions to
+  `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
   constants, energy windows, and constrained-search warnings from the official
   CREST docs.

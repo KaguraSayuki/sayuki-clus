@@ -401,8 +401,14 @@ Planned:
 
 - CREGEN-style sorting improvements
 - backend adapters for MOPAC and Open Babel
+- Shermo interoperability or replacement design for thermochemistry/free-energy
+  post-processing; Shermo remains useful until SayukiClus can compute and
+  validate ZPE, thermal corrections, entropy, enthalpy, Gibbs free energy,
+  quasi-harmonic corrections, and frequency scaling
 - `settings.ini` compatibility importer
-- `gentor`/`genmer`-like structure generators as independent modules
+- `gentor`/`genmer`-like structure generators as independent modules; these
+  are deferred generator features, not part of the current runner/backend
+  implementation
 
 The previous Python prototype is kept under `reference/python/` for comparison.
 Backend design notes are tracked in `docs/backend-research.md`.
