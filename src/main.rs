@@ -18,13 +18,13 @@ fn print_isostat_help() {
 
 fn print_run_help() {
     println!(
-        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-args <ARGS>       Extra xTB arguments appended after --opt\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
 }
 
 fn print_workflow_help() {
     println!(
-        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate isomers XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-args <ARGS>       Extra xTB arguments appended after --opt\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --isomers-output <PATH> Intermediate isomers XYZ [default: isomers.xyz]\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting Hartree energy from run.log\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
 }
 
@@ -149,6 +149,47 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                 options.backend = parse_backend(&parse_value(args, &mut index, "--backend")?)?
             }
             "--xtb-bin" => options.xtb_bin = parse_value(args, &mut index, "--xtb-bin")?,
+            "--xtb-gfn" => options.xtb_gfn = Some(parse_value(args, &mut index, "--xtb-gfn")?),
+            "--xtb-opt-level" | "--xtb-opt" => {
+                options.xtb_opt_level = Some(parse_value(args, &mut index, "--xtb-opt-level")?)
+            }
+            "--xtb-acc" => options.xtb_acc = Some(parse_value(args, &mut index, "--xtb-acc")?),
+            "--xtb-etemp" => {
+                options.xtb_etemp = Some(parse_value(args, &mut index, "--xtb-etemp")?)
+            }
+            "--xtb-cycles" => {
+                options.xtb_cycles = Some(parse_usize(
+                    &parse_value(args, &mut index, "--xtb-cycles")?,
+                    "--xtb-cycles",
+                )?)
+            }
+            "--xtb-parallel" => {
+                options.xtb_parallel = Some(parse_usize(
+                    &parse_value(args, &mut index, "--xtb-parallel")?,
+                    "--xtb-parallel",
+                )?)
+            }
+            "--xtb-solvent" => {
+                options.xtb_solvent = Some(parse_value(args, &mut index, "--xtb-solvent")?)
+            }
+            "--xtb-solvent-model" => {
+                options.xtb_solvent_model =
+                    Some(parse_value(args, &mut index, "--xtb-solvent-model")?)
+            }
+            "--xtb-solvent-reference" => {
+                options.xtb_solvent_reference =
+                    Some(parse_value(args, &mut index, "--xtb-solvent-reference")?)
+            }
+            "--xtb-input" => {
+                options.xtb_input =
+                    Some(PathBuf::from(parse_value(args, &mut index, "--xtb-input")?))
+            }
+            "--xtb-namespace" => {
+                options.xtb_namespace = Some(parse_value(args, &mut index, "--xtb-namespace")?)
+            }
+            "--xtb-strict" => options.xtb_strict = true,
+            "--xtb-copy-input" => options.xtb_copy_input = true,
+            "--xtb-no-restart" => options.xtb_no_restart = true,
             "--xtb-args" => options.xtb_args = parse_value(args, &mut index, "--xtb-args")?,
             "--charge" => {
                 options.charge = Some(parse_i32(
@@ -222,6 +263,47 @@ fn parse_workflow_args(args: &[String]) -> Result<(RunOptions, PathBuf, IsostatO
                 run_options.backend = parse_backend(&parse_value(args, &mut index, "--backend")?)?
             }
             "--xtb-bin" => run_options.xtb_bin = parse_value(args, &mut index, "--xtb-bin")?,
+            "--xtb-gfn" => run_options.xtb_gfn = Some(parse_value(args, &mut index, "--xtb-gfn")?),
+            "--xtb-opt-level" | "--xtb-opt" => {
+                run_options.xtb_opt_level = Some(parse_value(args, &mut index, "--xtb-opt-level")?)
+            }
+            "--xtb-acc" => run_options.xtb_acc = Some(parse_value(args, &mut index, "--xtb-acc")?),
+            "--xtb-etemp" => {
+                run_options.xtb_etemp = Some(parse_value(args, &mut index, "--xtb-etemp")?)
+            }
+            "--xtb-cycles" => {
+                run_options.xtb_cycles = Some(parse_usize(
+                    &parse_value(args, &mut index, "--xtb-cycles")?,
+                    "--xtb-cycles",
+                )?)
+            }
+            "--xtb-parallel" => {
+                run_options.xtb_parallel = Some(parse_usize(
+                    &parse_value(args, &mut index, "--xtb-parallel")?,
+                    "--xtb-parallel",
+                )?)
+            }
+            "--xtb-solvent" => {
+                run_options.xtb_solvent = Some(parse_value(args, &mut index, "--xtb-solvent")?)
+            }
+            "--xtb-solvent-model" => {
+                run_options.xtb_solvent_model =
+                    Some(parse_value(args, &mut index, "--xtb-solvent-model")?)
+            }
+            "--xtb-solvent-reference" => {
+                run_options.xtb_solvent_reference =
+                    Some(parse_value(args, &mut index, "--xtb-solvent-reference")?)
+            }
+            "--xtb-input" => {
+                run_options.xtb_input =
+                    Some(PathBuf::from(parse_value(args, &mut index, "--xtb-input")?))
+            }
+            "--xtb-namespace" => {
+                run_options.xtb_namespace = Some(parse_value(args, &mut index, "--xtb-namespace")?)
+            }
+            "--xtb-strict" => run_options.xtb_strict = true,
+            "--xtb-copy-input" => run_options.xtb_copy_input = true,
+            "--xtb-no-restart" => run_options.xtb_no_restart = true,
             "--xtb-args" => run_options.xtb_args = parse_value(args, &mut index, "--xtb-args")?,
             "--charge" => {
                 run_options.charge = Some(parse_i32(

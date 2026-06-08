@@ -72,7 +72,11 @@ There is also an initial xTB preset:
 cargo run -- workflow \
   -i traj.xyz \
   --backend xtb \
-  --xtb-args "--gfn 2 --chrg 0" \
+  --xtb-gfn 2 \
+  --xtb-opt-level tight \
+  --xtb-solvent water \
+  --xtb-solvent-model alpb \
+  --xtb-acc 0.5 \
   --jobs 8 \
   --isomers-output isomers.xyz \
   -o cluster.xyz
@@ -80,8 +84,16 @@ cargo run -- workflow \
 
 The xTB preset runs `xtb input.xyz --opt ...`, reads `xtbopt.xyz`, and extracts
 `TOTAL ENERGY` from `run.log`. It automatically appends `--chrg {charge}` and
-`--uhf {uhf}` to the command. ORCA/Gaussian/MOPAC/Open Babel adapters will be
-added after this runner path is stable on real jobs.
+`--uhf {uhf}` to the command. Structured xTB controls include `--xtb-gfn`,
+`--xtb-opt-level`, `--xtb-acc`, `--xtb-etemp`, `--xtb-cycles`,
+`--xtb-parallel`, `--xtb-solvent`, `--xtb-solvent-model`,
+`--xtb-solvent-reference`, `--xtb-input`, `--xtb-namespace`,
+`--xtb-strict`, `--xtb-copy-input`, and `--xtb-no-restart`. `--xtb-args`
+remains available for raw arguments.
+
+ORCA/Gaussian/MOPAC/Open Babel adapters will be added after this runner path is
+stable on real jobs. CREST will be treated as a separate sampling/sorting stage
+rather than hidden inside the per-frame optimizer runner.
 
 Inspect a previous run:
 
@@ -106,13 +118,15 @@ Implemented:
 - resume/reuse for completed frame directories
 - charge/multiplicity/uhf command placeholders
 - run inspection from `manifest.json` and `status.json`
-- initial xTB optimization preset
+- xTB optimization preset with structured advanced options
 - one-shot `workflow` command
 
 Planned:
 
+- CREST-like sampling stage and CREGEN-style sorting improvements
 - backend adapters for ORCA, Gaussian, MOPAC, and Open Babel
 - `settings.ini` compatibility importer
 - `gentor`/`genmer`-like structure generators as independent modules
 
 The previous Python prototype is kept under `reference/python/` for comparison.
+Backend design notes are tracked in `docs/backend-research.md`.

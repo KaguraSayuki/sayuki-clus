@@ -25,6 +25,8 @@ The old Python implementation is kept only as a reference under
   directories.
 - Keep new backend-specific logic out of `src/run.rs` unless it is part of the
   generic scheduler.
+- `docs/backend-research.md`: notes from official xTB/CREST docs and the
+  current backend roadmap.
 
 ## Branch Workflow
 
@@ -49,7 +51,10 @@ The old Python implementation is kept only as a reference under
   per-frame `status.json` files.
 - `--backend xtb`: initial xTB optimization preset for `run` and `workflow`.
   It runs `xtb input.xyz --opt --chrg {charge} --uhf {uhf} ...`, reads
-  `xtbopt.xyz`, and extracts `TOTAL ENERGY` from `run.log`.
+  `xtbopt.xyz`, and extracts `TOTAL ENERGY` from `run.log`. Structured options
+  include GFN method, optimization level, SCC accuracy, electronic temperature,
+  cycles, xTB parallelism, ALPB/GBSA solvent, xcontrol input, namespace, strict
+  mode, copy-input, and restart control.
 
 Default Molclus-like file names:
 
@@ -72,7 +77,7 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo fmt
 /Users/hikarisakurai/.cargo/bin/cargo run -- isostat -i examples/isomers.xyz -o /tmp/sayuki-cluster.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- workflow -i examples/traj.xyz --command "cp input.xyz result.xyz && echo E=-1.0" --result-xyz result.xyz --energy-regex 'E=([-+0-9.]+)' -o /tmp/sayuki-workflow-cluster.xyz --isomers-output /tmp/sayuki-workflow-isomers.xyz --workdir /tmp/sayuki-workflow-work
-/Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -1.0'" --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -1.0'" --xtb-gfn 2 --xtb-opt-level tight --xtb-solvent water --xtb-solvent-model alpb --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
 /Users/hikarisakurai/.cargo/bin/cargo run -- inspect /tmp/sayuki-xtb-smoke
 ```
 
@@ -85,6 +90,11 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   optional energy regex out.
 - Add backend-specific adapters incrementally. xTB has a first preset; ORCA,
   Gaussian, MOPAC, and Open Babel still need dedicated adapters.
+- Treat CREST as a sampling/CREGEN-style sorting stage, not as a hidden
+  per-frame optimizer backend.
+- When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
+  constants, energy windows, and constrained-search warnings from the official
+  CREST docs.
 - Keep work artifacts under `.sayukiclus/` or a user-provided `--workdir`.
 - Do not write files into any program installation directory.
 - Keep `Cargo.lock` committed because this is a CLI application.

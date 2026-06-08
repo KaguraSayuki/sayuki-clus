@@ -206,6 +206,29 @@ fn cli_run_xtb_backend_uses_preset_defaults() {
             "xtb",
             "--xtb-bin",
             "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -2.0'",
+            "--xtb-gfn",
+            "2",
+            "--xtb-opt-level",
+            "tight",
+            "--xtb-acc",
+            "0.5",
+            "--xtb-etemp",
+            "500",
+            "--xtb-cycles",
+            "200",
+            "--xtb-parallel",
+            "4",
+            "--xtb-solvent",
+            "water",
+            "--xtb-solvent-model",
+            "alpb",
+            "--xtb-solvent-reference",
+            "bar1M",
+            "--xtb-namespace",
+            "sayuki",
+            "--xtb-strict",
+            "--xtb-copy-input",
+            "--xtb-no-restart",
             "-q",
         ])
         .status()
@@ -217,6 +240,13 @@ fn cli_run_xtb_backend_uses_preset_defaults() {
     assert_eq!(frames[0].energy_hartree, Some(-2.0));
     let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
     assert!(manifest.contains("xtbopt.xyz"));
+    assert!(manifest.contains("--opt tight"));
+    assert!(manifest.contains("--gfn 2"));
+    assert!(manifest.contains("--alpb water bar1M"));
+    assert!(manifest.contains("--namespace sayuki"));
+    assert!(manifest.contains("--strict"));
+    assert!(manifest.contains("--copy"));
+    assert!(manifest.contains("--norestart"));
     let _ = fs::remove_dir_all(dir);
 }
 
