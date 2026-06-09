@@ -2,32 +2,31 @@
 
 更新日期：2026-06-09。
 
-SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO 热化学回写：`thermo orca`
-和 `thermo gaussian` 可以读取频率任务的 `run.log`，把 `ZPE=`、`H=` 和 `G=`
-写回 XYZ comment，并让自由能进入 `isostat` 排序和报告。它仍不是完整 Shermo
-parity；外部 Shermo/脚本导入、quasi-harmonic/free-rotor 模型和充分真实案例验
-证仍在后续范围内。解析范围固定为 SayukiClus 已有主线后端中的 ORCA/Gaussian，
-不规划 GAMESS/CP2K 等额外程序 parser。
+SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写：
+`thermo orca` 和 `thermo gaussian` 可以读取频率任务的 `run.log`，把 `ZPE=`、
+`H=` 和 `G=` 写回 XYZ comment，并让自由能进入 `isostat` 排序和报告。它仍不是
+完整 Shermo parity；外部 Shermo/脚本导入、充分真实案例验证、标准态变体和
+ensemble 加权仍在后续范围内。解析范围固定为 SayukiClus 已有主线后端中的
+ORCA/Gaussian，不规划 GAMESS/CP2K 等额外程序 parser。
 
 ## 当前边界
 
 - [x] `run` 可以从日志中用 `--energy-regex` 抽取一个数并写入 XYZ comment。
 - [x] `isostat` 可以按 XYZ comment 中的能量聚类和排序。
 - [x] `workflow --source isostat` 可以把已有 XYZ 的纯后处理写进配置文件或 wrapper。
-- [x] `thermo orca` 提供 ORCA 频率日志到 `G=`/`H=`/`ZPE=` 的第一版 RRHO 回写。
-- [x] `thermo gaussian` 提供 Gaussian 频率日志到 `G=`/`H=`/`ZPE=` 的第一版 RRHO 回写。
+- [x] `thermo orca` 提供 ORCA 频率日志到 `G=`/`H=`/`ZPE=` 的第一版 RRHO/qRRHO 回写。
+- [x] `thermo gaussian` 提供 Gaussian 频率日志到 `G=`/`H=`/`ZPE=` 的第一版 RRHO/qRRHO 回写。
 - [x] `workflow --source thermo` 可以先写回自由能标签，再调用 `isostat`。
-- [x] `recipe write final-free-energy` 提供 ORCA RRHO 回写后的最终排序模板。
-- [x] 支持温度、压力、频率缩放、低频 floor 和手动转动对称数。
+- [x] `recipe write final-free-energy` 提供 ORCA RRHO/qRRHO 回写后的最终排序模板。
+- [x] 支持温度、压力、频率缩放、低频 floor、qRRHO 低频熵插值和手动转动对称数。
 - [ ] 尚未支持 Shermo/GoodVibes 等外部表格导入。
 - [x] 不把 GAMESS/CP2K 等额外程序 parser 纳入当前项目范围。
-- [ ] 尚未实现完整 quasi-harmonic correction、free-rotor interpolation 或 Shermo
-  parity。
+- [ ] 尚未实现完整 Shermo parity、标准态变体、ensemble 加权或充分外部对照验证。
 
 ## 目标
 
 - [x] 定义稳定的 XYZ comment key。
-- [x] 允许内置 ORCA/Gaussian RRHO 把热化学结果回写到 `isomers.xyz`。
+- [x] 允许内置 ORCA/Gaussian RRHO/qRRHO 把热化学结果回写到 `isomers.xyz`。
 - [ ] 允许外部 Shermo/脚本把热化学结果导入并回写到 `isomers.xyz`。
 - [x] 让用户显式选择 `isostat` 使用电子能、焓或 Gibbs 自由能。
 - [ ] 在 report 中记录使用的 energy key、温度、压力和来源。
@@ -48,14 +47,17 @@ parity；外部 Shermo/脚本导入、quasi-harmonic/free-rotor 模型和充分�
 | `T` | 热化学温度，K。 |
 | `P` | 压力，atm。 |
 | `freq_scale` | 频率缩放因子。 |
+| `freq_floor` | 频率 floor，cm-1。 |
+| `qrrho_cutoff` | qRRHO 低频熵插值阈值，cm-1。 |
+| `qrrho_alpha` | qRRHO 阻尼指数。 |
 | `thermo_source` | 例如 `sayukiclus-thermo`、`Shermo`、`GoodVibes`、`user-script`。 |
 | `thermo_engine` | `orca`、`gaussian` 等解析来源。 |
-| `thermo_model` | quasi-harmonic、RRHO 等模型描述。 |
+| `thermo_model` | `rrho`、`qrrho` 等模型描述。 |
 
 示例：
 
 ```text
-E=-400.123456 G=-400.100001 T=298.15 P=1.0 thermo_source=sayukiclus-thermo thermo_engine=orca thermo_model=RRHO
+E=-400.123456 G=-400.100001 T=298.15 P=1.0 thermo_source=sayukiclus-thermo thermo_engine=orca thermo_model=qrrho
 ```
 
 ## 已实现命令形状
@@ -65,6 +67,8 @@ sayukiclus thermo orca \
   -i outputs/isomers.orca-freq.xyz \
   -o outputs/isomers.free-energy.xyz \
   --workdir .sayukiclus/orca-freq \
+  --thermo-model qrrho \
+  --qrrho-cutoff 100 \
   --freq-scale 1.0 \
   --temperature 298.15 \
   --pressure 1.0
@@ -114,7 +118,7 @@ sayukiclus isostat \
 
 ## 风险
 
-- [ ] 不同程序的标准态、频率缩放和 quasi-harmonic 模型不同。
+- [ ] 不同程序的标准态、频率缩放和 qRRHO 模型细节不同。
 - [ ] 频率虚频、低频处理和转子近似会显著改变排序。
 - [ ] 单点电子能和频率热校正可能来自不同 level，需要在 comment/report 记录。
 - [ ] 溶液相自由能标准态修正需要明确写入模型信息。
@@ -122,7 +126,7 @@ sayukiclus isostat \
 ## 实现顺序
 
 - [x] Phase T1：确定 comment key 和最终排序入口。
-- [x] Phase T2：写第一版 `thermo orca` / `thermo gaussian`，支持 ORCA/Gaussian 频率日志和 frame 顺序/`source_frame` 对齐。
+- [x] Phase T2：写第一版 `thermo orca` / `thermo gaussian`，支持 ORCA/Gaussian 频率日志、RRHO/qRRHO 和 frame 顺序/`source_frame` 对齐。
 - [ ] Phase T3：支持 CSV/TSV 表头映射。
 - [ ] Phase T4：支持 `source_frame` 对齐和缺失值报告。
 - [x] Phase T5：让 `workflow` 文档加入 Shermo interop 推荐流程。

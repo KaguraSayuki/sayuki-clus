@@ -76,6 +76,10 @@ fn cli_thermo_orca_writes_free_energy_labels() {
         frames[0].metadata.get("thermo_engine").map(String::as_str),
         Some("orca")
     );
+    assert_eq!(
+        frames[0].metadata.get("thermo_model").map(String::as_str),
+        Some("rrho")
+    );
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -113,6 +117,43 @@ fn cli_thermo_gaussian_writes_free_energy_labels() {
     assert_eq!(
         frames[0].metadata.get("thermo_engine").map(String::as_str),
         Some("gaussian")
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_thermo_qrrho_writes_model_parameters() {
+    let dir = temp_dir("cli-thermo-qrrho");
+    write_orca_freq_fixture(&dir);
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "orca",
+            "--thermo-model",
+            "qrrho",
+            "--qrrho-cutoff",
+            "120",
+            "--qrrho-alpha",
+            "4",
+            "-o",
+            "outputs/isomers.qrrho.xyz",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(dir.join("outputs/isomers.qrrho.xyz"), None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(
+        frames[0].metadata.get("thermo_model").map(String::as_str),
+        Some("qrrho")
+    );
+    assert_eq!(
+        frames[0].metadata.get("qrrho_cutoff").map(String::as_str),
+        Some("120.000")
     );
     let _ = fs::remove_dir_all(dir);
 }

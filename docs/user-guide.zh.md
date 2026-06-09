@@ -163,6 +163,9 @@ workdir = ".sayukiclus/orca-freq"
 temperature = 298.15
 pressure = 1.0
 freq_scale = 1.0
+# model = "qrrho"
+# qrrho_cutoff = 100.0
+# qrrho_alpha = 4.0
 # freq_floor = 100.0
 # symmetry = 1
 
@@ -189,9 +192,9 @@ sayukiclus workflow --config free-energy.toml --dry-run
 sayukiclus workflow --config free-energy.toml
 ```
 
-这会执行一个独立的 Shermo-like ORCA RRHO 子集，并写出 `G=` 标签供最终排序。
-Gaussian 频率日志使用同一个 thermo 阶段；把 `engine` 设为 `gaussian`，并让
-`input`/`workdir` 指向 Gaussian 频率阶段：
+这会执行一个独立的 Shermo-like ORCA RRHO/qRRHO 子集，并写出 `G=` 标签供最终
+排序。Gaussian 频率日志使用同一个 thermo 阶段；把 `engine` 设为 `gaussian`，
+并让 `input`/`workdir` 指向 Gaussian 频率阶段：
 
 ```toml
 [thermo]
@@ -201,8 +204,9 @@ output = "outputs/isomers.gaussian-free-energy.xyz"
 workdir = ".sayukiclus/gaussian-freq"
 ```
 
-它不是完整 Shermo parity；解析范围在本项目中固定为 ORCA/Gaussian，更完整低
-频/quasi-harmonic 模型仍是后续工作。
+它不是完整 Shermo parity；解析范围在本项目中固定为 ORCA/Gaussian。当前
+qRRHO 模型实现 Grimme-style 低频熵插值；外部对照验证、标准态变体和 ensemble
+加权仍是后续工作。
 
 CREST sampling：
 
@@ -558,7 +562,7 @@ sayukiclus doctor --source sample --engine ase-md \
 
 - xTB、CREST、ASE 和各量化程序的真实服务器验证仍未完成。
 - CREST 由外部程序调用；SayukiClus 不重写 iMTD-GC。
-- 第一版 ORCA/Gaussian RRHO 热化学回写已通过 `thermo` 提供；完整 Shermo
-  parity 和更广泛的热化学模型仍暂缓。
+- 第一版 ORCA/Gaussian RRHO/qRRHO 热化学回写已通过 `thermo` 提供；完整
+  Shermo parity、外部验证、标准态和 ensemble 热化学行为仍暂缓。
 - Molclus `gentor`/`genmer` 风格结构生成器暂缓。
 - MAPLE 因仍在早期快速变化中，暂缓实现。

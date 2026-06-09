@@ -185,13 +185,15 @@ Controls ensemble sorting and clustering.
 ### `[thermo]`
 
 Controls `sayukiclus thermo <engine>` and `workflow --source thermo`. The
-current implementation is a first ORCA/Gaussian RRHO thermochemistry subset:
-it reads frequency `run.log` files, writes `ZPE=`, `H=`, and `G=` labels into
-XYZ comments, and leaves complete Shermo parity for later validation.
+current implementation is a first ORCA/Gaussian RRHO/qRRHO thermochemistry
+subset: it reads frequency `run.log` files, writes `ZPE=`, `H=`, and `G=`
+labels into XYZ comments, and leaves complete Shermo parity for later
+validation.
 
 | Key | Aliases | Meaning |
 | --- | --- | --- |
 | `engine` | `program` | Frequency log parser: `orca` or `gaussian`. |
+| `model` | `thermo_model`, `low_freq_model` | Thermochemistry model: `rrho` or `qrrho`. |
 | `input` | `input_path` | Input XYZ from the frequency stage. |
 | `output` | `output_path` | Output XYZ with thermochemistry labels. |
 | `workdir` | `work_root` | Work root containing `frame_000001/run.log`, etc. |
@@ -200,6 +202,8 @@ XYZ comments, and leaves complete Shermo parity for later validation.
 | `pressure` | `pressure_atm`, `p` | Ideal-gas pressure in atm. |
 | `freq_scale` | `frequency_scale`, `scale` | Harmonic frequency scale factor. |
 | `freq_floor` | `frequency_floor`, `low_freq` | Raise positive frequencies below this cm-1 value before vibrational terms. |
+| `qrrho_cutoff` | `qrrho_threshold`, `interp_cutoff` | qRRHO low-frequency entropy interpolation cutoff in cm-1. |
+| `qrrho_alpha` | `qrrho_exponent` | qRRHO damping exponent. |
 | `symmetry` | `symmetry_number`, `sigma` | Rotational symmetry number. |
 | `dry_run` | `dry-run` | Parse logs and print the planned write without creating output. |
 
@@ -217,7 +221,7 @@ Controls one-command pipelines.
 
 Other source and isostat options come from `[run]`, `[sample]`, backend
 sections, `[thermo]`, and `[isostat]`.
-Use `source = "thermo"` for the built-in RRHO write-back followed by
+Use `source = "thermo"` for the built-in RRHO/qRRHO write-back followed by
 `isostat`. Use `source = "isostat"` when an external Shermo/script step has
 already written corrected free-energy labels into the `[isostat].input` XYZ.
 

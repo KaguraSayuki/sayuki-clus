@@ -42,7 +42,7 @@ Top-level options:
 | `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization or CREST sampling. |
 | `script` | Write Linux/POSIX wrapper scripts | task file | shell script | You want a repeatable project command around `workflow --config`. |
 | `isostat` | Cluster and sort an ensemble | `isomers.xyz` | `cluster.xyz` | You already have optimized or sampled structures. |
-| `thermo` | Write thermochemistry labels | ORCA/Gaussian frequency XYZ/logs | `isomers.free-energy.xyz` | You want the first built-in Shermo-like RRHO free-energy write-back. |
+| `thermo` | Write thermochemistry labels | ORCA/Gaussian frequency XYZ/logs | `isomers.free-energy.xyz` | You want the first built-in Shermo-like RRHO/qRRHO free-energy write-back. |
 | `run` | Run one job per XYZ frame | `traj.xyz` | `isomers.xyz` | You need xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, or a custom command per frame. |
 | `sample` | Run one sampling engine | `input.xyz` | `sampled.xyz` | You want CREST conformers/rotamers or an ASE-MD sampling script. |
 | `workflow` | Source stage plus `isostat` | `traj.xyz` or `input.xyz` | `cluster.xyz` | You want one command for `run -> isostat` or `sample -> isostat`. |
@@ -183,17 +183,20 @@ Recommended scenarios:
 
 `thermo` computes a first Shermo-like thermochemistry pass. The current engines
 are `orca` and `gaussian`: it reads frequency `run.log` files, applies
-ideal-gas RRHO terms, writes `ZPE=`, `U=`, `H=`, `G=`, `S=`, `T=`, `P=`,
-`freq_scale=`, `thermo_engine=...`, and `thermo_model=RRHO` labels into XYZ
-comments, and keeps `G` available for `isostat --energy-key G`.
+ideal-gas RRHO or qRRHO terms, writes `ZPE=`, `U=`, `H=`, `G=`, `S=`, `T=`,
+`P=`, `freq_scale=`, `thermo_engine=...`, and `thermo_model=...` labels into
+XYZ comments. When `--thermo-model qrrho` is selected, qRRHO parameters are
+written as well. `G` is then available for `isostat --energy-key G`.
 
 This is an independent subset for workflow integration, not full Shermo
 parity. Parser scope is intentionally limited to ORCA/Gaussian for this
-project; quasi-harmonic/free-rotor models and validated low-frequency
-treatments remain future work.
+project. qRRHO currently implements Grimme-style entropy interpolation for
+low-frequency modes; broader Shermo parity still needs external comparison
+validation and standard-state/ensemble behavior.
 
 ```bash
 sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-energy.xyz
+sayukiclus thermo orca --thermo-model qrrho --qrrho-cutoff 100 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.qrrho.xyz
 sayukiclus thermo gaussian -i outputs/isomers.gaussian-freq.xyz --workdir .sayukiclus/gaussian-freq -o outputs/isomers.gaussian-free-energy.xyz
 sayukiclus shermo orca --config final-free-energy.toml --dry-run
 ```
@@ -208,8 +211,11 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--log-pattern <TEXT>` | derived from `--workdir` | Log path pattern with `{index}`, `{index:06}`, `{frame}`, or `{source_index}` placeholders. | Use if logs live outside SayukiClus frame directories. |
 | `-T`, `--temperature <K>` | `298.15` | Thermochemistry temperature. | Match the intended standard-state correction. |
 | `--pressure <ATM>` | `1.0` | Ideal-gas pressure. | Use the same pressure across all frames. |
+| `--thermo-model <NAME>` | `rrho` | Thermochemistry model: `rrho` or `qrrho`. | Use `qrrho` for low-frequency entropy interpolation. |
 | `--freq-scale <VALUE>` | `1.0` | Harmonic frequency scale factor. | Apply a method/basis scaling factor when justified. |
-| `--freq-floor <CM-1>` | `0` | Raise positive frequencies below this value before vibrational terms. | Basic low-frequency stabilization; not full quasi-harmonic parity. |
+| `--freq-floor <CM-1>` | `0` | Raise positive frequencies below this value before vibrational terms. | Truhlar-style floor; usually leave at `0` when using qRRHO interpolation. |
+| `--qrrho-cutoff <CM-1>` | `100` | qRRHO damping cutoff for low-frequency entropy interpolation. | Used only by `--thermo-model qrrho`. |
+| `--qrrho-alpha <VALUE>` | `4` | qRRHO damping exponent. | Keep the default unless matching a published protocol. |
 | `--symmetry <N>` | `1` | Rotational symmetry number. | Set manually for symmetric molecules. |
 | `--dry-run` | false | Parse logs and print the planned write without creating output. | Check labels before overwriting staged files. |
 | `-q`, `--quiet` | false | Suppress per-frame output. | Use in scripts. |
@@ -514,7 +520,7 @@ output, or resource overrides.
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config before CLI overrides. | Preferred for repeatable production runs. |
-| `--source <SOURCE>` | `run` | Select source stage. Accepted values: `run`, `sample`, `thermo`, `isostat`. Aliases include `runner`, `frames`, `sampling`, `crest`, `shermo`, `free-energy`, `cluster`, `sort`. | Use `run` for per-frame optimizers; `sample` for CREST/ASE-MD; `thermo` for ORCA RRHO write-back; `isostat` for pure post-processing. |
+| `--source <SOURCE>` | `run` | Select source stage. Accepted values: `run`, `sample`, `thermo`, `isostat`. Aliases include `runner`, `frames`, `sampling`, `crest`, `shermo`, `free-energy`, `cluster`, `sort`. | Use `run` for per-frame optimizers; `sample` for CREST/ASE-MD; `thermo` for RRHO/qRRHO write-back; `isostat` for pure post-processing. |
 | `-i`, `--input <PATH>` | `traj.xyz` for `run`, `input.xyz` for `sample`, `outputs/isomers.orca-freq.xyz` for `thermo`, `isomers.xyz` for `isostat` | Source input XYZ. | One command can switch source without changing downstream isostat options. |
 | `-o`, `--output <PATH>` | `cluster.xyz` | Final clustered XYZ. | This is not the intermediate ensemble. |
 | `--report <PATH>`, `--report-output <PATH>` | none | Write isostat report. | Recommended for production workflows. |

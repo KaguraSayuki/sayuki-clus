@@ -5,7 +5,7 @@ use crate::run::{parse_frame_list, parse_run_scheduler, EnergyUnit, RunBackend, 
 use crate::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
 };
-use crate::thermo::{parse_thermo_engine, ThermoOptions};
+use crate::thermo::{parse_thermo_engine, parse_thermo_model, ThermoOptions};
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
 use std::fs;
@@ -588,6 +588,9 @@ impl SayukiConfig {
         if let Some(value) = self.string("thermo", &["engine", "program"])? {
             options.engine = parse_thermo_engine(&value)?;
         }
+        if let Some(value) = self.string("thermo", &["model", "thermo_model", "low_freq_model"])? {
+            options.model = parse_thermo_model(&value)?;
+        }
         if let Some(value) = self.path("thermo", &["input", "input_path"])? {
             options.input_path = value;
         }
@@ -611,6 +614,15 @@ impl SayukiConfig {
         }
         if let Some(value) = self.f64("thermo", &["freq_floor", "frequency_floor", "low_freq"])? {
             options.frequency_floor_cm = value;
+        }
+        if let Some(value) = self.f64(
+            "thermo",
+            &["qrrho_cutoff", "qrrho_threshold", "interp_cutoff"],
+        )? {
+            options.qrrho_cutoff_cm = value;
+        }
+        if let Some(value) = self.f64("thermo", &["qrrho_alpha", "qrrho_exponent"])? {
+            options.qrrho_alpha = value;
         }
         if let Some(value) = self.usize("thermo", &["symmetry", "symmetry_number", "sigma"])? {
             options.symmetry_number = value;
@@ -1104,6 +1116,22 @@ mod tests {
             pca_exclude_atoms = "1"
             report = "isostat-report.txt"
 
+            [thermo]
+            engine = "gaussian"
+            model = "qrrho"
+            input = "freq.xyz"
+            output = "free.xyz"
+            workdir = "freq-work"
+            log_pattern = "freq-{index:06}.log"
+            temperature = 310.0
+            pressure = 0.5
+            freq_scale = 0.985
+            freq_floor = 25.0
+            qrrho_cutoff = 120.0
+            qrrho_alpha = 4.0
+            symmetry = 2
+            dry_run = true
+
             [workflow]
             source = "sample"
             output = "cluster.xyz"
@@ -1228,6 +1256,23 @@ mod tests {
             cfg.workflow_sample_output().unwrap(),
             Some(PathBuf::from("workflow-sampled.xyz"))
         );
+
+        let mut thermo = ThermoOptions::default();
+        cfg.apply_thermo(&mut thermo).unwrap();
+        assert_eq!(thermo.engine.as_str(), "gaussian");
+        assert_eq!(thermo.model.as_str(), "qrrho");
+        assert_eq!(thermo.input_path, PathBuf::from("freq.xyz"));
+        assert_eq!(thermo.output_path, PathBuf::from("free.xyz"));
+        assert_eq!(thermo.work_root, PathBuf::from("freq-work"));
+        assert_eq!(thermo.log_pattern.as_deref(), Some("freq-{index:06}.log"));
+        assert_eq!(thermo.temperature, 310.0);
+        assert_eq!(thermo.pressure_atm, 0.5);
+        assert_eq!(thermo.frequency_scale, 0.985);
+        assert_eq!(thermo.frequency_floor_cm, 25.0);
+        assert_eq!(thermo.qrrho_cutoff_cm, 120.0);
+        assert_eq!(thermo.qrrho_alpha, 4.0);
+        assert_eq!(thermo.symmetry_number, 2);
+        assert!(thermo.dry_run);
 
         let mut sample = SampleOptions::default();
         cfg.apply_sample(&mut sample).unwrap();

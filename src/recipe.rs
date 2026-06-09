@@ -395,8 +395,8 @@ kind = "local"
 "#;
 
 const FINAL_FREE_ENERGY_RECIPE: &str = r#"# SayukiClus recipe: final-free-energy
-# Purpose: compute Shermo-like RRHO thermochemistry from ORCA frequency logs,
-# write G= free-energy labels, then perform final CREGEN-like cleanup.
+# Purpose: compute Shermo-like RRHO/qRRHO thermochemistry from ORCA frequency
+# logs, write G= free-energy labels, then perform final CREGEN-like cleanup.
 #
 # Before running this recipe, prepare:
 #   outputs/isomers.orca-freq.xyz
@@ -421,6 +421,9 @@ workdir = ".sayukiclus/orca-freq"
 temperature = 298.15
 pressure = 1.0
 freq_scale = 1.0
+# model = "qrrho"
+# qrrho_cutoff = 100.0
+# qrrho_alpha = 4.0
 # freq_floor = 100.0
 # symmetry = 1
 

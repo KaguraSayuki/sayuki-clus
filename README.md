@@ -115,8 +115,9 @@ Additional developer and roadmap notes:
 - `recipe`: list and write named multi-stage workflow recipes.
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
-- `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO thermochemistry
-  pass and write `ZPE=`, `H=`, and `G=` labels into XYZ comments.
+- `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
+  thermochemistry pass and write `ZPE=`, `H=`, and `G=` labels into XYZ
+  comments.
 - `run`: split `traj.xyz`, run a generic command or backend preset per frame,
   and collect `isomers.xyz`.
 - `sample`: run CREST-style sampling or an ASE-MD bridge and collect
@@ -158,15 +159,15 @@ Implemented highlights:
 - standalone `sample` command with CREST conformer/rotamer collection and an
   ASE-MD sampling bridge
 - first ORCA/Gaussian frequency thermochemistry path through `thermo`, including
-  RRHO-style `G=` label write-back for final free-energy sorting
+  RRHO/qRRHO `G=` label write-back for final free-energy sorting
 - Linux release packaging and installer scripts for servers without Rust
 
 Planned or deferred:
 
 - real server validation for release binaries, xTB, CREST, and ASE
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
-- full Shermo parity, additional log formats, and richer quasi-harmonic/free
-  rotor thermochemistry models
+- full Shermo parity, external comparison validation, and richer temperature,
+  standard-state, and weighted-ensemble thermochemistry behavior
 - Molclus `gentor`/`genmer`-like generators as independent modules
 
 The previous Python prototype is kept under `reference/python/` for comparison

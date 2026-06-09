@@ -14,6 +14,7 @@ const PLANCK: f64 = 6.626_070_15e-34;
 const GAS_CONSTANT: f64 = 8.314_462_618_153_24;
 const HARTREE_J_MOL: f64 = 2_625_499.639_479_9;
 const WAVENUMBER_TO_KELVIN: f64 = 1.438_776_877_503_933_8;
+const SPEED_OF_LIGHT: f64 = 299_792_458.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThermoEngine {
@@ -50,9 +51,43 @@ pub fn parse_thermo_engine(raw: &str) -> Result<ThermoEngine> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThermoModel {
+    Rrho,
+    Qrrho,
+}
+
+impl ThermoModel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Rrho => "rrho",
+            Self::Qrrho => "qrrho",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Rrho => "RRHO",
+            Self::Qrrho => "qRRHO-Grimme",
+        }
+    }
+}
+
+pub fn parse_thermo_model(raw: &str) -> Result<ThermoModel> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "rrho" | "harmonic" | "standard" => Ok(ThermoModel::Rrho),
+        "qrrho" | "quasi-rrho" | "quasirrho" | "grimme" | "grimme-qrrho" => Ok(ThermoModel::Qrrho),
+        _ => Err(SayukiError::new(format!(
+            "unknown thermo model {}; supported models: rrho, qrrho",
+            raw
+        ))),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ThermoOptions {
     pub engine: ThermoEngine,
+    pub model: ThermoModel,
     pub input_path: PathBuf,
     pub output_path: PathBuf,
     pub work_root: PathBuf,
@@ -61,6 +96,8 @@ pub struct ThermoOptions {
     pub pressure_atm: f64,
     pub frequency_scale: f64,
     pub frequency_floor_cm: f64,
+    pub qrrho_cutoff_cm: f64,
+    pub qrrho_alpha: f64,
     pub symmetry_number: usize,
     pub dry_run: bool,
 }
@@ -69,6 +106,7 @@ impl Default for ThermoOptions {
     fn default() -> Self {
         Self {
             engine: ThermoEngine::Orca,
+            model: ThermoModel::Rrho,
             input_path: PathBuf::from("outputs/isomers.orca-freq.xyz"),
             output_path: PathBuf::from("outputs/isomers.free-energy.xyz"),
             work_root: PathBuf::from(".sayukiclus/orca-freq"),
@@ -77,6 +115,8 @@ impl Default for ThermoOptions {
             pressure_atm: 1.0,
             frequency_scale: 1.0,
             frequency_floor_cm: 0.0,
+            qrrho_cutoff_cm: 100.0,
+            qrrho_alpha: 4.0,
             symmetry_number: 1,
             dry_run: false,
         }
@@ -99,6 +139,7 @@ pub struct ThermoProperties {
     pub entropy_j_mol_k: f64,
     pub positive_frequency_count: usize,
     pub used_frequency_count: usize,
+    pub qrrho_frequency_count: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -175,6 +216,12 @@ fn validate_options(options: &ThermoOptions) -> Result<()> {
         return Err(SayukiError::new(
             "thermo frequency floor cannot be negative",
         ));
+    }
+    if options.qrrho_cutoff_cm < 0.0 {
+        return Err(SayukiError::new("thermo qRRHO cutoff cannot be negative"));
+    }
+    if options.qrrho_alpha <= 0.0 {
+        return Err(SayukiError::new("thermo qRRHO alpha must be positive"));
     }
     if options.symmetry_number == 0 {
         return Err(SayukiError::new("thermo symmetry number must be positive"));
@@ -289,7 +336,7 @@ pub fn calculate_rrho(
         .electronic_energy_hartree
         .or(frame.energy_hartree)
         .ok_or_else(|| {
-            SayukiError::new("thermo requires electronic energy from ORCA log or XYZ")
+            SayukiError::new("thermo requires electronic energy from frequency log or XYZ")
         })?;
     let mass_amu = molecular_mass_amu(frame)?;
     let moments = principal_moments_amu_a2(frame)?;
@@ -297,6 +344,7 @@ pub fn calculate_rrho(
     let pressure_pa = options.pressure_atm * ATM_TO_PA;
 
     let (u_rot, s_rot) = rotational_terms(t, options.symmetry_number, &moments);
+    let mean_moment = mean_positive_moment_amu_a2(&moments);
     let u_trans = 1.5 * GAS_CONSTANT * t;
     let h_trans = u_trans + GAS_CONSTANT * t;
     let s_trans = translational_entropy(mass_amu, t, pressure_pa);
@@ -316,13 +364,29 @@ pub fn calculate_rrho(
     let mut zpe = 0.0;
     let mut u_vib = 0.0;
     let mut s_vib = 0.0;
+    let mut qrrho_frequency_count = 0usize;
     for raw_freq in &positive {
         let effective_freq = (raw_freq * options.frequency_scale).max(options.frequency_floor_cm);
         let theta = WAVENUMBER_TO_KELVIN * effective_freq;
         let x = theta / t;
         zpe += 0.5 * GAS_CONSTANT * theta;
         u_vib += GAS_CONSTANT * theta / expm1_safe(x);
-        s_vib += GAS_CONSTANT * (x / expm1_safe(x) - ln_one_minus_exp_neg(x));
+        let harmonic_entropy = GAS_CONSTANT * (x / expm1_safe(x) - ln_one_minus_exp_neg(x));
+        s_vib += match options.model {
+            ThermoModel::Rrho => harmonic_entropy,
+            ThermoModel::Qrrho => {
+                let weight = qrrho_harmonic_weight(
+                    effective_freq,
+                    options.qrrho_cutoff_cm,
+                    options.qrrho_alpha,
+                );
+                if weight < 0.999 {
+                    qrrho_frequency_count += 1;
+                }
+                let rotor_entropy = qrrho_free_rotor_entropy(effective_freq, t, mean_moment);
+                weight * harmonic_entropy + (1.0 - weight) * rotor_entropy
+            }
+        };
     }
 
     let u_corr_j_mol = u_trans + u_rot + zpe + u_vib;
@@ -339,6 +403,7 @@ pub fn calculate_rrho(
         entropy_j_mol_k: entropy,
         positive_frequency_count: positive.len(),
         used_frequency_count: positive.len(),
+        qrrho_frequency_count,
     })
 }
 
@@ -381,6 +446,8 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         "P=",
         "freq_scale=",
         "freq_floor=",
+        "qrrho_cutoff=",
+        "qrrho_alpha=",
         "thermo_source=",
         "thermo_engine=",
         "thermo_model=",
@@ -400,9 +467,15 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         format!("P={:.6}", options.pressure_atm),
         format!("freq_scale={:.6}", options.frequency_scale),
         format!("freq_floor={:.3}", options.frequency_floor_cm),
+    ]);
+    if options.model == ThermoModel::Qrrho {
+        tokens.push(format!("qrrho_cutoff={:.3}", options.qrrho_cutoff_cm));
+        tokens.push(format!("qrrho_alpha={:.3}", options.qrrho_alpha));
+    }
+    tokens.extend([
         "thermo_source=sayukiclus-thermo".to_string(),
         format!("thermo_engine={}", options.engine.as_str()),
-        "thermo_model=RRHO".to_string(),
+        format!("thermo_model={}", options.model.as_str()),
     ]);
     tokens.join(" ")
 }
@@ -444,6 +517,41 @@ fn rotational_terms(
             * ((PI.sqrt() * temperature.powf(1.5) / (sigma * theta_product.sqrt())).ln() + 1.5);
         (1.5 * GAS_CONSTANT * temperature, entropy)
     }
+}
+
+fn mean_positive_moment_amu_a2(moments_amu_a2: &[f64; 3]) -> f64 {
+    let mut sum = 0.0;
+    let mut count = 0usize;
+    for moment in moments_amu_a2 {
+        if *moment > 1.0e-8 {
+            sum += moment;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return 1.0;
+    }
+    sum / count as f64
+}
+
+fn qrrho_harmonic_weight(freq_cm: f64, cutoff_cm: f64, alpha: f64) -> f64 {
+    if cutoff_cm <= 0.0 {
+        return 1.0;
+    }
+    if freq_cm <= 0.0 {
+        return 0.0;
+    }
+    1.0 / (1.0 + (cutoff_cm / freq_cm).powf(alpha))
+}
+
+fn qrrho_free_rotor_entropy(freq_cm: f64, temperature: f64, mean_moment_amu_a2: f64) -> f64 {
+    let freq_hz = (freq_cm * 100.0 * SPEED_OF_LIGHT).max(1.0e-12);
+    let mode_moment = PLANCK / (8.0 * PI * PI * freq_hz);
+    let molecular_moment = mean_moment_amu_a2.max(1.0e-12) * AMU_A2_TO_KG_M2;
+    let reduced_moment = mode_moment * molecular_moment / (mode_moment + molecular_moment);
+    let argument =
+        (8.0 * PI * PI * PI * reduced_moment * BOLTZMANN * temperature) / (PLANCK * PLANCK);
+    GAS_CONSTANT * (0.5 + argument.max(1.0e-300).sqrt().ln())
 }
 
 fn expm1_safe(x: f64) -> f64 {
@@ -748,5 +856,23 @@ NORMAL MODES
         assert!(props.entropy_j_mol_k > 0.0);
         assert!(props.g_hartree < props.h_hartree);
         assert_eq!(props.positive_frequency_count, 3);
+    }
+
+    #[test]
+    fn qrrho_damps_low_frequency_entropy() {
+        let frame = water_frame();
+        let log = ThermoLogData {
+            electronic_energy_hartree: Some(-76.1),
+            frequencies_cm: vec![20.0, 35.0, 1595.0],
+        };
+        let rrho = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
+        let qrrho_options = ThermoOptions {
+            model: ThermoModel::Qrrho,
+            ..ThermoOptions::default()
+        };
+        let qrrho = calculate_rrho(&frame, &log, &qrrho_options).unwrap();
+        assert!(qrrho.qrrho_frequency_count >= 2);
+        assert!(qrrho.entropy_j_mol_k < rrho.entropy_j_mol_k);
+        assert!(qrrho.g_hartree > rrho.g_hartree);
     }
 }

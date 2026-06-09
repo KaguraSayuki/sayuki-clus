@@ -39,7 +39,7 @@
 | `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化或 CREST 采样。 |
 | `script` | 写入 Linux/POSIX wrapper 脚本 | 任务文件 | shell 脚本 | 想把 `workflow --config` 固定成一个项目命令。 |
 | `isostat` | 对构象集合聚类、排序、筛选 | `isomers.xyz` | `cluster.xyz` | 已经有优化或采样后的 multi-frame XYZ。 |
-| `thermo` | 写回热化学标签 | ORCA/Gaussian 频率 XYZ/log | `isomers.free-energy.xyz` | 需要内置的第一版 Shermo-like RRHO 自由能回写。 |
+| `thermo` | 写回热化学标签 | ORCA/Gaussian 频率 XYZ/log | `isomers.free-energy.xyz` | 需要内置的第一版 Shermo-like RRHO/qRRHO 自由能回写。 |
 | `run` | 对每个 XYZ frame 跑一次外部程序 | `traj.xyz` | `isomers.xyz` | 逐帧调用 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE 或自定义命令。 |
 | `sample` | 调用一个采样引擎 | `input.xyz` | `sampled.xyz` | 调用 CREST 采样，或用 ASE-MD 脚本生成构象。 |
 | `workflow` | source stage 加 `isostat` | `traj.xyz` 或 `input.xyz` | `cluster.xyz` | 一条命令完成 `run -> isostat` 或 `sample -> isostat`。 |
@@ -177,17 +177,19 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 ## `thermo`
 
 `thermo` 执行第一版 Shermo-like 热化学计算。当前 engine 支持 `orca` 和
-`gaussian`：读取频率任务的 `run.log`，按理想气体 RRHO 项计算，并把 `ZPE=`、
-`U=`、`H=`、`G=`、`S=`、`T=`、`P=`、`freq_scale=`、
-`thermo_engine=...` 和 `thermo_model=RRHO` 等标签写入 XYZ comment。后续
-`isostat --energy-key G` 就可以按自由能排序。
+`gaussian`：读取频率任务的 `run.log`，按理想气体 RRHO 或 qRRHO 项计算，并把
+`ZPE=`、`U=`、`H=`、`G=`、`S=`、`T=`、`P=`、`freq_scale=`、
+`thermo_engine=...` 和 `thermo_model=...` 等标签写入 XYZ comment。选择
+`--thermo-model qrrho` 时还会写入 qRRHO 参数。后续 `isostat --energy-key G`
+就可以按自由能排序。
 
 这是为了打通工作流的独立子集，不是完整 Shermo parity。解析范围在本项目中固
-定为 ORCA/Gaussian；quasi-harmonic/free-rotor 模型和经过验证的低频处理仍是
-后续工作。
+定为 ORCA/Gaussian；qRRHO 当前实现 Grimme-style 低频熵插值，完整 Shermo
+parity 还需要外部对照验证、标准态和 ensemble 行为补齐。
 
 ```bash
 sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-energy.xyz
+sayukiclus thermo orca --thermo-model qrrho --qrrho-cutoff 100 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.qrrho.xyz
 sayukiclus thermo gaussian -i outputs/isomers.gaussian-freq.xyz --workdir .sayukiclus/gaussian-freq -o outputs/isomers.gaussian-free-energy.xyz
 sayukiclus shermo orca --config final-free-energy.toml --dry-run
 ```
@@ -202,8 +204,11 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--log-pattern <TEXT>` | 由 `--workdir` 派生 | 日志路径模板，支持 `{index}`、`{index:06}`、`{frame}` 或 `{source_index}`。 | 日志不在 SayukiClus frame 目录中时使用。 |
 | `-T`, `--temperature <K>` | `298.15` | 热化学温度。 | 与目标标准态校正一致。 |
 | `--pressure <ATM>` | `1.0` | 理想气体压力。 | 所有 frame 保持同一压力。 |
+| `--thermo-model <NAME>` | `rrho` | 热化学模型：`rrho` 或 `qrrho`。 | 低频熵插值使用 `qrrho`。 |
 | `--freq-scale <VALUE>` | `1.0` | 谐振频率缩放因子。 | 方法/基组有合理缩放因子时使用。 |
-| `--freq-floor <CM-1>` | `0` | 对低于阈值的正频率抬高后再计算振动项。 | 基础低频稳定化；不等同完整 quasi-harmonic parity。 |
+| `--freq-floor <CM-1>` | `0` | 对低于阈值的正频率抬高后再计算振动项。 | Truhlar-style floor；使用 qRRHO 插值时通常保持 `0`。 |
+| `--qrrho-cutoff <CM-1>` | `100` | qRRHO 低频熵插值阻尼阈值。 | 仅 `--thermo-model qrrho` 使用。 |
+| `--qrrho-alpha <VALUE>` | `4` | qRRHO 阻尼指数。 | 除非复现实验协议，否则保持默认。 |
 | `--symmetry <N>` | `1` | 转动对称数。 | 对称分子需要手动设置。 |
 | `--dry-run` | false | 解析日志并打印计划写入，不生成输出。 | 覆盖阶段文件前检查标签。 |
 | `-q`, `--quiet` | false | 不打印每个 frame。 | 批处理脚本。 |
@@ -494,7 +499,7 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 可复用生产流程建议用配置。 |
-| `--source <SOURCE>` | `run` | source stage；可选值：`run`、`sample`、`thermo`、`isostat`；别名包括 `runner`, `frames`, `sampling`, `crest`, `shermo`, `free-energy`, `cluster`, `sort`。 | 逐帧优化用 `run`，CREST/ASE-MD 采样用 `sample`，ORCA RRHO 回写用 `thermo`，纯后处理用 `isostat`。 |
+| `--source <SOURCE>` | `run` | source stage；可选值：`run`、`sample`、`thermo`、`isostat`；别名包括 `runner`, `frames`, `sampling`, `crest`, `shermo`, `free-energy`, `cluster`, `sort`。 | 逐帧优化用 `run`，CREST/ASE-MD 采样用 `sample`，RRHO/qRRHO 回写用 `thermo`，纯后处理用 `isostat`。 |
 | `-i`, `--input <PATH>` | run 为 `traj.xyz`，sample 为 `input.xyz`，thermo 为 `outputs/isomers.orca-freq.xyz`，isostat 为 `isomers.xyz` | source 输入 XYZ。 | 不改后处理参数即可切换 source。 |
 | `-o`, `--output <PATH>` | `cluster.xyz` | 最终聚类输出，不是中间集合。 | 正式结果文件。 |
 | `--report <PATH>`, `--report-output <PATH>` | 无 | 写 `isostat` 报告。 | 正式工作流建议开启。 |

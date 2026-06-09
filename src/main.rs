@@ -18,7 +18,7 @@ use sayuki_clus::sample::{
     sample_plan_table, SampleOptions,
 };
 use sayuki_clus::script::{script_text, write_script, ScriptWriteOptions};
-use sayuki_clus::thermo::{parse_thermo_engine, run_thermo, ThermoOptions};
+use sayuki_clus::thermo::{parse_thermo_engine, parse_thermo_model, run_thermo, ThermoOptions};
 use sayuki_clus::{Result, SayukiError};
 use std::env;
 use std::io::{self, Write};
@@ -42,7 +42,7 @@ fn print_isostat_help() {
 
 fn print_thermo_help() {
     println!(
-        "USAGE:\n  sayukiclus thermo <orca|gaussian> [OPTIONS]\n  sayukiclus shermo <orca|gaussian> [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load [thermo] config before CLI overrides\n  -i, --input <PATH>          XYZ from frequency jobs [default: outputs/isomers.orca-freq.xyz]\n  -o, --output <PATH>         XYZ with ZPE/H/G labels [default: outputs/isomers.free-energy.xyz]\n      --workdir <PATH>        Run work root containing frame_000001/run.log [default: .sayukiclus/orca-freq]\n      --log-pattern <TEXT>    Log path pattern with {{index}} or {{index:06}}\n  -T, --temperature <K>       Thermochemistry temperature [default: 298.15]\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n      --dry-run               Parse logs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output"
+        "USAGE:\n  sayukiclus thermo <orca|gaussian> [OPTIONS]\n  sayukiclus shermo <orca|gaussian> [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load [thermo] config before CLI overrides\n  -i, --input <PATH>          XYZ from frequency jobs [default: outputs/isomers.orca-freq.xyz]\n  -o, --output <PATH>         XYZ with ZPE/H/G labels [default: outputs/isomers.free-energy.xyz]\n      --workdir <PATH>        Run work root containing frame_000001/run.log [default: .sayukiclus/orca-freq]\n      --log-pattern <TEXT>    Log path pattern with {{index}} or {{index:06}}\n  -T, --temperature <K>       Thermochemistry temperature [default: 298.15]\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --thermo-model <NAME>   Thermochemistry model: rrho, qrrho [default: rrho]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --qrrho-cutoff <CM-1>   qRRHO interpolation cutoff [default: 100]\n      --qrrho-alpha <VALUE>   qRRHO damping exponent [default: 4]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n      --dry-run               Parse logs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output"
     );
 }
 
@@ -66,7 +66,7 @@ fn print_sample_help() {
 
 fn print_workflow_help() {
     println!(
-        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --source <NAME>         Workflow source: run, sample, thermo, isostat [default: run]\n  -i, --input <PATH>          Source input XYZ [default: traj.xyz for run, input.xyz for sample, outputs/isomers.orca-freq.xyz for thermo, isomers.xyz for isostat]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --report <PATH>         Write a CREGEN-like isostat text report\n      --isomers-output <PATH> Intermediate run or thermo XYZ [default: isomers.xyz or outputs/isomers.free-energy.xyz]\n      --sample-output <PATH>  Intermediate sampled XYZ [default: sampled.xyz]\n      --dry-run               Print planned source/isostat command without running it\n      --workdir <PATH>        Source work root [default: .sayukiclus/run-*, sample-*, or orca-freq]\n      --resume                Reuse completed source work where supported\n      --charge <N>            Override source charge\n      --uhf <N>               Override source unpaired electron count\n\nRUN SOURCE OPTIONS:\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian, mopac, ase, openbabel [default: generic]\n      --xtb-*                 xTB preset options accepted by run\n      --orca-*                ORCA preset options accepted by run\n      --gaussian-*            Gaussian preset options accepted by run\n      --mopac-*               MOPAC preset options accepted by run\n      --ase-*                 ASE bridge options accepted by run\n      --multiplicity <N>      Override per-frame multiplicity\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --first <N>             Only process the first N frames\n      --frames <LIST>         Only process 1-based frames/ranges, e.g. 1,5,9-12\n      --append                Append successful run results to existing isomers output\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --energy-regex <REGEX>  Regex with capture group extracting energy from run.log\n      --energy-unit <UNIT>    Captured energy unit: hartree, kcal/mol, kj/mol, ev\n\nSAMPLE SOURCE OPTIONS:\n      --engine <NAME>         Sampling engine: crest, ase-md [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --ase-python <COMMAND>  Python/shell command used by --engine ase-md [default: python3]\n      --ase-script <PATH>     User ASE sampling script copied into the sample workdir\n      --ase-output <PATH>     ASE script output inside workdir [default: ase_sampled.xyz]\n      --ase-args <ARGS>       Extra raw arguments appended after the ASE sample script\n      --threads <N>           Threads passed to the sampling engine\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --conformers-output <PATH>  Write collected conformers separately\n      --rotamers-output <PATH>    Write collected rotamers separately\n      --keepdir               Pass --keepdir to CREST\n\nTHERMO SOURCE OPTIONS:\n      --thermo-engine <NAME>  Thermo parser: orca, gaussian [default: orca]\n      --thermo-output <PATH>  XYZ with ZPE/H/G labels [default: outputs/isomers.free-energy.xyz]\n      --log-pattern <TEXT>    Frequency log path pattern with {{index}} or {{index:06}}\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n\nISOSTAT OPTIONS:\n      --mode <MODE>           Isostat mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --subrmsd-atoms <LIST>  Use 1-based atoms/ranges for geometry and RMSD comparison\n      --pca                   Add PCA coordinates to summary/report\n      --pca-components <N>    Number of PCA components to report [default: 2]\n      --pca-exclude-atoms <LIST>  Exclude 1-based atoms/ranges from PCA setup\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann/isostat temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nRUN COMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --source <NAME>         Workflow source: run, sample, thermo, isostat [default: run]\n  -i, --input <PATH>          Source input XYZ [default: traj.xyz for run, input.xyz for sample, outputs/isomers.orca-freq.xyz for thermo, isomers.xyz for isostat]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --report <PATH>         Write a CREGEN-like isostat text report\n      --isomers-output <PATH> Intermediate run or thermo XYZ [default: isomers.xyz or outputs/isomers.free-energy.xyz]\n      --sample-output <PATH>  Intermediate sampled XYZ [default: sampled.xyz]\n      --dry-run               Print planned source/isostat command without running it\n      --workdir <PATH>        Source work root [default: .sayukiclus/run-*, sample-*, or orca-freq]\n      --resume                Reuse completed source work where supported\n      --charge <N>            Override source charge\n      --uhf <N>               Override source unpaired electron count\n\nRUN SOURCE OPTIONS:\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian, mopac, ase, openbabel [default: generic]\n      --xtb-*                 xTB preset options accepted by run\n      --orca-*                ORCA preset options accepted by run\n      --gaussian-*            Gaussian preset options accepted by run\n      --mopac-*               MOPAC preset options accepted by run\n      --ase-*                 ASE bridge options accepted by run\n      --multiplicity <N>      Override per-frame multiplicity\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --first <N>             Only process the first N frames\n      --frames <LIST>         Only process 1-based frames/ranges, e.g. 1,5,9-12\n      --append                Append successful run results to existing isomers output\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --energy-regex <REGEX>  Regex with capture group extracting energy from run.log\n      --energy-unit <UNIT>    Captured energy unit: hartree, kcal/mol, kj/mol, ev\n\nSAMPLE SOURCE OPTIONS:\n      --engine <NAME>         Sampling engine: crest, ase-md [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw arguments appended last\n      --ase-python <COMMAND>  Python/shell command used by --engine ase-md [default: python3]\n      --ase-script <PATH>     User ASE sampling script copied into the sample workdir\n      --ase-output <PATH>     ASE script output inside workdir [default: ase_sampled.xyz]\n      --ase-args <ARGS>       Extra raw arguments appended after the ASE sample script\n      --threads <N>           Threads passed to the sampling engine\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --conformers-output <PATH>  Write collected conformers separately\n      --rotamers-output <PATH>    Write collected rotamers separately\n      --keepdir               Pass --keepdir to CREST\n\nTHERMO SOURCE OPTIONS:\n      --thermo-engine <NAME>  Thermo parser: orca, gaussian [default: orca]\n      --thermo-model <NAME>   Thermochemistry model: rrho, qrrho [default: rrho]\n      --thermo-output <PATH>  XYZ with ZPE/H/G labels [default: outputs/isomers.free-energy.xyz]\n      --log-pattern <TEXT>    Frequency log path pattern with {{index}} or {{index:06}}\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --qrrho-cutoff <CM-1>   qRRHO interpolation cutoff [default: 100]\n      --qrrho-alpha <VALUE>   qRRHO damping exponent [default: 4]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n\nISOSTAT OPTIONS:\n      --mode <MODE>           Isostat mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --subrmsd-atoms <LIST>  Use 1-based atoms/ranges for geometry and RMSD comparison\n      --pca                   Add PCA coordinates to summary/report\n      --pca-components <N>    Number of PCA components to report [default: 2]\n      --pca-exclude-atoms <LIST>  Exclude 1-based atoms/ranges from PCA setup\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann/isostat temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nRUN COMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
     println!(
         "\nRUN SCHEDULER OPTIONS:\n      --scheduler <NAME>      Run source executor: local, slurm, pbs [default: local]\n      --scheduler-submit      Submit generated Slurm/PBS script with sbatch/qsub\n      --scheduler-collect     Collect finished Slurm/PBS frame directories before isostat\n      --scheduler-array-throttle <N>  Max running Slurm/PBS array tasks\n      --scheduler-queue <NAME> Scheduler partition/queue\n      --scheduler-account <NAME> Scheduler account/project\n      --scheduler-time <TIME> Scheduler walltime\n      --scheduler-mem <SIZE>  Memory per task\n      --scheduler-cpus-per-task <N> CPUs per array task; defaults from backend parallelism\n      --scheduler-prelude <TEXT> Shell prelude inserted before worker execution\n      --scheduler-bin <COMMAND> sayukiclus binary used inside array tasks"
@@ -876,6 +876,10 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 thermo_options.engine =
                     parse_thermo_engine(&parse_value(args, &mut index, "--thermo-engine")?)?
             }
+            "--thermo-model" | "--model" | "--low-freq-model" => {
+                thermo_options.model =
+                    parse_thermo_model(&parse_value(args, &mut index, "--thermo-model")?)?
+            }
             "--thermo-output" | "--free-energy-output" => {
                 thermo_options.output_path =
                     PathBuf::from(parse_value(args, &mut index, "--thermo-output")?)
@@ -1310,6 +1314,18 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                     "--freq-floor",
                 )?
             }
+            "--qrrho-cutoff" | "--qrrho-threshold" | "--interp-cutoff" => {
+                thermo_options.qrrho_cutoff_cm = parse_f64(
+                    &parse_value(args, &mut index, "--qrrho-cutoff")?,
+                    "--qrrho-cutoff",
+                )?
+            }
+            "--qrrho-alpha" | "--qrrho-exponent" => {
+                thermo_options.qrrho_alpha = parse_f64(
+                    &parse_value(args, &mut index, "--qrrho-alpha")?,
+                    "--qrrho-alpha",
+                )?
+            }
             "--symmetry" | "--symmetry-number" => {
                 thermo_options.symmetry_number =
                     parse_usize(&parse_value(args, &mut index, "--symmetry")?, "--symmetry")?
@@ -1624,6 +1640,10 @@ fn parse_thermo_args(args: &[String]) -> Result<(ThermoOptions, bool)> {
                 options.engine =
                     parse_thermo_engine(&parse_value(args, &mut index, "--thermo-engine")?)?
             }
+            "--thermo-model" | "--model" | "--low-freq-model" => {
+                options.model =
+                    parse_thermo_model(&parse_value(args, &mut index, "--thermo-model")?)?
+            }
             "-T" | "--temperature" => {
                 options.temperature =
                     parse_f64(&parse_value(args, &mut index, "-T")?, "--temperature")?
@@ -1642,6 +1662,18 @@ fn parse_thermo_args(args: &[String]) -> Result<(ThermoOptions, bool)> {
                 options.frequency_floor_cm = parse_f64(
                     &parse_value(args, &mut index, "--freq-floor")?,
                     "--freq-floor",
+                )?
+            }
+            "--qrrho-cutoff" | "--qrrho-threshold" | "--interp-cutoff" => {
+                options.qrrho_cutoff_cm = parse_f64(
+                    &parse_value(args, &mut index, "--qrrho-cutoff")?,
+                    "--qrrho-cutoff",
+                )?
+            }
+            "--qrrho-alpha" | "--qrrho-exponent" => {
+                options.qrrho_alpha = parse_f64(
+                    &parse_value(args, &mut index, "--qrrho-alpha")?,
+                    "--qrrho-alpha",
                 )?
             }
             "--symmetry" | "--symmetry-number" => {
@@ -1811,8 +1843,9 @@ fn cmd_thermo(args: &[String]) -> Result<()> {
     let result = run_thermo(&options)?;
     if !quiet {
         println!(
-            "Thermo source: {} RRHO, frames={}, T={} K, P={} atm",
+            "Thermo source: {} {}, frames={}, T={} K, P={} atm",
             options.engine.label(),
+            options.model.label(),
             result.frame_count,
             options.temperature,
             options.pressure_atm

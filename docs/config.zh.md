@@ -173,12 +173,14 @@ mem = "8G"
 ### `[thermo]`
 
 控制 `sayukiclus thermo <engine>` 和 `workflow --source thermo`。当前实现是
-第一版 ORCA/Gaussian RRHO 热化学子集：读取频率任务的 `run.log`，把 `ZPE=`、
-`H=` 和 `G=` 标签写入 XYZ comment；完整 Shermo parity 仍留给后续验证。
+第一版 ORCA/Gaussian RRHO/qRRHO 热化学子集：读取频率任务的 `run.log`，把
+`ZPE=`、`H=` 和 `G=` 标签写入 XYZ comment；完整 Shermo parity 仍留给后续
+验证。
 
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
 | `engine` | `program` | 频率日志 parser：`orca` 或 `gaussian`。 |
+| `model` | `thermo_model`, `low_freq_model` | 热化学模型：`rrho` 或 `qrrho`。 |
 | `input` | `input_path` | 频率阶段的输入 XYZ。 |
 | `output` | `output_path` | 带热化学标签的输出 XYZ。 |
 | `workdir` | `work_root` | 包含 `frame_000001/run.log` 等文件的工作根目录。 |
@@ -187,6 +189,8 @@ mem = "8G"
 | `pressure` | `pressure_atm`, `p` | 理想气体压力，atm。 |
 | `freq_scale` | `frequency_scale`, `scale` | 谐振频率缩放因子。 |
 | `freq_floor` | `frequency_floor`, `low_freq` | 计算振动项前把低于该 cm-1 阈值的正频率抬高。 |
+| `qrrho_cutoff` | `qrrho_threshold`, `interp_cutoff` | qRRHO 低频熵插值阈值，cm-1。 |
+| `qrrho_alpha` | `qrrho_exponent` | qRRHO 阻尼指数。 |
 | `symmetry` | `symmetry_number`, `sigma` | 转动对称数。 |
 | `dry_run` | `dry-run` | 解析日志并打印计划写入，不创建输出。 |
 
@@ -204,7 +208,7 @@ mem = "8G"
 
 其他 source 和 `isostat` 选项来自 `[run]`、`[sample]`、后端配置段和
 `[thermo]`、`[isostat]`。
-使用 `source = "thermo"` 时会先做内置 RRHO 回写，再做 `isostat`。当外部
+使用 `source = "thermo"` 时会先做内置 RRHO/qRRHO 回写，再做 `isostat`。当外部
 Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XYZ 时，可使用
 `source = "isostat"` 做纯后处理。
 
