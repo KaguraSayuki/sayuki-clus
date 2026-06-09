@@ -47,11 +47,16 @@ preserving a long CLI command as the main state. The daily entry point stays
 short:
 
 ```bash
-cp examples/sayuki.toml sayuki.toml
+sayukiclus init --template xtb
 # edit sayuki.toml
 sayukiclus workflow --config sayuki.toml --dry-run
 sayukiclus workflow --config sayuki.toml
 ```
+
+Use `sayukiclus init crest -o crest.toml` for a CREST sampling stage, or
+`sayukiclus init ase -o ase.toml` for an ASE bridge stage. The
+`examples/sayuki.toml` file remains a full reference template with all major
+sections.
 
 Use the same task file on servers:
 

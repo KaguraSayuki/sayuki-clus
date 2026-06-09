@@ -38,12 +38,37 @@ Top-level options:
 
 | Command | Main purpose | Typical input | Typical output | Use when |
 | --- | --- | --- | --- | --- |
+| `init` | Write a starter task file | template name | `sayuki.toml` | You want to start from config-first templates instead of a long CLI command. |
 | `isostat` | Cluster and sort an ensemble | `isomers.xyz` | `cluster.xyz` | You already have optimized or sampled structures. |
 | `run` | Run one job per XYZ frame | `traj.xyz` | `isomers.xyz` | You need xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, or a custom command per frame. |
 | `sample` | Run one sampling engine | `input.xyz` | `sampled.xyz` | You want CREST conformers/rotamers or an ASE-MD sampling script. |
 | `workflow` | Source stage plus `isostat` | `traj.xyz` or `input.xyz` | `cluster.xyz` | You want one command for `run -> isostat` or `sample -> isostat`. |
 | `inspect` | Summarize prior frame jobs | `.sayukiclus` | terminal table | You need to see which frames failed or were reused. |
 | `doctor` | Check environment and planned commands | config/input paths | terminal table | You want to catch missing binaries or bad plans before server time is spent. |
+
+## `init`
+
+`init` writes a starter task file. It does not run external chemistry programs
+and does not overwrite existing files unless `--force` is passed.
+
+```bash
+sayukiclus init --template xtb
+sayukiclus init crest -o crest.toml
+sayukiclus init ase --print
+```
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `--template <NAME>` | `xtb` | Starter config: `xtb`, `crest`, or `ase`. Positional template names are also accepted. | Pick the first stage you want to run. |
+| `-o`, `--output <PATH>` | `sayuki.toml` | Output task file path. | Use `xtb.toml`, `crest.toml`, or `ase.toml` for multi-stage projects. |
+| `--force` | false | Overwrite an existing output file. | Use only after reviewing or backing up local edits. |
+| `--print`, `--stdout` | false | Print the template instead of writing a file. | Preview templates or pipe into another tool. |
+
+After writing a template, edit paths and backend settings, then run:
+
+```bash
+sayukiclus workflow --config sayuki.toml --dry-run
+```
 
 ## `isostat`
 

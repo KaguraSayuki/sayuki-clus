@@ -45,11 +45,15 @@ cargo run -- isostat -i examples/isomers.xyz -o /tmp/cluster.xyz
 状态保存。日常入口保持很短：
 
 ```bash
-cp examples/sayuki.toml sayuki.toml
+sayukiclus init --template xtb
 # edit sayuki.toml
 sayukiclus workflow --config sayuki.toml --dry-run
 sayukiclus workflow --config sayuki.toml
 ```
+
+CREST 采样阶段可用 `sayukiclus init crest -o crest.toml`，ASE bridge 阶段可用
+`sayukiclus init ase -o ase.toml`。`examples/sayuki.toml` 仍保留为包含主要
+section 的完整参考模板。
 
 上服务器时同样使用配置文件：
 

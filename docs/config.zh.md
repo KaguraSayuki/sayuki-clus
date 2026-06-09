@@ -5,12 +5,14 @@ SayukiClus 的推荐用法是配置文件优先。把 `sayuki.toml` 当作当前
 择配置、dry-run 审核、续跑和少量一次性覆盖。
 
 ```bash
-cp examples/sayuki.toml sayuki.toml
+sayukiclus init --template xtb
 sayukiclus workflow --config sayuki.toml --dry-run
 sayukiclus workflow --config sayuki.toml
 ```
 
-完整模板见 `examples/sayuki.toml`。
+CREST 采样阶段可用 `sayukiclus init --template crest -o crest.toml`，ASE bridge
+阶段可用 `sayukiclus init --template ase -o ase.toml`。`examples/sayuki.toml`
+仍保留为包含全部 section 的参考模板。
 
 同一组选项的命令行形式见 [CLI 参考](cli-reference.zh.md)。CLI 参考是低层接口
 说明，不建议新用户把长命令当作主要工作方式。
@@ -52,6 +54,8 @@ ase.toml       # ASE/MLFF 桥接实验
 `input`/`output` 文件衔接。临时试验可在命令行覆盖，例如：
 
 ```bash
+sayukiclus init xtb -o xtb.toml
+sayukiclus init crest -o crest.toml
 sayukiclus workflow --config xtb.toml --jobs 32
 sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
 ```

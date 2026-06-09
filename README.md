@@ -35,7 +35,7 @@ scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
 Create a project-local task file:
 
 ```bash
-cp examples/sayuki.toml sayuki.toml
+sayukiclus init --template xtb
 ```
 
 Edit `sayuki.toml` for the current stage, then review the planned commands
@@ -96,6 +96,8 @@ Additional developer and roadmap notes:
 
 ## Main Commands
 
+- `init`: write a starter `sayuki.toml` task file from an xTB, CREST, or ASE
+  template.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `run`: split `traj.xyz`, run a generic command or backend preset per frame,
   and collect `isomers.xyz`.

@@ -1,5 +1,6 @@
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{doctor_table, run_doctor, strict_result, DoctorOptions};
+use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_isostat_mode, run_isostat, summary_table,
     write_report, IsostatOptions, TopologyMode,
@@ -20,7 +21,7 @@ use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  init      Write a starter sayuki.toml task file\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -73,6 +74,12 @@ fn print_doctor_help() {
     );
     println!("      --obabel-bin <COMMAND>  Open Babel executable used by --backend openbabel");
     println!("Doctor also accepts ASE and Open Babel options from 'sayukiclus run'.");
+}
+
+fn print_init_help() {
+    println!(
+        "USAGE:\n  sayukiclus init [TEMPLATE] [OPTIONS]\n\nOPTIONS:\n      --template <NAME>       Template: xtb, crest, ase [default: xtb]\n  -o, --output <PATH>         Output config path [default: sayuki.toml]\n      --force                 Overwrite an existing output file\n      --print                 Print template to stdout instead of writing a file\n  -h, --help                  Show this help\n\nEXAMPLES:\n  sayukiclus init --template xtb\n  sayukiclus init crest -o crest.toml\n  sayukiclus init ase --print"
+    );
 }
 
 fn print_run_worker_help() {
@@ -1365,6 +1372,39 @@ fn parse_run_worker_args(args: &[String]) -> Result<PathBuf> {
     frame_dir.ok_or_else(|| SayukiError::new("run-worker requires --frame-dir"))
 }
 
+fn parse_init_args(args: &[String]) -> Result<InitOptions> {
+    let mut options = InitOptions::default();
+    let mut template_was_set = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_init_help();
+                std::process::exit(0);
+            }
+            "--template" => {
+                options.template =
+                    InitTemplate::parse(&parse_value(args, &mut index, "--template")?)?;
+                template_was_set = true;
+            }
+            "-o" | "--output" => {
+                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--force" => options.force = true,
+            "--print" | "--stdout" => options.print_stdout = true,
+            other if !other.starts_with('-') && !template_was_set => {
+                options.template = InitTemplate::parse(other)?;
+                template_was_set = true;
+            }
+            other => {
+                return Err(SayukiError::new(format!("unknown init option: {}", other)));
+            }
+        }
+        index += 1;
+    }
+    Ok(options)
+}
+
 fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
     let mut options = DoctorOptions {
         config_path: config_path_arg(args)?,
@@ -1402,6 +1442,27 @@ fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
         options.run_options = Some(run_options);
     }
     Ok(options)
+}
+
+fn cmd_init(args: &[String]) -> Result<()> {
+    let options = parse_init_args(args)?;
+    if options.print_stdout {
+        print!("{}", template_text(options.template));
+        return Ok(());
+    }
+    let result = init_project(&options)?;
+    if result.written {
+        println!(
+            "Wrote {} template to {}",
+            result.template.as_str(),
+            result.output_path.display()
+        );
+        println!(
+            "Review with: sayukiclus workflow --config {} --dry-run",
+            result.output_path.display()
+        );
+    }
+    Ok(())
 }
 
 fn cmd_isostat(args: &[String]) -> Result<()> {
@@ -1712,6 +1773,7 @@ fn run() -> Result<()> {
         return Ok(());
     }
     match args[0].as_str() {
+        "init" => cmd_init(&args[1..]),
         "isostat" => cmd_isostat(&args[1..]),
         "run" => cmd_run(&args[1..]),
         "sample" => cmd_sample(&args[1..]),

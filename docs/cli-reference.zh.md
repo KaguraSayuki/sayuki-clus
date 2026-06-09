@@ -35,12 +35,37 @@
 
 | 命令 | 主要作用 | 常见输入 | 常见输出 | 适合场景 |
 | --- | --- | --- | --- | --- |
+| `init` | 写入起始任务文件 | template 名 | `sayuki.toml` | 想从配置模板开始，而不是手写长 CLI 命令。 |
 | `isostat` | 对构象集合聚类、排序、筛选 | `isomers.xyz` | `cluster.xyz` | 已经有优化或采样后的 multi-frame XYZ。 |
 | `run` | 对每个 XYZ frame 跑一次外部程序 | `traj.xyz` | `isomers.xyz` | 逐帧调用 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE 或自定义命令。 |
 | `sample` | 调用一个采样引擎 | `input.xyz` | `sampled.xyz` | 调用 CREST 采样，或用 ASE-MD 脚本生成构象。 |
 | `workflow` | source stage 加 `isostat` | `traj.xyz` 或 `input.xyz` | `cluster.xyz` | 一条命令完成 `run -> isostat` 或 `sample -> isostat`。 |
 | `inspect` | 查看之前的 frame jobs | `.sayukiclus` | 终端表格 | 想知道哪些 frame 成功、失败或被复用。 |
 | `doctor` | 检查环境和计划命令 | config/input | 终端表格 | 上服务器前检查程序、路径和配置。 |
+
+## `init`
+
+`init` 写入一个起始任务文件。它不会调用外部化学程序，也不会覆盖已有文件，除
+非传入 `--force`。
+
+```bash
+sayukiclus init --template xtb
+sayukiclus init crest -o crest.toml
+sayukiclus init ase --print
+```
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--template <NAME>` | `xtb` | 起始配置：`xtb`、`crest` 或 `ase`。也可直接把 template 名作为位置参数。 | 选择当前要跑的第一阶段。 |
+| `-o`, `--output <PATH>` | `sayuki.toml` | 输出任务文件路径。 | 多阶段项目可用 `xtb.toml`、`crest.toml` 或 `ase.toml`。 |
+| `--force` | false | 覆盖已有输出文件。 | 只在确认本地修改不需要保留后使用。 |
+| `--print`, `--stdout` | false | 只打印模板，不写文件。 | 预览模板或交给其他工具处理。 |
+
+写出模板后，先编辑路径和后端设置，再运行：
+
+```bash
+sayukiclus workflow --config sayuki.toml --dry-run
+```
 
 ## `isostat`
 

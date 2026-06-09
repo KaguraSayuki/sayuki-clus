@@ -38,11 +38,11 @@ interop design.
 - `cluster.xyz`: final clustered ensemble from `isostat`.
 - `.sayukiclus/`: local work directories and frame logs.
 
-Treat `sayuki.toml` as the project task file. The recommended daily entry point
-is `sayukiclus workflow --config sayuki.toml --dry-run` to review the plan,
-then `sayukiclus workflow --config sayuki.toml` for the real run. Long CLI
-forms are mainly for one-off overrides, smoke tests, debugging, and wrapper
-scripts.
+Treat `sayuki.toml` as the project task file. Start with
+`sayukiclus init --template xtb`, then use
+`sayukiclus workflow --config sayuki.toml --dry-run` to review the plan and
+`sayukiclus workflow --config sayuki.toml` for the real run. Long CLI forms
+are mainly for one-off overrides, smoke tests, debugging, and wrapper scripts.
 
 ## Development Notes
 

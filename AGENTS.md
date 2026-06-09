@@ -96,6 +96,10 @@ debugging aids, or wrapper internals.
 
 ## Current Capabilities
 
+- `sayukiclus init`: writes starter config-first task files. `--template`
+  accepts `xtb`, `crest`, and `ase`; `-o/--output` selects the target path;
+  existing files are not overwritten unless `--force` is passed; `--print`
+  writes the template to stdout without creating a file.
 - `sayukiclus isostat`: reads multi-frame `isomers.xyz`, clusters structures
   using energy plus sorted distance-matrix fingerprints, computes Boltzmann
   weights, and writes `cluster.xyz`. It also has optional energy-window, RMSD,

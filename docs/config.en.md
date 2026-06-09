@@ -7,12 +7,14 @@ the config, reviews plans with dry-run, resumes work, and applies small
 one-off overrides.
 
 ```bash
-cp examples/sayuki.toml sayuki.toml
+sayukiclus init --template xtb
 sayukiclus workflow --config sayuki.toml --dry-run
 sayukiclus workflow --config sayuki.toml
 ```
 
-Use `examples/sayuki.toml` as a full template.
+Use `sayukiclus init --template crest -o crest.toml` for CREST sampling or
+`sayukiclus init --template ase -o ase.toml` for an ASE bridge stage.
+`examples/sayuki.toml` remains the full all-sections reference template.
 
 For the command-line version of the same options, see
 [CLI Reference](cli-reference.en.md). The CLI reference is the low-level
@@ -61,6 +63,8 @@ stage, and stages are connected by `input` and `output` files. Temporary
 experiments can still be CLI overrides:
 
 ```bash
+sayukiclus init xtb -o xtb.toml
+sayukiclus init crest -o crest.toml
 sayukiclus workflow --config xtb.toml --jobs 32
 sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
 ```

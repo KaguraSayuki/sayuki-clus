@@ -63,8 +63,9 @@ Current next target:
   `sayukiclus workflow --config sayuki.toml --dry-run`.
 - [x] Implement failed-frame recovery: `run --frames`, `run --append`, and
   `workflow --source run` passthrough.
-- [ ] Decide whether the next config-first UX step should be `sayukiclus init`,
-  `sayukiclus recipe`, or wrapper script generation.
+- [x] Decide whether the next config-first UX step should be `sayukiclus init`,
+  `sayukiclus recipe`, or wrapper script generation. Current choice:
+  implement `sayukiclus init` first because it is useful without server access.
 - [x] Add first Slurm/PBS scheduler layer with generated array scripts and
   internal `run-worker` execution.
 - [ ] Validate Slurm/PBS prepare, submit, and collect on a real server.
@@ -390,7 +391,7 @@ sayukiclus isostat --mode cregen
 - [x] Adopt the UX direction: configuration files are the primary task state,
   and CLI flags remain a complete override/debug/script interface.
 - [x] Update README Quick Start to lead with:
-  `cp examples/sayuki.toml sayuki.toml`,
+  `sayukiclus init --template xtb`,
   `sayukiclus workflow --config sayuki.toml --dry-run`, then
   `sayukiclus workflow --config sayuki.toml`.
 - [x] Update docs index pages to point new users at the user guide and
@@ -406,8 +407,9 @@ sayukiclus isostat --mode cregen
   `xtb.toml`, `dft-opt.toml`, `sp.toml`, `crest.toml`, and `ase.toml`.
 - [x] Mark CLI reference pages as complete low-level references rather than
   new-user tutorials.
-- [ ] Add `sayukiclus init --template xtb`.
-- [ ] Add `sayukiclus init --template crest`.
+- [x] Add `sayukiclus init --template xtb`.
+- [x] Add `sayukiclus init --template crest`.
+- [x] Add `sayukiclus init --template ase`.
 - [ ] Add `sayukiclus recipe list`.
 - [ ] Add `sayukiclus recipe write xtb-preopt`.
 - [ ] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
