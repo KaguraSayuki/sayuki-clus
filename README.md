@@ -39,6 +39,7 @@ sayukiclus init --template xtb
 # Or start from a named stage recipe:
 sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
+sayukiclus recipe write orca-opt
 ```
 
 Edit `sayuki.toml` for the current stage, then review the planned commands

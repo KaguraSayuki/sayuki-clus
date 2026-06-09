@@ -103,7 +103,9 @@ debugging aids, or wrapper internals.
 - `sayukiclus recipe`: lists and writes named stage recipes. `recipe list`
   shows available recipes. `recipe write xtb-preopt` writes an xTB
   preoptimization task file, and `recipe write crest-sample` writes a CREST
-  sampling task file; both use staged output paths under `outputs/`.
+  sampling task file. `recipe write orca-opt` writes an ORCA DFT optimization
+  task file that reads `outputs/cluster.xtb.xyz`; all recipes use staged output
+  paths under `outputs/`.
   Recipe writes follow the same no-overwrite-by-default, `--force`, and
   `--print` behavior as `init`.
 - `sayukiclus script write`: writes Linux/POSIX shell wrappers around

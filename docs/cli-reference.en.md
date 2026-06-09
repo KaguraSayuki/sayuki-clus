@@ -82,6 +82,7 @@ recommended review flow.
 sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
+sayukiclus recipe write orca-opt
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -92,6 +93,7 @@ Available recipes:
 | --- | --- | --- |
 | `xtb-preopt` | `xtb-preopt.toml` | xTB preoptimization followed by CREGEN-like `isostat` cleanup. |
 | `crest-sample` | `crest-sample.toml` | CREST conformer sampling followed by CREGEN-like `isostat` cleanup. |
+| `orca-opt` | `orca-opt.toml` | ORCA DFT optimization followed by CREGEN-like `isostat` cleanup. |
 
 Write options:
 

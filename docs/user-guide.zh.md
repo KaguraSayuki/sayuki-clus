@@ -60,8 +60,10 @@ section 的完整参考模板。
 ```bash
 sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
+sayukiclus recipe write orca-opt -o dft-opt.toml
 sayukiclus workflow --config xtb-preopt.toml --dry-run
 sayukiclus workflow --config crest-sample.toml --dry-run
+sayukiclus workflow --config dft-opt.toml --dry-run
 ```
 
 上 Linux 服务器时，可以生成一个小 wrapper，把阶段固定成一个项目命令：

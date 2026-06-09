@@ -6,6 +6,7 @@ use std::path::PathBuf;
 pub enum Recipe {
     XtbPreopt,
     CrestSample,
+    OrcaOpt,
 }
 
 impl Recipe {
@@ -13,6 +14,7 @@ impl Recipe {
         match raw.to_ascii_lowercase().replace('_', "-").as_str() {
             "xtb-preopt" | "xtb" | "preopt" | "xtb-prescreen" => Ok(Self::XtbPreopt),
             "crest-sample" | "crest-sampling" | "crest" | "sample-crest" => Ok(Self::CrestSample),
+            "orca-opt" | "orca-dft-opt" | "dft-opt" | "dft" => Ok(Self::OrcaOpt),
             _ => Err(SayukiError::new(format!(
                 "unknown recipe {}; run 'sayukiclus recipe list'",
                 raw
@@ -24,6 +26,7 @@ impl Recipe {
         match self {
             Self::XtbPreopt => "xtb-preopt",
             Self::CrestSample => "crest-sample",
+            Self::OrcaOpt => "orca-opt",
         }
     }
 
@@ -31,6 +34,7 @@ impl Recipe {
         match self {
             Self::XtbPreopt => "xTB preoptimization followed by CREGEN-like isostat cleanup",
             Self::CrestSample => "CREST conformer sampling followed by CREGEN-like isostat cleanup",
+            Self::OrcaOpt => "ORCA DFT optimization followed by CREGEN-like isostat cleanup",
         }
     }
 
@@ -38,6 +42,7 @@ impl Recipe {
         match self {
             Self::XtbPreopt => "xtb-preopt.toml",
             Self::CrestSample => "crest-sample.toml",
+            Self::OrcaOpt => "orca-opt.toml",
         }
     }
 }
@@ -58,13 +63,14 @@ pub struct RecipeWriteResult {
 }
 
 pub fn all_recipes() -> &'static [Recipe] {
-    &[Recipe::XtbPreopt, Recipe::CrestSample]
+    &[Recipe::XtbPreopt, Recipe::CrestSample, Recipe::OrcaOpt]
 }
 
 pub fn recipe_text(recipe: Recipe) -> &'static str {
     match recipe {
         Recipe::XtbPreopt => XTB_PREOPT_RECIPE,
         Recipe::CrestSample => CREST_SAMPLE_RECIPE,
+        Recipe::OrcaOpt => ORCA_OPT_RECIPE,
     }
 }
 
@@ -201,6 +207,58 @@ pca = true
 pca_components = 2
 "#;
 
+const ORCA_OPT_RECIPE: &str = r#"# SayukiClus recipe: orca-opt
+# Purpose: refine xTB-selected structures with ORCA DFT optimization, then
+# perform CREGEN-like ensemble cleanup into outputs/cluster.orca.xyz.
+#
+# Review with:
+#   sayukiclus workflow --config orca-opt.toml --dry-run
+
+[workflow]
+source = "run"
+output = "outputs/cluster.orca.xyz"
+isomers_output = "outputs/isomers.orca.xyz"
+report = "outputs/isostat.orca.txt"
+
+[run]
+input = "outputs/cluster.xtb.xyz"
+output = "outputs/isomers.orca.xyz"
+backend = "orca"
+workdir = ".sayukiclus/orca-opt"
+jobs = 4
+resume = true
+# For failed-frame recovery after `sayukiclus inspect --failed`:
+# frames = "2,4-6"
+# append = true
+
+[orca]
+bin = "orca"
+input = "orca.inp"
+keywords = "B97-3c Opt XYZFILE"
+pal = 4
+# blocks = "%maxcore 2000"
+
+[isostat]
+mode = "cregen"
+energy_window = 3.0
+rmsd_thresh = 0.20
+report = "outputs/isostat.orca.txt"
+pca = true
+pca_components = 2
+
+[scheduler]
+kind = "local"
+# kind = "slurm"
+# array_throttle = 16
+# queue = "cpu"
+# account = "project"
+# time = "08:00:00"
+# mem = "12G"
+# cpus_per_task = 4
+# prelude = "module load orca"
+# bin = "/path/to/sayukiclus"
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,7 +272,9 @@ mod tests {
             Recipe::parse("crest_sampling").unwrap(),
             Recipe::CrestSample
         );
-        assert!(Recipe::parse("dft-opt").is_err());
+        assert_eq!(Recipe::parse("dft-opt").unwrap(), Recipe::OrcaOpt);
+        assert_eq!(Recipe::parse("orca-dft-opt").unwrap(), Recipe::OrcaOpt);
+        assert!(Recipe::parse("gaussian-opt").is_err());
     }
 
     #[test]
@@ -224,6 +284,8 @@ mod tests {
         assert!(table.contains("xtb-preopt.toml"));
         assert!(table.contains("crest-sample"));
         assert!(table.contains("crest-sample.toml"));
+        assert!(table.contains("orca-opt"));
+        assert!(table.contains("orca-opt.toml"));
     }
 
     #[test]
@@ -238,5 +300,8 @@ mod tests {
         assert!(recipe_text(Recipe::XtbPreopt).contains("[scheduler]"));
         assert!(recipe_text(Recipe::CrestSample).contains("source = \"sample\""));
         assert!(recipe_text(Recipe::CrestSample).contains("[crest]"));
+        assert!(recipe_text(Recipe::OrcaOpt).contains("backend = \"orca\""));
+        assert!(recipe_text(Recipe::OrcaOpt).contains("[orca]"));
+        assert!(recipe_text(Recipe::OrcaOpt).contains("[scheduler]"));
     }
 }

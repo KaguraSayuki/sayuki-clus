@@ -14,10 +14,11 @@ sayukiclus workflow --config sayuki.toml
 
 Use `sayukiclus init --template crest -o crest.toml` for CREST sampling or
 `sayukiclus init --template ase -o ase.toml` for an ASE bridge stage.
-For named xTB preoptimization or CREST sampling stages, use
-`sayukiclus recipe write xtb-preopt` or
-`sayukiclus recipe write crest-sample`. `examples/sayuki.toml` remains the
-full all-sections reference template.
+For named xTB preoptimization, CREST sampling, or ORCA DFT optimization stages,
+use `sayukiclus recipe write xtb-preopt`,
+`sayukiclus recipe write crest-sample`, or
+`sayukiclus recipe write orca-opt`. `examples/sayuki.toml` remains the full
+all-sections reference template.
 
 For the command-line version of the same options, see
 [CLI Reference](cli-reference.en.md). The CLI reference is the low-level
@@ -70,8 +71,10 @@ sayukiclus init xtb -o xtb.toml
 sayukiclus init crest -o crest.toml
 sayukiclus recipe write xtb-preopt -o xtb-preopt.toml
 sayukiclus recipe write crest-sample -o crest-sample.toml
+sayukiclus recipe write orca-opt -o dft-opt.toml
 sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 sayukiclus script write --config crest-sample.toml --output run-crest.sh
+sayukiclus script write --config dft-opt.toml --output run-dft.sh
 sayukiclus workflow --config xtb.toml --jobs 32
 sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
 ```

@@ -78,6 +78,7 @@ sayukiclus workflow --config sayuki.toml --dry-run
 sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
+sayukiclus recipe write orca-opt
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -88,6 +89,7 @@ sayukiclus recipe write xtb-preopt --print
 | --- | --- | --- |
 | `xtb-preopt` | `xtb-preopt.toml` | xTB 预优化后接 CREGEN-like `isostat` 清理。 |
 | `crest-sample` | `crest-sample.toml` | CREST 构象采样后接 CREGEN-like `isostat` 清理。 |
+| `orca-opt` | `orca-opt.toml` | ORCA DFT 优化后接 CREGEN-like `isostat` 清理。 |
 
 写入选项：
 
