@@ -413,6 +413,7 @@ sayukiclus isostat --mode cregen
 - [x] Add `sayukiclus init --template ase`.
 - [x] Add `sayukiclus recipe list`.
 - [x] Add `sayukiclus recipe write xtb-preopt`.
+- [x] Add `sayukiclus recipe write crest-sample`.
 - [x] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
 - [x] Keep generated wrapper scripts Linux/POSIX-only while the packaged
   production target is Linux servers; do not add Windows batch/PowerShell

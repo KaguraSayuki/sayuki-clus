@@ -109,6 +109,8 @@ fn cli_recipe_lists_available_recipes() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("xtb-preopt"));
     assert!(stdout.contains("xtb-preopt.toml"));
+    assert!(stdout.contains("crest-sample"));
+    assert!(stdout.contains("crest-sample.toml"));
 }
 
 #[test]
@@ -155,6 +157,36 @@ fn cli_recipe_write_xtb_preopt_and_refuses_overwrite() {
 }
 
 #[test]
+fn cli_recipe_write_crest_sample_dry_runs_workflow() {
+    let dir = temp_dir("cli-recipe-crest-sample");
+    fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "crest-sample"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let config = dir.join("crest-sample.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(text.contains("source = \"sample\""));
+    assert!(text.contains("outputs/sampled.crest.xyz"));
+    assert!(text.contains("workdir = \".sayukiclus/crest-sample\""));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["workflow", "--config", "crest-sample.toml", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(stdout.contains("Dry run: CREST sampling"));
+    assert!(stdout.contains("Workflow source: sample"));
+    assert!(stdout.contains("outputs/cluster.crest.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_recipe_write_supports_output_and_print() {
     let dir = temp_dir("cli-recipe-print");
     let output = Command::new(bin())
@@ -167,13 +199,13 @@ fn cli_recipe_write_supports_output_and_print() {
 
     let printed = Command::new(bin())
         .current_dir(&dir)
-        .args(["recipe", "write", "xtb-preopt", "--print"])
+        .args(["recipe", "write", "crest-sample", "--print"])
         .output()
         .unwrap();
     assert!(printed.status.success());
     let stdout = String::from_utf8_lossy(&printed.stdout);
-    assert!(stdout.contains("SayukiClus recipe: xtb-preopt"));
-    assert!(!dir.join("xtb-preopt.toml").exists());
+    assert!(stdout.contains("SayukiClus recipe: crest-sample"));
+    assert!(!dir.join("crest-sample.toml").exists());
     let _ = fs::remove_dir_all(dir);
 }
 

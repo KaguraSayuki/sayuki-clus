@@ -101,8 +101,9 @@ debugging aids, or wrapper internals.
   existing files are not overwritten unless `--force` is passed; `--print`
   writes the template to stdout without creating a file.
 - `sayukiclus recipe`: lists and writes named stage recipes. `recipe list`
-  shows available recipes, and `recipe write xtb-preopt` writes an xTB
-  preoptimization task file with staged output paths under `outputs/`.
+  shows available recipes. `recipe write xtb-preopt` writes an xTB
+  preoptimization task file, and `recipe write crest-sample` writes a CREST
+  sampling task file; both use staged output paths under `outputs/`.
   Recipe writes follow the same no-overwrite-by-default, `--force`, and
   `--print` behavior as `init`.
 - `sayukiclus script write`: writes Linux/POSIX shell wrappers around

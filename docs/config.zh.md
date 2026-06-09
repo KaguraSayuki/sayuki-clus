@@ -11,9 +11,10 @@ sayukiclus workflow --config sayuki.toml
 ```
 
 CREST 采样阶段可用 `sayukiclus init --template crest -o crest.toml`，ASE bridge
-阶段可用 `sayukiclus init --template ase -o ase.toml`。命名的 xTB 预优化阶段
-可用 `sayukiclus recipe write xtb-preopt`。`examples/sayuki.toml` 仍保留为包
-含全部 section 的参考模板。
+阶段可用 `sayukiclus init --template ase -o ase.toml`。命名的 xTB 预优化或
+CREST 采样阶段可用 `sayukiclus recipe write xtb-preopt` 或
+`sayukiclus recipe write crest-sample`。`examples/sayuki.toml` 仍保留为包含全部
+section 的参考模板。
 
 同一组选项的命令行形式见 [CLI 参考](cli-reference.zh.md)。CLI 参考是低层接口
 说明，不建议新用户把长命令当作主要工作方式。
@@ -58,7 +59,9 @@ ase.toml       # ASE/MLFF 桥接实验
 sayukiclus init xtb -o xtb.toml
 sayukiclus init crest -o crest.toml
 sayukiclus recipe write xtb-preopt -o xtb-preopt.toml
+sayukiclus recipe write crest-sample -o crest-sample.toml
 sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
+sayukiclus script write --config crest-sample.toml --output run-crest.sh
 sayukiclus workflow --config xtb.toml --jobs 32
 sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
 ```

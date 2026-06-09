@@ -39,7 +39,7 @@ Top-level options:
 | Command | Main purpose | Typical input | Typical output | Use when |
 | --- | --- | --- | --- | --- |
 | `init` | Write a starter task file | template name | `sayuki.toml` | You want to start from config-first templates instead of a long CLI command. |
-| `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization. |
+| `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization or CREST sampling. |
 | `script` | Write Linux/POSIX wrapper scripts | task file | shell script | You want a repeatable project command around `workflow --config`. |
 | `isostat` | Cluster and sort an ensemble | `isomers.xyz` | `cluster.xyz` | You already have optimized or sampled structures. |
 | `run` | Run one job per XYZ frame | `traj.xyz` | `isomers.xyz` | You need xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, or a custom command per frame. |
@@ -81,6 +81,7 @@ recommended review flow.
 ```bash
 sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
+sayukiclus recipe write crest-sample
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -90,6 +91,7 @@ Available recipes:
 | Recipe | Default output | Purpose |
 | --- | --- | --- |
 | `xtb-preopt` | `xtb-preopt.toml` | xTB preoptimization followed by CREGEN-like `isostat` cleanup. |
+| `crest-sample` | `crest-sample.toml` | CREST conformer sampling followed by CREGEN-like `isostat` cleanup. |
 
 Write options:
 

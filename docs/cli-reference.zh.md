@@ -36,7 +36,7 @@
 | 命令 | 主要作用 | 常见输入 | 常见输出 | 适合场景 |
 | --- | --- | --- | --- | --- |
 | `init` | 写入起始任务文件 | template 名 | `sayuki.toml` | 想从配置模板开始，而不是手写长 CLI 命令。 |
-| `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化。 |
+| `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化或 CREST 采样。 |
 | `script` | 写入 Linux/POSIX wrapper 脚本 | 任务文件 | shell 脚本 | 想把 `workflow --config` 固定成一个项目命令。 |
 | `isostat` | 对构象集合聚类、排序、筛选 | `isomers.xyz` | `cluster.xyz` | 已经有优化或采样后的 multi-frame XYZ。 |
 | `run` | 对每个 XYZ frame 跑一次外部程序 | `traj.xyz` | `isomers.xyz` | 逐帧调用 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE 或自定义命令。 |
@@ -77,6 +77,7 @@ sayukiclus workflow --config sayuki.toml --dry-run
 ```bash
 sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
+sayukiclus recipe write crest-sample
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -86,6 +87,7 @@ sayukiclus recipe write xtb-preopt --print
 | Recipe | 默认输出 | 用途 |
 | --- | --- | --- |
 | `xtb-preopt` | `xtb-preopt.toml` | xTB 预优化后接 CREGEN-like `isostat` 清理。 |
+| `crest-sample` | `crest-sample.toml` | CREST 构象采样后接 CREGEN-like `isostat` 清理。 |
 
 写入选项：
 

@@ -33,7 +33,8 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 
 推荐把 `sayuki.toml` 当作项目任务文件：先用
 `sayukiclus init --template xtb` 生成起始配置，或用
-`sayukiclus recipe write xtb-preopt` 写入阶段配方；再用
+`sayukiclus recipe write xtb-preopt` / `sayukiclus recipe write crest-sample`
+写入阶段配方；再用
 `sayukiclus workflow --config <task-file> --dry-run` 审核计划，最后用
 `sayukiclus workflow --config <task-file>` 正式执行。Linux/POSIX wrapper 用
 `sayukiclus script write` 生成。CLI 长参数主要用于一次性覆盖、smoke test、调

@@ -38,6 +38,7 @@ Create a project-local task file:
 sayukiclus init --template xtb
 # Or start from a named stage recipe:
 sayukiclus recipe write xtb-preopt
+sayukiclus recipe write crest-sample
 ```
 
 Edit `sayuki.toml` for the current stage, then review the planned commands

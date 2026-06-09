@@ -55,11 +55,13 @@ CREST 采样阶段可用 `sayukiclus init crest -o crest.toml`，ASE bridge 阶�
 `sayukiclus init ase -o ase.toml`。`examples/sayuki.toml` 仍保留为包含主要
 section 的完整参考模板。
 
-如果需要带阶段化输出名的 xTB 预优化配方：
+如果需要带阶段化输出名的任务配方：
 
 ```bash
 sayukiclus recipe write xtb-preopt
+sayukiclus recipe write crest-sample
 sayukiclus workflow --config xtb-preopt.toml --dry-run
+sayukiclus workflow --config crest-sample.toml --dry-run
 ```
 
 上 Linux 服务器时，可以生成一个小 wrapper，把阶段固定成一个项目命令：

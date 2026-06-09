@@ -5,12 +5,14 @@ use std::path::PathBuf;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recipe {
     XtbPreopt,
+    CrestSample,
 }
 
 impl Recipe {
     pub fn parse(raw: &str) -> Result<Self> {
-        match raw.to_ascii_lowercase().as_str() {
+        match raw.to_ascii_lowercase().replace('_', "-").as_str() {
             "xtb-preopt" | "xtb" | "preopt" | "xtb-prescreen" => Ok(Self::XtbPreopt),
+            "crest-sample" | "crest-sampling" | "crest" | "sample-crest" => Ok(Self::CrestSample),
             _ => Err(SayukiError::new(format!(
                 "unknown recipe {}; run 'sayukiclus recipe list'",
                 raw
@@ -21,18 +23,21 @@ impl Recipe {
     pub fn name(self) -> &'static str {
         match self {
             Self::XtbPreopt => "xtb-preopt",
+            Self::CrestSample => "crest-sample",
         }
     }
 
     pub fn summary(self) -> &'static str {
         match self {
             Self::XtbPreopt => "xTB preoptimization followed by CREGEN-like isostat cleanup",
+            Self::CrestSample => "CREST conformer sampling followed by CREGEN-like isostat cleanup",
         }
     }
 
     pub fn default_output(self) -> &'static str {
         match self {
             Self::XtbPreopt => "xtb-preopt.toml",
+            Self::CrestSample => "crest-sample.toml",
         }
     }
 }
@@ -53,12 +58,13 @@ pub struct RecipeWriteResult {
 }
 
 pub fn all_recipes() -> &'static [Recipe] {
-    &[Recipe::XtbPreopt]
+    &[Recipe::XtbPreopt, Recipe::CrestSample]
 }
 
 pub fn recipe_text(recipe: Recipe) -> &'static str {
     match recipe {
         Recipe::XtbPreopt => XTB_PREOPT_RECIPE,
+        Recipe::CrestSample => CREST_SAMPLE_RECIPE,
     }
 }
 
@@ -152,6 +158,49 @@ kind = "local"
 # bin = "/path/to/sayukiclus"
 "#;
 
+const CREST_SAMPLE_RECIPE: &str = r#"# SayukiClus recipe: crest-sample
+# Purpose: run CREST conformer sampling, then perform CREGEN-like ensemble
+# cleanup into outputs/cluster.crest.xyz.
+#
+# Review with:
+#   sayukiclus workflow --config crest-sample.toml --dry-run
+
+[workflow]
+source = "sample"
+output = "outputs/cluster.crest.xyz"
+sample_output = "outputs/sampled.crest.xyz"
+report = "outputs/isostat.crest.txt"
+
+[sample]
+input = "input.xyz"
+output = "outputs/sampled.crest.xyz"
+engine = "crest"
+workdir = ".sayukiclus/crest-sample"
+threads = 8
+charge = 0
+uhf = 0
+collect = "conformers"
+resume = true
+# collect = "both"
+# conformers_output = "outputs/sampled.crest.conformers.xyz"
+# rotamers_output = "outputs/sampled.crest.rotamers.xyz"
+
+[crest]
+bin = "crest"
+runtype = "v3"
+# input = "crest.toml"
+# cinp = "constraints.inp"
+# args = "--gfn2 --gbsa h2o"
+
+[isostat]
+mode = "cregen"
+energy_window = 6.0
+rmsd_thresh = 0.25
+report = "outputs/isostat.crest.txt"
+pca = true
+pca_components = 2
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,22 +209,34 @@ mod tests {
     fn parses_recipe_aliases() {
         assert_eq!(Recipe::parse("xtb").unwrap(), Recipe::XtbPreopt);
         assert_eq!(Recipe::parse("xtb-prescreen").unwrap(), Recipe::XtbPreopt);
+        assert_eq!(Recipe::parse("crest").unwrap(), Recipe::CrestSample);
+        assert_eq!(
+            Recipe::parse("crest_sampling").unwrap(),
+            Recipe::CrestSample
+        );
         assert!(Recipe::parse("dft-opt").is_err());
     }
 
     #[test]
-    fn list_includes_xtb_preopt() {
+    fn list_includes_named_recipes() {
         let table = recipe_list_table();
         assert!(table.contains("xtb-preopt"));
         assert!(table.contains("xtb-preopt.toml"));
+        assert!(table.contains("crest-sample"));
+        assert!(table.contains("crest-sample.toml"));
     }
 
     #[test]
-    fn xtb_preopt_recipe_has_expected_sections() {
-        let text = recipe_text(Recipe::XtbPreopt);
-        assert!(text.contains("[workflow]"));
-        assert!(text.contains("[run]"));
-        assert!(text.contains("[xtb]"));
-        assert!(text.contains("[scheduler]"));
+    fn recipes_have_expected_sections() {
+        for recipe in all_recipes() {
+            let text = recipe_text(*recipe);
+            assert!(text.contains("[workflow]"));
+            assert!(text.contains("[isostat]"));
+        }
+        assert!(recipe_text(Recipe::XtbPreopt).contains("[run]"));
+        assert!(recipe_text(Recipe::XtbPreopt).contains("[xtb]"));
+        assert!(recipe_text(Recipe::XtbPreopt).contains("[scheduler]"));
+        assert!(recipe_text(Recipe::CrestSample).contains("source = \"sample\""));
+        assert!(recipe_text(Recipe::CrestSample).contains("[crest]"));
     }
 }

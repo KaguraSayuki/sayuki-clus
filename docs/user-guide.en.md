@@ -58,11 +58,13 @@ Use `sayukiclus init crest -o crest.toml` for a CREST sampling stage, or
 `examples/sayuki.toml` file remains a full reference template with all major
 sections.
 
-For a named xTB preoptimization stage with staged output names, use:
+For named stages with staged output names, use recipes:
 
 ```bash
 sayukiclus recipe write xtb-preopt
+sayukiclus recipe write crest-sample
 sayukiclus workflow --config xtb-preopt.toml --dry-run
+sayukiclus workflow --config crest-sample.toml --dry-run
 ```
 
 For Linux server work, write a small wrapper so the stage has one stable
