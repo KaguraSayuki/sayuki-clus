@@ -20,9 +20,9 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 
 `v0.2.0-alpha.1` 是已发布的 prerelease，用于工作流审查和 smoke test。它已经
 实现主流程 `traj.xyz -> isomers.xyz -> cluster.xyz`、失败 frame 回炉、CREST
-风格采样结果收集、第一批后端 adapter，以及第一版 ORCA RRHO 热化学回写路径。
-下一阶段是配置优先 UX 打磨和生产验证：服务器 release 验证、生成器设计和更完
-整的热化学 parity。
+风格采样结果收集、第一批后端 adapter，以及第一版 ORCA/Gaussian RRHO 热化学
+回写路径。下一阶段是配置优先 UX 打磨和生产验证：服务器 release 验证、生成器
+设计和更完整的热化学 parity。
 
 ## 文件约定
 
@@ -50,5 +50,5 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 - [AGENTS](../AGENTS.md) 记录实现约定。
 - [Release Notes](releases/v0.2.0-alpha.1.md) 记录当前 prerelease。
 - [gentor/genmer 设计草案](generator-design.zh.md) 记录未来生成器边界。
-- [热化学互操作设计草案](thermochemistry-interop.zh.md) 记录当前 ORCA RRHO
-  回写路径和剩余 Shermo/free-energy 边界。
+- [热化学互操作设计草案](thermochemistry-interop.zh.md) 记录当前
+  ORCA/Gaussian RRHO 回写路径和剩余 Shermo/free-energy 边界。

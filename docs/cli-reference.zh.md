@@ -39,7 +39,7 @@
 | `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化或 CREST 采样。 |
 | `script` | 写入 Linux/POSIX wrapper 脚本 | 任务文件 | shell 脚本 | 想把 `workflow --config` 固定成一个项目命令。 |
 | `isostat` | 对构象集合聚类、排序、筛选 | `isomers.xyz` | `cluster.xyz` | 已经有优化或采样后的 multi-frame XYZ。 |
-| `thermo` | 写回热化学标签 | ORCA 频率 XYZ/log | `isomers.free-energy.xyz` | 需要内置的第一版 Shermo-like ORCA RRHO 自由能回写。 |
+| `thermo` | 写回热化学标签 | ORCA/Gaussian 频率 XYZ/log | `isomers.free-energy.xyz` | 需要内置的第一版 Shermo-like RRHO 自由能回写。 |
 | `run` | 对每个 XYZ frame 跑一次外部程序 | `traj.xyz` | `isomers.xyz` | 逐帧调用 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE 或自定义命令。 |
 | `sample` | 调用一个采样引擎 | `input.xyz` | `sampled.xyz` | 调用 CREST 采样，或用 ASE-MD 脚本生成构象。 |
 | `workflow` | source stage 加 `isostat` | `traj.xyz` 或 `input.xyz` | `cluster.xyz` | 一条命令完成 `run -> isostat` 或 `sample -> isostat`。 |
@@ -176,25 +176,29 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 
 ## `thermo`
 
-`thermo` 执行第一版 Shermo-like 热化学计算。当前 engine 是 `orca`：读取 ORCA
-频率任务的 `run.log`，按理想气体 RRHO 项计算，并把 `ZPE=`、`U=`、`H=`、
-`G=`、`S=`、`T=`、`P=`、`freq_scale=` 和 `thermo_model=RRHO` 等标签写入
-XYZ comment。后续 `isostat --energy-key G` 就可以按自由能排序。
+`thermo` 执行第一版 Shermo-like 热化学计算。当前 engine 支持 `orca` 和
+`gaussian`：读取频率任务的 `run.log`，按理想气体 RRHO 项计算，并把 `ZPE=`、
+`U=`、`H=`、`G=`、`S=`、`T=`、`P=`、`freq_scale=`、
+`thermo_engine=...` 和 `thermo_model=RRHO` 等标签写入 XYZ comment。后续
+`isostat --energy-key G` 就可以按自由能排序。
 
-这是为了打通工作流的独立子集，不是完整 Shermo parity。更多输入程序、
-quasi-harmonic/free-rotor 模型和经过验证的低频处理仍是后续工作。
+这是为了打通工作流的独立子集，不是完整 Shermo parity。解析范围在本项目中固
+定为 ORCA/Gaussian；quasi-harmonic/free-rotor 模型和经过验证的低频处理仍是
+后续工作。
 
 ```bash
 sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-energy.xyz
+sayukiclus thermo gaussian -i outputs/isomers.gaussian-freq.xyz --workdir .sayukiclus/gaussian-freq -o outputs/isomers.gaussian-free-energy.xyz
 sayukiclus shermo orca --config final-free-energy.toml --dry-run
 ```
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
+| 位置参数 engine | 生成配方默认为 `orca` | 频率日志 parser：`orca` 或 `gaussian`。 | Gaussian 频率日志使用 `gaussian`。 |
 | `--config <PATH>` | 无 | 先加载 `[thermo]` 配置，再用 CLI 覆盖。 | 使用 `final-free-energy.toml` 配方。 |
-| `-i`, `--input <PATH>` | `outputs/isomers.orca-freq.xyz` | ORCA 频率阶段得到的 XYZ。 | 通常来自 `recipe write orca-freq`。 |
+| `-i`, `--input <PATH>` | `outputs/isomers.orca-freq.xyz` | 频率阶段得到的 XYZ。 | 通常来自 `recipe write orca-freq`；Gaussian 需要显式指定。 |
 | `-o`, `--output <PATH>` | `outputs/isomers.free-energy.xyz` | 带热化学标签的 XYZ。 | 后续交给 `isostat --energy-key G`。 |
-| `--workdir <PATH>` | `.sayukiclus/orca-freq` | 包含 `frame_000001/run.log` 等日志的工作根目录。 | 与 ORCA 频率阶段 workdir 一致。 |
+| `--workdir <PATH>` | `.sayukiclus/orca-freq` | 包含 `frame_000001/run.log` 等日志的工作根目录。 | 与频率阶段 workdir 一致。 |
 | `--log-pattern <TEXT>` | 由 `--workdir` 派生 | 日志路径模板，支持 `{index}`、`{index:06}`、`{frame}` 或 `{source_index}`。 | 日志不在 SayukiClus frame 目录中时使用。 |
 | `-T`, `--temperature <K>` | `298.15` | 热化学温度。 | 与目标标准态校正一致。 |
 | `--pressure <ATM>` | `1.0` | 理想气体压力。 | 所有 frame 保持同一压力。 |
@@ -507,8 +511,9 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 
 - `--source run` 时的所有 `run` 核心和 backend 选项。
 - `--source sample` 时的所有 `sample` 选项。
-- `--source thermo` 时的热化学选项，包括 `--thermo-output`、`--log-pattern`、
-  `-T`、`--pressure`、`--freq-scale`、`--freq-floor` 和 `--symmetry`。
+- `--source thermo` 时的热化学选项，包括 `--thermo-engine`、`--thermo-output`、
+  `--log-pattern`、`-T`、`--pressure`、`--freq-scale`、`--freq-floor` 和
+  `--symmetry`。
 - 最终聚类阶段的所有 `isostat` 选项；`--source isostat` 时只启用这些后处理选项。
 
 如果中间 `isomers.xyz` 或 `sampled.xyz` 需要人工检查、删改或重命名，建议分开跑

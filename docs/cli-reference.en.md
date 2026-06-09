@@ -42,7 +42,7 @@ Top-level options:
 | `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization or CREST sampling. |
 | `script` | Write Linux/POSIX wrapper scripts | task file | shell script | You want a repeatable project command around `workflow --config`. |
 | `isostat` | Cluster and sort an ensemble | `isomers.xyz` | `cluster.xyz` | You already have optimized or sampled structures. |
-| `thermo` | Write thermochemistry labels | ORCA frequency XYZ/logs | `isomers.free-energy.xyz` | You want the first built-in Shermo-like ORCA RRHO free-energy write-back. |
+| `thermo` | Write thermochemistry labels | ORCA/Gaussian frequency XYZ/logs | `isomers.free-energy.xyz` | You want the first built-in Shermo-like RRHO free-energy write-back. |
 | `run` | Run one job per XYZ frame | `traj.xyz` | `isomers.xyz` | You need xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, or a custom command per frame. |
 | `sample` | Run one sampling engine | `input.xyz` | `sampled.xyz` | You want CREST conformers/rotamers or an ASE-MD sampling script. |
 | `workflow` | Source stage plus `isostat` | `traj.xyz` or `input.xyz` | `cluster.xyz` | You want one command for `run -> isostat` or `sample -> isostat`. |
@@ -181,27 +181,30 @@ Recommended scenarios:
 
 ## `thermo`
 
-`thermo` computes a first Shermo-like thermochemistry pass. The current engine
-is `orca`: it reads ORCA frequency `run.log` files, applies ideal-gas RRHO
-terms, writes `ZPE=`, `U=`, `H=`, `G=`, `S=`, `T=`, `P=`, `freq_scale=`, and
-`thermo_model=RRHO` labels into XYZ comments, and keeps `G` available for
-`isostat --energy-key G`.
+`thermo` computes a first Shermo-like thermochemistry pass. The current engines
+are `orca` and `gaussian`: it reads frequency `run.log` files, applies
+ideal-gas RRHO terms, writes `ZPE=`, `U=`, `H=`, `G=`, `S=`, `T=`, `P=`,
+`freq_scale=`, `thermo_engine=...`, and `thermo_model=RRHO` labels into XYZ
+comments, and keeps `G` available for `isostat --energy-key G`.
 
 This is an independent subset for workflow integration, not full Shermo
-parity. Additional input programs, quasi-harmonic/free-rotor models, and
-validated low-frequency treatments remain future work.
+parity. Parser scope is intentionally limited to ORCA/Gaussian for this
+project; quasi-harmonic/free-rotor models and validated low-frequency
+treatments remain future work.
 
 ```bash
 sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-energy.xyz
+sayukiclus thermo gaussian -i outputs/isomers.gaussian-freq.xyz --workdir .sayukiclus/gaussian-freq -o outputs/isomers.gaussian-free-energy.xyz
 sayukiclus shermo orca --config final-free-energy.toml --dry-run
 ```
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
+| positional engine | `orca` in generated recipes | Frequency log parser: `orca` or `gaussian`. | Use `gaussian` for Gaussian frequency logs with `Frequencies --` lines. |
 | `--config <PATH>` | none | Load `[thermo]` config before CLI overrides. | Use the generated `final-free-energy.toml` recipe. |
-| `-i`, `--input <PATH>` | `outputs/isomers.orca-freq.xyz` | XYZ from the ORCA frequency stage. | Normally produced by `recipe write orca-freq`. |
+| `-i`, `--input <PATH>` | `outputs/isomers.orca-freq.xyz` | XYZ from the frequency stage. | Normally produced by `recipe write orca-freq`; set explicitly for Gaussian. |
 | `-o`, `--output <PATH>` | `outputs/isomers.free-energy.xyz` | XYZ with thermochemistry labels. | Feed into `isostat --energy-key G`. |
-| `--workdir <PATH>` | `.sayukiclus/orca-freq` | Work root containing `frame_000001/run.log`, etc. | Match the ORCA frequency stage workdir. |
+| `--workdir <PATH>` | `.sayukiclus/orca-freq` | Work root containing `frame_000001/run.log`, etc. | Match the frequency stage workdir. |
 | `--log-pattern <TEXT>` | derived from `--workdir` | Log path pattern with `{index}`, `{index:06}`, `{frame}`, or `{source_index}` placeholders. | Use if logs live outside SayukiClus frame directories. |
 | `-T`, `--temperature <K>` | `298.15` | Thermochemistry temperature. | Match the intended standard-state correction. |
 | `--pressure <ATM>` | `1.0` | Ideal-gas pressure. | Use the same pressure across all frames. |
@@ -528,9 +531,9 @@ output, or resource overrides.
 
 - All `run` core and backend options when `--source run`.
 - All `sample` options when `--source sample`.
-- Thermochemistry options from `thermo orca` when `--source thermo`, including
-  `--thermo-output`, `--log-pattern`, `-T`, `--pressure`, `--freq-scale`,
-  `--freq-floor`, and `--symmetry`.
+- Thermochemistry options from `thermo` when `--source thermo`, including
+  `--thermo-engine`, `--thermo-output`, `--log-pattern`, `-T`, `--pressure`,
+  `--freq-scale`, `--freq-floor`, and `--symmetry`.
 - All `isostat` options for the final clustering stage; with `--source isostat`,
   these are the only active workflow options.
 

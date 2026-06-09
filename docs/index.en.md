@@ -26,7 +26,7 @@ reviewed together with code.
 `v0.2.0-alpha.1` is a published prerelease for workflow review and smoke
 testing. It implements the main `traj.xyz -> isomers.xyz -> cluster.xyz` loop,
 failed-frame recovery, CREST-style sampling collection, first backend
-adapters, and a first ORCA RRHO thermochemistry write-back path. The next
+adapters, and a first ORCA/Gaussian RRHO thermochemistry write-back path. The next
 target is config-first UX hardening plus production validation: server release
 validation, generator design, and fuller thermochemistry parity.
 
@@ -57,4 +57,5 @@ mainly for one-off overrides, smoke tests, debugging, and wrapper internals.
 - [Generator Design](generator-design.zh.md) records deferred generator
   boundaries.
 - [Thermochemistry Interop](thermochemistry-interop.zh.md) records the current
-  ORCA RRHO write-back path and the remaining Shermo/free-energy boundaries.
+  ORCA/Gaussian RRHO write-back path and the remaining Shermo/free-energy
+  boundaries.

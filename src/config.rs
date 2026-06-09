@@ -5,7 +5,7 @@ use crate::run::{parse_frame_list, parse_run_scheduler, EnergyUnit, RunBackend, 
 use crate::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
 };
-use crate::thermo::ThermoOptions;
+use crate::thermo::{parse_thermo_engine, ThermoOptions};
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
 use std::fs;
@@ -585,6 +585,9 @@ impl SayukiConfig {
     }
 
     pub fn apply_thermo(&self, options: &mut ThermoOptions) -> Result<()> {
+        if let Some(value) = self.string("thermo", &["engine", "program"])? {
+            options.engine = parse_thermo_engine(&value)?;
+        }
         if let Some(value) = self.path("thermo", &["input", "input_path"])? {
             options.input_path = value;
         }

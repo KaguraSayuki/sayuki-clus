@@ -115,8 +115,8 @@ Additional developer and roadmap notes:
 - `recipe`: list and write named multi-stage workflow recipes.
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
-- `thermo`: compute a first Shermo-like ORCA RRHO thermochemistry pass and
-  write `ZPE=`, `H=`, and `G=` labels into XYZ comments.
+- `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO thermochemistry
+  pass and write `ZPE=`, `H=`, and `G=` labels into XYZ comments.
 - `run`: split `traj.xyz`, run a generic command or backend preset per frame,
   and collect `isomers.xyz`.
 - `sample`: run CREST-style sampling or an ASE-MD bridge and collect
@@ -157,7 +157,7 @@ Implemented highlights:
   `run --append`
 - standalone `sample` command with CREST conformer/rotamer collection and an
   ASE-MD sampling bridge
-- first ORCA frequency thermochemistry path through `thermo orca`, including
+- first ORCA/Gaussian frequency thermochemistry path through `thermo`, including
   RRHO-style `G=` label write-back for final free-energy sorting
 - Linux release packaging and installer scripts for servers without Rust
 

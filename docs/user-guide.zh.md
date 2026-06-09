@@ -156,6 +156,7 @@ ORCA 频率热化学：
 
 ```toml
 [thermo]
+engine = "orca"
 input = "outputs/isomers.orca-freq.xyz"
 output = "outputs/isomers.free-energy.xyz"
 workdir = ".sayukiclus/orca-freq"
@@ -189,8 +190,19 @@ sayukiclus workflow --config free-energy.toml
 ```
 
 这会执行一个独立的 Shermo-like ORCA RRHO 子集，并写出 `G=` 标签供最终排序。
-它不是完整 Shermo parity；更多程序和更完整低频/quasi-harmonic 模型仍是后续工
-作。
+Gaussian 频率日志使用同一个 thermo 阶段；把 `engine` 设为 `gaussian`，并让
+`input`/`workdir` 指向 Gaussian 频率阶段：
+
+```toml
+[thermo]
+engine = "gaussian"
+input = "outputs/isomers.gaussian-freq.xyz"
+output = "outputs/isomers.gaussian-free-energy.xyz"
+workdir = ".sayukiclus/gaussian-freq"
+```
+
+它不是完整 Shermo parity；解析范围在本项目中固定为 ORCA/Gaussian，更完整低
+频/quasi-harmonic 模型仍是后续工作。
 
 CREST sampling：
 
@@ -546,7 +558,7 @@ sayukiclus doctor --source sample --engine ase-md \
 
 - xTB、CREST、ASE 和各量化程序的真实服务器验证仍未完成。
 - CREST 由外部程序调用；SayukiClus 不重写 iMTD-GC。
-- 第一版 ORCA RRHO 热化学回写已通过 `thermo orca` 提供；完整 Shermo parity
-  和更广泛的热化学模型仍暂缓。
+- 第一版 ORCA/Gaussian RRHO 热化学回写已通过 `thermo` 提供；完整 Shermo
+  parity 和更广泛的热化学模型仍暂缓。
 - Molclus `gentor`/`genmer` 风格结构生成器暂缓。
 - MAPLE 因仍在早期快速变化中，暂缓实现。

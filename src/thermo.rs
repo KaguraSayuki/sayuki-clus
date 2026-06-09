@@ -15,8 +15,44 @@ const GAS_CONSTANT: f64 = 8.314_462_618_153_24;
 const HARTREE_J_MOL: f64 = 2_625_499.639_479_9;
 const WAVENUMBER_TO_KELVIN: f64 = 1.438_776_877_503_933_8;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThermoEngine {
+    Orca,
+    Gaussian,
+}
+
+impl ThermoEngine {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Orca => "orca",
+            Self::Gaussian => "gaussian",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Orca => "ORCA",
+            Self::Gaussian => "Gaussian",
+        }
+    }
+}
+
+pub fn parse_thermo_engine(raw: &str) -> Result<ThermoEngine> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "orca" | "orca-freq" | "orca-frequency" => Ok(ThermoEngine::Orca),
+        "gaussian" | "g16" | "g09" | "gaussian-freq" | "gaussian-frequency" => {
+            Ok(ThermoEngine::Gaussian)
+        }
+        _ => Err(SayukiError::new(format!(
+            "unknown thermo engine {}; supported engines: orca, gaussian",
+            raw
+        ))),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ThermoOptions {
+    pub engine: ThermoEngine,
     pub input_path: PathBuf,
     pub output_path: PathBuf,
     pub work_root: PathBuf,
@@ -32,6 +68,7 @@ pub struct ThermoOptions {
 impl Default for ThermoOptions {
     fn default() -> Self {
         Self {
+            engine: ThermoEngine::Orca,
             input_path: PathBuf::from("outputs/isomers.orca-freq.xyz"),
             output_path: PathBuf::from("outputs/isomers.free-energy.xyz"),
             work_root: PathBuf::from(".sayukiclus/orca-freq"),
@@ -80,7 +117,7 @@ pub struct ThermoRunResult {
     pub frames: Vec<ThermoFrameResult>,
 }
 
-pub fn run_orca_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
+pub fn run_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
     validate_options(options)?;
     let frames = read_xyz(&options.input_path, None)?;
     let mut outputs = Vec::with_capacity(frames.len());
@@ -92,7 +129,7 @@ pub fn run_orca_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
         let log_text = fs::read_to_string(&log_path).map_err(|err| {
             SayukiError::new(format!("failed to read {}: {}", log_path.display(), err))
         })?;
-        let log = parse_orca_thermo_log(&log_text)?;
+        let log = parse_thermo_log(options.engine, &log_text)?;
         let properties = calculate_rrho(&frame, &log, options)?;
         let mut output_frame = frame.clone();
         output_frame.energy_hartree = Some(properties.g_hartree);
@@ -118,6 +155,12 @@ pub fn run_orca_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
     })
 }
 
+pub fn run_orca_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
+    let mut options = options.clone();
+    options.engine = ThermoEngine::Orca;
+    run_thermo(&options)
+}
+
 fn validate_options(options: &ThermoOptions) -> Result<()> {
     if options.temperature <= 0.0 {
         return Err(SayukiError::new("thermo temperature must be positive"));
@@ -137,6 +180,13 @@ fn validate_options(options: &ThermoOptions) -> Result<()> {
         return Err(SayukiError::new("thermo symmetry number must be positive"));
     }
     Ok(())
+}
+
+pub fn parse_thermo_log(engine: ThermoEngine, text: &str) -> Result<ThermoLogData> {
+    match engine {
+        ThermoEngine::Orca => parse_orca_thermo_log(text),
+        ThermoEngine::Gaussian => parse_gaussian_thermo_log(text),
+    }
 }
 
 pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
@@ -185,6 +235,42 @@ pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
     if frequencies_cm.is_empty() {
         return Err(SayukiError::new(
             "ORCA thermo log has no vibrational frequencies",
+        ));
+    }
+
+    Ok(ThermoLogData {
+        electronic_energy_hartree,
+        frequencies_cm,
+    })
+}
+
+pub fn parse_gaussian_thermo_log(text: &str) -> Result<ThermoLogData> {
+    let energy_re = Regex::new(&format!(
+        r"(?i)(?:SCF\s+Done:\s+E\([^)]+\)\s*=|EUMP[23]\s*=|UMP4\([^)]*\)\s*=|\bMP5\s*=|E\(CORR\)\s*=|CCSD\(T\)\s*=|Total\s+Energy,\s*E\(TD-HF/TD-DFT\)\s*=)\s*({})",
+        crate::xyz::FLOAT_PATTERN
+    ))?;
+    let electronic_energy_hartree = energy_re
+        .captures_iter(text)
+        .filter_map(|caps| caps.get(1))
+        .filter_map(|matched| parse_float(matched.as_str()).ok())
+        .last();
+
+    let frequency_line_re = Regex::new(r"(?i)^\s*Frequencies\s+--\s+(.+)$")?;
+    let value_re = Regex::new(crate::xyz::FLOAT_PATTERN)?;
+    let mut frequencies_cm = Vec::new();
+    for line in text.lines() {
+        let Some(caps) = frequency_line_re.captures(line) else {
+            continue;
+        };
+        let values = caps.get(1).map(|matched| matched.as_str()).unwrap_or("");
+        for value in value_re.find_iter(values) {
+            frequencies_cm.push(parse_float(value.as_str())?);
+        }
+    }
+
+    if frequencies_cm.is_empty() {
+        return Err(SayukiError::new(
+            "Gaussian thermo log has no vibrational frequencies",
         ));
     }
 
@@ -296,6 +382,7 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         "freq_scale=",
         "freq_floor=",
         "thermo_source=",
+        "thermo_engine=",
         "thermo_model=",
     ];
     let mut tokens = comment
@@ -314,6 +401,7 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         format!("freq_scale={:.6}", options.frequency_scale),
         format!("freq_floor={:.3}", options.frequency_floor_cm),
         "thermo_source=sayukiclus-thermo".to_string(),
+        format!("thermo_engine={}", options.engine.as_str()),
         "thermo_model=RRHO".to_string(),
     ]);
     tokens.join(" ")
@@ -631,6 +719,20 @@ NORMAL MODES
         let parsed = parse_orca_thermo_log(text).unwrap();
         assert_eq!(parsed.electronic_energy_hartree, Some(-76.123456));
         assert_eq!(parsed.frequencies_cm.len(), 4);
+    }
+
+    #[test]
+    fn parses_gaussian_frequency_block() {
+        let text = "\
+ SCF Done:  E(RB3LYP) =  -76.123456789     A.U. after   10 cycles
+ Harmonic frequencies (cm**-1)
+ Frequencies --   -12.34   1595.00   3657.00
+ Red. masses --     1.00      1.10      1.20
+ Frequencies --   3756.00
+";
+        let parsed = parse_gaussian_thermo_log(text).unwrap();
+        assert_eq!(parsed.electronic_energy_hartree, Some(-76.123456789));
+        assert_eq!(parsed.frequencies_cm, vec![-12.34, 1595.0, 3657.0, 3756.0]);
     }
 
     #[test]

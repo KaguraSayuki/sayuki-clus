@@ -184,17 +184,18 @@ Controls ensemble sorting and clustering.
 
 ### `[thermo]`
 
-Controls `sayukiclus thermo orca` and `workflow --source thermo`. The current
-implementation is a first ORCA RRHO thermochemistry subset: it reads
-`run.log` files from ORCA frequency jobs, writes `ZPE=`, `H=`, and `G=` labels
-into XYZ comments, and leaves complete Shermo parity for later validation.
+Controls `sayukiclus thermo <engine>` and `workflow --source thermo`. The
+current implementation is a first ORCA/Gaussian RRHO thermochemistry subset:
+it reads frequency `run.log` files, writes `ZPE=`, `H=`, and `G=` labels into
+XYZ comments, and leaves complete Shermo parity for later validation.
 
 | Key | Aliases | Meaning |
 | --- | --- | --- |
-| `input` | `input_path` | Input XYZ from the ORCA frequency stage. |
+| `engine` | `program` | Frequency log parser: `orca` or `gaussian`. |
+| `input` | `input_path` | Input XYZ from the frequency stage. |
 | `output` | `output_path` | Output XYZ with thermochemistry labels. |
 | `workdir` | `work_root` | Work root containing `frame_000001/run.log`, etc. |
-| `log_pattern` | none | Explicit ORCA log path pattern with `{index}`, `{index:06}`, `{frame}`, or `{source_index}` placeholders. |
+| `log_pattern` | none | Explicit frequency log path pattern with `{index}`, `{index:06}`, `{frame}`, or `{source_index}` placeholders. |
 | `temperature` | `t` | Thermochemistry temperature in K. |
 | `pressure` | `pressure_atm`, `p` | Ideal-gas pressure in atm. |
 | `freq_scale` | `frequency_scale`, `scale` | Harmonic frequency scale factor. |
@@ -216,7 +217,7 @@ Controls one-command pipelines.
 
 Other source and isostat options come from `[run]`, `[sample]`, backend
 sections, `[thermo]`, and `[isostat]`.
-Use `source = "thermo"` for the built-in ORCA RRHO write-back followed by
+Use `source = "thermo"` for the built-in RRHO write-back followed by
 `isostat`. Use `source = "isostat"` when an external Shermo/script step has
 already written corrected free-energy labels into the `[isostat].input` XYZ.
 

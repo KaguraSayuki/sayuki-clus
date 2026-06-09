@@ -172,16 +172,17 @@ mem = "8G"
 
 ### `[thermo]`
 
-控制 `sayukiclus thermo orca` 和 `workflow --source thermo`。当前实现是第一版
-ORCA RRHO 热化学子集：读取 ORCA 频率任务的 `run.log`，把 `ZPE=`、`H=` 和
-`G=` 标签写入 XYZ comment；完整 Shermo parity 仍留给后续验证。
+控制 `sayukiclus thermo <engine>` 和 `workflow --source thermo`。当前实现是
+第一版 ORCA/Gaussian RRHO 热化学子集：读取频率任务的 `run.log`，把 `ZPE=`、
+`H=` 和 `G=` 标签写入 XYZ comment；完整 Shermo parity 仍留给后续验证。
 
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
-| `input` | `input_path` | ORCA 频率阶段的输入 XYZ。 |
+| `engine` | `program` | 频率日志 parser：`orca` 或 `gaussian`。 |
+| `input` | `input_path` | 频率阶段的输入 XYZ。 |
 | `output` | `output_path` | 带热化学标签的输出 XYZ。 |
 | `workdir` | `work_root` | 包含 `frame_000001/run.log` 等文件的工作根目录。 |
-| `log_pattern` | 无 | 显式 ORCA 日志路径模板，支持 `{index}`、`{index:06}`、`{frame}` 或 `{source_index}`。 |
+| `log_pattern` | 无 | 显式频率日志路径模板，支持 `{index}`、`{index:06}`、`{frame}` 或 `{source_index}`。 |
 | `temperature` | `t` | 热化学温度，K。 |
 | `pressure` | `pressure_atm`, `p` | 理想气体压力，atm。 |
 | `freq_scale` | `frequency_scale`, `scale` | 谐振频率缩放因子。 |
@@ -203,7 +204,7 @@ ORCA RRHO 热化学子集：读取 ORCA 频率任务的 `run.log`，把 `ZPE=`�
 
 其他 source 和 `isostat` 选项来自 `[run]`、`[sample]`、后端配置段和
 `[thermo]`、`[isostat]`。
-使用 `source = "thermo"` 时会先做内置 ORCA RRHO 回写，再做 `isostat`。当外部
+使用 `source = "thermo"` 时会先做内置 RRHO 回写，再做 `isostat`。当外部
 Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XYZ 时，可使用
 `source = "isostat"` 做纯后处理。
 

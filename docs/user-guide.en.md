@@ -164,6 +164,7 @@ ORCA frequency thermochemistry:
 
 ```toml
 [thermo]
+engine = "orca"
 input = "outputs/isomers.orca-freq.xyz"
 output = "outputs/isomers.free-energy.xyz"
 workdir = ".sayukiclus/orca-freq"
@@ -197,8 +198,21 @@ sayukiclus workflow --config free-energy.toml
 ```
 
 This computes an independent Shermo-like ORCA RRHO subset and writes `G=`
-labels for final sorting. It is not full Shermo parity; additional programs
-and richer low-frequency/quasi-harmonic models are still future work.
+labels for final sorting. Gaussian frequency logs use the same thermo stage;
+set `engine = "gaussian"` and point `input`/`workdir` at the Gaussian frequency
+stage:
+
+```toml
+[thermo]
+engine = "gaussian"
+input = "outputs/isomers.gaussian-freq.xyz"
+output = "outputs/isomers.gaussian-free-energy.xyz"
+workdir = ".sayukiclus/gaussian-freq"
+```
+
+This is not full Shermo parity. Parser scope is intentionally limited to
+ORCA/Gaussian for this project; richer low-frequency/quasi-harmonic models are
+still future work.
 
 CREST sampling:
 
@@ -572,7 +586,8 @@ on the server and do not have input files ready yet.
   still pending.
 - CREST sampling is invoked externally; SayukiClus does not reimplement
   iMTD-GC.
-- The first ORCA RRHO thermochemistry write-back exists through `thermo orca`;
-  full Shermo parity and broader thermochemistry models are still deferred.
+- The first ORCA/Gaussian RRHO thermochemistry write-back exists through
+  `thermo`; full Shermo parity and broader thermochemistry models are still
+  deferred.
 - Molclus `gentor`/`genmer` style generators are deferred.
 - MAPLE support is deferred while MAPLE is still changing quickly.

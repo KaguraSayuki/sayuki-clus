@@ -32,9 +32,9 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   scripts are included.
 - [ ] Phase 5 still needs no-Rust Linux server validation with fake, xTB,
   CREST, and ASE smoke jobs.
-- [x] First ORCA RRHO thermochemistry/free-energy write-back exists through
-  `sayukiclus thermo orca`, `[thermo]` config, `workflow --source thermo`, and
-  the `final-free-energy` recipe.
+- [x] First ORCA/Gaussian RRHO thermochemistry/free-energy write-back exists
+  through `sayukiclus thermo`, `[thermo]` config, `workflow --source thermo`,
+  and the `final-free-energy` recipe.
 - [ ] Full Shermo thermochemistry/free-energy parity is not complete yet;
   keep Shermo as an external comparison/companion until broader models and
   real cases are validated.
@@ -60,7 +60,7 @@ Current next target:
 - [x] Document no-Rust server validation steps for release binaries and real
   backends.
 - [x] Document deferred `gentor`/`genmer` generator boundaries.
-- [x] Document current ORCA RRHO write-back and remaining Shermo/free-energy
+- [x] Document current ORCA/Gaussian RRHO write-back and remaining Shermo/free-energy
   interop boundaries.
 - [x] Update README, docs index, user guide, config guide, and CLI reference
   so the recommended entry point is
@@ -161,7 +161,7 @@ Current next target:
 ## Deferred External Tool TODOs
 
 - [ ] Shermo cannot be fully discarded yet. SayukiClus now computes a first
-  ORCA RRHO subset with ZPE, thermal terms, entropy, enthalpy, Gibbs free
+  ORCA/Gaussian RRHO subset with ZPE, thermal terms, entropy, enthalpy, Gibbs free
   energy, temperature/pressure controls, frequency scaling, and a low-frequency
   floor. Full quasi-harmonic corrections, free-rotor interpolation, broader
   program support, and real Shermo comparison validation remain pending.
@@ -171,6 +171,7 @@ Current next target:
   back into XYZ comments or reports.
 - [x] Add first `sayukiclus thermo orca` implementation and route it through
   `[thermo]`, `workflow --source thermo`, and `recipe write final-free-energy`.
+- [x] Extend built-in thermo parsing to Gaussian frequency logs.
 - [ ] Do not treat `--energy-regex` as a Shermo replacement. It can select a
   number from a backend log, but it does not define the thermochemical model
   behind that number.
@@ -466,8 +467,8 @@ sayukiclus isostat --mode cregen
 
 ### Deferred: Shermo And Generator Parity
 
-- [ ] Status: partially implemented for ORCA RRHO, broader parity deferred.
-- [x] Add first independent ORCA RRHO thermochemistry write-back.
+- [ ] Status: partially implemented for ORCA/Gaussian RRHO, broader parity deferred.
+- [x] Add first independent ORCA/Gaussian RRHO thermochemistry write-back.
 - [ ] Keep Shermo as an external comparison/companion for full
   thermochemistry/free-energy work until SayukiClus has validated broader
   thermochemistry behavior.

@@ -68,8 +68,8 @@ debugging aids, or wrapper internals.
   server validation checklist for release binaries and real backends.
 - `docs/generator-design.zh.md`: deferred `gentor`/`genmer`-style generator
   design.
-- `docs/thermochemistry-interop.zh.md`: current ORCA RRHO write-back path and
-  remaining Shermo/free-energy boundaries.
+- `docs/thermochemistry-interop.zh.md`: current ORCA/Gaussian RRHO write-back
+  path and remaining Shermo/free-energy boundaries.
 
 ## Branch Workflow
 
@@ -131,11 +131,12 @@ debugging aids, or wrapper internals.
   `--pca` adds distance-fingerprint PCA coordinates and explained variance to
   the summary/report; `--pccap` and `--pcaex` mirror the first CREST-style PCA
   controls without implementing full dihedral-angle k-Means clustering.
-- `sayukiclus thermo`: currently supports `thermo orca` / `shermo orca` as a
-  first independent ORCA RRHO thermochemistry subset. It reads staged ORCA
-  frequency `run.log` files, computes `ZPE=`, `U=`, `H=`, `G=`, `S=`, `T=`,
-  `P=`, `freq_scale=`, and `thermo_model=RRHO` labels, and writes an XYZ for
-  `isostat --energy-key G`. This is not full Shermo parity.
+- `sayukiclus thermo`: currently supports `thermo orca`, `thermo gaussian`,
+  and `shermo` aliases as a first independent RRHO thermochemistry subset. It
+  reads staged ORCA/Gaussian frequency `run.log` files, computes `ZPE=`, `U=`,
+  `H=`, `G=`, `S=`, `T=`, `P=`, `freq_scale=`, `thermo_engine=...`, and
+  `thermo_model=RRHO` labels, and writes an XYZ for `isostat --energy-key G`.
+  This is not full Shermo parity.
 - `sayukiclus run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
   runs a generic shell command per frame, extracts optional energies from
   `run.log`, and writes `isomers.xyz`. It supports `--jobs` parallel frame
@@ -144,7 +145,7 @@ debugging aids, or wrapper internals.
 - `sayukiclus workflow`: runs a source stage and then `isostat` as one
   command. `--source run` is the default `traj.xyz -> isomers.xyz ->
   cluster.xyz` loop, `--source sample` runs CREST-style sampling into
-  `sampled.xyz`, `--source thermo` computes ORCA RRHO labels before final
+  `sampled.xyz`, `--source thermo` computes RRHO labels before final
   sorting, and `--source isostat` performs pure config-first post-processing
   on an existing multi-frame XYZ.
 - `sayukiclus sample`: runs an external sampling command in
@@ -288,10 +289,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   Rust own Python environments, GPU dependencies, model downloads, or native ML
   inference. MAPLE is currently deferred while its interface is still moving.
 - Treat full Shermo parity as unfinished. SayukiClus now has a first
-  independent ORCA RRHO write-back path, but broader thermochemistry workflows
-  involving additional programs, quasi-harmonic corrections, free-rotor
-  interpolation, richer low-frequency handling, and real Shermo comparison
-  validation are still pending.
+  independent ORCA/Gaussian RRHO write-back path. Do not plan GAMESS/CP2K or
+  other unsupported program parsers for this project; pending work is
+  quasi-harmonic corrections, free-rotor interpolation, richer low-frequency
+  handling, and real Shermo comparison validation.
 - Keep Molclus `gentor`/`genmer` parity deferred. When implemented, they should
   be standalone generator modules with their own design docs, not additions to
   `run.rs` or `sample.rs`.
