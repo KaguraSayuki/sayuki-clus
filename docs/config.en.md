@@ -68,9 +68,14 @@ experiments can still be CLI overrides:
 sayukiclus init xtb -o xtb.toml
 sayukiclus init crest -o crest.toml
 sayukiclus recipe write xtb-preopt -o xtb-preopt.toml
+sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 sayukiclus workflow --config xtb.toml --jobs 32
 sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
 ```
+
+`script write` emits Linux/POSIX shell wrappers for server and local Unix-like
+use. Windows batch/PowerShell generation is intentionally out of scope while
+the packaged production target is Linux.
 
 ## Minimal Task File
 

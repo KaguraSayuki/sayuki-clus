@@ -42,8 +42,9 @@ Treat `sayuki.toml` as the project task file. Start with
 `sayukiclus init --template xtb` or
 `sayukiclus recipe write xtb-preopt`, then use
 `sayukiclus workflow --config <task-file> --dry-run` to review the plan and
-`sayukiclus workflow --config <task-file>` for the real run. Long CLI forms are
-mainly for one-off overrides, smoke tests, debugging, and wrapper scripts.
+`sayukiclus workflow --config <task-file>` for the real run. Use
+`sayukiclus script write` for Linux/POSIX wrapper scripts. Long CLI forms are
+mainly for one-off overrides, smoke tests, debugging, and wrapper internals.
 
 ## Development Notes
 

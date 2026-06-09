@@ -6,6 +6,9 @@ pub mod isostat;
 pub mod recipe;
 pub mod run;
 pub mod sample;
+pub mod script;
 pub mod xyz;
+
+mod taskfile;
 
 pub use error::{Result, SayukiError};

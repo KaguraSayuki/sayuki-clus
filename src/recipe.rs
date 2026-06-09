@@ -1,6 +1,6 @@
+use crate::taskfile::write_text_file;
 use crate::{Result, SayukiError};
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recipe {
@@ -85,7 +85,7 @@ pub fn write_recipe(options: &RecipeWriteOptions) -> Result<RecipeWriteResult> {
         });
     }
 
-    write_recipe_file(
+    write_text_file(
         &options.output_path,
         recipe_text(options.recipe),
         options.force,
@@ -95,22 +95,6 @@ pub fn write_recipe(options: &RecipeWriteOptions) -> Result<RecipeWriteResult> {
         output_path: options.output_path.clone(),
         written: true,
     })
-}
-
-fn write_recipe_file(path: &Path, contents: &str, force: bool) -> Result<()> {
-    if path.exists() && !force {
-        return Err(SayukiError::new(format!(
-            "{} already exists; pass --force to overwrite",
-            path.display()
-        )));
-    }
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
-    fs::write(path, contents)?;
-    Ok(())
 }
 
 const XTB_PREOPT_RECIPE: &str = r#"# SayukiClus recipe: xtb-preopt

@@ -17,6 +17,7 @@ use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
     sample_plan_table, SampleOptions,
 };
+use sayuki_clus::script::{script_text, write_script, ScriptWriteOptions};
 use sayuki_clus::{Result, SayukiError};
 use std::env;
 use std::io::{self, Write};
@@ -24,7 +25,7 @@ use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  init      Write a starter sayuki.toml task file\n  recipe   List and write named workflow recipes\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  init      Write a starter sayuki.toml task file\n  recipe   List and write named workflow recipes\n  script   Write Linux/POSIX workflow wrapper scripts\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -88,6 +89,12 @@ fn print_init_help() {
 fn print_recipe_help() {
     println!(
         "USAGE:\n  sayukiclus recipe <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  list                    List available recipes\n  write <NAME>            Write a recipe task file\n\nWRITE OPTIONS:\n  -o, --output <PATH>     Output config path [default: <recipe>.toml]\n      --force             Overwrite an existing output file\n      --print             Print recipe to stdout instead of writing a file\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus recipe list\n  sayukiclus recipe write xtb-preopt\n  sayukiclus recipe write xtb-preopt -o xtb.toml\n  sayukiclus recipe write xtb-preopt --print"
+    );
+}
+
+fn print_script_help() {
+    println!(
+        "USAGE:\n  sayukiclus script <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  write                   Write a Linux/POSIX workflow wrapper script\n\nWRITE OPTIONS:\n      --config <PATH>     Task file used by the wrapper [default: sayuki.toml]\n  -o, --output <PATH>     Output script path [default: run-sayuki.sh]\n      --force             Overwrite an existing output file\n      --print             Print script to stdout instead of writing a file\n      --no-doctor         Do not include a strict doctor preflight in the script\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus script write --config sayuki.toml --output run-sayuki.sh\n  sayukiclus script write --config xtb-preopt.toml -o run-xtb.sh\n  SAYUKICLUS_SKIP_DOCTOR=1 ./run-sayuki.sh --dry-run"
     );
 }
 
@@ -1459,6 +1466,36 @@ fn parse_recipe_write_args(args: &[String]) -> Result<RecipeWriteOptions> {
     })
 }
 
+fn parse_script_write_args(args: &[String]) -> Result<ScriptWriteOptions> {
+    let mut options = ScriptWriteOptions::default();
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_script_help();
+                std::process::exit(0);
+            }
+            "--config" => {
+                options.config_path = PathBuf::from(parse_value(args, &mut index, "--config")?)
+            }
+            "-o" | "--output" => {
+                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--force" => options.force = true,
+            "--print" | "--stdout" => options.print_stdout = true,
+            "--no-doctor" => options.doctor = false,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown script write option: {}",
+                    other
+                )));
+            }
+        }
+        index += 1;
+    }
+    Ok(options)
+}
+
 fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
     let mut options = DoctorOptions {
         config_path: config_path_arg(args)?,
@@ -1558,6 +1595,33 @@ fn cmd_recipe(args: &[String]) -> Result<()> {
         }
         other => Err(SayukiError::new(format!(
             "unknown recipe subcommand: {}",
+            other
+        ))),
+    }
+}
+
+fn cmd_script(args: &[String]) -> Result<()> {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print_script_help();
+        return Ok(());
+    }
+
+    match args[0].as_str() {
+        "write" => {
+            let options = parse_script_write_args(&args[1..])?;
+            if options.print_stdout {
+                print!("{}", script_text(&options));
+                return Ok(());
+            }
+            let result = write_script(&options)?;
+            if result.written {
+                println!("Wrote script {}", result.output_path.display());
+                println!("Run with: {} --dry-run", result.output_path.display());
+            }
+            Ok(())
+        }
+        other => Err(SayukiError::new(format!(
+            "unknown script subcommand: {}",
             other
         ))),
     }
@@ -1873,6 +1937,7 @@ fn run() -> Result<()> {
     match args[0].as_str() {
         "init" => cmd_init(&args[1..]),
         "recipe" => cmd_recipe(&args[1..]),
+        "script" => cmd_script(&args[1..]),
         "isostat" => cmd_isostat(&args[1..]),
         "run" => cmd_run(&args[1..]),
         "sample" => cmd_sample(&args[1..]),

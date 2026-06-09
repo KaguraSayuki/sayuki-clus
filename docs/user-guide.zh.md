@@ -62,6 +62,16 @@ sayukiclus recipe write xtb-preopt
 sayukiclus workflow --config xtb-preopt.toml --dry-run
 ```
 
+上 Linux 服务器时，可以生成一个小 wrapper，把阶段固定成一个项目命令：
+
+```bash
+sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
+./run-xtb.sh --dry-run
+```
+
+生成的是 Linux/POSIX shell 脚本；当前生产目标固定为 Linux，不生成 Windows 脚
+本。
+
 上服务器时同样使用配置文件：
 
 ```bash

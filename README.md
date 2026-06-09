@@ -53,6 +53,13 @@ Run the workflow after the dry-run looks correct:
 sayukiclus workflow --config sayuki.toml
 ```
 
+Write a Linux/POSIX wrapper when you want a repeatable project command:
+
+```bash
+sayukiclus script write --config sayuki.toml --output run-sayuki.sh
+./run-sayuki.sh --dry-run
+```
+
 On a server, use the same task file as the durable state:
 
 ```bash
@@ -101,6 +108,7 @@ Additional developer and roadmap notes:
 - `init`: write a starter `sayuki.toml` task file from an xTB, CREST, or ASE
   template.
 - `recipe`: list and write named multi-stage workflow recipes.
+- `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `run`: split `traj.xyz`, run a generic command or backend preset per frame,
   and collect `isomers.xyz`.

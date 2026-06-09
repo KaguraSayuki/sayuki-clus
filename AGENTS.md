@@ -105,6 +105,9 @@ debugging aids, or wrapper internals.
   preoptimization task file with staged output paths under `outputs/`.
   Recipe writes follow the same no-overwrite-by-default, `--force`, and
   `--print` behavior as `init`.
+- `sayukiclus script write`: writes Linux/POSIX shell wrappers around
+  `workflow --config`. Windows batch/PowerShell wrapper generation is not in
+  scope while the packaged production target is Linux servers.
 - `sayukiclus isostat`: reads multi-frame `isomers.xyz`, clusters structures
   using energy plus sorted distance-matrix fingerprints, computes Boltzmann
   weights, and writes `cluster.xyz`. It also has optional energy-window, RMSD,

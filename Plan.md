@@ -412,8 +412,11 @@ sayukiclus isostat --mode cregen
 - [x] Add `sayukiclus init --template ase`.
 - [x] Add `sayukiclus recipe list`.
 - [x] Add `sayukiclus recipe write xtb-preopt`.
-- [ ] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
-- [ ] Acceptance gate: a new user can start from an example config, dry-run it,
+- [x] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
+- [x] Keep generated wrapper scripts Linux/POSIX-only while the packaged
+  production target is Linux servers; do not add Windows batch/PowerShell
+  generation until there is a real Windows deployment target.
+- [x] Acceptance gate: a new user can start from an example config, dry-run it,
   and launch a workflow without reading a long CLI command first.
 
 ### Phase 9: HPC Scheduler Dispatch

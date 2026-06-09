@@ -65,6 +65,17 @@ sayukiclus recipe write xtb-preopt
 sayukiclus workflow --config xtb-preopt.toml --dry-run
 ```
 
+For Linux server work, write a small wrapper so the stage has one stable
+project command:
+
+```bash
+sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
+./run-xtb.sh --dry-run
+```
+
+The generated wrapper is a Linux/POSIX shell script. Windows script generation
+is not part of the current production target.
+
 Use the same task file on servers:
 
 ```bash

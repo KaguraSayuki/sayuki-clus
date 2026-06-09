@@ -40,6 +40,7 @@ Top-level options:
 | --- | --- | --- | --- | --- |
 | `init` | Write a starter task file | template name | `sayuki.toml` | You want to start from config-first templates instead of a long CLI command. |
 | `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization. |
+| `script` | Write Linux/POSIX wrapper scripts | task file | shell script | You want a repeatable project command around `workflow --config`. |
 | `isostat` | Cluster and sort an ensemble | `isomers.xyz` | `cluster.xyz` | You already have optimized or sampled structures. |
 | `run` | Run one job per XYZ frame | `traj.xyz` | `isomers.xyz` | You need xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, or a custom command per frame. |
 | `sample` | Run one sampling engine | `input.xyz` | `sampled.xyz` | You want CREST conformers/rotamers or an ASE-MD sampling script. |
@@ -97,6 +98,31 @@ Write options:
 | `-o`, `--output <PATH>` | recipe default | Output task file. | Use stage names such as `xtb.toml` when organizing a project. |
 | `--force` | false | Overwrite an existing output file. | Use only after reviewing local edits. |
 | `--print`, `--stdout` | false | Print the recipe instead of writing a file. | Preview or pipe into another command. |
+
+## `script`
+
+`script write` generates a small Linux/POSIX shell wrapper around
+`sayukiclus workflow --config`. Windows batch/PowerShell generation is not in
+scope for the current Linux-server target. By default the wrapper runs
+`doctor --strict` before launching the workflow. Set
+`SAYUKICLUS_SKIP_DOCTOR=1` when you intentionally want to skip that preflight.
+
+```bash
+sayukiclus script write --config sayuki.toml --output run-sayuki.sh
+./run-sayuki.sh --dry-run
+./run-sayuki.sh --resume
+SAYUKICLUS_SKIP_DOCTOR=1 ./run-sayuki.sh --dry-run
+```
+
+Write options:
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `--config <PATH>` | `sayuki.toml` | Task file passed to `workflow --config` and `doctor --config`. | Match the stage file, such as `xtb-preopt.toml`. |
+| `-o`, `--output <PATH>` | `run-sayuki.sh` | Output shell script path. | Use names like `run-xtb.sh` for stage wrappers. |
+| `--force` | false | Overwrite an existing script. | Use only after reviewing local edits. |
+| `--print`, `--stdout` | false | Print the script instead of writing it. | Preview or pipe into another tool. |
+| `--no-doctor` | false | Omit the strict doctor preflight from the generated script. | Use for very small local smoke wrappers or unusual environments. |
 
 ## `isostat`
 

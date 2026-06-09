@@ -58,9 +58,13 @@ ase.toml       # ASE/MLFF 桥接实验
 sayukiclus init xtb -o xtb.toml
 sayukiclus init crest -o crest.toml
 sayukiclus recipe write xtb-preopt -o xtb-preopt.toml
+sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 sayukiclus workflow --config xtb.toml --jobs 32
 sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
 ```
+
+`script write` 输出 Linux/POSIX shell wrapper，面向服务器和类 Unix 本地环境。由
+于当前打包生产目标固定为 Linux，暂不生成 Windows batch/PowerShell 脚本。
 
 ## 最小任务文件
 

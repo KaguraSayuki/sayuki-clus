@@ -37,6 +37,7 @@
 | --- | --- | --- | --- | --- |
 | `init` | 写入起始任务文件 | template 名 | `sayuki.toml` | 想从配置模板开始，而不是手写长 CLI 命令。 |
 | `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化。 |
+| `script` | 写入 Linux/POSIX wrapper 脚本 | 任务文件 | shell 脚本 | 想把 `workflow --config` 固定成一个项目命令。 |
 | `isostat` | 对构象集合聚类、排序、筛选 | `isomers.xyz` | `cluster.xyz` | 已经有优化或采样后的 multi-frame XYZ。 |
 | `run` | 对每个 XYZ frame 跑一次外部程序 | `traj.xyz` | `isomers.xyz` | 逐帧调用 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE 或自定义命令。 |
 | `sample` | 调用一个采样引擎 | `input.xyz` | `sampled.xyz` | 调用 CREST 采样，或用 ASE-MD 脚本生成构象。 |
@@ -93,6 +94,30 @@ sayukiclus recipe write xtb-preopt --print
 | `-o`, `--output <PATH>` | recipe 默认值 | 输出任务文件。 | 项目中可用 `xtb.toml` 这类阶段名。 |
 | `--force` | false | 覆盖已有输出文件。 | 只在确认本地修改不需要保留后使用。 |
 | `--print`, `--stdout` | false | 只打印配方，不写文件。 | 预览或交给其他命令处理。 |
+
+## `script`
+
+`script write` 会生成一个小的 Linux/POSIX shell wrapper，内部调用
+`sayukiclus workflow --config`。当前生产目标固定为 Linux 服务器，不实现
+Windows batch/PowerShell 生成。默认生成的脚本会在 workflow 前先跑
+`doctor --strict`。如果明确要跳过预检查，可设置 `SAYUKICLUS_SKIP_DOCTOR=1`。
+
+```bash
+sayukiclus script write --config sayuki.toml --output run-sayuki.sh
+./run-sayuki.sh --dry-run
+./run-sayuki.sh --resume
+SAYUKICLUS_SKIP_DOCTOR=1 ./run-sayuki.sh --dry-run
+```
+
+写入选项：
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--config <PATH>` | `sayuki.toml` | 传给 `workflow --config` 和 `doctor --config` 的任务文件。 | 与阶段文件对应，例如 `xtb-preopt.toml`。 |
+| `-o`, `--output <PATH>` | `run-sayuki.sh` | 输出 shell 脚本路径。 | 阶段 wrapper 可用 `run-xtb.sh` 这类名字。 |
+| `--force` | false | 覆盖已有脚本。 | 只在确认本地修改不需要保留后使用。 |
+| `--print`, `--stdout` | false | 只打印脚本，不写文件。 | 预览或交给其他工具处理。 |
+| `--no-doctor` | false | 生成脚本时不包含严格 doctor 预检查。 | 小型本地 smoke 或特殊环境下使用。 |
 
 ## `isostat`
 

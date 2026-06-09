@@ -15,7 +15,7 @@ Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 | 逐帧外部程序 | 可调用 Gaussian、ORCA、MOPAC、xTB、Open Babel 等。 | 已有 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE bridge 和 generic command。 | 真实服务器验证。 |
 | 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ。 | 真实 CREST/ASE 验证。 |
 | `isostat` / CREGEN-like 后处理 | 按能量和结构差异去重、排序、输出 cluster。 | 已有能量阈值、能量窗口、RMSD、转动常数、Boltzmann、拓扑过滤、PCA 报告。 | 补更完整的分析报告和回炉文档。 |
-| 多阶段精修 | 常见流程是半经验粗筛，再 DFT 优化/频率/单点，最后按自由能排序。 | 组件已有，但还没有专用 pipeline 模板。 | 先补服务器验证手册和推荐流程。 |
+| 多阶段精修 | 常见流程是半经验粗筛，再 DFT 优化/频率/单点，最后按自由能排序。 | 组件已有，`recipe write xtb-preopt` 已覆盖第一步 xTB 粗筛阶段。 | 验证后继续补 DFT、单点和自由能配方。 |
 | 自由能/热化学 | 常和 Shermo 等工具配合，把热校正/自由能用于排序。 | 尚不能替代 Shermo；当前主要处理电子能或用户 regex 捕获值。 | 先定义热化学回写格式。 |
 | 失败恢复 | 用户可检查失败任务并手动回炉。 | 已有 `inspect --failed`、`run --frames`、`run --append` 和 workflow 透传。 | 用真实长任务验证。 |
 | 任务记录 | Molclus 有自己的目录和中间文件约定。 | 每个 frame 有 `status.json`，run root 有 `manifest.json`。 | 用长任务验证记录。 |
@@ -69,11 +69,12 @@ SayukiClus 当前不能替代 Shermo。
 
 ### 4. 多阶段生产模板
 
-当前命令组件已经足够拼出粗筛、精修、单点和聚类，但还没有官方推荐模板。
+当前命令组件已经足够拼出粗筛、精修、单点和聚类。第一份 xTB 预优化命名配方
+已经实现；后续 DFT、单点和自由能阶段仍缺。
 
 计划：
 
-- [ ] xTB 粗优化模板。
+- [x] 通过 `sayukiclus recipe write xtb-preopt` 写入 xTB 粗优化配方。
 - [ ] DFT 优化/频率模板。
 - [ ] 高级别单点模板。
 - [ ] 自由能回写和最终 `isostat` 模板。

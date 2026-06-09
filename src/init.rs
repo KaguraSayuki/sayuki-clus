@@ -1,6 +1,6 @@
+use crate::taskfile::write_text_file;
 use crate::{Result, SayukiError};
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InitTemplate {
@@ -74,7 +74,7 @@ pub fn init_project(options: &InitOptions) -> Result<InitResult> {
         });
     }
 
-    write_template_file(
+    write_text_file(
         &options.output_path,
         template_text(options.template),
         options.force,
@@ -84,22 +84,6 @@ pub fn init_project(options: &InitOptions) -> Result<InitResult> {
         output_path: options.output_path.clone(),
         written: true,
     })
-}
-
-fn write_template_file(path: &Path, contents: &str, force: bool) -> Result<()> {
-    if path.exists() && !force {
-        return Err(SayukiError::new(format!(
-            "{} already exists; pass --force to overwrite",
-            path.display()
-        )));
-    }
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
-    fs::write(path, contents)?;
-    Ok(())
 }
 
 const XTB_TEMPLATE: &str = r#"# SayukiClus xTB prescreen task.
