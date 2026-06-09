@@ -107,8 +107,10 @@ debugging aids, or wrapper internals.
   task file that reads `outputs/cluster.xtb.xyz`, `recipe write orca-sp`
   writes a high-level ORCA single-point task file, and `recipe write orca-freq`
   writes an ORCA frequency-check task file; both ORCA follow-up recipes read
-  `outputs/cluster.orca.xyz`. All recipes use staged output paths under
-  `outputs/`.
+  `outputs/cluster.orca.xyz`. `recipe write final-free-energy` writes a pure
+  `source = "isostat"` task file that expects an external Shermo/script step
+  to have written `G=` labels into `outputs/isomers.free-energy.xyz`. All
+  recipes use staged output paths under `outputs/`.
   Recipe writes follow the same no-overwrite-by-default, `--force`, and
   `--print` behavior as `init`.
 - `sayukiclus script write`: writes Linux/POSIX shell wrappers around
@@ -136,8 +138,9 @@ debugging aids, or wrapper internals.
   placeholders for `{charge}`, `{multiplicity}`, and `{uhf}`.
 - `sayukiclus workflow`: runs a source stage and then `isostat` as one
   command. `--source run` is the default `traj.xyz -> isomers.xyz ->
-  cluster.xyz` loop, while `--source sample` runs CREST-style sampling into
-  `sampled.xyz` and clusters that ensemble.
+  cluster.xyz` loop, `--source sample` runs CREST-style sampling into
+  `sampled.xyz`, and `--source isostat` performs pure config-first
+  post-processing on an existing multi-frame XYZ.
 - `sayukiclus sample`: runs an external sampling command in
   `.sayukiclus/sample-*/`, copies the input to `input.xyz`, and collects
   CREST `crest_conformers.xyz`, `crest_rotamers.xyz`, or ASE-MD

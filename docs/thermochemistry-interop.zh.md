@@ -9,6 +9,8 @@ SayukiClus 当前不能替代 Shermo。这个文档只定义未来如何和 Sher
 
 - [x] `run` 可以从日志中用 `--energy-regex` 抽取一个数并写入 XYZ comment。
 - [x] `isostat` 可以按 XYZ comment 中的能量聚类和排序。
+- [x] `workflow --source isostat` 可以把已有 XYZ 的纯后处理写进配置文件或 wrapper。
+- [x] `recipe write final-free-energy` 提供外部 `G=` 回写后的最终排序模板。
 - [x] SayukiClus 不计算 ZPE。
 - [x] SayukiClus 不计算热校正、熵、焓或 Gibbs 自由能。
 - [x] SayukiClus 不处理 quasi-harmonic correction 或频率缩放。
@@ -16,9 +18,9 @@ SayukiClus 当前不能替代 Shermo。这个文档只定义未来如何和 Sher
 
 ## 目标
 
-- [ ] 定义稳定的 XYZ comment key。
+- [x] 定义稳定的 XYZ comment key。
 - [ ] 允许外部 Shermo/脚本把热化学结果回写到 `isomers.xyz`。
-- [ ] 让用户显式选择 `isostat` 使用电子能、焓或 Gibbs 自由能。
+- [x] 让用户显式选择 `isostat` 使用电子能、焓或 Gibbs 自由能。
 - [ ] 在 report 中记录使用的 energy key、温度、压力和来源。
 - [ ] 避免把无模型的 regex 捕获误称为“自由能”。
 
@@ -64,6 +66,9 @@ sayukiclus isostat \
   -o cluster.gibbs.xyz \
   --energy-key G \
   --report gibbs-isostat.txt
+
+sayukiclus recipe write final-free-energy
+sayukiclus workflow --config final-free-energy.toml --dry-run
 ```
 
 ## 数据对齐规则
@@ -83,9 +88,9 @@ sayukiclus isostat \
 
 ## 实现顺序
 
-- [ ] Phase T1：确定 comment key 和 report 字段。
+- [x] Phase T1：确定 comment key 和最终排序入口。
 - [ ] Phase T2：写 `thermo import`，只支持 frame 顺序对齐。
 - [ ] Phase T3：支持 CSV/TSV 表头映射。
 - [ ] Phase T4：支持 `source_frame` 对齐和缺失值报告。
-- [ ] Phase T5：让 `workflow` 文档加入 Shermo interop 推荐流程。
+- [x] Phase T5：让 `workflow` 文档加入 Shermo interop 推荐流程。
 - [ ] Phase T6：在充分验证前不尝试替代 Shermo 本身。

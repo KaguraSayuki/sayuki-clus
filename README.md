@@ -42,6 +42,7 @@ sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
 sayukiclus recipe write orca-freq
+sayukiclus recipe write final-free-energy
 ```
 
 Edit `sayuki.toml` for the current stage, then review the planned commands
@@ -159,7 +160,7 @@ Planned or deferred:
 
 - real server validation for release binaries, xTB, CREST, and ASE
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
-- Shermo interop or thermochemistry/free-energy import implementation
+- Shermo/thermochemistry import or free-energy write-back implementation
 - Molclus `gentor`/`genmer`-like generators as independent modules
 
 The previous Python prototype is kept under `reference/python/` for comparison

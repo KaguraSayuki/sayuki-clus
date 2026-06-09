@@ -15,7 +15,7 @@ Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 | 逐帧外部程序 | 可调用 Gaussian、ORCA、MOPAC、xTB、Open Babel 等。 | 已有 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE bridge 和 generic command。 | 真实服务器验证。 |
 | 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ；`recipe write crest-sample` 已覆盖命名 CREST 采样阶段。 | 真实 CREST/ASE 验证。 |
 | `isostat` / CREGEN-like 后处理 | 按能量和结构差异去重、排序、输出 cluster。 | 已有能量阈值、能量窗口、RMSD、转动常数、Boltzmann、拓扑过滤、PCA 报告。 | 补更完整的分析报告和回炉文档。 |
-| 多阶段精修 | 常见流程是半经验粗筛，再 DFT 优化/频率/单点，最后按自由能排序。 | 组件已有，`recipe write xtb-preopt` 覆盖 xTB 粗筛阶段，`recipe write crest-sample` 覆盖 CREST 采样阶段，`recipe write orca-opt` 覆盖 ORCA DFT 优化阶段，`recipe write orca-sp` 覆盖 ORCA 高等级单点阶段，`recipe write orca-freq` 覆盖 ORCA 频率检查阶段。 | 验证后继续补自由能回写配方。 |
+| 多阶段精修 | 常见流程是半经验粗筛，再 DFT 优化/频率/单点，最后按自由能排序。 | 组件已有，`recipe write xtb-preopt` 覆盖 xTB 粗筛阶段，`recipe write crest-sample` 覆盖 CREST 采样阶段，`recipe write orca-opt` 覆盖 ORCA DFT 优化阶段，`recipe write orca-sp` 覆盖 ORCA 高等级单点阶段，`recipe write orca-freq` 覆盖 ORCA 频率检查阶段，`recipe write final-free-energy` 覆盖外部 `G=` 回写后的最终排序。 | 用真实工具验证完整链条。 |
 | 自由能/热化学 | 常和 Shermo 等工具配合，把热校正/自由能用于排序。 | 尚不能替代 Shermo；当前主要处理电子能或用户 regex 捕获值。 | 先定义热化学回写格式。 |
 | 失败恢复 | 用户可检查失败任务并手动回炉。 | 已有 `inspect --failed`、`run --frames`、`run --append` 和 workflow 透传。 | 用真实长任务验证。 |
 | 任务记录 | Molclus 有自己的目录和中间文件约定。 | 每个 frame 有 `status.json`，run root 有 `manifest.json`。 | 用长任务验证记录。 |
@@ -65,13 +65,13 @@ SayukiClus 当前不能替代 Shermo。
 
 - [x] 先按 [thermochemistry-interop.zh.md](thermochemistry-interop.zh.md) 定义回写格式。
 - [ ] 允许外部 Shermo/脚本把自由能写入 XYZ comment。
-- [ ] `isostat` 后续按指定 energy key 使用自由能排序。
+- [x] `isostat` 按指定 energy key 使用自由能排序。
 
 ### 4. 多阶段生产模板
 
 当前命令组件已经足够拼出粗筛、精修、单点和聚类。xTB 预优化、CREST 采样、
-ORCA DFT 优化、ORCA 高等级单点和 ORCA 频率检查命名配方已经实现；后续自由能
-回写阶段仍缺。
+ORCA DFT 优化、ORCA 高等级单点、ORCA 频率检查，以及外部自由能回写后的最终
+排序命名配方已经实现；回写步骤本身仍交给 Shermo 或用户脚本。
 
 计划：
 
@@ -80,7 +80,8 @@ ORCA DFT 优化、ORCA 高等级单点和 ORCA 频率检查命名配方已经实
 - [x] 通过 `sayukiclus recipe write orca-opt` 写入 ORCA DFT 优化配方。
 - [x] 通过 `sayukiclus recipe write orca-sp` 写入 ORCA 高等级单点配方。
 - [x] 通过 `sayukiclus recipe write orca-freq` 写入 ORCA 频率模板。
-- [ ] 自由能回写和最终 `isostat` 模板。
+- [x] 通过 `sayukiclus recipe write final-free-energy` 写入最终自由能排序模板。
+- [ ] 外部自由能回写 helper 或经验证的 Shermo/脚本示例。
 
 ### 5. 真实服务器验证
 

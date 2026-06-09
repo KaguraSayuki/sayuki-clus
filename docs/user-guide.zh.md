@@ -63,11 +63,13 @@ sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt -o dft-opt.toml
 sayukiclus recipe write orca-freq -o freq.toml
 sayukiclus recipe write orca-sp -o sp.toml
+sayukiclus recipe write final-free-energy -o free-energy.toml
 sayukiclus workflow --config xtb-preopt.toml --dry-run
 sayukiclus workflow --config crest-sample.toml --dry-run
 sayukiclus workflow --config dft-opt.toml --dry-run
 sayukiclus workflow --config freq.toml --dry-run
 sayukiclus workflow --config sp.toml --dry-run
+sayukiclus workflow --config free-energy.toml --dry-run
 ```
 
 上 Linux 服务器时，可以生成一个小 wrapper，把阶段固定成一个项目命令：
@@ -216,6 +218,13 @@ ASE 也可以作为采样桥接点：把 `[sample].engine` 设成 `ase-md`，并
 
 ```bash
 sayukiclus isostat -i isomers.xyz -o cluster.xyz
+```
+
+如果想把同样的后处理步骤写进可复用任务文件或生成 wrapper，可用
+`workflow --source isostat`：
+
+```bash
+sayukiclus workflow --source isostat -i isomers.xyz -o cluster.xyz --dry-run
 ```
 
 常用筛选项：

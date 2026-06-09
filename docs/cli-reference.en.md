@@ -85,6 +85,7 @@ sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
 sayukiclus recipe write orca-freq
+sayukiclus recipe write final-free-energy
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -98,6 +99,7 @@ Available recipes:
 | `orca-opt` | `orca-opt.toml` | ORCA DFT optimization followed by CREGEN-like `isostat` cleanup. |
 | `orca-sp` | `orca-sp.toml` | ORCA high-level single points followed by CREGEN-like `isostat` cleanup. |
 | `orca-freq` | `orca-freq.toml` | ORCA harmonic frequency checks with electronic-energy cleanup. |
+| `final-free-energy` | `final-free-energy.toml` | Final CREGEN-like cleanup using external `G=` free-energy labels. |
 
 Write options:
 
@@ -465,6 +467,7 @@ ASE-MD sample scripts receive:
 ```bash
 sayukiclus workflow --source run -i traj.xyz -o cluster.xyz --backend xtb
 sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
+sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy-key G
 ```
 
 Most users should describe full pipelines through `[workflow]` plus the
@@ -474,8 +477,8 @@ output, or resource overrides.
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config before CLI overrides. | Preferred for repeatable production runs. |
-| `--source <SOURCE>` | `run` | Select source stage. Accepted values: `run`, `sample`. Aliases include `runner`, `frames`, `sampling`, `crest`. | Use `run` for per-frame optimizers; `sample` for CREST/ASE-MD. |
-| `-i`, `--input <PATH>` | `traj.xyz` for `run`, `input.xyz` for `sample` | Source input XYZ. | One command can switch source without changing downstream isostat options. |
+| `--source <SOURCE>` | `run` | Select source stage. Accepted values: `run`, `sample`, `isostat`. Aliases include `runner`, `frames`, `sampling`, `crest`, `cluster`, `sort`. | Use `run` for per-frame optimizers; `sample` for CREST/ASE-MD; `isostat` for pure post-processing. |
+| `-i`, `--input <PATH>` | `traj.xyz` for `run`, `input.xyz` for `sample`, `isomers.xyz` for `isostat` | Source input XYZ. | One command can switch source without changing downstream isostat options. |
 | `-o`, `--output <PATH>` | `cluster.xyz` | Final clustered XYZ. | This is not the intermediate ensemble. |
 | `--report <PATH>`, `--report-output <PATH>` | none | Write isostat report. | Recommended for production workflows. |
 | `--isomers-output <PATH>` | `isomers.xyz` | Intermediate output for `--source run`. | Keep optimized structures for later single points. |
@@ -491,7 +494,8 @@ output, or resource overrides.
 
 - All `run` core and backend options when `--source run`.
 - All `sample` options when `--source sample`.
-- All `isostat` options for the final clustering stage.
+- All `isostat` options for the final clustering stage; with `--source isostat`,
+  these are the only active workflow options.
 
 Use `workflow` for short, repeatable pipelines. Use separate `run`/`sample` and
 `isostat` commands when you want to inspect or manually edit the intermediate
@@ -524,7 +528,7 @@ checks and `doctor --no-plan` for no-input server environment checks.
 | `--ase` | false | Also check ASE Python/script availability. | Use before `run --backend ase` or `sample --engine ase-md`. |
 | `--strict` | false | Exit nonzero if any check fails. | Use in CI or server preflight scripts. |
 | `--no-plan` | false | Skip config/input planning checks. | Check binary availability without requiring input files. |
-| `--source <NAME>` | `run` or config | Workflow source for planning checks: `run` or `sample`. | Check CREST/ASE-MD sample workflows without running them. |
+| `--source <NAME>` | `run` or config | Workflow source for planning checks: `run`, `sample`, or `isostat`. | Check run/sample workflows; `isostat` has no external source plan. |
 | `--engine <NAME>` | `crest` or config | Sample engine when source is `sample`: `crest` or `ase-md`. | Check sampling commands and required scripts. |
 | `--backend <NAME>` | CLI: `generic`; config may override | Backend preset for planning checks. | Use with backend-specific `--*-bin` options. |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB executable for checks. | Verify module wrappers. |

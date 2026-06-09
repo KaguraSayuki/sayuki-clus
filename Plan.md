@@ -162,7 +162,7 @@ Current next target:
   temperature/pressure variants, or frequency scaling. Until those are designed
   and validated, Shermo remains the recommended external companion for
   thermochemistry and free-energy post-processing.
-- [ ] Add a Shermo interop plan before attempting replacement: define accepted
+- [x] Add a Shermo interop plan before attempting replacement: define accepted
   inputs, expected outputs, unit conventions, temperature/pressure controls,
   frequency-scale handling, and how corrected free energies should be written
   back into XYZ comments or reports.
@@ -418,6 +418,8 @@ sayukiclus isostat --mode cregen
 - [x] Add `sayukiclus recipe write orca-opt`.
 - [x] Add `sayukiclus recipe write orca-sp`.
 - [x] Add `sayukiclus recipe write orca-freq`.
+- [x] Add `workflow --source isostat` for pure config-first post-processing.
+- [x] Add `sayukiclus recipe write final-free-energy`.
 - [x] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
 - [x] Keep generated wrapper scripts Linux/POSIX-only while the packaged
   production target is Linux servers; do not add Windows batch/PowerShell

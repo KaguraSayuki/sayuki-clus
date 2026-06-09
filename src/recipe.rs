@@ -9,6 +9,7 @@ pub enum Recipe {
     OrcaOpt,
     OrcaSp,
     OrcaFreq,
+    FinalFreeEnergy,
 }
 
 impl Recipe {
@@ -21,6 +22,8 @@ impl Recipe {
                 Ok(Self::OrcaSp)
             }
             "orca-freq" | "orca-frequency" | "freq" | "frequency" => Ok(Self::OrcaFreq),
+            "final-free-energy" | "free-energy" | "freeenergy" | "gibbs" | "shermo"
+            | "final-isostat" => Ok(Self::FinalFreeEnergy),
             _ => Err(SayukiError::new(format!(
                 "unknown recipe {}; run 'sayukiclus recipe list'",
                 raw
@@ -35,6 +38,7 @@ impl Recipe {
             Self::OrcaOpt => "orca-opt",
             Self::OrcaSp => "orca-sp",
             Self::OrcaFreq => "orca-freq",
+            Self::FinalFreeEnergy => "final-free-energy",
         }
     }
 
@@ -45,6 +49,7 @@ impl Recipe {
             Self::OrcaOpt => "ORCA DFT optimization followed by CREGEN-like isostat cleanup",
             Self::OrcaSp => "ORCA high-level single points followed by CREGEN-like isostat cleanup",
             Self::OrcaFreq => "ORCA frequency checks with electronic-energy cleanup",
+            Self::FinalFreeEnergy => "Final CREGEN-like cleanup using external free-energy labels",
         }
     }
 
@@ -55,6 +60,7 @@ impl Recipe {
             Self::OrcaOpt => "orca-opt.toml",
             Self::OrcaSp => "orca-sp.toml",
             Self::OrcaFreq => "orca-freq.toml",
+            Self::FinalFreeEnergy => "final-free-energy.toml",
         }
     }
 }
@@ -81,6 +87,7 @@ pub fn all_recipes() -> &'static [Recipe] {
         Recipe::OrcaOpt,
         Recipe::OrcaSp,
         Recipe::OrcaFreq,
+        Recipe::FinalFreeEnergy,
     ]
 }
 
@@ -91,6 +98,7 @@ pub fn recipe_text(recipe: Recipe) -> &'static str {
         Recipe::OrcaOpt => ORCA_OPT_RECIPE,
         Recipe::OrcaSp => ORCA_SP_RECIPE,
         Recipe::OrcaFreq => ORCA_FREQ_RECIPE,
+        Recipe::FinalFreeEnergy => FINAL_FREE_ENERGY_RECIPE,
     }
 }
 
@@ -387,6 +395,37 @@ kind = "local"
 # bin = "/path/to/sayukiclus"
 "#;
 
+const FINAL_FREE_ENERGY_RECIPE: &str = r#"# SayukiClus recipe: final-free-energy
+# Purpose: perform the final CREGEN-like cleanup after an external Shermo/script
+# step has written corrected Gibbs/free-energy labels into XYZ comments.
+#
+# Before running this recipe, prepare:
+#   outputs/isomers.free-energy.xyz
+#
+# Expected comment label:
+#   G=-123.456789
+#
+# Review with:
+#   sayukiclus workflow --config final-free-energy.toml --dry-run
+
+[workflow]
+source = "isostat"
+output = "outputs/cluster.free-energy.xyz"
+report = "outputs/isostat.free-energy.txt"
+
+[isostat]
+input = "outputs/isomers.free-energy.xyz"
+output = "outputs/cluster.free-energy.xyz"
+report = "outputs/isostat.free-energy.txt"
+mode = "cregen"
+energy_key = "G"
+energy_window = 3.0
+rmsd_thresh = 0.20
+temperature = 298.15
+pca = true
+pca_components = 2
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,6 +445,11 @@ mod tests {
         assert_eq!(Recipe::parse("orca-single_point").unwrap(), Recipe::OrcaSp);
         assert_eq!(Recipe::parse("freq").unwrap(), Recipe::OrcaFreq);
         assert_eq!(Recipe::parse("orca-frequency").unwrap(), Recipe::OrcaFreq);
+        assert_eq!(
+            Recipe::parse("free-energy").unwrap(),
+            Recipe::FinalFreeEnergy
+        );
+        assert_eq!(Recipe::parse("shermo").unwrap(), Recipe::FinalFreeEnergy);
         assert!(Recipe::parse("gaussian-opt").is_err());
     }
 
@@ -422,6 +466,8 @@ mod tests {
         assert!(table.contains("orca-sp.toml"));
         assert!(table.contains("orca-freq"));
         assert!(table.contains("orca-freq.toml"));
+        assert!(table.contains("final-free-energy"));
+        assert!(table.contains("final-free-energy.toml"));
     }
 
     #[test]
@@ -446,5 +492,8 @@ mod tests {
         assert!(recipe_text(Recipe::OrcaFreq).contains("orca-freq.inp"));
         assert!(recipe_text(Recipe::OrcaFreq).contains("Freq XYZFILE"));
         assert!(recipe_text(Recipe::OrcaFreq).contains("[scheduler]"));
+        assert!(recipe_text(Recipe::FinalFreeEnergy).contains("source = \"isostat\""));
+        assert!(recipe_text(Recipe::FinalFreeEnergy).contains("energy_key = \"G\""));
+        assert!(recipe_text(Recipe::FinalFreeEnergy).contains("outputs/isomers.free-energy.xyz"));
     }
 }

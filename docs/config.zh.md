@@ -12,10 +12,10 @@ sayukiclus workflow --config sayuki.toml
 
 CREST 采样阶段可用 `sayukiclus init --template crest -o crest.toml`，ASE bridge
 阶段可用 `sayukiclus init --template ase -o ase.toml`。命名的 xTB 预优化、
-CREST 采样、ORCA DFT 优化、ORCA 单点或 ORCA 频率阶段可用
+CREST 采样、ORCA DFT 优化、ORCA 单点、ORCA 频率或最终自由能清理阶段可用
 `sayukiclus recipe write xtb-preopt`、`sayukiclus recipe write crest-sample`、
-`sayukiclus recipe write orca-opt`、`sayukiclus recipe write orca-sp` 或
-`sayukiclus recipe write orca-freq`。
+`sayukiclus recipe write orca-opt`、`sayukiclus recipe write orca-sp`、
+`sayukiclus recipe write orca-freq` 或 `sayukiclus recipe write final-free-energy`。
 `examples/sayuki.toml` 仍保留为包含全部 section 的参考模板。
 
 同一组选项的命令行形式见 [CLI 参考](cli-reference.zh.md)。CLI 参考是低层接口
@@ -51,6 +51,7 @@ xtb.toml       # xTB 粗优化和第一轮 isostat
 dft-opt.toml   # Gaussian/ORCA 优化少量候选
 freq.toml      # ORCA 频率检查；热化学/自由能回写仍交给外部工具
 sp.toml        # 高级单点或特殊能量解析
+free-energy.toml  # 外部 G/free-energy 回写后的最终清理
 crest.toml     # CREST sampling 后聚类
 ase.toml       # ASE/MLFF 桥接实验
 ```
@@ -66,11 +67,13 @@ sayukiclus recipe write crest-sample -o crest-sample.toml
 sayukiclus recipe write orca-opt -o dft-opt.toml
 sayukiclus recipe write orca-freq -o freq.toml
 sayukiclus recipe write orca-sp -o sp.toml
+sayukiclus recipe write final-free-energy -o free-energy.toml
 sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 sayukiclus script write --config crest-sample.toml --output run-crest.sh
 sayukiclus script write --config dft-opt.toml --output run-dft.sh
 sayukiclus script write --config freq.toml --output run-freq.sh
 sayukiclus script write --config sp.toml --output run-sp.sh
+sayukiclus script write --config free-energy.toml --output run-free-energy.sh
 sayukiclus workflow --config xtb.toml --jobs 32
 sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
 ```
@@ -173,7 +176,7 @@ mem = "8G"
 
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
-| `source` | `pipeline` | `run` 或 `sample`。 |
+| `source` | `pipeline` | `run`、`sample` 或 `isostat`。 |
 | `output` | `cluster_output` | 最终聚类输出。 |
 | `report` | `report_output`, `report_path` | 最终 `isostat` 报告。 |
 | `isomers_output` | `intermediate_output` | `source = "run"` 的中间输出。 |
@@ -181,6 +184,8 @@ mem = "8G"
 
 其他 source 和 `isostat` 选项来自 `[run]`、`[sample]`、后端配置段和
 `[isostat]`。
+当外部 Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XYZ 时，
+可使用 `source = "isostat"` 做纯后处理。
 
 ### `[scheduler]`
 

@@ -117,6 +117,8 @@ fn cli_recipe_lists_available_recipes() {
     assert!(stdout.contains("orca-sp.toml"));
     assert!(stdout.contains("orca-freq"));
     assert!(stdout.contains("orca-freq.toml"));
+    assert!(stdout.contains("final-free-energy"));
+    assert!(stdout.contains("final-free-energy.toml"));
 }
 
 #[test]
@@ -289,6 +291,48 @@ fn cli_recipe_write_orca_freq_dry_runs_workflow() {
     assert!(stdout.contains("orca orca-freq.inp"));
     assert!(stdout.contains("outputs/isomers.orca-freq.xyz"));
     assert!(stdout.contains("outputs/cluster.orca-freq.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_recipe_write_final_free_energy_dry_runs_workflow() {
+    let dir = temp_dir("cli-recipe-final-free-energy");
+    let outputs = dir.join("outputs");
+    fs::create_dir_all(&outputs).unwrap();
+    fs::write(
+        outputs.join("isomers.free-energy.xyz"),
+        "1\nG=-1.0\nH 0 0 0\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "final-free-energy"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let config = dir.join("final-free-energy.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(text.contains("source = \"isostat\""));
+    assert!(text.contains("input = \"outputs/isomers.free-energy.xyz\""));
+    assert!(text.contains("energy_key = \"G\""));
+    assert!(text.contains("outputs/cluster.free-energy.xyz"));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "workflow",
+            "--config",
+            "final-free-energy.toml",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(stdout.contains("Workflow source: isostat"));
+    assert!(stdout.contains("outputs/isomers.free-energy.xyz"));
+    assert!(stdout.contains("outputs/cluster.free-energy.xyz"));
     let _ = fs::remove_dir_all(dir);
 }
 

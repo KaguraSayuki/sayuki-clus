@@ -66,11 +66,13 @@ sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt -o dft-opt.toml
 sayukiclus recipe write orca-freq -o freq.toml
 sayukiclus recipe write orca-sp -o sp.toml
+sayukiclus recipe write final-free-energy -o free-energy.toml
 sayukiclus workflow --config xtb-preopt.toml --dry-run
 sayukiclus workflow --config crest-sample.toml --dry-run
 sayukiclus workflow --config dft-opt.toml --dry-run
 sayukiclus workflow --config freq.toml --dry-run
 sayukiclus workflow --config sp.toml --dry-run
+sayukiclus workflow --config free-energy.toml --dry-run
 ```
 
 For Linux server work, write a small wrapper so the stage has one stable
@@ -223,6 +225,13 @@ Use `isostat` when you already have `isomers.xyz`:
 
 ```bash
 sayukiclus isostat -i isomers.xyz -o cluster.xyz
+```
+
+Use `workflow --source isostat` when you want the same post-processing step in
+a reusable task file or generated wrapper:
+
+```bash
+sayukiclus workflow --source isostat -i isomers.xyz -o cluster.xyz --dry-run
 ```
 
 Useful options:

@@ -145,6 +145,86 @@ fn cli_workflow_sample_config_dry_run_prints_plan_without_side_effects() {
     assert!(!cluster.exists());
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_workflow_isostat_config_dry_run_prints_plan_without_side_effects() {
+    let dir = temp_dir("cli-workflow-isostat-config-dry-run");
+    let input = dir.join("free-energy.xyz");
+    let cluster = dir.join("cluster.free-energy.xyz");
+    let report = dir.join("isostat.free-energy.txt");
+    let config = dir.join("final-free-energy.toml");
+    fs::write(&input, "1\nG=-1.0\nH 0 0 0\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[workflow]\nsource = \"isostat\"\noutput = \"{}\"\nreport = \"{}\"\n\n[isostat]\ninput = \"{}\"\nmode = \"cregen\"\nenergy_key = \"G\"\n",
+            cluster.display(),
+            report.display(),
+            input.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "workflow",
+            "--config",
+            config.to_str().unwrap(),
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Workflow source: isostat"));
+    assert!(stdout.contains(&format!("isostat would read {}", input.display())));
+    assert!(stdout.contains(&format!("write {}", cluster.display())));
+    assert!(stdout.contains("Isostat mode: cregen"));
+    assert!(!cluster.exists());
+    assert!(!report.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_workflow_isostat_source_sorts_by_configured_energy_key() {
+    let dir = temp_dir("cli-workflow-isostat-energy-key");
+    let input = dir.join("free-energy.xyz");
+    let cluster = dir.join("cluster.free-energy.xyz");
+    let report = dir.join("isostat.free-energy.txt");
+    let config = dir.join("final-free-energy.toml");
+    fs::write(
+        &input,
+        "1\nE=-10.0 G=-1.0\nH 0 0 0\n1\nE=-9.0 G=-2.0\nH 0 0 0.01\n",
+    )
+    .unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[workflow]\nsource = \"isostat\"\noutput = \"{}\"\nreport = \"{}\"\n\n[isostat]\ninput = \"{}\"\nmode = \"cregen\"\nenergy_key = \"G\"\ngeom_thresh = 10.0\nenergy_thresh = 1000.0\ntop = 1\n",
+            cluster.display(),
+            report.display(),
+            input.display()
+        ),
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args(["workflow", "--config", config.to_str().unwrap(), "-q"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(&cluster, Some(&["G".to_string()])).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(
+        frames[0].metadata.get("source_frame").map(String::as_str),
+        Some("2")
+    );
+    let report_text = fs::read_to_string(report).unwrap();
+    assert!(report_text.contains("input:"));
+    assert!(report_text.contains("clusters: 1"));
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_workflow_runs_batch_then_isostat() {
     let dir = temp_dir("cli-workflow");

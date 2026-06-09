@@ -15,9 +15,11 @@ sayukiclus workflow --config sayuki.toml
 Use `sayukiclus init --template crest -o crest.toml` for CREST sampling or
 `sayukiclus init --template ase -o ase.toml` for an ASE bridge stage.
 For named xTB preoptimization, CREST sampling, ORCA DFT optimization, ORCA
-single-point, or ORCA frequency stages, use `sayukiclus recipe write xtb-preopt`,
-`sayukiclus recipe write crest-sample`, `sayukiclus recipe write orca-opt`, or
-`sayukiclus recipe write orca-sp` / `sayukiclus recipe write orca-freq`.
+single-point, ORCA frequency, or final free-energy cleanup stages, use
+`sayukiclus recipe write xtb-preopt`,
+`sayukiclus recipe write crest-sample`, `sayukiclus recipe write orca-opt`,
+`sayukiclus recipe write orca-sp`, `sayukiclus recipe write orca-freq`, or
+`sayukiclus recipe write final-free-energy`.
 `examples/sayuki.toml` remains the full all-sections reference template.
 
 For the command-line version of the same options, see
@@ -59,6 +61,7 @@ xtb.toml       # xTB preoptimization and first isostat cleanup
 dft-opt.toml   # Gaussian/ORCA optimization for selected candidates
 freq.toml      # ORCA frequency checks; thermochemistry write-back stays external
 sp.toml        # high-level single points or special energy parsing
+free-energy.toml  # final cleanup after external G/free-energy write-back
 crest.toml     # CREST sampling followed by clustering
 ase.toml       # ASE/MLFF bridge experiments
 ```
@@ -75,11 +78,13 @@ sayukiclus recipe write crest-sample -o crest-sample.toml
 sayukiclus recipe write orca-opt -o dft-opt.toml
 sayukiclus recipe write orca-freq -o freq.toml
 sayukiclus recipe write orca-sp -o sp.toml
+sayukiclus recipe write final-free-energy -o free-energy.toml
 sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 sayukiclus script write --config crest-sample.toml --output run-crest.sh
 sayukiclus script write --config dft-opt.toml --output run-dft.sh
 sayukiclus script write --config freq.toml --output run-freq.sh
 sayukiclus script write --config sp.toml --output run-sp.sh
+sayukiclus script write --config free-energy.toml --output run-free-energy.sh
 sayukiclus workflow --config xtb.toml --jobs 32
 sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
 ```
@@ -183,7 +188,7 @@ Controls one-command pipelines.
 
 | Key | Aliases | Meaning |
 | --- | --- | --- |
-| `source` | `pipeline` | `run` or `sample`. |
+| `source` | `pipeline` | `run`, `sample`, or `isostat`. |
 | `output` | `cluster_output` | Final clustered output. |
 | `report` | `report_output`, `report_path` | Final isostat report. |
 | `isomers_output` | `intermediate_output` | Intermediate output for `source = "run"`. |
@@ -191,6 +196,8 @@ Controls one-command pipelines.
 
 Other source and isostat options come from `[run]`, `[sample]`, backend
 sections, and `[isostat]`.
+Use `source = "isostat"` when an external Shermo/script step has already
+written corrected free-energy labels into the `[isostat].input` XYZ.
 
 ### `[scheduler]`
 

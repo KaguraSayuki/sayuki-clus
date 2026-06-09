@@ -81,6 +81,7 @@ sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
 sayukiclus recipe write orca-freq
+sayukiclus recipe write final-free-energy
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -94,6 +95,7 @@ sayukiclus recipe write xtb-preopt --print
 | `orca-opt` | `orca-opt.toml` | ORCA DFT 优化后接 CREGEN-like `isostat` 清理。 |
 | `orca-sp` | `orca-sp.toml` | ORCA 高等级单点后接 CREGEN-like `isostat` 清理。 |
 | `orca-freq` | `orca-freq.toml` | ORCA 谐振频率检查，收集电子能阶段结果。 |
+| `final-free-energy` | `final-free-energy.toml` | 使用外部 `G=` 自由能标签做最终 CREGEN-like 清理。 |
 
 写入选项：
 
@@ -447,6 +449,7 @@ ASE-MD sample 脚本会收到：
 ```bash
 sayukiclus workflow --source run -i traj.xyz -o cluster.xyz --backend xtb
 sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
+sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy-key G
 ```
 
 多数用户应通过 `[workflow]` 加 source/backend/isostat 配置段描述完整流程；CLI
@@ -455,8 +458,8 @@ sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 可复用生产流程建议用配置。 |
-| `--source <SOURCE>` | `run` | source stage；可选值：`run`、`sample`；别名包括 `runner`, `frames`, `sampling`, `crest`。 | 逐帧优化用 `run`，CREST/ASE-MD 采样用 `sample`。 |
-| `-i`, `--input <PATH>` | run 为 `traj.xyz`，sample 为 `input.xyz` | source 输入 XYZ。 | 不改后处理参数即可切换 source。 |
+| `--source <SOURCE>` | `run` | source stage；可选值：`run`、`sample`、`isostat`；别名包括 `runner`, `frames`, `sampling`, `crest`, `cluster`, `sort`。 | 逐帧优化用 `run`，CREST/ASE-MD 采样用 `sample`，纯后处理用 `isostat`。 |
+| `-i`, `--input <PATH>` | run 为 `traj.xyz`，sample 为 `input.xyz`，isostat 为 `isomers.xyz` | source 输入 XYZ。 | 不改后处理参数即可切换 source。 |
 | `-o`, `--output <PATH>` | `cluster.xyz` | 最终聚类输出，不是中间集合。 | 正式结果文件。 |
 | `--report <PATH>`, `--report-output <PATH>` | 无 | 写 `isostat` 报告。 | 正式工作流建议开启。 |
 | `--isomers-output <PATH>` | `isomers.xyz` | `--source run` 的中间输出。 | 保留优化后结构，便于后续单点。 |
@@ -472,7 +475,7 @@ sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 
 - `--source run` 时的所有 `run` 核心和 backend 选项。
 - `--source sample` 时的所有 `sample` 选项。
-- 最终聚类阶段的所有 `isostat` 选项。
+- 最终聚类阶段的所有 `isostat` 选项；`--source isostat` 时只启用这些后处理选项。
 
 如果中间 `isomers.xyz` 或 `sampled.xyz` 需要人工检查、删改或重命名，建议分开跑
 `run`/`sample` 和 `isostat`。如果流程固定且想一条命令复现，使用 `workflow`。
@@ -503,7 +506,7 @@ sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 | `--ase` | false | 额外检查 ASE Python/脚本可用性。 | 跑 `run --backend ase` 或 `sample --engine ase-md` 前使用。 |
 | `--strict` | false | 有失败检查就非零退出。 | CI 或服务器 preflight。 |
 | `--no-plan` | false | 跳过 config/input planning。 | 只检查可执行程序是否存在。 |
-| `--source <NAME>` | `run` 或 config | planning check 使用的 workflow source：`run` 或 `sample`。 | 检查 CREST/ASE-MD 采样 workflow。 |
+| `--source <NAME>` | `run` 或 config | planning check 使用的 workflow source：`run`、`sample` 或 `isostat`。 | 检查 run/sample workflow；`isostat` 不需要外部 source plan。 |
 | `--engine <NAME>` | `crest` 或 config | source 为 `sample` 时的采样引擎：`crest` 或 `ase-md`。 | 检查采样命令和必需脚本。 |
 | `--backend <NAME>` | CLI 为 `generic`；config 可覆盖 | planning check 使用的 backend。 | 搭配各 `--*-bin` 检查 wrapper。 |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB 可执行程序。 | 检查 module wrapper。 |
