@@ -5,7 +5,10 @@ use crate::run::{parse_frame_list, parse_run_scheduler, EnergyUnit, RunBackend, 
 use crate::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
 };
-use crate::thermo::{parse_thermo_engine, parse_thermo_model, ThermoOptions};
+use crate::thermo::{
+    parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state, ThermoOptions,
+    ThermoStandardState,
+};
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
 use std::fs;
@@ -591,6 +594,12 @@ impl SayukiConfig {
         if let Some(value) = self.string("thermo", &["model", "thermo_model", "low_freq_model"])? {
             options.model = parse_thermo_model(&value)?;
         }
+        if let Some(value) = self.string(
+            "thermo",
+            &["standard_state", "state", "thermo_standard_state"],
+        )? {
+            options.standard_state = parse_thermo_standard_state(&value)?;
+        }
         if let Some(value) = self.path("thermo", &["input", "input_path"])? {
             options.input_path = value;
         }
@@ -608,6 +617,17 @@ impl SayukiConfig {
         }
         if let Some(value) = self.f64("thermo", &["pressure", "pressure_atm", "p"])? {
             options.pressure_atm = value;
+        }
+        if let Some(value) = self.f64(
+            "thermo",
+            &[
+                "concentration",
+                "concentration_molar",
+                "standard_concentration",
+            ],
+        )? {
+            options.concentration_molar = value;
+            options.standard_state = ThermoStandardState::Molar;
         }
         if let Some(value) = self.f64("thermo", &["freq_scale", "frequency_scale", "scale"])? {
             options.frequency_scale = value;
@@ -1125,6 +1145,8 @@ mod tests {
             log_pattern = "freq-{index:06}.log"
             temperature = 310.0
             pressure = 0.5
+            standard_state = "molar"
+            concentration = 2.0
             freq_scale = 0.985
             freq_floor = 25.0
             qrrho_cutoff = 120.0
@@ -1267,6 +1289,8 @@ mod tests {
         assert_eq!(thermo.log_pattern.as_deref(), Some("freq-{index:06}.log"));
         assert_eq!(thermo.temperature, 310.0);
         assert_eq!(thermo.pressure_atm, 0.5);
+        assert_eq!(thermo.standard_state.as_str(), "molar");
+        assert_eq!(thermo.concentration_molar, 2.0);
         assert_eq!(thermo.frequency_scale, 0.985);
         assert_eq!(thermo.frequency_floor_cm, 25.0);
         assert_eq!(thermo.qrrho_cutoff_cm, 120.0);

@@ -170,6 +170,8 @@ output = "outputs/isomers.free-energy.xyz"
 workdir = ".sayukiclus/orca-freq"
 temperature = 298.15
 pressure = 1.0
+# standard_state = "molar"
+# concentration = 1.0
 freq_scale = 1.0
 # model = "qrrho"
 # qrrho_cutoff = 100.0
@@ -215,9 +217,10 @@ workdir = ".sayukiclus/gaussian-freq"
 
 This is not full Shermo parity. Parser scope is intentionally limited to
 ORCA/Gaussian for this project. The current qRRHO model implements
-Grimme-style low-frequency entropy interpolation; external comparison
-validation, standard-state variants, and ensemble weighting are still future
-work.
+Grimme-style low-frequency entropy interpolation, and `standard_state =
+"molar"` applies a concentration correction to final `G`. External comparison
+validation, more specialized standard-state variants, and ensemble weighting
+are still future work.
 
 CREST sampling:
 
@@ -592,7 +595,8 @@ on the server and do not have input files ready yet.
 - CREST sampling is invoked externally; SayukiClus does not reimplement
   iMTD-GC.
 - The first ORCA/Gaussian RRHO/qRRHO thermochemistry write-back exists through
-  `thermo`; full Shermo parity, external validation, and standard-state or
-  ensemble thermochemistry behavior are still deferred.
+  `thermo`; full Shermo parity, external validation, more specialized
+  standard-state variants, and ensemble thermochemistry behavior are still
+  deferred.
 - Molclus `gentor`/`genmer` style generators are deferred.
 - MAPLE support is deferred while MAPLE is still changing quickly.

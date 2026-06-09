@@ -16,7 +16,7 @@ Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 | 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ；`recipe write crest-sample` 已覆盖命名 CREST 采样阶段。 | 真实 CREST/ASE 验证。 |
 | `isostat` / CREGEN-like 后处理 | 按能量和结构差异去重、排序、输出 cluster。 | 已有能量阈值、能量窗口、RMSD、转动常数、Boltzmann、拓扑过滤、PCA 报告。 | 补更完整的分析报告和回炉文档。 |
 | 多阶段精修 | 常见流程是半经验粗筛，再 DFT 优化/频率/单点，最后按自由能排序。 | 组件已有，`recipe write xtb-preopt` 覆盖 xTB 粗筛阶段，`recipe write crest-sample` 覆盖 CREST 采样阶段，`recipe write orca-opt` 覆盖 ORCA DFT 优化阶段，`recipe write orca-sp` 覆盖 ORCA 高等级单点阶段，`recipe write orca-freq` 覆盖 ORCA 频率检查阶段，`recipe write final-free-energy` 覆盖 ORCA RRHO/qRRHO `G=` 回写和最终排序。内置 thermo 配置后也可解析 Gaussian 频率日志。 | 用真实工具验证完整链条。 |
-| 自由能/热化学 | 常和 Shermo 等工具配合，把热校正/自由能用于排序。 | 已有第一版 `thermo` ORCA/Gaussian RRHO/qRRHO 回写；完整 Shermo parity、标准态变体和 ensemble 行为尚未替代。 | 用真实 ORCA/Gaussian/Shermo 案例验证。 |
+| 自由能/热化学 | 常和 Shermo 等工具配合，把热校正/自由能用于排序。 | 已有第一版 `thermo` ORCA/Gaussian RRHO/qRRHO 回写；完整 Shermo parity、更特殊的标准态变体和 ensemble 行为尚未替代。 | 用真实 ORCA/Gaussian/Shermo 案例验证。 |
 | 失败恢复 | 用户可检查失败任务并手动回炉。 | 已有 `inspect --failed`、`run --frames`、`run --append` 和 workflow 透传。 | 用真实长任务验证。 |
 | 任务记录 | Molclus 有自己的目录和中间文件约定。 | 每个 frame 有 `status.json`，run root 有 `manifest.json`。 | 用长任务验证记录。 |
 | 发布安装 | Molclus 为独立程序包。 | 已有 Linux prerelease binary 和 installer。 | 在无 Rust 服务器验证 release。 |

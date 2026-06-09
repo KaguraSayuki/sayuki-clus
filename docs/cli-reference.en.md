@@ -184,19 +184,22 @@ Recommended scenarios:
 `thermo` computes a first Shermo-like thermochemistry pass. The current engines
 are `orca` and `gaussian`: it reads frequency `run.log` files, applies
 ideal-gas RRHO or qRRHO terms, writes `ZPE=`, `U=`, `H=`, `G=`, `S=`, `T=`,
-`P=`, `freq_scale=`, `thermo_engine=...`, and `thermo_model=...` labels into
-XYZ comments. When `--thermo-model qrrho` is selected, qRRHO parameters are
-written as well. `G` is then available for `isostat --energy-key G`.
+`P=`, `Gstdcorr=`, `standard_state=...`, `freq_scale=`, `thermo_engine=...`,
+and `thermo_model=...` labels into XYZ comments. When `--thermo-model qrrho`
+is selected, qRRHO parameters are written as well. `G` is then available for
+`isostat --energy-key G`.
 
 This is an independent subset for workflow integration, not full Shermo
 parity. Parser scope is intentionally limited to ORCA/Gaussian for this
 project. qRRHO currently implements Grimme-style entropy interpolation for
-low-frequency modes; broader Shermo parity still needs external comparison
-validation and standard-state/ensemble behavior.
+low-frequency modes, and `--standard-state molar` adds a concentration
+standard-state correction to `G`. Broader Shermo parity still needs external
+comparison validation and ensemble behavior.
 
 ```bash
 sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-energy.xyz
 sayukiclus thermo orca --thermo-model qrrho --qrrho-cutoff 100 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.qrrho.xyz
+sayukiclus thermo orca --standard-state molar --concentration 1.0 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.1m.xyz
 sayukiclus thermo gaussian -i outputs/isomers.gaussian-freq.xyz --workdir .sayukiclus/gaussian-freq -o outputs/isomers.gaussian-free-energy.xyz
 sayukiclus shermo orca --config final-free-energy.toml --dry-run
 ```
@@ -211,6 +214,8 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--log-pattern <TEXT>` | derived from `--workdir` | Log path pattern with `{index}`, `{index:06}`, `{frame}`, or `{source_index}` placeholders. | Use if logs live outside SayukiClus frame directories. |
 | `-T`, `--temperature <K>` | `298.15` | Thermochemistry temperature. | Match the intended standard-state correction. |
 | `--pressure <ATM>` | `1.0` | Ideal-gas pressure. | Use the same pressure across all frames. |
+| `--standard-state <NAME>` | `gas` | Standard state for final `G`: `gas` or `molar`. | Use `molar` for 1 atm to concentration correction. |
+| `--concentration <M>` | `1.0` | Molar concentration used by `--standard-state molar`; setting this option also selects `molar`. | Use `1.0` for 1 M. |
 | `--thermo-model <NAME>` | `rrho` | Thermochemistry model: `rrho` or `qrrho`. | Use `qrrho` for low-frequency entropy interpolation. |
 | `--freq-scale <VALUE>` | `1.0` | Harmonic frequency scale factor. | Apply a method/basis scaling factor when justified. |
 | `--freq-floor <CM-1>` | `0` | Raise positive frequencies below this value before vibrational terms. | Truhlar-style floor; usually leave at `0` when using qRRHO interpolation. |

@@ -5,9 +5,9 @@
 SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写：
 `thermo orca` 和 `thermo gaussian` 可以读取频率任务的 `run.log`，把 `ZPE=`、
 `H=` 和 `G=` 写回 XYZ comment，并让自由能进入 `isostat` 排序和报告。它仍不是
-完整 Shermo parity；外部 Shermo/脚本导入、充分真实案例验证、标准态变体和
-ensemble 加权仍在后续范围内。解析范围固定为 SayukiClus 已有主线后端中的
-ORCA/Gaussian，不规划 GAMESS/CP2K 等额外程序 parser。
+完整 Shermo parity；外部 Shermo/脚本导入、充分真实案例验证、更复杂标准态
+变体和 ensemble 加权仍在后续范围内。解析范围固定为 SayukiClus 已有主线后端
+中的 ORCA/Gaussian，不规划 GAMESS/CP2K 等额外程序 parser。
 
 ## 当前边界
 
@@ -18,10 +18,11 @@ ORCA/Gaussian，不规划 GAMESS/CP2K 等额外程序 parser。
 - [x] `thermo gaussian` 提供 Gaussian 频率日志到 `G=`/`H=`/`ZPE=` 的第一版 RRHO/qRRHO 回写。
 - [x] `workflow --source thermo` 可以先写回自由能标签，再调用 `isostat`。
 - [x] `recipe write final-free-energy` 提供 ORCA RRHO/qRRHO 回写后的最终排序模板。
-- [x] 支持温度、压力、频率缩放、低频 floor、qRRHO 低频熵插值和手动转动对称数。
+- [x] 支持温度、压力、频率缩放、低频 floor、qRRHO 低频熵插值、gas-to-molar
+  标准态修正和手动转动对称数。
 - [ ] 尚未支持 Shermo/GoodVibes 等外部表格导入。
 - [x] 不把 GAMESS/CP2K 等额外程序 parser 纳入当前项目范围。
-- [ ] 尚未实现完整 Shermo parity、标准态变体、ensemble 加权或充分外部对照验证。
+- [ ] 尚未实现完整 Shermo parity、更复杂标准态变体、ensemble 加权或充分外部对照验证。
 
 ## 目标
 
@@ -44,8 +45,11 @@ ORCA/Gaussian，不规划 GAMESS/CP2K 等额外程序 parser。
 | `Gcorr` | Gibbs 校正，Hartree。 |
 | `H` | 总焓，Hartree。 |
 | `G` | 总 Gibbs 自由能，Hartree。 |
+| `Gstdcorr` | 标准态自由能修正，Hartree。 |
 | `T` | 热化学温度，K。 |
 | `P` | 压力，atm。 |
+| `standard_state` | `gas` 或 `molar`。 |
+| `concentration_m` | mol/L 浓度。 |
 | `freq_scale` | 频率缩放因子。 |
 | `freq_floor` | 频率 floor，cm-1。 |
 | `qrrho_cutoff` | qRRHO 低频熵插值阈值，cm-1。 |
@@ -57,7 +61,7 @@ ORCA/Gaussian，不规划 GAMESS/CP2K 等额外程序 parser。
 示例：
 
 ```text
-E=-400.123456 G=-400.100001 T=298.15 P=1.0 thermo_source=sayukiclus-thermo thermo_engine=orca thermo_model=qrrho
+E=-400.123456 G=-400.100001 Gstdcorr=0.003030 T=298.15 P=1.0 standard_state=molar concentration_m=1.000000 thermo_source=sayukiclus-thermo thermo_engine=orca thermo_model=qrrho
 ```
 
 ## 已实现命令形状
@@ -71,7 +75,9 @@ sayukiclus thermo orca \
   --qrrho-cutoff 100 \
   --freq-scale 1.0 \
   --temperature 298.15 \
-  --pressure 1.0
+  --pressure 1.0 \
+  --standard-state molar \
+  --concentration 1.0
 
 sayukiclus thermo gaussian \
   -i outputs/isomers.gaussian-freq.xyz \

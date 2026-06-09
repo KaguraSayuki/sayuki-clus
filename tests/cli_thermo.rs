@@ -137,6 +137,10 @@ fn cli_thermo_qrrho_writes_model_parameters() {
             "120",
             "--qrrho-alpha",
             "4",
+            "--standard-state",
+            "molar",
+            "--concentration",
+            "1.5",
             "-o",
             "outputs/isomers.qrrho.xyz",
             "-q",
@@ -155,5 +159,21 @@ fn cli_thermo_qrrho_writes_model_parameters() {
         frames[0].metadata.get("qrrho_cutoff").map(String::as_str),
         Some("120.000")
     );
+    assert_eq!(
+        frames[0].metadata.get("standard_state").map(String::as_str),
+        Some("molar")
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
+            .get("concentration_m")
+            .map(String::as_str),
+        Some("1.500000")
+    );
+    assert!(frames[0]
+        .metadata
+        .get("Gstdcorr")
+        .and_then(|value| value.parse::<f64>().ok())
+        .is_some_and(|value| value > 0.0));
     let _ = fs::remove_dir_all(dir);
 }

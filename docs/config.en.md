@@ -187,8 +187,8 @@ Controls ensemble sorting and clustering.
 Controls `sayukiclus thermo <engine>` and `workflow --source thermo`. The
 current implementation is a first ORCA/Gaussian RRHO/qRRHO thermochemistry
 subset: it reads frequency `run.log` files, writes `ZPE=`, `H=`, and `G=`
-labels into XYZ comments, and leaves complete Shermo parity for later
-validation.
+labels into XYZ comments, can apply a gas-to-molar standard-state correction
+to `G`, and leaves complete Shermo parity for later validation.
 
 | Key | Aliases | Meaning |
 | --- | --- | --- |
@@ -200,6 +200,8 @@ validation.
 | `log_pattern` | none | Explicit frequency log path pattern with `{index}`, `{index:06}`, `{frame}`, or `{source_index}` placeholders. |
 | `temperature` | `t` | Thermochemistry temperature in K. |
 | `pressure` | `pressure_atm`, `p` | Ideal-gas pressure in atm. |
+| `standard_state` | `state`, `thermo_standard_state` | Final Gibbs standard state: `gas` or `molar`. |
+| `concentration` | `concentration_molar`, `standard_concentration` | Molar concentration for `standard_state = "molar"`; setting it also selects `molar`. |
 | `freq_scale` | `frequency_scale`, `scale` | Harmonic frequency scale factor. |
 | `freq_floor` | `frequency_floor`, `low_freq` | Raise positive frequencies below this cm-1 value before vibrational terms. |
 | `qrrho_cutoff` | `qrrho_threshold`, `interp_cutoff` | qRRHO low-frequency entropy interpolation cutoff in cm-1. |

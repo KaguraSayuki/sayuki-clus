@@ -178,18 +178,20 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 
 `thermo` 执行第一版 Shermo-like 热化学计算。当前 engine 支持 `orca` 和
 `gaussian`：读取频率任务的 `run.log`，按理想气体 RRHO 或 qRRHO 项计算，并把
-`ZPE=`、`U=`、`H=`、`G=`、`S=`、`T=`、`P=`、`freq_scale=`、
-`thermo_engine=...` 和 `thermo_model=...` 等标签写入 XYZ comment。选择
-`--thermo-model qrrho` 时还会写入 qRRHO 参数。后续 `isostat --energy-key G`
-就可以按自由能排序。
+`ZPE=`、`U=`、`H=`、`G=`、`Gstdcorr=`、`S=`、`T=`、`P=`、
+`standard_state=...`、`freq_scale=`、`thermo_engine=...` 和
+`thermo_model=...` 等标签写入 XYZ comment。选择 `--thermo-model qrrho` 时还
+会写入 qRRHO 参数。后续 `isostat --energy-key G` 就可以按自由能排序。
 
 这是为了打通工作流的独立子集，不是完整 Shermo parity。解析范围在本项目中固
 定为 ORCA/Gaussian；qRRHO 当前实现 Grimme-style 低频熵插值，完整 Shermo
-parity 还需要外部对照验证、标准态和 ensemble 行为补齐。
+parity 还需要外部对照验证和 ensemble 行为补齐。`--standard-state molar`
+已经可以把 1 atm 理想气体标准态修正到指定摩尔浓度的 `G`。
 
 ```bash
 sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-energy.xyz
 sayukiclus thermo orca --thermo-model qrrho --qrrho-cutoff 100 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.qrrho.xyz
+sayukiclus thermo orca --standard-state molar --concentration 1.0 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.1m.xyz
 sayukiclus thermo gaussian -i outputs/isomers.gaussian-freq.xyz --workdir .sayukiclus/gaussian-freq -o outputs/isomers.gaussian-free-energy.xyz
 sayukiclus shermo orca --config final-free-energy.toml --dry-run
 ```
@@ -204,6 +206,8 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--log-pattern <TEXT>` | 由 `--workdir` 派生 | 日志路径模板，支持 `{index}`、`{index:06}`、`{frame}` 或 `{source_index}`。 | 日志不在 SayukiClus frame 目录中时使用。 |
 | `-T`, `--temperature <K>` | `298.15` | 热化学温度。 | 与目标标准态校正一致。 |
 | `--pressure <ATM>` | `1.0` | 理想气体压力。 | 所有 frame 保持同一压力。 |
+| `--standard-state <NAME>` | `gas` | 最终 `G` 的标准态：`gas` 或 `molar`。 | 从 1 atm 修正到指定浓度时使用 `molar`。 |
+| `--concentration <M>` | `1.0` | `--standard-state molar` 使用的摩尔浓度；设置该选项会自动选择 `molar`。 | 1 M 使用 `1.0`。 |
 | `--thermo-model <NAME>` | `rrho` | 热化学模型：`rrho` 或 `qrrho`。 | 低频熵插值使用 `qrrho`。 |
 | `--freq-scale <VALUE>` | `1.0` | 谐振频率缩放因子。 | 方法/基组有合理缩放因子时使用。 |
 | `--freq-floor <CM-1>` | `0` | 对低于阈值的正频率抬高后再计算振动项。 | Truhlar-style floor；使用 qRRHO 插值时通常保持 `0`。 |

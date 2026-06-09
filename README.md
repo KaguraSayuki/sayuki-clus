@@ -159,15 +159,16 @@ Implemented highlights:
 - standalone `sample` command with CREST conformer/rotamer collection and an
   ASE-MD sampling bridge
 - first ORCA/Gaussian frequency thermochemistry path through `thermo`, including
-  RRHO/qRRHO `G=` label write-back for final free-energy sorting
+  RRHO/qRRHO `G=` label write-back and optional 1 atm to molar standard-state
+  correction for final free-energy sorting
 - Linux release packaging and installer scripts for servers without Rust
 
 Planned or deferred:
 
 - real server validation for release binaries, xTB, CREST, and ASE
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
-- full Shermo parity, external comparison validation, and richer temperature,
-  standard-state, and weighted-ensemble thermochemistry behavior
+- full Shermo parity, external comparison validation, and richer temperature
+  scans or weighted-ensemble thermochemistry behavior
 - Molclus `gentor`/`genmer`-like generators as independent modules
 
 The previous Python prototype is kept under `reference/python/` for comparison

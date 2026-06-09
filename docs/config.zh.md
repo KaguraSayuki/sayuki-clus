@@ -174,8 +174,8 @@ mem = "8G"
 
 控制 `sayukiclus thermo <engine>` 和 `workflow --source thermo`。当前实现是
 第一版 ORCA/Gaussian RRHO/qRRHO 热化学子集：读取频率任务的 `run.log`，把
-`ZPE=`、`H=` 和 `G=` 标签写入 XYZ comment；完整 Shermo parity 仍留给后续
-验证。
+`ZPE=`、`H=` 和 `G=` 标签写入 XYZ comment，也可以对 `G` 应用 gas-to-molar
+标准态修正；完整 Shermo parity 仍留给后续验证。
 
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
@@ -187,6 +187,8 @@ mem = "8G"
 | `log_pattern` | 无 | 显式频率日志路径模板，支持 `{index}`、`{index:06}`、`{frame}` 或 `{source_index}`。 |
 | `temperature` | `t` | 热化学温度，K。 |
 | `pressure` | `pressure_atm`, `p` | 理想气体压力，atm。 |
+| `standard_state` | `state`, `thermo_standard_state` | 最终 Gibbs 标准态：`gas` 或 `molar`。 |
+| `concentration` | `concentration_molar`, `standard_concentration` | `standard_state = "molar"` 使用的摩尔浓度；设置后也会选择 `molar`。 |
 | `freq_scale` | `frequency_scale`, `scale` | 谐振频率缩放因子。 |
 | `freq_floor` | `frequency_floor`, `low_freq` | 计算振动项前把低于该 cm-1 阈值的正频率抬高。 |
 | `qrrho_cutoff` | `qrrho_threshold`, `interp_cutoff` | qRRHO 低频熵插值阈值，cm-1。 |

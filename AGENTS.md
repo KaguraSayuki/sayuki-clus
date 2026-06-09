@@ -134,10 +134,10 @@ debugging aids, or wrapper internals.
 - `sayukiclus thermo`: currently supports `thermo orca`, `thermo gaussian`,
   and `shermo` aliases as a first independent RRHO/qRRHO thermochemistry
   subset. It reads staged ORCA/Gaussian frequency `run.log` files, computes
-  `ZPE=`, `U=`, `H=`, `G=`, `S=`, `T=`, `P=`, `freq_scale=`,
-  `thermo_engine=...`, and `thermo_model=...` labels, plus qRRHO parameters
-  when that model is selected, and writes an XYZ for `isostat --energy-key G`.
-  This is not full Shermo parity.
+  `ZPE=`, `U=`, `H=`, `G=`, `Gstdcorr=`, `S=`, `T=`, `P=`,
+  `standard_state=...`, `freq_scale=`, `thermo_engine=...`, and
+  `thermo_model=...` labels, plus qRRHO parameters when that model is selected,
+  and writes an XYZ for `isostat --energy-key G`. This is not full Shermo parity.
 - `sayukiclus run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
   runs a generic shell command per frame, extracts optional energies from
   `run.log`, and writes `isomers.xyz`. It supports `--jobs` parallel frame
@@ -291,10 +291,11 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   inference. MAPLE is currently deferred while its interface is still moving.
 - Treat full Shermo parity as unfinished. SayukiClus now has a first
   independent ORCA/Gaussian RRHO/qRRHO write-back path with Grimme-style
-  low-frequency entropy interpolation. Do not plan GAMESS/CP2K or other
-  unsupported program parsers for this project; pending work is real Shermo
-  comparison validation, standard-state variants, ensemble weighting, and
-  richer report provenance.
+  low-frequency entropy interpolation and gas-to-molar standard-state
+  correction. Do not plan GAMESS/CP2K or other unsupported program parsers for
+  this project; pending work is real Shermo comparison validation, more
+  specialized standard-state variants, ensemble weighting, and richer report
+  provenance.
 - Keep Molclus `gentor`/`genmer` parity deferred. When implemented, they should
   be standalone generator modules with their own design docs, not additions to
   `run.rs` or `sample.rs`.

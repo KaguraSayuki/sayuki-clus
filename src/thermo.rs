@@ -84,10 +84,41 @@ pub fn parse_thermo_model(raw: &str) -> Result<ThermoModel> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThermoStandardState {
+    Gas,
+    Molar,
+}
+
+impl ThermoStandardState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Gas => "gas",
+            Self::Molar => "molar",
+        }
+    }
+}
+
+pub fn parse_thermo_standard_state(raw: &str) -> Result<ThermoStandardState> {
+    match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+        "gas" | "atm" | "1atm" | "1-atm" | "pressure" | "pressure-standard" => {
+            Ok(ThermoStandardState::Gas)
+        }
+        "molar" | "solution" | "concentration" | "1m" | "1-m" | "1mol/l" | "1mol-l" => {
+            Ok(ThermoStandardState::Molar)
+        }
+        _ => Err(SayukiError::new(format!(
+            "unknown thermo standard state {}; supported states: gas, molar",
+            raw
+        ))),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ThermoOptions {
     pub engine: ThermoEngine,
     pub model: ThermoModel,
+    pub standard_state: ThermoStandardState,
     pub input_path: PathBuf,
     pub output_path: PathBuf,
     pub work_root: PathBuf,
@@ -98,6 +129,7 @@ pub struct ThermoOptions {
     pub frequency_floor_cm: f64,
     pub qrrho_cutoff_cm: f64,
     pub qrrho_alpha: f64,
+    pub concentration_molar: f64,
     pub symmetry_number: usize,
     pub dry_run: bool,
 }
@@ -107,6 +139,7 @@ impl Default for ThermoOptions {
         Self {
             engine: ThermoEngine::Orca,
             model: ThermoModel::Rrho,
+            standard_state: ThermoStandardState::Gas,
             input_path: PathBuf::from("outputs/isomers.orca-freq.xyz"),
             output_path: PathBuf::from("outputs/isomers.free-energy.xyz"),
             work_root: PathBuf::from(".sayukiclus/orca-freq"),
@@ -117,6 +150,7 @@ impl Default for ThermoOptions {
             frequency_floor_cm: 0.0,
             qrrho_cutoff_cm: 100.0,
             qrrho_alpha: 4.0,
+            concentration_molar: 1.0,
             symmetry_number: 1,
             dry_run: false,
         }
@@ -136,6 +170,7 @@ pub struct ThermoProperties {
     pub u_hartree: f64,
     pub h_hartree: f64,
     pub g_hartree: f64,
+    pub standard_state_correction_hartree: f64,
     pub entropy_j_mol_k: f64,
     pub positive_frequency_count: usize,
     pub used_frequency_count: usize,
@@ -222,6 +257,9 @@ fn validate_options(options: &ThermoOptions) -> Result<()> {
     }
     if options.qrrho_alpha <= 0.0 {
         return Err(SayukiError::new("thermo qRRHO alpha must be positive"));
+    }
+    if options.concentration_molar <= 0.0 {
+        return Err(SayukiError::new("thermo concentration must be positive"));
     }
     if options.symmetry_number == 0 {
         return Err(SayukiError::new("thermo symmetry number must be positive"));
@@ -392,7 +430,8 @@ pub fn calculate_rrho(
     let u_corr_j_mol = u_trans + u_rot + zpe + u_vib;
     let h_corr_j_mol = h_trans + u_rot + zpe + u_vib;
     let entropy = s_trans + s_rot + s_vib;
-    let g_corr_j_mol = h_corr_j_mol - t * entropy;
+    let standard_state_correction_j_mol = standard_state_correction_j_mol(options);
+    let g_corr_j_mol = h_corr_j_mol - t * entropy + standard_state_correction_j_mol;
 
     Ok(ThermoProperties {
         electronic_energy_hartree,
@@ -400,6 +439,7 @@ pub fn calculate_rrho(
         u_hartree: electronic_energy_hartree + u_corr_j_mol / HARTREE_J_MOL,
         h_hartree: electronic_energy_hartree + h_corr_j_mol / HARTREE_J_MOL,
         g_hartree: electronic_energy_hartree + g_corr_j_mol / HARTREE_J_MOL,
+        standard_state_correction_hartree: standard_state_correction_j_mol / HARTREE_J_MOL,
         entropy_j_mol_k: entropy,
         positive_frequency_count: positive.len(),
         used_frequency_count: positive.len(),
@@ -441,9 +481,12 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         "U=",
         "H=",
         "G=",
+        "Gstdcorr=",
         "S=",
         "T=",
         "P=",
+        "standard_state=",
+        "concentration_m=",
         "freq_scale=",
         "freq_floor=",
         "qrrho_cutoff=",
@@ -462,9 +505,15 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         format!("U={:.12}", properties.u_hartree),
         format!("H={:.12}", properties.h_hartree),
         format!("G={:.12}", properties.g_hartree),
+        format!(
+            "Gstdcorr={:.12}",
+            properties.standard_state_correction_hartree
+        ),
         format!("S={:.6}", properties.entropy_j_mol_k),
         format!("T={:.2}", options.temperature),
         format!("P={:.6}", options.pressure_atm),
+        format!("standard_state={}", options.standard_state.as_str()),
+        format!("concentration_m={:.6}", options.concentration_molar),
         format!("freq_scale={:.6}", options.frequency_scale),
         format!("freq_floor={:.3}", options.frequency_floor_cm),
     ]);
@@ -487,6 +536,19 @@ fn translational_entropy(mass_amu: f64, temperature: f64, pressure_pa: f64) -> f
         * temperature
         / pressure_pa;
     GAS_CONSTANT * (factor.ln() + 2.5)
+}
+
+fn standard_state_correction_j_mol(options: &ThermoOptions) -> f64 {
+    match options.standard_state {
+        ThermoStandardState::Gas => 0.0,
+        ThermoStandardState::Molar => {
+            let concentration_mol_m3 = options.concentration_molar * 1000.0;
+            let pressure_pa = options.pressure_atm * ATM_TO_PA;
+            GAS_CONSTANT
+                * options.temperature
+                * (concentration_mol_m3 * GAS_CONSTANT * options.temperature / pressure_pa).ln()
+        }
+    }
 }
 
 fn rotational_terms(
@@ -874,5 +936,27 @@ NORMAL MODES
         assert!(qrrho.qrrho_frequency_count >= 2);
         assert!(qrrho.entropy_j_mol_k < rrho.entropy_j_mol_k);
         assert!(qrrho.g_hartree > rrho.g_hartree);
+    }
+
+    #[test]
+    fn molar_standard_state_adds_gibbs_correction() {
+        let frame = water_frame();
+        let log = ThermoLogData {
+            electronic_energy_hartree: Some(-76.1),
+            frequencies_cm: vec![1595.0, 3657.0, 3756.0],
+        };
+        let gas = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
+        let molar_options = ThermoOptions {
+            standard_state: ThermoStandardState::Molar,
+            ..ThermoOptions::default()
+        };
+        let molar = calculate_rrho(&frame, &log, &molar_options).unwrap();
+        let expected = GAS_CONSTANT
+            * molar_options.temperature
+            * (1000.0 * GAS_CONSTANT * molar_options.temperature / ATM_TO_PA).ln()
+            / HARTREE_J_MOL;
+        assert!((molar.standard_state_correction_hartree - expected).abs() < 1.0e-12);
+        assert!((molar.g_hartree - gas.g_hartree - expected).abs() < 1.0e-12);
+        assert!(molar.g_hartree > gas.g_hartree);
     }
 }
