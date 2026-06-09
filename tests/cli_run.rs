@@ -97,6 +97,137 @@ fn cli_run_resumes_completed_frame_directories() {
     assert!(manifest.contains("\"reused\":true"));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_run_slurm_dry_run_prints_array_worker_plan_without_side_effects() {
+    let dir = temp_dir("cli-run-slurm-dry-run");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("slurm-work");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n").unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "gaussian",
+            "--gaussian-bin",
+            "g16",
+            "--gaussian-nprocshared",
+            "2",
+            "--scheduler",
+            "slurm",
+            "--scheduler-array-throttle",
+            "4",
+            "--scheduler-bin",
+            "sayukiclus",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Scheduler: slurm array with 2 frame task(s)"));
+    assert!(stdout.contains("#SBATCH --array=1-2%4"));
+    assert!(stdout.contains("#SBATCH --cpus-per-task=2"));
+    assert!(stdout.contains("run-worker --frame-dir"));
+    assert!(!workdir.exists());
+    assert!(!isomers.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_slurm_prepare_worker_and_collect_fake_gaussian() {
+    let dir = temp_dir("cli-run-slurm-worker-collect");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("slurm-work");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n").unwrap();
+
+    let fake_gaussian =
+        "sh -c 'cp input.xyz gaussian.xyz && echo OMP=$OMP_NUM_THREADS SAY=$SAYUKICLUS_CPUS_PER_TASK E=-1.0'";
+    let prepare = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "gaussian",
+            "--gaussian-bin",
+            fake_gaussian,
+            "--gaussian-nprocshared",
+            "2",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "--scheduler",
+            "slurm",
+            "--scheduler-array-throttle",
+            "2",
+            "--scheduler-bin",
+            bin(),
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(prepare.success());
+    assert!(workdir.join("submit.slurm").exists());
+    assert!(workdir.join("frame_000001").join("worker.json").exists());
+    assert!(!isomers.exists());
+
+    for index in 1..=2 {
+        let frame_dir = workdir.join(format!("frame_{:06}", index));
+        let worker = Command::new(bin())
+            .args(["run-worker", "--frame-dir", frame_dir.to_str().unwrap()])
+            .status()
+            .unwrap();
+        assert!(worker.success());
+    }
+
+    let collect = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "gaussian",
+            "--gaussian-bin",
+            fake_gaussian,
+            "--gaussian-nprocshared",
+            "2",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "--scheduler",
+            "slurm",
+            "--scheduler-collect",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(collect.success());
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    let log = fs::read_to_string(workdir.join("frame_000001").join("run.log")).unwrap();
+    assert!(log.contains("OMP=2"));
+    assert!(log.contains("SAY=2"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("\"status\":0"));
+    let _ = fs::remove_dir_all(dir);
+}
 #[test]
 fn cli_run_renders_spin_placeholders_and_inspects_manifest() {
     let dir = temp_dir("cli-run-spin-inspect");

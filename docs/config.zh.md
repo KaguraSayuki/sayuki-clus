@@ -81,6 +81,12 @@ report = "isostat-report.txt"
 [workflow]
 source = "run"
 output = "cluster.xyz"
+
+[scheduler]
+kind = "slurm"
+array_throttle = 32
+time = "02:00:00"
+mem = "8G"
 ```
 
 ## 完整配置段参考
@@ -151,6 +157,37 @@ output = "cluster.xyz"
 
 其他 source 和 `isostat` 选项来自 `[run]`、`[sample]`、后端配置段和
 `[isostat]`。
+
+### `[scheduler]`
+
+控制 `run` 和 `workflow --source run` 的执行层。`local` 使用本机 worker pool；
+`slurm` 和 `pbs` 会生成 array job 脚本，每个 array task 调用
+`sayukiclus run-worker` 执行一个 frame。
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `kind` | `type`, `scheduler` | `local`, `slurm`, 或 `pbs`。 |
+| `submit` | 无 | 为 true 时准备脚本后立即调用 `sbatch`/`qsub`。 |
+| `collect` | 无 | 为 true 时从已完成 frame 目录收集 `isomers.xyz`。 |
+| `array_throttle` | `throttle`, `max_running` | Slurm/PBS array 同时运行任务上限。 |
+| `queue` | `partition` | Slurm partition 或 PBS queue。 |
+| `account` | `project` | Slurm account 或 PBS project/account。 |
+| `time` | `walltime` | 单个 array task walltime。 |
+| `mem` | `memory` | 单个 array task 内存。 |
+| `cpus_per_task` | `ncpus`, `cores_per_task` | 单个 array task CPU 数；默认从后端并行参数推断。 |
+| `nodes` | 无 | 单个 array task 节点数。 |
+| `prelude` | `module_load` | worker 执行前插入的 shell 片段，例如 `module load xtb`。 |
+| `job_name` | `name` | Slurm/PBS job name。 |
+| `bin` | `sayukiclus_bin` | array task 中调用的 SayukiClus binary。 |
+
+并行策略：
+
+- xTB：`xtb.parallel` 会作为后端并行数，并设置 OMP/MKL/OpenBLAS 线程环境。
+- Gaussian：`gaussian.nprocshared` 会作为后端并行数，并设置 OMP/MKL/OpenBLAS
+  线程环境。
+- ORCA：`orca.pal` 会作为后端并行数；SayukiClus 默认把 OMP/MKL/OpenBLAS 线程
+  压到 `1`，避免每个 `%pal` rank 再额外开线程。
+- 显式 `scheduler.cpus_per_task` 不能小于后端并行数。
 
 ### `[sample]`
 

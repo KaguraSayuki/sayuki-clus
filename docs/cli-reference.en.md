@@ -119,7 +119,20 @@ checks.
 | `--result-xyz <PATH>` | generic: `input.xyz`; presets may override | Result XYZ produced in each frame directory. | Required for generic commands unless the command edits `input.xyz`. |
 | `--workdir <PATH>` | `.sayukiclus/run-*` | Work root for frame directories. | Use a stable path with `--resume`. |
 | `--first <N>` | all frames | Process only first `N` frames. | Smoke test a backend before launching all frames. |
-| `--jobs <N>` | `1` | Number of concurrent frame jobs. Must be positive. | Match cores, licenses, or scheduler allocation. |
+| `--jobs <N>` | `1` | Number of concurrent local frame jobs. Must be positive. | Workstation/single-node tests; use array throttle for Slurm/PBS. |
+| `--scheduler <NAME>` | `local` | Frame executor: `local`, `slurm`, `pbs`. | Generate array jobs on servers. |
+| `--scheduler-submit` | false | Call `sbatch`/`qsub` after preparing scripts. | Use after dry-run and script review. |
+| `--scheduler-collect` | false | Collect finished Slurm/PBS frame directories. | Build `isomers.xyz` after the array finishes. |
+| `--scheduler-array-throttle <N>`, `--array-throttle` | off | Limit simultaneously running Slurm/PBS array tasks. | Avoid queue or license floods. |
+| `--scheduler-queue <NAME>`, `--scheduler-partition` | none | Slurm partition or PBS queue. | Match server policy. |
+| `--scheduler-account <NAME>` | none | Slurm account or PBS project/account. | Clusters requiring project accounting. |
+| `--scheduler-time <TIME>` | none | Walltime for each array task. | Example: `02:00:00`. |
+| `--scheduler-mem <SIZE>` | none | Memory for each array task. | Example: `8G`. |
+| `--scheduler-cpus-per-task <N>`, `--cpus-per-task` | backend parallelism | CPUs for each array task. | Must not be smaller than `--xtb-parallel`, `--gaussian-nprocshared`, or `--orca-pal`. |
+| `--scheduler-nodes <N>` | none | Nodes for each array task. | Multi-node tasks or site policy. |
+| `--scheduler-prelude <TEXT>` | empty | Shell snippet before worker execution. | `module load xtb`, environment activation, etc. |
+| `--scheduler-job-name <NAME>` | `sayukiclus` | Slurm/PBS job name. | Distinguish stages. |
+| `--scheduler-bin <COMMAND>` | current executable | SayukiClus binary called inside array tasks. | Use when login and compute node paths differ. |
 | `--resume` | false | Reuse successful frame directories in `--workdir`. | Continue interrupted runs without rerunning completed frames. |
 | `--energy-regex <REGEX>` | chosen backend preset decides | Regex with first capture group extracting energy from `run.log`. | Override for nonstandard logs, excited states, thermochemistry, or ONIOM. |
 | `--energy-unit <UNIT>` | generic: `hartree`; presets may override | Captured energy unit: `hartree`, `kcal/mol`, `kj/mol`, `ev`. | Required when custom regex does not capture Hartree. |
@@ -136,6 +149,26 @@ Command placeholders for generic commands and presets:
 | `{charge}` | resolved charge |
 | `{multiplicity}`, `{mult}` | resolved multiplicity |
 | `{uhf}` | resolved unpaired electron count |
+
+Slurm/PBS scheduler flow:
+
+```bash
+sayukiclus run --config sayuki.toml --scheduler slurm --dry-run
+sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-submit
+sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-collect --workdir .sayukiclus/xtb-prod
+```
+
+SayukiClus generates the array script. Each array task calls the hidden
+`sayukiclus run-worker --frame-dir ...` command. Avoid writing Slurm/PBS
+scripts that duplicate backend chemistry logic unless you are debugging
+SayukiClus itself.
+
+Parallelism and CPU binding policy:
+
+- xTB: `--xtb-parallel` is used for scheduler CPU inference and OMP/MKL/OpenBLAS thread variables.
+- Gaussian: `--gaussian-nprocshared` is used for scheduler CPU inference and OMP/MKL/OpenBLAS thread variables.
+- ORCA: `--orca-pal` is used for scheduler CPU inference; OMP/MKL/OpenBLAS thread variables default to `1` so each `%pal` rank does not spawn extra threaded work.
+- Explicit `--scheduler-cpus-per-task` errors when smaller than backend parallelism.
 
 ### xTB Options
 

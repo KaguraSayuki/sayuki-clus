@@ -114,7 +114,20 @@ sayukiclus run -i traj.xyz -o isomers.xyz --backend xtb --jobs 8
 | `--result-xyz <PATH>` | generic 为 `input.xyz`；preset 可覆盖 | 每个 frame 目录中产生的结果 XYZ。 | generic 命令通常需要显式指定。 |
 | `--workdir <PATH>` | `.sayukiclus/run-*` | frame 工作根目录。 | 配合 `--resume` 使用固定目录。 |
 | `--first <N>` | 全部 | 只处理前 `N` 个 frame。 | 后端 smoke test。 |
-| `--jobs <N>` | `1` | 并行 frame 数，必须为正。 | 按 CPU、许可证或队列资源设置。 |
+| `--jobs <N>` | `1` | local scheduler 的并行 frame 数，必须为正。 | 本机/单节点测试；Slurm/PBS 用 array throttle。 |
+| `--scheduler <NAME>` | `local` | frame 执行层：`local`, `slurm`, `pbs`。 | 上服务器时用 `slurm` 或 `pbs` 生成 array job。 |
+| `--scheduler-submit` | false | 准备脚本后立即调用 `sbatch`/`qsub`。 | 确认 dry-run 和脚本后再用。 |
+| `--scheduler-collect` | false | 从已完成 Slurm/PBS frame 目录收集输出。 | array job 全部结束后生成 `isomers.xyz`。 |
+| `--scheduler-array-throttle <N>`, `--array-throttle` | 关闭 | 限制 Slurm/PBS array 同时运行任务数。 | 防止一次性占满队列或许可证。 |
+| `--scheduler-queue <NAME>`, `--scheduler-partition` | 无 | Slurm partition 或 PBS queue。 | 按服务器队列设置。 |
+| `--scheduler-account <NAME>` | 无 | Slurm account 或 PBS project/account。 | 需要项目账号的集群。 |
+| `--scheduler-time <TIME>` | 无 | 单个 array task walltime。 | 例如 `02:00:00`。 |
+| `--scheduler-mem <SIZE>` | 无 | 单个 array task 内存。 | 例如 `8G`。 |
+| `--scheduler-cpus-per-task <N>`, `--cpus-per-task` | 后端并行数 | 单个 array task CPU 数。 | 不能小于 `--xtb-parallel`、`--gaussian-nprocshared` 或 `--orca-pal`。 |
+| `--scheduler-nodes <N>` | 无 | 单个 array task 节点数。 | 多节点任务或站点要求。 |
+| `--scheduler-prelude <TEXT>` | 空 | worker 前执行的 shell 片段。 | `module load xtb`、激活环境等。 |
+| `--scheduler-job-name <NAME>` | `sayukiclus` | Slurm/PBS job name。 | 区分不同阶段。 |
+| `--scheduler-bin <COMMAND>` | 当前可执行文件 | array task 内调用的 SayukiClus binary。 | release binary 路径和登录/计算节点路径不一致时设置。 |
 | `--resume` | false | 复用 `--workdir` 中已成功的 frame。 | 中断后继续，不重复成功 frame。 |
 | `--energy-regex <REGEX>` | 由 backend preset 决定 | 从 `run.log` 抽取能量，第一个捕获组为能量值。 | 非标准日志、激发态、热化学、ONIOM 等需要自定义。 |
 | `--energy-unit <UNIT>` | generic 为 `hartree`；preset 可覆盖 | 捕获能量单位：`hartree`, `kcal/mol`, `kj/mol`, `ev`。 | 自定义 regex 捕获的不是 Hartree 时必须设。 |
@@ -131,6 +144,26 @@ sayukiclus run -i traj.xyz -o isomers.xyz --backend xtb --jobs 8
 | `{charge}` | 解析后的电荷 |
 | `{multiplicity}`, `{mult}` | 解析后的多重度 |
 | `{uhf}` | 解析后的 UHF 数 |
+
+Slurm/PBS 调度模式：
+
+```bash
+sayukiclus run --config sayuki.toml --scheduler slurm --dry-run
+sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-submit
+sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-collect --workdir .sayukiclus/xtb-prod
+```
+
+SayukiClus 会生成 array script；每个 array task 调用隐藏的
+`sayukiclus run-worker --frame-dir ...`。不要手写包含化学后端逻辑的 Slurm/PBS
+脚本，除非是在调试 SayukiClus 本身。
+
+并行/锁核规则：
+
+- xTB：`--xtb-parallel` 同时用于 scheduler CPU 推断和 OMP/MKL/OpenBLAS 线程环境。
+- Gaussian：`--gaussian-nprocshared` 同时用于 scheduler CPU 推断和 OMP/MKL/OpenBLAS 线程环境。
+- ORCA：`--orca-pal` 用于 scheduler CPU 推断；OMP/MKL/OpenBLAS 默认设为 `1`，
+  避免每个 `%pal` rank 额外开线程。
+- 显式 `--scheduler-cpus-per-task` 小于后端并行数时会报错。
 
 ### xTB 选项
 

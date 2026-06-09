@@ -1,0 +1,396 @@
+use super::{FramePlan, RunBackend, RunOptions};
+use crate::{Result, SayukiError};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunScheduler {
+    Local,
+    Slurm,
+    Pbs,
+}
+
+impl RunScheduler {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Slurm => "slurm",
+            Self::Pbs => "pbs",
+        }
+    }
+
+    pub fn submit_program(self) -> Option<&'static str> {
+        match self {
+            Self::Local => None,
+            Self::Slurm => Some("sbatch"),
+            Self::Pbs => Some("qsub"),
+        }
+    }
+
+    fn script_name(self) -> &'static str {
+        match self {
+            Self::Local => "submit.sh",
+            Self::Slurm => "submit.slurm",
+            Self::Pbs => "submit.pbs",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct SchedulerScript {
+    pub path: PathBuf,
+    pub submit_command: Option<String>,
+    submit_program: Option<&'static str>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct SchedulerSubmission {
+    pub script: SchedulerScript,
+    pub stdout: String,
+}
+
+pub fn parse_run_scheduler(raw: &str) -> Result<RunScheduler> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "local" | "none" => Ok(RunScheduler::Local),
+        "slurm" | "sbatch" => Ok(RunScheduler::Slurm),
+        "pbs" | "qsub" => Ok(RunScheduler::Pbs),
+        other => Err(SayukiError::new(format!(
+            "--scheduler expects local, slurm, or pbs, got {}",
+            other
+        ))),
+    }
+}
+
+fn shell_quote(raw: &str) -> String {
+    if raw.chars().all(|ch| {
+        ch.is_ascii_alphanumeric()
+            || matches!(ch, '_' | '-' | '.' | '/' | ':' | '+' | '=' | ',' | '@')
+    }) {
+        return raw.to_string();
+    }
+    format!("'{}'", raw.replace('\'', "'\\''"))
+}
+
+fn absolute_path(path: &Path) -> Result<PathBuf> {
+    if path.is_absolute() {
+        Ok(path.to_path_buf())
+    } else {
+        Ok(std::env::current_dir()?.join(path))
+    }
+}
+
+pub(crate) fn backend_parallelism(options: &RunOptions) -> usize {
+    match options.backend {
+        RunBackend::Xtb => options.xtb_parallel.unwrap_or(1),
+        RunBackend::Gaussian => options.gaussian_nprocshared.unwrap_or(1),
+        RunBackend::Orca => options.orca_pal.unwrap_or(1),
+        _ => 1,
+    }
+}
+
+pub(crate) fn effective_cpus_per_task(options: &RunOptions) -> Result<usize> {
+    let inferred = backend_parallelism(options);
+    let cpus = options.scheduler_cpus_per_task.unwrap_or(inferred).max(1);
+    if let Some(explicit) = options.scheduler_cpus_per_task {
+        if explicit == 0 {
+            return Err(SayukiError::new(
+                "--scheduler-cpus-per-task must be positive",
+            ));
+        }
+        if explicit < inferred {
+            return Err(SayukiError::new(format!(
+                "--scheduler-cpus-per-task ({}) is smaller than backend parallelism ({})",
+                explicit, inferred
+            )));
+        }
+    }
+    Ok(cpus)
+}
+
+pub(crate) fn omp_threads_for_backend(options: &RunOptions) -> Option<usize> {
+    match options.backend {
+        RunBackend::Xtb => Some(options.xtb_parallel.unwrap_or(1)),
+        RunBackend::Gaussian => Some(options.gaussian_nprocshared.unwrap_or(1)),
+        RunBackend::Orca => Some(1),
+        _ => None,
+    }
+}
+
+pub(crate) fn worker_binary(options: &RunOptions) -> Result<String> {
+    if let Some(bin) = &options.scheduler_bin {
+        if !bin.trim().is_empty() {
+            return Ok(bin.trim().to_string());
+        }
+    }
+    Ok(std::env::current_exe()?.to_string_lossy().to_string())
+}
+
+fn push_optional_directive(out: &mut String, prefix: &str, key: &str, value: Option<&String>) {
+    if let Some(value) = value {
+        if !value.trim().is_empty() {
+            out.push_str(prefix);
+            out.push_str(key);
+            out.push_str(value.trim());
+            out.push('\n');
+        }
+    }
+}
+
+fn slurm_script(root: &Path, options: &RunOptions, frame_count: usize) -> Result<String> {
+    let root = absolute_path(root)?;
+    let bin = worker_binary(options)?;
+    let cpus_per_task = effective_cpus_per_task(options)?;
+    let throttle = options
+        .scheduler_array_throttle
+        .map(|value| format!("%{}", value))
+        .unwrap_or_default();
+    let job_name = options
+        .scheduler_job_name
+        .clone()
+        .unwrap_or_else(|| "sayukiclus".to_string());
+    let mut out = String::new();
+    out.push_str("#!/bin/sh\n");
+    out.push_str(&format!("#SBATCH --job-name={}\n", job_name));
+    out.push_str(&format!("#SBATCH --array=1-{}{}\n", frame_count, throttle));
+    push_optional_directive(
+        &mut out,
+        "#SBATCH --partition=",
+        "",
+        options.scheduler_queue.as_ref(),
+    );
+    push_optional_directive(
+        &mut out,
+        "#SBATCH --account=",
+        "",
+        options.scheduler_account.as_ref(),
+    );
+    push_optional_directive(
+        &mut out,
+        "#SBATCH --time=",
+        "",
+        options.scheduler_time.as_ref(),
+    );
+    push_optional_directive(
+        &mut out,
+        "#SBATCH --mem=",
+        "",
+        options.scheduler_mem.as_ref(),
+    );
+    out.push_str(&format!("#SBATCH --cpus-per-task={}\n", cpus_per_task));
+    if let Some(nodes) = options.scheduler_nodes {
+        out.push_str(&format!("#SBATCH --nodes={}\n", nodes));
+    }
+    out.push_str("set -eu\n");
+    let prelude = options.scheduler_prelude.trim();
+    if !prelude.is_empty() {
+        out.push_str(prelude);
+        if !prelude.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    out.push_str(&format!("ROOT={}\n", shell_quote(&root.to_string_lossy())));
+    out.push_str(&format!("SAYUKICLUS_BIN={}\n", shell_quote(&bin)));
+    out.push_str(&format!(
+        "export SAYUKICLUS_CPUS_PER_TASK=${{SLURM_CPUS_PER_TASK:-{}}}\n",
+        cpus_per_task
+    ));
+    out.push_str("TASK_ID=${SLURM_ARRAY_TASK_ID:?SLURM_ARRAY_TASK_ID is not set}\n");
+    out.push_str("FRAME_DIR=$(printf \"%s/frame_%06d\" \"$ROOT\" \"$TASK_ID\")\n");
+    out.push_str("exec \"$SAYUKICLUS_BIN\" run-worker --frame-dir \"$FRAME_DIR\"\n");
+    Ok(out)
+}
+
+fn pbs_script(root: &Path, options: &RunOptions, frame_count: usize) -> Result<String> {
+    let root = absolute_path(root)?;
+    let bin = worker_binary(options)?;
+    let cpus_per_task = effective_cpus_per_task(options)?;
+    let throttle = options
+        .scheduler_array_throttle
+        .map(|value| format!("%{}", value))
+        .unwrap_or_default();
+    let job_name = options
+        .scheduler_job_name
+        .clone()
+        .unwrap_or_else(|| "sayukiclus".to_string());
+    let mut out = String::new();
+    out.push_str("#!/bin/sh\n");
+    out.push_str(&format!("#PBS -N {}\n", job_name));
+    out.push_str(&format!("#PBS -J 1-{}{}\n", frame_count, throttle));
+    push_optional_directive(&mut out, "#PBS -q ", "", options.scheduler_queue.as_ref());
+    push_optional_directive(&mut out, "#PBS -A ", "", options.scheduler_account.as_ref());
+    push_optional_directive(
+        &mut out,
+        "#PBS -l walltime=",
+        "",
+        options.scheduler_time.as_ref(),
+    );
+    push_optional_directive(&mut out, "#PBS -l mem=", "", options.scheduler_mem.as_ref());
+    out.push_str(&format!("#PBS -l ncpus={}\n", cpus_per_task));
+    if let Some(nodes) = options.scheduler_nodes {
+        out.push_str(&format!("#PBS -l select={}\n", nodes));
+    }
+    out.push_str("set -eu\n");
+    let prelude = options.scheduler_prelude.trim();
+    if !prelude.is_empty() {
+        out.push_str(prelude);
+        if !prelude.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    out.push_str(&format!("ROOT={}\n", shell_quote(&root.to_string_lossy())));
+    out.push_str(&format!("SAYUKICLUS_BIN={}\n", shell_quote(&bin)));
+    out.push_str(&format!(
+        "export SAYUKICLUS_CPUS_PER_TASK=${{NCPUS:-{}}}\n",
+        cpus_per_task
+    ));
+    out.push_str("TASK_ID=${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-${PBS_TASKNUM:-}}}\n");
+    out.push_str(
+        "if test -z \"$TASK_ID\"; then echo \"PBS array index is not set\" >&2; exit 2; fi\n",
+    );
+    out.push_str("FRAME_DIR=$(printf \"%s/frame_%06d\" \"$ROOT\" \"$TASK_ID\")\n");
+    out.push_str("exec \"$SAYUKICLUS_BIN\" run-worker --frame-dir \"$FRAME_DIR\"\n");
+    Ok(out)
+}
+
+pub(crate) fn render_submit_script(
+    root: &Path,
+    options: &RunOptions,
+    frame_count: usize,
+) -> Result<String> {
+    if frame_count == 0 {
+        return Err(SayukiError::new(
+            "scheduler script needs at least one frame",
+        ));
+    }
+    if matches!(options.scheduler, RunScheduler::Local) {
+        return Err(SayukiError::new(
+            "local scheduler does not use submit scripts",
+        ));
+    }
+    if matches!(options.scheduler_array_throttle, Some(0)) {
+        return Err(SayukiError::new(
+            "--scheduler-array-throttle must be positive",
+        ));
+    }
+    match options.scheduler {
+        RunScheduler::Local => unreachable!(),
+        RunScheduler::Slurm => slurm_script(root, options, frame_count),
+        RunScheduler::Pbs => pbs_script(root, options, frame_count),
+    }
+}
+
+pub(crate) fn write_submit_script(
+    root: &Path,
+    options: &RunOptions,
+    frame_count: usize,
+) -> Result<SchedulerScript> {
+    fs::create_dir_all(root)?;
+    let path = root.join(options.scheduler.script_name());
+    let script = render_submit_script(root, options, frame_count)?;
+    fs::write(&path, script)?;
+    let submit_command = options
+        .scheduler
+        .submit_program()
+        .map(|program| format!("{} {}", program, shell_quote(&path.to_string_lossy())));
+    Ok(SchedulerScript {
+        path,
+        submit_command,
+        submit_program: options.scheduler.submit_program(),
+    })
+}
+
+pub fn scheduler_plan_table(options: &RunOptions, plans: &[FramePlan]) -> Result<String> {
+    if plans.is_empty() || matches!(options.scheduler, RunScheduler::Local) {
+        return Ok(String::new());
+    }
+    let Some(root) = plans[0].workdir.parent() else {
+        return Ok(String::new());
+    };
+    let script = render_submit_script(root, options, plans.len())?;
+    let script_name = options.scheduler.script_name();
+    let mut out = String::new();
+    out.push_str(&format!(
+        "Scheduler: {} array with {} frame task(s)\n",
+        options.scheduler.as_str(),
+        plans.len()
+    ));
+    out.push_str(&format!(
+        "Submit script: {}/{}\n",
+        root.display(),
+        script_name
+    ));
+    if let Some(program) = options.scheduler.submit_program() {
+        out.push_str(&format!(
+            "Submit command: {} {}/{}\n",
+            program,
+            root.display(),
+            script_name
+        ));
+    }
+    out.push_str("Submit script preview:\n");
+    out.push_str("```sh\n");
+    out.push_str(&script);
+    out.push_str("```\n");
+    Ok(out)
+}
+
+pub(crate) fn submit_scheduler_script(script: SchedulerScript) -> Result<SchedulerSubmission> {
+    let Some(program) = script.submit_program else {
+        return Err(SayukiError::new("cannot infer scheduler submit program"));
+    };
+    let output = Command::new(program).arg(&script.path).output()?;
+    let mut stdout = String::new();
+    stdout.push_str(&String::from_utf8_lossy(&output.stdout));
+    stdout.push_str(&String::from_utf8_lossy(&output.stderr));
+    if !output.status.success() {
+        return Err(SayukiError::new(format!(
+            "{} failed with status {}; output: {}",
+            program,
+            output.status.code().unwrap_or(-1),
+            stdout.trim()
+        )));
+    }
+    Ok(SchedulerSubmission { script, stdout })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slurm_script_uses_array_throttle_and_worker() {
+        let options = RunOptions {
+            scheduler: RunScheduler::Slurm,
+            scheduler_array_throttle: Some(8),
+            scheduler_bin: Some("sayukiclus".to_string()),
+            scheduler_queue: Some("cpu".to_string()),
+            scheduler_cpus_per_task: Some(4),
+            ..RunOptions::default()
+        };
+        let script = render_submit_script(Path::new("work"), &options, 12).unwrap();
+        assert!(script.contains("#SBATCH --array=1-12%8"));
+        assert!(script.contains("#SBATCH --partition=cpu"));
+        assert!(script.contains("#SBATCH --cpus-per-task=4"));
+        assert!(script.contains("run-worker --frame-dir"));
+        assert!(script.contains("SLURM_ARRAY_TASK_ID"));
+    }
+
+    #[test]
+    fn pbs_script_uses_array_throttle_and_worker() {
+        let options = RunOptions {
+            scheduler: RunScheduler::Pbs,
+            scheduler_array_throttle: Some(3),
+            scheduler_bin: Some("sayukiclus".to_string()),
+            scheduler_queue: Some("batch".to_string()),
+            scheduler_cpus_per_task: Some(2),
+            ..RunOptions::default()
+        };
+        let script = render_submit_script(Path::new("work"), &options, 7).unwrap();
+        assert!(script.contains("#PBS -J 1-7%3"));
+        assert!(script.contains("#PBS -q batch"));
+        assert!(script.contains("#PBS -l ncpus=2"));
+        assert!(script.contains("run-worker --frame-dir"));
+        assert!(script.contains("PBS_ARRAY_INDEX"));
+    }
+}

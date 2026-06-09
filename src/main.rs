@@ -5,8 +5,8 @@ use sayuki_clus::isostat::{
     write_report, IsostatOptions, TopologyMode,
 };
 use sayuki_clus::run::{
-    inspect_run, inspect_table, plan_batch, plan_table, run_batch, EnergyUnit, RunBackend,
-    RunOptions,
+    inspect_run, inspect_table, parse_run_scheduler, plan_batch, plan_table, run_batch_detailed,
+    run_worker, scheduler_plan_table, EnergyUnit, RunBackend, RunBatchMode, RunOptions,
 };
 use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
@@ -35,7 +35,7 @@ fn print_isostat_help() {
 
 fn print_run_help() {
     println!(
-        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --dry-run               Print planned frame commands without running them\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian, mopac, ase, openbabel [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca [default: orca]\n      --orca-keywords <TEXT>  ORCA simple input keywords [default: B97-3c Opt XYZFILE]\n      --orca-blocks <TEXT>    Extra ORCA input blocks inserted before coordinates\n      --orca-pal <N>          Write %pal nprocs N end in generated ORCA input\n      --orca-input-name <PATH> Generated ORCA input filename [default: orca.inp]\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian [default: g16]\n      --gaussian-route <TEXT> Gaussian route section; leading # is optional\n      --gaussian-input-name <PATH> Generated Gaussian input filename [default: gaussian.gjf]\n      --gaussian-title <TEXT> Gaussian title section\n      --gaussian-link0 <TEXT> Extra raw Gaussian Link 0 lines\n      --gaussian-extra-section <TEXT> Extra Gaussian sections after coordinates\n      --gaussian-mem <SIZE>   Write %Mem=SIZE\n      --gaussian-nprocshared <N> Write %NProcShared=N\n      --gaussian-chk <PATH>   Write %Chk=PATH [default: gaussian.chk]\n      --gaussian-no-chk       Do not write a %Chk line\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac [default: mopac]\n      --mopac-keywords <TEXT> MOPAC keyword line [default: PM7]\n      --mopac-input-name <PATH> Generated MOPAC input filename [default: mopac.mop]\n      --mopac-title <TEXT>    MOPAC first comment line\n      --mopac-extra-lines <TEXT> Extra MOPAC lines appended after coordinates\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting energy from run.log\n      --energy-unit <UNIT>    Captured energy unit: hartree, kcal/mol, kj/mol, ev [default: hartree]\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+        "USAGE:\n  sayukiclus run [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: traj.xyz]\n  -o, --output <PATH>         Output multi-frame XYZ [default: isomers.xyz]\n      --dry-run               Print planned frame commands without running them\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian, mopac, ase, openbabel [default: generic]\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb [default: xtb]\n      --xtb-gfn <N>           xTB GFN parametrization, e.g. 1 or 2\n      --xtb-opt-level <LEVEL> xTB optimization level, e.g. loose/tight/vtight\n      --xtb-acc <REAL>        xTB SCC accuracy, lower is tighter\n      --xtb-etemp <REAL>      xTB electronic temperature in K\n      --xtb-cycles <N>        Max xTB optimization cycles\n      --xtb-parallel <N>      Processes passed to xTB -P/--parallel\n      --xtb-solvent <NAME>    xTB implicit solvent\n      --xtb-solvent-model <M> xTB solvent model: alpb or gbsa [default: alpb]\n      --xtb-solvent-reference <REF>  xTB solvation reference, e.g. reference/bar1M\n      --xtb-input <PATH>      xTB detailed input/xcontrol file\n      --xtb-namespace <NAME>  xTB namespace for generated files\n      --xtb-strict           Turn xTB warnings into errors\n      --xtb-copy-input       Copy xcontrol input into each xTB run\n      --xtb-no-restart       Disable xTB restart file reuse\n      --xtb-args <ARGS>       Extra raw xTB arguments appended last\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca [default: orca]\n      --orca-keywords <TEXT>  ORCA simple input keywords [default: B97-3c Opt XYZFILE]\n      --orca-blocks <TEXT>    Extra ORCA input blocks inserted before coordinates\n      --orca-pal <N>          Write %pal nprocs N end in generated ORCA input\n      --orca-input-name <PATH> Generated ORCA input filename [default: orca.inp]\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian [default: g16]\n      --gaussian-route <TEXT> Gaussian route section; leading # is optional\n      --gaussian-input-name <PATH> Generated Gaussian input filename [default: gaussian.gjf]\n      --gaussian-title <TEXT> Gaussian title section\n      --gaussian-link0 <TEXT> Extra raw Gaussian Link 0 lines\n      --gaussian-extra-section <TEXT> Extra Gaussian sections after coordinates\n      --gaussian-mem <SIZE>   Write %Mem=SIZE\n      --gaussian-nprocshared <N> Write %NProcShared=N\n      --gaussian-chk <PATH>   Write %Chk=PATH [default: gaussian.chk]\n      --gaussian-no-chk       Do not write a %Chk line\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac [default: mopac]\n      --mopac-keywords <TEXT> MOPAC keyword line [default: PM7]\n      --mopac-input-name <PATH> Generated MOPAC input filename [default: mopac.mop]\n      --mopac-title <TEXT>    MOPAC first comment line\n      --mopac-extra-lines <TEXT> Extra MOPAC lines appended after coordinates\n      --charge <N>            Override per-frame charge\n      --multiplicity <N>      Override per-frame multiplicity\n      --uhf <N>               Override unpaired electron count\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --workdir <PATH>        Work root [default: .sayukiclus/run-<timestamp>]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of local frame jobs to run concurrently [default: 1]\n      --scheduler <NAME>      Frame executor: local, slurm, pbs [default: local]\n      --scheduler-submit      Submit generated Slurm/PBS script with sbatch/qsub\n      --scheduler-collect     Collect finished Slurm/PBS frame directories into output XYZ\n      --scheduler-array-throttle <N>  Max running Slurm/PBS array tasks\n      --scheduler-queue <NAME> Scheduler partition/queue\n      --scheduler-account <NAME> Scheduler account/project\n      --scheduler-time <TIME> Scheduler walltime, e.g. 02:00:00\n      --scheduler-mem <SIZE>  Memory per task, e.g. 8G\n      --scheduler-cpus-per-task <N> CPUs per array task; defaults from backend parallelism\n      --scheduler-nodes <N>   Nodes requested per task\n      --scheduler-prelude <TEXT> Shell prelude inserted before worker execution\n      --scheduler-job-name <NAME> Scheduler job name\n      --scheduler-bin <COMMAND> sayukiclus binary used inside array tasks\n      --resume                Reuse successful frame directories in --workdir\n      --energy-regex <REGEX>  Regex with capture group extracting energy from run.log\n      --energy-unit <UNIT>    Captured energy unit: hartree, kcal/mol, kj/mol, ev [default: hartree]\n  -q, --quiet                 Suppress status output\n\nCOMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
     println!(
         "\nASE BRIDGE OPTIONS:\n      --backend ase\n      --ase-python <COMMAND>  Python command used to run the bridge [default: python3]\n      --ase-script <PATH>     User ASE bridge script copied into each frame directory\n      --ase-result <PATH>     Result XYZ written by the bridge [default: ase.xyz]\n      --ase-energy-regex <REGEX> Regex extracting energy from run.log [default: ASE_ENERGY=...]\n      --ase-energy-unit <UNIT> Captured ASE energy unit [default: ev]"
@@ -55,6 +55,9 @@ fn print_workflow_help() {
     println!(
         "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --source <NAME>         Workflow source: run, sample [default: run]\n  -i, --input <PATH>          Source input XYZ [default: traj.xyz for run, input.xyz for sample]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --report <PATH>         Write a CREGEN-like isostat text report\n      --isomers-output <PATH> Intermediate run XYZ [default: isomers.xyz]\n      --sample-output <PATH>  Intermediate sampled XYZ [default: sampled.xyz]\n      --dry-run               Print planned source command without running it\n      --workdir <PATH>        Source work root [default: .sayukiclus/run-* or sample-*]\n      --resume                Reuse completed source work where supported\n      --charge <N>            Override source charge\n      --uhf <N>               Override source unpaired electron count\n\nRUN SOURCE OPTIONS:\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian, mopac, ase, openbabel [default: generic]\n      --xtb-*                 xTB preset options accepted by run\n      --orca-*                ORCA preset options accepted by run\n      --gaussian-*            Gaussian preset options accepted by run\n      --mopac-*               MOPAC preset options accepted by run\n      --ase-*                 ASE bridge options accepted by run\n      --multiplicity <N>      Override per-frame multiplicity\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --first <N>             Only process the first N frames\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --energy-regex <REGEX>  Regex with capture group extracting energy from run.log\n      --energy-unit <UNIT>    Captured energy unit: hartree, kcal/mol, kj/mol, ev\n\nSAMPLE SOURCE OPTIONS:\n      --engine <NAME>         Sampling engine: crest, ase-md [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --ase-python <COMMAND>  Python/shell command used by --engine ase-md [default: python3]\n      --ase-script <PATH>     User ASE sampling script copied into the sample workdir\n      --ase-output <PATH>     ASE script output inside workdir [default: ase_sampled.xyz]\n      --ase-args <ARGS>       Extra raw arguments appended after the ASE sample script\n      --threads <N>           Threads passed to the sampling engine\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --conformers-output <PATH>  Write collected conformers separately\n      --rotamers-output <PATH>    Write collected rotamers separately\n      --keepdir               Pass --keepdir to CREST\n\nISOSTAT OPTIONS:\n      --mode <MODE>           Isostat mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --subrmsd-atoms <LIST>  Use 1-based atoms/ranges for geometry and RMSD comparison\n      --pca                   Add PCA coordinates to summary/report\n      --pca-components <N>    Number of PCA components to report [default: 2]\n      --pca-exclude-atoms <LIST>  Exclude 1-based atoms/ranges from PCA setup\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nRUN COMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
+    println!(
+        "\nRUN SCHEDULER OPTIONS:\n      --scheduler <NAME>      Run source executor: local, slurm, pbs [default: local]\n      --scheduler-submit      Submit generated Slurm/PBS script with sbatch/qsub\n      --scheduler-collect     Collect finished Slurm/PBS frame directories before isostat\n      --scheduler-array-throttle <N>  Max running Slurm/PBS array tasks\n      --scheduler-queue <NAME> Scheduler partition/queue\n      --scheduler-account <NAME> Scheduler account/project\n      --scheduler-time <TIME> Scheduler walltime\n      --scheduler-mem <SIZE>  Memory per task\n      --scheduler-cpus-per-task <N> CPUs per array task; defaults from backend parallelism\n      --scheduler-prelude <TEXT> Shell prelude inserted before worker execution\n      --scheduler-bin <COMMAND> sayukiclus binary used inside array tasks"
+    );
 }
 
 fn print_inspect_help() {
@@ -69,6 +72,12 @@ fn print_doctor_help() {
     );
     println!("      --obabel-bin <COMMAND>  Open Babel executable used by --backend openbabel");
     println!("Doctor also accepts ASE and Open Babel options from 'sayukiclus run'.");
+}
+
+fn print_run_worker_help() {
+    println!(
+        "USAGE:\n  sayukiclus run-worker --frame-dir <PATH>\n\nInternal scheduler worker. Generated Slurm/PBS scripts call this command for one prepared frame directory."
+    );
 }
 
 fn parse_value(args: &[String], index: &mut usize, name: &str) -> Result<String> {
@@ -114,32 +123,21 @@ fn parse_i32(raw: &str, name: &str) -> Result<i32> {
 }
 
 fn parse_backend(raw: &str) -> Result<RunBackend> {
-    match raw.to_ascii_lowercase().as_str() {
-        "generic" => Ok(RunBackend::Generic),
-        "xtb" => Ok(RunBackend::Xtb),
-        "orca" => Ok(RunBackend::Orca),
-        "gaussian" | "g16" | "g09" => Ok(RunBackend::Gaussian),
-        "mopac" => Ok(RunBackend::Mopac),
-        "ase" => Ok(RunBackend::Ase),
-        "openbabel" | "obabel" => Ok(RunBackend::OpenBabel),
-        other => Err(SayukiError::new(format!(
+    RunBackend::parse_name(raw).map_err(|_| {
+        SayukiError::new(format!(
             "--backend expects generic, xtb, orca, gaussian, mopac, ase, or openbabel, got {}",
-            other
-        ))),
-    }
+            raw
+        ))
+    })
 }
 
 fn parse_energy_unit(raw: &str) -> Result<EnergyUnit> {
-    match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
-        "hartree" | "ha" | "a.u." | "au" => Ok(EnergyUnit::Hartree),
-        "kcal" | "kcal/mol" | "kcal-mol" | "kcalmol" => Ok(EnergyUnit::KcalMol),
-        "kj" | "kj/mol" | "kj-mol" | "kjmol" => Ok(EnergyUnit::KjMol),
-        "ev" | "e-v" => Ok(EnergyUnit::Ev),
-        other => Err(SayukiError::new(format!(
+    EnergyUnit::parse_label(raw).map_err(|_| {
+        SayukiError::new(format!(
             "--energy-unit expects hartree, kcal/mol, kj/mol, or ev, got {}",
-            other
-        ))),
-    }
+            raw
+        ))
+    })
 }
 
 fn parse_topology_mode(raw: &str) -> Result<TopologyMode> {
@@ -553,6 +551,53 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
             }
             "--jobs" => {
                 options.jobs = parse_usize(&parse_value(args, &mut index, "--jobs")?, "--jobs")?
+            }
+            "--scheduler" => {
+                options.scheduler =
+                    parse_run_scheduler(&parse_value(args, &mut index, "--scheduler")?)?
+            }
+            "--scheduler-submit" => options.scheduler_submit = true,
+            "--scheduler-collect" => options.scheduler_collect = true,
+            "--scheduler-array-throttle" | "--array-throttle" => {
+                options.scheduler_array_throttle = Some(parse_usize(
+                    &parse_value(args, &mut index, "--scheduler-array-throttle")?,
+                    "--scheduler-array-throttle",
+                )?)
+            }
+            "--scheduler-queue" | "--scheduler-partition" => {
+                options.scheduler_queue = Some(parse_value(args, &mut index, "--scheduler-queue")?)
+            }
+            "--scheduler-account" => {
+                options.scheduler_account =
+                    Some(parse_value(args, &mut index, "--scheduler-account")?)
+            }
+            "--scheduler-time" => {
+                options.scheduler_time = Some(parse_value(args, &mut index, "--scheduler-time")?)
+            }
+            "--scheduler-mem" => {
+                options.scheduler_mem = Some(parse_value(args, &mut index, "--scheduler-mem")?)
+            }
+            "--scheduler-cpus-per-task" | "--cpus-per-task" => {
+                options.scheduler_cpus_per_task = Some(parse_usize(
+                    &parse_value(args, &mut index, "--scheduler-cpus-per-task")?,
+                    "--scheduler-cpus-per-task",
+                )?)
+            }
+            "--scheduler-nodes" => {
+                options.scheduler_nodes = Some(parse_usize(
+                    &parse_value(args, &mut index, "--scheduler-nodes")?,
+                    "--scheduler-nodes",
+                )?)
+            }
+            "--scheduler-prelude" => {
+                options.scheduler_prelude = parse_value(args, &mut index, "--scheduler-prelude")?
+            }
+            "--scheduler-job-name" => {
+                options.scheduler_job_name =
+                    Some(parse_value(args, &mut index, "--scheduler-job-name")?)
+            }
+            "--scheduler-bin" => {
+                options.scheduler_bin = Some(parse_value(args, &mut index, "--scheduler-bin")?)
             }
             "--resume" => options.resume = true,
             "--energy-regex" => {
@@ -969,6 +1014,56 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             "--jobs" => {
                 run_options.jobs = parse_usize(&parse_value(args, &mut index, "--jobs")?, "--jobs")?
             }
+            "--scheduler" => {
+                run_options.scheduler =
+                    parse_run_scheduler(&parse_value(args, &mut index, "--scheduler")?)?
+            }
+            "--scheduler-submit" => run_options.scheduler_submit = true,
+            "--scheduler-collect" => run_options.scheduler_collect = true,
+            "--scheduler-array-throttle" | "--array-throttle" => {
+                run_options.scheduler_array_throttle = Some(parse_usize(
+                    &parse_value(args, &mut index, "--scheduler-array-throttle")?,
+                    "--scheduler-array-throttle",
+                )?)
+            }
+            "--scheduler-queue" | "--scheduler-partition" => {
+                run_options.scheduler_queue =
+                    Some(parse_value(args, &mut index, "--scheduler-queue")?)
+            }
+            "--scheduler-account" => {
+                run_options.scheduler_account =
+                    Some(parse_value(args, &mut index, "--scheduler-account")?)
+            }
+            "--scheduler-time" => {
+                run_options.scheduler_time =
+                    Some(parse_value(args, &mut index, "--scheduler-time")?)
+            }
+            "--scheduler-mem" => {
+                run_options.scheduler_mem = Some(parse_value(args, &mut index, "--scheduler-mem")?)
+            }
+            "--scheduler-cpus-per-task" | "--cpus-per-task" => {
+                run_options.scheduler_cpus_per_task = Some(parse_usize(
+                    &parse_value(args, &mut index, "--scheduler-cpus-per-task")?,
+                    "--scheduler-cpus-per-task",
+                )?)
+            }
+            "--scheduler-nodes" => {
+                run_options.scheduler_nodes = Some(parse_usize(
+                    &parse_value(args, &mut index, "--scheduler-nodes")?,
+                    "--scheduler-nodes",
+                )?)
+            }
+            "--scheduler-prelude" => {
+                run_options.scheduler_prelude =
+                    parse_value(args, &mut index, "--scheduler-prelude")?
+            }
+            "--scheduler-job-name" => {
+                run_options.scheduler_job_name =
+                    Some(parse_value(args, &mut index, "--scheduler-job-name")?)
+            }
+            "--scheduler-bin" => {
+                run_options.scheduler_bin = Some(parse_value(args, &mut index, "--scheduler-bin")?)
+            }
             "--resume" => resume_override = Some(true),
             "--energy-regex" => {
                 run_options.energy_regex = Some(parse_value(args, &mut index, "--energy-regex")?)
@@ -1229,6 +1324,30 @@ fn parse_inspect_args(args: &[String]) -> Result<(PathBuf, bool)> {
     Ok((path, failed_only))
 }
 
+fn parse_run_worker_args(args: &[String]) -> Result<PathBuf> {
+    let mut frame_dir = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_run_worker_help();
+                std::process::exit(0);
+            }
+            "--frame-dir" => {
+                frame_dir = Some(PathBuf::from(parse_value(args, &mut index, "--frame-dir")?))
+            }
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown run-worker option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    frame_dir.ok_or_else(|| SayukiError::new("run-worker requires --frame-dir"))
+}
+
 fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
     let mut options = DoctorOptions {
         config_path: config_path_arg(args)?,
@@ -1300,19 +1419,56 @@ fn cmd_run(args: &[String]) -> Result<()> {
     if options.dry_run {
         let plans = plan_batch(&options)?;
         print!("{}", plan_table(&plans));
+        print!("{}", scheduler_plan_table(&options, &plans)?);
         println!("Dry run only; no frame directories were created and no commands were executed.");
         return Ok(());
     }
-    let runs = run_batch(&options)?;
+    let result = run_batch_detailed(&options)?;
     if !quiet {
-        let reused = runs.iter().filter(|run| run.reused).count();
-        println!("Completed {} frame job(s)", runs.len());
-        if reused > 0 {
-            println!("Reused {} completed frame job(s)", reused);
-        }
-        println!("Wrote {}", options.output_path.display());
+        print_run_batch_result(&result, &options);
     }
     Ok(())
+}
+
+fn print_run_batch_result(result: &sayuki_clus::run::RunBatchResult, options: &RunOptions) {
+    match result.mode {
+        RunBatchMode::LocalCompleted | RunBatchMode::SchedulerCollected => {
+            let reused = result.runs.iter().filter(|run| run.reused).count();
+            println!("Completed {} frame job(s)", result.runs.len());
+            if reused > 0 {
+                println!("Reused {} completed frame job(s)", reused);
+            }
+            println!("Workdir {}", result.work_root.display());
+            println!("Wrote {}", options.output_path.display());
+        }
+        RunBatchMode::SchedulerPrepared | RunBatchMode::SchedulerSubmitted => {
+            println!(
+                "Prepared {} {} frame task(s)",
+                result.runs.len(),
+                options.scheduler.as_str()
+            );
+            println!("Workdir {}", result.work_root.display());
+            if let Some(path) = &result.submit_script {
+                println!("Wrote submit script {}", path.display());
+            }
+            if let Some(command) = &result.submit_command {
+                println!("Submit command: {}", command);
+            }
+            if let Some(output) = &result.submit_output {
+                let trimmed = output.trim();
+                if !trimmed.is_empty() {
+                    println!("Submit output: {}", trimmed);
+                }
+            }
+            println!(
+                "After the array finishes, collect with: sayukiclus run --scheduler {} --scheduler-collect --workdir {} -i {} -o {}",
+                options.scheduler.as_str(),
+                result.work_root.display(),
+                options.input_path.display(),
+                options.output_path.display()
+            );
+        }
+    }
 }
 
 fn cmd_sample(args: &[String]) -> Result<()> {
@@ -1417,6 +1573,7 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
             if workflow.run_options.dry_run {
                 let plans = plan_batch(&workflow.run_options)?;
                 print!("{}", plan_table(&plans));
+                print!("{}", scheduler_plan_table(&workflow.run_options, &plans)?);
                 print_workflow_isostat_plan(
                     &workflow.run_options.output_path,
                     &workflow.cluster_output,
@@ -1428,7 +1585,14 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
                 );
                 return Ok(());
             }
-            let runs = run_batch(&workflow.run_options)?;
+            if workflow.run_options.scheduler != sayuki_clus::run::RunScheduler::Local
+                && !workflow.run_options.scheduler_collect
+            {
+                return Err(SayukiError::new(
+                    "workflow with slurm/pbs scheduler cannot continue to isostat until jobs are collected; run scheduler submit first, then rerun workflow with --scheduler-collect",
+                ));
+            }
+            let run_result = run_batch_detailed(&workflow.run_options)?;
             let result = run_isostat(
                 &workflow.run_options.output_path,
                 &workflow.cluster_output,
@@ -1442,12 +1606,7 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
                 workflow.quiet,
             )?;
             if !workflow.quiet {
-                let reused = runs.iter().filter(|run| run.reused).count();
-                println!("Completed {} frame job(s)", runs.len());
-                if reused > 0 {
-                    println!("Reused {} completed frame job(s)", reused);
-                }
-                println!("Wrote {}", workflow.run_options.output_path.display());
+                print_run_batch_result(&run_result, &workflow.run_options);
                 print!("{}", summary_table(&result));
                 println!("\nWrote {}", workflow.cluster_output.display());
             }
@@ -1519,6 +1678,12 @@ fn cmd_doctor(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn cmd_run_worker(args: &[String]) -> Result<()> {
+    let frame_dir = parse_run_worker_args(args)?;
+    run_worker(frame_dir)?;
+    Ok(())
+}
+
 fn run() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
@@ -1536,6 +1701,7 @@ fn run() -> Result<()> {
         "workflow" => cmd_workflow(&args[1..]),
         "inspect" => cmd_inspect(&args[1..]),
         "doctor" => cmd_doctor(&args[1..]),
+        "run-worker" => cmd_run_worker(&args[1..]),
         other => Err(SayukiError::new(format!("unknown command: {}", other))),
     }
 }

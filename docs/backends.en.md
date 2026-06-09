@@ -59,8 +59,9 @@ sayukiclus run \
 
 Use xTB for cheap prefilters, solvent-sensitive conformer ranking, and
 production-like semiempirical cleanup before more expensive single points. Be
-careful with total parallelism: `--jobs 8 --xtb-parallel 4` can request roughly
-32 cores.
+careful with total parallelism: in local mode, `--jobs 8 --xtb-parallel 4` can
+request roughly 32 cores. In Slurm/PBS mode, `[xtb].parallel` is used to infer
+CPUs per array task and to set OMP/MKL/OpenBLAS thread variables.
 
 ## ORCA
 
@@ -81,7 +82,10 @@ SayukiClus appends `XYZFILE` when missing.
 Use ORCA for DFT, double-hybrid, local correlation, and other production
 single-point or optimization jobs. Put method/basis and `Opt` or single-point
 settings in `--orca-keywords`; put multi-line controls such as `%scf` or
-solvation blocks in `--orca-blocks`.
+solvation blocks in `--orca-blocks`. For parallelism, `--orca-pal` /
+`[orca].pal` writes `%pal nprocs N end` and is used to infer Slurm/PBS
+`cpus-per-task`; worker execution sets OMP/MKL/OpenBLAS thread variables to
+`1` by default so each ORCA rank does not spawn extra threaded work.
 
 ## Gaussian
 
@@ -111,7 +115,9 @@ covered by the SayukiClus Gaussian adapter's built-in energy patterns.
 Keep `%Chk` when follow-up frequency, restart, or orbital analysis is likely.
 Use `--gaussian-no-chk` only when storage policy demands it. For post-HF and
 TDDFT workflows, check the parsed energy in `run.log` during a one-frame
-dry-run before launching the full ensemble.
+dry-run before launching the full ensemble. For parallelism,
+`--gaussian-nprocshared` / `[gaussian].nprocshared` writes `%NProcShared` and
+is used for Slurm/PBS CPU inference and OMP/MKL/OpenBLAS thread variables.
 
 ## MOPAC
 

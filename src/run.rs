@@ -1,6 +1,7 @@
 mod backend;
 mod inspect;
 mod manifest;
+mod scheduler;
 
 use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
@@ -21,6 +22,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub use backend::RunBackend;
 pub use inspect::{inspect_run, inspect_table, RunInspectSummary};
 pub use manifest::{write_manifest, FrameRun};
+use scheduler::{backend_parallelism, effective_cpus_per_task, omp_threads_for_backend};
+pub use scheduler::{parse_run_scheduler, scheduler_plan_table, RunScheduler};
 
 const KCAL_MOL_TO_HARTREE: f64 = 1.0 / 627.5094740631;
 const KJ_MOL_TO_HARTREE: f64 = 1.0 / 2625.4996394799;
@@ -52,6 +55,19 @@ impl EnergyUnit {
             Self::Ev => "ev",
         }
     }
+
+    pub fn parse_label(raw: &str) -> Result<Self> {
+        match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+            "hartree" | "ha" | "a.u." | "au" => Ok(Self::Hartree),
+            "kcal" | "kcal/mol" | "kcal-mol" | "kcalmol" => Ok(Self::KcalMol),
+            "kj" | "kj/mol" | "kj-mol" | "kjmol" => Ok(Self::KjMol),
+            "ev" | "e-v" => Ok(Self::Ev),
+            other => Err(SayukiError::new(format!(
+                "energy unit expects hartree, kcal/mol, kj/mol, or ev, got {}",
+                other
+            ))),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -79,6 +95,19 @@ pub struct RunOptions {
     pub jobs: usize,
     pub resume: bool,
     pub dry_run: bool,
+    pub scheduler: RunScheduler,
+    pub scheduler_submit: bool,
+    pub scheduler_collect: bool,
+    pub scheduler_array_throttle: Option<usize>,
+    pub scheduler_queue: Option<String>,
+    pub scheduler_account: Option<String>,
+    pub scheduler_time: Option<String>,
+    pub scheduler_mem: Option<String>,
+    pub scheduler_cpus_per_task: Option<usize>,
+    pub scheduler_nodes: Option<usize>,
+    pub scheduler_prelude: String,
+    pub scheduler_job_name: Option<String>,
+    pub scheduler_bin: Option<String>,
     pub backend: RunBackend,
     pub xtb_bin: String,
     pub xtb_args: String,
@@ -152,6 +181,19 @@ impl Default for RunOptions {
             jobs: 1,
             resume: false,
             dry_run: false,
+            scheduler: RunScheduler::Local,
+            scheduler_submit: false,
+            scheduler_collect: false,
+            scheduler_array_throttle: None,
+            scheduler_queue: None,
+            scheduler_account: None,
+            scheduler_time: None,
+            scheduler_mem: None,
+            scheduler_cpus_per_task: None,
+            scheduler_nodes: None,
+            scheduler_prelude: String::new(),
+            scheduler_job_name: None,
+            scheduler_bin: None,
             backend: RunBackend::Generic,
             xtb_bin: "xtb".to_string(),
             xtb_args: String::new(),
@@ -219,6 +261,164 @@ struct FrameJobOutput {
     error: Option<String>,
 }
 
+const WORKER_SPEC_NAME: &str = "worker.json";
+const PENDING_STATUS: i32 = -100;
+
+#[derive(Clone, Debug)]
+struct WorkerSpec {
+    index: usize,
+    command: String,
+    result_xyz: String,
+    energy_regex: Option<String>,
+    energy_unit: EnergyUnit,
+    backend: RunBackend,
+    mopac_input: String,
+    cpus_per_task: usize,
+    omp_threads: Option<usize>,
+    charge: i32,
+    multiplicity: i32,
+    uhf: i32,
+}
+
+fn json_escape(raw: &str) -> String {
+    raw.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn json_unescape(raw: &str) -> String {
+    let mut out = String::new();
+    let mut chars = raw.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('\\') => out.push('\\'),
+            Some('"') => out.push('"'),
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some(other) => out.push(other),
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+fn json_string_field(text: &str, key: &str) -> Result<Option<String>> {
+    let pattern = format!(r#""{}"\s*:\s*"((?:\\.|[^"\\])*)""#, regex::escape(key));
+    let re = Regex::new(&pattern)?;
+    Ok(re
+        .captures(text)
+        .and_then(|caps| caps.get(1))
+        .map(|matched| json_unescape(matched.as_str())))
+}
+
+fn json_usize_field(text: &str, key: &str) -> Result<Option<usize>> {
+    let pattern = format!(r#""{}"\s*:\s*(\d+)"#, regex::escape(key));
+    let re = Regex::new(&pattern)?;
+    Ok(re
+        .captures(text)
+        .and_then(|caps| caps.get(1))
+        .and_then(|matched| matched.as_str().parse::<usize>().ok()))
+}
+
+fn json_i32_field(text: &str, key: &str) -> Result<Option<i32>> {
+    let pattern = format!(r#""{}"\s*:\s*(-?\d+)"#, regex::escape(key));
+    let re = Regex::new(&pattern)?;
+    Ok(re
+        .captures(text)
+        .and_then(|caps| caps.get(1))
+        .and_then(|matched| matched.as_str().parse::<i32>().ok()))
+}
+
+fn spec_json_string(value: Option<&str>) -> String {
+    value
+        .map(|value| format!("\"{}\"", json_escape(value)))
+        .unwrap_or_else(|| "null".to_string())
+}
+
+fn write_worker_spec(path: impl AsRef<Path>, spec: &WorkerSpec) -> Result<()> {
+    let out = format!(
+        "{{\n  \"index\":{},\n  \"command\":\"{}\",\n  \"result_xyz\":\"{}\",\n  \"energy_regex\":{},\n  \"energy_unit\":\"{}\",\n  \"backend\":\"{}\",\n  \"mopac_input\":\"{}\",\n  \"cpus_per_task\":{},\n  \"omp_threads\":{},\n  \"charge\":{},\n  \"multiplicity\":{},\n  \"uhf\":{}\n}}\n",
+        spec.index,
+        json_escape(&spec.command),
+        json_escape(&spec.result_xyz),
+        spec_json_string(spec.energy_regex.as_deref()),
+        spec.energy_unit.as_str(),
+        spec.backend.as_str(),
+        json_escape(&spec.mopac_input),
+        spec.cpus_per_task,
+        spec.omp_threads
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "null".to_string()),
+        spec.charge,
+        spec.multiplicity,
+        spec.uhf
+    );
+    fs::write(path, out)?;
+    Ok(())
+}
+
+fn read_worker_spec(path: impl AsRef<Path>) -> Result<WorkerSpec> {
+    let path = path.as_ref();
+    let text = fs::read_to_string(path)?;
+    let index = json_usize_field(&text, "index")?
+        .ok_or_else(|| SayukiError::new(format!("{} missing index", path.display())))?;
+    let command = json_string_field(&text, "command")?
+        .ok_or_else(|| SayukiError::new(format!("{} missing command", path.display())))?;
+    let result_xyz = json_string_field(&text, "result_xyz")?
+        .ok_or_else(|| SayukiError::new(format!("{} missing result_xyz", path.display())))?;
+    let energy_regex = json_string_field(&text, "energy_regex")?;
+    let energy_unit = EnergyUnit::parse_label(
+        &json_string_field(&text, "energy_unit")?
+            .ok_or_else(|| SayukiError::new(format!("{} missing energy_unit", path.display())))?,
+    )?;
+    let backend = RunBackend::parse_name(
+        &json_string_field(&text, "backend")?
+            .ok_or_else(|| SayukiError::new(format!("{} missing backend", path.display())))?,
+    )?;
+    let mopac_input =
+        json_string_field(&text, "mopac_input")?.unwrap_or_else(|| "mopac.mop".into());
+    let cpus_per_task = json_usize_field(&text, "cpus_per_task")?.unwrap_or(1);
+    let omp_threads = json_usize_field(&text, "omp_threads")?;
+    let charge = json_i32_field(&text, "charge")?.unwrap_or(0);
+    let multiplicity = json_i32_field(&text, "multiplicity")?.unwrap_or(1);
+    let uhf = json_i32_field(&text, "uhf")?.unwrap_or_else(|| (multiplicity - 1).max(0));
+    Ok(WorkerSpec {
+        index,
+        command,
+        result_xyz,
+        energy_regex,
+        energy_unit,
+        backend,
+        mopac_input,
+        cpus_per_task,
+        omp_threads,
+        charge,
+        multiplicity,
+        uhf,
+    })
+}
+
+impl WorkerSpec {
+    fn to_options(&self) -> RunOptions {
+        RunOptions {
+            command_template: self.command.clone(),
+            result_xyz: self.result_xyz.clone(),
+            energy_regex: self.energy_regex.clone(),
+            energy_unit: self.energy_unit,
+            backend: self.backend.clone(),
+            mopac_input: self.mopac_input.clone(),
+            scheduler_cpus_per_task: Some(self.cpus_per_task),
+            charge: Some(self.charge),
+            multiplicity: Some(self.multiplicity),
+            uhf: Some(self.uhf),
+            ..RunOptions::default()
+        }
+    }
+}
+
 fn timestamp() -> String {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -231,19 +431,56 @@ fn default_work_root() -> PathBuf {
     PathBuf::from(".sayukiclus").join(format!("run-{}", timestamp()))
 }
 
-fn run_shell_command(command: &str, cwd: &Path) -> Result<(i32, String)> {
+fn thread_env_from_values(
+    cpus_per_task: usize,
+    omp_threads: Option<usize>,
+) -> Vec<(String, String)> {
+    let mut envs = vec![(
+        "SAYUKICLUS_CPUS_PER_TASK".to_string(),
+        cpus_per_task.max(1).to_string(),
+    )];
+    if let Some(threads) = omp_threads {
+        let threads = threads.max(1).to_string();
+        envs.push(("OMP_NUM_THREADS".to_string(), threads.clone()));
+        envs.push(("MKL_NUM_THREADS".to_string(), threads.clone()));
+        envs.push(("OPENBLAS_NUM_THREADS".to_string(), threads));
+    }
+    envs
+}
+
+fn command_thread_env(options: &RunOptions) -> Result<Vec<(String, String)>> {
+    Ok(thread_env_from_values(
+        options
+            .scheduler_cpus_per_task
+            .unwrap_or_else(|| backend_parallelism(options))
+            .max(1),
+        omp_threads_for_backend(options),
+    ))
+}
+
+fn worker_thread_env(spec: &WorkerSpec) -> Vec<(String, String)> {
+    thread_env_from_values(spec.cpus_per_task, spec.omp_threads)
+}
+
+fn run_shell_command(
+    command: &str,
+    cwd: &Path,
+    envs: &[(String, String)],
+) -> Result<(i32, String)> {
     #[cfg(windows)]
-    let output = Command::new("cmd")
-        .arg("/C")
-        .arg(command)
-        .current_dir(cwd)
-        .output()?;
+    let mut cmd = {
+        let mut command_builder = Command::new("cmd");
+        command_builder.arg("/C").arg(command);
+        command_builder
+    };
     #[cfg(not(windows))]
-    let output = Command::new("sh")
-        .arg("-c")
-        .arg(command)
-        .current_dir(cwd)
-        .output()?;
+    let mut cmd = {
+        let mut command_builder = Command::new("sh");
+        command_builder.arg("-c").arg(command);
+        command_builder
+    };
+
+    let output = cmd.current_dir(cwd).envs(envs.iter().cloned()).output()?;
 
     let mut log = String::new();
     log.push_str(&String::from_utf8_lossy(&output.stdout));
@@ -357,6 +594,27 @@ pub fn plan_table(plans: &[FramePlan]) -> String {
     out
 }
 
+fn prepare_frame_inputs(
+    root: &Path,
+    options: &RunOptions,
+    index: usize,
+    frame: &Frame,
+) -> Result<(FramePlan, PathBuf)> {
+    let frame_dir = root.join(format!("frame_{:06}", index));
+    fs::create_dir_all(&frame_dir)?;
+    write_plain_xyz(frame_dir.join("input.xyz"), std::slice::from_ref(frame))?;
+    let spin = frame_spin_state(options, frame);
+    for (relative_path, contents) in backend_input_files(options, spin, frame)? {
+        let input_path = frame_dir.join(relative_path);
+        if let Some(parent) = input_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(input_path, contents)?;
+    }
+    let plan = plan_frame(root, options, index, frame);
+    Ok((plan, frame_dir))
+}
+
 fn process_frame(
     root: &Path,
     options: &RunOptions,
@@ -406,16 +664,10 @@ fn process_frame(
         });
     }
 
-    write_plain_xyz(frame_dir.join("input.xyz"), std::slice::from_ref(&frame))?;
-    for (relative_path, contents) in backend_input_files(options, spin, &frame)? {
-        let input_path = frame_dir.join(relative_path);
-        if let Some(parent) = input_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(input_path, contents)?;
-    }
+    prepare_frame_inputs(root, options, index, &frame)?;
 
-    let (mut status, log_text) = run_shell_command(&command, &frame_dir)?;
+    let envs = command_thread_env(options)?;
+    let (mut status, log_text) = run_shell_command(&command, &frame_dir, &envs)?;
     fs::write(frame_dir.join("run.log"), &log_text)?;
     let backend_failure = backend_log_failure(options, &log_text);
     if status == 0 && backend_failure.is_some() {
@@ -546,7 +798,242 @@ fn run_frames_parallel(
     Ok(outputs)
 }
 
-pub fn run_batch(options: &RunOptions) -> Result<Vec<FrameRun>> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunBatchMode {
+    LocalCompleted,
+    SchedulerPrepared,
+    SchedulerSubmitted,
+    SchedulerCollected,
+}
+
+#[derive(Clone, Debug)]
+pub struct RunBatchResult {
+    pub runs: Vec<FrameRun>,
+    pub mode: RunBatchMode,
+    pub work_root: PathBuf,
+    pub submit_script: Option<PathBuf>,
+    pub submit_command: Option<String>,
+    pub submit_output: Option<String>,
+}
+
+fn pending_run_from_plan(plan: &FramePlan) -> FrameRun {
+    FrameRun {
+        index: plan.index,
+        workdir: plan.workdir.clone(),
+        command: plan.command.clone(),
+        status: PENDING_STATUS,
+        result_xyz: Some(plan.result_xyz.clone()),
+        reused: false,
+        charge: plan.charge,
+        multiplicity: plan.multiplicity,
+        uhf: plan.uhf,
+    }
+}
+
+fn worker_spec_from_plan(plan: &FramePlan, options: &RunOptions) -> Result<WorkerSpec> {
+    Ok(WorkerSpec {
+        index: plan.index,
+        command: plan.command.clone(),
+        result_xyz: options.result_xyz.clone(),
+        energy_regex: options.energy_regex.clone(),
+        energy_unit: options.energy_unit,
+        backend: options.backend.clone(),
+        mopac_input: options.mopac_input.clone(),
+        cpus_per_task: effective_cpus_per_task(options)?,
+        omp_threads: omp_threads_for_backend(options),
+        charge: plan.charge,
+        multiplicity: plan.multiplicity,
+        uhf: plan.uhf,
+    })
+}
+
+fn prepare_scheduler_run(
+    root: &Path,
+    options: &RunOptions,
+    frames: Vec<Frame>,
+) -> Result<RunBatchResult> {
+    fs::create_dir_all(root)?;
+    let mut runs = Vec::with_capacity(frames.len());
+    for (offset, frame) in frames.iter().enumerate() {
+        let index = offset + 1;
+        let (plan, frame_dir) = prepare_frame_inputs(root, options, index, frame)?;
+        write_worker_spec(
+            frame_dir.join(WORKER_SPEC_NAME),
+            &worker_spec_from_plan(&plan, options)?,
+        )?;
+        runs.push(pending_run_from_plan(&plan));
+    }
+    write_manifest(root.join("manifest.json"), &runs)?;
+    let script = scheduler::write_submit_script(root, options, runs.len())?;
+    let mut result = RunBatchResult {
+        runs,
+        mode: RunBatchMode::SchedulerPrepared,
+        work_root: root.to_path_buf(),
+        submit_script: Some(script.path.clone()),
+        submit_command: script.submit_command.clone(),
+        submit_output: None,
+    };
+    if options.scheduler_submit {
+        let submission = scheduler::submit_scheduler_script(script)?;
+        result.mode = RunBatchMode::SchedulerSubmitted;
+        result.submit_script = Some(submission.script.path);
+        result.submit_command = submission.script.submit_command;
+        result.submit_output = Some(submission.stdout);
+    }
+    Ok(result)
+}
+
+fn collect_scheduler_outputs(
+    root: &Path,
+    options: &RunOptions,
+    frames: Vec<Frame>,
+) -> Result<RunBatchResult> {
+    let mut outputs = Vec::with_capacity(frames.len());
+    for (offset, frame) in frames.into_iter().enumerate() {
+        let index = offset + 1;
+        let frame_dir = root.join(format!("frame_{:06}", index));
+        let status_path = frame_dir.join("status.json");
+        let spec_path = frame_dir.join(WORKER_SPEC_NAME);
+        if !status_path.exists() {
+            let plan = plan_frame(root, options, index, &frame);
+            outputs.push(FrameJobOutput {
+                run: pending_run_from_plan(&plan),
+                frame: None,
+                error: Some(format!(
+                    "frame {} has no status.json yet; see {}",
+                    index,
+                    frame_dir.display()
+                )),
+            });
+            continue;
+        }
+        let status_text = fs::read_to_string(&status_path)?;
+        let mut run = manifest::parse_frame_run_json(&status_text)?.unwrap_or_else(|| {
+            let plan = plan_frame(root, options, index, &frame);
+            pending_run_from_plan(&plan)
+        });
+        let worker_options = if spec_path.exists() {
+            read_worker_spec(&spec_path)?.to_options()
+        } else {
+            options.clone()
+        };
+        let energy_regex = worker_options
+            .energy_regex
+            .as_deref()
+            .map(Regex::new)
+            .transpose()?;
+        let result_path = frame_dir.join(&worker_options.result_xyz);
+        let log_text = fs::read_to_string(frame_dir.join("run.log")).unwrap_or_default();
+        if run.status == 0 {
+            if let Some(reason) = backend_log_failure(&worker_options, &log_text) {
+                run.status = 1;
+                write_frame_status(&status_path, &run)?;
+                outputs.push(FrameJobOutput {
+                    run,
+                    frame: None,
+                    error: Some(format!(
+                        "frame {} failed during collect ({})",
+                        index, reason
+                    )),
+                });
+                continue;
+            }
+            finalize_backend_result(&worker_options, &frame_dir, &result_path, &frame, &log_text)?;
+            let mut result_frame = read_result_frame(&result_path, &frame)?;
+            apply_log_energy_with_unit(
+                &mut result_frame,
+                &log_text,
+                energy_regex.as_ref(),
+                worker_options.energy_unit,
+            );
+            run.result_xyz = Some(result_path);
+            write_frame_status(&status_path, &run)?;
+            outputs.push(FrameJobOutput {
+                run,
+                frame: Some(result_frame),
+                error: None,
+            });
+        } else {
+            outputs.push(FrameJobOutput {
+                error: Some(format!(
+                    "frame {} command failed with status {}; see {}",
+                    index,
+                    run.status,
+                    frame_dir.join("run.log").display()
+                )),
+                run,
+                frame: None,
+            });
+        }
+    }
+
+    let runs = outputs
+        .iter()
+        .map(|output| output.run.clone())
+        .collect::<Vec<_>>();
+    write_manifest(root.join("manifest.json"), &runs)?;
+    if let Some(error) = outputs.iter().find_map(|output| output.error.as_ref()) {
+        return Err(SayukiError::new(error.clone()));
+    }
+    let collected = outputs
+        .into_iter()
+        .filter_map(|output| output.frame)
+        .collect::<Vec<_>>();
+    write_plain_xyz(&options.output_path, &collected)?;
+    Ok(RunBatchResult {
+        runs,
+        mode: RunBatchMode::SchedulerCollected,
+        work_root: root.to_path_buf(),
+        submit_script: None,
+        submit_command: None,
+        submit_output: None,
+    })
+}
+
+pub fn run_worker(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
+    let frame_dir = frame_dir.as_ref();
+    let spec = read_worker_spec(frame_dir.join(WORKER_SPEC_NAME))?;
+    let options = spec.to_options();
+    let mut frames = read_xyz(frame_dir.join("input.xyz"), None)?;
+    let frame = frames.remove(0);
+    let result_path = frame_dir.join(&spec.result_xyz);
+    let (mut status, log_text) =
+        run_shell_command(&spec.command, frame_dir, &worker_thread_env(&spec))?;
+    fs::write(frame_dir.join("run.log"), &log_text)?;
+    let backend_failure = backend_log_failure(&options, &log_text);
+    if status == 0 && backend_failure.is_some() {
+        status = 1;
+    }
+    finalize_backend_result(&options, frame_dir, &result_path, &frame, &log_text)?;
+
+    let run = FrameRun {
+        index: spec.index,
+        workdir: frame_dir.to_path_buf(),
+        command: spec.command,
+        status,
+        result_xyz: result_path.exists().then_some(result_path),
+        reused: false,
+        charge: spec.charge,
+        multiplicity: spec.multiplicity,
+        uhf: spec.uhf,
+    };
+    write_frame_status(frame_dir.join("status.json"), &run)?;
+    if status != 0 {
+        let mut error = format!(
+            "frame {} command failed with status {}; see {}",
+            spec.index,
+            status,
+            frame_dir.join("run.log").display()
+        );
+        if let Some(reason) = backend_failure {
+            error.push_str(&format!(" ({})", reason));
+        }
+        return Err(SayukiError::new(error));
+    }
+    Ok(run)
+}
+
+pub fn run_batch_detailed(options: &RunOptions) -> Result<RunBatchResult> {
     let options = resolve_run_options(options)?;
     let frames = selected_frames(read_xyz(&options.input_path, None)?, options.first)?;
     if frames.is_empty() {
@@ -554,6 +1041,19 @@ pub fn run_batch(options: &RunOptions) -> Result<Vec<FrameRun>> {
     }
 
     let root = options.work_root.clone().unwrap_or_else(default_work_root);
+    if options.scheduler != RunScheduler::Local {
+        if options.scheduler_collect && options.work_root.is_none() {
+            return Err(SayukiError::new(
+                "--scheduler-collect requires --workdir or [run].workdir",
+            ));
+        }
+        return if options.scheduler_collect {
+            collect_scheduler_outputs(&root, &options, frames)
+        } else {
+            prepare_scheduler_run(&root, &options, frames)
+        };
+    }
+
     fs::create_dir_all(&root)?;
     let energy_regex = options
         .energy_regex
@@ -582,7 +1082,18 @@ pub fn run_batch(options: &RunOptions) -> Result<Vec<FrameRun>> {
         .filter_map(|output| output.frame)
         .collect::<Vec<_>>();
     write_plain_xyz(&options.output_path, &collected)?;
-    Ok(runs)
+    Ok(RunBatchResult {
+        runs,
+        mode: RunBatchMode::LocalCompleted,
+        work_root: root,
+        submit_script: None,
+        submit_command: None,
+        submit_output: None,
+    })
+}
+
+pub fn run_batch(options: &RunOptions) -> Result<Vec<FrameRun>> {
+    Ok(run_batch_detailed(options)?.runs)
 }
 
 #[cfg(test)]

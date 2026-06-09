@@ -1,7 +1,7 @@
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_isostat_mode, IsostatOptions, TopologyMode,
 };
-use crate::run::{EnergyUnit, RunBackend, RunOptions};
+use crate::run::{parse_run_scheduler, EnergyUnit, RunBackend, RunOptions};
 use crate::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
 };
@@ -83,12 +83,60 @@ impl SayukiConfig {
             options.uhf = Some(value);
         }
 
+        self.apply_scheduler(options)?;
         self.apply_xtb(options)?;
         self.apply_orca(options)?;
         self.apply_gaussian(options)?;
         self.apply_mopac(options)?;
         self.apply_ase(options)?;
         self.apply_openbabel(options)?;
+        Ok(())
+    }
+
+    fn apply_scheduler(&self, options: &mut RunOptions) -> Result<()> {
+        if let Some(value) = self.string("scheduler", &["kind", "type", "scheduler"])? {
+            options.scheduler = parse_run_scheduler(&value)?;
+        }
+        if let Some(value) = self.bool("scheduler", &["submit"])? {
+            options.scheduler_submit = value;
+        }
+        if let Some(value) = self.bool("scheduler", &["collect"])? {
+            options.scheduler_collect = value;
+        }
+        if let Some(value) =
+            self.usize("scheduler", &["array_throttle", "throttle", "max_running"])?
+        {
+            options.scheduler_array_throttle = Some(value);
+        }
+        if let Some(value) = self.string("scheduler", &["queue", "partition"])? {
+            options.scheduler_queue = Some(value);
+        }
+        if let Some(value) = self.string("scheduler", &["account", "project"])? {
+            options.scheduler_account = Some(value);
+        }
+        if let Some(value) = self.string("scheduler", &["time", "walltime"])? {
+            options.scheduler_time = Some(value);
+        }
+        if let Some(value) = self.string("scheduler", &["mem", "memory"])? {
+            options.scheduler_mem = Some(value);
+        }
+        if let Some(value) =
+            self.usize("scheduler", &["cpus_per_task", "ncpus", "cores_per_task"])?
+        {
+            options.scheduler_cpus_per_task = Some(value);
+        }
+        if let Some(value) = self.usize("scheduler", &["nodes"])? {
+            options.scheduler_nodes = Some(value);
+        }
+        if let Some(value) = self.string("scheduler", &["prelude", "module_load"])? {
+            options.scheduler_prelude = value;
+        }
+        if let Some(value) = self.string("scheduler", &["job_name", "name"])? {
+            options.scheduler_job_name = Some(value);
+        }
+        if let Some(value) = self.string("scheduler", &["bin", "sayukiclus_bin"])? {
+            options.scheduler_bin = Some(value);
+        }
         Ok(())
     }
 

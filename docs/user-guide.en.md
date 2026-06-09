@@ -401,6 +401,51 @@ sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --resume
 sayukiclus inspect .sayukiclus/xtb-prod --failed
 ```
 
+## Server Scheduling: Slurm/PBS
+
+`--jobs` is for the local worker pool on a workstation or one allocated node.
+On servers, prefer `[scheduler]` to generate Slurm/PBS array jobs. Each array
+task calls `sayukiclus run-worker` for one prepared frame directory.
+
+```toml
+[run]
+input = "traj.xyz"
+output = "isomers.xyz"
+backend = "xtb"
+workdir = ".sayukiclus/xtb-prod"
+
+[xtb]
+parallel = 8
+
+[scheduler]
+kind = "slurm"
+array_throttle = 32
+time = "02:00:00"
+mem = "8G"
+prelude = "module load xtb"
+```
+
+Recommended flow:
+
+```bash
+sayukiclus run --config xtb.toml --scheduler slurm --dry-run
+sayukiclus run --config xtb.toml --scheduler slurm --scheduler-submit
+sayukiclus run --config xtb.toml --scheduler slurm --scheduler-collect
+```
+
+Omit `--scheduler-submit` when you only want SayukiClus to prepare frame
+directories and `submit.slurm` / `submit.pbs` for review or manual submission.
+
+Parallelism guidance:
+
+- xTB: use `[xtb].parallel` for per-frame threads.
+- Gaussian: use `[gaussian].nprocshared` for per-frame shared-memory workers.
+- ORCA: use `[orca].pal` for per-frame `%pal` ranks.
+- `scheduler.cpus_per_task` must not be smaller than the backend parallelism;
+  when omitted, SayukiClus infers it from the backend setting.
+- `scheduler.array_throttle` controls how many frames run at once in the queue;
+  set it from licenses, available nodes, and filesystem pressure.
+
 ## Inspect And Doctor
 
 Inspect past frame jobs:

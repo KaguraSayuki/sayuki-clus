@@ -36,6 +36,9 @@ debugging aids, or wrapper internals.
 - `src/run/manifest.rs`: `status.json` and `manifest.json` read/write.
 - `src/run/inspect.rs`: offline inspection of completed or failed run
   directories.
+- `src/run/scheduler.rs`: Slurm/PBS/local scheduler planning. Keep scheduler
+  script generation here, and keep backend chemistry out of generated shell
+  scripts. Array jobs should call `sayukiclus run-worker` for frame execution.
 - `src/sample.rs`: standalone sampling command planning, subprocess execution,
   CREST conformer/rotamer collection, and ASE-MD sample collection. Keep
   engine-specific logic in `src/sample/` modules.

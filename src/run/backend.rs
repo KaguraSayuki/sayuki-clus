@@ -23,6 +23,36 @@ pub enum RunBackend {
     OpenBabel,
 }
 
+impl RunBackend {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Generic => "generic",
+            Self::Xtb => "xtb",
+            Self::Orca => "orca",
+            Self::Gaussian => "gaussian",
+            Self::Mopac => "mopac",
+            Self::Ase => "ase",
+            Self::OpenBabel => "openbabel",
+        }
+    }
+
+    pub fn parse_name(raw: &str) -> Result<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "generic" => Ok(Self::Generic),
+            "xtb" => Ok(Self::Xtb),
+            "orca" => Ok(Self::Orca),
+            "gaussian" | "g16" | "g09" => Ok(Self::Gaussian),
+            "mopac" => Ok(Self::Mopac),
+            "ase" => Ok(Self::Ase),
+            "openbabel" | "obabel" => Ok(Self::OpenBabel),
+            other => Err(SayukiError::new(format!(
+                "backend expects generic, xtb, orca, gaussian, mopac, ase, or openbabel, got {}",
+                other
+            ))),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FrameSpinState {
     pub charge: i32,

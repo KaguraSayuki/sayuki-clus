@@ -382,6 +382,51 @@ sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --resume
 sayukiclus inspect .sayukiclus/xtb-prod --failed
 ```
 
+## 服务器调度：Slurm/PBS
+
+`--jobs` 只适合本机或单节点 local worker pool。上服务器时推荐用
+`[scheduler]` 生成 Slurm/PBS array job，让每个 array task 调用
+`sayukiclus run-worker` 执行一个 frame。
+
+```toml
+[run]
+input = "traj.xyz"
+output = "isomers.xyz"
+backend = "xtb"
+workdir = ".sayukiclus/xtb-prod"
+
+[xtb]
+parallel = 8
+
+[scheduler]
+kind = "slurm"
+array_throttle = 32
+time = "02:00:00"
+mem = "8G"
+prelude = "module load xtb"
+```
+
+推荐流程：
+
+```bash
+sayukiclus run --config xtb.toml --scheduler slurm --dry-run
+sayukiclus run --config xtb.toml --scheduler slurm --scheduler-submit
+sayukiclus run --config xtb.toml --scheduler slurm --scheduler-collect
+```
+
+如果暂时不想让 SayukiClus 提交任务，去掉 `--scheduler-submit`；它会只准备
+frame 目录和 `submit.slurm` / `submit.pbs`，你可以手动检查或提交。
+
+并行建议：
+
+- xTB：用 `[xtb].parallel` 表示单个 frame 的线程数。
+- Gaussian：用 `[gaussian].nprocshared` 表示单个 frame 的共享内存并行数。
+- ORCA：用 `[orca].pal` 表示单个 frame 的 `%pal` rank 数。
+- `scheduler.cpus_per_task` 不要小于上述后端并行数；不写时 SayukiClus 会自动
+  按后端并行数推断。
+- `scheduler.array_throttle` 控制同时在队列里跑多少个 frame，通常按许可证、节
+  点空闲情况和存储压力设置。
+
 ## Inspect 和 Doctor
 
 查看已经完成或失败的 frame：

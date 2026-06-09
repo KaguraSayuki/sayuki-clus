@@ -51,6 +51,7 @@ Current next target:
 
 - [ ] Molclus parity plus production validation.
 - [ ] Config-first UX hardening.
+- [ ] HPC scheduler dispatch.
 - [x] Document SayukiClus vs Molclus gaps and keep the comparison separate
   from README.
 - [x] Document no-Rust server validation steps for release binaries and real
@@ -64,6 +65,9 @@ Current next target:
   `workflow --source run` passthrough.
 - [ ] Decide whether to implement `sayukiclus init`, `sayukiclus recipe`, and
   wrapper script generation before or after failed-frame recovery.
+- [x] Add first Slurm/PBS scheduler layer with generated array scripts and
+  internal `run-worker` execution.
+- [ ] Validate Slurm/PBS prepare, submit, and collect on a real server.
 - [ ] Validate the prerelease binary on a real Linux server without Rust.
 
 ## Progress Tracker
@@ -104,6 +108,8 @@ Current next target:
 - [x] Config-first UX docs drafted in README, wiki index, user guide,
   configuration guide, and CLI reference.
 - [ ] Failed-frame recovery implemented.
+- [x] First Slurm/PBS scheduler MVP implemented.
+- [ ] Real Slurm/PBS server validation completed.
 - [ ] Server validation executed and recorded.
 
 ## Missing CREST Logic
@@ -407,6 +413,36 @@ sayukiclus isostat --mode cregen
 - [ ] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
 - [ ] Acceptance gate: a new user can start from an example config, dry-run it,
   and launch a workflow without reading a long CLI command first.
+
+### Phase 9: HPC Scheduler Dispatch
+
+- [ ] Status: in progress.
+- [x] Add `--scheduler local|slurm|pbs` for `run` and `workflow --source run`.
+- [x] Keep local execution as the default path.
+- [x] Add generated Slurm/PBS array scripts so users do not have to hand-write
+  scheduler scripts.
+- [x] Add hidden `sayukiclus run-worker --frame-dir ...` so array jobs call
+  back into SayukiClus instead of duplicating backend logic in shell.
+- [x] Add `--scheduler-submit` for explicit `sbatch`/`qsub` submission.
+- [x] Add `--scheduler-collect` for collecting finished frame directories into
+  `isomers.xyz`.
+- [x] Add `[scheduler]` config with kind, submit, collect, array throttle,
+  queue/partition, account, walltime, memory, CPUs, prelude, job name, and
+  worker binary path.
+- [x] Infer per-task CPU requests from backend parallelism:
+  `[xtb].parallel`, `[gaussian].nprocshared`, and `[orca].pal`.
+- [x] Set worker thread environment for shared-memory backends:
+  xTB/Gaussian use OMP/MKL/OpenBLAS thread values, ORCA defaults those thread
+  variables to `1` so `%pal` ranks do not oversubscribe.
+- [x] Add fake Slurm worker/collect integration tests without requiring Slurm
+  in CI.
+- [ ] Add real Slurm smoke on server.
+- [ ] Add real PBS smoke on server or document site-specific PBS dialect
+  differences.
+- [ ] Add richer queue-status inspection once real scheduler behavior is
+  validated.
+- [ ] Acceptance gate: a no-Rust release binary can prepare, submit, run, and
+  collect a fake backend array job on a real Slurm or PBS server.
 
 ### Deferred: Shermo And Generator Parity
 

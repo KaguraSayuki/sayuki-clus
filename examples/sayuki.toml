@@ -62,6 +62,23 @@ output = "cluster.xyz"
 # isomers_output = "isomers.xyz"
 # sample_output = "sampled.xyz"
 
+[scheduler]
+# Use "local", "slurm", or "pbs". Local uses [run].jobs; Slurm/PBS generate
+# array jobs whose tasks call `sayukiclus run-worker`.
+kind = "local"
+# submit = true
+# collect = true
+# array_throttle = 32
+# queue = "cpu"
+# account = "project"
+# time = "02:00:00"
+# mem = "8G"
+# cpus_per_task = 8
+# nodes = 1
+# prelude = "module load xtb"
+# job_name = "sayukiclus"
+# bin = "/path/to/sayukiclus"
+
 [sample]
 input = "input.xyz"
 output = "sampled.xyz"

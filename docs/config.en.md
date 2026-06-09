@@ -90,6 +90,12 @@ report = "isostat-report.txt"
 [workflow]
 source = "run"
 output = "cluster.xyz"
+
+[scheduler]
+kind = "slurm"
+array_throttle = 32
+time = "02:00:00"
+mem = "8G"
 ```
 
 ## Full Section Reference
@@ -160,6 +166,40 @@ Controls one-command pipelines.
 
 Other source and isostat options come from `[run]`, `[sample]`, backend
 sections, and `[isostat]`.
+
+### `[scheduler]`
+
+Controls the execution layer for `run` and `workflow --source run`. `local`
+uses the local worker pool. `slurm` and `pbs` generate array-job scripts whose
+tasks call `sayukiclus run-worker` for one frame each.
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `kind` | `type`, `scheduler` | `local`, `slurm`, or `pbs`. |
+| `submit` | none | When true, call `sbatch`/`qsub` after preparing scripts. |
+| `collect` | none | When true, collect finished frame directories into `isomers.xyz`. |
+| `array_throttle` | `throttle`, `max_running` | Maximum simultaneously running Slurm/PBS array tasks. |
+| `queue` | `partition` | Slurm partition or PBS queue. |
+| `account` | `project` | Slurm account or PBS project/account. |
+| `time` | `walltime` | Walltime for each array task. |
+| `mem` | `memory` | Memory for each array task. |
+| `cpus_per_task` | `ncpus`, `cores_per_task` | CPUs for each array task; defaults from backend parallelism. |
+| `nodes` | none | Nodes requested for each array task. |
+| `prelude` | `module_load` | Shell snippet inserted before worker execution, such as `module load xtb`. |
+| `job_name` | `name` | Slurm/PBS job name. |
+| `bin` | `sayukiclus_bin` | SayukiClus binary called inside array tasks. |
+
+Parallelism policy:
+
+- xTB: `xtb.parallel` is treated as backend parallelism and exported through
+  OMP/MKL/OpenBLAS thread variables.
+- Gaussian: `gaussian.nprocshared` is treated as backend parallelism and
+  exported through OMP/MKL/OpenBLAS thread variables.
+- ORCA: `orca.pal` is treated as backend parallelism; SayukiClus sets
+  OMP/MKL/OpenBLAS thread variables to `1` by default so each `%pal` rank does
+  not spawn extra threaded work.
+- Explicit `scheduler.cpus_per_task` must not be smaller than backend
+  parallelism.
 
 ### `[sample]`
 
