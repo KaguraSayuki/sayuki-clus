@@ -14,11 +14,11 @@ sayukiclus workflow --config sayuki.toml
 
 Use `sayukiclus init --template crest -o crest.toml` for CREST sampling or
 `sayukiclus init --template ase -o ase.toml` for an ASE bridge stage.
-For named xTB preoptimization, CREST sampling, ORCA DFT optimization, or ORCA
-single-point stages, use `sayukiclus recipe write xtb-preopt`,
+For named xTB preoptimization, CREST sampling, ORCA DFT optimization, ORCA
+single-point, or ORCA frequency stages, use `sayukiclus recipe write xtb-preopt`,
 `sayukiclus recipe write crest-sample`, `sayukiclus recipe write orca-opt`, or
-`sayukiclus recipe write orca-sp`. `examples/sayuki.toml` remains the full
-all-sections reference template.
+`sayukiclus recipe write orca-sp` / `sayukiclus recipe write orca-freq`.
+`examples/sayuki.toml` remains the full all-sections reference template.
 
 For the command-line version of the same options, see
 [CLI Reference](cli-reference.en.md). The CLI reference is the low-level
@@ -57,6 +57,7 @@ setting:
 ```text
 xtb.toml       # xTB preoptimization and first isostat cleanup
 dft-opt.toml   # Gaussian/ORCA optimization for selected candidates
+freq.toml      # ORCA frequency checks; thermochemistry write-back stays external
 sp.toml        # high-level single points or special energy parsing
 crest.toml     # CREST sampling followed by clustering
 ase.toml       # ASE/MLFF bridge experiments
@@ -72,10 +73,12 @@ sayukiclus init crest -o crest.toml
 sayukiclus recipe write xtb-preopt -o xtb-preopt.toml
 sayukiclus recipe write crest-sample -o crest-sample.toml
 sayukiclus recipe write orca-opt -o dft-opt.toml
+sayukiclus recipe write orca-freq -o freq.toml
 sayukiclus recipe write orca-sp -o sp.toml
 sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 sayukiclus script write --config crest-sample.toml --output run-crest.sh
 sayukiclus script write --config dft-opt.toml --output run-dft.sh
+sayukiclus script write --config freq.toml --output run-freq.sh
 sayukiclus script write --config sp.toml --output run-sp.sh
 sayukiclus workflow --config xtb.toml --jobs 32
 sayukiclus workflow --config dft-opt.toml --first 1 --dry-run

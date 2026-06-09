@@ -41,7 +41,8 @@ interop design.
 Treat `sayuki.toml` as the project task file. Start with
 `sayukiclus init --template xtb` or
 `sayukiclus recipe write xtb-preopt`, `sayukiclus recipe write crest-sample`,
-`sayukiclus recipe write orca-opt`, or `sayukiclus recipe write orca-sp`, then use
+`sayukiclus recipe write orca-opt`, `sayukiclus recipe write orca-sp`, or
+`sayukiclus recipe write orca-freq`, then use
 `sayukiclus workflow --config <task-file> --dry-run` to review the plan and
 `sayukiclus workflow --config <task-file>` for the real run. Use
 `sayukiclus script write` for Linux/POSIX wrapper scripts. Long CLI forms are

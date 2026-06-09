@@ -8,6 +8,7 @@ pub enum Recipe {
     CrestSample,
     OrcaOpt,
     OrcaSp,
+    OrcaFreq,
 }
 
 impl Recipe {
@@ -19,6 +20,7 @@ impl Recipe {
             "orca-sp" | "orca-single-point" | "orca-singlepoint" | "sp" | "single-point" => {
                 Ok(Self::OrcaSp)
             }
+            "orca-freq" | "orca-frequency" | "freq" | "frequency" => Ok(Self::OrcaFreq),
             _ => Err(SayukiError::new(format!(
                 "unknown recipe {}; run 'sayukiclus recipe list'",
                 raw
@@ -32,6 +34,7 @@ impl Recipe {
             Self::CrestSample => "crest-sample",
             Self::OrcaOpt => "orca-opt",
             Self::OrcaSp => "orca-sp",
+            Self::OrcaFreq => "orca-freq",
         }
     }
 
@@ -41,6 +44,7 @@ impl Recipe {
             Self::CrestSample => "CREST conformer sampling followed by CREGEN-like isostat cleanup",
             Self::OrcaOpt => "ORCA DFT optimization followed by CREGEN-like isostat cleanup",
             Self::OrcaSp => "ORCA high-level single points followed by CREGEN-like isostat cleanup",
+            Self::OrcaFreq => "ORCA frequency checks with electronic-energy cleanup",
         }
     }
 
@@ -50,6 +54,7 @@ impl Recipe {
             Self::CrestSample => "crest-sample.toml",
             Self::OrcaOpt => "orca-opt.toml",
             Self::OrcaSp => "orca-sp.toml",
+            Self::OrcaFreq => "orca-freq.toml",
         }
     }
 }
@@ -75,6 +80,7 @@ pub fn all_recipes() -> &'static [Recipe] {
         Recipe::CrestSample,
         Recipe::OrcaOpt,
         Recipe::OrcaSp,
+        Recipe::OrcaFreq,
     ]
 }
 
@@ -84,6 +90,7 @@ pub fn recipe_text(recipe: Recipe) -> &'static str {
         Recipe::CrestSample => CREST_SAMPLE_RECIPE,
         Recipe::OrcaOpt => ORCA_OPT_RECIPE,
         Recipe::OrcaSp => ORCA_SP_RECIPE,
+        Recipe::OrcaFreq => ORCA_FREQ_RECIPE,
     }
 }
 
@@ -324,6 +331,62 @@ kind = "local"
 # bin = "/path/to/sayukiclus"
 "#;
 
+const ORCA_FREQ_RECIPE: &str = r#"# SayukiClus recipe: orca-freq
+# Purpose: run ORCA harmonic frequency checks on ORCA-optimized structures,
+# collect successful jobs, and keep a staged XYZ for downstream thermochemistry
+# write-back.
+#
+# Review with:
+#   sayukiclus workflow --config orca-freq.toml --dry-run
+#
+# Note: SayukiClus does not parse ORCA thermochemistry or replace Shermo here.
+# The XYZ energy remains the parsed ORCA electronic energy; use an external
+# Shermo/script step to write corrected free energies back into XYZ comments.
+
+[workflow]
+source = "run"
+output = "outputs/cluster.orca-freq.xyz"
+isomers_output = "outputs/isomers.orca-freq.xyz"
+report = "outputs/isostat.orca-freq.txt"
+
+[run]
+input = "outputs/cluster.orca.xyz"
+output = "outputs/isomers.orca-freq.xyz"
+backend = "orca"
+workdir = ".sayukiclus/orca-freq"
+jobs = 2
+resume = true
+# Frequency jobs normally do not need a new geometry file; SayukiClus falls
+# back to the input geometry when ORCA exits successfully without orca.xyz.
+
+[orca]
+bin = "orca"
+input = "orca-freq.inp"
+keywords = "PBE0 def2-TZVP D4 TightSCF Freq XYZFILE"
+pal = 4
+# blocks = "%maxcore 2000"
+
+[isostat]
+mode = "cregen"
+energy_window = 3.0
+rmsd_thresh = 0.20
+report = "outputs/isostat.orca-freq.txt"
+pca = true
+pca_components = 2
+
+[scheduler]
+kind = "local"
+# kind = "slurm"
+# array_throttle = 8
+# queue = "cpu"
+# account = "project"
+# time = "12:00:00"
+# mem = "16G"
+# cpus_per_task = 4
+# prelude = "module load orca"
+# bin = "/path/to/sayukiclus"
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,6 +404,8 @@ mod tests {
         assert_eq!(Recipe::parse("orca-dft-opt").unwrap(), Recipe::OrcaOpt);
         assert_eq!(Recipe::parse("sp").unwrap(), Recipe::OrcaSp);
         assert_eq!(Recipe::parse("orca-single_point").unwrap(), Recipe::OrcaSp);
+        assert_eq!(Recipe::parse("freq").unwrap(), Recipe::OrcaFreq);
+        assert_eq!(Recipe::parse("orca-frequency").unwrap(), Recipe::OrcaFreq);
         assert!(Recipe::parse("gaussian-opt").is_err());
     }
 
@@ -355,6 +420,8 @@ mod tests {
         assert!(table.contains("orca-opt.toml"));
         assert!(table.contains("orca-sp"));
         assert!(table.contains("orca-sp.toml"));
+        assert!(table.contains("orca-freq"));
+        assert!(table.contains("orca-freq.toml"));
     }
 
     #[test]
@@ -375,5 +442,9 @@ mod tests {
         assert!(recipe_text(Recipe::OrcaSp).contains("backend = \"orca\""));
         assert!(recipe_text(Recipe::OrcaSp).contains("orca-sp.inp"));
         assert!(recipe_text(Recipe::OrcaSp).contains("[scheduler]"));
+        assert!(recipe_text(Recipe::OrcaFreq).contains("backend = \"orca\""));
+        assert!(recipe_text(Recipe::OrcaFreq).contains("orca-freq.inp"));
+        assert!(recipe_text(Recipe::OrcaFreq).contains("Freq XYZFILE"));
+        assert!(recipe_text(Recipe::OrcaFreq).contains("[scheduler]"));
     }
 }

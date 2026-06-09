@@ -61,10 +61,12 @@ section 的完整参考模板。
 sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt -o dft-opt.toml
+sayukiclus recipe write orca-freq -o freq.toml
 sayukiclus recipe write orca-sp -o sp.toml
 sayukiclus workflow --config xtb-preopt.toml --dry-run
 sayukiclus workflow --config crest-sample.toml --dry-run
 sayukiclus workflow --config dft-opt.toml --dry-run
+sayukiclus workflow --config freq.toml --dry-run
 sayukiclus workflow --config sp.toml --dry-run
 ```
 

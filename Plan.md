@@ -405,7 +405,8 @@ sayukiclus isostat --mode cregen
   `sayuki.toml`, `traj.xyz`, `constraints.inp`, `outputs/`, and
   `.sayukiclus/`.
 - [x] Document the recommended multi-stage style:
-  `xtb.toml`, `dft-opt.toml`, `sp.toml`, `crest.toml`, and `ase.toml`.
+  `xtb.toml`, `dft-opt.toml`, `freq.toml`, `sp.toml`, `crest.toml`, and
+  `ase.toml`.
 - [x] Mark CLI reference pages as complete low-level references rather than
   new-user tutorials.
 - [x] Add `sayukiclus init --template xtb`.
@@ -416,6 +417,7 @@ sayukiclus isostat --mode cregen
 - [x] Add `sayukiclus recipe write crest-sample`.
 - [x] Add `sayukiclus recipe write orca-opt`.
 - [x] Add `sayukiclus recipe write orca-sp`.
+- [x] Add `sayukiclus recipe write orca-freq`.
 - [x] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
 - [x] Keep generated wrapper scripts Linux/POSIX-only while the packaged
   production target is Linux servers; do not add Windows batch/PowerShell

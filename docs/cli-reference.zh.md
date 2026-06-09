@@ -80,6 +80,7 @@ sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
+sayukiclus recipe write orca-freq
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -92,6 +93,7 @@ sayukiclus recipe write xtb-preopt --print
 | `crest-sample` | `crest-sample.toml` | CREST 构象采样后接 CREGEN-like `isostat` 清理。 |
 | `orca-opt` | `orca-opt.toml` | ORCA DFT 优化后接 CREGEN-like `isostat` 清理。 |
 | `orca-sp` | `orca-sp.toml` | ORCA 高等级单点后接 CREGEN-like `isostat` 清理。 |
+| `orca-freq` | `orca-freq.toml` | ORCA 谐振频率检查，收集电子能阶段结果。 |
 
 写入选项：
 

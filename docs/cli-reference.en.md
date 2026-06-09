@@ -84,6 +84,7 @@ sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
+sayukiclus recipe write orca-freq
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -96,6 +97,7 @@ Available recipes:
 | `crest-sample` | `crest-sample.toml` | CREST conformer sampling followed by CREGEN-like `isostat` cleanup. |
 | `orca-opt` | `orca-opt.toml` | ORCA DFT optimization followed by CREGEN-like `isostat` cleanup. |
 | `orca-sp` | `orca-sp.toml` | ORCA high-level single points followed by CREGEN-like `isostat` cleanup. |
+| `orca-freq` | `orca-freq.toml` | ORCA harmonic frequency checks with electronic-energy cleanup. |
 
 Write options:
 

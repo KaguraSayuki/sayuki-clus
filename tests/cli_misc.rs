@@ -115,6 +115,8 @@ fn cli_recipe_lists_available_recipes() {
     assert!(stdout.contains("orca-opt.toml"));
     assert!(stdout.contains("orca-sp"));
     assert!(stdout.contains("orca-sp.toml"));
+    assert!(stdout.contains("orca-freq"));
+    assert!(stdout.contains("orca-freq.toml"));
 }
 
 #[test]
@@ -253,6 +255,40 @@ fn cli_recipe_write_orca_sp_dry_runs_workflow() {
     assert!(stdout.contains("orca orca-sp.inp"));
     assert!(stdout.contains("outputs/isomers.orca-sp.xyz"));
     assert!(stdout.contains("outputs/cluster.orca-sp.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_recipe_write_orca_freq_dry_runs_workflow() {
+    let dir = temp_dir("cli-recipe-orca-freq");
+    let outputs = dir.join("outputs");
+    fs::create_dir_all(&outputs).unwrap();
+    fs::write(outputs.join("cluster.orca.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "orca-freq"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let config = dir.join("orca-freq.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(text.contains("input = \"outputs/cluster.orca.xyz\""));
+    assert!(text.contains("input = \"orca-freq.inp\""));
+    assert!(text.contains("Freq XYZFILE"));
+    assert!(text.contains("outputs/cluster.orca-freq.xyz"));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["workflow", "--config", "orca-freq.toml", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(stdout.contains("Dry run: 1 frame job"));
+    assert!(stdout.contains("orca orca-freq.inp"));
+    assert!(stdout.contains("outputs/isomers.orca-freq.xyz"));
+    assert!(stdout.contains("outputs/cluster.orca-freq.xyz"));
     let _ = fs::remove_dir_all(dir);
 }
 

@@ -104,9 +104,10 @@ debugging aids, or wrapper internals.
   shows available recipes. `recipe write xtb-preopt` writes an xTB
   preoptimization task file, and `recipe write crest-sample` writes a CREST
   sampling task file. `recipe write orca-opt` writes an ORCA DFT optimization
-  task file that reads `outputs/cluster.xtb.xyz`, and `recipe write orca-sp`
-  writes a high-level ORCA single-point task file that reads
-  `outputs/cluster.orca.xyz`; all recipes use staged output paths under
+  task file that reads `outputs/cluster.xtb.xyz`, `recipe write orca-sp`
+  writes a high-level ORCA single-point task file, and `recipe write orca-freq`
+  writes an ORCA frequency-check task file; both ORCA follow-up recipes read
+  `outputs/cluster.orca.xyz`. All recipes use staged output paths under
   `outputs/`.
   Recipe writes follow the same no-overwrite-by-default, `--force`, and
   `--print` behavior as `init`.

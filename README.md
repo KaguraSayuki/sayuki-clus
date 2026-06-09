@@ -41,6 +41,7 @@ sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
+sayukiclus recipe write orca-freq
 ```
 
 Edit `sayuki.toml` for the current stage, then review the planned commands
