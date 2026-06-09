@@ -66,10 +66,11 @@ sayukiclus run \
   --multiplicity 1
 ```
 
-The ORCA preset writes `orca.inp`, runs `orca orca.inp`, reads `orca.xyz`, and
-extracts `FINAL SINGLE POINT ENERGY` from `run.log`. SayukiClus appends
-`XYZFILE` to `--orca-keywords` if it is missing so ORCA writes an XYZ geometry
-for collection.
+The ORCA preset writes `orca.inp`, runs `orca orca.inp`, reads `orca.xyz` when
+present, and extracts `FINAL SINGLE POINT ENERGY` from `run.log`. SayukiClus
+appends `XYZFILE` to `--orca-keywords` if it is missing. If a successful ORCA
+job does not write `orca.xyz`, SayukiClus writes the input geometry as a
+single-point fallback result.
 
 ## Gaussian
 

@@ -16,7 +16,7 @@ private source code.
 | Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, and generic command exist. | Real server validation. |
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; `recipe write crest-sample` covers the named CREST sampling stage. | Real CREST/ASE validation. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, and PCA reports exist. | Improve reports and recovery workflow docs. |
-| Multi-stage refinement | Commonly semiempirical prescreening, DFT optimization/frequency/single point, then free-energy sorting. | Building blocks exist; `recipe write xtb-preopt` covers xTB prescreening, `recipe write crest-sample` covers CREST sampling, and `recipe write orca-opt` covers the first ORCA DFT optimization stage. | Add frequency, single-point, and free-energy recipes after validation. |
+| Multi-stage refinement | Commonly semiempirical prescreening, DFT optimization/frequency/single point, then free-energy sorting. | Building blocks exist; `recipe write xtb-preopt` covers xTB prescreening, `recipe write crest-sample` covers CREST sampling, `recipe write orca-opt` covers ORCA DFT optimization, and `recipe write orca-sp` covers high-level ORCA single points. | Add frequency and free-energy recipes after validation. |
 | Free energy and thermochemistry | Often paired with Shermo or similar tools. | Shermo is not replaced; SayukiClus mostly handles electronic energies or user regex captures. | Define thermochemistry write-back format. |
 | Failure recovery | Users inspect failed jobs and rerun them. | `inspect --failed`, `run --frames`, `run --append`, and workflow passthrough exist. | Validate on real long runs. |
 | Task records | Molclus has its own directory and intermediate-file conventions. | Each frame has `status.json`; run roots have `manifest.json`. | Validate records on long runs. |
@@ -76,8 +76,8 @@ Planned:
 ### 4. Multi-Stage Production Templates
 
 The command pieces can already be chained manually. The first named recipe is
-implemented for xTB preoptimization, CREST sampling, and ORCA DFT
-optimization; frequency, single-point, and free-energy stages are still
+implemented for xTB preoptimization, CREST sampling, ORCA DFT optimization, and
+ORCA high-level single points; frequency and free-energy stages are still
 missing.
 
 Planned:
@@ -85,8 +85,8 @@ Planned:
 - [x] xTB prescreening recipe through `sayukiclus recipe write xtb-preopt`.
 - [x] CREST sampling recipe through `sayukiclus recipe write crest-sample`.
 - [x] ORCA DFT optimization recipe through `sayukiclus recipe write orca-opt`.
+- [x] High-level ORCA single-point recipe through `sayukiclus recipe write orca-sp`.
 - [ ] Frequency recipe.
-- [ ] High-level single-point recipe.
 - [ ] Free-energy write-back and final `isostat` recipe.
 
 ### 5. Real Server Validation

@@ -64,9 +64,11 @@ For named stages with staged output names, use recipes:
 sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt -o dft-opt.toml
+sayukiclus recipe write orca-sp -o sp.toml
 sayukiclus workflow --config xtb-preopt.toml --dry-run
 sayukiclus workflow --config crest-sample.toml --dry-run
 sayukiclus workflow --config dft-opt.toml --dry-run
+sayukiclus workflow --config sp.toml --dry-run
 ```
 
 For Linux server work, write a small wrapper so the stage has one stable

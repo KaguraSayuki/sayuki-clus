@@ -165,6 +165,11 @@ pub(crate) fn finalize_backend_result(
         return Ok(());
     }
     match options.backend {
+        RunBackend::Orca => {
+            let mut result_frame = fallback_frame(input_frame, "ORCA fallback geometry");
+            result_frame.source_index = input_frame.source_index;
+            write_plain_xyz(result_path, &[result_frame])
+        }
         RunBackend::Gaussian => {
             let mut result_frame =
                 gaussian::frame_from_log(log_text, input_frame).unwrap_or_else(|| {

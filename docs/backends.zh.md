@@ -81,6 +81,9 @@ sayukiclus run \
 end`，并用于 Slurm/PBS `cpus-per-task` 推断；worker 默认把 OMP/MKL/OpenBLAS
 线程设为 `1`，避免每个 ORCA rank 再额外开线程。
 
+如果 ORCA 没有生成 `orca.xyz`，SayukiClus 会把输入几何作为 fallback 结果写出，
+并继续记录解析到的 `FINAL SINGLE POINT ENERGY`。
+
 ## Gaussian
 
 Gaussian preset 写出 `gaussian.gjf`，执行 `g16 < gaussian.gjf`，提取常见

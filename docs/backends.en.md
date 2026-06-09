@@ -87,6 +87,9 @@ solvation blocks in `--orca-blocks`. For parallelism, `--orca-pal` /
 `cpus-per-task`; worker execution sets OMP/MKL/OpenBLAS thread variables to
 `1` by default so each ORCA rank does not spawn extra threaded work.
 
+If ORCA produces no `orca.xyz` file, SayukiClus writes the input geometry as a
+fallback result and still records the parsed `FINAL SINGLE POINT ENERGY`.
+
 ## Gaussian
 
 The Gaussian preset writes `gaussian.gjf`, runs `g16 < gaussian.gjf`, extracts

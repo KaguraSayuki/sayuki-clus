@@ -104,8 +104,10 @@ debugging aids, or wrapper internals.
   shows available recipes. `recipe write xtb-preopt` writes an xTB
   preoptimization task file, and `recipe write crest-sample` writes a CREST
   sampling task file. `recipe write orca-opt` writes an ORCA DFT optimization
-  task file that reads `outputs/cluster.xtb.xyz`; all recipes use staged output
-  paths under `outputs/`.
+  task file that reads `outputs/cluster.xtb.xyz`, and `recipe write orca-sp`
+  writes a high-level ORCA single-point task file that reads
+  `outputs/cluster.orca.xyz`; all recipes use staged output paths under
+  `outputs/`.
   Recipe writes follow the same no-overwrite-by-default, `--force`, and
   `--print` behavior as `init`.
 - `sayukiclus script write`: writes Linux/POSIX shell wrappers around
@@ -168,7 +170,9 @@ debugging aids, or wrapper internals.
   mode, copy-input, and restart control.
 - `--backend orca`: initial ORCA optimization preset for `run` and `workflow`.
   It writes `orca.inp` beside each `input.xyz`, runs `orca orca.inp`, reads
-  `orca.xyz`, and extracts `FINAL SINGLE POINT ENERGY` from `run.log`.
+  `orca.xyz` when present, falls back to the input geometry for successful
+  single-point jobs without `orca.xyz`, and extracts `FINAL SINGLE POINT
+  ENERGY` from `run.log`.
   Structured options include ORCA executable, simple input keywords, extra input
   blocks, generated input filename, and `%pal nprocs`.
 - `--backend gaussian`: initial route-agnostic Gaussian job preset for `run`

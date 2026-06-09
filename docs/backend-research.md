@@ -57,7 +57,8 @@ Important workflow details for SayukiClus:
   which is the default SayukiClus ORCA energy extraction target.
 - The `XYZFILE` output keyword asks ORCA to write an XYZ coordinate file. With
   the generated `orca.inp` name, SayukiClus expects `orca.xyz` as the default
-  result file.
+  result file, but successful single-point jobs can fall back to the input
+  geometry when no `orca.xyz` is produced.
 - Parallel execution can be represented in generated input with `%pal nprocs N
   end`, but scheduler-level resource allocation is still the user's
   responsibility.

@@ -79,6 +79,7 @@ sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
+sayukiclus recipe write orca-sp
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -90,6 +91,7 @@ sayukiclus recipe write xtb-preopt --print
 | `xtb-preopt` | `xtb-preopt.toml` | xTB 预优化后接 CREGEN-like `isostat` 清理。 |
 | `crest-sample` | `crest-sample.toml` | CREST 构象采样后接 CREGEN-like `isostat` 清理。 |
 | `orca-opt` | `orca-opt.toml` | ORCA DFT 优化后接 CREGEN-like `isostat` 清理。 |
+| `orca-sp` | `orca-sp.toml` | ORCA 高等级单点后接 CREGEN-like `isostat` 清理。 |
 
 写入选项：
 
@@ -290,6 +292,9 @@ ORCA preset 写 `orca.inp`，执行 `orca orca.inp`，收集 `orca.xyz`，提取
 | `--orca-blocks <TEXT>` | 空 | 坐标前额外 ORCA blocks。 | 添加 `%scf`、`%mdci`、`%cpcm`、约束、内存等。 |
 | `--orca-pal <N>` | 无 | 写 `%pal nprocs N end`，必须为正。 | 和 `--jobs` 协调，避免超核。 |
 | `--orca-input-name <PATH>`, `--orca-input-file` | `orca.inp` | frame 内生成输入文件名。 | 一般保持默认。 |
+
+如果 ORCA 任务成功退出但没有写出 `orca.xyz`，SayukiClus 会把输入几何作为
+ORCA fallback 结果写出，并继续记录解析到的 `FINAL SINGLE POINT ENERGY`。
 
 ### Gaussian 选项
 

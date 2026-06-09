@@ -7,6 +7,7 @@ pub enum Recipe {
     XtbPreopt,
     CrestSample,
     OrcaOpt,
+    OrcaSp,
 }
 
 impl Recipe {
@@ -15,6 +16,9 @@ impl Recipe {
             "xtb-preopt" | "xtb" | "preopt" | "xtb-prescreen" => Ok(Self::XtbPreopt),
             "crest-sample" | "crest-sampling" | "crest" | "sample-crest" => Ok(Self::CrestSample),
             "orca-opt" | "orca-dft-opt" | "dft-opt" | "dft" => Ok(Self::OrcaOpt),
+            "orca-sp" | "orca-single-point" | "orca-singlepoint" | "sp" | "single-point" => {
+                Ok(Self::OrcaSp)
+            }
             _ => Err(SayukiError::new(format!(
                 "unknown recipe {}; run 'sayukiclus recipe list'",
                 raw
@@ -27,6 +31,7 @@ impl Recipe {
             Self::XtbPreopt => "xtb-preopt",
             Self::CrestSample => "crest-sample",
             Self::OrcaOpt => "orca-opt",
+            Self::OrcaSp => "orca-sp",
         }
     }
 
@@ -35,6 +40,7 @@ impl Recipe {
             Self::XtbPreopt => "xTB preoptimization followed by CREGEN-like isostat cleanup",
             Self::CrestSample => "CREST conformer sampling followed by CREGEN-like isostat cleanup",
             Self::OrcaOpt => "ORCA DFT optimization followed by CREGEN-like isostat cleanup",
+            Self::OrcaSp => "ORCA high-level single points followed by CREGEN-like isostat cleanup",
         }
     }
 
@@ -43,6 +49,7 @@ impl Recipe {
             Self::XtbPreopt => "xtb-preopt.toml",
             Self::CrestSample => "crest-sample.toml",
             Self::OrcaOpt => "orca-opt.toml",
+            Self::OrcaSp => "orca-sp.toml",
         }
     }
 }
@@ -63,7 +70,12 @@ pub struct RecipeWriteResult {
 }
 
 pub fn all_recipes() -> &'static [Recipe] {
-    &[Recipe::XtbPreopt, Recipe::CrestSample, Recipe::OrcaOpt]
+    &[
+        Recipe::XtbPreopt,
+        Recipe::CrestSample,
+        Recipe::OrcaOpt,
+        Recipe::OrcaSp,
+    ]
 }
 
 pub fn recipe_text(recipe: Recipe) -> &'static str {
@@ -71,6 +83,7 @@ pub fn recipe_text(recipe: Recipe) -> &'static str {
         Recipe::XtbPreopt => XTB_PREOPT_RECIPE,
         Recipe::CrestSample => CREST_SAMPLE_RECIPE,
         Recipe::OrcaOpt => ORCA_OPT_RECIPE,
+        Recipe::OrcaSp => ORCA_SP_RECIPE,
     }
 }
 
@@ -259,6 +272,58 @@ kind = "local"
 # bin = "/path/to/sayukiclus"
 "#;
 
+const ORCA_SP_RECIPE: &str = r#"# SayukiClus recipe: orca-sp
+# Purpose: recompute energies for ORCA-optimized structures with higher-level
+# ORCA single points, then perform CREGEN-like cleanup into
+# outputs/cluster.orca-sp.xyz.
+#
+# Review with:
+#   sayukiclus workflow --config orca-sp.toml --dry-run
+
+[workflow]
+source = "run"
+output = "outputs/cluster.orca-sp.xyz"
+isomers_output = "outputs/isomers.orca-sp.xyz"
+report = "outputs/isostat.orca-sp.txt"
+
+[run]
+input = "outputs/cluster.orca.xyz"
+output = "outputs/isomers.orca-sp.xyz"
+backend = "orca"
+workdir = ".sayukiclus/orca-sp"
+jobs = 4
+resume = true
+# Single-point ORCA jobs may not write a geometry file; SayukiClus falls back
+# to the input geometry and writes the parsed ORCA energy into the XYZ comment.
+
+[orca]
+bin = "orca"
+input = "orca-sp.inp"
+keywords = "PBE0 def2-TZVP D4 TightSCF XYZFILE"
+pal = 4
+# blocks = "%maxcore 2000"
+
+[isostat]
+mode = "cregen"
+energy_window = 3.0
+rmsd_thresh = 0.20
+report = "outputs/isostat.orca-sp.txt"
+pca = true
+pca_components = 2
+
+[scheduler]
+kind = "local"
+# kind = "slurm"
+# array_throttle = 16
+# queue = "cpu"
+# account = "project"
+# time = "04:00:00"
+# mem = "12G"
+# cpus_per_task = 4
+# prelude = "module load orca"
+# bin = "/path/to/sayukiclus"
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,6 +339,8 @@ mod tests {
         );
         assert_eq!(Recipe::parse("dft-opt").unwrap(), Recipe::OrcaOpt);
         assert_eq!(Recipe::parse("orca-dft-opt").unwrap(), Recipe::OrcaOpt);
+        assert_eq!(Recipe::parse("sp").unwrap(), Recipe::OrcaSp);
+        assert_eq!(Recipe::parse("orca-single_point").unwrap(), Recipe::OrcaSp);
         assert!(Recipe::parse("gaussian-opt").is_err());
     }
 
@@ -286,6 +353,8 @@ mod tests {
         assert!(table.contains("crest-sample.toml"));
         assert!(table.contains("orca-opt"));
         assert!(table.contains("orca-opt.toml"));
+        assert!(table.contains("orca-sp"));
+        assert!(table.contains("orca-sp.toml"));
     }
 
     #[test]
@@ -303,5 +372,8 @@ mod tests {
         assert!(recipe_text(Recipe::OrcaOpt).contains("backend = \"orca\""));
         assert!(recipe_text(Recipe::OrcaOpt).contains("[orca]"));
         assert!(recipe_text(Recipe::OrcaOpt).contains("[scheduler]"));
+        assert!(recipe_text(Recipe::OrcaSp).contains("backend = \"orca\""));
+        assert!(recipe_text(Recipe::OrcaSp).contains("orca-sp.inp"));
+        assert!(recipe_text(Recipe::OrcaSp).contains("[scheduler]"));
     }
 }

@@ -83,6 +83,7 @@ sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
+sayukiclus recipe write orca-sp
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -94,6 +95,7 @@ Available recipes:
 | `xtb-preopt` | `xtb-preopt.toml` | xTB preoptimization followed by CREGEN-like `isostat` cleanup. |
 | `crest-sample` | `crest-sample.toml` | CREST conformer sampling followed by CREGEN-like `isostat` cleanup. |
 | `orca-opt` | `orca-opt.toml` | ORCA DFT optimization followed by CREGEN-like `isostat` cleanup. |
+| `orca-sp` | `orca-sp.toml` | ORCA high-level single points followed by CREGEN-like `isostat` cleanup. |
 
 Write options:
 
@@ -297,6 +299,10 @@ temporarily testing routes, `pal`, or wrapper paths.
 | `--orca-blocks <TEXT>` | empty | Extra ORCA blocks before coordinates. | Add `%scf`, `%mdci`, `%cpcm`, constraints, or memory blocks. |
 | `--orca-pal <N>` | none | Write `%pal nprocs N end`. Must be positive. | Coordinate with `--jobs` to avoid oversubscription. |
 | `--orca-input-name <PATH>`, `--orca-input-file` | `orca.inp` | Generated input filename inside each frame directory. | Change only to satisfy wrapper conventions. |
+
+If an ORCA job exits successfully but does not write `orca.xyz`, SayukiClus
+writes the input geometry as an ORCA fallback result and still records the
+parsed `FINAL SINGLE POINT ENERGY`.
 
 ### Gaussian Options
 

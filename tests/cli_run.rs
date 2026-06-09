@@ -516,6 +516,46 @@ fn cli_run_orca_backend_generates_input_and_collects_energy() {
     assert!(manifest.contains("orca.xyz"));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_run_orca_backend_falls_back_to_input_geometry_for_single_points() {
+    let dir = temp_dir("cli-run-orca-sp-fallback");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "orca",
+            "--orca-bin",
+            "sh -c 'test -f orca.inp && echo FINAL SINGLE POINT ENERGY -4.0'",
+            "--orca-keywords",
+            "PBE0 def2-TZVP D4 TightSCF",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(&isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-4.0));
+    assert!(frames[0].comment.contains("ORCA fallback geometry"));
+    assert!(workdir.join("frame_000001").join("orca.xyz").exists());
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("orca.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_run_mopac_backend_generates_input_collects_arc_and_converts_energy() {
     let dir = temp_dir("cli-run-mopac");
