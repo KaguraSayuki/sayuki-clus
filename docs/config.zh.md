@@ -151,7 +151,7 @@ mem = "8G"
 | --- | --- | --- |
 | `input` | `input_path` | standalone `isostat` 输入集合。 |
 | `output` | `output_path` | standalone `isostat` 输出集合。 |
-| `report` | `report_output`, `report_path` | CREGEN-like 文本报告。 |
+| `report` | `report_output`, `report_path` | CREGEN-like 文本报告；包含过滤统计、能量 key provenance，并在存在 thermo metadata 时记录来源。 |
 | `mode` | 无 | `fast` 或 `cregen`。 |
 | `geom_thresh` | `geom_threshold` | 距离矩阵几何阈值。 |
 | `energy_thresh` | `energy_threshold`, `energy_threshold_kcal` | 重复结构能量阈值，kcal/mol。 |

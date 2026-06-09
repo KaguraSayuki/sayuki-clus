@@ -127,7 +127,8 @@ debugging aids, or wrapper internals.
   `--subrmsd-atoms <list>` restricts geometry fingerprints and RMSD checks to
   selected 1-based atoms/ranges for constrained or surface-bound systems.
   `--report <path>` writes a CREGEN-like text report with filter counts,
-  thresholds, cluster representatives, member frame indices, and weights.
+  thresholds, cluster representatives, member frame indices, weights,
+  energy-key provenance, and thermo metadata when available.
   `--pca` adds distance-fingerprint PCA coordinates and explained variance to
   the summary/report; `--pccap` and `--pcaex` mirror the first CREST-style PCA
   controls without implementing full dihedral-angle k-Means clustering.

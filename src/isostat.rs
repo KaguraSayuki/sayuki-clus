@@ -1,4 +1,4 @@
-use crate::xyz::{read_xyz, write_xyz, Frame};
+use crate::xyz::{parse_float, read_xyz, write_xyz, Frame, DEFAULT_ENERGY_KEYS};
 use crate::{Result, SayukiError};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -161,6 +161,21 @@ pub struct PcaAnalysis {
     pub coordinates: Vec<PcaClusterCoordinate>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MetadataSummary {
+    pub key: String,
+    pub values: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IsostatProvenance {
+    pub energy_keys: Vec<String>,
+    pub observed_energy_keys: Vec<String>,
+    pub thermo_metadata: Vec<MetadataSummary>,
+    pub imaginary_frequency_frame_count: usize,
+    pub max_imaginary_frequencies: Option<usize>,
+}
+
 #[derive(Clone, Debug)]
 pub struct IsostatResult {
     pub clusters: Vec<Cluster>,
@@ -183,6 +198,7 @@ pub struct IsostatResult {
     pub topology_reference_label: Option<String>,
     pub subrmsd_atoms: Option<Vec<usize>>,
     pub pca: Option<PcaAnalysis>,
+    pub provenance: IsostatProvenance,
 }
 
 #[derive(Clone, Debug)]
@@ -292,6 +308,93 @@ fn comparison_fingerprint(frame: &Frame, subrmsd_atoms: Option<&[usize]>) -> Vec
     subrmsd_atoms
         .map(|indices| distance_fingerprint_for_atoms(frame, indices))
         .unwrap_or_else(|| distance_fingerprint(frame))
+}
+
+const THERMO_PROVENANCE_KEYS: &[&str] = &[
+    "thermo_source",
+    "thermo_engine",
+    "thermo_model",
+    "T",
+    "P",
+    "standard_state",
+    "concentration_m",
+    "freq_scale",
+    "freq_floor",
+    "qrrho_cutoff",
+    "qrrho_alpha",
+];
+
+fn configured_energy_keys(options: &IsostatOptions) -> Vec<String> {
+    options.energy_keys.clone().unwrap_or_else(|| {
+        DEFAULT_ENERGY_KEYS
+            .iter()
+            .map(|item| (*item).to_string())
+            .collect()
+    })
+}
+
+fn collect_metadata_values(frames: &[Frame], key: &str) -> Vec<String> {
+    let mut values = BTreeSet::new();
+    for frame in frames {
+        if let Some(value) = frame.metadata.get(key) {
+            let value = value.trim();
+            if !value.is_empty() {
+                values.insert(value.to_string());
+            }
+        }
+    }
+    values.into_iter().collect()
+}
+
+fn collect_isostat_provenance(frames: &[Frame], options: &IsostatOptions) -> IsostatProvenance {
+    let energy_keys = configured_energy_keys(options);
+    let observed_energy_keys = energy_keys
+        .iter()
+        .filter(|key| {
+            frames.iter().any(|frame| {
+                frame
+                    .metadata
+                    .get(*key)
+                    .and_then(|value| parse_float(value).ok())
+                    .is_some()
+            })
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+
+    let thermo_metadata = THERMO_PROVENANCE_KEYS
+        .iter()
+        .filter_map(|key| {
+            let values = collect_metadata_values(frames, key);
+            (!values.is_empty()).then(|| MetadataSummary {
+                key: (*key).to_string(),
+                values,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    let mut imaginary_frequency_frame_count = 0usize;
+    let mut max_imaginary_frequencies = None;
+    for frame in frames {
+        let Some(value) = frame.metadata.get("imag_freqs") else {
+            continue;
+        };
+        let Ok(parsed) = value.parse::<usize>() else {
+            continue;
+        };
+        if parsed > 0 {
+            imaginary_frequency_frame_count += 1;
+        }
+        max_imaginary_frequencies = Some(max_imaginary_frequencies.unwrap_or(0usize).max(parsed));
+    }
+
+    IsostatProvenance {
+        energy_keys,
+        observed_energy_keys,
+        thermo_metadata,
+        imaginary_frequency_frame_count,
+        max_imaginary_frequencies,
+    }
 }
 
 pub fn fingerprint_diff(left: &[f64], right: &[f64]) -> f64 {
@@ -1300,6 +1403,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     } else {
         None
     };
+    let provenance = collect_isostat_provenance(frames, options);
 
     Ok(IsostatResult {
         clusters,
@@ -1324,6 +1428,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         topology_reference_label,
         subrmsd_atoms,
         pca,
+        provenance,
     })
 }
 
@@ -1509,6 +1614,32 @@ pub fn summary_table(result: &IsostatResult) -> String {
     let mut lines = Vec::new();
     lines.push(format!("Mode:         {}", result.mode.as_str()));
     lines.push(format!("Input frames: {}", result.input_count));
+    lines.push(format!(
+        "Energy keys:  {}",
+        format_list_or_na(&result.provenance.energy_keys)
+    ));
+    if !result.provenance.observed_energy_keys.is_empty() {
+        lines.push(format!(
+            "Observed:     {}",
+            format_list_or_na(&result.provenance.observed_energy_keys)
+        ));
+    }
+    if let Some(source) = provenance_value(&result.provenance, "thermo_source") {
+        let mut thermo = format!("source={}", source);
+        if let Some(engine) = provenance_value(&result.provenance, "thermo_engine") {
+            thermo.push_str(&format!(", engine={}", engine));
+        }
+        if let Some(model) = provenance_value(&result.provenance, "thermo_model") {
+            thermo.push_str(&format!(", model={}", model));
+        }
+        if let Some(temperature) = provenance_value(&result.provenance, "T") {
+            thermo.push_str(&format!(", T={} K", temperature));
+        }
+        if let Some(pressure) = provenance_value(&result.provenance, "P") {
+            thermo.push_str(&format!(", P={} atm", pressure));
+        }
+        lines.push(format!("Thermo:       {}", thermo));
+    }
     if result.energy_window_filtered_count > 0 || result.topology_filtered_count > 0 {
         lines.push(format!(
             "Retained:     {} (energy-window filtered: {}, topology filtered: {})",
@@ -1653,6 +1784,30 @@ fn optional_f64(value: Option<f64>) -> String {
         .unwrap_or_else(|| "n/a".to_string())
 }
 
+fn format_list_or_na(values: &[String]) -> String {
+    if values.is_empty() {
+        "n/a".to_string()
+    } else {
+        values.join(",")
+    }
+}
+
+fn provenance_value(provenance: &IsostatProvenance, key: &str) -> Option<String> {
+    provenance
+        .thermo_metadata
+        .iter()
+        .find(|summary| summary.key == key)
+        .map(|summary| format_list_or_na(&summary.values))
+}
+
+fn provenance_report_key(key: &str) -> &str {
+    match key {
+        "T" => "thermo_temperature_k",
+        "P" => "thermo_pressure_atm",
+        other => other,
+    }
+}
+
 pub fn report_text(
     result: &IsostatResult,
     input_path: Option<&Path>,
@@ -1721,6 +1876,30 @@ pub fn report_text(
         "topology_reference: {}",
         result.topology_reference_label.as_deref().unwrap_or("n/a")
     ));
+    lines.push(String::new());
+    lines.push("[provenance]".to_string());
+    lines.push(format!(
+        "energy_keys: {}",
+        format_list_or_na(&result.provenance.energy_keys)
+    ));
+    lines.push(format!(
+        "observed_energy_keys: {}",
+        format_list_or_na(&result.provenance.observed_energy_keys)
+    ));
+    for summary in &result.provenance.thermo_metadata {
+        lines.push(format!(
+            "{}: {}",
+            provenance_report_key(&summary.key),
+            format_list_or_na(&summary.values)
+        ));
+    }
+    if let Some(max_imaginary_frequencies) = result.provenance.max_imaginary_frequencies {
+        lines.push(format!("imag_freqs_max: {}", max_imaginary_frequencies));
+        lines.push(format!(
+            "imag_freqs_positive_frames: {}",
+            result.provenance.imaginary_frequency_frame_count
+        ));
+    }
     lines.push(String::new());
     if let Some(pca) = &result.pca {
         lines.push("[pca]".to_string());
@@ -1873,6 +2052,33 @@ mod tests {
             multiplicity: None,
             metadata: Default::default(),
         }
+    }
+
+    fn thermo_frame(source_index: usize, energy: f64, imag_freqs: usize) -> Frame {
+        let mut frame = frame_from_points(source_index, energy, &[[0.0, 0.0, 0.0]]);
+        frame.comment = format!(
+            "G={} T=298.15 P=1.0 thermo_source=sayukiclus-thermo thermo_engine=orca thermo_model=rrho imag_freqs={}",
+            energy, imag_freqs
+        );
+        frame.metadata.insert("G".to_string(), energy.to_string());
+        frame.metadata.insert("T".to_string(), "298.15".to_string());
+        frame.metadata.insert("P".to_string(), "1.0".to_string());
+        frame
+            .metadata
+            .insert("thermo_source".to_string(), "sayukiclus-thermo".to_string());
+        frame
+            .metadata
+            .insert("thermo_engine".to_string(), "orca".to_string());
+        frame
+            .metadata
+            .insert("thermo_model".to_string(), "rrho".to_string());
+        frame
+            .metadata
+            .insert("standard_state".to_string(), "gas".to_string());
+        frame
+            .metadata
+            .insert("imag_freqs".to_string(), imag_freqs.to_string());
+        frame
     }
 
     #[test]
@@ -2262,5 +2468,35 @@ mod tests {
         assert!(report.contains("clusters: 3"));
         assert!(report.contains("member_frames: 1,2"));
         assert!(report.contains("boltzmann_weight:"));
+    }
+
+    #[test]
+    fn report_includes_energy_and_thermo_provenance() {
+        let frames = vec![thermo_frame(1, -1.0, 0), thermo_frame(2, -0.999, 1)];
+        let options = IsostatOptions {
+            energy_keys: Some(vec!["G".to_string()]),
+            geom_threshold: 10.0,
+            energy_threshold_kcal: 1000.0,
+            ..IsostatOptions::default()
+        };
+        let result = cluster_frames(&frames, &options).unwrap();
+        assert_eq!(result.provenance.energy_keys, vec!["G"]);
+        assert_eq!(result.provenance.observed_energy_keys, vec!["G"]);
+        let report = report_text(
+            &result,
+            Some(Path::new("free-energy.xyz")),
+            Some(Path::new("cluster.xyz")),
+        );
+        assert!(report.contains("[provenance]"));
+        assert!(report.contains("energy_keys: G"));
+        assert!(report.contains("observed_energy_keys: G"));
+        assert!(report.contains("thermo_source: sayukiclus-thermo"));
+        assert!(report.contains("thermo_engine: orca"));
+        assert!(report.contains("thermo_model: rrho"));
+        assert!(report.contains("thermo_temperature_k: 298.15"));
+        assert!(report.contains("thermo_pressure_atm: 1.0"));
+        assert!(report.contains("standard_state: gas"));
+        assert!(report.contains("imag_freqs_max: 1"));
+        assert!(report.contains("imag_freqs_positive_frames: 1"));
     }
 }

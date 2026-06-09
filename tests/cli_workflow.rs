@@ -231,6 +231,7 @@ fn cli_workflow_thermo_source_writes_free_energy_then_isostat() {
     let outputs = dir.join("outputs");
     let frame_dir = dir.join(".sayukiclus/orca-freq/frame_000001");
     let config = dir.join("final-free-energy.toml");
+    let report = outputs.join("isostat.free-energy.txt");
     fs::create_dir_all(&outputs).unwrap();
     fs::create_dir_all(&frame_dir).unwrap();
     fs::write(
@@ -245,7 +246,7 @@ fn cli_workflow_thermo_source_writes_free_energy_then_isostat() {
     .unwrap();
     fs::write(
         &config,
-        "[workflow]\nsource = \"thermo\"\noutput = \"outputs/cluster.free-energy.xyz\"\nisomers_output = \"outputs/isomers.free-energy.xyz\"\n\n[thermo]\ninput = \"outputs/isomers.orca-freq.xyz\"\noutput = \"outputs/isomers.free-energy.xyz\"\nworkdir = \".sayukiclus/orca-freq\"\n\n[isostat]\nmode = \"cregen\"\nenergy_key = \"G\"\n",
+        "[workflow]\nsource = \"thermo\"\noutput = \"outputs/cluster.free-energy.xyz\"\nisomers_output = \"outputs/isomers.free-energy.xyz\"\nreport = \"outputs/isostat.free-energy.txt\"\n\n[thermo]\ninput = \"outputs/isomers.orca-freq.xyz\"\noutput = \"outputs/isomers.free-energy.xyz\"\nworkdir = \".sayukiclus/orca-freq\"\n\n[isostat]\nmode = \"cregen\"\nenergy_key = \"G\"\n",
     )
     .unwrap();
 
@@ -261,6 +262,15 @@ fn cli_workflow_thermo_source_writes_free_energy_then_isostat() {
     assert!(thermo[0].metadata.contains_key("G"));
     let cluster = read_xyz(outputs.join("cluster.free-energy.xyz"), Some(&keys)).unwrap();
     assert_eq!(cluster.len(), 1);
+    let report_text = fs::read_to_string(report).unwrap();
+    assert!(report_text.contains("[provenance]"));
+    assert!(report_text.contains("energy_keys: G"));
+    assert!(report_text.contains("observed_energy_keys: G"));
+    assert!(report_text.contains("thermo_source: sayukiclus-thermo"));
+    assert!(report_text.contains("thermo_engine: orca"));
+    assert!(report_text.contains("thermo_model: rrho"));
+    assert!(report_text.contains("thermo_temperature_k: 298.15"));
+    assert!(report_text.contains("thermo_pressure_atm: 1.000000"));
     let _ = fs::remove_dir_all(dir);
 }
 

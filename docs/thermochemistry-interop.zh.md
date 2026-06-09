@@ -31,7 +31,7 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 - [x] 允许内置 ORCA/Gaussian RRHO/qRRHO 把热化学结果回写到 `isomers.xyz`。
 - [ ] 允许外部 Shermo/脚本把热化学结果导入并回写到 `isomers.xyz`。
 - [x] 让用户显式选择 `isostat` 使用电子能、焓或 Gibbs 自由能。
-- [ ] 在 report 中记录使用的 energy key、温度、压力和来源。
+- [x] 在 `isostat` report 中记录使用的 energy key、thermo 温度、压力和来源。
 - [ ] 避免把无模型的 regex 捕获误称为“自由能”。
 
 ## 建议 comment key

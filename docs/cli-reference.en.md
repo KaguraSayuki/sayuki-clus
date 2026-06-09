@@ -152,7 +152,7 @@ for quick threshold comparisons or script overrides.
 | `--config <PATH>` | none | Load config before CLI overrides. | Keep stable thresholds in `sayuki.toml`. |
 | `-i`, `--input <PATH>` | `isomers.xyz` | Input multi-frame XYZ. | Use explicit paths in scripted workflows. |
 | `-o`, `--output <PATH>` | `cluster.xyz` | Output clustered XYZ. | Use a run-specific name when comparing thresholds. |
-| `--report <PATH>`, `--report-output <PATH>` | none | Write a text report with filters, representatives, members, and weights. | Recommended for serious runs and later review. |
+| `--report <PATH>`, `--report-output <PATH>` | none | Write a text report with filters, representatives, members, weights, energy-key provenance, and thermo metadata when present. | Recommended for serious runs and later review. |
 | `--mode <MODE>` | `fast` | Select sorter mode label. Accepted values: `fast`, `cregen`. Current behavior keeps the fast distance-matrix path while enabling CREGEN-like reporting/filter options. | Use `cregen` when documenting CREST/CREGEN-style cleanup. |
 | `--geom-thresh <VALUE>` | `0.1` | Distance-matrix geometry threshold in Angstrom. | Tighten for rigid molecules; loosen when noisy optimizations split duplicates. |
 | `--energy-thresh <VALUE>` | `0.25` | Maximum energy difference in kcal/mol for structures to merge as duplicates. | Increase slightly for noisy semiempirical jobs; keep small for high-level single points. |

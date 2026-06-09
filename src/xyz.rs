@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 pub(crate) const FLOAT_PATTERN: &str = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][-+]?\d+)?";
-const DEFAULT_ENERGY_KEYS: &[&str] = &[
+pub const DEFAULT_ENERGY_KEYS: &[&str] = &[
     "E",
     "Energy",
     "energy",

@@ -165,9 +165,10 @@ Current next target:
   ORCA/Gaussian RRHO/qRRHO subset with ZPE, thermal terms, entropy, enthalpy,
   Gibbs free energy, temperature/pressure controls, frequency scaling, a
   low-frequency floor, Grimme-style qRRHO entropy interpolation, and
-  gas-to-molar standard-state correction. Real Shermo comparison validation,
-  more specialized standard-state variants, ensemble weighting, and richer
-  report provenance remain pending.
+  gas-to-molar standard-state correction. `isostat` reports now record
+  energy-key and thermo metadata provenance. Real Shermo comparison validation,
+  more specialized standard-state variants, and ensemble weighting remain
+  pending.
 - [x] Add a Shermo interop plan before attempting replacement: define accepted
   inputs, expected outputs, unit conventions, temperature/pressure controls,
   frequency-scale handling, and how corrected free energies should be written
@@ -181,6 +182,9 @@ Current next target:
   `--standard-state molar` / `--concentration`.
 - [x] Add thermochemistry correction labels and frequency diagnostics
   (`Ucorr/Hcorr/Gcorr`, `imag_freqs`, frequency counts) to thermo XYZ comments.
+- [x] Add `isostat` report provenance for energy keys and thermo metadata
+  (`thermo_source`, engine/model, T/P, standard state, imaginary-frequency
+  summary).
 - [ ] Do not treat `--energy-regex` as a Shermo replacement. It can select a
   number from a backend log, but it does not define the thermochemical model
   behind that number.

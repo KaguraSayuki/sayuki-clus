@@ -163,7 +163,7 @@ Controls ensemble sorting and clustering.
 | --- | --- | --- |
 | `input` | `input_path` | Input ensemble for standalone `isostat`. |
 | `output` | `output_path` | Clustered output for standalone `isostat`. |
-| `report` | `report_output`, `report_path` | CREGEN-like text report. |
+| `report` | `report_output`, `report_path` | CREGEN-like text report with filter statistics, energy-key provenance, and thermo metadata when present. |
 | `mode` | none | `fast` or `cregen`. |
 | `geom_thresh` | `geom_threshold` | Distance-matrix geometry threshold. |
 | `energy_thresh` | `energy_threshold`, `energy_threshold_kcal` | Duplicate energy threshold in kcal/mol. |

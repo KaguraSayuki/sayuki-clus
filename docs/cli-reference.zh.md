@@ -147,7 +147,7 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 | `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 把稳定阈值放到 `sayuki.toml`。 |
 | `-i`, `--input <PATH>` | `isomers.xyz` | 输入 multi-frame XYZ。 | 脚本中建议显式指定。 |
 | `-o`, `--output <PATH>` | `cluster.xyz` | 输出聚类后的 XYZ。 | 比较不同阈值时使用不同文件名。 |
-| `--report <PATH>`, `--report-output <PATH>` | 无 | 写出筛选统计、代表结构、成员 frame 和权重。 | 正式任务建议总是开启。 |
+| `--report <PATH>`, `--report-output <PATH>` | 无 | 写出筛选统计、代表结构、成员 frame、权重、能量 key provenance；存在 thermo metadata 时也会记录来源。 | 正式任务建议总是开启。 |
 | `--mode <MODE>` | `fast` | 选择 sorter 模式标签；可选值：`fast`、`cregen`。目前仍保留快速距离矩阵路径，同时支持 CREGEN-like 过滤和报告。 | 想按 CREST/CREGEN 风格记录后处理时用 `cregen`。 |
 | `--geom-thresh <VALUE>` | `0.1` | 距离矩阵几何阈值，单位 Angstrom。 | 刚性分子可收紧；优化噪声大时可略放宽。 |
 | `--energy-thresh <VALUE>` | `0.25` | 合并重复结构时允许的能量差，单位 kcal/mol。 | 半经验噪声大可略增；高精度单点后保持较小。 |
