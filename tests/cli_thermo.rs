@@ -68,6 +68,17 @@ fn cli_thermo_orca_writes_free_energy_labels() {
     assert!(frames[0].energy_hartree.unwrap() < -76.0);
     assert!(frames[0].metadata.contains_key("ZPE"));
     assert!(frames[0].metadata.contains_key("G"));
+    assert!(frames[0].metadata.contains_key("Ucorr"));
+    assert!(frames[0].metadata.contains_key("Hcorr"));
+    assert!(frames[0].metadata.contains_key("Gcorr"));
+    assert_eq!(
+        frames[0].metadata.get("freq_total").map(String::as_str),
+        Some("4")
+    );
+    assert_eq!(
+        frames[0].metadata.get("imag_freqs").map(String::as_str),
+        Some("0")
+    );
     assert_eq!(
         frames[0].metadata.get("thermo_source").map(String::as_str),
         Some("sayukiclus-thermo")
@@ -115,6 +126,10 @@ fn cli_thermo_gaussian_writes_free_energy_labels() {
     assert!(frames[0].energy_hartree.unwrap() < -76.0);
     assert!(frames[0].metadata.contains_key("G"));
     assert_eq!(
+        frames[0].metadata.get("imag_freqs").map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
         frames[0].metadata.get("thermo_engine").map(String::as_str),
         Some("gaussian")
     );
@@ -158,6 +173,10 @@ fn cli_thermo_qrrho_writes_model_parameters() {
     assert_eq!(
         frames[0].metadata.get("qrrho_cutoff").map(String::as_str),
         Some("120.000")
+    );
+    assert_eq!(
+        frames[0].metadata.get("qrrho_freqs").map(String::as_str),
+        Some("0")
     );
     assert_eq!(
         frames[0].metadata.get("standard_state").map(String::as_str),

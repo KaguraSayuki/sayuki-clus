@@ -178,10 +178,11 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 
 `thermo` 执行第一版 Shermo-like 热化学计算。当前 engine 支持 `orca` 和
 `gaussian`：读取频率任务的 `run.log`，按理想气体 RRHO 或 qRRHO 项计算，并把
-`ZPE=`、`U=`、`H=`、`G=`、`Gstdcorr=`、`S=`、`T=`、`P=`、
-`standard_state=...`、`freq_scale=`、`thermo_engine=...` 和
-`thermo_model=...` 等标签写入 XYZ comment。选择 `--thermo-model qrrho` 时还
-会写入 qRRHO 参数。后续 `isostat --energy-key G` 就可以按自由能排序。
+`ZPE=`、`Ucorr=`、`Hcorr=`、`Gcorr=`、`U=`、`H=`、`G=`、`Gstdcorr=`、
+`S=`、`T=`、`P=`、`standard_state=...`、频率计数诊断、`freq_scale=`、
+`thermo_engine=...` 和 `thermo_model=...` 等标签写入 XYZ comment。选择
+`--thermo-model qrrho` 时还会写入 qRRHO 参数。后续 `isostat --energy-key G`
+就可以按自由能排序。
 
 这是为了打通工作流的独立子集，不是完整 Shermo parity。解析范围在本项目中固
 定为 ORCA/Gaussian；qRRHO 当前实现 Grimme-style 低频熵插值，完整 Shermo

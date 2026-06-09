@@ -179,6 +179,8 @@ Current next target:
   parameter labels.
 - [x] Add gas-to-molar standard-state Gibbs correction through
   `--standard-state molar` / `--concentration`.
+- [x] Add thermochemistry correction labels and frequency diagnostics
+  (`Ucorr/Hcorr/Gcorr`, `imag_freqs`, frequency counts) to thermo XYZ comments.
 - [ ] Do not treat `--energy-regex` as a Shermo replacement. It can select a
   number from a backend log, but it does not define the thermochemical model
   behind that number.

@@ -183,10 +183,11 @@ Recommended scenarios:
 
 `thermo` computes a first Shermo-like thermochemistry pass. The current engines
 are `orca` and `gaussian`: it reads frequency `run.log` files, applies
-ideal-gas RRHO or qRRHO terms, writes `ZPE=`, `U=`, `H=`, `G=`, `S=`, `T=`,
-`P=`, `Gstdcorr=`, `standard_state=...`, `freq_scale=`, `thermo_engine=...`,
-and `thermo_model=...` labels into XYZ comments. When `--thermo-model qrrho`
-is selected, qRRHO parameters are written as well. `G` is then available for
+ideal-gas RRHO or qRRHO terms, writes `ZPE=`, `Ucorr=`, `Hcorr=`, `Gcorr=`,
+`U=`, `H=`, `G=`, `S=`, `T=`, `P=`, `Gstdcorr=`, `standard_state=...`,
+frequency count diagnostics, `freq_scale=`, `thermo_engine=...`, and
+`thermo_model=...` labels into XYZ comments. When `--thermo-model qrrho` is
+selected, qRRHO parameters are written as well. `G` is then available for
 `isostat --energy-key G`.
 
 This is an independent subset for workflow integration, not full Shermo

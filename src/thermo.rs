@@ -167,11 +167,16 @@ pub struct ThermoLogData {
 pub struct ThermoProperties {
     pub electronic_energy_hartree: f64,
     pub zpe_hartree: f64,
+    pub u_correction_hartree: f64,
+    pub h_correction_hartree: f64,
+    pub g_correction_hartree: f64,
     pub u_hartree: f64,
     pub h_hartree: f64,
     pub g_hartree: f64,
     pub standard_state_correction_hartree: f64,
     pub entropy_j_mol_k: f64,
+    pub total_frequency_count: usize,
+    pub imaginary_frequency_count: usize,
     pub positive_frequency_count: usize,
     pub used_frequency_count: usize,
     pub qrrho_frequency_count: usize,
@@ -393,6 +398,11 @@ pub fn calculate_rrho(
         .copied()
         .filter(|freq| *freq > 0.0)
         .collect::<Vec<_>>();
+    let imaginary_frequency_count = log
+        .frequencies_cm
+        .iter()
+        .filter(|freq| **freq < 0.0)
+        .count();
     if positive.is_empty() {
         return Err(SayukiError::new(
             "thermo requires at least one positive vibrational frequency",
@@ -436,11 +446,16 @@ pub fn calculate_rrho(
     Ok(ThermoProperties {
         electronic_energy_hartree,
         zpe_hartree: zpe / HARTREE_J_MOL,
+        u_correction_hartree: u_corr_j_mol / HARTREE_J_MOL,
+        h_correction_hartree: h_corr_j_mol / HARTREE_J_MOL,
+        g_correction_hartree: g_corr_j_mol / HARTREE_J_MOL,
         u_hartree: electronic_energy_hartree + u_corr_j_mol / HARTREE_J_MOL,
         h_hartree: electronic_energy_hartree + h_corr_j_mol / HARTREE_J_MOL,
         g_hartree: electronic_energy_hartree + g_corr_j_mol / HARTREE_J_MOL,
         standard_state_correction_hartree: standard_state_correction_j_mol / HARTREE_J_MOL,
         entropy_j_mol_k: entropy,
+        total_frequency_count: log.frequencies_cm.len(),
+        imaginary_frequency_count,
         positive_frequency_count: positive.len(),
         used_frequency_count: positive.len(),
         qrrho_frequency_count,
@@ -478,6 +493,9 @@ fn render_log_pattern(pattern: &str, index: usize) -> String {
 fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &ThermoOptions) -> String {
     let remove_keys = [
         "ZPE=",
+        "Ucorr=",
+        "Hcorr=",
+        "Gcorr=",
         "U=",
         "H=",
         "G=",
@@ -489,6 +507,11 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         "concentration_m=",
         "freq_scale=",
         "freq_floor=",
+        "freq_total=",
+        "freq_positive=",
+        "freq_used=",
+        "imag_freqs=",
+        "qrrho_freqs=",
         "qrrho_cutoff=",
         "qrrho_alpha=",
         "thermo_source=",
@@ -502,6 +525,9 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         .collect::<Vec<_>>();
     tokens.extend([
         format!("ZPE={:.12}", properties.zpe_hartree),
+        format!("Ucorr={:.12}", properties.u_correction_hartree),
+        format!("Hcorr={:.12}", properties.h_correction_hartree),
+        format!("Gcorr={:.12}", properties.g_correction_hartree),
         format!("U={:.12}", properties.u_hartree),
         format!("H={:.12}", properties.h_hartree),
         format!("G={:.12}", properties.g_hartree),
@@ -516,8 +542,13 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         format!("concentration_m={:.6}", options.concentration_molar),
         format!("freq_scale={:.6}", options.frequency_scale),
         format!("freq_floor={:.3}", options.frequency_floor_cm),
+        format!("freq_total={}", properties.total_frequency_count),
+        format!("freq_positive={}", properties.positive_frequency_count),
+        format!("freq_used={}", properties.used_frequency_count),
+        format!("imag_freqs={}", properties.imaginary_frequency_count),
     ]);
     if options.model == ThermoModel::Qrrho {
+        tokens.push(format!("qrrho_freqs={}", properties.qrrho_frequency_count));
         tokens.push(format!("qrrho_cutoff={:.3}", options.qrrho_cutoff_cm));
         tokens.push(format!("qrrho_alpha={:.3}", options.qrrho_alpha));
     }
@@ -915,8 +946,16 @@ NORMAL MODES
         let options = ThermoOptions::default();
         let props = calculate_rrho(&frame, &log, &options).unwrap();
         assert!(props.zpe_hartree > 0.0);
+        assert!(props.u_correction_hartree > props.zpe_hartree);
+        assert!(props.h_correction_hartree > props.u_correction_hartree);
+        assert!(
+            (props.g_hartree - props.electronic_energy_hartree - props.g_correction_hartree).abs()
+                < 1.0e-12
+        );
         assert!(props.entropy_j_mol_k > 0.0);
         assert!(props.g_hartree < props.h_hartree);
+        assert_eq!(props.total_frequency_count, 4);
+        assert_eq!(props.imaginary_frequency_count, 0);
         assert_eq!(props.positive_frequency_count, 3);
     }
 
@@ -934,8 +973,24 @@ NORMAL MODES
         };
         let qrrho = calculate_rrho(&frame, &log, &qrrho_options).unwrap();
         assert!(qrrho.qrrho_frequency_count >= 2);
+        assert_eq!(qrrho.total_frequency_count, 3);
+        assert_eq!(qrrho.imaginary_frequency_count, 0);
         assert!(qrrho.entropy_j_mol_k < rrho.entropy_j_mol_k);
         assert!(qrrho.g_hartree > rrho.g_hartree);
+    }
+
+    #[test]
+    fn tracks_imaginary_frequency_count() {
+        let frame = water_frame();
+        let log = ThermoLogData {
+            electronic_energy_hartree: Some(-76.1),
+            frequencies_cm: vec![-12.0, 0.0, 1595.0, 3657.0],
+        };
+        let props = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
+        assert_eq!(props.total_frequency_count, 4);
+        assert_eq!(props.imaginary_frequency_count, 1);
+        assert_eq!(props.positive_frequency_count, 2);
+        assert_eq!(props.used_frequency_count, 2);
     }
 
     #[test]

@@ -174,8 +174,8 @@ mem = "8G"
 
 控制 `sayukiclus thermo <engine>` 和 `workflow --source thermo`。当前实现是
 第一版 ORCA/Gaussian RRHO/qRRHO 热化学子集：读取频率任务的 `run.log`，把
-`ZPE=`、`H=` 和 `G=` 标签写入 XYZ comment，也可以对 `G` 应用 gas-to-molar
-标准态修正；完整 Shermo parity 仍留给后续验证。
+`ZPE=`、`H=`、`G=` 以及校正/频率诊断 metadata 写入 XYZ comment，也可以对
+`G` 应用 gas-to-molar 标准态修正；完整 Shermo parity 仍留给后续验证。
 
 | 键 | 别名 | 含义 |
 | --- | --- | --- |

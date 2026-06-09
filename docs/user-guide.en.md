@@ -203,9 +203,9 @@ sayukiclus workflow --config free-energy.toml
 ```
 
 This computes an independent Shermo-like ORCA RRHO/qRRHO subset and writes
-`G=` labels for final sorting. Gaussian frequency logs use the same thermo
-stage; set `engine = "gaussian"` and point `input`/`workdir` at the Gaussian
-frequency stage:
+`G=`, correction, and frequency diagnostic labels for final sorting and review.
+Gaussian frequency logs use the same thermo stage; set `engine = "gaussian"`
+and point `input`/`workdir` at the Gaussian frequency stage:
 
 ```toml
 [thermo]

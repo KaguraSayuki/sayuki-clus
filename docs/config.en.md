@@ -187,8 +187,9 @@ Controls ensemble sorting and clustering.
 Controls `sayukiclus thermo <engine>` and `workflow --source thermo`. The
 current implementation is a first ORCA/Gaussian RRHO/qRRHO thermochemistry
 subset: it reads frequency `run.log` files, writes `ZPE=`, `H=`, and `G=`
-labels into XYZ comments, can apply a gas-to-molar standard-state correction
-to `G`, and leaves complete Shermo parity for later validation.
+labels plus correction/frequency diagnostic metadata into XYZ comments, can
+apply a gas-to-molar standard-state correction to `G`, and leaves complete
+Shermo parity for later validation.
 
 | Key | Aliases | Meaning |
 | --- | --- | --- |

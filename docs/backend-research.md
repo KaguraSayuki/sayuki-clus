@@ -225,8 +225,9 @@ Current boundary:
 - SayukiClus can extract electronic energies from backend logs and use them for
   clustering, ranking, Boltzmann weights, and reports.
 - SayukiClus now has a first independent ORCA/Gaussian RRHO/qRRHO write-back
-  path through `thermo`: it reads frequency logs and writes `ZPE=`, `H=`, and
-  `G=` labels for downstream `isostat --energy-key G`.
+  path through `thermo`: it reads frequency logs and writes `ZPE=`, correction,
+  free-energy, and frequency diagnostic labels for downstream
+  `isostat --energy-key G`.
 - This is still not full Shermo-style thermochemistry. SayukiClus intentionally
   keeps parser scope to ORCA/Gaussian for this project; broader replacement
   needs method-dependent conventions, more specialized standard-state

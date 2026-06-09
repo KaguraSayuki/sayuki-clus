@@ -116,8 +116,8 @@ Additional developer and roadmap notes:
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
-  thermochemistry pass and write `ZPE=`, `H=`, and `G=` labels into XYZ
-  comments.
+  thermochemistry pass and write correction, frequency diagnostic, `H=`, and
+  `G=` labels into XYZ comments.
 - `run`: split `traj.xyz`, run a generic command or backend preset per frame,
   and collect `isomers.xyz`.
 - `sample`: run CREST-style sampling or an ASE-MD bridge and collect

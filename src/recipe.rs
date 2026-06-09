@@ -403,7 +403,7 @@ const FINAL_FREE_ENERGY_RECIPE: &str = r#"# SayukiClus recipe: final-free-energy
 #   .sayukiclus/orca-freq/frame_*/run.log
 #
 # The thermo stage writes comment labels such as:
-#   G=-123.456789
+#   G=-123.456789 Gcorr=0.012345 imag_freqs=0 thermo_model=rrho
 #
 # Review with:
 #   sayukiclus workflow --config final-free-energy.toml --dry-run

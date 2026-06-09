@@ -4,18 +4,19 @@
 
 SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写：
 `thermo orca` 和 `thermo gaussian` 可以读取频率任务的 `run.log`，把 `ZPE=`、
-`H=` 和 `G=` 写回 XYZ comment，并让自由能进入 `isostat` 排序和报告。它仍不是
-完整 Shermo parity；外部 Shermo/脚本导入、充分真实案例验证、更复杂标准态
-变体和 ensemble 加权仍在后续范围内。解析范围固定为 SayukiClus 已有主线后端
-中的 ORCA/Gaussian，不规划 GAMESS/CP2K 等额外程序 parser。
+`Ucorr=`/`Hcorr=`/`Gcorr=`、`H=`、`G=` 和频率诊断写回 XYZ comment，并让自由能
+进入 `isostat` 排序和报告。它仍不是完整 Shermo parity；外部 Shermo/脚本导入、
+充分真实案例验证、更复杂标准态变体和 ensemble 加权仍在后续范围内。解析范围
+固定为 SayukiClus 已有主线后端中的 ORCA/Gaussian，不规划 GAMESS/CP2K 等额外
+程序 parser。
 
 ## 当前边界
 
 - [x] `run` 可以从日志中用 `--energy-regex` 抽取一个数并写入 XYZ comment。
 - [x] `isostat` 可以按 XYZ comment 中的能量聚类和排序。
 - [x] `workflow --source isostat` 可以把已有 XYZ 的纯后处理写进配置文件或 wrapper。
-- [x] `thermo orca` 提供 ORCA 频率日志到 `G=`/`H=`/`ZPE=` 的第一版 RRHO/qRRHO 回写。
-- [x] `thermo gaussian` 提供 Gaussian 频率日志到 `G=`/`H=`/`ZPE=` 的第一版 RRHO/qRRHO 回写。
+- [x] `thermo orca` 提供 ORCA 频率日志到 `G=`/`H=`/`ZPE=` 和诊断标签的第一版 RRHO/qRRHO 回写。
+- [x] `thermo gaussian` 提供 Gaussian 频率日志到 `G=`/`H=`/`ZPE=` 和诊断标签的第一版 RRHO/qRRHO 回写。
 - [x] `workflow --source thermo` 可以先写回自由能标签，再调用 `isostat`。
 - [x] `recipe write final-free-energy` 提供 ORCA RRHO/qRRHO 回写后的最终排序模板。
 - [x] 支持温度、压力、频率缩放、低频 floor、qRRHO 低频熵插值、gas-to-molar
@@ -41,8 +42,9 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 | --- | --- |
 | `E` 或 `energy` | 电子能，Hartree。 |
 | `ZPE` | 零点能校正，Hartree。 |
+| `Ucorr` | 内能热校正，Hartree。 |
 | `Hcorr` | 热焓校正，Hartree。 |
-| `Gcorr` | Gibbs 校正，Hartree。 |
+| `Gcorr` | Gibbs 校正，Hartree；包含标准态修正。 |
 | `H` | 总焓，Hartree。 |
 | `G` | 总 Gibbs 自由能，Hartree。 |
 | `Gstdcorr` | 标准态自由能修正，Hartree。 |
@@ -52,6 +54,11 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 | `concentration_m` | mol/L 浓度。 |
 | `freq_scale` | 频率缩放因子。 |
 | `freq_floor` | 频率 floor，cm-1。 |
+| `freq_total` | 日志中解析到的频率数量。 |
+| `freq_positive` | 正频率数量。 |
+| `freq_used` | 热化学计算实际使用的频率数量。 |
+| `imag_freqs` | 负频率/虚频数量。 |
+| `qrrho_freqs` | qRRHO 插值影响的频率数量。 |
 | `qrrho_cutoff` | qRRHO 低频熵插值阈值，cm-1。 |
 | `qrrho_alpha` | qRRHO 阻尼指数。 |
 | `thermo_source` | 例如 `sayukiclus-thermo`、`Shermo`、`GoodVibes`、`user-script`。 |
@@ -61,7 +68,7 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 示例：
 
 ```text
-E=-400.123456 G=-400.100001 Gstdcorr=0.003030 T=298.15 P=1.0 standard_state=molar concentration_m=1.000000 thermo_source=sayukiclus-thermo thermo_engine=orca thermo_model=qrrho
+E=-400.123456 G=-400.100001 Gcorr=0.023455 Gstdcorr=0.003030 imag_freqs=0 freq_total=42 T=298.15 P=1.0 standard_state=molar concentration_m=1.000000 thermo_source=sayukiclus-thermo thermo_engine=orca thermo_model=qrrho
 ```
 
 ## 已实现命令形状

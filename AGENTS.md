@@ -134,10 +134,11 @@ debugging aids, or wrapper internals.
 - `sayukiclus thermo`: currently supports `thermo orca`, `thermo gaussian`,
   and `shermo` aliases as a first independent RRHO/qRRHO thermochemistry
   subset. It reads staged ORCA/Gaussian frequency `run.log` files, computes
-  `ZPE=`, `U=`, `H=`, `G=`, `Gstdcorr=`, `S=`, `T=`, `P=`,
-  `standard_state=...`, `freq_scale=`, `thermo_engine=...`, and
-  `thermo_model=...` labels, plus qRRHO parameters when that model is selected,
-  and writes an XYZ for `isostat --energy-key G`. This is not full Shermo parity.
+  `ZPE=`, `Ucorr=`, `Hcorr=`, `Gcorr=`, `U=`, `H=`, `G=`, `Gstdcorr=`,
+  `S=`, `T=`, `P=`, `standard_state=...`, frequency count diagnostics,
+  `freq_scale=`, `thermo_engine=...`, and `thermo_model=...` labels, plus
+  qRRHO parameters when that model is selected, and writes an XYZ for
+  `isostat --energy-key G`. This is not full Shermo parity.
 - `sayukiclus run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
   runs a generic shell command per frame, extracts optional energies from
   `run.log`, and writes `isomers.xyz`. It supports `--jobs` parallel frame

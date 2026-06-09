@@ -194,9 +194,9 @@ sayukiclus workflow --config free-energy.toml --dry-run
 sayukiclus workflow --config free-energy.toml
 ```
 
-这会执行一个独立的 Shermo-like ORCA RRHO/qRRHO 子集，并写出 `G=` 标签供最终
-排序。Gaussian 频率日志使用同一个 thermo 阶段；把 `engine` 设为 `gaussian`，
-并让 `input`/`workdir` 指向 Gaussian 频率阶段：
+这会执行一个独立的 Shermo-like ORCA RRHO/qRRHO 子集，并写出 `G=`、校正和频率
+诊断标签，供最终排序与检查。Gaussian 频率日志使用同一个 thermo 阶段；把
+`engine` 设为 `gaussian`，并让 `input`/`workdir` 指向 Gaussian 频率阶段：
 
 ```toml
 [thermo]
