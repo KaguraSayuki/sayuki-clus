@@ -479,8 +479,8 @@ sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 
 ## `doctor`
 
-`doctor` 检查平台、配置读取、输入规划和 backend 可执行程序。`--strict` 会让任
-何失败检查返回非零退出码。
+`doctor` 检查平台、配置读取、run/input 规划、sample 规划和 backend 可执行程序。
+`--strict` 会让任何失败检查返回非零退出码。
 
 多数用户应通过 `doctor --config sayuki.toml --strict` 检查真实任务，通过
 `doctor --no-plan` 检查没有输入文件时的服务器环境。
@@ -489,8 +489,11 @@ sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 加载配置做规划检查。 | 上服务器前验证 `sayuki.toml`。 |
 | `--crest` | false | 额外检查 CREST。 | 跑 `sample --engine crest` 前使用。 |
+| `--ase` | false | 额外检查 ASE Python/脚本可用性。 | 跑 `run --backend ase` 或 `sample --engine ase-md` 前使用。 |
 | `--strict` | false | 有失败检查就非零退出。 | CI 或服务器 preflight。 |
 | `--no-plan` | false | 跳过 config/input planning。 | 只检查可执行程序是否存在。 |
+| `--source <NAME>` | `run` 或 config | planning check 使用的 workflow source：`run` 或 `sample`。 | 检查 CREST/ASE-MD 采样 workflow。 |
+| `--engine <NAME>` | `crest` 或 config | source 为 `sample` 时的采样引擎：`crest` 或 `ase-md`。 | 检查采样命令和必需脚本。 |
 | `--backend <NAME>` | CLI 为 `generic`；config 可覆盖 | planning check 使用的 backend。 | 搭配各 `--*-bin` 检查 wrapper。 |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB 可执行程序。 | 检查 module wrapper。 |
 | `--orca-bin <COMMAND>` | `orca` | ORCA 可执行程序。 | 检查 ORCA 路径/版本。 |
@@ -505,7 +508,7 @@ sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 | `--frames <LIST>` | 全部 | 只规划指定的 1-based frame 和范围。 | 回炉失败 frame 前检查命令计划。 |
 | `-h`, `--help` | false | 显示帮助。 | 查询。 |
 
-`doctor` 还接受和 `run` 相同的 backend 选项；错误配置会在 planning 阶段暴露。
-无输入文件的服务器环境检查用 `--no-plan`，真实任务前的配置/输入检查用
-`--config sayuki.toml --strict`。它不能替代真实小体系 smoke，因为外部量化任务
-是否收敛仍取决于体系和后端设置。
+`doctor` 还接受和 `workflow` 相同的 run/backend/sample 选项；错误配置会在
+planning 阶段暴露。无输入文件的服务器环境检查用 `--no-plan`，真实任务前的配置
+/输入检查用 `--config sayuki.toml --strict`。它不能替代真实小体系 smoke，因为
+外部量化任务是否收敛仍取决于体系和后端设置。

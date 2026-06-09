@@ -496,6 +496,12 @@ Check the environment and config before spending server time:
 ```bash
 sayukiclus doctor --config sayuki.toml
 sayukiclus doctor --config sayuki.toml --crest --strict
+sayukiclus doctor --config ase.toml --ase --strict
+sayukiclus doctor --source sample --engine ase-md \
+  --input input.xyz \
+  --ase-python python3 \
+  --ase-script ase_sampler.py \
+  --strict
 ```
 
 Use `doctor --no-plan` when you only want to check whether binaries are visible

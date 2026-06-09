@@ -178,7 +178,7 @@ ASE 有两个角色：`run --backend ase` 做逐帧优化/单点；`sample --eng
 做用户脚本控制的采样。
 
 ```bash
-sayukiclus doctor --backend ase --ase-python python3 --ase-script my_ase_bridge.py --input traj.xyz --strict
+sayukiclus doctor --ase --backend ase --ase-python python3 --ase-script my_ase_bridge.py --input traj.xyz --strict
 sayukiclus run \
   -i traj.xyz \
   -o ase-isomers.xyz \
@@ -187,6 +187,12 @@ sayukiclus run \
   --ase-script my_ase_bridge.py \
   --first 1 \
   --jobs 1
+
+sayukiclus doctor --source sample --engine ase-md \
+  --input input.xyz \
+  --ase-python python3 \
+  --ase-script my_ase_sampler.py \
+  --strict
 ```
 
 验收：
@@ -200,4 +206,6 @@ sayukiclus run \
 - [x] `doctor --no-plan` 适合只检查可执行程序，不要求输入 XYZ 存在。
 - [x] `doctor --config sayuki.toml --strict` 适合真实任务前检查配置和输入。
 - [x] `doctor --crest --no-plan --strict` 适合先确认 CREST 是否可调用。
+- [x] `doctor --ase` 检查 ASE Python/脚本可见性，以及 ASE run 或 ASE-MD
+  sample 规划。
 - [ ] `doctor` 不能证明真实化学任务会收敛；仍需小体系 smoke。

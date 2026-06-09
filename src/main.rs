@@ -74,10 +74,8 @@ fn print_inspect_help() {
 
 fn print_doctor_help() {
     println!(
-        "USAGE:\n  sayukiclus doctor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --crest                 Also check CREST availability\n      --strict                Exit non-zero if any check fails\n      --no-plan               Skip config/input planning checks\n      --backend <NAME>        Backend preset used for planning checks\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac\n      --ase-python <COMMAND>  Python command used by --backend ase\n      --ase-script <PATH>     ASE bridge script used by --backend ase\n      --input <PATH>          Input multi-frame XYZ used for planning checks\n      --workdir <PATH>        Work root used for planning checks\n      --first <N>             Only plan the first N frames\n      --frames <LIST>         Only plan selected 1-based frames/ranges\n  -h, --help                  Show this help\n\nDoctor accepts the same run/xTB/ORCA/Gaussian/MOPAC/ASE options as 'sayukiclus run' for environment checks."
+        "USAGE:\n  sayukiclus doctor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --crest                 Also check CREST availability\n      --ase                   Also check ASE Python/script availability\n      --strict                Exit non-zero if any check fails\n      --no-plan               Skip config/input planning checks\n      --source <NAME>         Workflow source used for planning: run or sample\n      --engine <NAME>         Sample engine used with --source sample: crest or ase-md\n      --backend <NAME>        Backend preset used for planning checks\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac\n      --ase-python <COMMAND>  Python command used by ASE run/sample checks\n      --ase-script <PATH>     ASE bridge or sample script used by planning checks\n      --obabel-bin <COMMAND>  Open Babel executable used by --backend openbabel\n      --input <PATH>          Input XYZ used for planning checks\n      --workdir <PATH>        Work root used for planning checks\n      --first <N>             Only plan the first N frames\n      --frames <LIST>         Only plan selected 1-based frames/ranges\n  -h, --help                  Show this help\n\nDoctor also accepts run/backend/sample/workflow options for environment checks."
     );
-    println!("      --obabel-bin <COMMAND>  Open Babel executable used by --backend openbabel");
-    println!("Doctor also accepts ASE and Open Babel options from 'sayukiclus run'.");
 }
 
 fn print_init_help() {
@@ -1511,6 +1509,7 @@ fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
                 std::process::exit(0);
             }
             "--crest" => options.check_crest = true,
+            "--ase" => options.check_ase = true,
             "--strict" => options.strict = true,
             "--no-plan" => no_plan = true,
             "--config" => {
@@ -1528,9 +1527,19 @@ fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
             .map(|path| path.exists())
             .unwrap_or(true)
     {
-        let (mut run_options, _) = parse_run_args(&passthrough)?;
-        run_options.dry_run = true;
-        options.run_options = Some(run_options);
+        let workflow = parse_workflow_args(&passthrough)?;
+        match workflow.source {
+            WorkflowSource::Run => {
+                let mut run_options = workflow.run_options;
+                run_options.dry_run = true;
+                options.run_options = Some(run_options);
+            }
+            WorkflowSource::Sample => {
+                let mut sample_options = workflow.sample_options;
+                sample_options.dry_run = true;
+                options.sample_options = Some(sample_options);
+            }
+        }
     }
     Ok(options)
 }

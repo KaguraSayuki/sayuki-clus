@@ -245,9 +245,10 @@ Check a server before running real jobs:
 ```bash
 sayukiclus doctor --config sayuki.toml --crest
 sayukiclus doctor --config sayuki.toml --strict
+sayukiclus doctor --source sample --engine ase-md --ase-script ase_sampler.py --strict
 ```
 
 `doctor` checks the platform, current executable, working directory, config
-file, planned frame commands, configured backends, and optional CREST
-availability. `--strict` returns a non-zero exit code when a required check
-fails.
+file, planned run/sample commands, configured backends, optional CREST
+availability, and ASE Python/script visibility. `--strict` returns a non-zero
+exit code when a required check fails.

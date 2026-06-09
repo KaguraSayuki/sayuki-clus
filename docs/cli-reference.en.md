@@ -498,8 +498,9 @@ ensemble before clustering.
 
 ## `doctor`
 
-`doctor` checks platform, config loading, input planning, and backend binary
-availability. With `--strict`, any failed check returns a nonzero exit status.
+`doctor` checks platform, config loading, input planning, sample planning, and
+backend binary availability. With `--strict`, any failed check returns a
+nonzero exit status.
 
 Most users should use `doctor --config sayuki.toml --strict` for real task
 checks and `doctor --no-plan` for no-input server environment checks.
@@ -508,8 +509,11 @@ checks and `doctor --no-plan` for no-input server environment checks.
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config for planning checks. | Validate `sayuki.toml` before a run. |
 | `--crest` | false | Also check CREST availability. | Use before `sample --engine crest`. |
+| `--ase` | false | Also check ASE Python/script availability. | Use before `run --backend ase` or `sample --engine ase-md`. |
 | `--strict` | false | Exit nonzero if any check fails. | Use in CI or server preflight scripts. |
 | `--no-plan` | false | Skip config/input planning checks. | Check binary availability without requiring input files. |
+| `--source <NAME>` | `run` or config | Workflow source for planning checks: `run` or `sample`. | Check CREST/ASE-MD sample workflows without running them. |
+| `--engine <NAME>` | `crest` or config | Sample engine when source is `sample`: `crest` or `ase-md`. | Check sampling commands and required scripts. |
 | `--backend <NAME>` | CLI: `generic`; config may override | Backend preset for planning checks. | Use with backend-specific `--*-bin` options. |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB executable for checks. | Verify module wrappers. |
 | `--orca-bin <COMMAND>` | `orca` | ORCA executable for checks. | Verify ORCA path/version. |
@@ -524,8 +528,9 @@ checks and `doctor --no-plan` for no-input server environment checks.
 | `--frames <LIST>` | all frames | Plan selected 1-based frames and ranges. | Check recovery commands before rerunning failures. |
 | `-h`, `--help` | false | Show help. | Reference. |
 
-`doctor` also accepts the same run/backend options as `run`; unsupported or
-misconfigured backend options are caught during planning. Use `--no-plan` for
-no-input server environment checks, and `--config sayuki.toml --strict` before
-real jobs. It does not replace small real smoke jobs, because convergence still
-depends on the system and backend settings.
+`doctor` also accepts the same run/backend/sample options as `workflow`;
+unsupported or misconfigured backend options are caught during planning. Use
+`--no-plan` for no-input server environment checks, and
+`--config sayuki.toml --strict` before real jobs. It does not replace small real
+smoke jobs, because convergence still depends on the system and backend
+settings.

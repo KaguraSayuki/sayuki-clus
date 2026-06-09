@@ -185,7 +185,7 @@ ASE has two roles: `run --backend ase` for per-frame optimization/single point,
 and `sample --engine ase-md` for user-scripted sampling.
 
 ```bash
-sayukiclus doctor --backend ase --ase-python python3 --ase-script my_ase_bridge.py --input traj.xyz --strict
+sayukiclus doctor --ase --backend ase --ase-python python3 --ase-script my_ase_bridge.py --input traj.xyz --strict
 sayukiclus run \
   -i traj.xyz \
   -o ase-isomers.xyz \
@@ -194,6 +194,12 @@ sayukiclus run \
   --ase-script my_ase_bridge.py \
   --first 1 \
   --jobs 1
+
+sayukiclus doctor --source sample --engine ase-md \
+  --input input.xyz \
+  --ase-python python3 \
+  --ase-script my_ase_sampler.py \
+  --strict
 ```
 
 Acceptance:
@@ -208,5 +214,7 @@ Acceptance:
 - [x] `doctor --config sayuki.toml --strict` is for real pre-run config/input
   checks.
 - [x] `doctor --crest --no-plan --strict` checks that CREST can be called.
+- [x] `doctor --ase` checks ASE Python/script visibility and ASE run or
+  ASE-MD sample planning.
 - [ ] `doctor` cannot prove a real chemistry job will converge; small smoke
   jobs are still required.

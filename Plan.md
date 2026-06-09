@@ -350,7 +350,8 @@ sayukiclus isostat --mode cregen
 - [ ] Support MAPLE `sp` and `opt` collection first.
 - [ ] Parse MAPLE `Energy:` lines as Hartree.
 - [ ] Collect MAPLE `*_opt.xyz` for optimization jobs.
-- [ ] Add `doctor --ase` and `doctor --maple` checks.
+- [x] Add `doctor --ase` checks for ASE bridge and ASE-MD sample workflows.
+- [ ] Add `doctor --maple` checks after the MAPLE CLI preset exists.
 - [ ] Document CPU-only and GPU server setup separately.
 - [x] Acceptance gate: fake ASE backend runs through `sayukiclus run` and
   produces `isomers.xyz`.

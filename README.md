@@ -116,7 +116,8 @@ Additional developer and roadmap notes:
   `sampled.xyz`.
 - `workflow`: run `run -> isostat` or `sample -> isostat` in one command.
 - `inspect`: summarize previous `.sayukiclus/run-*` directories.
-- `doctor`: check config, paths, platform, and external backend availability.
+- `doctor`: check config, paths, platform, run/sample planning, and external
+  backend availability.
 
 ## Backends
 

@@ -150,7 +150,8 @@ debugging aids, or wrapper internals.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
   availability/version, ORCA availability/version, Gaussian
   availability/version, MOPAC availability/version, Open Babel
-  availability/version, and optional CREST availability.
+  availability/version, optional CREST availability, and optional ASE
+  Python/script checks for ASE run or ASE-MD sample workflows.
 - `--config sayuki.toml`: preloads `[run]`, `[xtb]`, `[sample]`, `[crest]`,
   `[orca]`, `[gaussian]`, `[mopac]`, `[ase]`, `[openbabel]`, `[isostat]`, and
   `[workflow]` settings before CLI options are applied.

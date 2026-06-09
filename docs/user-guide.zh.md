@@ -474,6 +474,12 @@ sayukiclus inspect --workdir .sayukiclus --failed
 ```bash
 sayukiclus doctor --config sayuki.toml
 sayukiclus doctor --config sayuki.toml --crest --strict
+sayukiclus doctor --config ase.toml --ase --strict
+sayukiclus doctor --source sample --engine ase-md \
+  --input input.xyz \
+  --ase-python python3 \
+  --ase-script ase_sampler.py \
+  --strict
 ```
 
 只想检查服务器上二进制是否可见、暂时没有输入文件时，用 `doctor --no-plan`。

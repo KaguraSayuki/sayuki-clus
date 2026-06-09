@@ -133,8 +133,10 @@ generation separate from per-frame optimization while still feeding the same
 
 ## Phase MLFF-5: Validation And Packaging
 
-- [ ] Add `doctor --ase` checks for Python, ASE importability, and user script
-  readability.
+- [x] Add `doctor --ase` checks for Python command visibility, user script
+  readability, and ASE run/ASE-MD sample planning.
+- [ ] Add optional real ASE importability probing after the server validation
+  environment is available.
 - [ ] Add `doctor --maple` checks for the MAPLE executable and basic version or
   help output.
 - [ ] Document CPU-only and GPU server setup separately.

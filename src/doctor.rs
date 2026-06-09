@@ -1,4 +1,5 @@
 use crate::run::{plan_batch, RunBackend, RunOptions};
+use crate::sample::{plan_sample, SampleEngine, SampleOptions};
 use crate::{Result, SayukiError};
 use std::env;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,9 @@ pub struct DoctorCheck {
 pub struct DoctorOptions {
     pub config_path: Option<PathBuf>,
     pub run_options: Option<RunOptions>,
+    pub sample_options: Option<SampleOptions>,
     pub check_crest: bool,
+    pub check_ase: bool,
     pub strict: bool,
 }
 
@@ -97,14 +100,51 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
         }
     }
 
+    let mut checked_ase = false;
+    let mut checked_crest = false;
     if let Some(run_options) = &options.run_options {
+        checked_ase |= run_options.backend == RunBackend::Ase;
         checks.extend(check_run_options(run_options));
-    } else {
+    } else if options.sample_options.is_none() {
         checks.extend(check_program("xtb", false));
     }
 
-    if options.check_crest {
+    if let Some(sample_options) = &options.sample_options {
+        checked_ase |= sample_options.engine == SampleEngine::AseMd;
+        checked_crest |= sample_options.engine == SampleEngine::Crest;
+        checks.extend(check_sample_options(sample_options));
+    }
+
+    if options.check_crest && !checked_crest {
         checks.extend(check_program("crest", false));
+    }
+
+    if options.check_ase && !checked_ase {
+        checks.extend(check_ase_environment(
+            options
+                .run_options
+                .as_ref()
+                .map(|run_options| run_options.ase_python.as_str())
+                .or_else(|| {
+                    options
+                        .sample_options
+                        .as_ref()
+                        .map(|sample_options| sample_options.ase_python.as_str())
+                })
+                .unwrap_or("python3"),
+            options
+                .run_options
+                .as_ref()
+                .and_then(|run_options| run_options.ase_script.as_deref())
+                .or_else(|| {
+                    options
+                        .sample_options
+                        .as_ref()
+                        .and_then(|sample_options| sample_options.ase_script.as_deref())
+                }),
+            false,
+            "ase-script",
+        ));
     }
 
     DoctorReport { checks }
@@ -182,24 +222,12 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
             checks.extend(check_program(&options.mopac_bin, true));
         }
         RunBackend::Ase => {
-            checks.extend(check_program(&options.ase_python, true));
-            match &options.ase_script {
-                Some(path) if path.is_file() => checks.push(check(
-                    CheckStatus::Ok,
-                    "ase-script",
-                    path.display().to_string(),
-                )),
-                Some(path) => checks.push(check(
-                    CheckStatus::Fail,
-                    "ase-script",
-                    format!("not found or not a file: {}", path.display()),
-                )),
-                None => checks.push(check(
-                    CheckStatus::Fail,
-                    "ase-script",
-                    "--ase-script is required for --backend ase",
-                )),
-            }
+            checks.extend(check_ase_environment(
+                &options.ase_python,
+                options.ase_script.as_deref(),
+                true,
+                "ase-script",
+            ));
         }
         RunBackend::OpenBabel => {
             checks.extend(check_program(&options.openbabel_bin, true));
@@ -216,6 +244,114 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
     }
 
     checks
+}
+
+fn check_sample_options(options: &SampleOptions) -> Vec<DoctorCheck> {
+    let mut checks = Vec::new();
+    if options.input_path.exists() {
+        checks.push(check(
+            CheckStatus::Ok,
+            "sample-input",
+            options.input_path.display().to_string(),
+        ));
+    } else {
+        checks.push(check(
+            CheckStatus::Fail,
+            "sample-input",
+            format!("not found: {}", options.input_path.display()),
+        ));
+    }
+
+    match &options.work_root {
+        Some(path) => checks.push(check(
+            CheckStatus::Ok,
+            "sample-workdir",
+            format!("configured: {}", path.display()),
+        )),
+        None => checks.push(check(
+            CheckStatus::Ok,
+            "sample-workdir",
+            "default: .sayukiclus/sample-<timestamp>",
+        )),
+    }
+
+    match options.engine {
+        SampleEngine::Crest => {
+            checks.extend(check_program(&options.crest_bin, true));
+            checks.extend(check_optional_file(
+                options.crest_input.as_deref(),
+                "crest-input",
+            ));
+            checks.extend(check_optional_file(
+                options.crest_cinp.as_deref(),
+                "crest-cinp",
+            ));
+        }
+        SampleEngine::AseMd => {
+            checks.extend(check_ase_environment(
+                &options.ase_python,
+                options.ase_script.as_deref(),
+                true,
+                "ase-sample-script",
+            ));
+        }
+    }
+
+    match plan_sample(options) {
+        Ok(plan) => checks.push(check(
+            CheckStatus::Ok,
+            "sample-plan",
+            format!("{} sampling command can be planned", plan.engine.as_str()),
+        )),
+        Err(err) => checks.push(check(CheckStatus::Fail, "sample-plan", err.to_string())),
+    }
+
+    checks
+}
+
+fn check_ase_environment(
+    python: &str,
+    script: Option<&Path>,
+    required: bool,
+    script_label: &'static str,
+) -> Vec<DoctorCheck> {
+    let mut checks = check_program(python, required);
+    match script {
+        Some(path) if path.is_file() => checks.push(check(
+            CheckStatus::Ok,
+            script_label,
+            path.display().to_string(),
+        )),
+        Some(path) => checks.push(check(
+            CheckStatus::Fail,
+            script_label,
+            format!("not found or not a file: {}", path.display()),
+        )),
+        None => checks.push(check(
+            if required {
+                CheckStatus::Fail
+            } else {
+                CheckStatus::Warn
+            },
+            script_label,
+            "no ASE script configured",
+        )),
+    }
+    checks
+}
+
+fn check_optional_file(path: Option<&Path>, label: &'static str) -> Vec<DoctorCheck> {
+    match path {
+        Some(path) if path.is_file() => {
+            vec![check(CheckStatus::Ok, label, path.display().to_string())]
+        }
+        Some(path) => vec![check(
+            CheckStatus::Fail,
+            label,
+            format!("not found or not a file: {}", path.display()),
+        )],
+        None => Vec::new(),
+    }
 }
 
 fn check_program(program: &str, required: bool) -> Vec<DoctorCheck> {

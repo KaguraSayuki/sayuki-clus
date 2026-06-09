@@ -258,6 +258,75 @@ fn cli_script_write_supports_print_and_no_doctor() {
 }
 
 #[test]
+fn cli_doctor_checks_ase_backend_script() {
+    let dir = temp_dir("cli-doctor-ase-run");
+    let traj = dir.join("traj.xyz");
+    let script = dir.join("ase_runner.sh");
+    let config = dir.join("ase.toml");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(
+        &script,
+        "cp \"${SAYUKICLUS_INPUT:-input.xyz}\" \"${SAYUKICLUS_OUTPUT:-ase.xyz}\"\necho ASE_ENERGY=-1.0\n",
+    )
+    .unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[workflow]\nsource = \"run\"\n\n[run]\ninput = \"{}\"\nbackend = \"ase\"\nworkdir = \".sayukiclus/ase\"\n\n[ase]\npython = \"sh\"\nscript = \"{}\"\nresult = \"ase.xyz\"\n",
+            traj.display(),
+            script.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args(["doctor", "--config", config.to_str().unwrap(), "--ase"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("ase-script"));
+    assert!(stdout.contains("plan"));
+    assert!(!stdout.contains("no ASE script configured"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_checks_ase_md_sample_workflow() {
+    let dir = temp_dir("cli-doctor-ase-sample");
+    let input = dir.join("input.xyz");
+    let script = dir.join("ase_sampler.sh");
+    let config = dir.join("ase-sample.toml");
+    fs::write(&input, "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(
+        &script,
+        "printf '1\\nE=-1.0\\nH 0 0 0\\n' > \"${SAYUKICLUS_OUTPUT:-ase_sampled.xyz}\"\n",
+    )
+    .unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[workflow]\nsource = \"sample\"\n\n[sample]\ninput = \"{}\"\noutput = \"sampled.xyz\"\nengine = \"ase-md\"\nworkdir = \".sayukiclus/ase-sample\"\n\n[ase]\npython = \"sh\"\nscript = \"{}\"\nsample_output = \"ase_sampled.xyz\"\n",
+            input.display(),
+            script.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args(["doctor", "--config", config.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("sample-input"));
+    assert!(stdout.contains("ase-sample-script"));
+    assert!(stdout.contains("sample-plan"));
+    assert!(!stdout.contains("generic backend needs --command"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_doctor_reports_config_and_plan_status() {
     let dir = temp_dir("cli-doctor");
     let traj = dir.join("traj.xyz");
