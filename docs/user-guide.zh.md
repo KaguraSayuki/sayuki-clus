@@ -148,8 +148,49 @@ output = "cluster.dft.xyz"
 ```
 
 如果本阶段改用 ORCA，把 `[run].backend` 改成 `orca`，并调整 `[orca]` 段。后
-HF、TDDFT、热化学或特定态能量需要确认后端日志中的目标能量，必要时用
-`energy_regex` 覆盖解析规则。
+HF、TDDFT、ONIOM 或特定态电子能需要确认后端日志中的目标能量，必要时用
+`energy_regex` 覆盖解析规则。ORCA 频率热化学建议用下面的
+`thermo`/`final-free-energy` 路径，不要把无模型的 regex 捕获直接当作自由能。
+
+ORCA 频率热化学：
+
+```toml
+[thermo]
+input = "outputs/isomers.orca-freq.xyz"
+output = "outputs/isomers.free-energy.xyz"
+workdir = ".sayukiclus/orca-freq"
+temperature = 298.15
+pressure = 1.0
+freq_scale = 1.0
+# freq_floor = 100.0
+# symmetry = 1
+
+[isostat]
+mode = "cregen"
+energy_key = "G"
+energy_window = 3.0
+rmsd_thresh = 0.20
+report = "outputs/isostat.free-energy.txt"
+
+[workflow]
+source = "thermo"
+output = "outputs/cluster.free-energy.xyz"
+isomers_output = "outputs/isomers.free-energy.xyz"
+```
+
+阶段命令是：
+
+```bash
+sayukiclus recipe write orca-freq -o freq.toml
+sayukiclus workflow --config freq.toml
+sayukiclus recipe write final-free-energy -o free-energy.toml
+sayukiclus workflow --config free-energy.toml --dry-run
+sayukiclus workflow --config free-energy.toml
+```
+
+这会执行一个独立的 Shermo-like ORCA RRHO 子集，并写出 `G=` 标签供最终排序。
+它不是完整 Shermo parity；更多程序和更完整低频/quasi-harmonic 模型仍是后续工
+作。
 
 CREST sampling：
 
@@ -505,6 +546,7 @@ sayukiclus doctor --source sample --engine ase-md \
 
 - xTB、CREST、ASE 和各量化程序的真实服务器验证仍未完成。
 - CREST 由外部程序调用；SayukiClus 不重写 iMTD-GC。
-- Shermo 风格的热化学和 Gibbs/free-energy 替代暂缓。
+- 第一版 ORCA RRHO 热化学回写已通过 `thermo orca` 提供；完整 Shermo parity
+  和更广泛的热化学模型仍暂缓。
 - Molclus `gentor`/`genmer` 风格结构生成器暂缓。
 - MAPLE 因仍在早期快速变化中，暂缓实现。

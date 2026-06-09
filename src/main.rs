@@ -18,6 +18,7 @@ use sayuki_clus::sample::{
     sample_plan_table, SampleOptions,
 };
 use sayuki_clus::script::{script_text, write_script, ScriptWriteOptions};
+use sayuki_clus::thermo::{run_orca_thermo, ThermoOptions};
 use sayuki_clus::{Result, SayukiError};
 use std::env;
 use std::io::{self, Write};
@@ -25,7 +26,7 @@ use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  init      Write a starter sayuki.toml task file\n  recipe   List and write named workflow recipes\n  script   Write Linux/POSIX workflow wrapper scripts\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  init      Write a starter sayuki.toml task file\n  recipe   List and write named workflow recipes\n  script   Write Linux/POSIX workflow wrapper scripts\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -36,6 +37,12 @@ fn print_version() {
 fn print_isostat_help() {
     println!(
         "USAGE:\n  sayukiclus isostat [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --report <PATH>         Write a CREGEN-like text report\n      --mode <MODE>           Sorting mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --subrmsd-atoms <LIST>  Use 1-based atoms/ranges for geometry and RMSD comparison\n      --pca                   Add PCA coordinates to summary/report\n      --pca-components <N>    Number of PCA components to report [default: 2]\n      --pca-exclude-atoms <LIST>  Exclude 1-based atoms/ranges from PCA setup\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n      --top <N>               Keep only first N clusters after energy sorting\n      --energy-key <KEYS>     Comma/space separated comment keys used as energy labels\n  -q, --quiet                 Suppress table output"
+    );
+}
+
+fn print_thermo_help() {
+    println!(
+        "USAGE:\n  sayukiclus thermo orca [OPTIONS]\n  sayukiclus shermo orca [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load [thermo] config before CLI overrides\n  -i, --input <PATH>          XYZ from ORCA frequency jobs [default: outputs/isomers.orca-freq.xyz]\n  -o, --output <PATH>         XYZ with ZPE/H/G labels [default: outputs/isomers.free-energy.xyz]\n      --workdir <PATH>        Run work root containing frame_000001/run.log [default: .sayukiclus/orca-freq]\n      --log-pattern <TEXT>    Log path pattern with {{index}} or {{index:06}}\n  -T, --temperature <K>       Thermochemistry temperature [default: 298.15]\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n      --dry-run               Parse logs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output"
     );
 }
 
@@ -59,7 +66,7 @@ fn print_sample_help() {
 
 fn print_workflow_help() {
     println!(
-        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --source <NAME>         Workflow source: run, sample, isostat [default: run]\n  -i, --input <PATH>          Source input XYZ [default: traj.xyz for run, input.xyz for sample, isomers.xyz for isostat]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --report <PATH>         Write a CREGEN-like isostat text report\n      --isomers-output <PATH> Intermediate run XYZ [default: isomers.xyz]\n      --sample-output <PATH>  Intermediate sampled XYZ [default: sampled.xyz]\n      --dry-run               Print planned source/isostat command without running it\n      --workdir <PATH>        Source work root [default: .sayukiclus/run-* or sample-*]\n      --resume                Reuse completed source work where supported\n      --charge <N>            Override source charge\n      --uhf <N>               Override source unpaired electron count\n\nRUN SOURCE OPTIONS:\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian, mopac, ase, openbabel [default: generic]\n      --xtb-*                 xTB preset options accepted by run\n      --orca-*                ORCA preset options accepted by run\n      --gaussian-*            Gaussian preset options accepted by run\n      --mopac-*               MOPAC preset options accepted by run\n      --ase-*                 ASE bridge options accepted by run\n      --multiplicity <N>      Override per-frame multiplicity\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --first <N>             Only process the first N frames\n      --frames <LIST>         Only process 1-based frames/ranges, e.g. 1,5,9-12\n      --append                Append successful run results to existing isomers output\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --energy-regex <REGEX>  Regex with capture group extracting energy from run.log\n      --energy-unit <UNIT>    Captured energy unit: hartree, kcal/mol, kj/mol, ev\n\nSAMPLE SOURCE OPTIONS:\n      --engine <NAME>         Sampling engine: crest, ase-md [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --ase-python <COMMAND>  Python/shell command used by --engine ase-md [default: python3]\n      --ase-script <PATH>     User ASE sampling script copied into the sample workdir\n      --ase-output <PATH>     ASE script output inside workdir [default: ase_sampled.xyz]\n      --ase-args <ARGS>       Extra raw arguments appended after the ASE sample script\n      --threads <N>           Threads passed to the sampling engine\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --conformers-output <PATH>  Write collected conformers separately\n      --rotamers-output <PATH>    Write collected rotamers separately\n      --keepdir               Pass --keepdir to CREST\n\nISOSTAT OPTIONS:\n      --mode <MODE>           Isostat mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --subrmsd-atoms <LIST>  Use 1-based atoms/ranges for geometry and RMSD comparison\n      --pca                   Add PCA coordinates to summary/report\n      --pca-components <N>    Number of PCA components to report [default: 2]\n      --pca-exclude-atoms <LIST>  Exclude 1-based atoms/ranges from PCA setup\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nRUN COMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
+        "USAGE:\n  sayukiclus workflow [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --source <NAME>         Workflow source: run, sample, thermo, isostat [default: run]\n  -i, --input <PATH>          Source input XYZ [default: traj.xyz for run, input.xyz for sample, outputs/isomers.orca-freq.xyz for thermo, isomers.xyz for isostat]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --report <PATH>         Write a CREGEN-like isostat text report\n      --isomers-output <PATH> Intermediate run or thermo XYZ [default: isomers.xyz or outputs/isomers.free-energy.xyz]\n      --sample-output <PATH>  Intermediate sampled XYZ [default: sampled.xyz]\n      --dry-run               Print planned source/isostat command without running it\n      --workdir <PATH>        Source work root [default: .sayukiclus/run-*, sample-*, or orca-freq]\n      --resume                Reuse completed source work where supported\n      --charge <N>            Override source charge\n      --uhf <N>               Override source unpaired electron count\n\nRUN SOURCE OPTIONS:\n      --command <COMMAND>     Shell command run in each frame directory\n      --backend <NAME>        Backend preset: generic, xtb, orca, gaussian, mopac, ase, openbabel [default: generic]\n      --xtb-*                 xTB preset options accepted by run\n      --orca-*                ORCA preset options accepted by run\n      --gaussian-*            Gaussian preset options accepted by run\n      --mopac-*               MOPAC preset options accepted by run\n      --ase-*                 ASE bridge options accepted by run\n      --multiplicity <N>      Override per-frame multiplicity\n      --result-xyz <PATH>     XYZ file produced by each frame command [default: input.xyz]\n      --first <N>             Only process the first N frames\n      --frames <LIST>         Only process 1-based frames/ranges, e.g. 1,5,9-12\n      --append                Append successful run results to existing isomers output\n      --jobs <N>              Number of frame jobs to run concurrently [default: 1]\n      --energy-regex <REGEX>  Regex with capture group extracting energy from run.log\n      --energy-unit <UNIT>    Captured energy unit: hartree, kcal/mol, kj/mol, ev\n\nSAMPLE SOURCE OPTIONS:\n      --engine <NAME>         Sampling engine: crest, ase-md [default: crest]\n      --crest-bin <COMMAND>   CREST executable or shell command prefix [default: crest]\n      --crest-input <PATH>    CREST 3 TOML input copied into the sample workdir\n      --crest-cinp <PATH>     CREST xTB constraint input copied into the sample workdir\n      --crest-runtype <TYPE>  CREST runtype: v3, v4, nci, entropy, screen, mdopt\n      --crest-args <ARGS>     Extra raw CREST arguments appended last\n      --ase-python <COMMAND>  Python/shell command used by --engine ase-md [default: python3]\n      --ase-script <PATH>     User ASE sampling script copied into the sample workdir\n      --ase-output <PATH>     ASE script output inside workdir [default: ase_sampled.xyz]\n      --ase-args <ARGS>       Extra raw arguments appended after the ASE sample script\n      --threads <N>           Threads passed to the sampling engine\n      --collect <MODE>        Collect: conformers, rotamers, both [default: conformers]\n      --conformers-output <PATH>  Write collected conformers separately\n      --rotamers-output <PATH>    Write collected rotamers separately\n      --keepdir               Pass --keepdir to CREST\n\nTHERMO SOURCE OPTIONS:\n      --thermo-output <PATH>  XYZ with ZPE/H/G labels [default: outputs/isomers.free-energy.xyz]\n      --log-pattern <TEXT>    ORCA log path pattern with {{index}} or {{index:06}}\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n\nISOSTAT OPTIONS:\n      --mode <MODE>           Isostat mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --subrmsd-atoms <LIST>  Use 1-based atoms/ranges for geometry and RMSD comparison\n      --pca                   Add PCA coordinates to summary/report\n      --pca-components <N>    Number of PCA components to report [default: 2]\n      --pca-exclude-atoms <LIST>  Exclude 1-based atoms/ranges from PCA setup\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann/isostat temperature in K [default: 298.15]\n  -q, --quiet                 Suppress status output\n\nRUN COMMAND PLACEHOLDERS:\n  {{input}} {{output}} {{index}} {{frame}} {{workdir}} {{charge}} {{multiplicity}} {{mult}} {{uhf}}"
     );
     println!(
         "\nRUN SCHEDULER OPTIONS:\n      --scheduler <NAME>      Run source executor: local, slurm, pbs [default: local]\n      --scheduler-submit      Submit generated Slurm/PBS script with sbatch/qsub\n      --scheduler-collect     Collect finished Slurm/PBS frame directories before isostat\n      --scheduler-array-throttle <N>  Max running Slurm/PBS array tasks\n      --scheduler-queue <NAME> Scheduler partition/queue\n      --scheduler-account <NAME> Scheduler account/project\n      --scheduler-time <TIME> Scheduler walltime\n      --scheduler-mem <SIZE>  Memory per task\n      --scheduler-cpus-per-task <N> CPUs per array task; defaults from backend parallelism\n      --scheduler-prelude <TEXT> Shell prelude inserted before worker execution\n      --scheduler-bin <COMMAND> sayukiclus binary used inside array tasks"
@@ -74,7 +81,7 @@ fn print_inspect_help() {
 
 fn print_doctor_help() {
     println!(
-        "USAGE:\n  sayukiclus doctor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --crest                 Also check CREST availability\n      --ase                   Also check ASE Python/script availability\n      --strict                Exit non-zero if any check fails\n      --no-plan               Skip config/input planning checks\n      --source <NAME>         Workflow source used for planning: run, sample, or isostat\n      --engine <NAME>         Sample engine used with --source sample: crest or ase-md\n      --backend <NAME>        Backend preset used for planning checks\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac\n      --ase-python <COMMAND>  Python command used by ASE run/sample checks\n      --ase-script <PATH>     ASE bridge or sample script used by planning checks\n      --obabel-bin <COMMAND>  Open Babel executable used by --backend openbabel\n      --input <PATH>          Input XYZ used for planning checks\n      --workdir <PATH>        Work root used for planning checks\n      --first <N>             Only plan the first N frames\n      --frames <LIST>         Only plan selected 1-based frames/ranges\n  -h, --help                  Show this help\n\nDoctor also accepts run/backend/sample/workflow options for environment checks."
+        "USAGE:\n  sayukiclus doctor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --crest                 Also check CREST availability\n      --ase                   Also check ASE Python/script availability\n      --strict                Exit non-zero if any check fails\n      --no-plan               Skip config/input planning checks\n      --source <NAME>         Workflow source used for planning: run, sample, thermo, or isostat\n      --engine <NAME>         Sample engine used with --source sample: crest or ase-md\n      --backend <NAME>        Backend preset used for planning checks\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac\n      --ase-python <COMMAND>  Python command used by ASE run/sample checks\n      --ase-script <PATH>     ASE bridge or sample script used by planning checks\n      --obabel-bin <COMMAND>  Open Babel executable used by --backend openbabel\n      --input <PATH>          Input XYZ used for planning checks\n      --workdir <PATH>        Work root used for planning checks\n      --first <N>             Only plan the first N frames\n      --frames <LIST>         Only plan selected 1-based frames/ranges\n  -h, --help                  Show this help\n\nDoctor also accepts run/backend/sample/workflow options for environment checks."
     );
 }
 
@@ -178,6 +185,7 @@ enum WorkflowSource {
     Run,
     Sample,
     Isostat,
+    Thermo,
 }
 
 impl WorkflowSource {
@@ -186,6 +194,7 @@ impl WorkflowSource {
             Self::Run => "run",
             Self::Sample => "sample",
             Self::Isostat => "isostat",
+            Self::Thermo => "thermo",
         }
     }
 }
@@ -195,6 +204,7 @@ struct WorkflowArgs {
     run_options: RunOptions,
     sample_options: SampleOptions,
     isostat_input: PathBuf,
+    thermo_options: ThermoOptions,
     cluster_output: PathBuf,
     report_output: Option<PathBuf>,
     iso_options: IsostatOptions,
@@ -209,8 +219,9 @@ fn parse_workflow_source(raw: &str) -> Result<WorkflowSource> {
         "isostat" | "cluster" | "sort" | "postprocess" | "post-process" => {
             Ok(WorkflowSource::Isostat)
         }
+        "thermo" | "shermo" | "free-energy" | "freeenergy" => Ok(WorkflowSource::Thermo),
         other => Err(SayukiError::new(format!(
-            "--source expects run, sample, or isostat, got {}",
+            "--source expects run, sample, isostat, or thermo, got {}",
             other
         ))),
     }
@@ -775,6 +786,7 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
     let mut run_options = RunOptions::default();
     let mut sample_options = SampleOptions::default();
     let mut isostat_input = PathBuf::from("isomers.xyz");
+    let mut thermo_options = ThermoOptions::default();
     let mut cluster_output = PathBuf::from("cluster.xyz");
     let mut report_output = None;
     let mut iso_options = IsostatOptions::default();
@@ -782,6 +794,7 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
         config.apply_run(&mut run_options)?;
         config.apply_sample(&mut sample_options)?;
         config.apply_isostat(&mut iso_options)?;
+        config.apply_thermo(&mut thermo_options)?;
         if let Some(value) = config.workflow_source()? {
             source = parse_workflow_source(&value)?;
         }
@@ -803,6 +816,8 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
         if let Some(value) = config.workflow_isomers_output()? {
             if source == WorkflowSource::Isostat {
                 isostat_input = value;
+            } else if source == WorkflowSource::Thermo {
+                thermo_options.output_path = value;
             } else {
                 run_options.output_path = value;
             }
@@ -856,6 +871,13 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                     &mut index,
                     "--sample-output",
                 )?))
+            }
+            "--thermo-output" | "--free-energy-output" => {
+                thermo_options.output_path =
+                    PathBuf::from(parse_value(args, &mut index, "--thermo-output")?)
+            }
+            "--log-pattern" => {
+                thermo_options.log_pattern = Some(parse_value(args, &mut index, "--log-pattern")?)
             }
             "--dry-run" => dry_run_override = Some(true),
             "--command" => {
@@ -1264,7 +1286,29 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 }
             }
             "-T" | "--temperature" => {
-                iso_options.temperature = parse_f64(&parse_value(args, &mut index, "-T")?, "-T")?
+                let value = parse_f64(&parse_value(args, &mut index, "-T")?, "-T")?;
+                iso_options.temperature = value;
+                thermo_options.temperature = value;
+            }
+            "--pressure" => {
+                thermo_options.pressure_atm =
+                    parse_f64(&parse_value(args, &mut index, "--pressure")?, "--pressure")?
+            }
+            "--freq-scale" | "--frequency-scale" => {
+                thermo_options.frequency_scale = parse_f64(
+                    &parse_value(args, &mut index, "--freq-scale")?,
+                    "--freq-scale",
+                )?
+            }
+            "--freq-floor" | "--frequency-floor" | "--low-freq" => {
+                thermo_options.frequency_floor_cm = parse_f64(
+                    &parse_value(args, &mut index, "--freq-floor")?,
+                    "--freq-floor",
+                )?
+            }
+            "--symmetry" | "--symmetry-number" => {
+                thermo_options.symmetry_number =
+                    parse_usize(&parse_value(args, &mut index, "--symmetry")?, "--symmetry")?
             }
             "--top" => {
                 iso_options.top = Some(parse_usize(
@@ -1295,6 +1339,8 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             sample_options.output_path = path;
         } else if source == WorkflowSource::Isostat {
             isostat_input = path;
+        } else if source == WorkflowSource::Thermo {
+            thermo_options.output_path = path;
         }
     }
     if let Some(path) = sample_output_override {
@@ -1305,6 +1351,7 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             WorkflowSource::Run => run_options.input_path = path,
             WorkflowSource::Sample => sample_options.input_path = path,
             WorkflowSource::Isostat => isostat_input = path,
+            WorkflowSource::Thermo => thermo_options.input_path = path,
         }
     }
     if let Some(path) = workdir_override {
@@ -1312,6 +1359,7 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             WorkflowSource::Run => run_options.work_root = Some(path),
             WorkflowSource::Sample => sample_options.work_root = Some(path),
             WorkflowSource::Isostat => {}
+            WorkflowSource::Thermo => thermo_options.work_root = path,
         }
     }
     if let Some(value) = dry_run_override {
@@ -1319,6 +1367,7 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             WorkflowSource::Run => run_options.dry_run = value,
             WorkflowSource::Sample => sample_options.dry_run = value,
             WorkflowSource::Isostat => isostat_dry_run = value,
+            WorkflowSource::Thermo => thermo_options.dry_run = value,
         }
     }
     if let Some(value) = resume_override {
@@ -1326,6 +1375,7 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             WorkflowSource::Run => run_options.resume = value,
             WorkflowSource::Sample => sample_options.resume = value,
             WorkflowSource::Isostat => {}
+            WorkflowSource::Thermo => {}
         }
     }
     if let Some(value) = charge_override {
@@ -1333,6 +1383,7 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             WorkflowSource::Run => run_options.charge = Some(value),
             WorkflowSource::Sample => sample_options.charge = Some(value),
             WorkflowSource::Isostat => {}
+            WorkflowSource::Thermo => {}
         }
     }
     if let Some(value) = uhf_override {
@@ -1340,12 +1391,14 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             WorkflowSource::Run => run_options.uhf = Some(value),
             WorkflowSource::Sample => sample_options.uhf = Some(value),
             WorkflowSource::Isostat => {}
+            WorkflowSource::Thermo => {}
         }
     }
     let dry_run = match source {
         WorkflowSource::Run => run_options.dry_run,
         WorkflowSource::Sample => sample_options.dry_run,
         WorkflowSource::Isostat => isostat_dry_run,
+        WorkflowSource::Thermo => thermo_options.dry_run,
     };
 
     Ok(WorkflowArgs {
@@ -1353,6 +1406,7 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
         run_options,
         sample_options,
         isostat_input,
+        thermo_options,
         cluster_output,
         report_output,
         iso_options,
@@ -1525,6 +1579,84 @@ fn parse_script_write_args(args: &[String]) -> Result<ScriptWriteOptions> {
     Ok(options)
 }
 
+fn parse_thermo_args(args: &[String]) -> Result<(ThermoOptions, bool)> {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print_thermo_help();
+        std::process::exit(0);
+    }
+    let engine = args[0].trim().to_ascii_lowercase();
+    if !matches!(engine.as_str(), "orca" | "orca-freq" | "orca-frequency") {
+        return Err(SayukiError::new(format!(
+            "unknown thermo engine {}; currently supported: orca",
+            args[0]
+        )));
+    }
+
+    let mut options = ThermoOptions::default();
+    if let Some(config) = load_config_arg(&args[1..])? {
+        config.apply_thermo(&mut options)?;
+    }
+    let mut quiet = false;
+    let mut index = 1usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_thermo_help();
+                std::process::exit(0);
+            }
+            "--config" => {
+                let _ = parse_value(args, &mut index, "--config")?;
+            }
+            "-i" | "--input" => {
+                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+            }
+            "-o" | "--output" => {
+                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--workdir" => {
+                options.work_root = PathBuf::from(parse_value(args, &mut index, "--workdir")?)
+            }
+            "--log-pattern" => {
+                options.log_pattern = Some(parse_value(args, &mut index, "--log-pattern")?)
+            }
+            "-T" | "--temperature" => {
+                options.temperature =
+                    parse_f64(&parse_value(args, &mut index, "-T")?, "--temperature")?
+            }
+            "--pressure" => {
+                options.pressure_atm =
+                    parse_f64(&parse_value(args, &mut index, "--pressure")?, "--pressure")?
+            }
+            "--freq-scale" | "--frequency-scale" => {
+                options.frequency_scale = parse_f64(
+                    &parse_value(args, &mut index, "--freq-scale")?,
+                    "--freq-scale",
+                )?
+            }
+            "--freq-floor" | "--frequency-floor" | "--low-freq" => {
+                options.frequency_floor_cm = parse_f64(
+                    &parse_value(args, &mut index, "--freq-floor")?,
+                    "--freq-floor",
+                )?
+            }
+            "--symmetry" | "--symmetry-number" => {
+                options.symmetry_number =
+                    parse_usize(&parse_value(args, &mut index, "--symmetry")?, "--symmetry")?
+            }
+            "--dry-run" => options.dry_run = true,
+            "-q" | "--quiet" => quiet = true,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown thermo option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    Ok((options, quiet))
+}
+
 fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
     let mut options = DoctorOptions {
         config_path: config_path_arg(args)?,
@@ -1571,6 +1703,7 @@ fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
                 options.sample_options = Some(sample_options);
             }
             WorkflowSource::Isostat => {}
+            WorkflowSource::Thermo => {}
         }
     }
     Ok(options)
@@ -1666,6 +1799,37 @@ fn cmd_script(args: &[String]) -> Result<()> {
             other
         ))),
     }
+}
+
+fn cmd_thermo(args: &[String]) -> Result<()> {
+    let (options, quiet) = parse_thermo_args(args)?;
+    let result = run_orca_thermo(&options)?;
+    if !quiet {
+        println!(
+            "Thermo source: ORCA RRHO, frames={}, T={} K, P={} atm",
+            result.frame_count, options.temperature, options.pressure_atm
+        );
+        for frame in &result.frames {
+            println!(
+                "Frame {}: G={:.12} H={:.12} ZPE={:.12} S={:.6} from {}",
+                frame.index,
+                frame.properties.g_hartree,
+                frame.properties.h_hartree,
+                frame.properties.zpe_hartree,
+                frame.properties.entropy_j_mol_k,
+                frame.log_path.display()
+            );
+        }
+        if result.dry_run {
+            println!(
+                "Dry run only; thermo output would write {}",
+                result.output_path.display()
+            );
+        } else {
+            println!("Wrote {}", result.output_path.display());
+        }
+    }
+    Ok(())
 }
 
 fn cmd_isostat(args: &[String]) -> Result<()> {
@@ -1967,6 +2131,45 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
                 println!("\nWrote {}", workflow.cluster_output.display());
             }
         }
+        WorkflowSource::Thermo => {
+            if workflow.thermo_options.dry_run {
+                let thermo = run_orca_thermo(&workflow.thermo_options)?;
+                println!("Workflow source: {}", workflow.source.as_str());
+                println!(
+                    "Workflow dry run: thermo would read {} and write {}",
+                    thermo.input_path.display(),
+                    thermo.output_path.display()
+                );
+                print_workflow_isostat_plan(
+                    &workflow.thermo_options.output_path,
+                    &workflow.cluster_output,
+                    workflow.report_output.as_deref(),
+                    &workflow.iso_options,
+                );
+                println!("Dry run only; no thermo or isostat output was written.");
+                return Ok(());
+            }
+            let thermo = run_orca_thermo(&workflow.thermo_options)?;
+            let result = run_isostat(
+                &workflow.thermo_options.output_path,
+                &workflow.cluster_output,
+                &workflow.iso_options,
+            )?;
+            write_optional_report(
+                &workflow.report_output,
+                &result,
+                &workflow.thermo_options.output_path,
+                &workflow.cluster_output,
+                workflow.quiet,
+            )?;
+            if !workflow.quiet {
+                println!("Workflow source: {}", workflow.source.as_str());
+                println!("Thermo wrote {} frame(s)", thermo.frame_count);
+                println!("Wrote {}", workflow.thermo_options.output_path.display());
+                print!("{}", summary_table(&result));
+                println!("\nWrote {}", workflow.cluster_output.display());
+            }
+        }
     }
     Ok(())
 }
@@ -2010,6 +2213,7 @@ fn run() -> Result<()> {
         "recipe" => cmd_recipe(&args[1..]),
         "script" => cmd_script(&args[1..]),
         "isostat" => cmd_isostat(&args[1..]),
+        "thermo" | "shermo" => cmd_thermo(&args[1..]),
         "run" => cmd_run(&args[1..]),
         "sample" => cmd_sample(&args[1..]),
         "workflow" => cmd_workflow(&args[1..]),

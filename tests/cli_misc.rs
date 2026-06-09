@@ -298,10 +298,17 @@ fn cli_recipe_write_orca_freq_dry_runs_workflow() {
 fn cli_recipe_write_final_free_energy_dry_runs_workflow() {
     let dir = temp_dir("cli-recipe-final-free-energy");
     let outputs = dir.join("outputs");
+    let frame_dir = dir.join(".sayukiclus/orca-freq/frame_000001");
     fs::create_dir_all(&outputs).unwrap();
+    fs::create_dir_all(&frame_dir).unwrap();
     fs::write(
-        outputs.join("isomers.free-energy.xyz"),
-        "1\nG=-1.0\nH 0 0 0\n",
+        outputs.join("isomers.orca-freq.xyz"),
+        "3\nE=-76.0\nO 0 0 0\nH 0 0.757 0.586\nH 0 -0.757 0.586\n",
+    )
+    .unwrap();
+    fs::write(
+        frame_dir.join("run.log"),
+        "FINAL SINGLE POINT ENERGY     -76.100000\nVIBRATIONAL FREQUENCIES\n-----------------------\n   0:        0.00 cm**-1\n   1:     1595.00 cm**-1\n   2:     3657.00 cm**-1\n   3:     3756.00 cm**-1\nNORMAL MODES\n",
     )
     .unwrap();
 
@@ -313,7 +320,9 @@ fn cli_recipe_write_final_free_energy_dry_runs_workflow() {
     assert!(output.status.success());
     let config = dir.join("final-free-energy.toml");
     let text = fs::read_to_string(&config).unwrap();
-    assert!(text.contains("source = \"isostat\""));
+    assert!(text.contains("source = \"thermo\""));
+    assert!(text.contains("[thermo]"));
+    assert!(text.contains("input = \"outputs/isomers.orca-freq.xyz\""));
     assert!(text.contains("input = \"outputs/isomers.free-energy.xyz\""));
     assert!(text.contains("energy_key = \"G\""));
     assert!(text.contains("outputs/cluster.free-energy.xyz"));
@@ -330,7 +339,8 @@ fn cli_recipe_write_final_free_energy_dry_runs_workflow() {
         .unwrap();
     assert!(dry_run.status.success());
     let stdout = String::from_utf8_lossy(&dry_run.stdout);
-    assert!(stdout.contains("Workflow source: isostat"));
+    assert!(stdout.contains("Workflow source: thermo"));
+    assert!(stdout.contains("thermo would read outputs/isomers.orca-freq.xyz"));
     assert!(stdout.contains("outputs/isomers.free-energy.xyz"));
     assert!(stdout.contains("outputs/cluster.free-energy.xyz"));
     let _ = fs::remove_dir_all(dir);

@@ -42,6 +42,7 @@ Top-level options:
 | `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization or CREST sampling. |
 | `script` | Write Linux/POSIX wrapper scripts | task file | shell script | You want a repeatable project command around `workflow --config`. |
 | `isostat` | Cluster and sort an ensemble | `isomers.xyz` | `cluster.xyz` | You already have optimized or sampled structures. |
+| `thermo` | Write thermochemistry labels | ORCA frequency XYZ/logs | `isomers.free-energy.xyz` | You want the first built-in Shermo-like ORCA RRHO free-energy write-back. |
 | `run` | Run one job per XYZ frame | `traj.xyz` | `isomers.xyz` | You need xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, or a custom command per frame. |
 | `sample` | Run one sampling engine | `input.xyz` | `sampled.xyz` | You want CREST conformers/rotamers or an ASE-MD sampling script. |
 | `workflow` | Source stage plus `isostat` | `traj.xyz` or `input.xyz` | `cluster.xyz` | You want one command for `run -> isostat` or `sample -> isostat`. |
@@ -99,7 +100,7 @@ Available recipes:
 | `orca-opt` | `orca-opt.toml` | ORCA DFT optimization followed by CREGEN-like `isostat` cleanup. |
 | `orca-sp` | `orca-sp.toml` | ORCA high-level single points followed by CREGEN-like `isostat` cleanup. |
 | `orca-freq` | `orca-freq.toml` | ORCA harmonic frequency checks with electronic-energy cleanup. |
-| `final-free-energy` | `final-free-energy.toml` | Final CREGEN-like cleanup using external `G=` free-energy labels. |
+| `final-free-energy` | `final-free-energy.toml` | ORCA RRHO `G=` write-back followed by final CREGEN-like cleanup. |
 
 Write options:
 
@@ -177,6 +178,38 @@ Recommended scenarios:
 - Fragile reactions or dissociation risk: add `--topology-check filter --topology-reference input.xyz`.
 - Surface or constrained systems: use `--subrmsd-atoms` and possibly `--pca-exclude-atoms` to ignore fixed atoms.
 - High-level single-point ranking: keep thresholds tight and avoid Boltzmann filtering until energies are final.
+
+## `thermo`
+
+`thermo` computes a first Shermo-like thermochemistry pass. The current engine
+is `orca`: it reads ORCA frequency `run.log` files, applies ideal-gas RRHO
+terms, writes `ZPE=`, `U=`, `H=`, `G=`, `S=`, `T=`, `P=`, `freq_scale=`, and
+`thermo_model=RRHO` labels into XYZ comments, and keeps `G` available for
+`isostat --energy-key G`.
+
+This is an independent subset for workflow integration, not full Shermo
+parity. Additional input programs, quasi-harmonic/free-rotor models, and
+validated low-frequency treatments remain future work.
+
+```bash
+sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-energy.xyz
+sayukiclus shermo orca --config final-free-energy.toml --dry-run
+```
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `--config <PATH>` | none | Load `[thermo]` config before CLI overrides. | Use the generated `final-free-energy.toml` recipe. |
+| `-i`, `--input <PATH>` | `outputs/isomers.orca-freq.xyz` | XYZ from the ORCA frequency stage. | Normally produced by `recipe write orca-freq`. |
+| `-o`, `--output <PATH>` | `outputs/isomers.free-energy.xyz` | XYZ with thermochemistry labels. | Feed into `isostat --energy-key G`. |
+| `--workdir <PATH>` | `.sayukiclus/orca-freq` | Work root containing `frame_000001/run.log`, etc. | Match the ORCA frequency stage workdir. |
+| `--log-pattern <TEXT>` | derived from `--workdir` | Log path pattern with `{index}`, `{index:06}`, `{frame}`, or `{source_index}` placeholders. | Use if logs live outside SayukiClus frame directories. |
+| `-T`, `--temperature <K>` | `298.15` | Thermochemistry temperature. | Match the intended standard-state correction. |
+| `--pressure <ATM>` | `1.0` | Ideal-gas pressure. | Use the same pressure across all frames. |
+| `--freq-scale <VALUE>` | `1.0` | Harmonic frequency scale factor. | Apply a method/basis scaling factor when justified. |
+| `--freq-floor <CM-1>` | `0` | Raise positive frequencies below this value before vibrational terms. | Basic low-frequency stabilization; not full quasi-harmonic parity. |
+| `--symmetry <N>` | `1` | Rotational symmetry number. | Set manually for symmetric molecules. |
+| `--dry-run` | false | Parse logs and print the planned write without creating output. | Check labels before overwriting staged files. |
+| `-q`, `--quiet` | false | Suppress per-frame output. | Use in scripts. |
 
 ## `run`
 
@@ -467,6 +500,7 @@ ASE-MD sample scripts receive:
 ```bash
 sayukiclus workflow --source run -i traj.xyz -o cluster.xyz --backend xtb
 sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
+sayukiclus workflow --source thermo -i outputs/isomers.orca-freq.xyz --energy-key G
 sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy-key G
 ```
 
@@ -477,14 +511,14 @@ output, or resource overrides.
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config before CLI overrides. | Preferred for repeatable production runs. |
-| `--source <SOURCE>` | `run` | Select source stage. Accepted values: `run`, `sample`, `isostat`. Aliases include `runner`, `frames`, `sampling`, `crest`, `cluster`, `sort`. | Use `run` for per-frame optimizers; `sample` for CREST/ASE-MD; `isostat` for pure post-processing. |
-| `-i`, `--input <PATH>` | `traj.xyz` for `run`, `input.xyz` for `sample`, `isomers.xyz` for `isostat` | Source input XYZ. | One command can switch source without changing downstream isostat options. |
+| `--source <SOURCE>` | `run` | Select source stage. Accepted values: `run`, `sample`, `thermo`, `isostat`. Aliases include `runner`, `frames`, `sampling`, `crest`, `shermo`, `free-energy`, `cluster`, `sort`. | Use `run` for per-frame optimizers; `sample` for CREST/ASE-MD; `thermo` for ORCA RRHO write-back; `isostat` for pure post-processing. |
+| `-i`, `--input <PATH>` | `traj.xyz` for `run`, `input.xyz` for `sample`, `outputs/isomers.orca-freq.xyz` for `thermo`, `isomers.xyz` for `isostat` | Source input XYZ. | One command can switch source without changing downstream isostat options. |
 | `-o`, `--output <PATH>` | `cluster.xyz` | Final clustered XYZ. | This is not the intermediate ensemble. |
 | `--report <PATH>`, `--report-output <PATH>` | none | Write isostat report. | Recommended for production workflows. |
-| `--isomers-output <PATH>` | `isomers.xyz` | Intermediate output for `--source run`. | Keep optimized structures for later single points. |
+| `--isomers-output <PATH>` | `isomers.xyz` for `run`; `outputs/isomers.free-energy.xyz` for `thermo` | Intermediate output for `--source run` or `--source thermo`. | Keep optimized structures or free-energy-labelled structures for later stages. |
 | `--sample-output <PATH>` | `sampled.xyz` | Intermediate output for `--source sample`. | Keep raw sampled ensemble before clustering. |
 | `--dry-run` | false | Dry-run the source stage. | Check commands without running source jobs. |
-| `--workdir <PATH>` | source-derived | Source work root: `.sayukiclus/run-*` for `run`, `.sayukiclus/sample-*` for `sample`. | Use with `--resume`. |
+| `--workdir <PATH>` | source-derived | Source work root: `.sayukiclus/run-*` for `run`, `.sayukiclus/sample-*` for `sample`, `.sayukiclus/orca-freq` for `thermo`. | Use with `--resume` or to point thermo at ORCA frequency logs. |
 | `--resume` | false | Reuse completed source work where supported. | Continue interrupted workflows. |
 | `--charge <N>` | source-derived | Override source charge. `run` falls back to frame comments or `0`; `sample` follows sample rules. | Passed to run or sample depending on `--source`. |
 | `--uhf <N>` | source-derived | Override source UHF count. `run` derives from multiplicity; `sample` follows sample rules. | Passed to run or sample depending on `--source`. |
@@ -494,6 +528,9 @@ output, or resource overrides.
 
 - All `run` core and backend options when `--source run`.
 - All `sample` options when `--source sample`.
+- Thermochemistry options from `thermo orca` when `--source thermo`, including
+  `--thermo-output`, `--log-pattern`, `-T`, `--pressure`, `--freq-scale`,
+  `--freq-floor`, and `--symmetry`.
 - All `isostat` options for the final clustering stage; with `--source isostat`,
   these are the only active workflow options.
 
@@ -528,7 +565,7 @@ checks and `doctor --no-plan` for no-input server environment checks.
 | `--ase` | false | Also check ASE Python/script availability. | Use before `run --backend ase` or `sample --engine ase-md`. |
 | `--strict` | false | Exit nonzero if any check fails. | Use in CI or server preflight scripts. |
 | `--no-plan` | false | Skip config/input planning checks. | Check binary availability without requiring input files. |
-| `--source <NAME>` | `run` or config | Workflow source for planning checks: `run`, `sample`, or `isostat`. | Check run/sample workflows; `isostat` has no external source plan. |
+| `--source <NAME>` | `run` or config | Workflow source for planning checks: `run`, `sample`, `thermo`, or `isostat`. | Check run/sample workflows; `thermo` and `isostat` have no external source binary plan. |
 | `--engine <NAME>` | `crest` or config | Sample engine when source is `sample`: `crest` or `ase-md`. | Check sampling commands and required scripts. |
 | `--backend <NAME>` | CLI: `generic`; config may override | Backend preset for planning checks. | Use with backend-specific `--*-bin` options. |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB executable for checks. | Verify module wrappers. |

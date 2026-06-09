@@ -59,9 +59,9 @@ setting:
 ```text
 xtb.toml       # xTB preoptimization and first isostat cleanup
 dft-opt.toml   # Gaussian/ORCA optimization for selected candidates
-freq.toml      # ORCA frequency checks; thermochemistry write-back stays external
+freq.toml      # ORCA frequency checks and staged frequency logs
 sp.toml        # high-level single points or special energy parsing
-free-energy.toml  # final cleanup after external G/free-energy write-back
+free-energy.toml  # ORCA RRHO G/free-energy write-back and final cleanup
 crest.toml     # CREST sampling followed by clustering
 ase.toml       # ASE/MLFF bridge experiments
 ```
@@ -182,22 +182,43 @@ Controls ensemble sorting and clustering.
 | `topology_scale` | `bond_scale` | Bond cutoff scale. |
 | `topology_reference` | `reference`, `reference_topology`, `origin` | Reference XYZ for topology filtering. |
 
+### `[thermo]`
+
+Controls `sayukiclus thermo orca` and `workflow --source thermo`. The current
+implementation is a first ORCA RRHO thermochemistry subset: it reads
+`run.log` files from ORCA frequency jobs, writes `ZPE=`, `H=`, and `G=` labels
+into XYZ comments, and leaves complete Shermo parity for later validation.
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `input` | `input_path` | Input XYZ from the ORCA frequency stage. |
+| `output` | `output_path` | Output XYZ with thermochemistry labels. |
+| `workdir` | `work_root` | Work root containing `frame_000001/run.log`, etc. |
+| `log_pattern` | none | Explicit ORCA log path pattern with `{index}`, `{index:06}`, `{frame}`, or `{source_index}` placeholders. |
+| `temperature` | `t` | Thermochemistry temperature in K. |
+| `pressure` | `pressure_atm`, `p` | Ideal-gas pressure in atm. |
+| `freq_scale` | `frequency_scale`, `scale` | Harmonic frequency scale factor. |
+| `freq_floor` | `frequency_floor`, `low_freq` | Raise positive frequencies below this cm-1 value before vibrational terms. |
+| `symmetry` | `symmetry_number`, `sigma` | Rotational symmetry number. |
+| `dry_run` | `dry-run` | Parse logs and print the planned write without creating output. |
+
 ### `[workflow]`
 
 Controls one-command pipelines.
 
 | Key | Aliases | Meaning |
 | --- | --- | --- |
-| `source` | `pipeline` | `run`, `sample`, or `isostat`. |
+| `source` | `pipeline` | `run`, `sample`, `thermo`, or `isostat`. |
 | `output` | `cluster_output` | Final clustered output. |
 | `report` | `report_output`, `report_path` | Final isostat report. |
-| `isomers_output` | `intermediate_output` | Intermediate output for `source = "run"`. |
+| `isomers_output` | `intermediate_output` | Intermediate output for `source = "run"` or `source = "thermo"`. |
 | `sample_output` | `sampled_output` | Intermediate output for `source = "sample"`. |
 
 Other source and isostat options come from `[run]`, `[sample]`, backend
-sections, and `[isostat]`.
-Use `source = "isostat"` when an external Shermo/script step has already
-written corrected free-energy labels into the `[isostat].input` XYZ.
+sections, `[thermo]`, and `[isostat]`.
+Use `source = "thermo"` for the built-in ORCA RRHO write-back followed by
+`isostat`. Use `source = "isostat"` when an external Shermo/script step has
+already written corrected free-energy labels into the `[isostat].input` XYZ.
 
 ### `[scheduler]`
 

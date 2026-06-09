@@ -32,9 +32,12 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   scripts are included.
 - [ ] Phase 5 still needs no-Rust Linux server validation with fake, xTB,
   CREST, and ASE smoke jobs.
-- [ ] Shermo thermochemistry/free-energy replacement is not in scope yet;
-  keep Shermo as an external companion until a dedicated thermochemistry module
-  is designed and validated.
+- [x] First ORCA RRHO thermochemistry/free-energy write-back exists through
+  `sayukiclus thermo orca`, `[thermo]` config, `workflow --source thermo`, and
+  the `final-free-energy` recipe.
+- [ ] Full Shermo thermochemistry/free-energy parity is not complete yet;
+  keep Shermo as an external comparison/companion until broader models and
+  real cases are validated.
 - [ ] Molclus `gentor`/`genmer`-like structure generators remain deferred;
   they should be independent generator modules, not bolted onto `run.rs`.
 - [x] Phase 6 MLFF backend work has started. The current order is a generic
@@ -57,7 +60,8 @@ Current next target:
 - [x] Document no-Rust server validation steps for release binaries and real
   backends.
 - [x] Document deferred `gentor`/`genmer` generator boundaries.
-- [x] Document deferred Shermo/free-energy interop boundaries.
+- [x] Document current ORCA RRHO write-back and remaining Shermo/free-energy
+  interop boundaries.
 - [x] Update README, docs index, user guide, config guide, and CLI reference
   so the recommended entry point is
   `sayukiclus workflow --config sayuki.toml --dry-run`.
@@ -156,16 +160,17 @@ Current next target:
 
 ## Deferred External Tool TODOs
 
-- [ ] Shermo cannot be fully discarded yet. SayukiClus currently extracts
-  electronic energies for clustering, but it does not compute ZPE, thermal
-  corrections, entropy, enthalpy, Gibbs free energy, quasi-harmonic corrections,
-  temperature/pressure variants, or frequency scaling. Until those are designed
-  and validated, Shermo remains the recommended external companion for
-  thermochemistry and free-energy post-processing.
+- [ ] Shermo cannot be fully discarded yet. SayukiClus now computes a first
+  ORCA RRHO subset with ZPE, thermal terms, entropy, enthalpy, Gibbs free
+  energy, temperature/pressure controls, frequency scaling, and a low-frequency
+  floor. Full quasi-harmonic corrections, free-rotor interpolation, broader
+  program support, and real Shermo comparison validation remain pending.
 - [x] Add a Shermo interop plan before attempting replacement: define accepted
   inputs, expected outputs, unit conventions, temperature/pressure controls,
   frequency-scale handling, and how corrected free energies should be written
   back into XYZ comments or reports.
+- [x] Add first `sayukiclus thermo orca` implementation and route it through
+  `[thermo]`, `workflow --source thermo`, and `recipe write final-free-energy`.
 - [ ] Do not treat `--energy-regex` as a Shermo replacement. It can select a
   number from a backend log, but it does not define the thermochemical model
   behind that number.
@@ -420,6 +425,8 @@ sayukiclus isostat --mode cregen
 - [x] Add `sayukiclus recipe write orca-freq`.
 - [x] Add `workflow --source isostat` for pure config-first post-processing.
 - [x] Add `sayukiclus recipe write final-free-energy`.
+- [x] Add `sayukiclus thermo orca` / `sayukiclus shermo orca`.
+- [x] Add `[thermo]` config and `workflow --source thermo`.
 - [x] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
 - [x] Keep generated wrapper scripts Linux/POSIX-only while the packaged
   production target is Linux servers; do not add Windows batch/PowerShell
@@ -459,9 +466,11 @@ sayukiclus isostat --mode cregen
 
 ### Deferred: Shermo And Generator Parity
 
-- [ ] Status: intentionally deferred.
-- [ ] Keep Shermo as an external companion for thermochemistry/free-energy
-  work until SayukiClus has a validated thermochemistry design.
+- [ ] Status: partially implemented for ORCA RRHO, broader parity deferred.
+- [x] Add first independent ORCA RRHO thermochemistry write-back.
+- [ ] Keep Shermo as an external comparison/companion for full
+  thermochemistry/free-energy work until SayukiClus has validated broader
+  thermochemistry behavior.
 - [x] Write a Shermo interop/replacement design document.
 - [x] Define how corrected Gibbs/free energies should interact with
   `isostat` sorting, reports, and XYZ comment keys.

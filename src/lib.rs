@@ -7,6 +7,7 @@ pub mod recipe;
 pub mod run;
 pub mod sample;
 pub mod script;
+pub mod thermo;
 pub mod xyz;
 
 mod taskfile;

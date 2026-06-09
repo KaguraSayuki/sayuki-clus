@@ -49,9 +49,9 @@ project/
 ```text
 xtb.toml       # xTB 粗优化和第一轮 isostat
 dft-opt.toml   # Gaussian/ORCA 优化少量候选
-freq.toml      # ORCA 频率检查；热化学/自由能回写仍交给外部工具
+freq.toml      # ORCA 频率检查和阶段频率日志
 sp.toml        # 高级单点或特殊能量解析
-free-energy.toml  # 外部 G/free-energy 回写后的最终清理
+free-energy.toml  # ORCA RRHO G/free-energy 回写和最终清理
 crest.toml     # CREST sampling 后聚类
 ase.toml       # ASE/MLFF 桥接实验
 ```
@@ -170,22 +170,42 @@ mem = "8G"
 | `topology_scale` | `bond_scale` | 成键判断 scale。 |
 | `topology_reference` | `reference`, `reference_topology`, `origin` | 拓扑过滤参考 XYZ。 |
 
+### `[thermo]`
+
+控制 `sayukiclus thermo orca` 和 `workflow --source thermo`。当前实现是第一版
+ORCA RRHO 热化学子集：读取 ORCA 频率任务的 `run.log`，把 `ZPE=`、`H=` 和
+`G=` 标签写入 XYZ comment；完整 Shermo parity 仍留给后续验证。
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `input` | `input_path` | ORCA 频率阶段的输入 XYZ。 |
+| `output` | `output_path` | 带热化学标签的输出 XYZ。 |
+| `workdir` | `work_root` | 包含 `frame_000001/run.log` 等文件的工作根目录。 |
+| `log_pattern` | 无 | 显式 ORCA 日志路径模板，支持 `{index}`、`{index:06}`、`{frame}` 或 `{source_index}`。 |
+| `temperature` | `t` | 热化学温度，K。 |
+| `pressure` | `pressure_atm`, `p` | 理想气体压力，atm。 |
+| `freq_scale` | `frequency_scale`, `scale` | 谐振频率缩放因子。 |
+| `freq_floor` | `frequency_floor`, `low_freq` | 计算振动项前把低于该 cm-1 阈值的正频率抬高。 |
+| `symmetry` | `symmetry_number`, `sigma` | 转动对称数。 |
+| `dry_run` | `dry-run` | 解析日志并打印计划写入，不创建输出。 |
+
 ### `[workflow]`
 
 控制一键工作流。
 
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
-| `source` | `pipeline` | `run`、`sample` 或 `isostat`。 |
+| `source` | `pipeline` | `run`、`sample`、`thermo` 或 `isostat`。 |
 | `output` | `cluster_output` | 最终聚类输出。 |
 | `report` | `report_output`, `report_path` | 最终 `isostat` 报告。 |
-| `isomers_output` | `intermediate_output` | `source = "run"` 的中间输出。 |
+| `isomers_output` | `intermediate_output` | `source = "run"` 或 `source = "thermo"` 的中间输出。 |
 | `sample_output` | `sampled_output` | `source = "sample"` 的中间输出。 |
 
 其他 source 和 `isostat` 选项来自 `[run]`、`[sample]`、后端配置段和
-`[isostat]`。
-当外部 Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XYZ 时，
-可使用 `source = "isostat"` 做纯后处理。
+`[thermo]`、`[isostat]`。
+使用 `source = "thermo"` 时会先做内置 ORCA RRHO 回写，再做 `isostat`。当外部
+Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XYZ 时，可使用
+`source = "isostat"` 做纯后处理。
 
 ### `[scheduler]`
 

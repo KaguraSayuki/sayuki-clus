@@ -226,6 +226,45 @@ fn cli_workflow_isostat_source_sorts_by_configured_energy_key() {
 }
 
 #[test]
+fn cli_workflow_thermo_source_writes_free_energy_then_isostat() {
+    let dir = temp_dir("cli-workflow-thermo");
+    let outputs = dir.join("outputs");
+    let frame_dir = dir.join(".sayukiclus/orca-freq/frame_000001");
+    let config = dir.join("final-free-energy.toml");
+    fs::create_dir_all(&outputs).unwrap();
+    fs::create_dir_all(&frame_dir).unwrap();
+    fs::write(
+        outputs.join("isomers.orca-freq.xyz"),
+        "3\nE=-76.0\nO 0 0 0\nH 0 0.757 0.586\nH 0 -0.757 0.586\n",
+    )
+    .unwrap();
+    fs::write(
+        frame_dir.join("run.log"),
+        "FINAL SINGLE POINT ENERGY     -76.100000\nVIBRATIONAL FREQUENCIES\n-----------------------\n   0:        0.00 cm**-1\n   1:     1595.00 cm**-1\n   2:     3657.00 cm**-1\n   3:     3756.00 cm**-1\nNORMAL MODES\n",
+    )
+    .unwrap();
+    fs::write(
+        &config,
+        "[workflow]\nsource = \"thermo\"\noutput = \"outputs/cluster.free-energy.xyz\"\nisomers_output = \"outputs/isomers.free-energy.xyz\"\n\n[thermo]\ninput = \"outputs/isomers.orca-freq.xyz\"\noutput = \"outputs/isomers.free-energy.xyz\"\nworkdir = \".sayukiclus/orca-freq\"\n\n[isostat]\nmode = \"cregen\"\nenergy_key = \"G\"\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .args(["workflow", "--config", "final-free-energy.toml", "-q"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let keys = vec!["G".to_string()];
+    let thermo = read_xyz(outputs.join("isomers.free-energy.xyz"), Some(&keys)).unwrap();
+    assert_eq!(thermo.len(), 1);
+    assert!(thermo[0].metadata.contains_key("G"));
+    let cluster = read_xyz(outputs.join("cluster.free-energy.xyz"), Some(&keys)).unwrap();
+    assert_eq!(cluster.len(), 1);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_workflow_runs_batch_then_isostat() {
     let dir = temp_dir("cli-workflow");
     let traj = dir.join("traj.xyz");

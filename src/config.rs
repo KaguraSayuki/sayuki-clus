@@ -5,6 +5,7 @@ use crate::run::{parse_frame_list, parse_run_scheduler, EnergyUnit, RunBackend, 
 use crate::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
 };
+use crate::thermo::ThermoOptions;
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
 use std::fs;
@@ -579,6 +580,40 @@ impl SayukiConfig {
             if options.topology_mode == TopologyMode::Off {
                 options.topology_mode = TopologyMode::Filter;
             }
+        }
+        Ok(())
+    }
+
+    pub fn apply_thermo(&self, options: &mut ThermoOptions) -> Result<()> {
+        if let Some(value) = self.path("thermo", &["input", "input_path"])? {
+            options.input_path = value;
+        }
+        if let Some(value) = self.path("thermo", &["output", "output_path"])? {
+            options.output_path = value;
+        }
+        if let Some(value) = self.path("thermo", &["workdir", "work_root"])? {
+            options.work_root = value;
+        }
+        if let Some(value) = self.string("thermo", &["log_pattern"])? {
+            options.log_pattern = Some(value);
+        }
+        if let Some(value) = self.f64("thermo", &["temperature", "t"])? {
+            options.temperature = value;
+        }
+        if let Some(value) = self.f64("thermo", &["pressure", "pressure_atm", "p"])? {
+            options.pressure_atm = value;
+        }
+        if let Some(value) = self.f64("thermo", &["freq_scale", "frequency_scale", "scale"])? {
+            options.frequency_scale = value;
+        }
+        if let Some(value) = self.f64("thermo", &["freq_floor", "frequency_floor", "low_freq"])? {
+            options.frequency_floor_cm = value;
+        }
+        if let Some(value) = self.usize("thermo", &["symmetry", "symmetry_number", "sigma"])? {
+            options.symmetry_number = value;
+        }
+        if let Some(value) = self.bool("thermo", &["dry_run", "dry-run"])? {
+            options.dry_run = value;
         }
         Ok(())
     }

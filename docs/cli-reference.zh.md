@@ -39,6 +39,7 @@
 | `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化或 CREST 采样。 |
 | `script` | 写入 Linux/POSIX wrapper 脚本 | 任务文件 | shell 脚本 | 想把 `workflow --config` 固定成一个项目命令。 |
 | `isostat` | 对构象集合聚类、排序、筛选 | `isomers.xyz` | `cluster.xyz` | 已经有优化或采样后的 multi-frame XYZ。 |
+| `thermo` | 写回热化学标签 | ORCA 频率 XYZ/log | `isomers.free-energy.xyz` | 需要内置的第一版 Shermo-like ORCA RRHO 自由能回写。 |
 | `run` | 对每个 XYZ frame 跑一次外部程序 | `traj.xyz` | `isomers.xyz` | 逐帧调用 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE 或自定义命令。 |
 | `sample` | 调用一个采样引擎 | `input.xyz` | `sampled.xyz` | 调用 CREST 采样，或用 ASE-MD 脚本生成构象。 |
 | `workflow` | source stage 加 `isostat` | `traj.xyz` 或 `input.xyz` | `cluster.xyz` | 一条命令完成 `run -> isostat` 或 `sample -> isostat`。 |
@@ -95,7 +96,7 @@ sayukiclus recipe write xtb-preopt --print
 | `orca-opt` | `orca-opt.toml` | ORCA DFT 优化后接 CREGEN-like `isostat` 清理。 |
 | `orca-sp` | `orca-sp.toml` | ORCA 高等级单点后接 CREGEN-like `isostat` 清理。 |
 | `orca-freq` | `orca-freq.toml` | ORCA 谐振频率检查，收集电子能阶段结果。 |
-| `final-free-energy` | `final-free-energy.toml` | 使用外部 `G=` 自由能标签做最终 CREGEN-like 清理。 |
+| `final-free-energy` | `final-free-energy.toml` | ORCA RRHO 写回 `G=` 后做最终 CREGEN-like 清理。 |
 
 写入选项：
 
@@ -172,6 +173,36 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 - 担心断键或异构化：加 `--topology-check filter --topology-reference input.xyz`。
 - 表面/约束体系：用 `--subrmsd-atoms`，必要时再用 `--pca-exclude-atoms`。
 - 高级别单点排序：阈值保持较紧；不要过早用 Boltzmann 权重删结构。
+
+## `thermo`
+
+`thermo` 执行第一版 Shermo-like 热化学计算。当前 engine 是 `orca`：读取 ORCA
+频率任务的 `run.log`，按理想气体 RRHO 项计算，并把 `ZPE=`、`U=`、`H=`、
+`G=`、`S=`、`T=`、`P=`、`freq_scale=` 和 `thermo_model=RRHO` 等标签写入
+XYZ comment。后续 `isostat --energy-key G` 就可以按自由能排序。
+
+这是为了打通工作流的独立子集，不是完整 Shermo parity。更多输入程序、
+quasi-harmonic/free-rotor 模型和经过验证的低频处理仍是后续工作。
+
+```bash
+sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-energy.xyz
+sayukiclus shermo orca --config final-free-energy.toml --dry-run
+```
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--config <PATH>` | 无 | 先加载 `[thermo]` 配置，再用 CLI 覆盖。 | 使用 `final-free-energy.toml` 配方。 |
+| `-i`, `--input <PATH>` | `outputs/isomers.orca-freq.xyz` | ORCA 频率阶段得到的 XYZ。 | 通常来自 `recipe write orca-freq`。 |
+| `-o`, `--output <PATH>` | `outputs/isomers.free-energy.xyz` | 带热化学标签的 XYZ。 | 后续交给 `isostat --energy-key G`。 |
+| `--workdir <PATH>` | `.sayukiclus/orca-freq` | 包含 `frame_000001/run.log` 等日志的工作根目录。 | 与 ORCA 频率阶段 workdir 一致。 |
+| `--log-pattern <TEXT>` | 由 `--workdir` 派生 | 日志路径模板，支持 `{index}`、`{index:06}`、`{frame}` 或 `{source_index}`。 | 日志不在 SayukiClus frame 目录中时使用。 |
+| `-T`, `--temperature <K>` | `298.15` | 热化学温度。 | 与目标标准态校正一致。 |
+| `--pressure <ATM>` | `1.0` | 理想气体压力。 | 所有 frame 保持同一压力。 |
+| `--freq-scale <VALUE>` | `1.0` | 谐振频率缩放因子。 | 方法/基组有合理缩放因子时使用。 |
+| `--freq-floor <CM-1>` | `0` | 对低于阈值的正频率抬高后再计算振动项。 | 基础低频稳定化；不等同完整 quasi-harmonic parity。 |
+| `--symmetry <N>` | `1` | 转动对称数。 | 对称分子需要手动设置。 |
+| `--dry-run` | false | 解析日志并打印计划写入，不生成输出。 | 覆盖阶段文件前检查标签。 |
+| `-q`, `--quiet` | false | 不打印每个 frame。 | 批处理脚本。 |
 
 ## `run`
 
@@ -449,6 +480,7 @@ ASE-MD sample 脚本会收到：
 ```bash
 sayukiclus workflow --source run -i traj.xyz -o cluster.xyz --backend xtb
 sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
+sayukiclus workflow --source thermo -i outputs/isomers.orca-freq.xyz --energy-key G
 sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy-key G
 ```
 
@@ -458,14 +490,14 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 可复用生产流程建议用配置。 |
-| `--source <SOURCE>` | `run` | source stage；可选值：`run`、`sample`、`isostat`；别名包括 `runner`, `frames`, `sampling`, `crest`, `cluster`, `sort`。 | 逐帧优化用 `run`，CREST/ASE-MD 采样用 `sample`，纯后处理用 `isostat`。 |
-| `-i`, `--input <PATH>` | run 为 `traj.xyz`，sample 为 `input.xyz`，isostat 为 `isomers.xyz` | source 输入 XYZ。 | 不改后处理参数即可切换 source。 |
+| `--source <SOURCE>` | `run` | source stage；可选值：`run`、`sample`、`thermo`、`isostat`；别名包括 `runner`, `frames`, `sampling`, `crest`, `shermo`, `free-energy`, `cluster`, `sort`。 | 逐帧优化用 `run`，CREST/ASE-MD 采样用 `sample`，ORCA RRHO 回写用 `thermo`，纯后处理用 `isostat`。 |
+| `-i`, `--input <PATH>` | run 为 `traj.xyz`，sample 为 `input.xyz`，thermo 为 `outputs/isomers.orca-freq.xyz`，isostat 为 `isomers.xyz` | source 输入 XYZ。 | 不改后处理参数即可切换 source。 |
 | `-o`, `--output <PATH>` | `cluster.xyz` | 最终聚类输出，不是中间集合。 | 正式结果文件。 |
 | `--report <PATH>`, `--report-output <PATH>` | 无 | 写 `isostat` 报告。 | 正式工作流建议开启。 |
-| `--isomers-output <PATH>` | `isomers.xyz` | `--source run` 的中间输出。 | 保留优化后结构，便于后续单点。 |
+| `--isomers-output <PATH>` | run 为 `isomers.xyz`；thermo 为 `outputs/isomers.free-energy.xyz` | `--source run` 或 `--source thermo` 的中间输出。 | 保留优化后结构，或保留写回自由能标签的结构。 |
 | `--sample-output <PATH>` | `sampled.xyz` | `--source sample` 的中间输出。 | 保留原始采样集合。 |
 | `--dry-run` | false | source stage dry-run。 | 检查命令但不执行外部程序。 |
-| `--workdir <PATH>` | 由 source 派生 | source 工作目录：`run` 为 `.sayukiclus/run-*`，`sample` 为 `.sayukiclus/sample-*`。 | 配合 `--resume`。 |
+| `--workdir <PATH>` | 由 source 派生 | source 工作目录：`run` 为 `.sayukiclus/run-*`，`sample` 为 `.sayukiclus/sample-*`，`thermo` 为 `.sayukiclus/orca-freq`。 | 配合 `--resume`，或让 thermo 指向 ORCA 频率日志。 |
 | `--resume` | false | 复用已完成 source 工作。 | 中断后继续。 |
 | `--charge <N>` | 由 source 派生 | 覆盖 source 电荷；`run` 从 frame comment 或 `0` 回退，`sample` 按 sample 规则处理。 | 根据 `--source` 传给 run 或 sample。 |
 | `--uhf <N>` | 由 source 派生 | 覆盖 source UHF 数；`run` 从 multiplicity 派生，`sample` 按 sample 规则处理。 | 根据 `--source` 传给 run 或 sample。 |
@@ -475,6 +507,8 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 
 - `--source run` 时的所有 `run` 核心和 backend 选项。
 - `--source sample` 时的所有 `sample` 选项。
+- `--source thermo` 时的热化学选项，包括 `--thermo-output`、`--log-pattern`、
+  `-T`、`--pressure`、`--freq-scale`、`--freq-floor` 和 `--symmetry`。
 - 最终聚类阶段的所有 `isostat` 选项；`--source isostat` 时只启用这些后处理选项。
 
 如果中间 `isomers.xyz` 或 `sampled.xyz` 需要人工检查、删改或重命名，建议分开跑
@@ -506,7 +540,7 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 | `--ase` | false | 额外检查 ASE Python/脚本可用性。 | 跑 `run --backend ase` 或 `sample --engine ase-md` 前使用。 |
 | `--strict` | false | 有失败检查就非零退出。 | CI 或服务器 preflight。 |
 | `--no-plan` | false | 跳过 config/input planning。 | 只检查可执行程序是否存在。 |
-| `--source <NAME>` | `run` 或 config | planning check 使用的 workflow source：`run`、`sample` 或 `isostat`。 | 检查 run/sample workflow；`isostat` 不需要外部 source plan。 |
+| `--source <NAME>` | `run` 或 config | planning check 使用的 workflow source：`run`、`sample`、`thermo` 或 `isostat`。 | 检查 run/sample workflow；`thermo` 和 `isostat` 不需要外部 source binary plan。 |
 | `--engine <NAME>` | `crest` 或 config | source 为 `sample` 时的采样引擎：`crest` 或 `ase-md`。 | 检查采样命令和必需脚本。 |
 | `--backend <NAME>` | CLI 为 `generic`；config 可覆盖 | planning check 使用的 backend。 | 搭配各 `--*-bin` 检查 wrapper。 |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB 可执行程序。 | 检查 module wrapper。 |

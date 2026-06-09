@@ -49,7 +49,7 @@ impl Recipe {
             Self::OrcaOpt => "ORCA DFT optimization followed by CREGEN-like isostat cleanup",
             Self::OrcaSp => "ORCA high-level single points followed by CREGEN-like isostat cleanup",
             Self::OrcaFreq => "ORCA frequency checks with electronic-energy cleanup",
-            Self::FinalFreeEnergy => "Final CREGEN-like cleanup using external free-energy labels",
+            Self::FinalFreeEnergy => "ORCA RRHO free-energy write-back followed by final cleanup",
         }
     }
 
@@ -347,9 +347,8 @@ const ORCA_FREQ_RECIPE: &str = r#"# SayukiClus recipe: orca-freq
 # Review with:
 #   sayukiclus workflow --config orca-freq.toml --dry-run
 #
-# Note: SayukiClus does not parse ORCA thermochemistry or replace Shermo here.
-# The XYZ energy remains the parsed ORCA electronic energy; use an external
-# Shermo/script step to write corrected free energies back into XYZ comments.
+# Note: this stage keeps the parsed ORCA electronic energy. Use the
+# final-free-energy recipe afterward to compute ORCA RRHO G= labels.
 
 [workflow]
 source = "run"
@@ -396,22 +395,34 @@ kind = "local"
 "#;
 
 const FINAL_FREE_ENERGY_RECIPE: &str = r#"# SayukiClus recipe: final-free-energy
-# Purpose: perform the final CREGEN-like cleanup after an external Shermo/script
-# step has written corrected Gibbs/free-energy labels into XYZ comments.
+# Purpose: compute Shermo-like RRHO thermochemistry from ORCA frequency logs,
+# write G= free-energy labels, then perform final CREGEN-like cleanup.
 #
 # Before running this recipe, prepare:
-#   outputs/isomers.free-energy.xyz
+#   outputs/isomers.orca-freq.xyz
+#   .sayukiclus/orca-freq/frame_*/run.log
 #
-# Expected comment label:
+# The thermo stage writes comment labels such as:
 #   G=-123.456789
 #
 # Review with:
 #   sayukiclus workflow --config final-free-energy.toml --dry-run
 
 [workflow]
-source = "isostat"
+source = "thermo"
 output = "outputs/cluster.free-energy.xyz"
+isomers_output = "outputs/isomers.free-energy.xyz"
 report = "outputs/isostat.free-energy.txt"
+
+[thermo]
+input = "outputs/isomers.orca-freq.xyz"
+output = "outputs/isomers.free-energy.xyz"
+workdir = ".sayukiclus/orca-freq"
+temperature = 298.15
+pressure = 1.0
+freq_scale = 1.0
+# freq_floor = 100.0
+# symmetry = 1
 
 [isostat]
 input = "outputs/isomers.free-energy.xyz"
@@ -492,7 +503,8 @@ mod tests {
         assert!(recipe_text(Recipe::OrcaFreq).contains("orca-freq.inp"));
         assert!(recipe_text(Recipe::OrcaFreq).contains("Freq XYZFILE"));
         assert!(recipe_text(Recipe::OrcaFreq).contains("[scheduler]"));
-        assert!(recipe_text(Recipe::FinalFreeEnergy).contains("source = \"isostat\""));
+        assert!(recipe_text(Recipe::FinalFreeEnergy).contains("source = \"thermo\""));
+        assert!(recipe_text(Recipe::FinalFreeEnergy).contains("[thermo]"));
         assert!(recipe_text(Recipe::FinalFreeEnergy).contains("energy_key = \"G\""));
         assert!(recipe_text(Recipe::FinalFreeEnergy).contains("outputs/isomers.free-energy.xyz"));
     }

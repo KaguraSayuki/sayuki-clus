@@ -224,12 +224,15 @@ Current boundary:
 
 - SayukiClus can extract electronic energies from backend logs and use them for
   clustering, ranking, Boltzmann weights, and reports.
-- This is not equivalent to Shermo-style thermochemistry. A real replacement
-  would need validated handling for frequency data, ZPE, thermal corrections,
-  entropy, enthalpy, Gibbs free energy, quasi-harmonic corrections, scaling
-  factors, temperature, pressure, and method-dependent conventions.
-- Until that design exists and is tested against real cases, keep Shermo as an
-  external companion tool rather than treating `--energy-regex` or Gaussian log
+- SayukiClus now has a first independent ORCA RRHO write-back path through
+  `thermo orca`: it reads ORCA frequency logs and writes `ZPE=`, `H=`, and
+  `G=` labels for downstream `isostat --energy-key G`.
+- This is still not full Shermo-style thermochemistry. Broader replacement
+  needs validated handling for additional input programs, quasi-harmonic
+  corrections, free-rotor interpolation, method-dependent conventions, and
+  real comparison cases.
+- Until that broader validation exists, keep Shermo as an external comparison
+  or companion tool rather than treating `--energy-regex` or generic log
   parsing as a free-energy workflow.
 - Future interop should define how corrected energies are imported back into
   SayukiClus, likely through explicit XYZ comment keys and report columns rather

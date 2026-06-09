@@ -115,11 +115,14 @@ Additional developer and roadmap notes:
 - `recipe`: list and write named multi-stage workflow recipes.
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
+- `thermo`: compute a first Shermo-like ORCA RRHO thermochemistry pass and
+  write `ZPE=`, `H=`, and `G=` labels into XYZ comments.
 - `run`: split `traj.xyz`, run a generic command or backend preset per frame,
   and collect `isomers.xyz`.
 - `sample`: run CREST-style sampling or an ASE-MD bridge and collect
   `sampled.xyz`.
-- `workflow`: run `run -> isostat` or `sample -> isostat` in one command.
+- `workflow`: run `run -> isostat`, `sample -> isostat`, `thermo -> isostat`,
+  or pure `isostat` in one command.
 - `inspect`: summarize previous `.sayukiclus/run-*` directories.
 - `doctor`: check config, paths, platform, run/sample planning, and external
   backend availability.
@@ -154,13 +157,16 @@ Implemented highlights:
   `run --append`
 - standalone `sample` command with CREST conformer/rotamer collection and an
   ASE-MD sampling bridge
+- first ORCA frequency thermochemistry path through `thermo orca`, including
+  RRHO-style `G=` label write-back for final free-energy sorting
 - Linux release packaging and installer scripts for servers without Rust
 
 Planned or deferred:
 
 - real server validation for release binaries, xTB, CREST, and ASE
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
-- Shermo/thermochemistry import or free-energy write-back implementation
+- full Shermo parity, additional log formats, and richer quasi-harmonic/free
+  rotor thermochemistry models
 - Molclus `gentor`/`genmer`-like generators as independent modules
 
 The previous Python prototype is kept under `reference/python/` for comparison

@@ -154,9 +154,51 @@ output = "cluster.dft.xyz"
 ```
 
 To use ORCA for that stage, change `[run].backend` to `orca` and adjust the
-`[orca]` section. For post-HF, TDDFT, thermochemistry, or state-specific
+`[orca]` section. For post-HF, TDDFT, ONIOM, or state-specific electronic
 energies, confirm the target value in the backend log and override
-`energy_regex` when needed.
+`energy_regex` when needed. For ORCA frequency thermochemistry, use the
+`thermo`/`final-free-energy` path below instead of treating a regex capture as
+a free-energy model.
+
+ORCA frequency thermochemistry:
+
+```toml
+[thermo]
+input = "outputs/isomers.orca-freq.xyz"
+output = "outputs/isomers.free-energy.xyz"
+workdir = ".sayukiclus/orca-freq"
+temperature = 298.15
+pressure = 1.0
+freq_scale = 1.0
+# freq_floor = 100.0
+# symmetry = 1
+
+[isostat]
+mode = "cregen"
+energy_key = "G"
+energy_window = 3.0
+rmsd_thresh = 0.20
+report = "outputs/isostat.free-energy.txt"
+
+[workflow]
+source = "thermo"
+output = "outputs/cluster.free-energy.xyz"
+isomers_output = "outputs/isomers.free-energy.xyz"
+```
+
+The staged command flow is:
+
+```bash
+sayukiclus recipe write orca-freq -o freq.toml
+sayukiclus workflow --config freq.toml
+sayukiclus recipe write final-free-energy -o free-energy.toml
+sayukiclus workflow --config free-energy.toml --dry-run
+sayukiclus workflow --config free-energy.toml
+```
+
+This computes an independent Shermo-like ORCA RRHO subset and writes `G=`
+labels for final sorting. It is not full Shermo parity; additional programs
+and richer low-frequency/quasi-harmonic models are still future work.
 
 CREST sampling:
 
@@ -530,6 +572,7 @@ on the server and do not have input files ready yet.
   still pending.
 - CREST sampling is invoked externally; SayukiClus does not reimplement
   iMTD-GC.
-- Shermo-style thermochemistry and Gibbs/free-energy replacement is deferred.
+- The first ORCA RRHO thermochemistry write-back exists through `thermo orca`;
+  full Shermo parity and broader thermochemistry models are still deferred.
 - Molclus `gentor`/`genmer` style generators are deferred.
 - MAPLE support is deferred while MAPLE is still changing quickly.
