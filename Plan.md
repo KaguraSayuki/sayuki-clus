@@ -410,8 +410,8 @@ sayukiclus isostat --mode cregen
 - [x] Add `sayukiclus init --template xtb`.
 - [x] Add `sayukiclus init --template crest`.
 - [x] Add `sayukiclus init --template ase`.
-- [ ] Add `sayukiclus recipe list`.
-- [ ] Add `sayukiclus recipe write xtb-preopt`.
+- [x] Add `sayukiclus recipe list`.
+- [x] Add `sayukiclus recipe write xtb-preopt`.
 - [ ] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
 - [ ] Acceptance gate: a new user can start from an example config, dry-run it,
   and launch a workflow without reading a long CLI command first.

@@ -36,6 +36,7 @@
 | 命令 | 主要作用 | 常见输入 | 常见输出 | 适合场景 |
 | --- | --- | --- | --- | --- |
 | `init` | 写入起始任务文件 | template 名 | `sayuki.toml` | 想从配置模板开始，而不是手写长 CLI 命令。 |
+| `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化。 |
 | `isostat` | 对构象集合聚类、排序、筛选 | `isomers.xyz` | `cluster.xyz` | 已经有优化或采样后的 multi-frame XYZ。 |
 | `run` | 对每个 XYZ frame 跑一次外部程序 | `traj.xyz` | `isomers.xyz` | 逐帧调用 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE 或自定义命令。 |
 | `sample` | 调用一个采样引擎 | `input.xyz` | `sampled.xyz` | 调用 CREST 采样，或用 ASE-MD 脚本生成构象。 |
@@ -66,6 +67,32 @@ sayukiclus init ase --print
 ```bash
 sayukiclus workflow --config sayuki.toml --dry-run
 ```
+
+## `recipe`
+
+`recipe` 管理命名任务文件配方。它比 `init` 模板更具体：会带上阶段名称、输出命
+名、workdir 命名和推荐审核流程。
+
+```bash
+sayukiclus recipe list
+sayukiclus recipe write xtb-preopt
+sayukiclus recipe write xtb-preopt -o xtb.toml
+sayukiclus recipe write xtb-preopt --print
+```
+
+当前配方：
+
+| Recipe | 默认输出 | 用途 |
+| --- | --- | --- |
+| `xtb-preopt` | `xtb-preopt.toml` | xTB 预优化后接 CREGEN-like `isostat` 清理。 |
+
+写入选项：
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `-o`, `--output <PATH>` | recipe 默认值 | 输出任务文件。 | 项目中可用 `xtb.toml` 这类阶段名。 |
+| `--force` | false | 覆盖已有输出文件。 | 只在确认本地修改不需要保留后使用。 |
+| `--print`, `--stdout` | false | 只打印配方，不写文件。 | 预览或交给其他命令处理。 |
 
 ## `isostat`
 

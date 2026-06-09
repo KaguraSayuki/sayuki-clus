@@ -39,6 +39,7 @@ Top-level options:
 | Command | Main purpose | Typical input | Typical output | Use when |
 | --- | --- | --- | --- | --- |
 | `init` | Write a starter task file | template name | `sayuki.toml` | You want to start from config-first templates instead of a long CLI command. |
+| `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization. |
 | `isostat` | Cluster and sort an ensemble | `isomers.xyz` | `cluster.xyz` | You already have optimized or sampled structures. |
 | `run` | Run one job per XYZ frame | `traj.xyz` | `isomers.xyz` | You need xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, or a custom command per frame. |
 | `sample` | Run one sampling engine | `input.xyz` | `sampled.xyz` | You want CREST conformers/rotamers or an ASE-MD sampling script. |
@@ -69,6 +70,33 @@ After writing a template, edit paths and backend settings, then run:
 ```bash
 sayukiclus workflow --config sayuki.toml --dry-run
 ```
+
+## `recipe`
+
+`recipe` manages named task-file recipes. Recipes are more specific than
+`init` templates: they encode a stage name, output naming, workdir naming, and
+recommended review flow.
+
+```bash
+sayukiclus recipe list
+sayukiclus recipe write xtb-preopt
+sayukiclus recipe write xtb-preopt -o xtb.toml
+sayukiclus recipe write xtb-preopt --print
+```
+
+Available recipes:
+
+| Recipe | Default output | Purpose |
+| --- | --- | --- |
+| `xtb-preopt` | `xtb-preopt.toml` | xTB preoptimization followed by CREGEN-like `isostat` cleanup. |
+
+Write options:
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `-o`, `--output <PATH>` | recipe default | Output task file. | Use stage names such as `xtb.toml` when organizing a project. |
+| `--force` | false | Overwrite an existing output file. | Use only after reviewing local edits. |
+| `--print`, `--stdout` | false | Print the recipe instead of writing a file. | Preview or pipe into another command. |
 
 ## `isostat`
 

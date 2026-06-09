@@ -3,6 +3,7 @@ pub mod doctor;
 pub mod error;
 pub mod init;
 pub mod isostat;
+pub mod recipe;
 pub mod run;
 pub mod sample;
 pub mod xyz;

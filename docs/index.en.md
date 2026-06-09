@@ -39,10 +39,11 @@ interop design.
 - `.sayukiclus/`: local work directories and frame logs.
 
 Treat `sayuki.toml` as the project task file. Start with
-`sayukiclus init --template xtb`, then use
-`sayukiclus workflow --config sayuki.toml --dry-run` to review the plan and
-`sayukiclus workflow --config sayuki.toml` for the real run. Long CLI forms
-are mainly for one-off overrides, smoke tests, debugging, and wrapper scripts.
+`sayukiclus init --template xtb` or
+`sayukiclus recipe write xtb-preopt`, then use
+`sayukiclus workflow --config <task-file> --dry-run` to review the plan and
+`sayukiclus workflow --config <task-file>` for the real run. Long CLI forms are
+mainly for one-off overrides, smoke tests, debugging, and wrapper scripts.
 
 ## Development Notes
 

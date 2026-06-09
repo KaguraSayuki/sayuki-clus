@@ -5,6 +5,9 @@ use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_isostat_mode, run_isostat, summary_table,
     write_report, IsostatOptions, TopologyMode,
 };
+use sayuki_clus::recipe::{
+    recipe_list_table, recipe_text, write_recipe, Recipe, RecipeWriteOptions,
+};
 use sayuki_clus::run::{
     inspect_run, inspect_table, parse_frame_list, parse_run_scheduler, plan_batch, plan_table,
     run_batch_detailed, run_worker, scheduler_plan_table, EnergyUnit, RunBackend, RunBatchMode,
@@ -21,7 +24,7 @@ use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  init      Write a starter sayuki.toml task file\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  init      Write a starter sayuki.toml task file\n  recipe   List and write named workflow recipes\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -79,6 +82,12 @@ fn print_doctor_help() {
 fn print_init_help() {
     println!(
         "USAGE:\n  sayukiclus init [TEMPLATE] [OPTIONS]\n\nOPTIONS:\n      --template <NAME>       Template: xtb, crest, ase [default: xtb]\n  -o, --output <PATH>         Output config path [default: sayuki.toml]\n      --force                 Overwrite an existing output file\n      --print                 Print template to stdout instead of writing a file\n  -h, --help                  Show this help\n\nEXAMPLES:\n  sayukiclus init --template xtb\n  sayukiclus init crest -o crest.toml\n  sayukiclus init ase --print"
+    );
+}
+
+fn print_recipe_help() {
+    println!(
+        "USAGE:\n  sayukiclus recipe <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  list                    List available recipes\n  write <NAME>            Write a recipe task file\n\nWRITE OPTIONS:\n  -o, --output <PATH>     Output config path [default: <recipe>.toml]\n      --force             Overwrite an existing output file\n      --print             Print recipe to stdout instead of writing a file\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus recipe list\n  sayukiclus recipe write xtb-preopt\n  sayukiclus recipe write xtb-preopt -o xtb.toml\n  sayukiclus recipe write xtb-preopt --print"
     );
 }
 
@@ -1405,6 +1414,51 @@ fn parse_init_args(args: &[String]) -> Result<InitOptions> {
     Ok(options)
 }
 
+fn parse_recipe_write_args(args: &[String]) -> Result<RecipeWriteOptions> {
+    let mut recipe = None;
+    let mut output_path = None;
+    let mut force = false;
+    let mut print_stdout = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_recipe_help();
+                std::process::exit(0);
+            }
+            "--recipe" => {
+                recipe = Some(Recipe::parse(&parse_value(args, &mut index, "--recipe")?)?)
+            }
+            "-o" | "--output" => {
+                output_path = Some(PathBuf::from(parse_value(args, &mut index, "--output")?))
+            }
+            "--force" => force = true,
+            "--print" | "--stdout" => print_stdout = true,
+            other if !other.starts_with('-') && recipe.is_none() => {
+                recipe = Some(Recipe::parse(other)?)
+            }
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown recipe write option: {}",
+                    other
+                )));
+            }
+        }
+        index += 1;
+    }
+
+    let recipe = recipe.ok_or_else(|| {
+        SayukiError::new("recipe write requires a recipe name; run 'sayukiclus recipe list'")
+    })?;
+    let output_path = output_path.unwrap_or_else(|| PathBuf::from(recipe.default_output()));
+    Ok(RecipeWriteOptions {
+        recipe,
+        output_path,
+        force,
+        print_stdout,
+    })
+}
+
 fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
     let mut options = DoctorOptions {
         config_path: config_path_arg(args)?,
@@ -1463,6 +1517,50 @@ fn cmd_init(args: &[String]) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn cmd_recipe(args: &[String]) -> Result<()> {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print_recipe_help();
+        return Ok(());
+    }
+
+    match args[0].as_str() {
+        "list" => {
+            if args.len() > 1 {
+                return Err(SayukiError::new(format!(
+                    "unknown recipe list option: {}",
+                    args[1]
+                )));
+            }
+            print!("{}", recipe_list_table());
+            Ok(())
+        }
+        "write" => {
+            let options = parse_recipe_write_args(&args[1..])?;
+            if options.print_stdout {
+                print!("{}", recipe_text(options.recipe));
+                return Ok(());
+            }
+            let result = write_recipe(&options)?;
+            if result.written {
+                println!(
+                    "Wrote {} recipe to {}",
+                    result.recipe.name(),
+                    result.output_path.display()
+                );
+                println!(
+                    "Review with: sayukiclus workflow --config {} --dry-run",
+                    result.output_path.display()
+                );
+            }
+            Ok(())
+        }
+        other => Err(SayukiError::new(format!(
+            "unknown recipe subcommand: {}",
+            other
+        ))),
+    }
 }
 
 fn cmd_isostat(args: &[String]) -> Result<()> {
@@ -1774,6 +1872,7 @@ fn run() -> Result<()> {
     }
     match args[0].as_str() {
         "init" => cmd_init(&args[1..]),
+        "recipe" => cmd_recipe(&args[1..]),
         "isostat" => cmd_isostat(&args[1..]),
         "run" => cmd_run(&args[1..]),
         "sample" => cmd_sample(&args[1..]),

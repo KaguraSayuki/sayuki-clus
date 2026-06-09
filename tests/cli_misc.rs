@@ -97,6 +97,84 @@ fn cli_init_prints_ase_template_without_writing() {
 }
 
 #[test]
+fn cli_recipe_lists_available_recipes() {
+    let output = Command::new(bin())
+        .args(["recipe", "list"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("xtb-preopt"));
+    assert!(stdout.contains("xtb-preopt.toml"));
+}
+
+#[test]
+fn cli_recipe_write_xtb_preopt_and_refuses_overwrite() {
+    let dir = temp_dir("cli-recipe-write");
+    fs::write(dir.join("traj.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "xtb-preopt"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let config = dir.join("xtb-preopt.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(text.contains("outputs/cluster.xtb.xyz"));
+    assert!(text.contains("workdir = \".sayukiclus/xtb-preopt\""));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["workflow", "--config", "xtb-preopt.toml", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(stdout.contains("outputs/isomers.xtb.xyz"));
+
+    let second = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "xtb-preopt"])
+        .output()
+        .unwrap();
+    assert!(!second.status.success());
+    let stderr = String::from_utf8_lossy(&second.stderr);
+    assert!(stderr.contains("already exists"));
+
+    let forced = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "xtb-preopt", "--force"])
+        .output()
+        .unwrap();
+    assert!(forced.status.success());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_recipe_write_supports_output_and_print() {
+    let dir = temp_dir("cli-recipe-print");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "xtb", "-o", "custom.toml"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(dir.join("custom.toml").exists());
+
+    let printed = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "xtb-preopt", "--print"])
+        .output()
+        .unwrap();
+    assert!(printed.status.success());
+    let stdout = String::from_utf8_lossy(&printed.stdout);
+    assert!(stdout.contains("SayukiClus recipe: xtb-preopt"));
+    assert!(!dir.join("xtb-preopt.toml").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_doctor_reports_config_and_plan_status() {
     let dir = temp_dir("cli-doctor");
     let traj = dir.join("traj.xyz");

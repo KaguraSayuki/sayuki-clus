@@ -100,6 +100,11 @@ debugging aids, or wrapper internals.
   accepts `xtb`, `crest`, and `ase`; `-o/--output` selects the target path;
   existing files are not overwritten unless `--force` is passed; `--print`
   writes the template to stdout without creating a file.
+- `sayukiclus recipe`: lists and writes named stage recipes. `recipe list`
+  shows available recipes, and `recipe write xtb-preopt` writes an xTB
+  preoptimization task file with staged output paths under `outputs/`.
+  Recipe writes follow the same no-overwrite-by-default, `--force`, and
+  `--print` behavior as `init`.
 - `sayukiclus isostat`: reads multi-frame `isomers.xyz`, clusters structures
   using energy plus sorted distance-matrix fingerprints, computes Boltzmann
   weights, and writes `cluster.xyz`. It also has optional energy-window, RMSD,

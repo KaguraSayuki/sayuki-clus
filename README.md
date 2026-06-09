@@ -36,6 +36,8 @@ Create a project-local task file:
 
 ```bash
 sayukiclus init --template xtb
+# Or start from a named stage recipe:
+sayukiclus recipe write xtb-preopt
 ```
 
 Edit `sayuki.toml` for the current stage, then review the planned commands
@@ -98,6 +100,7 @@ Additional developer and roadmap notes:
 
 - `init`: write a starter `sayuki.toml` task file from an xTB, CREST, or ASE
   template.
+- `recipe`: list and write named multi-stage workflow recipes.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `run`: split `traj.xyz`, run a generic command or backend preset per frame,
   and collect `isomers.xyz`.
