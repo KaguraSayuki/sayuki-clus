@@ -12,8 +12,11 @@ pending.
 - [x] `v0.2.0-alpha.1` prerelease is published.
 - [x] Linux `x86_64-unknown-linux-musl` archive is generated and uploaded.
 - [x] Installer and release smoke scripts ship with the archive.
+- [x] A no-dependency server validation smoke entry point exists:
+  `scripts/server-validation-smoke.sh`.
 - [ ] Install and run the binary on a no-Rust server.
 - [ ] Run fake backend smoke on a server.
+- [ ] Run Slurm/PBS prepare, worker, and collect smoke on a server.
 - [ ] Run real xTB smoke on a server.
 - [ ] Run real CREST smoke on a server.
 - [ ] Run real ASE smoke on a server.
@@ -59,7 +62,45 @@ Acceptance:
 - [ ] `--version`, `--help`, and basic `isostat` smoke pass.
 - [ ] If it fails, record OS, shell, and libc/musl details.
 
-## 3. Fake Backend Smoke
+## 3. Minimum Server Validation Smoke
+
+After the binary-level smoke passes, run the broader no-dependency server
+validation entry point:
+
+```bash
+SAYUKICLUS_BIN=~/.local/bin/sayukiclus scripts/server-validation-smoke.sh
+```
+
+This script does not call Rust, xTB, CREST, ASE, Slurm, or PBS submit commands.
+It validates:
+
+- config-first `workflow --config sayuki.toml --dry-run` and execution;
+- fake `traj.xyz -> isomers.xyz -> cluster.xyz` collection;
+- failed-frame recovery through `inspect --failed`, `run --frames`, and
+  `run --append`;
+- Slurm and PBS script preparation, manual `run-worker` execution, and
+  `--scheduler-collect`.
+
+Keep the work directory for inspection when debugging:
+
+```bash
+SAYUKICLUS_BIN=~/.local/bin/sayukiclus \
+SAYUKICLUS_KEEP_VALIDATION=1 \
+scripts/server-validation-smoke.sh
+```
+
+Acceptance:
+
+- [ ] The script prints `server validation smoke passed`.
+- [ ] `config-first/cluster.xyz` and `config-first/workflow-report.txt` exist
+  when the work root is kept.
+- [ ] `recovery/failed.txt` records the expected failed frame before rerun.
+- [ ] `scheduler-slurm/.sayukiclus/slurm/submit.slurm` and
+  `scheduler-pbs/.sayukiclus/pbs/submit.pbs` are generated.
+- [ ] The script does not require `cargo`, `rustc`, `sbatch`, `qsub`, xTB,
+  CREST, or ASE.
+
+## 4. Manual Fake Backend Smoke
 
 This validates the `traj.xyz -> isomers.xyz -> cluster.xyz` loop without
 spending quantum chemistry resources.
@@ -97,7 +138,7 @@ Acceptance:
 - [ ] `cluster.xyz` exists.
 - [ ] `inspect` reports successful frames.
 
-## 4. xTB Smoke
+## 5. xTB Smoke
 
 Start with environment checks before launching real work.
 
@@ -113,7 +154,7 @@ Acceptance:
 - [ ] `frame_000001/run.log` shows a normal xTB finish.
 - [ ] `xtb-isomers.xyz` comments contain energies.
 
-## 5. CREST Smoke
+## 6. CREST Smoke
 
 CREST is a sampling workflow, so it belongs under `sample`, not
 `run --backend crest`.
@@ -138,7 +179,7 @@ Acceptance:
 - [ ] `crest-sampled.xyz` is a multi-frame XYZ.
 - [ ] `isostat` processes the CREST result.
 
-## 6. ASE Smoke
+## 7. ASE Smoke
 
 ASE has two roles: `run --backend ase` for per-frame optimization/single point,
 and `sample --engine ase-md` for user-scripted sampling.

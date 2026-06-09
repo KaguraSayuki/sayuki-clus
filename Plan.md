@@ -379,7 +379,7 @@ sayukiclus isostat --mode cregen
   `inspect --failed -> run --frames ... --append --resume -> isostat`.
 - [x] Add tests for frame-list parsing, output append merging, partial reruns,
   and workflow passthrough.
-- [ ] Add or document a server smoke entry point that starts with no external
+- [x] Add or document a server smoke entry point that starts with no external
   dependencies and can optionally exercise xTB, CREST, and ASE.
 - [ ] Run the release binary on a no-Rust Linux server.
 - [ ] Record fake backend, xTB, CREST, and ASE server validation results.
@@ -476,6 +476,8 @@ sayukiclus isostat --mode cregen
 - [x] CLI smoke target: `sayukiclus isostat --mode cregen`.
 - [x] CLI smoke target: `sayukiclus doctor --crest`.
 - [x] CLI smoke target: `scripts/smoke-release.sh` with a local binary.
+- [x] Server validation smoke target: `scripts/server-validation-smoke.sh`
+  with a local binary.
 - [ ] CLI smoke target: `sayukiclus doctor --crest --strict` with real CREST
   installed.
 - [ ] Server acceptance: download the release binary and run without Rust

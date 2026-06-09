@@ -39,6 +39,7 @@ cp -R docs "$stage/docs"
 cp examples/sayuki.toml "$stage/sayuki.toml"
 mkdir -p "$stage/scripts"
 cp scripts/smoke-release.sh "$stage/scripts/"
+cp scripts/server-validation-smoke.sh "$stage/scripts/"
 
 host="$(uname -s)-$(uname -m)"
 can_smoke=0

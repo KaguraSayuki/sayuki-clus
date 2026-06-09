@@ -11,8 +11,11 @@
 - [x] `v0.2.0-alpha.1` prerelease 已发布。
 - [x] Linux `x86_64-unknown-linux-musl` archive 已生成并上传。
 - [x] installer 和 release smoke 脚本已随包发布。
+- [x] 已有无外部依赖的服务器验证入口：
+  `scripts/server-validation-smoke.sh`。
 - [ ] 在无 Rust 服务器安装并运行 binary。
 - [ ] 在服务器运行 fake backend smoke。
+- [ ] 在服务器运行 Slurm/PBS prepare、worker 和 collect smoke。
 - [ ] 在服务器运行真实 xTB smoke。
 - [ ] 在服务器运行真实 CREST smoke。
 - [ ] 在服务器运行真实 ASE smoke。
@@ -57,7 +60,42 @@ SAYUKICLUS_BIN=~/.local/bin/sayukiclus scripts/smoke-release.sh
 - [ ] `--version`、`--help`、基础 `isostat` smoke 通过。
 - [ ] 失败时记录服务器系统、shell、glibc/musl 相关信息。
 
-## 3. fake backend smoke
+## 3. 最小服务器验证 smoke
+
+binary 级 smoke 通过后，运行更完整的无外部依赖服务器验证入口：
+
+```bash
+SAYUKICLUS_BIN=~/.local/bin/sayukiclus scripts/server-validation-smoke.sh
+```
+
+这个脚本不会调用 Rust、xTB、CREST、ASE，也不会调用 Slurm/PBS 的提交命令。
+它验证：
+
+- config-first 的 `workflow --config sayuki.toml --dry-run` 和正式执行；
+- fake `traj.xyz -> isomers.xyz -> cluster.xyz` 收集链路；
+- 通过 `inspect --failed`、`run --frames` 和 `run --append` 回炉失败 frame；
+- Slurm 和 PBS 脚本生成、手动 `run-worker` 执行，以及
+  `--scheduler-collect` 收集。
+
+调试时保留工作目录：
+
+```bash
+SAYUKICLUS_BIN=~/.local/bin/sayukiclus \
+SAYUKICLUS_KEEP_VALIDATION=1 \
+scripts/server-validation-smoke.sh
+```
+
+验收：
+
+- [ ] 脚本打印 `server validation smoke passed`。
+- [ ] 保留工作目录时，`config-first/cluster.xyz` 和
+  `config-first/workflow-report.txt` 存在。
+- [ ] `recovery/failed.txt` 在回炉前记录了预期失败 frame。
+- [ ] `scheduler-slurm/.sayukiclus/slurm/submit.slurm` 和
+  `scheduler-pbs/.sayukiclus/pbs/submit.pbs` 已生成。
+- [ ] 脚本不要求 `cargo`、`rustc`、`sbatch`、`qsub`、xTB、CREST 或 ASE。
+
+## 4. 手动 fake backend smoke
 
 fake backend 用来验证 `traj.xyz -> isomers.xyz -> cluster.xyz` 主循环，不消耗
 真实量化资源。
@@ -95,7 +133,7 @@ sayukiclus inspect .sayukiclus/fake
 - [ ] `cluster.xyz` 存在。
 - [ ] `inspect` 显示 frame 成功。
 
-## 4. xTB smoke
+## 5. xTB smoke
 
 先确认环境，不要直接开大任务。
 
@@ -111,7 +149,7 @@ sayukiclus isostat -i xtb-isomers.xyz -o xtb-cluster.xyz --report xtb-isostat.tx
 - [ ] `frame_000001/run.log` 有 xTB 正常结束信息。
 - [ ] `xtb-isomers.xyz` 的 comment 中有能量。
 
-## 5. CREST smoke
+## 6. CREST smoke
 
 CREST 是采样工具，走 `sample`，不是 `run --backend crest`。
 
@@ -134,7 +172,7 @@ sayukiclus isostat -i crest-sampled.xyz -o crest-cluster.xyz --mode cregen --rep
 - [ ] `crest-sampled.xyz` 为 multi-frame XYZ。
 - [ ] `isostat` 能处理 CREST 结果。
 
-## 6. ASE smoke
+## 7. ASE smoke
 
 ASE 有两个角色：`run --backend ase` 做逐帧优化/单点；`sample --engine ase-md`
 做用户脚本控制的采样。
