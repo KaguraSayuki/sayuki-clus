@@ -10,15 +10,15 @@ Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 | 能力 | Molclus 常见做法 | SayukiClus 当前状态 | 下一步 |
 | --- | --- | --- | --- |
 | 任意目录运行 | 传统工作流常要求文件放在 Molclus 工作目录或按其目录约定组织。 | 已实现。工作文件默认在当前目录 `.sayukiclus/`。 | 保持。 |
-| 主循环 | `traj.xyz -> isomers.xyz -> cluster.xyz`。 | 已实现：`run -> isostat` 或 `workflow --source run`。 | 补失败 frame 回炉。 |
+| 主循环 | `traj.xyz -> isomers.xyz -> cluster.xyz`。 | 已实现：`run -> isostat` 或 `workflow --source run`。 | 上服务器验证。 |
 | 构象生成 | `gentor` 生成构象，`genmer` 生成团簇/多聚体。 | 未实现。可用外部 CREST、ASE-MD 或用户工具生成输入。 | 先写设计，再独立实现生成器模块。 |
 | 逐帧外部程序 | 可调用 Gaussian、ORCA、MOPAC、xTB、Open Babel 等。 | 已有 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE bridge 和 generic command。 | 真实服务器验证。 |
 | 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ。 | 真实 CREST/ASE 验证。 |
 | `isostat` / CREGEN-like 后处理 | 按能量和结构差异去重、排序、输出 cluster。 | 已有能量阈值、能量窗口、RMSD、转动常数、Boltzmann、拓扑过滤、PCA 报告。 | 补更完整的分析报告和回炉文档。 |
 | 多阶段精修 | 常见流程是半经验粗筛，再 DFT 优化/频率/单点，最后按自由能排序。 | 组件已有，但还没有专用 pipeline 模板。 | 先补服务器验证手册和推荐流程。 |
 | 自由能/热化学 | 常和 Shermo 等工具配合，把热校正/自由能用于排序。 | 尚不能替代 Shermo；当前主要处理电子能或用户 regex 捕获值。 | 先定义热化学回写格式。 |
-| 失败恢复 | 用户可检查失败任务并手动回炉。 | `inspect --failed` 已有；`run --frames` 和 `--append` 尚未实现。 | 下一阶段功能优先。 |
-| 任务记录 | Molclus 有自己的目录和中间文件约定。 | 每个 frame 有 `status.json`，run root 有 `manifest.json`。 | 增加失败回炉示例。 |
+| 失败恢复 | 用户可检查失败任务并手动回炉。 | 已有 `inspect --failed`、`run --frames`、`run --append` 和 workflow 透传。 | 用真实长任务验证。 |
+| 任务记录 | Molclus 有自己的目录和中间文件约定。 | 每个 frame 有 `status.json`，run root 有 `manifest.json`。 | 用长任务验证记录。 |
 | 发布安装 | Molclus 为独立程序包。 | 已有 Linux prerelease binary 和 installer。 | 在无 Rust 服务器验证 release。 |
 
 ## 已经接近 Molclus 的部分
@@ -34,16 +34,16 @@ Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 
 ### 1. 失败 frame 回炉
 
-当前能用 `inspect --failed` 找失败 frame，但还不能直接只重跑这些 frame，也不能
-把回炉结果追加回已有 `isomers.xyz`。这会影响长队列任务，因为少量失败不应该
-迫使整批重跑。
+当前能用 `inspect --failed` 找失败 frame，`run --frames` 可以只重跑这些原始
+1-based frame 编号。`--append` 会保留已有 `isomers.xyz` frame，并把新成功回炉
+结果追加进去。
 
-计划：
+已实现：
 
-- [ ] `sayukiclus run --frames 1,5,9-12`
-- [ ] `sayukiclus run --append`
-- [ ] `workflow --source run` 透传 `--frames` 和 `--append`
-- [ ] 文档给出 `inspect --failed -> run --frames ... --append --resume` 示例
+- [x] `sayukiclus run --frames 1,5,9-12`
+- [x] `sayukiclus run --append`
+- [x] `workflow --source run` 透传 `--frames` 和 `--append`
+- [x] 文档给出 `inspect --failed -> run --frames ... --append --resume` 示例
 
 ### 2. `gentor` / `genmer` 生成器
 

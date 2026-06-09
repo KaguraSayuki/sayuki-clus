@@ -137,14 +137,43 @@ fn push_optional_directive(out: &mut String, prefix: &str, key: &str, value: Opt
     }
 }
 
-fn slurm_script(root: &Path, options: &RunOptions, frame_count: usize) -> Result<String> {
+fn array_spec(frame_indices: &[usize], throttle: Option<usize>) -> String {
+    let mut sorted = frame_indices.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut parts = Vec::new();
+    let mut start = sorted[0];
+    let mut end = sorted[0];
+    for value in sorted.into_iter().skip(1) {
+        if value == end + 1 {
+            end = value;
+            continue;
+        }
+        push_array_range(&mut parts, start, end);
+        start = value;
+        end = value;
+    }
+    push_array_range(&mut parts, start, end);
+    let mut spec = parts.join(",");
+    if let Some(throttle) = throttle {
+        spec.push_str(&format!("%{}", throttle));
+    }
+    spec
+}
+
+fn push_array_range(parts: &mut Vec<String>, start: usize, end: usize) {
+    if start == end {
+        parts.push(start.to_string());
+    } else {
+        parts.push(format!("{}-{}", start, end));
+    }
+}
+
+fn slurm_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> Result<String> {
     let root = absolute_path(root)?;
     let bin = worker_binary(options)?;
     let cpus_per_task = effective_cpus_per_task(options)?;
-    let throttle = options
-        .scheduler_array_throttle
-        .map(|value| format!("%{}", value))
-        .unwrap_or_default();
+    let array = array_spec(frame_indices, options.scheduler_array_throttle);
     let job_name = options
         .scheduler_job_name
         .clone()
@@ -152,7 +181,7 @@ fn slurm_script(root: &Path, options: &RunOptions, frame_count: usize) -> Result
     let mut out = String::new();
     out.push_str("#!/bin/sh\n");
     out.push_str(&format!("#SBATCH --job-name={}\n", job_name));
-    out.push_str(&format!("#SBATCH --array=1-{}{}\n", frame_count, throttle));
+    out.push_str(&format!("#SBATCH --array={}\n", array));
     push_optional_directive(
         &mut out,
         "#SBATCH --partition=",
@@ -201,14 +230,11 @@ fn slurm_script(root: &Path, options: &RunOptions, frame_count: usize) -> Result
     Ok(out)
 }
 
-fn pbs_script(root: &Path, options: &RunOptions, frame_count: usize) -> Result<String> {
+fn pbs_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> Result<String> {
     let root = absolute_path(root)?;
     let bin = worker_binary(options)?;
     let cpus_per_task = effective_cpus_per_task(options)?;
-    let throttle = options
-        .scheduler_array_throttle
-        .map(|value| format!("%{}", value))
-        .unwrap_or_default();
+    let array = array_spec(frame_indices, options.scheduler_array_throttle);
     let job_name = options
         .scheduler_job_name
         .clone()
@@ -216,7 +242,7 @@ fn pbs_script(root: &Path, options: &RunOptions, frame_count: usize) -> Result<S
     let mut out = String::new();
     out.push_str("#!/bin/sh\n");
     out.push_str(&format!("#PBS -N {}\n", job_name));
-    out.push_str(&format!("#PBS -J 1-{}{}\n", frame_count, throttle));
+    out.push_str(&format!("#PBS -J {}\n", array));
     push_optional_directive(&mut out, "#PBS -q ", "", options.scheduler_queue.as_ref());
     push_optional_directive(&mut out, "#PBS -A ", "", options.scheduler_account.as_ref());
     push_optional_directive(
@@ -256,9 +282,9 @@ fn pbs_script(root: &Path, options: &RunOptions, frame_count: usize) -> Result<S
 pub(crate) fn render_submit_script(
     root: &Path,
     options: &RunOptions,
-    frame_count: usize,
+    frame_indices: &[usize],
 ) -> Result<String> {
-    if frame_count == 0 {
+    if frame_indices.is_empty() {
         return Err(SayukiError::new(
             "scheduler script needs at least one frame",
         ));
@@ -275,19 +301,19 @@ pub(crate) fn render_submit_script(
     }
     match options.scheduler {
         RunScheduler::Local => unreachable!(),
-        RunScheduler::Slurm => slurm_script(root, options, frame_count),
-        RunScheduler::Pbs => pbs_script(root, options, frame_count),
+        RunScheduler::Slurm => slurm_script(root, options, frame_indices),
+        RunScheduler::Pbs => pbs_script(root, options, frame_indices),
     }
 }
 
 pub(crate) fn write_submit_script(
     root: &Path,
     options: &RunOptions,
-    frame_count: usize,
+    frame_indices: &[usize],
 ) -> Result<SchedulerScript> {
     fs::create_dir_all(root)?;
     let path = root.join(options.scheduler.script_name());
-    let script = render_submit_script(root, options, frame_count)?;
+    let script = render_submit_script(root, options, frame_indices)?;
     fs::write(&path, script)?;
     let submit_command = options
         .scheduler
@@ -307,7 +333,8 @@ pub fn scheduler_plan_table(options: &RunOptions, plans: &[FramePlan]) -> Result
     let Some(root) = plans[0].workdir.parent() else {
         return Ok(String::new());
     };
-    let script = render_submit_script(root, options, plans.len())?;
+    let frame_indices = plans.iter().map(|plan| plan.index).collect::<Vec<_>>();
+    let script = render_submit_script(root, options, &frame_indices)?;
     let script_name = options.scheduler.script_name();
     let mut out = String::new();
     out.push_str(&format!(
@@ -368,8 +395,9 @@ mod tests {
             scheduler_cpus_per_task: Some(4),
             ..RunOptions::default()
         };
-        let script = render_submit_script(Path::new("work"), &options, 12).unwrap();
-        assert!(script.contains("#SBATCH --array=1-12%8"));
+        let script =
+            render_submit_script(Path::new("work"), &options, &[1, 2, 3, 5, 8, 9]).unwrap();
+        assert!(script.contains("#SBATCH --array=1-3,5,8-9%8"));
         assert!(script.contains("#SBATCH --partition=cpu"));
         assert!(script.contains("#SBATCH --cpus-per-task=4"));
         assert!(script.contains("run-worker --frame-dir"));
@@ -386,8 +414,8 @@ mod tests {
             scheduler_cpus_per_task: Some(2),
             ..RunOptions::default()
         };
-        let script = render_submit_script(Path::new("work"), &options, 7).unwrap();
-        assert!(script.contains("#PBS -J 1-7%3"));
+        let script = render_submit_script(Path::new("work"), &options, &[2, 4, 5, 6]).unwrap();
+        assert!(script.contains("#PBS -J 2,4-6%3"));
         assert!(script.contains("#PBS -q batch"));
         assert!(script.contains("#PBS -l ncpus=2"));
         assert!(script.contains("run-worker --frame-dir"));

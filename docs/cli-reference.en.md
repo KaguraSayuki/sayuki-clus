@@ -119,6 +119,8 @@ checks.
 | `--result-xyz <PATH>` | generic: `input.xyz`; presets may override | Result XYZ produced in each frame directory. | Required for generic commands unless the command edits `input.xyz`. |
 | `--workdir <PATH>` | `.sayukiclus/run-*` | Work root for frame directories. | Use a stable path with `--resume`. |
 | `--first <N>` | all frames | Process only first `N` frames. | Smoke test a backend before launching all frames. |
+| `--frames <LIST>` | all frames | Process selected 1-based frames and ranges, for example `1,5,9-12`. | Rerun failed frames reported by `inspect --failed`. |
+| `--append` | false | Append successful new frames to the existing output XYZ. | Merge recovered frames into a previous `isomers.xyz`. |
 | `--jobs <N>` | `1` | Number of concurrent local frame jobs. Must be positive. | Workstation/single-node tests; use array throttle for Slurm/PBS. |
 | `--scheduler <NAME>` | `local` | Frame executor: `local`, `slurm`, `pbs`. | Generate array jobs on servers. |
 | `--scheduler-submit` | false | Call `sbatch`/`qsub` after preparing scripts. | Use after dry-run and script review. |
@@ -440,6 +442,7 @@ checks and `doctor --no-plan` for no-input server environment checks.
 | `--input <PATH>` | `traj.xyz` or config | Input used for planning checks. | Point at a small test trajectory. |
 | `--workdir <PATH>` | source-derived | Work root used for planning checks. | Check resume paths or permissions. |
 | `--first <N>` | all frames | Plan only first `N` frames. | Fast preflight. |
+| `--frames <LIST>` | all frames | Plan selected 1-based frames and ranges. | Check recovery commands before rerunning failures. |
 | `-h`, `--help` | false | Show help. | Reference. |
 
 `doctor` also accepts the same run/backend options as `run`; unsupported or

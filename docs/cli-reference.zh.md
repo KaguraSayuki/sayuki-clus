@@ -114,6 +114,8 @@ sayukiclus run -i traj.xyz -o isomers.xyz --backend xtb --jobs 8
 | `--result-xyz <PATH>` | generic 为 `input.xyz`；preset 可覆盖 | 每个 frame 目录中产生的结果 XYZ。 | generic 命令通常需要显式指定。 |
 | `--workdir <PATH>` | `.sayukiclus/run-*` | frame 工作根目录。 | 配合 `--resume` 使用固定目录。 |
 | `--first <N>` | 全部 | 只处理前 `N` 个 frame。 | 后端 smoke test。 |
+| `--frames <LIST>` | 全部 | 只处理指定的 1-based frame 和范围，例如 `1,5,9-12`。 | 回炉 `inspect --failed` 报告的失败 frame。 |
+| `--append` | false | 把本次成功的新 frame 追加到已有输出 XYZ。 | 将回炉结果合并进已有 `isomers.xyz`。 |
 | `--jobs <N>` | `1` | local scheduler 的并行 frame 数，必须为正。 | 本机/单节点测试；Slurm/PBS 用 array throttle。 |
 | `--scheduler <NAME>` | `local` | frame 执行层：`local`, `slurm`, `pbs`。 | 上服务器时用 `slurm` 或 `pbs` 生成 array job。 |
 | `--scheduler-submit` | false | 准备脚本后立即调用 `sbatch`/`qsub`。 | 确认 dry-run 和脚本后再用。 |
@@ -423,6 +425,7 @@ sayukiclus workflow --source sample -i input.xyz --engine crest -o cluster.xyz
 | `--input <PATH>` | `traj.xyz` 或 config | planning check 使用的输入。 | 指向小型测试 trajectory。 |
 | `--workdir <PATH>` | 由 source 派生 | planning check 使用的工作目录。 | 检查续跑路径或权限。 |
 | `--first <N>` | 全部 | 只规划前 `N` 个 frame。 | 快速 preflight。 |
+| `--frames <LIST>` | 全部 | 只规划指定的 1-based frame 和范围。 | 回炉失败 frame 前检查命令计划。 |
 | `-h`, `--help` | false | 显示帮助。 | 查询。 |
 
 `doctor` 还接受和 `run` 相同的 backend 选项；错误配置会在 planning 阶段暴露。

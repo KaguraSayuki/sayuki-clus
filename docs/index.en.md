@@ -25,9 +25,9 @@ reviewed together with code.
 
 `v0.2.0-alpha.1` is a published prerelease for workflow review and smoke
 testing. It implements the main `traj.xyz -> isomers.xyz -> cluster.xyz` loop,
-CREST-style sampling collection, and first backend adapters. The next target is
-Molclus parity, config-first UX, and production validation: failed-frame
-recovery, server release validation, generator design, and thermochemistry
+failed-frame recovery, CREST-style sampling collection, and first backend
+adapters. The next target is config-first UX templates plus production
+validation: server release validation, generator design, and thermochemistry
 interop design.
 
 ## File Conventions

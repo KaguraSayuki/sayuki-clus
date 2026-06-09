@@ -19,9 +19,9 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 ## 当前 Alpha 范围
 
 `v0.2.0-alpha.1` 是已发布的 prerelease，用于工作流审查和 smoke test。它已经
-实现主流程 `traj.xyz -> isomers.xyz -> cluster.xyz`、CREST 风格采样结果收集，
-以及第一批后端 adapter。下一阶段是 Molclus parity、配置优先 UX 和生产验证：
-失败 frame 回炉、服务器 release 验证、生成器设计和热化学互操作设计。
+实现主流程 `traj.xyz -> isomers.xyz -> cluster.xyz`、失败 frame 回炉、CREST
+风格采样结果收集，以及第一批后端 adapter。下一阶段是配置优先 UX 模板和生产
+验证：服务器 release 验证、生成器设计和热化学互操作设计。
 
 ## 文件约定
 

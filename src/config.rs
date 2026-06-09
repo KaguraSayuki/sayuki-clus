@@ -1,7 +1,7 @@
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_isostat_mode, IsostatOptions, TopologyMode,
 };
-use crate::run::{parse_run_scheduler, EnergyUnit, RunBackend, RunOptions};
+use crate::run::{parse_frame_list, parse_run_scheduler, EnergyUnit, RunBackend, RunOptions};
 use crate::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
 };
@@ -53,9 +53,17 @@ impl SayukiConfig {
         }
         if let Some(value) = self.usize("run", &["first"])? {
             options.first = Some(value);
+            options.frame_indices = None;
+        }
+        if let Some(value) = self.string("run", &["frames", "frame_indices"])? {
+            options.frame_indices = Some(parse_frame_list(&value)?);
+            options.first = None;
         }
         if let Some(value) = self.usize("run", &["jobs"])? {
             options.jobs = value;
+        }
+        if let Some(value) = self.bool("run", &["append"])? {
+            options.append = value;
         }
         if let Some(value) = self.bool("run", &["resume"])? {
             options.resume = value;
@@ -989,6 +997,8 @@ mod tests {
             backend = "xtb"
             jobs = 8
             resume = true
+            frames = "1,3-4"
+            append = true
             dry_run = true
             energy_unit = "kcal/mol"
 
@@ -1102,6 +1112,8 @@ mod tests {
         assert!(run.energy_unit_explicit);
         assert_eq!(run.jobs, 8);
         assert!(run.resume);
+        assert_eq!(run.frame_indices, Some(vec![1, 3, 4]));
+        assert!(run.append);
         assert!(run.dry_run);
         assert_eq!(run.xtb_gfn.as_deref(), Some("2"));
         assert_eq!(run.xtb_solvent.as_deref(), Some("water"));

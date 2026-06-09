@@ -99,6 +99,138 @@ fn cli_run_resumes_completed_frame_directories() {
 }
 
 #[test]
+fn cli_run_frames_selects_original_indices() {
+    let dir = temp_dir("cli-run-frames");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(
+        &traj,
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n1\nframe3\nH 0 0 2\n1\nframe4\nH 0 0 3\n1\nframe5\nH 0 0 4\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--frames",
+            "2,4-5,4",
+            "--command",
+            "cp input.xyz result.xyz && echo E=-{index}.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "--jobs",
+            "2",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(&isomers, None).unwrap();
+    assert_eq!(frames.len(), 3);
+    assert!(frames[0].comment.contains("frame2"));
+    assert!(frames[1].comment.contains("frame4"));
+    assert!(frames[2].comment.contains("frame5"));
+    assert_eq!(frames[0].energy_hartree, Some(-2.0));
+    assert!(workdir.join("frame_000002").exists());
+    assert!(!workdir.join("frame_000001").exists());
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("\"index\":2"));
+    assert!(manifest.contains("\"index\":4"));
+    assert!(manifest.contains("\"index\":5"));
+    assert!(!manifest.contains("\"index\":1"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_append_merges_recovered_frames_and_manifest() {
+    let dir = temp_dir("cli-run-append");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(
+        &traj,
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n1\nframe3\nH 0 0 2\n",
+    )
+    .unwrap();
+
+    let first = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--frames",
+            "1",
+            "--command",
+            "cp input.xyz result.xyz && echo E=-{index}.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(first.success());
+
+    let recovery = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--frames",
+            "3",
+            "--append",
+            "--resume",
+            "--command",
+            "cp input.xyz result.xyz && echo E=-{index}.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(recovery.success());
+
+    let frames = read_xyz(&isomers, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert!(frames[0].comment.contains("frame1"));
+    assert!(frames[1].comment.contains("frame3"));
+    assert_eq!(frames[1].energy_hartree, Some(-3.0));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("\"index\":1"));
+    assert!(manifest.contains("\"index\":3"));
+
+    let inspect = Command::new(bin())
+        .args(["inspect", workdir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(inspect.status.success());
+    let stdout = String::from_utf8_lossy(&inspect.stdout);
+    assert!(stdout.contains("Total: 2  ok: 2"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_run_slurm_dry_run_prints_array_worker_plan_without_side_effects() {
     let dir = temp_dir("cli-run-slurm-dry-run");
     let traj = dir.join("traj.xyz");

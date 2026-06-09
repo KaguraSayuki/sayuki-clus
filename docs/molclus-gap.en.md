@@ -11,15 +11,15 @@ private source code.
 | Capability | Common Molclus workflow | Current SayukiClus status | Next step |
 | --- | --- | --- | --- |
 | Directory-independent use | Traditional workflows often follow Molclus directory conventions. | Implemented. Work files live under the current `.sayukiclus/` directory. | Keep this behavior. |
-| Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`. | Add failed-frame recovery. |
+| Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`. | Validate on servers. |
 | Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | Not implemented. Use external CREST, ASE-MD, or user tools for now. | Design independent generator modules first. |
 | Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, and generic command exist. | Real server validation. |
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output. | Real CREST/ASE validation. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, and PCA reports exist. | Improve reports and recovery workflow docs. |
 | Multi-stage refinement | Commonly semiempirical prescreening, DFT optimization/frequency/single point, then free-energy sorting. | Building blocks exist, but there is no dedicated pipeline template yet. | Add production validation guides and recipes. |
 | Free energy and thermochemistry | Often paired with Shermo or similar tools. | Shermo is not replaced; SayukiClus mostly handles electronic energies or user regex captures. | Define thermochemistry write-back format. |
-| Failure recovery | Users inspect failed jobs and rerun them. | `inspect --failed` exists; `run --frames` and `--append` are not implemented yet. | Next feature priority. |
-| Task records | Molclus has its own directory and intermediate-file conventions. | Each frame has `status.json`; run roots have `manifest.json`. | Add rerun examples. |
+| Failure recovery | Users inspect failed jobs and rerun them. | `inspect --failed`, `run --frames`, `run --append`, and workflow passthrough exist. | Validate on real long runs. |
+| Task records | Molclus has its own directory and intermediate-file conventions. | Each frame has `status.json`; run roots have `manifest.json`. | Validate records on long runs. |
 | Installation | Molclus is distributed as a standalone program. | Linux prerelease binary and installer exist. | Validate release on no-Rust servers. |
 
 ## Near-Parity Areas
@@ -36,15 +36,16 @@ private source code.
 
 ### 1. Failed-Frame Recovery
 
-`inspect --failed` can find failed frames, but SayukiClus cannot yet rerun only
-those frames or append recovered results to an existing `isomers.xyz`.
+`inspect --failed` can find failed frames, and `run --frames` can rerun only
+those original 1-based frame numbers. `--append` preserves existing
+`isomers.xyz` frames and appends newly recovered successful results.
 
-Planned:
+Implemented:
 
-- [ ] `sayukiclus run --frames 1,5,9-12`
-- [ ] `sayukiclus run --append`
-- [ ] `workflow --source run` passes `--frames` and `--append`
-- [ ] Documentation for `inspect --failed -> run --frames ... --append --resume`
+- [x] `sayukiclus run --frames 1,5,9-12`
+- [x] `sayukiclus run --append`
+- [x] `workflow --source run` passes `--frames` and `--append`
+- [x] Documentation for `inspect --failed -> run --frames ... --append --resume`
 
 ### 2. `gentor` / `genmer` Generators
 

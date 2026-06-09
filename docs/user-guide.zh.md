@@ -179,7 +179,7 @@ ASE 也可以作为采样桥接点：把 `[sample].engine` 设成 `ase-md`，并
 | 有一个起始结构，想做构象采样。 | `sample` | 它调用一次 CREST 或 ASE-MD sampler 并收集采样结构。 |
 | 想用一条命令复现整个流程。 | `workflow` | 它串起 `run -> isostat` 或 `sample -> isostat`。 |
 | 想检查服务器环境。 | `doctor` 加 `--dry-run` | 先发现缺程序、路径错误或命令计划错误。 |
-| 之前的 run 部分失败。 | `inspect --failed` 加 `--resume` | 找出失败 frame，同时避免重跑成功 frame。 |
+| 之前的 run 部分失败。 | `inspect --failed`、`--frames`、`--append`、`--resume` | 找出失败 frame，只重跑这些 frame，并合并回炉结果。 |
 
 ## 场景 1：已有 isomers 后直接聚类
 
@@ -381,6 +381,18 @@ sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --dry-run
 sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --resume
 sayukiclus inspect .sayukiclus/xtb-prod --failed
 ```
+
+失败 frame 回炉模式：
+
+```bash
+sayukiclus inspect .sayukiclus/xtb-prod --failed
+sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --frames 5,9-12 --append --resume
+sayukiclus isostat -i isomers.xyz -o cluster.xyz
+```
+
+`--frames` 使用 `traj.xyz` 中原始的 1-based frame 编号；被选中的工作目录也保
+持这些编号，例如 `frame_000009`。`--append` 会保留已有输出 frame，并把这次
+成功回炉的新 frame 追加进去。
 
 ## 服务器调度：Slurm/PBS
 

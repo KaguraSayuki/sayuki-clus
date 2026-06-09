@@ -11,7 +11,7 @@ use backend::{
 };
 use manifest::write_frame_status;
 use regex::Regex;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -70,6 +70,52 @@ impl EnergyUnit {
     }
 }
 
+pub fn parse_frame_list(raw: &str) -> Result<Vec<usize>> {
+    let mut frames = BTreeSet::new();
+    for token in raw
+        .split(|ch: char| ch == ',' || ch.is_whitespace())
+        .filter(|item| !item.trim().is_empty())
+    {
+        let token = token.trim();
+        if let Some((start, end)) = token.split_once('-') {
+            if start.trim().is_empty() || end.trim().is_empty() || end.contains('-') {
+                return Err(SayukiError::new(format!(
+                    "--frames contains invalid range '{}'",
+                    token
+                )));
+            }
+            let start = parse_frame_index(start, token)?;
+            let end = parse_frame_index(end, token)?;
+            if end < start {
+                return Err(SayukiError::new(format!(
+                    "--frames range '{}' is reversed",
+                    token
+                )));
+            }
+            frames.extend(start..=end);
+        } else {
+            frames.insert(parse_frame_index(token, token)?);
+        }
+    }
+    if frames.is_empty() {
+        return Err(SayukiError::new("--frames must select at least one frame"));
+    }
+    Ok(frames.into_iter().collect())
+}
+
+fn parse_frame_index(raw: &str, context: &str) -> Result<usize> {
+    let value = raw.trim().parse::<usize>().map_err(|_| {
+        SayukiError::new(format!(
+            "--frames contains invalid frame index '{}'",
+            context
+        ))
+    })?;
+    if value == 0 {
+        return Err(SayukiError::new("--frames uses 1-based frame numbers"));
+    }
+    Ok(value)
+}
+
 #[derive(Clone, Debug)]
 pub struct FramePlan {
     pub index: usize,
@@ -89,6 +135,8 @@ pub struct RunOptions {
     pub result_xyz: String,
     pub work_root: Option<PathBuf>,
     pub first: Option<usize>,
+    pub frame_indices: Option<Vec<usize>>,
+    pub append: bool,
     pub energy_regex: Option<String>,
     pub energy_unit: EnergyUnit,
     pub energy_unit_explicit: bool,
@@ -175,6 +223,8 @@ impl Default for RunOptions {
             result_xyz: "input.xyz".to_string(),
             work_root: None,
             first: None,
+            frame_indices: None,
+            append: false,
             energy_regex: None,
             energy_unit: EnergyUnit::Hartree,
             energy_unit_explicit: false,
@@ -515,11 +565,78 @@ fn apply_log_energy_with_unit(
     }
 }
 
-fn selected_frames(frames: Vec<Frame>, first: Option<usize>) -> Result<Vec<Frame>> {
-    match first {
-        Some(0) => Err(SayukiError::new("--first must be positive when provided")),
-        Some(count) => Ok(frames.into_iter().take(count).collect()),
-        None => Ok(frames),
+#[derive(Clone, Debug)]
+struct SelectedFrame {
+    index: usize,
+    frame: Frame,
+}
+
+fn selected_frames(options: &RunOptions, frames: Vec<Frame>) -> Result<Vec<SelectedFrame>> {
+    if let Some(indices) = &options.frame_indices {
+        let mut selected = Vec::with_capacity(indices.len());
+        for index in indices {
+            let frame = frames.get(index - 1).cloned().ok_or_else(|| {
+                SayukiError::new(format!(
+                    "--frames references frame {} but input contains {} frame(s)",
+                    index,
+                    frames.len()
+                ))
+            })?;
+            selected.push(SelectedFrame {
+                index: *index,
+                frame,
+            });
+        }
+        return Ok(selected);
+    }
+
+    let limit = match options.first {
+        Some(0) => return Err(SayukiError::new("--first must be positive when provided")),
+        Some(count) => count,
+        None => frames.len(),
+    };
+
+    Ok(frames
+        .into_iter()
+        .take(limit)
+        .enumerate()
+        .map(|(offset, frame)| SelectedFrame {
+            index: offset + 1,
+            frame,
+        })
+        .collect())
+}
+
+fn merge_manifest_runs(path: impl AsRef<Path>, runs: &[FrameRun]) -> Result<()> {
+    let path = path.as_ref();
+    let mut merged = BTreeMap::new();
+    if path.exists() {
+        for run in manifest::parse_manifest(path)? {
+            merged.insert(run.index, run);
+        }
+    }
+    for run in runs {
+        merged.insert(run.index, run.clone());
+    }
+    write_manifest(path, &merged.into_values().collect::<Vec<_>>())
+}
+
+fn write_run_manifest(root: &Path, options: &RunOptions, runs: &[FrameRun]) -> Result<()> {
+    let path = root.join("manifest.json");
+    if options.frame_indices.is_some() || options.append {
+        merge_manifest_runs(path, runs)
+    } else {
+        write_manifest(path, runs)
+    }
+}
+
+fn write_run_output(path: &Path, frames: Vec<Frame>, append: bool) -> Result<()> {
+    if append && path.exists() {
+        let mut existing = read_xyz(path, None)?;
+        existing.extend(frames);
+        write_plain_xyz(path, &existing)
+    } else {
+        write_plain_xyz(path, &frames)
     }
 }
 
@@ -563,15 +680,14 @@ fn plan_frame(root: &Path, options: &RunOptions, index: usize, frame: &Frame) ->
 
 pub fn plan_batch(options: &RunOptions) -> Result<Vec<FramePlan>> {
     let options = resolve_run_options(options)?;
-    let frames = selected_frames(read_xyz(&options.input_path, None)?, options.first)?;
+    let frames = selected_frames(&options, read_xyz(&options.input_path, None)?)?;
     if frames.is_empty() {
         return Err(SayukiError::new("no frames selected"));
     }
     let root = options.work_root.clone().unwrap_or_else(default_work_root);
     Ok(frames
         .iter()
-        .enumerate()
-        .map(|(offset, frame)| plan_frame(&root, &options, offset + 1, frame))
+        .map(|selected| plan_frame(&root, &options, selected.index, &selected.frame))
         .collect())
 }
 
@@ -724,11 +840,11 @@ fn run_frames_sequential(
     root: &Path,
     options: &RunOptions,
     energy_regex: Option<&Regex>,
-    frames: Vec<Frame>,
+    frames: Vec<SelectedFrame>,
 ) -> Result<Vec<FrameJobOutput>> {
     let mut outputs = Vec::with_capacity(frames.len());
-    for (offset, frame) in frames.into_iter().enumerate() {
-        let output = process_frame(root, options, energy_regex, offset + 1, frame)?;
+    for selected in frames {
+        let output = process_frame(root, options, energy_regex, selected.index, selected.frame)?;
         let has_error = output.error.is_some();
         outputs.push(output);
         if has_error {
@@ -742,14 +858,10 @@ fn run_frames_parallel(
     root: &Path,
     options: &RunOptions,
     energy_regex: Option<Regex>,
-    frames: Vec<Frame>,
+    frames: Vec<SelectedFrame>,
 ) -> Result<Vec<FrameJobOutput>> {
     let worker_count = options.jobs.min(frames.len());
-    let queue = frames
-        .into_iter()
-        .enumerate()
-        .map(|(offset, frame)| (offset + 1, frame))
-        .collect::<VecDeque<_>>();
+    let queue = frames.into_iter().collect::<VecDeque<_>>();
     let queue = Arc::new(Mutex::new(queue));
     let root = Arc::new(root.to_path_buf());
     let options = Arc::new(options.clone());
@@ -765,15 +877,15 @@ fn run_frames_parallel(
             let mut outputs = Vec::new();
             loop {
                 let next = queue.lock().expect("frame queue poisoned").pop_front();
-                let Some((index, frame)) = next else {
+                let Some(selected) = next else {
                     break;
                 };
                 let output = process_frame(
                     &root,
                     &options,
                     energy_regex.as_ref().as_ref(),
-                    index,
-                    frame,
+                    selected.index,
+                    selected.frame,
                 )?;
                 outputs.push(output);
             }
@@ -850,21 +962,22 @@ fn worker_spec_from_plan(plan: &FramePlan, options: &RunOptions) -> Result<Worke
 fn prepare_scheduler_run(
     root: &Path,
     options: &RunOptions,
-    frames: Vec<Frame>,
+    frames: Vec<SelectedFrame>,
 ) -> Result<RunBatchResult> {
     fs::create_dir_all(root)?;
     let mut runs = Vec::with_capacity(frames.len());
-    for (offset, frame) in frames.iter().enumerate() {
-        let index = offset + 1;
-        let (plan, frame_dir) = prepare_frame_inputs(root, options, index, frame)?;
+    for selected in &frames {
+        let (plan, frame_dir) =
+            prepare_frame_inputs(root, options, selected.index, &selected.frame)?;
         write_worker_spec(
             frame_dir.join(WORKER_SPEC_NAME),
             &worker_spec_from_plan(&plan, options)?,
         )?;
         runs.push(pending_run_from_plan(&plan));
     }
-    write_manifest(root.join("manifest.json"), &runs)?;
-    let script = scheduler::write_submit_script(root, options, runs.len())?;
+    write_run_manifest(root, options, &runs)?;
+    let frame_indices = runs.iter().map(|run| run.index).collect::<Vec<_>>();
+    let script = scheduler::write_submit_script(root, options, &frame_indices)?;
     let mut result = RunBatchResult {
         runs,
         mode: RunBatchMode::SchedulerPrepared,
@@ -886,11 +999,12 @@ fn prepare_scheduler_run(
 fn collect_scheduler_outputs(
     root: &Path,
     options: &RunOptions,
-    frames: Vec<Frame>,
+    frames: Vec<SelectedFrame>,
 ) -> Result<RunBatchResult> {
     let mut outputs = Vec::with_capacity(frames.len());
-    for (offset, frame) in frames.into_iter().enumerate() {
-        let index = offset + 1;
+    for selected in frames {
+        let index = selected.index;
+        let frame = selected.frame;
         let frame_dir = root.join(format!("frame_{:06}", index));
         let status_path = frame_dir.join("status.json");
         let spec_path = frame_dir.join(WORKER_SPEC_NAME);
@@ -971,7 +1085,7 @@ fn collect_scheduler_outputs(
         .iter()
         .map(|output| output.run.clone())
         .collect::<Vec<_>>();
-    write_manifest(root.join("manifest.json"), &runs)?;
+    write_run_manifest(root, options, &runs)?;
     if let Some(error) = outputs.iter().find_map(|output| output.error.as_ref()) {
         return Err(SayukiError::new(error.clone()));
     }
@@ -979,7 +1093,7 @@ fn collect_scheduler_outputs(
         .into_iter()
         .filter_map(|output| output.frame)
         .collect::<Vec<_>>();
-    write_plain_xyz(&options.output_path, &collected)?;
+    write_run_output(&options.output_path, collected, options.append)?;
     Ok(RunBatchResult {
         runs,
         mode: RunBatchMode::SchedulerCollected,
@@ -1035,7 +1149,7 @@ pub fn run_worker(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
 
 pub fn run_batch_detailed(options: &RunOptions) -> Result<RunBatchResult> {
     let options = resolve_run_options(options)?;
-    let frames = selected_frames(read_xyz(&options.input_path, None)?, options.first)?;
+    let frames = selected_frames(&options, read_xyz(&options.input_path, None)?)?;
     if frames.is_empty() {
         return Err(SayukiError::new("no frames selected"));
     }
@@ -1071,7 +1185,7 @@ pub fn run_batch_detailed(options: &RunOptions) -> Result<RunBatchResult> {
         .iter()
         .map(|output| output.run.clone())
         .collect::<Vec<_>>();
-    write_manifest(root.join("manifest.json"), &runs)?;
+    write_run_manifest(&root, &options, &runs)?;
 
     if let Some(error) = outputs.iter().find_map(|output| output.error.as_ref()) {
         return Err(SayukiError::new(error.clone()));
@@ -1081,7 +1195,7 @@ pub fn run_batch_detailed(options: &RunOptions) -> Result<RunBatchResult> {
         .into_iter()
         .filter_map(|output| output.frame)
         .collect::<Vec<_>>();
-    write_plain_xyz(&options.output_path, &collected)?;
+    write_run_output(&options.output_path, collected, options.append)?;
     Ok(RunBatchResult {
         runs,
         mode: RunBatchMode::LocalCompleted,
@@ -1099,6 +1213,42 @@ pub fn run_batch(options: &RunOptions) -> Result<Vec<FrameRun>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_frame_lists_with_ranges_and_deduplication() {
+        assert_eq!(
+            parse_frame_list("1,5,9-12").unwrap(),
+            vec![1, 5, 9, 10, 11, 12]
+        );
+        assert_eq!(parse_frame_list("4 2,3-4").unwrap(), vec![2, 3, 4]);
+    }
+
+    #[test]
+    fn rejects_invalid_frame_lists() {
+        assert!(parse_frame_list("0").is_err());
+        assert!(parse_frame_list("5-3").is_err());
+        assert!(parse_frame_list("abc").is_err());
+        assert!(parse_frame_list("").is_err());
+    }
+
+    #[test]
+    fn selected_frames_rejects_out_of_range_indices() {
+        let options = RunOptions {
+            frame_indices: Some(vec![2]),
+            ..RunOptions::default()
+        };
+        let frame = Frame {
+            atoms: Vec::new(),
+            comment: String::new(),
+            source_index: 1,
+            energy_hartree: None,
+            charge: None,
+            multiplicity: None,
+            metadata: Default::default(),
+        };
+        let err = selected_frames(&options, vec![frame]).unwrap_err();
+        assert!(err.to_string().contains("input contains 1 frame"));
+    }
 
     #[test]
     fn extract_energy_uses_last_match() {

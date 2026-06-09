@@ -61,10 +61,10 @@ Current next target:
 - [x] Update README, docs index, user guide, config guide, and CLI reference
   so the recommended entry point is
   `sayukiclus workflow --config sayuki.toml --dry-run`.
-- [ ] Implement failed-frame recovery: `run --frames`, `run --append`, and
+- [x] Implement failed-frame recovery: `run --frames`, `run --append`, and
   `workflow --source run` passthrough.
-- [ ] Decide whether to implement `sayukiclus init`, `sayukiclus recipe`, and
-  wrapper script generation before or after failed-frame recovery.
+- [ ] Decide whether the next config-first UX step should be `sayukiclus init`,
+  `sayukiclus recipe`, or wrapper script generation.
 - [x] Add first Slurm/PBS scheduler layer with generated array scripts and
   internal `run-worker` execution.
 - [ ] Validate Slurm/PBS prepare, submit, and collect on a real server.
@@ -107,7 +107,7 @@ Current next target:
 - [x] Server validation docs added in English and Chinese.
 - [x] Config-first UX docs drafted in README, wiki index, user guide,
   configuration guide, and CLI reference.
-- [ ] Failed-frame recovery implemented.
+- [x] Failed-frame recovery implemented.
 - [x] First Slurm/PBS scheduler MVP implemented.
 - [ ] Real Slurm/PBS server validation completed.
 - [ ] Server validation executed and recorded.
@@ -371,13 +371,13 @@ sayukiclus isostat --mode cregen
 - [x] Write `docs/server-validation.zh.md` and `docs/server-validation.en.md`.
 - [x] Link Molclus gap and server validation docs from README and docs index.
 - [x] Update this roadmap so completed release/docs work is checked off.
-- [ ] Add `run --frames <LIST>` with 1-based frame numbers and ranges.
-- [ ] Add `run --append` for recovered-frame merging into existing
+- [x] Add `run --frames <LIST>` with 1-based frame numbers and ranges.
+- [x] Add `run --append` for recovered-frame merging into existing
   `isomers.xyz`.
-- [ ] Pass `--frames` and `--append` through `workflow --source run`.
-- [ ] Document the operational loop:
+- [x] Pass `--frames` and `--append` through `workflow --source run`.
+- [x] Document the operational loop:
   `inspect --failed -> run --frames ... --append --resume -> isostat`.
-- [ ] Add tests for frame-list parsing, output append merging, partial reruns,
+- [x] Add tests for frame-list parsing, output append merging, partial reruns,
   and workflow passthrough.
 - [ ] Add or document a server smoke entry point that starts with no external
   dependencies and can optionally exercise xTB, CREST, and ASE.
@@ -489,14 +489,14 @@ sayukiclus isostat --mode cregen
 - [ ] Server acceptance: real ASE MLFF smoke test.
 - [ ] Server acceptance: real ASE sampling smoke test.
 - [ ] Future server acceptance: real MAPLE smoke test.
-- [ ] Future unit tests: `--frames` parser covers single frames, ranges,
+- [x] Future unit tests: `--frames` parser covers single frames, ranges,
   comma/space mixed input, dedup/sort, invalid zero, descending ranges, and
   out-of-range selections.
-- [ ] Future integration tests: fake backend with `--frames 2,4-5` only
+- [x] Future integration tests: fake backend with `--frames 2,4-5` only
   creates and collects selected frames.
-- [ ] Future integration tests: partial run followed by
+- [x] Future integration tests: partial run followed by
   `--append --frames ...` produces the expected final `isomers.xyz`.
-- [ ] Future integration tests: `workflow --source run --frames ... --append`
+- [x] Future integration tests: `workflow --source run --frames ... --append`
   matches `run` behavior.
 
 ## Sources

@@ -179,6 +179,63 @@ fn cli_workflow_runs_batch_then_isostat() {
     assert_eq!(read_xyz(cluster, None).unwrap().len(), 1);
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_workflow_run_source_passes_frames_and_append() {
+    let dir = temp_dir("cli-workflow-run-frames-append");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let cluster = dir.join("cluster.xyz");
+    let workdir = dir.join("work");
+    fs::write(
+        &traj,
+        "1\nframe1 E=-1.0\nH 0 0 0\n1\nframe2\nH 0 0 0.1\n1\nframe3\nH 0 0 2\n",
+    )
+    .unwrap();
+    fs::write(&isomers, "1\nexisting E=-10.0\nH 0 0 9\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "workflow",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            cluster.to_str().unwrap(),
+            "--isomers-output",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--frames",
+            "2-3",
+            "--append",
+            "--command",
+            "cp input.xyz result.xyz && echo E=-{index}.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "--geom-thresh",
+            "0.01",
+            "--energy-thresh",
+            "100",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(&isomers, None).unwrap();
+    assert_eq!(frames.len(), 3);
+    assert!(frames[0].comment.contains("existing"));
+    assert!(frames[1].comment.contains("frame2"));
+    assert!(frames[2].comment.contains("frame3"));
+    assert_eq!(read_xyz(&cluster, None).unwrap().len(), 3);
+    assert!(workdir.join("frame_000002").exists());
+    assert!(workdir.join("frame_000003").exists());
+    assert!(!workdir.join("frame_000001").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_workflow_runs_sample_then_isostat() {
     let dir = temp_dir("cli-workflow-sample");

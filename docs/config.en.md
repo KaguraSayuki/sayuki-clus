@@ -116,8 +116,10 @@ Controls `sayukiclus run` and `workflow --source run`.
 | `result_xyz` | `result` | Result XYZ expected in each frame directory. |
 | `workdir` | `work_root` | Work root for frame directories. |
 | `first` | none | Only plan/process the first N frames. |
+| `frames` | `frame_indices` | Only plan/process selected 1-based frames and ranges, for example `"1,5,9-12"`. |
 | `jobs` | none | Concurrent frame jobs. |
 | `resume` | none | Reuse successful frame directories. |
+| `append` | none | Append successful new results to an existing output XYZ. |
 | `dry_run` | `dry-run` | Print planned commands without running. |
 | `energy_regex` | none | Regex extracting energy from `run.log`. |
 | `energy_unit` | `energy_units`, `unit` | `hartree`, `kcal/mol`, `kj/mol`, or `ev`. |

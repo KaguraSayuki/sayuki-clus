@@ -184,7 +184,7 @@ now; use ASE scripts as the stable bridge to early MLFF tooling.
 | You have one starting structure and want conformer sampling. | `sample` | It calls CREST or an ASE-MD sampler once and collects sampled structures. |
 | You want a repeatable one-command pipeline. | `workflow` | It chains `run -> isostat` or `sample -> isostat`. |
 | You are testing server readiness. | `doctor` plus `--dry-run` | It catches missing binaries and bad command plans early. |
-| A previous run partly failed. | `inspect --failed` plus `--resume` | It identifies failed frames and avoids rerunning successful ones. |
+| A previous run partly failed. | `inspect --failed`, `--frames`, `--append`, `--resume` | It identifies failed frames, reruns only those frames, and merges recovered results. |
 
 ## Scenario 1: Sort Existing Isomers
 
@@ -400,6 +400,19 @@ sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --dry-run
 sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --resume
 sayukiclus inspect .sayukiclus/xtb-prod --failed
 ```
+
+Failed-frame recovery pattern:
+
+```bash
+sayukiclus inspect .sayukiclus/xtb-prod --failed
+sayukiclus run --config sayuki.toml --workdir .sayukiclus/xtb-prod --frames 5,9-12 --append --resume
+sayukiclus isostat -i isomers.xyz -o cluster.xyz
+```
+
+`--frames` uses the original 1-based frame numbers from `traj.xyz`; the
+selected frame directories keep those numbers, for example `frame_000009`.
+`--append` preserves existing output frames and appends newly recovered
+successful frames.
 
 ## Server Scheduling: Slurm/PBS
 

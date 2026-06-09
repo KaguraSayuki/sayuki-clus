@@ -4,6 +4,9 @@ output = "isomers.xyz"
 backend = "xtb"
 jobs = 8
 resume = true
+# For failed-frame recovery after `sayukiclus inspect --failed`:
+# frames = "5,9-12"
+# append = true
 
 [xtb]
 gfn = "2"

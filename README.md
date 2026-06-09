@@ -20,8 +20,8 @@ Latest prerelease: `v0.2.0-alpha.1`.
 
 This alpha is suitable for command-shape review, fake-backend smoke tests, and
 small local examples. Current development is focused on Molclus parity and
-config-first production UX: failed-frame recovery, no-Rust server smoke tests,
-and documented boundaries for generator and thermochemistry work.
+config-first production UX: no-Rust server smoke tests, workflow templates, and
+documented boundaries for generator and thermochemistry work.
 
 ## Quick Start
 
@@ -131,13 +131,14 @@ Implemented highlights:
   Boltzmann weights, atom-subset RMSD, PCA report aids, and text reports
 - directory-independent frame runner with parallel jobs, resume, manifests,
   inspection, config files, dry runs, and command placeholders
+- failed-frame recovery through `inspect --failed`, `run --frames`, and
+  `run --append`
 - standalone `sample` command with CREST conformer/rotamer collection and an
   ASE-MD sampling bridge
 - Linux release packaging and installer scripts for servers without Rust
 
 Planned or deferred:
 
-- failed-frame recovery for Molclus-style reruns
 - real server validation for release binaries, xTB, CREST, and ASE
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
 - Shermo interop or thermochemistry/free-energy import implementation

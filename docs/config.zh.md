@@ -107,8 +107,10 @@ mem = "8G"
 | `result_xyz` | `result` | 每个 frame 目录中的结果 XYZ。 |
 | `workdir` | `work_root` | frame 工作根目录。 |
 | `first` | 无 | 只规划/处理前 N 个 frame。 |
+| `frames` | `frame_indices` | 只规划/处理指定的 1-based frame 和范围，例如 `"1,5,9-12"`。 |
 | `jobs` | 无 | 并行 frame 数。 |
 | `resume` | 无 | 复用已成功 frame 目录。 |
+| `append` | 无 | 把本次成功结果追加到已有输出 XYZ。 |
 | `dry_run` | `dry-run` | 只打印计划命令。 |
 | `energy_regex` | 无 | 从 `run.log` 抽取能量。 |
 | `energy_unit` | `energy_units`, `unit` | `hartree`, `kcal/mol`, `kj/mol`, `ev`。 |
