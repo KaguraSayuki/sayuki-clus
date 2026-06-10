@@ -124,13 +124,13 @@ sayukiclus stage run final-isostat
 
 设计要求：
 
-- [ ] 默认读取 `sayuki.project.toml`。
-- [ ] `stage list` 显示 stage 名、config、command、summary、scheduler。
-- [ ] `stage dry-run <name>` 根据 stage command 调用现有 `workflow/thermo/isostat`
+- [x] 默认读取 `sayuki.project.toml`。
+- [x] `stage list` 显示 stage 名、config、command、summary、scheduler。
+- [x] `stage dry-run <name>` 根据 stage command 调用现有 `workflow/thermo/isostat`
   dry-run，不复制执行逻辑。
-- [ ] `stage run <name>` 运行本地或非 scheduler 阶段。
-- [ ] `stage submit <name>` 对 `workflow` scheduler 阶段追加 `--scheduler-submit`。
-- [ ] `stage collect <name>` 对 `workflow` scheduler 阶段追加 `--scheduler-collect`。
+- [x] `stage run <name>` 运行本地或非 scheduler 阶段。
+- [x] `stage submit <name>` 对 `workflow` scheduler 阶段追加 `--scheduler-submit`。
+- [x] `stage collect <name>` 对 `workflow` scheduler 阶段追加 `--scheduler-collect`。
 - [ ] `stage failed <name>` 和 `stage retry <name> --failed` 作为 P2b，封装
   `inspect --failed` 与 `run --frames ... --append --resume`。
 
@@ -241,7 +241,7 @@ sayukiclus stage collect gaussian-optfreq
 
 - [x] `project init` integration test：生成完整目录、拒绝覆盖、`--force` 覆盖、
   `--print` 不写文件。
-- [ ] `stage list/dry-run` integration test：读取项目索引，调用对应 dry-run。
+- [x] `stage list/dry-run` integration test：读取项目索引，调用对应 dry-run。
 - [ ] `stage submit/collect` fake scheduler test：复用现有 Slurm/PBS fake。
 - [ ] `doctor --project` unit/integration tests：资源/模板冲突、缺文件、GenECP 元素分组。
 - [ ] 保持现有命令族测试：`run`、`sample`、`workflow`、`thermo`、`isostat`、

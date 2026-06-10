@@ -36,6 +36,7 @@
 | 命令 | 主要作用 | 常见输入 | 常见输出 | 适合场景 |
 | --- | --- | --- | --- | --- |
 | `project` | 写入项目级流程目录 | project template 名 | `sayuki.project.toml` + 阶段文件 | 想最快生成 Gaussian/ORCA 标准生产链，而不是手动复制多份 TOML。 |
+| `stage` | 读取项目索引并执行阶段 | `sayuki.project.toml` | 阶段输出 | 想记住 `stage` 这一层，而不是手动拼 `workflow/thermo/isostat`。 |
 | `init` | 写入起始任务文件 | template 名 | `sayuki.toml` | 想从配置模板开始，而不是手写长 CLI 命令。 |
 | `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化或 CREST 采样。 |
 | `script` | 写入 Linux/POSIX wrapper 脚本 | 任务文件 | shell 脚本 | 想把 `workflow --config` 固定成一个项目命令。 |
@@ -81,8 +82,38 @@ cd dopamine-job
 sayukiclus workflow --config 00-crest-100c.toml --dry-run
 ```
 
-后续 `stage` 命令会读取 `sayuki.project.toml` 直接执行各阶段；当前版本仍使用
-生成的阶段 TOML 和 `run-fast.sh`。
+`stage` 命令会读取 `sayuki.project.toml` 直接执行各阶段；生成的阶段 TOML 和
+`run-fast.sh` 仍可作为透明的底层文件和 wrapper。
+
+## `stage`
+
+`stage` 是项目级遥控器。它读取 `sayuki.project.toml` 的 `[stage.*]`，再调用现
+有的 `workflow`、`thermo` 或 `isostat`，不复制底层执行逻辑。
+
+```bash
+sayukiclus stage list
+sayukiclus stage dry-run crest
+sayukiclus stage run crest
+sayukiclus stage submit gaussian-optfreq
+sayukiclus stage collect gaussian-optfreq
+sayukiclus stage run gaussian-thermo
+sayukiclus stage run combine-free-energy
+sayukiclus stage run final-isostat
+```
+
+| 子命令 | 含义 |
+| --- | --- |
+| `list` | 列出 stage 名、配置文件、底层命令、scheduler 和摘要。 |
+| `plan`, `dry-run` | 给对应阶段追加 dry-run 参数并审核计划。 |
+| `run` | 运行本地阶段，或运行不需要 submit/collect 的阶段。 |
+| `submit` | 给 `workflow` scheduler 阶段追加 `--scheduler-submit`。 |
+| `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。 |
+
+通用选项：
+
+| 选项 | 默认值 | 含义 |
+| --- | --- | --- |
+| `-p`, `--project <PATH>` | `sayuki.project.toml` | 项目索引文件；阶段配置相对项目文件所在目录执行。 |
 
 ## `init`
 

@@ -49,12 +49,13 @@ cd dopamine-job
 cp /path/to/input.xyz input.xyz
 $EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
 $EDITOR templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
-sayukiclus workflow --config 00-crest-100c.toml --dry-run
+sayukiclus stage list
+sayukiclus stage dry-run crest
 ```
 
 这个目录会包含 `sayuki.project.toml`、多个阶段 TOML、CREST/xTB/Gaussian/ORCA
-原生模板和 `run-fast.sh`。后续会加入 `sayukiclus stage ...` 直接读取项目索引；
-当前版本先使用生成的阶段文件和 wrapper。
+原生模板和 `run-fast.sh`。`sayukiclus stage ...` 会读取项目索引并调用底层
+`workflow`、`thermo` 或 `isostat`；阶段文件和 wrapper 仍保留，方便检查和手动调试。
 
 普通单阶段用户建议把 `sayuki.toml` 当作任务文件，而不是把一长串 CLI 参数当作主
 状态保存。日常入口保持很短：

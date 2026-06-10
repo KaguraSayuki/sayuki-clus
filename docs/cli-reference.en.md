@@ -39,6 +39,7 @@ Top-level options:
 | Command | Main purpose | Typical input | Typical output | Use when |
 | --- | --- | --- | --- | --- |
 | `project` | Write a project-level workflow directory | project template name | `sayuki.project.toml` plus stage files | You want the fastest Gaussian/ORCA standard production scaffold instead of copying many TOML files by hand. |
+| `stage` | Read the project index and run named stages | `sayuki.project.toml` | stage outputs | You want one `stage` layer instead of manually composing `workflow`, `thermo`, and `isostat`. |
 | `init` | Write a starter task file | template name | `sayuki.toml` | You want to start from config-first templates instead of a long CLI command. |
 | `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization or CREST sampling. |
 | `script` | Write Linux/POSIX wrapper scripts | task file | shell script | You want a repeatable project command around `workflow --config`. |
@@ -86,8 +87,40 @@ cd dopamine-job
 sayukiclus workflow --config 00-crest-100c.toml --dry-run
 ```
 
-A future `stage` command will read `sayuki.project.toml` and run named stages
-directly; for now, use the generated stage TOML files and `run-fast.sh`.
+The `stage` command reads `sayuki.project.toml` and runs named stages directly;
+the generated stage TOML files and `run-fast.sh` remain transparent lower-level
+files and wrappers.
+
+## `stage`
+
+`stage` is the project-level remote control. It reads `[stage.*]` entries from
+`sayuki.project.toml`, then calls the existing `workflow`, `thermo`, or
+`isostat` command instead of duplicating execution logic.
+
+```bash
+sayukiclus stage list
+sayukiclus stage dry-run crest
+sayukiclus stage run crest
+sayukiclus stage submit gaussian-optfreq
+sayukiclus stage collect gaussian-optfreq
+sayukiclus stage run gaussian-thermo
+sayukiclus stage run combine-free-energy
+sayukiclus stage run final-isostat
+```
+
+| Subcommand | Meaning |
+| --- | --- |
+| `list` | List stage names, config files, underlying commands, scheduler hints, and summaries. |
+| `plan`, `dry-run` | Add dry-run flags for the selected stage and review the plan. |
+| `run` | Run a local stage or a stage that does not need submit/collect. |
+| `submit` | Add `--scheduler-submit` for a `workflow` scheduler stage. |
+| `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. |
+
+Common options:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `-p`, `--project <PATH>` | `sayuki.project.toml` | Project index file; stages execute relative to the project file directory. |
 
 ## `init`
 

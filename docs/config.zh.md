@@ -34,7 +34,7 @@ sayukiclus project init lab-gaussian-orca -o my-job
 
 这种目录有三层：
 
-- `sayuki.project.toml`：项目索引，记录 stage 名、阶段文件和后续 `stage` 入口。
+- `sayuki.project.toml`：项目索引，记录 stage 名、阶段文件和 `stage` 入口。
 - `00-*.toml` / `01-*.toml`：SayukiClus 阶段文件，负责流程、资源、调度和收集。
 - `templates/*`：程序原生输入模板，例如 CREST TOML、xTB xcontrol、Gaussian
   `.gjf` 和 ORCA `.inp`。

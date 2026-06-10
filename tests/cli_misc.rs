@@ -172,6 +172,67 @@ fn cli_project_init_writes_lab_gaussian_orca_project() {
 }
 
 #[test]
+fn cli_stage_lists_dry_runs_and_runs_project_stages() {
+    let dir = temp_dir("cli-stage-project");
+    let project = dir.join("dopamine-job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["project", "init", "lab-gaussian-orca", "-o", "dopamine-job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+
+    let list = Command::new(bin())
+        .current_dir(&project)
+        .args(["stage", "list"])
+        .output()
+        .unwrap();
+    assert!(list.status.success());
+    let list_stdout = String::from_utf8_lossy(&list.stdout);
+    assert!(list_stdout.contains("crest 00-crest-100c.toml workflow"));
+    assert!(list_stdout.contains("gaussian-optfreq 01-gaussian-optfreq.toml workflow slurm"));
+    assert!(list_stdout.contains("final-isostat 05-final-isostat.toml isostat"));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "stage",
+            "dry-run",
+            "crest",
+            "--project",
+            "dopamine-job/sayuki.project.toml",
+        ])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(dry_stdout.contains("Stage crest: workflow --config 00-crest-100c.toml"));
+    assert!(dry_stdout.contains("CREST_INPUT templates/crest-imtd-gc-100c.toml"));
+
+    fs::create_dir_all(project.join("outputs")).unwrap();
+    fs::write(
+        project.join("outputs/isomers.final-free-energy.xyz"),
+        "1\nG=-100.0 thermo_source=sp-thermo-combine\nH 0 0 0\n",
+    )
+    .unwrap();
+    let run = Command::new(bin())
+        .current_dir(&project)
+        .args(["stage", "run", "final-isostat"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let run_stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(run_stdout.contains("Stage final-isostat: isostat --config 05-final-isostat.toml"));
+    assert!(project
+        .join("outputs/cluster.final-free-energy.xyz")
+        .exists());
+    assert!(project
+        .join("outputs/isostat.final-free-energy.txt")
+        .exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_recipe_lists_available_recipes() {
     let output = Command::new(bin())
         .args(["recipe", "list"])

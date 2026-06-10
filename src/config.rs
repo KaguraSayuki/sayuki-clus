@@ -74,6 +74,20 @@ impl SayukiConfig {
         })?)
     }
 
+    pub fn section_names(&self) -> Vec<String> {
+        let mut sections = self.sections.keys().cloned().collect::<Vec<_>>();
+        sections.sort();
+        sections
+    }
+
+    pub fn get_string_value(&self, section: &str, keys: &[&str]) -> Result<Option<String>> {
+        self.string(section, keys)
+    }
+
+    pub fn get_usize_value(&self, section: &str, keys: &[&str]) -> Result<Option<usize>> {
+        self.usize(section, keys)
+    }
+
     pub fn apply_run(&self, options: &mut RunOptions) -> Result<()> {
         if let Some(value) = self.path("run", &["input", "input_path"])? {
             options.input_path = value;

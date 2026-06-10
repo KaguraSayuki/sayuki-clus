@@ -10,7 +10,8 @@ use sayuki_clus::isostat::{
     write_report, IsostatOptions, TopologyMode,
 };
 use sayuki_clus::project::{
-    init_project_directory, project_template_text, ProjectInitOptions, ProjectTemplate,
+    init_project_directory, load_project, project_template_text, ProjectInitOptions, ProjectStage,
+    ProjectTemplate,
 };
 use sayuki_clus::recipe::{
     recipe_list_table, recipe_text, write_recipe, Recipe, RecipeWriteOptions,
@@ -37,7 +38,7 @@ use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  project   Create and manage project-level workflow templates\n  init      Write a starter sayuki.toml task file\n  recipe    List and write named workflow recipes\n  script    Write Linux/POSIX workflow wrapper scripts\n  generate  Generate initial traj.xyz structures\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  project   Create and manage project-level workflow templates\n  stage     Run or inspect stages from sayuki.project.toml\n  init      Write a starter sayuki.toml task file\n  recipe    List and write named workflow recipes\n  script    Write Linux/POSIX workflow wrapper scripts\n  generate  Generate initial traj.xyz structures\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -123,6 +124,12 @@ fn print_init_help() {
 fn print_project_help() {
     println!(
         "USAGE:\n  sayukiclus project <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  init [TEMPLATE]          Write a project directory with stage configs and native backend templates\n\nINIT OPTIONS:\n      --template <NAME>    Project template: lab-gaussian-orca [default: lab-gaussian-orca]\n  -o, --output <DIR>       Output project directory [default: sayuki-lab-gaussian-orca]\n      --force              Overwrite existing generated files\n      --print              Print sayuki.project.toml to stdout instead of writing files\n  -h, --help               Show this help\n\nEXAMPLES:\n  sayukiclus project init lab-gaussian-orca -o dopamine-job\n  sayukiclus project init --print"
+    );
+}
+
+fn print_stage_help() {
+    println!(
+        "USAGE:\n  sayukiclus stage <SUBCOMMAND> [STAGE] [OPTIONS]\n\nSUBCOMMANDS:\n  list                    List stages from sayuki.project.toml\n  plan <STAGE>            Alias for dry-run\n  dry-run <STAGE>         Dry-run the stage using its configured command\n  run <STAGE>             Run the stage\n  submit <STAGE>          Submit a workflow scheduler stage\n  collect <STAGE>         Collect a workflow scheduler stage\n\nOPTIONS:\n  -p, --project <PATH>    Project file [default: sayuki.project.toml]\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus stage list\n  sayukiclus stage dry-run crest\n  sayukiclus stage submit gaussian-optfreq\n  sayukiclus stage collect gaussian-optfreq"
     );
 }
 
@@ -1683,6 +1690,75 @@ fn parse_project_init_args(args: &[String]) -> Result<ProjectInitOptions> {
     Ok(options)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StageAction {
+    List,
+    DryRun,
+    Run,
+    Submit,
+    Collect,
+}
+
+#[derive(Clone, Debug)]
+struct StageOptions {
+    action: StageAction,
+    stage_name: Option<String>,
+    project_path: PathBuf,
+}
+
+fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print_stage_help();
+        std::process::exit(0);
+    }
+    let action = match args[0].as_str() {
+        "list" | "ls" => StageAction::List,
+        "plan" | "dry-run" | "dryrun" => StageAction::DryRun,
+        "run" => StageAction::Run,
+        "submit" => StageAction::Submit,
+        "collect" => StageAction::Collect,
+        other => {
+            return Err(SayukiError::new(format!(
+                "unknown stage subcommand: {}",
+                other
+            )))
+        }
+    };
+
+    let mut project_path = PathBuf::from("sayuki.project.toml");
+    let mut stage_name = None;
+    let mut index = 1usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_stage_help();
+                std::process::exit(0);
+            }
+            "-p" | "--project" => {
+                project_path = PathBuf::from(parse_value(args, &mut index, "--project")?);
+            }
+            other if !other.starts_with('-') && stage_name.is_none() => {
+                stage_name = Some(other.to_string());
+            }
+            other => return Err(SayukiError::new(format!("unknown stage option: {}", other))),
+        }
+        index += 1;
+    }
+
+    if action != StageAction::List && stage_name.is_none() {
+        return Err(SayukiError::new(format!(
+            "stage {} requires a stage name",
+            args[0]
+        )));
+    }
+
+    Ok(StageOptions {
+        action,
+        stage_name,
+        project_path,
+    })
+}
+
 fn parse_recipe_write_args(args: &[String]) -> Result<RecipeWriteOptions> {
     let mut recipe = None;
     let mut output_path = None;
@@ -2293,6 +2369,98 @@ fn cmd_project(args: &[String]) -> Result<()> {
     }
 }
 
+fn cmd_stage(args: &[String]) -> Result<()> {
+    let options = parse_stage_args(args)?;
+    let project = load_project(&options.project_path)?;
+    if options.action == StageAction::List {
+        print_stage_list(&project.stages);
+        return Ok(());
+    }
+
+    let stage_name = options
+        .stage_name
+        .as_deref()
+        .expect("stage name is required for non-list actions");
+    let stage = project.stage(stage_name)?.clone();
+    let previous_dir = env::current_dir()?;
+    env::set_current_dir(&project.root_dir)?;
+    let result = run_project_stage(&stage, options.action);
+    let restore = env::set_current_dir(previous_dir);
+    match (result, restore) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(err), _) => Err(err),
+        (Ok(()), Err(err)) => Err(err.into()),
+    }
+}
+
+fn print_stage_list(stages: &[ProjectStage]) {
+    println!("NAME CONFIG COMMAND SCHEDULER SUMMARY");
+    for stage in stages {
+        println!(
+            "{} {} {} {} {}",
+            stage.name,
+            stage.config_path.display(),
+            stage.command,
+            stage.scheduler.as_deref().unwrap_or("-"),
+            stage.summary
+        );
+    }
+}
+
+fn run_project_stage(stage: &ProjectStage, action: StageAction) -> Result<()> {
+    println!(
+        "Stage {}: {} --config {}",
+        stage.name,
+        stage.command,
+        stage.config_path.display()
+    );
+    let config = stage.config_path.to_string_lossy().to_string();
+    let command = stage.command.split_whitespace().collect::<Vec<_>>();
+    match command.as_slice() {
+        ["workflow"] => {
+            let mut args = vec!["--config".to_string(), config];
+            match action {
+                StageAction::List => unreachable!("list handled before dispatch"),
+                StageAction::DryRun => args.push("--dry-run".to_string()),
+                StageAction::Run => {}
+                StageAction::Submit => args.push("--scheduler-submit".to_string()),
+                StageAction::Collect => args.push("--scheduler-collect".to_string()),
+            }
+            cmd_workflow(&args)
+        }
+        ["thermo", engine] | ["shermo", engine] => {
+            if matches!(action, StageAction::Submit | StageAction::Collect) {
+                return Err(SayukiError::new(format!(
+                    "stage {} uses {}; submit/collect only apply to workflow scheduler stages",
+                    stage.name, stage.command
+                )));
+            }
+            let mut args = vec![(*engine).to_string(), "--config".to_string(), config];
+            if action == StageAction::DryRun {
+                args.push("--dry-run".to_string());
+            }
+            cmd_thermo(&args)
+        }
+        ["isostat"] => {
+            if matches!(action, StageAction::Submit | StageAction::Collect) {
+                return Err(SayukiError::new(format!(
+                    "stage {} uses isostat; submit/collect only apply to workflow scheduler stages",
+                    stage.name
+                )));
+            }
+            let mut args = vec!["--config".to_string(), config];
+            if action == StageAction::DryRun {
+                args.push("--dry-run".to_string());
+            }
+            cmd_isostat(&args)
+        }
+        _ => Err(SayukiError::new(format!(
+            "stage {} has unsupported command '{}'",
+            stage.name, stage.command
+        ))),
+    }
+}
+
 fn cmd_recipe(args: &[String]) -> Result<()> {
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
         print_recipe_help();
@@ -2800,6 +2968,7 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
                 return Ok(());
             }
             if workflow.run_options.scheduler != sayuki_clus::run::RunScheduler::Local
+                && !workflow.run_options.scheduler_submit
                 && !workflow.run_options.scheduler_collect
             {
                 return Err(SayukiError::new(
@@ -2807,6 +2976,16 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
                 ));
             }
             let run_result = run_batch_detailed(&workflow.run_options)?;
+            if matches!(
+                run_result.mode,
+                RunBatchMode::SchedulerPrepared | RunBatchMode::SchedulerSubmitted
+            ) {
+                if !workflow.quiet {
+                    print_run_batch_result(&run_result, &workflow.run_options);
+                    println!("Collect with --scheduler-collect after scheduler jobs finish.");
+                }
+                return Ok(());
+            }
             let result = run_isostat(
                 &workflow.run_options.output_path,
                 &workflow.cluster_output,
@@ -2979,6 +3158,7 @@ fn run() -> Result<()> {
     }
     match args[0].as_str() {
         "project" => cmd_project(&args[1..]),
+        "stage" => cmd_stage(&args[1..]),
         "init" => cmd_init(&args[1..]),
         "recipe" => cmd_recipe(&args[1..]),
         "script" => cmd_script(&args[1..]),

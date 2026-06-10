@@ -1,6 +1,7 @@
+use crate::config::SayukiConfig;
 use crate::taskfile::{write_executable_text_file, write_text_file};
 use crate::{Result, SayukiError};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectTemplate {
@@ -61,15 +62,99 @@ pub struct ProjectInitResult {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct ProjectFile {
+struct ProjectScaffoldFile {
     path: &'static str,
     contents: &'static str,
     executable: bool,
 }
 
+#[derive(Clone, Debug)]
+pub struct ProjectDefinition {
+    pub path: PathBuf,
+    pub root_dir: PathBuf,
+    pub stages: Vec<ProjectStage>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectStage {
+    pub name: String,
+    pub command: String,
+    pub config_path: PathBuf,
+    pub summary: String,
+    pub scheduler: Option<String>,
+    pub order: Option<usize>,
+}
+
 pub fn project_template_text(template: ProjectTemplate) -> &'static str {
     match template {
         ProjectTemplate::LabGaussianOrca => LAB_GAUSSIAN_ORCA_PROJECT,
+    }
+}
+
+pub fn load_project(path: impl AsRef<Path>) -> Result<ProjectDefinition> {
+    let path = path.as_ref();
+    let config = SayukiConfig::load(path)?;
+    let root_dir = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    let mut stages = Vec::new();
+    for section in config.section_names() {
+        let Some(name) = section.strip_prefix("stage.") else {
+            continue;
+        };
+        let command = config
+            .get_string_value(&section, &["command"])?
+            .unwrap_or_else(|| "workflow".to_string());
+        let config_path = config
+            .get_string_value(&section, &["config", "task", "taskfile"])?
+            .ok_or_else(|| SayukiError::new(format!("[{}].config is required", section)))?;
+        let summary = config
+            .get_string_value(&section, &["summary", "description"])?
+            .unwrap_or_default();
+        let scheduler = config.get_string_value(&section, &["scheduler"])?;
+        let order = config.get_usize_value(&section, &["order"])?;
+        stages.push(ProjectStage {
+            name: name.to_string(),
+            command,
+            config_path: PathBuf::from(config_path),
+            summary,
+            scheduler,
+            order,
+        });
+    }
+    stages.sort_by(|a, b| {
+        a.order
+            .unwrap_or(usize::MAX)
+            .cmp(&b.order.unwrap_or(usize::MAX))
+            .then_with(|| a.config_path.cmp(&b.config_path))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    if stages.is_empty() {
+        return Err(SayukiError::new(format!(
+            "{} has no [stage.<name>] sections",
+            path.display()
+        )));
+    }
+    Ok(ProjectDefinition {
+        path: path.to_path_buf(),
+        root_dir,
+        stages,
+    })
+}
+
+impl ProjectDefinition {
+    pub fn stage(&self, name: &str) -> Result<&ProjectStage> {
+        self.stages
+            .iter()
+            .find(|stage| stage.name == name)
+            .ok_or_else(|| {
+                SayukiError::new(format!(
+                    "unknown stage {}; run 'sayukiclus stage list'",
+                    name
+                ))
+            })
     }
 }
 
@@ -102,76 +187,76 @@ pub fn init_project_directory(options: &ProjectInitOptions) -> Result<ProjectIni
     })
 }
 
-fn project_files(template: ProjectTemplate) -> &'static [ProjectFile] {
+fn project_files(template: ProjectTemplate) -> &'static [ProjectScaffoldFile] {
     match template {
         ProjectTemplate::LabGaussianOrca => LAB_GAUSSIAN_ORCA_FILES,
     }
 }
 
-const LAB_GAUSSIAN_ORCA_FILES: &[ProjectFile] = &[
-    ProjectFile {
+const LAB_GAUSSIAN_ORCA_FILES: &[ProjectScaffoldFile] = &[
+    ProjectScaffoldFile {
         path: "sayuki.project.toml",
         contents: LAB_GAUSSIAN_ORCA_PROJECT,
         executable: false,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "00-crest-100c.toml",
         contents: include_str!("../examples/lab-production/00-crest-100c.toml"),
         executable: false,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "01-gaussian-optfreq.toml",
         contents: include_str!("../examples/lab-production/01-gaussian-optfreq.toml"),
         executable: false,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "02-orca-final-sp.toml",
         contents: include_str!("../examples/lab-production/02-orca-final-sp.toml"),
         executable: false,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "03-gaussian-thermo.toml",
         contents: include_str!("../examples/lab-production/03-gaussian-thermo.toml"),
         executable: false,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "04-combine-free-energy.toml",
         contents: include_str!("../examples/lab-production/04-combine-free-energy.toml"),
         executable: false,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "05-final-isostat.toml",
         contents: include_str!("../examples/lab-production/05-final-isostat.toml"),
         executable: false,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "templates/crest-imtd-gc-100c.toml",
         contents: include_str!("../examples/lab-production/templates/crest-imtd-gc-100c.toml"),
         executable: false,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "templates/gaussian-pbe0-631gdp-dcm.gjf",
         contents: include_str!("../examples/lab-production/templates/gaussian-pbe0-631gdp-dcm.gjf"),
         executable: false,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp",
         contents: include_str!(
             "../examples/lab-production/templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp"
         ),
         executable: false,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "templates/xtb-preopt.xcontrol",
         contents: include_str!("../examples/lab-production/templates/xtb-preopt.xcontrol"),
         executable: false,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "run-fast.sh",
         contents: include_str!("../examples/lab-production/run-fast.sh"),
         executable: true,
     },
-    ProjectFile {
+    ProjectScaffoldFile {
         path: "README.zh.md",
         contents: include_str!("../examples/lab-production/README.zh.md"),
         executable: false,
@@ -189,33 +274,39 @@ description = "CREST/GFN2-xTB sampling -> Gaussian optfreq -> ORCA high-level SP
 default_input = "input.xyz"
 
 [stage.crest]
+order = 10
 command = "workflow"
 config = "00-crest-100c.toml"
 summary = "CREST/GFN2-xTB 100 C sampling and population cleanup"
 
 [stage.gaussian-optfreq]
+order = 20
 command = "workflow"
 config = "01-gaussian-optfreq.toml"
 summary = "Gaussian PBE0-D3(BJ) optfreq for selected conformers"
 scheduler = "slurm"
 
 [stage.orca-final-sp]
+order = 30
 command = "workflow"
 config = "02-orca-final-sp.toml"
 summary = "ORCA wB97M-V/def2-TZVPP SMD single points"
 scheduler = "slurm"
 
 [stage.gaussian-thermo]
+order = 40
 command = "thermo gaussian"
 config = "03-gaussian-thermo.toml"
 summary = "Read Gaussian frequency logs and write thermochemistry corrections"
 
 [stage.combine-free-energy]
+order = 50
 command = "thermo combine"
 config = "04-combine-free-energy.toml"
 summary = "Combine ORCA SP energies with Gaussian frequency corrections"
 
 [stage.final-isostat]
+order = 60
 command = "isostat"
 config = "05-final-isostat.toml"
 summary = "Final G-sorted ensemble cleanup"
@@ -243,6 +334,7 @@ mod tests {
         let text = project_template_text(ProjectTemplate::LabGaussianOrca);
         assert!(text.contains("[project]"));
         assert!(text.contains("[stage.crest]"));
+        assert!(text.contains("order = 10"));
         assert!(text.contains("01-gaussian-optfreq.toml"));
         assert!(text.contains("thermo combine"));
     }

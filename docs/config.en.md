@@ -40,7 +40,7 @@ sayukiclus project init lab-gaussian-orca -o my-job
 That directory has three layers:
 
 - `sayuki.project.toml`: project index with stage names, stage files, and the
-  planned `stage` entry point.
+  `stage` entry point.
 - `00-*.toml` / `01-*.toml`: SayukiClus stage files for workflow orchestration,
   resources, scheduler settings, and collection.
 - `templates/*`: native backend inputs such as CREST TOML, xTB xcontrol,
