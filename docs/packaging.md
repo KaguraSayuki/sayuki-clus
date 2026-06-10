@@ -18,6 +18,7 @@ libraries. The archive contains:
 - `docs/`
 - `sayuki.toml`
 - `scripts/smoke-release.sh`
+- `scripts/server-validation-smoke.sh`
 
 ## GitHub Actions Release
 
@@ -28,13 +29,13 @@ Recommended release flow:
 ```bash
 git switch main
 git merge --ff-only dev
-git tag v0.2.0-alpha.1
-git push origin main v0.2.0-alpha.1
+git tag v0.3.0-alpha.1
+git push origin main v0.3.0-alpha.1
 ```
 
 Pushing a `v*` tag builds the Linux musl binary, runs the release smoke test,
 and attaches the archive to the GitHub release. Tags containing a hyphen, such
-as `v0.2.0-alpha.1`, are published as GitHub prereleases. If
+as `v0.3.0-alpha.1`, are published as GitHub prereleases. If
 `docs/releases/<tag>.md` exists, it is used as the release notes.
 
 ## Private Repository Install
@@ -46,7 +47,7 @@ Recommended path with GitHub CLI on the server:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
 ```
 
 The installer prefers `gh release download`, installs the binary into
@@ -58,7 +59,7 @@ With a token:
 
 ```bash
 export GH_TOKEN=github_pat_or_ghp_token
-scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
 ```
 
 The token needs permission to read releases from the private repository.
@@ -66,7 +67,7 @@ The token needs permission to read releases from the private repository.
 Manual download remains possible:
 
 ```bash
-gh release download v0.2.0-alpha.1 \
+gh release download v0.3.0-alpha.1 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz
@@ -79,8 +80,8 @@ SAYUKICLUS_BIN=~/.local/bin/sayukiclus scripts/smoke-release.sh
 ```bash
 scripts/install-release.sh --help
 scripts/install-release.sh latest --repo KaguraSayuki/sayuki-clus
-scripts/install-release.sh v0.2.0-alpha.1 --prefix /opt/sayukiclus --force
-scripts/install-release.sh v0.2.0-alpha.1 --no-smoke
+scripts/install-release.sh v0.3.0-alpha.1 --prefix /opt/sayukiclus --force
+scripts/install-release.sh v0.3.0-alpha.1 --no-smoke
 ```
 
 ## Local Packaging

@@ -309,6 +309,7 @@ cargo test
 
 - [x] 新功能先落在 `dev`。
 - [x] `main` 保持稳定 release 分支。
-- [ ] v0.3 project/stage UX 在 `dev` 经用户确认后再合入 `main`。
+- [x] v0.3 project/stage UX 已在 `dev` 经用户确认，准备作为
+  `v0.3.0-alpha.1` 合入 `main` 并发布 prerelease。
 - [ ] 发布包继续面向 Linux/POSIX 服务器；Windows wrapper 暂不做。
 - [ ] `reference/python/` 继续只作参考，不新增功能。

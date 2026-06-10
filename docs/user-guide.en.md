@@ -23,7 +23,7 @@ For prerelease binaries on a private GitHub repository:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
 ```
 
 For source builds:

@@ -16,12 +16,13 @@ installation directory.
 
 ## Status
 
-Latest prerelease: `v0.2.0-alpha.1`.
+Latest prerelease: `v0.3.0-alpha.1`.
 
-This alpha is suitable for command-shape review, fake-backend smoke tests, and
-small local examples. Current development is focused on Molclus parity and
-config-first production UX: no-Rust server smoke tests, workflow templates, and
-documented boundaries for generator and thermochemistry work.
+This alpha is suitable for config-first project workflows, server smoke tests,
+and small production-route trials. It includes project/stage scaffolds,
+Slurm/PBS dispatch, CREST/xTB sampling, Gaussian optfreq plus ORCA single-point
+thermochemistry routes, generator MVPs, ASE CPU bridge support, and readable
+per-program environment setup snippets.
 
 ## Quick Start
 
@@ -29,7 +30,7 @@ Install a prerelease binary on a Linux server without Rust:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
 ```
 
 Create a project-local task file:

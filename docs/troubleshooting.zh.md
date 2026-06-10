@@ -87,7 +87,7 @@ gh auth status
 
 ```bash
 export GH_TOKEN=...
-scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
 ```
 
 ## 服务器没有 Rust
@@ -95,7 +95,7 @@ scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
 使用 release binary：
 
 ```bash
-scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
 sayukiclus --version
 ```
 

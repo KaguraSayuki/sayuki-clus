@@ -22,7 +22,7 @@ SayukiClus 用来协调构象搜索、优化、聚类工作流，而且不要求
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
 ```
 
 源码运行：

@@ -28,14 +28,14 @@ reviewed together with code.
 
 ## Current Alpha Scope
 
-`v0.2.0-alpha.1` is a published prerelease for workflow review and smoke
-testing. It implements the main `traj.xyz -> isomers.xyz -> cluster.xyz` loop,
-failed-frame recovery, CREST-style sampling collection, first backend
-adapters, and first ORCA/Gaussian RRHO/qRRHO thermochemistry write-back plus
-`thermo combine` paths, plus a first explicit-torsion `generate gentor`
-prototype. The next target is config-first UX hardening plus production
-validation: server release validation, remaining generator work, and fuller
-thermochemistry parity.
+`v0.3.0-alpha.1` is a published prerelease for config-first project workflows,
+server smoke tests, and small production-route trials. It includes
+`project init` / `stage` entry points, Slurm/PBS dispatch, CREST/xTB sampling,
+the Gaussian optfreq + ORCA single-point + `thermo combine` standard route,
+`gentor`/`genmer` generator MVPs, ASE CPU bridge support, and multiline
+`setup` snippets for account-specific program environments. The next targets
+are deeper CREST/CREGEN analysis, more Shermo comparisons, MAPLE, and real PBS
+validation.
 
 ## File Conventions
 
@@ -63,7 +63,7 @@ mainly for one-off overrides, smoke tests, debugging, and wrapper internals.
 
 - [Plan](../Plan.md) tracks checked roadmap items.
 - [Agent Notes](../AGENTS.md) records implementation conventions.
-- [Release Notes](releases/v0.2.0-alpha.1.md) describe the current prerelease.
+- [Release Notes](releases/v0.3.0-alpha.1.md) describe the current prerelease.
 - [Generator Design](generator-design.zh.md) records current and deferred
   generator boundaries.
 - [Thermochemistry Interop](thermochemistry-interop.zh.md) records the current

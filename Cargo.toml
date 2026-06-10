@@ -1,6 +1,6 @@
 [package]
 name = "sayuki-clus"
-version = "0.2.0-alpha.1"
+version = "0.3.0-alpha.1"
 edition = "2021"
 description = "Sayuki-flavored conformer and cluster workflow tools inspired by Molclus."
 license = "MIT"

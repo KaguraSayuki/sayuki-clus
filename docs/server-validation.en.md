@@ -11,7 +11,8 @@ reproduction run, and the ASE CPU-only conda smoke has also passed.
 
 ## Acceptance Status
 
-- [x] `v0.2.0-alpha.1` prerelease is published.
+- [x] `v0.3.0-alpha.1` prerelease is published; the real production smoke on
+  `sayuki` used the `v0.2.0-alpha.1` release install plus later `dev` fixes.
 - [x] Linux `x86_64-unknown-linux-musl` archive is generated and uploaded.
 - [x] Installer and release smoke scripts ship with the archive.
 - [x] A no-dependency server validation smoke entry point exists:
@@ -97,14 +98,14 @@ The server does not need `cargo` or `rustc`. Private repositories require
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
 ~/.local/bin/sayukiclus --version
 ```
 
 Manual download:
 
 ```bash
-gh release download v0.2.0-alpha.1 \
+gh release download v0.3.0-alpha.1 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz

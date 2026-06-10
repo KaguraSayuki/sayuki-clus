@@ -87,7 +87,7 @@ Or use a token:
 
 ```bash
 export GH_TOKEN=...
-scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
 ```
 
 ## Server Has No Rust
@@ -95,7 +95,7 @@ scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
 Use release binaries:
 
 ```bash
-scripts/install-release.sh v0.2.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
 sayukiclus --version
 ```
 
