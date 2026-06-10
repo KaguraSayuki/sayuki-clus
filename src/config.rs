@@ -28,6 +28,15 @@ pub struct SayukiConfig {
     sections: HashMap<String, HashMap<String, ConfigValue>>,
 }
 
+#[derive(Clone, Debug, Default)]
+struct ResourceDefaults {
+    jobs: Option<usize>,
+    cores_per_job: Option<usize>,
+    max_queue_jobs: Option<usize>,
+    memory_per_job: Option<String>,
+    walltime: Option<String>,
+}
+
 impl SayukiConfig {
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
         parse_config(&fs::read_to_string(path.as_ref()).map_err(|err| {
@@ -40,6 +49,7 @@ impl SayukiConfig {
     }
 
     pub fn apply_run(&self, options: &mut RunOptions) -> Result<()> {
+        self.apply_resources_to_run(options)?;
         if let Some(value) = self.path("run", &["input", "input_path"])? {
             options.input_path = value;
         }
@@ -102,6 +112,82 @@ impl SayukiConfig {
         self.apply_mopac(options)?;
         self.apply_ase(options)?;
         self.apply_openbabel(options)?;
+        Ok(())
+    }
+
+    fn apply_resources_to_run(&self, options: &mut RunOptions) -> Result<()> {
+        let resources = self.resource_defaults()?;
+        if let Some(value) = resources.jobs {
+            ensure_positive_resource("jobs", value)?;
+            ensure_usize_compatible(self, "run", &["jobs"], "[resources].jobs", value)?;
+            options.jobs = value;
+        }
+        if let Some(value) = resources.cores_per_job {
+            ensure_positive_resource("cores_per_job", value)?;
+            ensure_usize_compatible(
+                self,
+                "xtb",
+                &["parallel"],
+                "[resources].cores_per_job",
+                value,
+            )?;
+            ensure_usize_compatible(
+                self,
+                "orca",
+                &["pal", "nprocs", "parallel"],
+                "[resources].cores_per_job",
+                value,
+            )?;
+            ensure_usize_compatible(
+                self,
+                "gaussian",
+                &["nprocshared", "nproc", "parallel", "threads"],
+                "[resources].cores_per_job",
+                value,
+            )?;
+            ensure_usize_compatible(
+                self,
+                "scheduler",
+                &["cpus_per_task", "ncpus", "cores_per_task"],
+                "[resources].cores_per_job",
+                value,
+            )?;
+            options.xtb_parallel = Some(value);
+            options.orca_pal = Some(value);
+            options.gaussian_nprocshared = Some(value);
+            options.scheduler_cpus_per_task = Some(value);
+        }
+        if let Some(value) = resources.max_queue_jobs {
+            ensure_positive_resource("max_queue_jobs", value)?;
+            ensure_usize_compatible(
+                self,
+                "scheduler",
+                &["array_throttle", "throttle", "max_running"],
+                "[resources].max_queue_jobs",
+                value,
+            )?;
+            options.scheduler_array_throttle = Some(value);
+        }
+        if let Some(value) = resources.memory_per_job {
+            ensure_string_compatible(
+                self,
+                "scheduler",
+                &["mem", "memory"],
+                "[resources].memory_per_job",
+                &value,
+            )?;
+            options.scheduler_mem = Some(value);
+        }
+        if let Some(value) = resources.walltime {
+            ensure_string_compatible(
+                self,
+                "scheduler",
+                &["time", "walltime"],
+                "[resources].walltime",
+                &value,
+            )?;
+            options.scheduler_time = Some(value);
+        }
         Ok(())
     }
 
@@ -350,6 +436,7 @@ impl SayukiConfig {
     }
 
     pub fn apply_sample(&self, options: &mut SampleOptions) -> Result<()> {
+        self.apply_resources_to_sample(options)?;
         if let Some(value) = self.path("sample", &["input", "input_path"])? {
             options.input_path = value;
         }
@@ -425,6 +512,22 @@ impl SayukiConfig {
 
         self.apply_crest(options)?;
         self.apply_ase_sample(options)?;
+        Ok(())
+    }
+
+    fn apply_resources_to_sample(&self, options: &mut SampleOptions) -> Result<()> {
+        let resources = self.resource_defaults()?;
+        if let Some(value) = resources.cores_per_job {
+            ensure_positive_resource("cores_per_job", value)?;
+            ensure_usize_compatible(
+                self,
+                "sample",
+                &["threads", "t"],
+                "[resources].cores_per_job",
+                value,
+            )?;
+            options.threads = Some(value);
+        }
         Ok(())
     }
 
@@ -702,6 +805,44 @@ impl SayukiConfig {
         self.string("workflow", &["source", "pipeline"])
     }
 
+    fn resource_defaults(&self) -> Result<ResourceDefaults> {
+        Ok(ResourceDefaults {
+            jobs: self.usize(
+                "resources",
+                &["jobs", "local_jobs", "frame_jobs", "workers"],
+            )?,
+            cores_per_job: self.usize(
+                "resources",
+                &[
+                    "cores_per_job",
+                    "cores",
+                    "cpus_per_job",
+                    "threads_per_job",
+                    "threads",
+                    "nprocs",
+                    "parallel",
+                ],
+            )?,
+            max_queue_jobs: self.usize(
+                "resources",
+                &[
+                    "max_queue_jobs",
+                    "array_throttle",
+                    "throttle",
+                    "max_running",
+                ],
+            )?,
+            memory_per_job: self.string(
+                "resources",
+                &["memory_per_job", "mem_per_job", "mem", "memory"],
+            )?,
+            walltime: self.string(
+                "resources",
+                &["walltime", "time", "time_per_job", "job_time"],
+            )?,
+        })
+    }
+
     fn get(&self, section: &str, keys: &[&str]) -> Option<&ConfigValue> {
         let items = self.sections.get(section)?;
         keys.iter().find_map(|key| items.get(*key))
@@ -817,6 +958,60 @@ fn typed_error(section: &str, keys: &[&str], expected: &str, message: String) ->
         expected,
         message
     ))
+}
+
+fn ensure_positive_resource(name: &str, value: usize) -> Result<()> {
+    if value == 0 {
+        return Err(SayukiError::new(format!(
+            "[resources].{} must be greater than zero",
+            name
+        )));
+    }
+    Ok(())
+}
+
+fn ensure_usize_compatible(
+    config: &SayukiConfig,
+    section: &str,
+    keys: &[&str],
+    resource_name: &str,
+    resource_value: usize,
+) -> Result<()> {
+    if let Some(existing) = config.usize(section, keys)? {
+        if existing != resource_value {
+            return Err(SayukiError::new(format!(
+                "conflicting resource settings: {} = {} but [{}].{} = {}; remove one setting or make the values equal",
+                resource_name,
+                resource_value,
+                section,
+                keys.join("|"),
+                existing
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn ensure_string_compatible(
+    config: &SayukiConfig,
+    section: &str,
+    keys: &[&str],
+    resource_name: &str,
+    resource_value: &str,
+) -> Result<()> {
+    if let Some(existing) = config.string(section, keys)? {
+        if existing != resource_value {
+            return Err(SayukiError::new(format!(
+                "conflicting resource settings: {} = {:?} but [{}].{} = {:?}; remove one setting or make the values equal",
+                resource_name,
+                resource_value,
+                section,
+                keys.join("|"),
+                existing
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn config_string(value: &ConfigValue) -> std::result::Result<String, String> {
@@ -1350,6 +1545,61 @@ mod tests {
         assert_eq!(sample.ase_script, Some(PathBuf::from("ase_sampler.sh")));
         assert_eq!(sample.ase_sample_output, "ase-sampled.xyz");
         assert_eq!(sample.ase_args, "--nsteps 20");
+    }
+
+    #[test]
+    fn resources_section_maps_to_run_backend_scheduler_and_sample_defaults() {
+        let cfg = parse_config(
+            r#"
+            [resources]
+            jobs = 12
+            cores_per_job = 6
+            max_queue_jobs = 3
+            memory_per_job = "10G"
+            walltime = "01:30:00"
+
+            [run]
+            backend = "orca"
+
+            [sample]
+            engine = "crest"
+            "#,
+        )
+        .unwrap();
+
+        let mut run = RunOptions::default();
+        cfg.apply_run(&mut run).unwrap();
+        assert_eq!(run.jobs, 12);
+        assert_eq!(run.xtb_parallel, Some(6));
+        assert_eq!(run.orca_pal, Some(6));
+        assert_eq!(run.gaussian_nprocshared, Some(6));
+        assert_eq!(run.scheduler_cpus_per_task, Some(6));
+        assert_eq!(run.scheduler_array_throttle, Some(3));
+        assert_eq!(run.scheduler_mem.as_deref(), Some("10G"));
+        assert_eq!(run.scheduler_time.as_deref(), Some("01:30:00"));
+
+        let mut sample = SampleOptions::default();
+        cfg.apply_sample(&mut sample).unwrap();
+        assert_eq!(sample.threads, Some(6));
+    }
+
+    #[test]
+    fn resources_section_rejects_conflicting_legacy_parallel_keys() {
+        let cfg = parse_config(
+            r#"
+            [resources]
+            cores_per_job = 8
+
+            [orca]
+            pal = 4
+            "#,
+        )
+        .unwrap();
+
+        let mut run = RunOptions::default();
+        let error = cfg.apply_run(&mut run).unwrap_err();
+        assert!(error.to_string().contains("[resources].cores_per_job"));
+        assert!(error.to_string().contains("[orca].pal|nprocs|parallel"));
     }
 
     #[test]

@@ -58,23 +58,16 @@ section 的完整参考模板。
 如果需要带阶段化输出名的任务配方：
 
 ```bash
+sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
-sayukiclus recipe write orca-opt -o dft-opt.toml
-sayukiclus recipe write orca-freq -o freq.toml
-sayukiclus recipe write orca-sp -o sp.toml
 sayukiclus recipe write gaussian-optfreq -o gaussian-optfreq.toml
 sayukiclus recipe write orca-final-sp -o orca-final-sp.toml
-sayukiclus recipe write final-free-energy -o free-energy.toml
 sayukiclus recipe write standard-free-energy -o standard-free-energy.toml
 sayukiclus workflow --config xtb-preopt.toml --dry-run
 sayukiclus workflow --config crest-sample.toml --dry-run
-sayukiclus workflow --config dft-opt.toml --dry-run
-sayukiclus workflow --config freq.toml --dry-run
-sayukiclus workflow --config sp.toml --dry-run
 sayukiclus workflow --config gaussian-optfreq.toml --dry-run
 sayukiclus workflow --config orca-final-sp.toml --dry-run
-sayukiclus workflow --config free-energy.toml --dry-run
 sayukiclus workflow --config standard-free-energy.toml --dry-run
 ```
 
@@ -135,13 +128,15 @@ Gaussian opt+freq 后接 ORCA 高精度单点：
 input = "cluster.xtb.xyz"
 output = "isomers.gaussian-optfreq.xyz"
 backend = "gaussian"
-jobs = 2
 resume = true
+
+[resources]
+jobs = 2
+cores_per_job = 8
 
 [gaussian]
 route = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ Opt Freq"
 mem = "8GB"
-nprocshared = 8
 chk = "gaussian.chk"
 
 [workflow]
@@ -163,12 +158,14 @@ model = "qrrho"
 input = "outputs/isomers.gaussian-thermo.xyz"
 output = "outputs/isomers.orca-sp.xyz"
 backend = "orca"
-jobs = 2
 resume = true
+
+[resources]
+jobs = 2
+cores_per_job = 8
 
 [orca]
 keywords = "r2SCAN-3c TightSCF XYZFILE"
-pal = 8
 
 [workflow]
 source = "run"
@@ -271,8 +268,10 @@ CREST sampling：
 input = "input.xyz"
 output = "sampled.xyz"
 engine = "crest"
-threads = 8
 collect = "both"
+
+[resources]
+cores_per_job = 8
 
 [crest]
 bin = "crest"
@@ -395,8 +394,8 @@ SayukiClus 会创建 `.sayukiclus/run-*/frame_000001/`，写入 `input.xyz`，�
 使用习惯：
 
 - 新命令先用 `--first 1 --dry-run` 看计划。
-- `--jobs` 是 frame 级并行；`--xtb-parallel`、`--orca-pal`、
-  `--gaussian-nprocshared` 是单个 frame 内的并行。总核数不要超过队列分配。
+- 配置文件里优先用 `[resources].jobs` 控制同时跑几个 frame，用
+  `[resources].cores_per_job` 控制每个 frame 用几核；总核数不要超过队列分配。
 - 昂贵任务用固定 `--workdir` 加 `--resume`。
 - 不支持的程序或非标准能量用 `--energy-regex` 和 `--energy-unit`。
 
@@ -560,14 +559,15 @@ output = "isomers.xyz"
 backend = "xtb"
 workdir = ".sayukiclus/xtb-prod"
 
-[xtb]
-parallel = 8
+[resources]
+jobs = 8
+cores_per_job = 8
+max_queue_jobs = 32
+walltime = "02:00:00"
+memory_per_job = "8G"
 
 [scheduler]
 kind = "slurm"
-array_throttle = 32
-time = "02:00:00"
-mem = "8G"
 prelude = "module load xtb"
 ```
 
@@ -590,13 +590,14 @@ frame 目录和 `submit.slurm` / `submit.pbs`，你可以手动检查或提交�
 
 并行建议：
 
-- xTB：用 `[xtb].parallel` 表示单个 frame 的线程数。
-- Gaussian：用 `[gaussian].nprocshared` 表示单个 frame 的共享内存并行数。
-- ORCA：用 `[orca].pal` 表示单个 frame 的 `%pal` rank 数。
-- `scheduler.cpus_per_task` 不要小于上述后端并行数；不写时 SayukiClus 会自动
-  按后端并行数推断。
-- `scheduler.array_throttle` 控制同时在队列里跑多少个 frame，通常按许可证、节
-  点空闲情况和存储压力设置。
+- `[resources].jobs` 控制本地同时跑多少个 frame。
+- `[resources].cores_per_job` 会自动映射到 xTB `-P`、Gaussian
+  `%NProcShared`、ORCA `%pal nprocs`、CREST/ASE-MD threads 和 Slurm/PBS
+  `cpus_per_task`。
+- `[resources].max_queue_jobs` 控制同时在队列里跑多少个 frame，通常按许可证、
+  节点空闲情况和存储压力设置。
+- 后端原生的 `[xtb].parallel`、`[gaussian].nprocshared`、`[orca].pal` 仍可作
+  高级覆盖；若和 `[resources].cores_per_job` 数值不同，配置会报错。
 
 ## Inspect 和 Doctor
 

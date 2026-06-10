@@ -11,15 +11,10 @@ sayukiclus workflow --config sayuki.toml
 ```
 
 CREST 采样阶段可用 `sayukiclus init --template crest -o crest.toml`，ASE bridge
-阶段可用 `sayukiclus init --template ase -o ase.toml`。命名的 xTB 预优化、
-CREST 采样、ORCA DFT 优化、ORCA 单点、ORCA 频率、Gaussian opt/freq、
-ORCA final SP 或最终自由能清理阶段可用
-`sayukiclus recipe write xtb-preopt`、`sayukiclus recipe write crest-sample`、
-`sayukiclus recipe write orca-opt`、`sayukiclus recipe write orca-sp`、
-`sayukiclus recipe write orca-freq`、`sayukiclus recipe write gaussian-optfreq`、
-`sayukiclus recipe write orca-final-sp`、`sayukiclus recipe write final-free-energy`
-或 `sayukiclus recipe write standard-free-energy`。
-`examples/sayuki.toml` 仍保留为包含全部 section 的参考模板。
+阶段可用 `sayukiclus init --template ase -o ase.toml`。需要阶段化模板时先运行
+`sayukiclus recipe list`，再选择当前阶段，例如 `xtb-preopt`、
+`gaussian-optfreq`、`orca-final-sp` 或 `standard-free-energy`。
+`examples/sayuki.toml` 仍保留为包含主要 section 的参考模板。
 
 同一组选项的命令行形式见 [CLI 参考](cli-reference.zh.md)。CLI 参考是低层接口
 说明，不建议新用户把长命令当作主要工作方式。
@@ -65,26 +60,18 @@ ase.toml       # ASE/MLFF 桥接实验
 ```bash
 sayukiclus init xtb -o xtb.toml
 sayukiclus init crest -o crest.toml
+sayukiclus recipe list
 sayukiclus recipe write xtb-preopt -o xtb-preopt.toml
 sayukiclus recipe write crest-sample -o crest-sample.toml
-sayukiclus recipe write orca-opt -o dft-opt.toml
-sayukiclus recipe write orca-freq -o freq.toml
-sayukiclus recipe write orca-sp -o sp.toml
 sayukiclus recipe write gaussian-optfreq -o gaussian-optfreq.toml
 sayukiclus recipe write orca-final-sp -o orca-final-sp.toml
-sayukiclus recipe write final-free-energy -o free-energy.toml
 sayukiclus recipe write standard-free-energy -o standard-free-energy.toml
 sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 sayukiclus script write --config crest-sample.toml --output run-crest.sh
-sayukiclus script write --config dft-opt.toml --output run-dft.sh
-sayukiclus script write --config freq.toml --output run-freq.sh
-sayukiclus script write --config sp.toml --output run-sp.sh
 sayukiclus script write --config gaussian-optfreq.toml --output run-gaussian-optfreq.sh
 sayukiclus script write --config orca-final-sp.toml --output run-orca-final-sp.sh
-sayukiclus script write --config free-energy.toml --output run-free-energy.sh
 sayukiclus script write --config standard-free-energy.toml --output run-standard-free-energy.sh
-sayukiclus workflow --config xtb.toml --jobs 32
-sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
+sayukiclus workflow --config xtb-preopt.toml --dry-run
 ```
 
 `script write` 输出 Linux/POSIX shell wrapper，面向服务器和类 Unix 本地环境。由
@@ -97,8 +84,14 @@ sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
 input = "traj.xyz"
 output = "isomers.xyz"
 backend = "xtb"
-jobs = 8
 resume = true
+
+[resources]
+jobs = 8
+cores_per_job = 4
+max_queue_jobs = 32
+walltime = "02:00:00"
+memory_per_job = "8G"
 
 [xtb]
 gfn = "2"
@@ -118,15 +111,30 @@ output = "cluster.xyz"
 
 [scheduler]
 kind = "slurm"
-array_throttle = 32
-time = "02:00:00"
-mem = "8G"
 ```
 
 ## 完整配置段参考
 
 多数用户应优先在配置文件中设置这些值；CLI 参数只用于一次性覆盖、调试或脚本
 内部调用。
+
+### `[resources]`
+
+推荐用户优先用这个段落描述资源，而不是记住每个后端自己的线程字段。
+SayukiClus 会把这些键映射到 xTB `parallel`、ORCA `pal`、Gaussian
+`nprocshared`、CREST/ASE-MD `threads` 和 Slurm/PBS `cpus_per_task`。
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `jobs` | `local_jobs`, `frame_jobs`, `workers` | 同时处理多少个 frame；映射到 `[run].jobs`。 |
+| `cores_per_job` | `cores`, `cpus_per_job`, `threads_per_job`, `threads`, `nprocs`, `parallel` | 每个 frame 或 sampler 使用多少 CPU core。 |
+| `max_queue_jobs` | `array_throttle`, `throttle`, `max_running` | Slurm/PBS array 最多同时运行多少个任务。 |
+| `memory_per_job` | `mem_per_job`, `mem`, `memory` | 每个 Slurm/PBS array task 的内存。 |
+| `walltime` | `time`, `time_per_job`, `job_time` | 每个 Slurm/PBS array task 的 walltime。 |
+
+如果同时写 `[resources].cores_per_job = 8` 和 `[orca].pal = 4` 这类旧字段，且
+数值不同，SayukiClus 会直接报错。要么只写 `[resources]`，要么把旧字段作为高
+级覆盖并保持数值一致。
 
 ### `[run]`
 
@@ -142,7 +150,7 @@ mem = "8G"
 | `workdir` | `work_root` | frame 工作根目录。 |
 | `first` | 无 | 只规划/处理前 N 个 frame。 |
 | `frames` | `frame_indices` | 只规划/处理指定的 1-based frame 和范围，例如 `"1,5,9-12"`。 |
-| `jobs` | 无 | 并行 frame 数。 |
+| `jobs` | 无 | 并行 frame 数；普通用户建议改用 `[resources].jobs`。 |
 | `resume` | 无 | 复用已成功 frame 目录。 |
 | `append` | 无 | 把本次成功结果追加到已有输出 XYZ。 |
 | `dry_run` | `dry-run` | 只打印计划命令。 |
@@ -241,9 +249,9 @@ Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XY
 | `array_throttle` | `throttle`, `max_running` | Slurm/PBS array 同时运行任务上限。 |
 | `queue` | `partition` | Slurm partition 或 PBS queue。 |
 | `account` | `project` | Slurm account 或 PBS project/account。 |
-| `time` | `walltime` | 单个 array task walltime。 |
-| `mem` | `memory` | 单个 array task 内存。 |
-| `cpus_per_task` | `ncpus`, `cores_per_task` | 单个 array task CPU 数；默认从后端并行参数推断。 |
+| `time` | `walltime` | 单个 array task walltime；普通用户建议改用 `[resources].walltime`。 |
+| `mem` | `memory` | 单个 array task 内存；普通用户建议改用 `[resources].memory_per_job`。 |
+| `cpus_per_task` | `ncpus`, `cores_per_task` | 单个 array task CPU 数；普通用户建议改用 `[resources].cores_per_job`。 |
 | `nodes` | 无 | 单个 array task 节点数。 |
 | `prelude` | `module_load` | worker 执行前插入的 shell 片段，例如 `module load xtb`。 |
 | `job_name` | `name` | Slurm/PBS job name。 |
@@ -251,12 +259,13 @@ Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XY
 
 并行策略：
 
-- xTB：`xtb.parallel` 会作为后端并行数，并设置 OMP/MKL/OpenBLAS 线程环境。
-- Gaussian：`gaussian.nprocshared` 会作为后端并行数，并设置 OMP/MKL/OpenBLAS
-  线程环境。
-- ORCA：`orca.pal` 会作为后端并行数；SayukiClus 默认把 OMP/MKL/OpenBLAS 线程
-  压到 `1`，避免每个 `%pal` rank 再额外开线程。
-- 显式 `scheduler.cpus_per_task` 不能小于后端并行数。
+- 推荐写 `[resources].cores_per_job`，SayukiClus 会自动映射到当前后端。
+- xTB：映射为 `xtb.parallel`，并设置 OMP/MKL/OpenBLAS 线程环境。
+- Gaussian：映射为 `gaussian.nprocshared`，并设置 OMP/MKL/OpenBLAS 线程环境。
+- ORCA：映射为 `orca.pal`；SayukiClus 默认把 OMP/MKL/OpenBLAS 线程压到 `1`，
+  避免每个 `%pal` rank 再额外开线程。
+- 显式 `scheduler.cpus_per_task` 或 `[resources].cores_per_job` 不能小于后端并
+  行数。
 
 ### `[sample]`
 
@@ -268,7 +277,7 @@ Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XY
 | `output` | `output_path` | 收集后的采样 XYZ。 |
 | `workdir` | `work_root` | sample 工作根目录。 |
 | `engine` | 无 | `crest` 或 `ase-md`。 |
-| `threads` | `t` | 传给 sampler 的线程数。 |
+| `threads` | `t` | 传给 sampler 的线程数；普通用户建议改用 `[resources].cores_per_job`。 |
 | `charge` | 无 | 分子电荷。 |
 | `uhf` | 无 | 未成对电子数。 |
 | `collect` | 无 | `conformers`, `rotamers`, `both`。 |
@@ -308,7 +317,7 @@ CREST 采样选项：
 | `acc` | 无 | SCC accuracy。 |
 | `etemp` | 无 | 电子温度。 |
 | `cycles` | 无 | 优化 cycles。 |
-| `parallel` | 无 | xTB `-P` 进程数。 |
+| `parallel` | 无 | xTB `-P` 进程数；高级覆盖，普通用户建议改用 `[resources].cores_per_job`。 |
 | `solvent_model` | 无 | `alpb` 或 `gbsa`。 |
 | `solvent` | 无 | 隐式溶剂名。 |
 | `solvent_reference` | 无 | 额外 solvation reference token。 |
@@ -326,7 +335,7 @@ CREST 采样选项：
 | `input` | `input_name`, `input_file` | 生成的 ORCA 输入文件名。 |
 | `keywords` | `simple_input` | ORCA simple input 行。 |
 | `blocks` | `extra_blocks` | 额外 ORCA blocks。 |
-| `pal` | `nprocs`, `parallel` | ORCA `%pal` nprocs。 |
+| `pal` | `nprocs`, `parallel` | ORCA `%pal` nprocs；高级覆盖，普通用户建议改用 `[resources].cores_per_job`。 |
 
 ### `[gaussian]`
 
@@ -339,7 +348,7 @@ CREST 采样选项：
 | `link0` | `link0_lines` | 额外 Link 0 行。 |
 | `extra_sections` | `extra_section`, `sections` | 坐标后的额外 section。 |
 | `mem` | `memory` | `%Mem`。 |
-| `nprocshared` | `nproc`, `parallel`, `threads` | `%NProcShared`。 |
+| `nprocshared` | `nproc`, `parallel`, `threads` | `%NProcShared`；高级覆盖，普通用户建议改用 `[resources].cores_per_job`。 |
 | `chk` | `checkpoint` | `%Chk`；设为 `none` 或空字符串可关闭。 |
 | `no_chk` | `no_checkpoint` | 为 true 时关闭 `%Chk`。 |
 

@@ -36,20 +36,28 @@ Create a project-local task file:
 
 ```bash
 sayukiclus init --template xtb
-# Or start from a named stage recipe:
+# Or discover and write a named stage recipe:
+sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
-sayukiclus recipe write crest-sample
-sayukiclus recipe write orca-opt
-sayukiclus recipe write orca-sp
-sayukiclus recipe write orca-freq
+# Common production-route stages:
 sayukiclus recipe write gaussian-optfreq
 sayukiclus recipe write orca-final-sp
-sayukiclus recipe write final-free-energy
 sayukiclus recipe write standard-free-energy
 ```
 
-Edit `sayuki.toml` for the current stage, then review the planned commands
-before spending compute time:
+Edit `sayuki.toml` for the current stage. Resource settings are intentionally
+backend-neutral:
+
+```toml
+[resources]
+jobs = 8
+cores_per_job = 4
+max_queue_jobs = 12
+walltime = "02:00:00"
+memory_per_job = "8G"
+```
+
+Review the planned commands before spending compute time:
 
 ```bash
 sayukiclus workflow --config sayuki.toml --dry-run

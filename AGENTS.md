@@ -213,6 +213,13 @@ debugging aids, or wrapper internals.
 - `--config sayuki.toml`: preloads `[run]`, `[xtb]`, `[sample]`, `[crest]`,
   `[orca]`, `[gaussian]`, `[mopac]`, `[ase]`, `[openbabel]`, `[isostat]`, and
   `[thermo]`, and `[workflow]` settings before CLI options are applied.
+- `[resources]` is the preferred user-facing resource layer. It maps
+  `jobs`, `cores_per_job`, `max_queue_jobs`, `memory_per_job`, and `walltime`
+  onto local frame concurrency, backend parallelism (`xtb.parallel`,
+  `orca.pal`, `gaussian.nprocshared`), sampler threads, and Slurm/PBS task
+  resources. Backend-native resource keys remain advanced overrides; if a
+  config sets both forms with conflicting values, SayukiClus reports a config
+  error instead of silently choosing one.
 - `--dry-run`: prints planned source commands without creating work directories
   or executing external programs.
 - `--backend xtb`: initial xTB optimization preset for `run` and `workflow`.

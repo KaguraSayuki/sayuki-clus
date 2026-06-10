@@ -36,6 +36,9 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [ ] MAPLE backend 继续暂缓，等 MAPLE CLI 接口稳定后再落地。
 - [x] 用户体验方向已经转为 config-first：`sayuki.toml` 是持久任务文件，
   长 CLI 主要用于覆盖、调试、smoke 和 wrapper 内部。
+- [x] `sayuki.toml` 资源配置开始转为 resources-first：普通用户写
+  `[resources].jobs`、`cores_per_job`、`max_queue_jobs`、`memory_per_job` 和
+  `walltime`，后端原生 `parallel/pal/nprocshared` 保留为高级覆盖。
 
 ## 当前短期目标
 
@@ -246,6 +249,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] README Quick Start 以 `sayukiclus init --template xtb`、
   `workflow --config sayuki.toml --dry-run`、`workflow --config sayuki.toml`
   为主线。
+- [x] `[resources]` 统一资源层已实现，用 `jobs`、`cores_per_job` 和
+  `max_queue_jobs` 代替模板中的 `parallel/pal/nprocshared/threads`。
 - [x] docs index 引导新用户先看 user guide 和 config guide。
 - [x] 用户指南已覆盖 xTB prescreen、Gaussian/ORCA refinement、CREST sampling、
   ASE bridge workflows。
@@ -265,8 +270,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] 隐藏 `run-worker --frame-dir ...` 已实现。
 - [x] `--scheduler-submit` 和 `--scheduler-collect` 已实现。
 - [x] `[scheduler]` config 已实现。
-- [x] 根据 `[xtb].parallel`、`[gaussian].nprocshared`、`[orca].pal`
-  推断 per-task CPU。
+- [x] 根据 `[resources].cores_per_job` 推断 per-task CPU；后端原生
+  `[xtb].parallel`、`[gaussian].nprocshared`、`[orca].pal` 保留为高级覆盖。
 - [x] shared-memory backend 的线程环境变量设置已实现。
 - [x] fake Slurm/PBS worker/collect integration tests 已实现。
 - [x] 真实 Slurm xTB/ORCA/Gaussian jobs 已在 `sayuki` prepare/submit/collect。

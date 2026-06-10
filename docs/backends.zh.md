@@ -54,9 +54,10 @@ sayukiclus run \
   --jobs 8
 ```
 
-适合便宜预筛、溶剂敏感的构象排序，以及高级单点前的半经验清理。并行方面：
-local 模式下 `--jobs 8 --xtb-parallel 4` 大约会请求 32 个核心；Slurm/PBS 模式
-下 `[xtb].parallel` 会用于推断每个 array task 的 CPU 数，并设置
+适合便宜预筛、溶剂敏感的构象排序，以及高级单点前的半经验清理。配置文件中
+推荐用 `[resources].jobs` 和 `[resources].cores_per_job` 描述资源；长 CLI 中的
+`--jobs 8 --xtb-parallel 4` 仍可用于临时覆盖，大约会请求 32 个核心。
+Slurm/PBS 模式下 `cores_per_job` 会用于推断每个 array task 的 CPU 数，并设置
 OMP/MKL/OpenBLAS 线程环境。
 
 ## ORCA
@@ -77,9 +78,9 @@ sayukiclus run \
 
 适合 DFT、double-hybrid、local correlation 等生产优化或单点。方法、基组、
 `Opt` 或单点设置写在 `--orca-keywords`；多行 `%scf`、溶剂等控制写在
-`--orca-blocks`。并行方面，`--orca-pal` / `[orca].pal` 会写入 `%pal nprocs N
-end`，并用于 Slurm/PBS `cpus-per-task` 推断；worker 默认把 OMP/MKL/OpenBLAS
-线程设为 `1`，避免每个 ORCA rank 再额外开线程。
+`--orca-blocks`。配置文件中推荐用 `[resources].cores_per_job` 控制 ORCA
+并行；它会写入 `%pal nprocs N end`，并用于 Slurm/PBS `cpus-per-task` 推断。
+worker 默认把 OMP/MKL/OpenBLAS 线程设为 `1`，避免每个 ORCA rank 再额外开线程。
 
 如果 ORCA 没有生成 `orca.xyz`，SayukiClus 会把输入几何作为 fallback 结果写出，
 并继续记录解析到的 `FINAL SINGLE POINT ENERGY`。
@@ -108,9 +109,9 @@ adapter 内置能量模式中的其他量，请使用自定义 `--energy-regex`�
 
 后续可能要频率、重启或轨道分析时保留 `%Chk`。只有存储策略要求时才使用
 `--gaussian-no-chk`。后 HF 和 TDDFT 任务建议先用一个 frame dry-run，确认
-`run.log` 中解析的是想要的能量。并行方面，`--gaussian-nprocshared` /
-`[gaussian].nprocshared` 会写 `%NProcShared`，并用于 Slurm/PBS CPU 推断和
-OMP/MKL/OpenBLAS 线程环境。
+`run.log` 中解析的是想要的能量。配置文件中推荐用
+`[resources].cores_per_job` 控制 Gaussian 并行；它会写 `%NProcShared`，并用于
+Slurm/PBS CPU 推断和 OMP/MKL/OpenBLAS 线程环境。
 
 ## MOPAC
 

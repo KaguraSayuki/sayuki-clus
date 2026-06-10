@@ -14,17 +14,10 @@ sayukiclus workflow --config sayuki.toml
 
 Use `sayukiclus init --template crest -o crest.toml` for CREST sampling or
 `sayukiclus init --template ase -o ase.toml` for an ASE bridge stage.
-For named xTB preoptimization, CREST sampling, ORCA DFT optimization, ORCA
-single-point, ORCA frequency, Gaussian opt/freq, ORCA final SP, or final
-free-energy cleanup stages, use
-`sayukiclus recipe write xtb-preopt`,
-`sayukiclus recipe write crest-sample`, `sayukiclus recipe write orca-opt`,
-`sayukiclus recipe write orca-sp`, `sayukiclus recipe write orca-freq`,
-`sayukiclus recipe write gaussian-optfreq`,
-`sayukiclus recipe write orca-final-sp`,
-`sayukiclus recipe write final-free-energy`, or
-`sayukiclus recipe write standard-free-energy`.
-`examples/sayuki.toml` remains the full all-sections reference template.
+For named stage templates, run `sayukiclus recipe list` first and then write
+the current stage, such as `xtb-preopt`, `gaussian-optfreq`,
+`orca-final-sp`, or `standard-free-energy`. `examples/sayuki.toml` remains the
+full major-section reference template.
 
 For the command-line version of the same options, see
 [CLI Reference](cli-reference.en.md). The CLI reference is the low-level
@@ -77,26 +70,18 @@ experiments can still be CLI overrides:
 ```bash
 sayukiclus init xtb -o xtb.toml
 sayukiclus init crest -o crest.toml
+sayukiclus recipe list
 sayukiclus recipe write xtb-preopt -o xtb-preopt.toml
 sayukiclus recipe write crest-sample -o crest-sample.toml
-sayukiclus recipe write orca-opt -o dft-opt.toml
-sayukiclus recipe write orca-freq -o freq.toml
-sayukiclus recipe write orca-sp -o sp.toml
 sayukiclus recipe write gaussian-optfreq -o gaussian-optfreq.toml
 sayukiclus recipe write orca-final-sp -o orca-final-sp.toml
-sayukiclus recipe write final-free-energy -o free-energy.toml
 sayukiclus recipe write standard-free-energy -o standard-free-energy.toml
 sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 sayukiclus script write --config crest-sample.toml --output run-crest.sh
-sayukiclus script write --config dft-opt.toml --output run-dft.sh
-sayukiclus script write --config freq.toml --output run-freq.sh
-sayukiclus script write --config sp.toml --output run-sp.sh
 sayukiclus script write --config gaussian-optfreq.toml --output run-gaussian-optfreq.sh
 sayukiclus script write --config orca-final-sp.toml --output run-orca-final-sp.sh
-sayukiclus script write --config free-energy.toml --output run-free-energy.sh
 sayukiclus script write --config standard-free-energy.toml --output run-standard-free-energy.sh
-sayukiclus workflow --config xtb.toml --jobs 32
-sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
+sayukiclus workflow --config xtb-preopt.toml --dry-run
 ```
 
 `script write` emits Linux/POSIX shell wrappers for server and local Unix-like
@@ -110,8 +95,14 @@ the packaged production target is Linux.
 input = "traj.xyz"
 output = "isomers.xyz"
 backend = "xtb"
-jobs = 8
 resume = true
+
+[resources]
+jobs = 8
+cores_per_job = 4
+max_queue_jobs = 32
+walltime = "02:00:00"
+memory_per_job = "8G"
 
 [xtb]
 gfn = "2"
@@ -131,15 +122,31 @@ output = "cluster.xyz"
 
 [scheduler]
 kind = "slurm"
-array_throttle = 32
-time = "02:00:00"
-mem = "8G"
 ```
 
 ## Full Section Reference
 
 Most users should set these values through configuration files. CLI flags are
 for one-off overrides, debugging, and wrapper scripts.
+
+### `[resources]`
+
+Most users should describe CPU and queue resources here instead of memorizing
+each backend's native parallelism key. SayukiClus maps these values to xTB
+`parallel`, ORCA `pal`, Gaussian `nprocshared`, CREST/ASE-MD `threads`, and
+Slurm/PBS `cpus_per_task`.
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `jobs` | `local_jobs`, `frame_jobs`, `workers` | Number of frame jobs to process concurrently; maps to `[run].jobs`. |
+| `cores_per_job` | `cores`, `cpus_per_job`, `threads_per_job`, `threads`, `nprocs`, `parallel` | CPU cores used by each frame job or sampler. |
+| `max_queue_jobs` | `array_throttle`, `throttle`, `max_running` | Maximum simultaneously running Slurm/PBS array tasks. |
+| `memory_per_job` | `mem_per_job`, `mem`, `memory` | Memory requested for each Slurm/PBS array task. |
+| `walltime` | `time`, `time_per_job`, `job_time` | Walltime requested for each Slurm/PBS array task. |
+
+If `[resources].cores_per_job = 8` and a legacy key such as `[orca].pal = 4`
+are both present with different values, SayukiClus fails with a configuration
+error. Either use `[resources]` only or keep advanced backend overrides equal.
 
 ### `[run]`
 
@@ -155,7 +162,7 @@ Controls `sayukiclus run` and `workflow --source run`.
 | `workdir` | `work_root` | Work root for frame directories. |
 | `first` | none | Only plan/process the first N frames. |
 | `frames` | `frame_indices` | Only plan/process selected 1-based frames and ranges, for example `"1,5,9-12"`. |
-| `jobs` | none | Concurrent frame jobs. |
+| `jobs` | none | Concurrent frame jobs; most users should use `[resources].jobs` instead. |
 | `resume` | none | Reuse successful frame directories. |
 | `append` | none | Append successful new results to an existing output XYZ. |
 | `dry_run` | `dry-run` | Print planned commands without running. |
@@ -256,9 +263,9 @@ tasks call `sayukiclus run-worker` for one frame each.
 | `array_throttle` | `throttle`, `max_running` | Maximum simultaneously running Slurm/PBS array tasks. |
 | `queue` | `partition` | Slurm partition or PBS queue. |
 | `account` | `project` | Slurm account or PBS project/account. |
-| `time` | `walltime` | Walltime for each array task. |
-| `mem` | `memory` | Memory for each array task. |
-| `cpus_per_task` | `ncpus`, `cores_per_task` | CPUs for each array task; defaults from backend parallelism. |
+| `time` | `walltime` | Walltime for each array task; most users should use `[resources].walltime` instead. |
+| `mem` | `memory` | Memory for each array task; most users should use `[resources].memory_per_job` instead. |
+| `cpus_per_task` | `ncpus`, `cores_per_task` | CPUs for each array task; most users should use `[resources].cores_per_job` instead. |
 | `nodes` | none | Nodes requested for each array task. |
 | `prelude` | `module_load` | Shell snippet inserted before worker execution, such as `module load xtb`. |
 | `job_name` | `name` | Slurm/PBS job name. |
@@ -266,15 +273,15 @@ tasks call `sayukiclus run-worker` for one frame each.
 
 Parallelism policy:
 
-- xTB: `xtb.parallel` is treated as backend parallelism and exported through
+- Prefer `[resources].cores_per_job`; SayukiClus maps it to the active backend.
+- xTB: mapped to `xtb.parallel` and exported through OMP/MKL/OpenBLAS thread
+  variables.
+- Gaussian: mapped to `gaussian.nprocshared` and exported through
   OMP/MKL/OpenBLAS thread variables.
-- Gaussian: `gaussian.nprocshared` is treated as backend parallelism and
-  exported through OMP/MKL/OpenBLAS thread variables.
-- ORCA: `orca.pal` is treated as backend parallelism; SayukiClus sets
-  OMP/MKL/OpenBLAS thread variables to `1` by default so each `%pal` rank does
-  not spawn extra threaded work.
-- Explicit `scheduler.cpus_per_task` must not be smaller than backend
-  parallelism.
+- ORCA: mapped to `orca.pal`; SayukiClus sets OMP/MKL/OpenBLAS thread variables
+  to `1` by default so each `%pal` rank does not spawn extra threaded work.
+- Explicit `scheduler.cpus_per_task` or `[resources].cores_per_job` must not be
+  smaller than backend parallelism.
 
 ### `[sample]`
 
@@ -286,7 +293,7 @@ Controls `sayukiclus sample` and `workflow --source sample`.
 | `output` | `output_path` | Collected sampled XYZ. |
 | `workdir` | `work_root` | Sample work root. |
 | `engine` | none | `crest` or `ase-md`. |
-| `threads` | `t` | Threads passed to the sampler. |
+| `threads` | `t` | Threads passed to the sampler; most users should use `[resources].cores_per_job` instead. |
 | `charge` | none | Molecular charge. |
 | `uhf` | none | Unpaired electron count. |
 | `collect` | none | `conformers`, `rotamers`, or `both`. |
@@ -326,7 +333,7 @@ CREST sampling options:
 | `acc` | none | SCC accuracy. |
 | `etemp` | none | Electronic temperature. |
 | `cycles` | none | Optimization cycles. |
-| `parallel` | none | xTB `-P` processes. |
+| `parallel` | none | xTB `-P` processes; advanced override, most users should use `[resources].cores_per_job` instead. |
 | `solvent_model` | none | `alpb` or `gbsa`. |
 | `solvent` | none | Implicit solvent name. |
 | `solvent_reference` | none | Extra solvation reference token. |
@@ -344,7 +351,7 @@ CREST sampling options:
 | `input` | `input_name`, `input_file` | Generated ORCA input filename. |
 | `keywords` | `simple_input` | ORCA simple input line. |
 | `blocks` | `extra_blocks` | Extra ORCA blocks. |
-| `pal` | `nprocs`, `parallel` | ORCA `%pal` nprocs. |
+| `pal` | `nprocs`, `parallel` | ORCA `%pal` nprocs; advanced override, most users should use `[resources].cores_per_job` instead. |
 
 ### `[gaussian]`
 
@@ -357,7 +364,7 @@ CREST sampling options:
 | `link0` | `link0_lines` | Extra Link 0 lines. |
 | `extra_sections` | `extra_section`, `sections` | Extra sections after coordinates. |
 | `mem` | `memory` | `%Mem`. |
-| `nprocshared` | `nproc`, `parallel`, `threads` | `%NProcShared`. |
+| `nprocshared` | `nproc`, `parallel`, `threads` | `%NProcShared`; advanced override, most users should use `[resources].cores_per_job` instead. |
 | `chk` | `checkpoint` | `%Chk`; use `none` or empty string to disable. |
 | `no_chk` | `no_checkpoint` | Disable `%Chk` when true. |
 

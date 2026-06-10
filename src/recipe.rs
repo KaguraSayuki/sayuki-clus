@@ -179,12 +179,18 @@ output = "outputs/cluster.xtb.xyz"
 isomers_output = "outputs/isomers.xtb.xyz"
 report = "outputs/isostat.xtb.txt"
 
+[resources]
+jobs = 8
+cores_per_job = 4
+max_queue_jobs = 32
+walltime = "02:00:00"
+memory_per_job = "8G"
+
 [run]
 input = "traj.xyz"
 output = "outputs/isomers.xtb.xyz"
 backend = "xtb"
 workdir = ".sayukiclus/xtb-preopt"
-jobs = 8
 resume = true
 # For failed-frame recovery after `sayukiclus inspect --failed`:
 # frames = "5,9-12"
@@ -195,7 +201,6 @@ bin = "xtb"
 gfn = "2"
 opt_level = "tight"
 acc = "0.5"
-parallel = 4
 # solvent = "water"
 # solvent_model = "alpb"
 # args = "--verbose"
@@ -211,12 +216,8 @@ pca_components = 2
 [scheduler]
 kind = "local"
 # kind = "slurm"
-# array_throttle = 32
 # queue = "cpu"
 # account = "project"
-# time = "02:00:00"
-# mem = "8G"
-# cpus_per_task = 4
 # prelude = "module load xtb"
 # bin = "/path/to/sayukiclus"
 "#;
@@ -234,12 +235,14 @@ output = "outputs/cluster.crest.xyz"
 sample_output = "outputs/sampled.crest.xyz"
 report = "outputs/isostat.crest.txt"
 
+[resources]
+cores_per_job = 8
+
 [sample]
 input = "input.xyz"
 output = "outputs/sampled.crest.xyz"
 engine = "crest"
 workdir = ".sayukiclus/crest-sample"
-threads = 8
 charge = 0
 uhf = 0
 collect = "conformers"
@@ -277,12 +280,18 @@ output = "outputs/cluster.orca.xyz"
 isomers_output = "outputs/isomers.orca.xyz"
 report = "outputs/isostat.orca.txt"
 
+[resources]
+jobs = 4
+cores_per_job = 4
+max_queue_jobs = 16
+walltime = "08:00:00"
+memory_per_job = "12G"
+
 [run]
 input = "outputs/cluster.xtb.xyz"
 output = "outputs/isomers.orca.xyz"
 backend = "orca"
 workdir = ".sayukiclus/orca-opt"
-jobs = 4
 resume = true
 # For failed-frame recovery after `sayukiclus inspect --failed`:
 # frames = "2,4-6"
@@ -292,7 +301,6 @@ resume = true
 bin = "orca"
 input = "orca.inp"
 keywords = "B97-3c Opt XYZFILE"
-pal = 4
 # blocks = "%maxcore 2000"
 
 [isostat]
@@ -306,12 +314,8 @@ pca_components = 2
 [scheduler]
 kind = "local"
 # kind = "slurm"
-# array_throttle = 16
 # queue = "cpu"
 # account = "project"
-# time = "08:00:00"
-# mem = "12G"
-# cpus_per_task = 4
 # prelude = "module load orca"
 # bin = "/path/to/sayukiclus"
 "#;
@@ -330,12 +334,18 @@ output = "outputs/cluster.orca-sp.xyz"
 isomers_output = "outputs/isomers.orca-sp.xyz"
 report = "outputs/isostat.orca-sp.txt"
 
+[resources]
+jobs = 4
+cores_per_job = 4
+max_queue_jobs = 16
+walltime = "04:00:00"
+memory_per_job = "12G"
+
 [run]
 input = "outputs/cluster.orca.xyz"
 output = "outputs/isomers.orca-sp.xyz"
 backend = "orca"
 workdir = ".sayukiclus/orca-sp"
-jobs = 4
 resume = true
 # Single-point ORCA jobs may not write a geometry file; SayukiClus falls back
 # to the input geometry and writes the parsed ORCA energy into the XYZ comment.
@@ -344,7 +354,6 @@ resume = true
 bin = "orca"
 input = "orca-sp.inp"
 keywords = "PBE0 def2-TZVP D4 TightSCF XYZFILE"
-pal = 4
 # blocks = "%maxcore 2000"
 
 [isostat]
@@ -358,12 +367,8 @@ pca_components = 2
 [scheduler]
 kind = "local"
 # kind = "slurm"
-# array_throttle = 16
 # queue = "cpu"
 # account = "project"
-# time = "04:00:00"
-# mem = "12G"
-# cpus_per_task = 4
 # prelude = "module load orca"
 # bin = "/path/to/sayukiclus"
 "#;
@@ -385,12 +390,18 @@ output = "outputs/cluster.orca-freq.xyz"
 isomers_output = "outputs/isomers.orca-freq.xyz"
 report = "outputs/isostat.orca-freq.txt"
 
+[resources]
+jobs = 2
+cores_per_job = 4
+max_queue_jobs = 8
+walltime = "12:00:00"
+memory_per_job = "16G"
+
 [run]
 input = "outputs/cluster.orca.xyz"
 output = "outputs/isomers.orca-freq.xyz"
 backend = "orca"
 workdir = ".sayukiclus/orca-freq"
-jobs = 2
 resume = true
 # Frequency jobs normally do not need a new geometry file; SayukiClus falls
 # back to the input geometry when ORCA exits successfully without orca.xyz.
@@ -399,7 +410,6 @@ resume = true
 bin = "orca"
 input = "orca-freq.inp"
 keywords = "PBE0 def2-TZVP D4 TightSCF Freq XYZFILE"
-pal = 4
 # blocks = "%maxcore 2000"
 
 [isostat]
@@ -413,12 +423,8 @@ pca_components = 2
 [scheduler]
 kind = "local"
 # kind = "slurm"
-# array_throttle = 8
 # queue = "cpu"
 # account = "project"
-# time = "12:00:00"
-# mem = "16G"
-# cpus_per_task = 4
 # prelude = "module load orca"
 # bin = "/path/to/sayukiclus"
 "#;
@@ -448,12 +454,18 @@ output = "outputs/cluster.gaussian-optfreq.xyz"
 isomers_output = "outputs/isomers.gaussian-optfreq.xyz"
 report = "outputs/isostat.gaussian-optfreq.txt"
 
+[resources]
+jobs = 2
+cores_per_job = 8
+max_queue_jobs = 6
+walltime = "12:00:00"
+memory_per_job = "12G"
+
 [run]
 input = "outputs/cluster.xtb.xyz"
 output = "outputs/isomers.gaussian-optfreq.xyz"
 backend = "gaussian"
 workdir = ".sayukiclus/gaussian-optfreq"
-jobs = 2
 resume = true
 # For failed-frame recovery after `sayukiclus inspect --failed`:
 # frames = "2,4-6"
@@ -464,7 +476,6 @@ bin = "g16"
 input = "gaussian-optfreq.gjf"
 route = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ Opt Freq"
 title = "SayukiClus Gaussian optfreq"
-nprocshared = 8
 mem = "8GB"
 chk = "gaussian.chk"
 # extra_sections = ""
@@ -481,12 +492,8 @@ pca_components = 2
 [scheduler]
 kind = "local"
 # kind = "slurm"
-# array_throttle = 6
 # queue = "cpu"
 # account = "project"
-# time = "12:00:00"
-# mem = "12G"
-# cpus_per_task = 8
 # prelude = "module load gaussian"
 # bin = "/path/to/sayukiclus"
 "#;
@@ -507,12 +514,18 @@ output = "outputs/cluster.orca-final-sp.xyz"
 isomers_output = "outputs/isomers.orca-final-sp.xyz"
 report = "outputs/isostat.orca-final-sp.txt"
 
+[resources]
+jobs = 4
+cores_per_job = 8
+max_queue_jobs = 6
+walltime = "04:00:00"
+memory_per_job = "16G"
+
 [run]
 input = "outputs/cluster.gaussian-optfreq.xyz"
 output = "outputs/isomers.orca-final-sp.xyz"
 backend = "orca"
 workdir = ".sayukiclus/orca-final-sp"
-jobs = 4
 resume = true
 # Single-point ORCA jobs may not write a geometry file; SayukiClus falls back
 # to the input geometry and writes the parsed ORCA energy into the XYZ comment.
@@ -521,7 +534,6 @@ resume = true
 bin = "orca"
 input = "orca-final-sp.inp"
 keywords = "r2SCAN-3c TightSCF XYZFILE"
-pal = 8
 # blocks = "%maxcore 2000"
 
 [isostat]
@@ -536,12 +548,8 @@ pca_components = 2
 [scheduler]
 kind = "local"
 # kind = "slurm"
-# array_throttle = 6
 # queue = "cpu"
 # account = "project"
-# time = "04:00:00"
-# mem = "16G"
-# cpus_per_task = 8
 # prelude = "module load orca"
 # bin = "/path/to/sayukiclus"
 "#;
@@ -713,11 +721,17 @@ mod tests {
         }
         assert!(recipe_text(Recipe::XtbPreopt).contains("[run]"));
         assert!(recipe_text(Recipe::XtbPreopt).contains("[xtb]"));
+        assert!(recipe_text(Recipe::XtbPreopt).contains("[resources]"));
+        assert!(!recipe_text(Recipe::XtbPreopt).contains("parallel = "));
         assert!(recipe_text(Recipe::XtbPreopt).contains("[scheduler]"));
         assert!(recipe_text(Recipe::CrestSample).contains("source = \"sample\""));
         assert!(recipe_text(Recipe::CrestSample).contains("[crest]"));
+        assert!(recipe_text(Recipe::CrestSample).contains("[resources]"));
+        assert!(!recipe_text(Recipe::CrestSample).contains("threads = "));
         assert!(recipe_text(Recipe::OrcaOpt).contains("backend = \"orca\""));
         assert!(recipe_text(Recipe::OrcaOpt).contains("[orca]"));
+        assert!(recipe_text(Recipe::OrcaOpt).contains("[resources]"));
+        assert!(!recipe_text(Recipe::OrcaOpt).contains("pal = "));
         assert!(recipe_text(Recipe::OrcaOpt).contains("[scheduler]"));
         assert!(recipe_text(Recipe::OrcaSp).contains("backend = \"orca\""));
         assert!(recipe_text(Recipe::OrcaSp).contains("orca-sp.inp"));
@@ -729,6 +743,8 @@ mod tests {
         assert!(recipe_text(Recipe::GaussianOptFreq).contains("backend = \"gaussian\""));
         assert!(recipe_text(Recipe::GaussianOptFreq).contains("gaussian-optfreq.gjf"));
         assert!(recipe_text(Recipe::GaussianOptFreq).contains("Opt Freq"));
+        assert!(recipe_text(Recipe::GaussianOptFreq).contains("[resources]"));
+        assert!(!recipe_text(Recipe::GaussianOptFreq).contains("nprocshared = "));
         assert!(recipe_text(Recipe::GaussianOptFreq).contains("[scheduler]"));
         assert!(recipe_text(Recipe::OrcaFinalSp).contains("backend = \"orca\""));
         assert!(recipe_text(Recipe::OrcaFinalSp).contains("orca-final-sp.inp"));

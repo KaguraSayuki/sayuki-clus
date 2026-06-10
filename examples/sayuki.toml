@@ -2,17 +2,22 @@
 input = "examples/traj.xyz"
 output = "isomers.xyz"
 backend = "xtb"
-jobs = 8
 resume = true
 # For failed-frame recovery after `sayukiclus inspect --failed`:
 # frames = "5,9-12"
 # append = true
 
+[resources]
+jobs = 8
+cores_per_job = 4
+max_queue_jobs = 32
+walltime = "02:00:00"
+memory_per_job = "8G"
+
 [xtb]
 gfn = "2"
 opt_level = "tight"
 acc = "0.5"
-parallel = 4
 solvent = "water"
 solvent_model = "alpb"
 
@@ -20,7 +25,6 @@ solvent_model = "alpb"
 [orca]
 bin = "orca"
 keywords = "B97-3c Opt XYZFILE"
-pal = 8
 # blocks = "%scf\n  maxiter 500\nend"
 
 # Switch [run].backend to "gaussian" to use this section.
@@ -28,7 +32,6 @@ pal = 8
 bin = "g16"
 route = "MP2/6-31G(d) Opt"
 mem = "8GB"
-nprocshared = 8
 chk = "gaussian.chk"
 # extra_sections = "1 2 F"
 # no_chk = true
@@ -71,12 +74,8 @@ output = "cluster.xyz"
 kind = "local"
 # submit = true
 # collect = true
-# array_throttle = 32
 # queue = "cpu"
 # account = "project"
-# time = "02:00:00"
-# mem = "8G"
-# cpus_per_task = 8
 # nodes = 1
 # prelude = "module load xtb"
 # job_name = "sayukiclus"
@@ -86,7 +85,6 @@ kind = "local"
 input = "input.xyz"
 output = "sampled.xyz"
 engine = "crest"
-threads = 8
 collect = "conformers"
 # conformers_output = "sampled.conformers.xyz"
 # rotamers_output = "sampled.rotamers.xyz"

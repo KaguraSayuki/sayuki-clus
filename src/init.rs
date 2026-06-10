@@ -96,19 +96,24 @@ output = "cluster.xtb.xyz"
 isomers_output = "isomers.xtb.xyz"
 report = "isostat.xtb.txt"
 
+[resources]
+jobs = 8
+cores_per_job = 4
+max_queue_jobs = 32
+walltime = "02:00:00"
+memory_per_job = "8G"
+
 [run]
 input = "traj.xyz"
 output = "isomers.xtb.xyz"
 backend = "xtb"
 workdir = ".sayukiclus/xtb"
-jobs = 8
 resume = true
 
 [xtb]
 bin = "xtb"
 gfn = "2"
 opt_level = "tight"
-parallel = 4
 # solvent = "water"
 # solvent_model = "alpb"
 # args = "--verbose"
@@ -122,10 +127,7 @@ report = "isostat.xtb.txt"
 [scheduler]
 kind = "local"
 # kind = "slurm"
-# array_throttle = 32
-# time = "02:00:00"
-# mem = "8G"
-# cpus_per_task = 4
+# queue = "cpu"
 # prelude = "module load xtb"
 "#;
 
@@ -140,12 +142,14 @@ output = "cluster.crest.xyz"
 sample_output = "sampled.crest.xyz"
 report = "isostat.crest.txt"
 
+[resources]
+cores_per_job = 8
+
 [sample]
 input = "input.xyz"
 output = "sampled.crest.xyz"
 engine = "crest"
 workdir = ".sayukiclus/crest"
-threads = 8
 charge = 0
 uhf = 0
 collect = "conformers"
@@ -176,12 +180,18 @@ output = "cluster.ase.xyz"
 isomers_output = "isomers.ase.xyz"
 report = "isostat.ase.txt"
 
+[resources]
+jobs = 4
+cores_per_job = 1
+max_queue_jobs = 16
+walltime = "02:00:00"
+memory_per_job = "8G"
+
 [run]
 input = "traj.xyz"
 output = "isomers.ase.xyz"
 backend = "ase"
 workdir = ".sayukiclus/ase"
-jobs = 4
 resume = true
 
 [ase]
@@ -200,9 +210,6 @@ report = "isostat.ase.txt"
 [scheduler]
 kind = "local"
 # kind = "slurm"
-# array_throttle = 16
-# time = "02:00:00"
-# mem = "8G"
 # prelude = "module load python"
 "#;
 
@@ -229,7 +236,11 @@ mod tests {
         for template in [InitTemplate::Xtb, InitTemplate::Crest, InitTemplate::Ase] {
             let text = template_text(template);
             assert!(text.contains("[workflow]"));
+            assert!(text.contains("[resources]"));
             assert!(text.contains("[isostat]"));
+            assert!(!text.contains("parallel = "));
+            assert!(!text.contains("pal = "));
+            assert!(!text.contains("nprocshared = "));
         }
         assert!(template_text(InitTemplate::Crest).contains("source = \"sample\""));
         assert!(template_text(InitTemplate::Ase).contains("backend = \"ase\""));

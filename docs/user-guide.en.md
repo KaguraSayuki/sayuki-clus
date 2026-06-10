@@ -61,23 +61,16 @@ sections.
 For named stages with staged output names, use recipes:
 
 ```bash
+sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
 sayukiclus recipe write crest-sample
-sayukiclus recipe write orca-opt -o dft-opt.toml
-sayukiclus recipe write orca-freq -o freq.toml
-sayukiclus recipe write orca-sp -o sp.toml
 sayukiclus recipe write gaussian-optfreq -o gaussian-optfreq.toml
 sayukiclus recipe write orca-final-sp -o orca-final-sp.toml
-sayukiclus recipe write final-free-energy -o free-energy.toml
 sayukiclus recipe write standard-free-energy -o standard-free-energy.toml
 sayukiclus workflow --config xtb-preopt.toml --dry-run
 sayukiclus workflow --config crest-sample.toml --dry-run
-sayukiclus workflow --config dft-opt.toml --dry-run
-sayukiclus workflow --config freq.toml --dry-run
-sayukiclus workflow --config sp.toml --dry-run
 sayukiclus workflow --config gaussian-optfreq.toml --dry-run
 sayukiclus workflow --config orca-final-sp.toml --dry-run
-sayukiclus workflow --config free-energy.toml --dry-run
 sayukiclus workflow --config standard-free-energy.toml --dry-run
 ```
 
@@ -141,13 +134,15 @@ Gaussian opt+freq followed by ORCA high-level single-points:
 input = "cluster.xtb.xyz"
 output = "isomers.gaussian-optfreq.xyz"
 backend = "gaussian"
-jobs = 2
 resume = true
+
+[resources]
+jobs = 2
+cores_per_job = 8
 
 [gaussian]
 route = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ Opt Freq"
 mem = "8GB"
-nprocshared = 8
 chk = "gaussian.chk"
 
 [workflow]
@@ -169,12 +164,14 @@ model = "qrrho"
 input = "outputs/isomers.gaussian-thermo.xyz"
 output = "outputs/isomers.orca-sp.xyz"
 backend = "orca"
-jobs = 2
 resume = true
+
+[resources]
+jobs = 2
+cores_per_job = 8
 
 [orca]
 keywords = "r2SCAN-3c TightSCF XYZFILE"
-pal = 8
 
 [workflow]
 source = "run"
@@ -282,8 +279,10 @@ CREST sampling:
 input = "input.xyz"
 output = "sampled.xyz"
 engine = "crest"
-threads = 8
 collect = "both"
+
+[resources]
+cores_per_job = 8
 
 [crest]
 bin = "crest"
@@ -410,9 +409,9 @@ Placeholders for generic commands:
 Useful habits:
 
 - Start with `--first 1 --dry-run` to inspect the planned command.
-- Use `--jobs` for frame-level parallelism and backend thread options such as
-  `--xtb-parallel`, `--orca-pal`, or `--gaussian-nprocshared` for per-frame
-  parallelism. Avoid multiplying them beyond your allocation.
+- In config files, prefer `[resources].jobs` for frame-level concurrency and
+  `[resources].cores_per_job` for per-frame cores. Avoid multiplying them
+  beyond your allocation.
 - Use a stable `--workdir` together with `--resume` for expensive runs.
 - Use `--energy-regex` and `--energy-unit` for unsupported programs or
   nonstandard energies.
@@ -586,14 +585,15 @@ output = "isomers.xyz"
 backend = "xtb"
 workdir = ".sayukiclus/xtb-prod"
 
-[xtb]
-parallel = 8
+[resources]
+jobs = 8
+cores_per_job = 8
+max_queue_jobs = 32
+walltime = "02:00:00"
+memory_per_job = "8G"
 
 [scheduler]
 kind = "slurm"
-array_throttle = 32
-time = "02:00:00"
-mem = "8G"
 prelude = "module load xtb"
 ```
 
@@ -610,13 +610,14 @@ directories and `submit.slurm` / `submit.pbs` for review or manual submission.
 
 Parallelism guidance:
 
-- xTB: use `[xtb].parallel` for per-frame threads.
-- Gaussian: use `[gaussian].nprocshared` for per-frame shared-memory workers.
-- ORCA: use `[orca].pal` for per-frame `%pal` ranks.
-- `scheduler.cpus_per_task` must not be smaller than the backend parallelism;
-  when omitted, SayukiClus infers it from the backend setting.
-- `scheduler.array_throttle` controls how many frames run at once in the queue;
-  set it from licenses, available nodes, and filesystem pressure.
+- `[resources].jobs` controls local frame concurrency.
+- `[resources].cores_per_job` maps to xTB `-P`, Gaussian `%NProcShared`, ORCA
+  `%pal nprocs`, CREST/ASE-MD threads, and Slurm/PBS `cpus_per_task`.
+- `[resources].max_queue_jobs` controls how many frames run at once in the
+  queue; set it from licenses, available nodes, and filesystem pressure.
+- Backend-native `[xtb].parallel`, `[gaussian].nprocshared`, and `[orca].pal`
+  remain advanced overrides. If they conflict with
+  `[resources].cores_per_job`, the config fails clearly.
 
 ## Inspect And Doctor
 
