@@ -1,649 +1,339 @@
-# SayukiClus CREST Logic Roadmap
+# SayukiClus 路线图
 
-## Summary
+更新日期：2026-06-10。
 
-Updated: 2026-06-08. Checked items are implemented on `dev`; unchecked items
-are pending, intentionally deferred, or still require real server validation.
-
-- [x] SayukiClus covers the first practical Molclus-style loop:
+本文件是 SayukiClus 的当前决策源。勾选项表示已经在 `dev` 或稳定分支实现并记录；
+未勾选项表示待实现、刻意暂缓，或仍需要真实服务器验证。项目主线仍是：
 
 ```text
 traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 ```
 
-- [x] The Rust implementation contains a CREGEN-like post-processing core in
-  `isostat`: energy windows, RMSD checks, rotational-constant checks,
-  Boltzmann filtering, and topology filtering are available.
-- [x] CREST-style sampling is represented as a standalone `sample` command,
-  rather than being hidden inside `run.rs`.
-- [x] Phase 1 roadmap documentation is complete.
-- [x] Phase 2 core `sayukiclus sample` command exists for external CREST-style
-  sampling and output collection.
-- [x] Phase 3 CREST config, input, constraint, and runtype plumbing exists at
-  the CLI/config level.
-- [x] Phase 4 has the first `sample -> isostat` workflow path, split
-  conformer/rotamer outputs, CREGEN-like reports, subrmsd-style atom subset
-  controls, and distance-fingerprint PCA reports.
-- [x] Phase 2 real CREST sampling server validation completed on `sayuki`.
-- [ ] Phase 3 CREST TOML/constraint passthrough still needs real server
-  validation.
-- [ ] Phase 4 still needs fuller cluster-analysis helpers beyond the first PCA
-  report.
-- [x] Phase 5 prerelease packaging is complete for `v0.2.0-alpha.1`: the tag
-  was published from `main`, the Linux asset was uploaded, and installer/smoke
-  scripts are included.
-- [ ] Phase 5 still needs no-Rust Linux server validation with fake, xTB,
-  CREST, and ASE smoke jobs.
-- [x] First ORCA/Gaussian RRHO/qRRHO thermochemistry/free-energy write-back exists
-  through `sayukiclus thermo`, `[thermo]` config, `workflow --source thermo`,
-  and the `final-free-energy` recipe.
-- [ ] Full Shermo thermochemistry/free-energy parity is not complete yet;
-  keep Shermo as an external comparison/companion until real cases,
-  more specialized standard-state variants, and ensemble behavior are
-  validated.
-- [x] First Molclus `gentor`-like explicit torsion generator exists as
-  `sayukiclus generate gentor`; simple non-ring rotor detection also exists,
-  and first chemical rotor filtering exists, while `genmer` remains deferred
-  independent generator work.
-- [x] Phase 6 MLFF backend work has started. The current order is a generic
-  ASE bridge first, an ASE-MD sampling bridge second, and MAPLE later after
-  its early active development settles.
-- [x] Bilingual user documentation has a wiki-style entry point, scenario
-  guides, complete CLI option references, backend notes, configuration
-  references, and troubleshooting pages.
-- [x] The documented user-facing direction is now config-first: `sayuki.toml`
-  is the durable task file, and long CLI forms are an override/debug/script
-  layer.
+## 总览
 
-Current next target:
+- [x] Rust CLI 已覆盖第一版 Molclus 风格主循环：拆分结构、运行后端、收集
+  `isomers.xyz`、再由 `isostat` 输出 `cluster.xyz`。
+- [x] `isostat` 已有 CREGEN-like 后处理核心：能量窗口、RMSD、转动常数、
+  Boltzmann 权重、拓扑过滤、`subrmsd` 原子子集和 PCA report。
+- [x] CREST 风格采样作为独立 `sample` 命令存在，不隐藏在 `run.rs`。
+- [x] `workflow` 已支持 `run -> isostat`、`sample -> isostat`、
+  `thermo -> isostat` 和纯 `isostat`。
+- [x] `v0.2.0-alpha.1` 预发布、Linux release 包、安装脚本和 smoke 脚本已经完成。
+- [x] `sayuki` 服务器已经记录过 release/fake/xTB/CREST/Slurm/ORCA/Gaussian
+  小体系验证；PBS 仍只有脚本/worker/collect smoke，没有真实 PBS 站点提交记录。
+- [x] ORCA/Gaussian RRHO/qRRHO 热化学回写已经存在，包含 `thermo`、
+  `[thermo]` config、`workflow --source thermo`、`thermo combine`、
+  `thermo import` 和标准路线 recipe。
+- [ ] 完整 Shermo parity 仍未完成；Shermo 继续作为外部对照和 companion。
+- [x] `generate gentor` 已有独立实现：显式 torsion、简单自动 torsion、
+  第一版 `--rotor-mode chemical`、碰撞过滤、轻量距离指纹去重、固定 seed、
+  `traj.xyz` 和 report。
+- [ ] `generate genmer` 尚未实现。
+- [x] MLFF 方向已经启动：已有通用 ASE bridge 和 ASE-MD sampling bridge。
+- [ ] MAPLE backend 继续暂缓，等 MAPLE CLI 接口稳定后再落地。
+- [x] 用户体验方向已经转为 config-first：`sayuki.toml` 是持久任务文件，
+  长 CLI 主要用于覆盖、调试、smoke 和 wrapper 内部。
 
-- [ ] Molclus parity plus production validation.
-- [ ] Config-first UX hardening.
-- [ ] HPC scheduler dispatch.
-- [x] Document SayukiClus vs Molclus gaps and keep the comparison separate
-  from README.
-- [x] Document no-Rust server validation steps for release binaries and real
-  backends.
-- [x] Document deferred `gentor`/`genmer` generator boundaries.
-- [x] Document current ORCA/Gaussian RRHO/qRRHO write-back and remaining Shermo/free-energy
-  interop boundaries.
-- [x] Update README, docs index, user guide, config guide, and CLI reference
-  so the recommended entry point is
-  `sayukiclus workflow --config sayuki.toml --dry-run`.
-- [x] Implement failed-frame recovery: `run --frames`, `run --append`, and
-  `workflow --source run` passthrough.
-- [x] Decide whether the next config-first UX step should be `sayukiclus init`,
-  `sayukiclus recipe`, or wrapper script generation. Current choice:
-  implement `sayukiclus init` first because it is useful without server access.
-- [x] Add first Slurm/PBS scheduler layer with generated array scripts and
-  internal `run-worker` execution.
-- [x] Validate Slurm prepare, submit, and collect on a real server.
-- [x] Validate Slurm/PBS prepare, worker, and collect smoke on a real server
-  with the current dev binary; PBS was not submitted to a real PBS scheduler.
-- [x] Validate the prerelease binary on a real Linux server without Rust.
+## 当前短期目标
 
-## Progress Tracker
+1. [ ] 回到真实服务器补 ASE backend 和 ASE-MD sample smoke，并更新
+   `docs/server-validation.*`。
+2. [ ] 继续 generator 工作：先做 `generate genmer` 最小原型，再补金属/芳香
+   边界的 rotor perception。
+3. [ ] 补 CREST 3 TOML 和 `--crest-cinp` 在真实 CREST 上的 smoke 记录。
+4. [ ] 补 CREGEN 分析侧的二面角 PCA + k-Means helper。
+5. [ ] 等 MAPLE CLI 稳定后，再设计 `RunBackend::Maple`、`[maple]`、
+   `doctor --maple` 和 fake-MAPLE 测试。
 
-- [x] Phase 1 roadmap file committed.
-- [x] Phase 2 standalone `sayukiclus sample` command implemented.
-- [x] Phase 2 real CREST server validation completed.
-- [x] Phase 3 `[sample]` / `[crest]` config implemented.
-- [x] Phase 3 `--crest-input`, `--crest-cinp`, and `--crest-runtype`
-  implemented.
-- [ ] Phase 3 real CREST TOML/constraint server validation completed.
-- [x] Phase 4 explicit `isostat --mode` values `fast` and `cregen`
-  implemented.
-- [x] Phase 4 explicit `--topology-reference` implemented.
-- [x] Phase 4 conformer/rotamer split outputs implemented.
-- [x] Phase 4 `sample -> isostat` workflow path implemented.
-- [x] Phase 4 optional CREGEN-like text report implemented.
-- [x] Phase 4 optional `subrmsd`-style atom subset controls implemented.
-- [x] Phase 4 optional PCA controls implemented.
-- [x] Phase 5 ORCA, Gaussian, MOPAC, and Open Babel first backend presets
-  implemented.
-- [x] Phase 5 `v0.2.0-alpha.1` prerelease published.
-- [x] Phase 5 Linux release artifact generated and uploaded.
-- [x] Phase 5 Linux release artifact validated on a server without Rust.
-- [x] Phase 5 `dev` promoted to `main` for the alpha prerelease.
-- [x] Phase 6 MLFF roadmap written.
-- [x] Phase 6 generic ASE bridge backend implemented.
-- [x] Phase 6 ASE-MD sampling bridge implemented.
-- [ ] Phase 6 real ASE server validation completed.
-- [ ] Deferred MAPLE CLI preset implemented.
-- [x] Deferred Shermo interop/replacement plan written.
-- [x] Deferred `gentor`/`genmer` generator design written.
-- [x] Bilingual wiki-style docs added.
-- [x] Complete CLI option reference added in English and Chinese.
-- [x] User guide expanded with recommended usage scenarios.
-- [x] Molclus gap comparison docs added in English and Chinese.
-- [x] Server validation docs added in English and Chinese.
-- [x] Config-first UX docs drafted in README, wiki index, user guide,
-  configuration guide, and CLI reference.
-- [x] Failed-frame recovery implemented.
-- [x] First Slurm/PBS scheduler MVP implemented.
-- [x] Real Slurm server validation completed for xTB, ORCA opt/freq, and
-  Gaussian SP on `sayuki`.
-- [x] Real CREST sampling server validation completed on `sayuki` with the
-  dopamine CREST/gentor reproduction run.
-- [x] Server validation executed and recorded in
-  `docs/server-validation.zh.md` and `docs/dopamine-production.zh.md`.
+## 进度总表
 
-## Missing CREST Logic
+- [x] Phase 1：路线图文件建立。
+- [x] Phase 2：独立 `sayukiclus sample` 命令实现。
+- [x] Phase 2：真实 CREST 采样在 `sayuki` 上完成基本验证。
+- [x] Phase 3：`[sample]` / `[crest]` config、`--crest-input`、
+  `--crest-cinp`、`--crest-runtype` 已实现。
+- [ ] Phase 3：真实 CREST TOML/constraint passthrough 验证仍待完成。
+- [x] Phase 4：`isostat --mode fast|cregen`、拓扑 reference、split 输出、
+  report、`subrmsd` 和 PCA controls 已实现。
+- [ ] Phase 4：完整二面角 PCA + k-Means 分析 helper 待实现。
+- [x] Phase 5：xTB、ORCA、Gaussian、MOPAC、Open Babel 第一版 backend preset
+  已实现。
+- [x] Phase 5：`v0.2.0-alpha.1` 预发布和 Linux release asset 已完成。
+- [x] Phase 5：Linux release binary 已在无 Rust 服务器上通过 smoke。
+- [x] Phase 5：`dev` 已按用户确认推进过 alpha 相关稳定内容到 `main`。
+- [x] Phase 6：MLFF roadmap、ASE bridge backend、ASE-MD sampler 已实现。
+- [ ] Phase 6：真实 ASE 服务器验证待完成。
+- [ ] Deferred：MAPLE CLI preset 待实现。
+- [x] Deferred：Shermo interop/replacement 设计文档已写。
+- [x] Deferred：`gentor`/`genmer` generator 设计文档已写。
+- [x] 文档：中英文 wiki 首页、用户指南、CLI reference、backend/config 文档、
+  troubleshooting、Molclus gap、server validation 均已建立。
+- [x] 运行恢复：`run --frames`、`run --append`、`workflow --source run`
+  passthrough 已实现。
+- [x] 调度：Slurm/PBS scheduler MVP 已实现。
+- [x] `sayuki` 上真实 Slurm xTB、ORCA opt/freq、Gaussian SP 验证已记录。
+- [x] `sayuki` 上真实 CREST 采样和 dopamine CREST/gentor 复测记录已写入文档。
 
-- [ ] Native sampling/search is not implemented. CREST's main workflow is
-  conformer and rotamer ensemble sampling, especially iMTD-GC style searches,
-  while SayukiClus currently calls external sampling tools and then
-  post-processes ensembles.
-- [x] External CREST-style sampling command plumbing exists through
-  `sayukiclus sample`.
-- [ ] Full CREST 3 input modeling is not implemented. SayukiClus can pass a
-  CREST TOML file through `--crest-input`, but it does not yet parse or
-  generate the full CREST TOML schema with general settings, `[calculation]`,
-  `[[calculation.level]]`, `[dynamics]`, and `[cregen]` sections.
-- [x] CREST constraints can be passed through `--crest-cinp`.
-- [ ] Advanced constraint generation and wall-potential helpers are not
-  implemented.
-- [x] Core CREGEN-like filters are implemented: energy windows, RMSD,
-  rotational constants, Boltzmann filtering, topology filtering, and
-  subrmsd-style atom subsets.
-- [x] Reference/origin topology checks are available through
-  `--topology-reference`.
-- [x] Conformer/rotamer split outputs are available for sample collection.
-- [x] CREGEN-like text reports are available through `--report`.
-- [x] Optional distance-fingerprint PCA coordinates and explained variance are
-  implemented for reports.
-- [ ] Full CREST-style dihedral-angle PCA plus k-Means clustering is not
-  implemented.
-- [x] xTB has a first backend preset.
-- [x] MOPAC has a first generated-input backend preset with `.out`/`.arc`
-  collection, coordinate recovery, and kcal/mol heat-of-formation conversion.
-- [x] Open Babel has a first conversion/preoptimization backend preset with
-  `obabel.xyz` collection, `--gen3d`, hydrogen controls, and force-field
-  minimization controls.
-- [ ] Richer CREST subprocess adapters still need dedicated support and server
-  validation.
-- [x] Gaussian has a first route-agnostic job preset with checkpoint control,
-  common SCF/MP2-5/CC/TDDFT energy extraction, coordinate parsing, single-point
-  fallback geometry, and Error termination detection.
-- [x] MLFF optimization has a first ASE bridge backend and ASE-MD has a first
-  sampling bridge. MAPLE remains a future external CLI adapter, not native Rust
-  ML inference.
+## 未完成清单
 
-## Deferred External Tool TODOs
+### CREST / CREGEN
 
-- [ ] Shermo cannot be fully discarded yet. SayukiClus now computes a first
-  ORCA/Gaussian RRHO/qRRHO subset with ZPE, thermal terms, entropy, enthalpy,
-  Gibbs free energy, temperature/pressure controls, frequency scaling, a
-  low-frequency floor, Grimme-style qRRHO entropy interpolation, and
-  gas-to-molar standard-state correction. `isostat` reports now record
-  energy-key and thermo metadata provenance. Real Shermo comparison validation,
-  more specialized standard-state variants, and ensemble weighting remain
-  pending.
-- [x] Add a Shermo interop plan before attempting replacement: define accepted
-  inputs, expected outputs, unit conventions, temperature/pressure controls,
-  frequency-scale handling, and how corrected free energies should be written
-  back into XYZ comments or reports.
-- [x] Add first `sayukiclus thermo orca` implementation and route it through
-  `[thermo]`, `workflow --source thermo`, and `recipe write final-free-energy`.
-- [x] Extend built-in thermo parsing to Gaussian frequency logs.
-- [x] Add `sayukiclus thermo combine` for the standard high-level SP plus
-  lower-level frequency-correction route, e.g. `G = E_ORCA + Gcorr_Gaussian`.
-- [x] Add `--thermo-model qrrho` low-frequency entropy interpolation and qRRHO
-  parameter labels.
-- [x] Add gas-to-molar standard-state Gibbs correction through
-  `--standard-state molar` / `--concentration`.
-- [x] Add thermochemistry correction labels and frequency diagnostics
-  (`Ucorr/Hcorr/Gcorr`, `imag_freqs`, frequency counts) to thermo XYZ comments.
-- [x] Add `isostat` report provenance for energy keys and thermo metadata
-  (`thermo_source`, engine/model, T/P, standard state, imaginary-frequency
-  summary).
-- [x] Add `sayukiclus thermo import` for external Shermo/GoodVibes/user-script
-  CSV/TSV tables, preserving original electronic `E=` labels and adding
-  imported `G=`-style keys with `thermo_source=external-import`.
-- [ ] Do not treat `--energy-regex` as a Shermo replacement. It can select a
-  number from a backend log, but it does not define the thermochemical model
-  behind that number.
-- [x] Molclus `gentor`-like explicit torsion conformer generation has a first
-  standalone `generate gentor` implementation with fixed seed replay, collision
-  filtering, `traj.xyz`, and report output.
-- [ ] Molclus `genmer`-like multimer/cluster assembly is deferred. It should
-  become a standalone generator module with its own placement, collision,
-  symmetry, and randomization controls.
-- [x] Add simple automatic rotatable-bond detection for `generate gentor`; keep
-  the current explicit torsion list path as the reproducible base behavior.
-- [x] Add optional light distance-fingerprint duplicate filtering for
-  `generate gentor` via `--dedup-thresh`.
-- [x] Add first chemical rotor mode for automatic torsion detection; it skips
-  short central bonds, amide-like C-N bonds, and simple conjugated bridge bonds.
-- [ ] Continue improving automatic rotor perception for metals, aromatic edge
-  cases, and other chemically sensitive cases.
-- [ ] Add example-driven specifications for remaining generator work before
-  implementing it; do not fold it into `run.rs` or `sample.rs`.
+- [ ] 不原生重写 CREST iMTD-GC；SayukiClus 继续调用外部 CREST 并做收集/后处理。
+- [x] `sample` 已支持外部 CREST 风格采样。
+- [ ] 完整 CREST 3 TOML schema 建模未实现；当前只支持 `--crest-input`
+  透传。
+- [x] `--crest-cinp` constraint 文件透传已实现。
+- [ ] 自动 constraint 生成和 wall-potential helper 未实现。
+- [x] CREGEN-like 核心过滤已实现：energy window、RMSD、rotational constants、
+  Boltzmann、topology、`subrmsd`。
+- [x] `--topology-reference` 已实现。
+- [x] conformer/rotamer split 输出已实现。
+- [x] CREGEN-like text report 已实现。
+- [x] 距离指纹 PCA 坐标和 explained variance 已写入 report。
+- [ ] 完整二面角 PCA + k-Means clustering 未实现。
+- [ ] 更丰富的 CREST subprocess adapter 或 wrapper 仍待设计。
 
-## Remaining Phases
+### 热化学 / Shermo
 
-### Phase 1: Roadmap File
+- [x] ORCA/Gaussian RRHO/qRRHO 子集已实现：ZPE、热校正、熵、焓、Gibbs、
+  温压控制、频率 scaling、low-frequency floor、Grimme-style qRRHO 熵插值、
+  gas-to-molar standard-state correction。
+- [x] `isostat` report 已记录 energy-key 和 thermo provenance。
+- [x] `thermo import` 可导入 Shermo/GoodVibes/user-script CSV/TSV 表格，
+  保留原始 `E=` 并写入外部 `G=` 等 key。
+- [x] `thermo combine` 已支持高精度 single-point 能量加低精度频率校正：
+  例如 `G = E_ORCA + Gcorr_Gaussian`。
+- [x] dopamine Gaussian qRRHO 已用 Shermo 2.6 fixture 做回归对照。
+- [ ] 不把 `--energy-regex` 当 Shermo 替代品；它只能抽取数字，不能说明
+  热化学模型。
+- [ ] 更特殊标准态、ensemble weighting、更多真实体系 Shermo 对照仍待推进。
 
-- [x] Status: complete.
-- [x] Add this root-level `Plan.md` as the single roadmap for CREST/CREGEN
-  logic.
-- [x] Link to `Plan.md` from `AGENTS.md` so future agents do not scatter
-  roadmap state across unrelated docs.
-- [x] Commit as `docs: add crest logic roadmap`.
-- [x] Acceptance gate: the roadmap is committed on `dev` and the worktree is
-  clean.
+### Molclus Generator
 
-### Phase 2: CREST-like Sampling Command
+- [x] `generate gentor` 显式 torsion prototype 已实现。
+- [x] 简单非环 rotatable-bond 自动识别已实现。
+- [x] 第一版 `--rotor-mode chemical` 已实现：跳过短中心键、酰胺样 C-N 键、
+  简单共轭桥键。
+- [x] 可选轻量距离指纹去重 `--dedup-thresh` 已实现。
+- [ ] 金属配位、芳香体系边界、SMARTS 级精细规则仍待完善。
+- [ ] `generate genmer` 多片段/团簇装配未实现。
+- [ ] 后续 generator 工作仍必须放在 `src/generate.rs` 或 `src/generate/`
+  模块中，不进入 `run.rs` 或 backend adapter。
 
-- [x] Status: core command implemented.
-- [ ] Status: real CREST server validation pending.
-- [x] Add a standalone `sayukiclus sample` command.
-- [x] Keep CREST out of `run --backend crest`, because CREST is a sampling
-  workflow rather than a per-frame optimizer backend.
-- [x] Initial CLI shape implemented:
+### MLFF / MAPLE
 
-```bash
-sayukiclus sample \
-  -i input.xyz \
-  -o sampled.xyz \
-  --engine crest \
-  --crest-bin crest \
-  --threads 8 \
-  --charge 0 \
-  --uhf 0 \
-  --crest-args "--gfn2 --gbsa h2o"
-```
+- [x] 通用 ASE bridge backend 已实现。
+- [x] `[ase]` config 已实现。
+- [x] 用户自带 ASE Python script 可通过环境变量接收 frame 路径和 metadata。
+- [x] fake-ASE integration tests 已覆盖 `run`。
+- [x] `sample --engine ase-md` 已实现。
+- [x] `[ase_sample]` config 已实现。
+- [x] fake ASE sampler tests 已覆盖 `sample` 和 `workflow --source sample`。
+- [ ] 真实 ASE optimization smoke 待服务器验证。
+- [ ] 真实 ASE sampling smoke 待服务器验证。
+- [ ] MAPLE backend、`[maple]` config、`doctor --maple`、fake-MAPLE tests
+  暂缓。
 
-- [x] Default work root: `.sayukiclus/sample-<timestamp>/`.
-- [x] `--dry-run` control implemented.
-- [x] `--resume` control implemented.
-- [x] `--keepdir` control implemented.
-- [x] `--collect` values `conformers`, `rotamers`, and `both` implemented.
-- [x] Initial collection prefers `crest_conformers.xyz`.
-- [x] Rotamer collection from `crest_rotamers.xyz` is supported.
-- [x] Collected frame comments and extracted energies are preserved when
-  possible.
-- [x] Acceptance gate: a fake CREST command can write `crest_conformers.xyz`,
-  and `sayukiclus sample` collects it into `sampled.xyz` from any working
-  directory.
-- [ ] Real-server gate: run the same sample flow with an actual CREST binary.
+### Release / Server / Scheduler
 
-### Phase 3: CREST Input And Constraints
+- [x] Linux release documentation、private-release installer、no-Rust smoke
+  script 已实现。
+- [x] release archive 已包含 smoke script。
+- [x] 本地/CI 可执行目标会自动跑 release smoke。
+- [x] 真实 Slurm prepare/submit/collect 已在 `sayuki` 验证。
+- [x] Slurm/PBS fake worker/collect integration tests 已在 CI 覆盖。
+- [ ] 真实 PBS 提交待有 PBS 站点后验证，或记录站点差异。
+- [ ] 队列状态 inspection 需要在更多真实 scheduler 行为验证后再做。
 
-- [x] Status: CLI/config implementation complete.
-- [ ] Status: real CREST server validation pending.
-- [x] Add `[sample]` config section to `sayuki.toml`.
-- [x] Add `[crest]` config section to `sayuki.toml`.
-- [x] Keep CLI options overriding config values.
-- [x] Support `--crest-input input.toml`.
-- [x] Support `--crest-cinp constraints.inp`.
-- [x] Support `--crest-runtype` values `v3`, `v4`, `nci`, `entropy`,
-  `screen`, and `mdopt`.
-- [x] Support `--crest-args "..."`.
-- [x] Resolve or copy relative input, TOML, and constraint paths before
-  entering `.sayukiclus/sample-*` so sampling works from arbitrary
-  directories.
-- [x] Document that SayukiClus does not automatically generate constraints in
-  this phase.
-- [x] Document that user-supplied CREST constraints can bias every internal xTB
-  calculation in the CREST workflow.
-- [x] Acceptance gate: `sayukiclus sample --config sayuki.toml --dry-run`
-  shows the resolved CREST command, input paths, constraint paths, and output
-  collection plan without creating frame directories.
-- [ ] Real-server gate: validate a CREST TOML input and a `--crest-cinp`
-  constraint file with an actual CREST binary.
+## 分阶段路线
 
-### Phase 4: CREGEN Parity Improvements
+### Phase 1：路线图文件
 
-- [x] Status: explicit `--mode` values `fast` and `cregen` implemented.
-- [x] Status: reference/origin topology implemented.
-- [x] Status: conformer/rotamer split outputs implemented.
-- [x] Status: optional reports implemented.
-- [x] Status: subrmsd-style atom subset controls implemented.
-- [x] Status: optional PCA report controls implemented.
-- [ ] Status: fuller cluster-analysis helpers pending.
-- [x] Make `isostat` expose explicit sorting modes:
+- [x] 状态：完成。
+- [x] 根目录 `Plan.md` 是 CREST/CREGEN/generator/server 验证相关路线图。
+- [x] `AGENTS.md` 指向 `Plan.md`，避免路线图散落在多个文档中。
+- [x] 验收：路线图已提交到 `dev`，工作树干净。
 
-```bash
-sayukiclus isostat --mode fast
-sayukiclus isostat --mode cregen
-```
+### Phase 2：CREST-like Sampling Command
 
-- [x] Keep the current distance-matrix path as `fast`.
-- [x] Use `cregen` mode for the richer CREGEN-like filter stack.
-- [x] Implement energy-window filtering.
-- [x] Implement RMSD filtering.
-- [x] Implement rotational-constant filtering.
-- [x] Implement Boltzmann-weight filtering.
-- [x] Implement topology reference checks.
-- [x] Implement reference/origin topology controls.
-- [x] Implement conformer/rotamer output separation.
-- [x] Implement CREGEN-like text reports.
-- [x] Implement `subrmsd`-style atom subset controls for constrained
-  geometry/RMSD comparison.
-- [x] Add optional PCA controls.
-- [x] Add PCA coordinates and explained variance to reports.
-- [ ] Add full dihedral-angle PCA plus k-Means style cluster-analysis helpers.
-- [x] Extend `workflow` so it can run `run -> isostat`.
-- [x] Extend `workflow` so it can run `sample -> isostat`.
-- [x] Acceptance gate: example fixtures can produce deterministic
-  `cluster.xyz`.
-- [x] Acceptance gate: example fixtures can produce optional conformer/rotamer
-  outputs.
-- [x] Acceptance gate: example fixtures can produce a summary table in both
-  `fast` and `cregen` modes.
-- [x] Phase-complete gate: PCA report controls have tests and documentation.
-- [ ] Phase-complete gate: decide whether full k-Means style cluster-analysis
-  belongs before Phase 5.
+- [x] 状态：核心命令完成。
+- [x] 状态：基础真实 CREST 服务器验证已完成。
+- [x] 独立 `sayukiclus sample` 命令已实现。
+- [x] CREST 不作为 `run --backend crest`，因为它是采样 workflow，不是逐帧优化器。
+- [x] 默认 work root：`.sayukiclus/sample-<timestamp>/`。
+- [x] `--dry-run`、`--resume`、`--keepdir` 已实现。
+- [x] `--collect conformers|rotamers|both` 已实现。
+- [x] 优先收集 `crest_conformers.xyz`，也支持 `crest_rotamers.xyz`。
+- [x] fake CREST command 可写 `crest_conformers.xyz` 并被收集为 `sampled.xyz`。
 
-### Phase 5: Backend, Packaging, Release
+### Phase 3：CREST Input And Constraints
 
-- [x] Status: first backend adapter expansion complete for the alpha.
-- [x] Status: prerelease promotion complete for `v0.2.0-alpha.1`.
-- [ ] Status: Linux no-Rust release validation pending.
-- [ ] Status: production server validation pending.
-- [x] Keep backend-specific command construction out of the generic scheduler
-  in `src/run.rs`.
-- [x] Add first xTB optimization preset.
-- [x] Add dedicated xTB adapter under backend submodules.
-- [x] Add dedicated ORCA adapter under backend submodules.
-- [x] Add dedicated Gaussian adapter under backend submodules.
-- [x] Add dedicated MOPAC adapter under backend submodules.
-- [x] Add dedicated Open Babel adapter under backend submodules.
-- [ ] Add richer CREST subprocess adapter or wrapper where it belongs outside
-  the generic per-frame runner.
-- [x] Add Linux release documentation.
-- [x] Add private-release installer script for servers without Rust.
-- [x] Add no-Rust release smoke script.
-- [x] Include release smoke script in local and CI release archives.
-- [x] Run release smoke automatically when the target binary can execute on the
-  build host.
-- [ ] Complete Linux release artifact checks for servers without Rust.
-- [ ] Validate on a server with fake backends.
-- [ ] Validate on a server with real xTB smoke tests.
-- [ ] Validate on a server with real CREST smoke tests.
-- [x] After user confirmation, merge or fast-forward `dev` into `main` for the
-  alpha prerelease.
-- [x] Publish a tagged prerelease from `main`.
-- [ ] Acceptance gate: a release binary can be downloaded from the private
-  GitHub repository and run the documented smoke tests on a Linux server
-  without a Rust toolchain.
+- [x] 状态：CLI/config 已完成。
+- [ ] 状态：真实 CREST TOML/constraint 验证待完成。
+- [x] `[sample]` 和 `[crest]` config 已实现。
+- [x] CLI option 覆盖 config value。
+- [x] `--crest-input input.toml` 已实现。
+- [x] `--crest-cinp constraints.inp` 已实现。
+- [x] `--crest-runtype v3|v4|nci|entropy|screen|mdopt` 已实现。
+- [x] `--crest-args` 已实现。
+- [x] 进入 `.sayukiclus/sample-*` 前会解析/复制相对路径。
+- [x] 文档已说明 SayukiClus 目前不自动生成 constraints。
+- [ ] 真实服务器门槛：用真实 CREST 验证 TOML input 和 `--crest-cinp`。
 
-### Phase 6: MLFF Backends And Sampling
+### Phase 4：CREGEN Parity Improvements
 
-- [x] Status: Slurm MVP validated on `sayuki`; PBS remains script/worker/collect
-  smoke-only until a real PBS site is available.
-- [x] Write `docs/mlff-roadmap.md`.
-- [x] Keep MLFF execution logic out of `src/run.rs`; add backend-specific
-  planning under backend modules, with only shared option fields in
-  `RunOptions`.
-- [x] Add a generic ASE bridge backend first.
-- [x] Add `[ase]` config support.
-- [x] Allow a user-provided ASE Python script to receive frame paths and
-  metadata from SayukiClus.
-- [x] Add fake-ASE integration tests without requiring ASE in CI.
-- [x] Add `sample --engine ase-md` for user-provided ASE/MD sampling scripts.
-- [x] Add `[ase_sample]` config support.
-- [x] Add fake ASE sampler integration tests without requiring ASE in CI.
-- [ ] Add a MAPLE CLI backend after MAPLE's interface is stable enough to
-  commit to a preset.
-- [ ] Add `[maple]` config support.
-- [ ] Generate MAPLE input with model, device, task, and `XYZ input.xyz`
-  references.
-- [ ] Support MAPLE `sp` and `opt` collection first.
-- [ ] Parse MAPLE `Energy:` lines as Hartree.
-- [ ] Collect MAPLE `*_opt.xyz` for optimization jobs.
-- [x] Add `doctor --ase` checks for ASE bridge and ASE-MD sample workflows.
-- [ ] Add `doctor --maple` checks after the MAPLE CLI preset exists.
-- [ ] Document CPU-only and GPU server setup separately.
-- [x] Acceptance gate: fake ASE backend runs through `sayukiclus run` and
-  produces `isomers.xyz`.
-- [x] Acceptance gate: fake ASE sampler runs through `sayukiclus sample` and
-  `workflow --source sample`.
-- [ ] Future MAPLE gate: fake MAPLE backend runs through `sayukiclus run` and
-  produces `isomers.xyz`.
-- [ ] Real-server gate: run at least one ASE-backed MLFF optimization on a
-  server.
-- [ ] Real-server gate: run at least one ASE-backed sampling workflow on a
-  server.
-- [ ] Future real-server gate: run at least one MAPLE optimization on a
-  server.
+- [x] 状态：主要过滤/report 已完成。
+- [ ] 状态：更完整 cluster-analysis helper 待实现。
+- [x] `isostat --mode fast|cregen` 已实现。
+- [x] energy window、RMSD、rotational constants、Boltzmann、topology filter
+  已实现。
+- [x] topology reference/origin controls 已实现。
+- [x] conformer/rotamer 输出分离已实现。
+- [x] CREGEN-like text report 已实现。
+- [x] `subrmsd` atom subset 已实现。
+- [x] PCA controls、PCA coordinates、explained variance 已实现。
+- [ ] full dihedral-angle PCA + k-Means helper 待实现。
 
-### Phase 7: Molclus Parity And Production Validation
+### Phase 5：Backend, Packaging, Release
 
-- [ ] Status: in progress.
-- [x] Write `docs/molclus-gap.zh.md` and `docs/molclus-gap.en.md`.
-- [x] Write `docs/server-validation.zh.md` and `docs/server-validation.en.md`.
-- [x] Link Molclus gap and server validation docs from README and docs index.
-- [x] Update this roadmap so completed release/docs work is checked off.
-- [x] Add `run --frames <LIST>` with 1-based frame numbers and ranges.
-- [x] Add `run --append` for recovered-frame merging into existing
-  `isomers.xyz`.
-- [x] Pass `--frames` and `--append` through `workflow --source run`.
-- [x] Document the operational loop:
-  `inspect --failed -> run --frames ... --append --resume -> isostat`.
-- [x] Add tests for frame-list parsing, output append merging, partial reruns,
-  and workflow passthrough.
-- [x] Add or document a server smoke entry point that starts with no external
-  dependencies and can optionally exercise xTB, CREST, and ASE.
-- [ ] Run the release binary on a no-Rust Linux server.
-- [ ] Record fake backend, xTB, CREST, and ASE server validation results.
+- [x] 状态：alpha 所需 first backend adapter expansion 完成。
+- [x] 状态：`v0.2.0-alpha.1` 预发布完成。
+- [x] xTB、ORCA、Gaussian、MOPAC、Open Babel backend preset 已实现。
+- [x] backend-specific command construction 保持在 backend module，不放进
+  generic scheduler。
+- [x] Linux release 文档、installer、smoke script 已完成。
+- [x] private GitHub release asset 下载和安装流程已记录。
+- [x] 真实服务器已验证 release binary、fake、xTB、CREST、ORCA、Gaussian
+  主流程。
+- [ ] ASE 真实服务器验证仍待完成。
 
-### Phase 8: Config-First UX
+### Phase 6：MLFF Backends And Sampling
 
-- [ ] Status: in progress.
-- [x] Adopt the UX direction: configuration files are the primary task state,
-  and CLI flags remain a complete override/debug/script interface.
-- [x] Update README Quick Start to lead with:
-  `sayukiclus init --template xtb`,
-  `sayukiclus workflow --config sayuki.toml --dry-run`, then
-  `sayukiclus workflow --config sayuki.toml`.
-- [x] Update docs index pages to point new users at the user guide and
-  configuration guide before the CLI reference.
-- [x] Add user-guide templates for xTB prescreen, Gaussian/ORCA refinement,
-  CREST sampling, and ASE bridge workflows.
-- [x] Reframe configuration docs as task-file guides before the complete key
-  reference.
-- [x] Document the recommended project layout:
-  `sayuki.toml`, `traj.xyz`, `constraints.inp`, `outputs/`, and
-  `.sayukiclus/`.
-- [x] Document the recommended multi-stage style:
-  `xtb.toml`, `dft-opt.toml`, `freq.toml`, `sp.toml`, `crest.toml`, and
-  `ase.toml`.
-- [x] Mark CLI reference pages as complete low-level references rather than
-  new-user tutorials.
-- [x] Add `sayukiclus init --template xtb`.
-- [x] Add `sayukiclus init --template crest`.
-- [x] Add `sayukiclus init --template ase`.
-- [x] Add `sayukiclus recipe list`.
-- [x] Add `sayukiclus recipe write xtb-preopt`.
-- [x] Add `sayukiclus recipe write crest-sample`.
-- [x] Add `sayukiclus recipe write orca-opt`.
-- [x] Add `sayukiclus recipe write orca-sp`.
-- [x] Add `sayukiclus recipe write orca-freq`.
-- [x] Add `sayukiclus recipe write gaussian-optfreq`.
-- [x] Add `sayukiclus recipe write orca-final-sp`.
-- [x] Add `workflow --source isostat` for pure config-first post-processing.
-- [x] Add `sayukiclus recipe write final-free-energy`.
-- [x] Add `sayukiclus recipe write standard-free-energy`.
-- [x] Add `sayukiclus thermo orca` / `sayukiclus shermo orca`.
-- [x] Add `[thermo]` config and `workflow --source thermo`.
-- [x] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
-- [x] Keep generated wrapper scripts Linux/POSIX-only while the packaged
-  production target is Linux servers; do not add Windows batch/PowerShell
-  generation until there is a real Windows deployment target.
-- [x] Acceptance gate: a new user can start from an example config, dry-run it,
-  and launch a workflow without reading a long CLI command first.
+- [x] 状态：ASE bridge 和 ASE-MD bridge 已实现。
+- [ ] 状态：真实 ASE 服务器验证待完成。
+- [x] `docs/mlff-roadmap.md` 已写。
+- [x] MLFF 执行逻辑不进入 `src/run.rs`；backend-specific planning 留在
+  backend module。
+- [x] 通用 ASE bridge backend、`[ase]` config、fake tests 已实现。
+- [x] `sample --engine ase-md`、`[ase_sample]` config、fake sampler tests
+  已实现。
+- [ ] MAPLE CLI backend、`[maple]` config、`doctor --maple` 待 MAPLE 接口稳定。
+- [ ] 真实服务器门槛：至少一次 ASE-backed optimization。
+- [ ] 真实服务器门槛：至少一次 ASE-backed sampling workflow。
 
-### Phase 9: HPC Scheduler Dispatch
+### Phase 7：Molclus Parity And Production Validation
 
-- [ ] Status: in progress.
-- [x] Add `--scheduler local|slurm|pbs` for `run` and `workflow --source run`.
-- [x] Keep local execution as the default path.
-- [x] Add generated Slurm/PBS array scripts so users do not have to hand-write
-  scheduler scripts.
-- [x] Add hidden `sayukiclus run-worker --frame-dir ...` so array jobs call
-  back into SayukiClus instead of duplicating backend logic in shell.
-- [x] Add `--scheduler-submit` for explicit `sbatch`/`qsub` submission.
-- [x] Add `--scheduler-collect` for collecting finished frame directories into
-  `isomers.xyz`.
-- [x] Add `[scheduler]` config with kind, submit, collect, array throttle,
-  queue/partition, account, walltime, memory, CPUs, prelude, job name, and
-  worker binary path.
-- [x] Infer per-task CPU requests from backend parallelism:
-  `[xtb].parallel`, `[gaussian].nprocshared`, and `[orca].pal`.
-- [x] Set worker thread environment for shared-memory backends:
-  xTB/Gaussian use OMP/MKL/OpenBLAS thread values, ORCA defaults those thread
-  variables to `1` so `%pal` ranks do not oversubscribe.
-- [x] Add fake Slurm worker/collect integration tests without requiring Slurm
-  in CI.
-- [x] Add real Slurm smoke on server.
-- [ ] Add real PBS smoke on server or document site-specific PBS dialect
-  differences.
-- [ ] Add richer queue-status inspection once real scheduler behavior is
-  validated.
-- [x] Acceptance gate: the current dev binary can prepare/worker/collect fake
-  Slurm/PBS smoke workdirs and can submit, run, and collect real Slurm
-  xTB/ORCA/Gaussian jobs on `sayuki`, including the standard Gaussian optfreq
-  + ORCA single-point + `thermo combine` dopamine smoke. The prerelease binary
-  passed release smoke, but the fuller server-validation script requires
-  post-release fixes.
+- [x] 状态：进行中。
+- [x] `docs/molclus-gap.zh.md` / `docs/molclus-gap.en.md` 已写。
+- [x] `docs/server-validation.zh.md` / `docs/server-validation.en.md` 已写。
+- [x] README 和 docs index 已链接 Molclus gap / server validation。
+- [x] `run --frames`、`run --append`、`workflow --source run` passthrough 已实现。
+- [x] 文档已写 operational recovery loop：
+  `inspect --failed -> run --frames ... --append --resume -> isostat`。
+- [x] frame-list parsing、partial rerun、append merging、workflow passthrough
+  已有测试。
+- [x] dopamine 生产验证和 gentor/CREST 复测已写入文档。
+- [ ] `genmer` prototype 待实现。
 
-### Deferred: Shermo And Generator Parity
+### Phase 8：Config-First UX
 
-- [ ] Status: partially implemented for ORCA/Gaussian RRHO/qRRHO, broader parity deferred.
-- [x] Add first independent ORCA/Gaussian RRHO/qRRHO thermochemistry write-back.
-- [ ] Keep Shermo as an external comparison/companion for full
-  thermochemistry/free-energy work until SayukiClus has validated real cases,
-  more specialized standard-state variants, and ensemble behavior.
-- [x] Write a Shermo interop/replacement design document.
-- [x] Define how corrected Gibbs/free energies should interact with
-  `isostat` sorting, reports, and XYZ comment keys.
-- [x] Add first high-level single-point plus frequency-correction combiner.
-- [x] Add first external table import helper for Shermo/GoodVibes/user-script
-  values.
-- [x] Validate the first Gaussian qRRHO implementation against Shermo 2.6 on
-  the dopamine server smoke logs and document remaining gaps.
-- [x] Add independent `sclZPE`/heat/entropy/CV-style scale factors if strict
-  Shermo reproduction becomes a supported goal.
-- [x] Write a `gentor`-like generator design document.
-- [x] Write a `genmer`-like generator design document.
-- [x] Implement first explicit-torsion `sayukiclus generate gentor` prototype
-  after the dopamine CREST/backend/server validation work started.
-- [x] Implement simple automatic rotatable-bond detection for `generate gentor`
-  after the explicit generator path.
-- [ ] Improve metal/aromatic rotor perception and implement `genmer` only after
-  the current generator path has production feedback.
+- [x] 状态：进行中，核心体验已落地。
+- [x] README Quick Start 以 `sayukiclus init --template xtb`、
+  `workflow --config sayuki.toml --dry-run`、`workflow --config sayuki.toml`
+  为主线。
+- [x] docs index 引导新用户先看 user guide 和 config guide。
+- [x] 用户指南已覆盖 xTB prescreen、Gaussian/ORCA refinement、CREST sampling、
+  ASE bridge workflows。
+- [x] `sayukiclus init --template xtb|crest|ase` 已实现。
+- [x] `recipe list`、`recipe write xtb-preopt|crest-sample|orca-opt|orca-sp|
+  orca-freq|gaussian-optfreq|orca-final-sp|final-free-energy|standard-free-energy`
+  已实现。
+- [x] `script write --config sayuki.toml --output run-sayuki.sh` 已实现。
+- [x] 生成 wrapper script 保持 Linux/POSIX-only。
 
-### Short-Term Plan: Shermo Alignment And Standard Route
+### Phase 9：HPC Scheduler Dispatch
 
-- [x] P0: Add Shermo-style independent vibrational scale controls:
-  `--zpe-scale`, `--heat-scale`, `--entropy-scale`, and a reserved/implemented
-  `--cv-scale`, while keeping `--freq-scale` as the shortcut that sets all of
-  them together.
-- [x] P1: Turn the dopamine Shermo 2.6 comparison into a small regression
-  fixture with tolerances for `ZPE`, `Gcorr`, `G`, and `S`, without putting the
-  full server logs into normal CI.
-- [x] P2: Add `source_frame` or explicit ID alignment for `thermo import` and
-  `thermo combine`, so filtered/reordered/recovered ensembles do not rely only
-  on frame order.
-- [x] P3: Add smoother standard-route recipes or templates for
-  Gaussian optfreq -> ORCA single-point -> `thermo combine` ->
-  `isostat --energy-key G`.
-- [x] P4a: Add first standalone `generate gentor` prototype for explicit torsion
-  lists, fixed seeds, collision filtering, `traj.xyz`, and report output.
-- [x] P4b: Add opt-in simple automatic rotatable-bond detection for
-  `generate gentor`.
-- [x] P4c: Add optional light distance-fingerprint duplicate filtering for
-  `generate gentor`.
-- [x] P4d: Add first `--rotor-mode chemical` for automatic gentor torsions,
-  skipping short, amide-like, and simple conjugated central bonds.
-- [ ] P4e: Return to real-server ASE smoke and then continue generator work
-  with metal/aromatic rotor edge cases and `genmer`.
+- [x] 状态：Slurm MVP 已在 `sayuki` 验证；PBS 仍为 script/worker/collect smoke。
+- [x] `--scheduler local|slurm|pbs` 已实现。
+- [x] local 是默认路径。
+- [x] Slurm/PBS array script 生成已实现。
+- [x] 隐藏 `run-worker --frame-dir ...` 已实现。
+- [x] `--scheduler-submit` 和 `--scheduler-collect` 已实现。
+- [x] `[scheduler]` config 已实现。
+- [x] 根据 `[xtb].parallel`、`[gaussian].nprocshared`、`[orca].pal`
+  推断 per-task CPU。
+- [x] shared-memory backend 的线程环境变量设置已实现。
+- [x] fake Slurm/PBS worker/collect integration tests 已实现。
+- [x] 真实 Slurm xTB/ORCA/Gaussian jobs 已在 `sayuki` prepare/submit/collect。
+- [ ] 真实 PBS smoke 待有站点后验证。
+- [ ] queue-status inspection 待真实 scheduler 行为更稳定后设计。
 
-## Test Plan
+## 短期计划：Shermo Alignment And Standard Route
 
-- [x] Unit tests cover sample command planning.
-- [x] Unit tests cover CREST output discovery.
-- [x] Unit tests cover config precedence.
-- [x] Unit tests cover constraint path handling.
-- [x] Unit tests cover reference topology behavior.
-- [x] Unit tests cover subrmsd-style atom subset parsing and comparison.
-- [x] Unit tests cover PCA report coordinates and atom exclusion parsing.
-- [x] Integration tests cover fake CREST writing `crest_conformers.xyz`.
-- [x] Integration tests cover `sample`.
-- [x] Integration tests cover `sample -> isostat`.
-- [x] Integration tests cover `workflow`.
-- [x] Integration tests cover `isostat --pca --pcaex` report output.
-- [x] CLI integration tests are split by command family.
-- [x] CLI smoke target: `sayukiclus sample --dry-run`.
-- [x] CLI smoke target: `sayukiclus isostat --mode cregen`.
-- [x] CLI smoke target: `sayukiclus doctor --crest`.
-- [x] CLI smoke target: `scripts/smoke-release.sh` with a local binary.
-- [x] Server validation smoke target: `scripts/server-validation-smoke.sh`
-  with a local binary.
-- [ ] CLI smoke target: `sayukiclus doctor --crest --strict` with real CREST
-  installed.
-- [ ] Server acceptance: download the release binary and run without Rust
-  installed.
-- [ ] Server acceptance: verify fake backend smoke tests on Linux.
-- [ ] Server acceptance: verify real xTB smoke tests on Linux.
-- [ ] Server acceptance: verify real CREST smoke tests on Linux.
-- [x] MLFF smoke target: fake ASE script through `sayukiclus run`.
-- [x] MLFF smoke target: fake ASE sampler through `sayukiclus sample`.
-- [ ] Future MLFF smoke target: fake MAPLE CLI through `sayukiclus run`.
-- [ ] Server acceptance: real ASE MLFF smoke test.
-- [ ] Server acceptance: real ASE sampling smoke test.
-- [ ] Future server acceptance: real MAPLE smoke test.
-- [x] Future unit tests: `--frames` parser covers single frames, ranges,
-  comma/space mixed input, dedup/sort, invalid zero, descending ranges, and
-  out-of-range selections.
-- [x] Future integration tests: fake backend with `--frames 2,4-5` only
-  creates and collects selected frames.
-- [x] Future integration tests: partial run followed by
-  `--append --frames ...` produces the expected final `isomers.xyz`.
-- [x] Future integration tests: `workflow --source run --frames ... --append`
-  matches `run` behavior.
+- [x] P0：加入 Shermo-style 独立 scale controls：
+  `--zpe-scale`、`--heat-scale`、`--entropy-scale`、`--cv-scale`；
+  `--freq-scale` 仍作为统一快捷选项。
+- [x] P1：把 dopamine Shermo 2.6 对照做成小型 regression fixture。
+- [x] P2：`thermo import` 和 `thermo combine` 支持 `source_frame` / 显式 ID 对齐。
+- [x] P3：加入 Gaussian optfreq -> ORCA single-point -> `thermo combine` ->
+  `isostat --energy-key G` 的标准路线 recipe/template。
+- [x] P4a：实现显式 torsion `generate gentor` prototype。
+- [x] P4b：实现 opt-in 简单自动 rotatable-bond detection。
+- [x] P4c：实现 `--dedup-thresh` 轻量距离指纹去重。
+- [x] P4d：实现第一版 `--rotor-mode chemical`。
+- [ ] P4e：回到真实服务器做 ASE smoke，再继续 metal/aromatic rotor 边界和
+  `genmer`。
 
-## Sources
+## 测试计划
 
-- [x] CREST command, runtype, and CREGEN keywords reviewed:
+- [x] Unit tests 覆盖 sample command planning、CREST output discovery、config precedence、
+  constraint path handling、reference topology、`subrmsd`、PCA report、frame-list parser。
+- [x] Integration tests 覆盖 fake CREST、sample、sample -> isostat、workflow、
+  isostat PCA report、fake ASE backend、fake ASE sampler、Slurm/PBS fake worker/collect。
+- [x] CLI integration tests 按命令族拆分。
+- [x] release smoke 可用本地 binary 跑 `scripts/smoke-release.sh`。
+- [x] server validation smoke 可用本地 binary 跑 `scripts/server-validation-smoke.sh`。
+- [x] generator tests 覆盖显式 torsion、自动 torsion、chemical rotor mode、
+  fixed seed、碰撞过滤、轻量几何去重、report。
+- [ ] CLI smoke：真实 `sayukiclus doctor --crest --strict`。
+- [ ] Server acceptance：真实 ASE MLFF optimization smoke。
+- [ ] Server acceptance：真实 ASE sampling smoke。
+- [ ] Future MLFF smoke：fake/real MAPLE CLI。
+- [ ] Future generator tests：`genmer` seed replay、frame 数限制、碰撞过滤、
+  原子顺序保持、report/comment provenance。
+
+## 资料来源
+
+- [x] CREST command、runtype、CREGEN keywords：
   <https://crest-lab.github.io/crest-docs/page/documentation/keywords.html>
-- [x] CREST 3 TOML input model reviewed:
+- [x] CREST 3 TOML input model：
   <https://crest-lab.github.io/crest-docs/page/documentation/inputfiles.html>
-- [x] Standard iMTD-GC workflow and CREGEN thresholds reviewed:
+- [x] Standard iMTD-GC workflow and CREGEN thresholds：
   <https://crest-lab.github.io/crest-docs/page/examples/example_1.html>
-- [x] Constraint behavior and `--cinp` reviewed:
+- [x] Constraint behavior and `--cinp`：
   <https://crest-lab.github.io/crest-docs/page/examples/example_4.html>
-- [x] ASE optimizer and calculator docs reviewed:
+- [x] ASE optimizer and calculator docs：
   <https://ase-lib.org/ase/optimize.html>
-- [x] ASE calculator interface docs reviewed:
+- [x] ASE calculator interface docs：
   <https://ase.gitlab.io/ase/ase/calculators/calculators.html>
-- [x] MAPLE installation, quick start, input/output, and optimization docs
-  reviewed:
+- [x] MAPLE installation、quick start、input/output、optimization docs：
   <https://www.maplechem.org/tutorials/installation.html>,
   <https://www.maplechem.org/tutorials/quickstart.html>,
   <https://www.maplechem.org/tutorials/input_output.html>,
   <https://www.maplechem.org/tasks/opt/optimization.html>
-- [x] Public Molclus FAQ reviewed:
+- [x] Public Molclus FAQ：
   <https://www.umsyar.com/730>
-- [x] Public discussion of Molclus external backend and clustering behavior
-  reviewed:
+- [x] Public discussion of Molclus backend/clustering behavior：
   <https://www.researchgate.net/post/How_to_get_the_center_structure_of_the_primary_cluster_of_a_few_conformers>
-- [x] Literature example using Molclus `gentor`, MOPAC PM7, and `isostat`
-  reviewed:
+- [x] Literature example using Molclus `gentor`, MOPAC PM7, and `isostat`：
   <https://pmc.ncbi.nlm.nih.gov/articles/PMC9482987/>
 
-## Assumptions
+## 假设
 
-- [x] New work lands on `dev` first.
-- [x] `main` remains the stable release branch.
-- [x] The first sampling implementation calls an external CREST binary.
-- [x] SayukiClus does not reimplement CREST's iMTD-GC algorithm in the first
-  sampling phase.
-- [x] `sample` is a standalone command.
-- [x] CREST should not be hidden behind `run --backend crest`.
-- [x] The previous Python prototype remains reference-only under
-  `reference/python/`.
-- [x] MLFF support should call external Python/MAPLE tooling first; native Rust
-  model inference is outside the first MLFF phase.
+- [x] 新功能先落在 `dev`。
+- [x] `main` 保持稳定 release 分支。
+- [x] 第一版 sampling 调用外部 CREST binary，不重写 CREST iMTD-GC。
+- [x] `sample` 保持独立命令；CREST 不隐藏成 `run --backend crest`。
+- [x] `reference/python/` 只保留为参考，不新增功能。
+- [x] MLFF 先调用外部 Python/MAPLE 工具；不在 Rust core 内嵌模型推理。
+- [x] 生产目标仍是 Linux/POSIX 服务器；Windows wrapper 暂不做。
