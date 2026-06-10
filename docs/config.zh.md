@@ -30,6 +30,13 @@ CREST 采样阶段可用 `sayukiclus init --template crest -o crest.toml`，ASE 
 
 ```bash
 sayukiclus project init lab-gaussian-orca -o my-job
+cd my-job
+sayukiclus stage list
+sayukiclus stage dry-run crest
+sayukiclus stage submit gaussian-optfreq
+sayukiclus stage collect gaussian-optfreq
+sayukiclus stage dry-run final
+sayukiclus stage run final
 ```
 
 只想快速做 CREST/GFN2-xTB 采样和粗筛时，用轻量模板：
@@ -44,6 +51,11 @@ sayukiclus project init lab-quick -o quick-job
 - `00-*.toml` / `01-*.toml`：SayukiClus 阶段文件，负责流程、资源、调度和收集。
 - `templates/*`：程序原生输入模板，例如 CREST TOML、xTB xcontrol、Gaussian
   `.gjf` 和 ORCA `.inp`。
+
+日常使用时优先记住 `stage`：`stage list` 看有哪些阶段，`stage dry-run <name>`
+审核单阶段，`stage submit/collect <name>` 处理 Slurm/PBS 阵列，`stage run final`
+执行标准热化学收尾链。阶段 TOML 和原生模板仍然留在目录里，方便精修方法、基组、
+溶剂模型、核心数和内存。
 
 单阶段或自定义流程也可以保持轻量布局：
 
