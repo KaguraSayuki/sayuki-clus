@@ -126,6 +126,10 @@ pub struct ThermoOptions {
     pub temperature: f64,
     pub pressure_atm: f64,
     pub frequency_scale: f64,
+    pub zpe_scale: f64,
+    pub heat_scale: f64,
+    pub entropy_scale: f64,
+    pub cv_scale: f64,
     pub frequency_floor_cm: f64,
     pub qrrho_cutoff_cm: f64,
     pub qrrho_alpha: f64,
@@ -147,6 +151,10 @@ impl Default for ThermoOptions {
             temperature: 298.15,
             pressure_atm: 1.0,
             frequency_scale: 1.0,
+            zpe_scale: 1.0,
+            heat_scale: 1.0,
+            entropy_scale: 1.0,
+            cv_scale: 1.0,
             frequency_floor_cm: 0.0,
             qrrho_cutoff_cm: 100.0,
             qrrho_alpha: 4.0,
@@ -154,6 +162,16 @@ impl Default for ThermoOptions {
             symmetry_number: 1,
             dry_run: false,
         }
+    }
+}
+
+impl ThermoOptions {
+    pub fn set_frequency_scale(&mut self, scale: f64) {
+        self.frequency_scale = scale;
+        self.zpe_scale = scale;
+        self.heat_scale = scale;
+        self.entropy_scale = scale;
+        self.cv_scale = scale;
     }
 }
 
@@ -463,6 +481,18 @@ fn validate_options(options: &ThermoOptions) -> Result<()> {
     if options.frequency_scale <= 0.0 {
         return Err(SayukiError::new("thermo frequency scale must be positive"));
     }
+    if options.zpe_scale <= 0.0 {
+        return Err(SayukiError::new("thermo ZPE scale must be positive"));
+    }
+    if options.heat_scale <= 0.0 {
+        return Err(SayukiError::new("thermo heat scale must be positive"));
+    }
+    if options.entropy_scale <= 0.0 {
+        return Err(SayukiError::new("thermo entropy scale must be positive"));
+    }
+    if options.cv_scale <= 0.0 {
+        return Err(SayukiError::new("thermo CV scale must be positive"));
+    }
     if options.frequency_floor_cm < 0.0 {
         return Err(SayukiError::new(
             "thermo frequency floor cannot be negative",
@@ -661,24 +691,31 @@ pub fn calculate_rrho(
     let mut s_vib = 0.0;
     let mut qrrho_frequency_count = 0usize;
     for raw_freq in &positive {
-        let effective_freq = (raw_freq * options.frequency_scale).max(options.frequency_floor_cm);
-        let theta = WAVENUMBER_TO_KELVIN * effective_freq;
-        let x = theta / t;
-        zpe += 0.5 * GAS_CONSTANT * theta;
-        u_vib += GAS_CONSTANT * theta / expm1_safe(x);
-        let harmonic_entropy = GAS_CONSTANT * (x / expm1_safe(x) - ln_one_minus_exp_neg(x));
+        let zpe_freq = scaled_frequency(*raw_freq, options.zpe_scale, options.frequency_floor_cm);
+        let heat_freq = scaled_frequency(*raw_freq, options.heat_scale, options.frequency_floor_cm);
+        let entropy_freq =
+            scaled_frequency(*raw_freq, options.entropy_scale, options.frequency_floor_cm);
+        let zpe_theta = WAVENUMBER_TO_KELVIN * zpe_freq;
+        let heat_theta = WAVENUMBER_TO_KELVIN * heat_freq;
+        let entropy_theta = WAVENUMBER_TO_KELVIN * entropy_freq;
+        let heat_x = heat_theta / t;
+        let entropy_x = entropy_theta / t;
+        zpe += 0.5 * GAS_CONSTANT * zpe_theta;
+        u_vib += GAS_CONSTANT * heat_theta / expm1_safe(heat_x);
+        let harmonic_entropy =
+            GAS_CONSTANT * (entropy_x / expm1_safe(entropy_x) - ln_one_minus_exp_neg(entropy_x));
         s_vib += match options.model {
             ThermoModel::Rrho => harmonic_entropy,
             ThermoModel::Qrrho => {
                 let weight = qrrho_harmonic_weight(
-                    effective_freq,
+                    entropy_freq,
                     options.qrrho_cutoff_cm,
                     options.qrrho_alpha,
                 );
                 if weight < 0.999 {
                     qrrho_frequency_count += 1;
                 }
-                let rotor_entropy = qrrho_free_rotor_entropy(effective_freq, t, mean_moment);
+                let rotor_entropy = qrrho_free_rotor_entropy(entropy_freq, t, mean_moment);
                 weight * harmonic_entropy + (1.0 - weight) * rotor_entropy
             }
         };
@@ -707,6 +744,10 @@ pub fn calculate_rrho(
         used_frequency_count: positive.len(),
         qrrho_frequency_count,
     })
+}
+
+fn scaled_frequency(raw_freq_cm: f64, scale: f64, floor_cm: f64) -> f64 {
+    (raw_freq_cm * scale).max(floor_cm)
 }
 
 fn log_index_for_frame(frame: &Frame) -> usize {
@@ -753,6 +794,10 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         "standard_state=",
         "concentration_m=",
         "freq_scale=",
+        "zpe_scale=",
+        "heat_scale=",
+        "entropy_scale=",
+        "cv_scale=",
         "freq_floor=",
         "freq_total=",
         "freq_positive=",
@@ -787,7 +832,11 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         format!("P={:.6}", options.pressure_atm),
         format!("standard_state={}", options.standard_state.as_str()),
         format!("concentration_m={:.6}", options.concentration_molar),
-        format!("freq_scale={:.6}", options.frequency_scale),
+        format!("freq_scale={}", frequency_scale_label(options)),
+        format!("zpe_scale={:.6}", options.zpe_scale),
+        format!("heat_scale={:.6}", options.heat_scale),
+        format!("entropy_scale={:.6}", options.entropy_scale),
+        format!("cv_scale={:.6}", options.cv_scale),
         format!("freq_floor={:.3}", options.frequency_floor_cm),
         format!("freq_total={}", properties.total_frequency_count),
         format!("freq_positive={}", properties.positive_frequency_count),
@@ -805,6 +854,21 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         format!("thermo_model={}", options.model.as_str()),
     ]);
     tokens.join(" ")
+}
+
+fn frequency_scale_label(options: &ThermoOptions) -> String {
+    if all_scales_equal(options) {
+        format!("{:.6}", options.zpe_scale)
+    } else {
+        "mixed".to_string()
+    }
+}
+
+fn all_scales_equal(options: &ThermoOptions) -> bool {
+    let tolerance = 1.0e-12;
+    (options.zpe_scale - options.heat_scale).abs() < tolerance
+        && (options.zpe_scale - options.entropy_scale).abs() < tolerance
+        && (options.zpe_scale - options.cv_scale).abs() < tolerance
 }
 
 fn read_thermo_import_table(path: &Path, energy_key: &str) -> Result<Vec<f64>> {
@@ -1007,6 +1071,10 @@ fn thermo_combine_comment(
         "standard_state",
         "concentration_m",
         "freq_scale",
+        "zpe_scale",
+        "heat_scale",
+        "entropy_scale",
+        "cv_scale",
         "freq_floor",
         "imag_freqs",
         "qrrho_cutoff",
@@ -1416,6 +1484,47 @@ NORMAL MODES
         assert_eq!(props.total_frequency_count, 4);
         assert_eq!(props.imaginary_frequency_count, 0);
         assert_eq!(props.positive_frequency_count, 3);
+    }
+
+    #[test]
+    fn independent_scales_apply_to_separate_terms() {
+        let frame = water_frame();
+        let log = ThermoLogData {
+            electronic_energy_hartree: Some(-76.1),
+            frequencies_cm: vec![1595.0, 3657.0, 3756.0],
+        };
+        let base = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
+        let zpe_scaled = calculate_rrho(
+            &frame,
+            &log,
+            &ThermoOptions {
+                zpe_scale: 0.5,
+                ..ThermoOptions::default()
+            },
+        )
+        .unwrap();
+        assert!((zpe_scaled.zpe_hartree - base.zpe_hartree * 0.5).abs() < 1.0e-12);
+        assert!((zpe_scaled.entropy_j_mol_k - base.entropy_j_mol_k).abs() < 1.0e-12);
+        assert!(
+            (zpe_scaled.g_correction_hartree
+                - base.g_correction_hartree
+                - (zpe_scaled.zpe_hartree - base.zpe_hartree))
+                .abs()
+                < 1.0e-12
+        );
+
+        let heat_scaled = calculate_rrho(
+            &frame,
+            &log,
+            &ThermoOptions {
+                heat_scale: 0.5,
+                ..ThermoOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(heat_scaled.zpe_hartree, base.zpe_hartree);
+        assert!((heat_scaled.u_correction_hartree - base.u_correction_hartree).abs() > 1.0e-8);
+        assert!((heat_scaled.entropy_j_mol_k - base.entropy_j_mol_k).abs() < 1.0e-12);
     }
 
     #[test]

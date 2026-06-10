@@ -185,9 +185,10 @@ Recommended scenarios:
 are `orca` and `gaussian`: it reads frequency `run.log` files, applies
 ideal-gas RRHO or qRRHO terms, writes `ZPE=`, `Ucorr=`, `Hcorr=`, `Gcorr=`,
 `U=`, `H=`, `G=`, `S=`, `T=`, `P=`, `Gstdcorr=`, `standard_state=...`,
-frequency count diagnostics, `freq_scale=`, `thermo_engine=...`, and
-`thermo_model=...` labels into XYZ comments. When `--thermo-model qrrho` is
-selected, qRRHO parameters are written as well. `G` is then available for
+frequency count diagnostics, `freq_scale=`, `zpe_scale=`, `heat_scale=`,
+`entropy_scale=`, `cv_scale=`, `thermo_engine=...`, and `thermo_model=...`
+labels into XYZ comments. When `--thermo-model qrrho` is selected, qRRHO
+parameters are written as well. `G` is then available for
 `isostat --energy-key G`.
 
 This is an independent subset for workflow integration, not full Shermo
@@ -232,7 +233,11 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--standard-state <NAME>` | `gas` | Standard state for final `G`: `gas` or `molar`. | Use `molar` for 1 atm to concentration correction. |
 | `--concentration <M>` | `1.0` | Molar concentration used by `--standard-state molar`; setting this option also selects `molar`. | Use `1.0` for 1 M. |
 | `--thermo-model <NAME>` | `rrho` | Thermochemistry model: `rrho` or `qrrho`. | Use `qrrho` for low-frequency entropy interpolation. |
-| `--freq-scale <VALUE>` | `1.0` | Harmonic frequency scale factor. | Apply a method/basis scaling factor when justified. |
+| `--freq-scale <VALUE>` | `1.0` | Set ZPE, heat, entropy, and CV scale factors together. | Use when one method/basis scale should apply to all vibrational terms. |
+| `--zpe-scale <VALUE>` | `freq-scale` | ZPE frequency scale factor; aliases: `--sclZPE`, `--scl-zpe`. | Reproduce Shermo `sclZPE`. |
+| `--heat-scale <VALUE>` | `freq-scale` | `U(T)-U(0)` / `H(T)-H(0)` vibrational heating scale; aliases: `--sclheat`, `--scl-heat`. | Reproduce Shermo `sclheat`. |
+| `--entropy-scale <VALUE>` | `freq-scale` | Vibrational entropy scale factor; aliases: `--sclS`, `--scl-s`. | Reproduce Shermo `sclS`. |
+| `--cv-scale <VALUE>` | `freq-scale` | CV scale factor, recorded as provenance only; SayukiClus does not compute CV/CP yet. Aliases: `--sclCV`, `--scl-cv`. | Record Shermo `sclCV` settings. |
 | `--freq-floor <CM-1>` | `0` | Raise positive frequencies below this value before vibrational terms. | Truhlar-style floor; usually leave at `0` when using qRRHO interpolation. |
 | `--qrrho-cutoff <CM-1>` | `100` | qRRHO damping cutoff for low-frequency entropy interpolation. | Used only by `--thermo-model qrrho`. |
 | `--qrrho-alpha <VALUE>` | `4` | qRRHO damping exponent. | Keep the default unless matching a published protocol. |

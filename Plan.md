@@ -511,7 +511,7 @@ sayukiclus isostat --mode cregen
   values.
 - [x] Validate the first Gaussian qRRHO implementation against Shermo 2.6 on
   the dopamine server smoke logs and document remaining gaps.
-- [ ] Add independent `sclZPE`/heat/entropy/CV-style scale factors if strict
+- [x] Add independent `sclZPE`/heat/entropy/CV-style scale factors if strict
   Shermo reproduction becomes a supported goal.
 - [x] Write a `gentor`-like generator design document.
 - [x] Write a `genmer`-like generator design document.
@@ -520,7 +520,7 @@ sayukiclus isostat --mode cregen
 
 ### Short-Term Plan: Shermo Alignment And Standard Route
 
-- [ ] P0: Add Shermo-style independent vibrational scale controls:
+- [x] P0: Add Shermo-style independent vibrational scale controls:
   `--zpe-scale`, `--heat-scale`, `--entropy-scale`, and a reserved/implemented
   `--cv-scale`, while keeping `--freq-scale` as the shortcut that sets all of
   them together.

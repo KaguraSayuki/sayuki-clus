@@ -189,7 +189,11 @@ mem = "8G"
 | `pressure` | `pressure_atm`, `p` | 理想气体压力，atm。 |
 | `standard_state` | `state`, `thermo_standard_state` | 最终 Gibbs 标准态：`gas` 或 `molar`。 |
 | `concentration` | `concentration_molar`, `standard_concentration` | `standard_state = "molar"` 使用的摩尔浓度；设置后也会选择 `molar`。 |
-| `freq_scale` | `frequency_scale`, `scale` | 谐振频率缩放因子。 |
+| `freq_scale` | `frequency_scale`, `scale` | 同时设置 ZPE、heat、entropy 和 CV scale。 |
+| `zpe_scale` | `scl_zpe`, `sclZPE`, `zpve_scale` | ZPE 频率缩放因子。 |
+| `heat_scale` | `scl_heat`, `sclheat`, `thermal_scale` | `U(T)-U(0)` / `H(T)-H(0)` 振动热贡献缩放因子。 |
+| `entropy_scale` | `scl_s`, `sclS`, `s_scale` | 振动熵缩放因子。 |
+| `cv_scale` | `scl_cv`, `sclCV` | CV 缩放因子；当前只记录 provenance，不计算 CV/CP。 |
 | `freq_floor` | `frequency_floor`, `low_freq` | 计算振动项前把低于该 cm-1 阈值的正频率抬高。 |
 | `qrrho_cutoff` | `qrrho_threshold`, `interp_cutoff` | qRRHO 低频熵插值阈值，cm-1。 |
 | `qrrho_alpha` | `qrrho_exponent` | qRRHO 阻尼指数。 |

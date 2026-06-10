@@ -630,7 +630,24 @@ impl SayukiConfig {
             options.standard_state = ThermoStandardState::Molar;
         }
         if let Some(value) = self.f64("thermo", &["freq_scale", "frequency_scale", "scale"])? {
-            options.frequency_scale = value;
+            options.set_frequency_scale(value);
+        }
+        if let Some(value) =
+            self.f64("thermo", &["zpe_scale", "scl_zpe", "sclZPE", "zpve_scale"])?
+        {
+            options.zpe_scale = value;
+        }
+        if let Some(value) = self.f64(
+            "thermo",
+            &["heat_scale", "scl_heat", "sclheat", "thermal_scale"],
+        )? {
+            options.heat_scale = value;
+        }
+        if let Some(value) = self.f64("thermo", &["entropy_scale", "scl_s", "sclS", "s_scale"])? {
+            options.entropy_scale = value;
+        }
+        if let Some(value) = self.f64("thermo", &["cv_scale", "scl_cv", "sclCV"])? {
+            options.cv_scale = value;
         }
         if let Some(value) = self.f64("thermo", &["freq_floor", "frequency_floor", "low_freq"])? {
             options.frequency_floor_cm = value;
@@ -1148,6 +1165,8 @@ mod tests {
             standard_state = "molar"
             concentration = 2.0
             freq_scale = 0.985
+            zpe_scale = 0.9806
+            entropy_scale = 0.990
             freq_floor = 25.0
             qrrho_cutoff = 120.0
             qrrho_alpha = 4.0
@@ -1292,6 +1311,10 @@ mod tests {
         assert_eq!(thermo.standard_state.as_str(), "molar");
         assert_eq!(thermo.concentration_molar, 2.0);
         assert_eq!(thermo.frequency_scale, 0.985);
+        assert_eq!(thermo.zpe_scale, 0.9806);
+        assert_eq!(thermo.heat_scale, 0.985);
+        assert_eq!(thermo.entropy_scale, 0.990);
+        assert_eq!(thermo.cv_scale, 0.985);
         assert_eq!(thermo.frequency_floor_cm, 25.0);
         assert_eq!(thermo.qrrho_cutoff_cm, 120.0);
         assert_eq!(thermo.qrrho_alpha, 4.0);

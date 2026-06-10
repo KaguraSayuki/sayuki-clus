@@ -78,8 +78,9 @@ qRRHO 设置下基本一致；差异主要来自 Shermo 屏幕输出精度、常
 手册示例中也常用 `sclZPE=0.9806` 作为 B3LYP/6-31G(d) 类任务的 ZPE-only 缩放
 示例。
 
-当前 SayukiClus 只有一个 `--freq-scale`，会同时作用于 ZPE、热校正和熵相关振动
-项；Shermo 有四个独立参数：
+SayukiClus 现在支持 `--zpe-scale`、`--heat-scale`、`--entropy-scale` 和
+`--cv-scale`，并保留 `--freq-scale` 作为同时设置四者的快捷方式；Shermo 对应的
+四个独立参数是：
 
 ```text
 sclZPE
@@ -90,25 +91,23 @@ sclCV
 
 因此有两种不同对照：
 
-1. **Shermo 只设 `sclZPE=0.9806`**：ZPE 能对上，但 `Gcorr` 不应完全对上，因为
-   SayukiClus 的 `--freq-scale 0.9806` 同时缩放了 heat/S 相关项。
-2. **Shermo 四个 scale 都设 `0.9806`**：更接近 SayukiClus 当前单一
-   `--freq-scale 0.9806` 的语义。
+1. **Shermo 只设 `sclZPE=0.9806`**：对应 SayukiClus `--zpe-scale 0.9806`。
+2. **Shermo 四个 scale 都设 `0.9806`**：对应 SayukiClus `--freq-scale 0.9806`。
 
 实测结果：
 
 | 设置 | Frame | dZPE / Ha | dGcorr / Ha | dG / Ha |
 | --- | ---: | ---: | ---: | ---: |
-| Shermo 只 `sclZPE=0.9806` | 1 | `-1.36e-8` | `-1.30e-4` | `-1.31e-4` |
-| Shermo 只 `sclZPE=0.9806` | 2 | `+2.24e-7` | `-1.30e-4` | `-1.30e-4` |
-| Shermo 只 `sclZPE=0.9806` | 3 | `+4.55e-7` | `-1.27e-4` | `-1.28e-4` |
+| Shermo 只 `sclZPE=0.9806` | 1 | `-1.36e-8` | `-1.52e-6` | `-2.27e-6` |
+| Shermo 只 `sclZPE=0.9806` | 2 | `+2.24e-7` | `-1.79e-6` | `-1.30e-6` |
+| Shermo 只 `sclZPE=0.9806` | 3 | `+4.55e-7` | `-1.30e-6` | `-1.97e-6` |
 | Shermo 四项 scale 均为 `0.9806` | 1 | `-1.36e-8` | `-1.22e-5` | `-1.28e-5` |
 | Shermo 四项 scale 均为 `0.9806` | 2 | `+2.24e-7` | `-1.23e-5` | `-1.19e-5` |
 | Shermo 四项 scale 均为 `0.9806` | 3 | `+4.55e-7` | `-1.25e-5` | `-1.26e-5` |
 
-结论：当前 `--freq-scale` 足以做单一 scale 的工作流 smoke，但还不能复刻 Shermo
-“ZPE、热容/内能、熵、CV 分别缩放”的精细控制。若要严格复现 Shermo 推荐设置，
-后续需要新增独立 scale 参数。
+结论：独立 scale 参数已经补齐，可以复刻 Shermo 的 `sclZPE/sclheat/sclS/sclCV`
+设置。需要注意的是 SayukiClus 仍不计算 CV/CP；`cv_scale` 只是为了记录和传递
+Shermo 设置。
 
 ## 功能对照表
 
@@ -121,7 +120,7 @@ sclCV
 | 电子能读取 | 从输出文件读取，也可用参数覆盖。 | 从频率阶段 XYZ comment 的 `E` 读取；`thermo combine` 可用 ORCA SP `E`。 | 已实现子集 |
 | ZPE/U/H/G 校正 | 输出 ZPE、热校正、总 U/H/G。 | 写入 `ZPE/Ucorr/Hcorr/Gcorr/U/H/G`。 | 已实现 |
 | 熵 S | 输出平移/转动/振动/总熵。 | 写入总 `S`，不拆分贡献。 | 部分实现 |
-| CV/CP | 输出总量和贡献。 | 不计算、不写回。 | 未实现 |
+| CV/CP | 输出总量和贡献。 | 不计算、不写回；`cv_scale` 仅作为 provenance。 | 未实现 |
 | 分项贡献 | 输出 translation/rotation/vibration/electronic 贡献。 | 不输出分项。 | 未实现 |
 | 每个振动模式贡献 | `prtvib` 可输出屏幕或 `vibcontri.txt`。 | 不输出逐模式贡献。 | 未实现 |
 | 配分函数 q | 输出多种 q。 | 不输出。 | 未实现 |
@@ -130,6 +129,7 @@ sclCV
 | Grimme qRRHO entropy interpolation | `ilowfreq=2`。 | `--thermo-model qrrho`。 | 已实现子集 |
 | Minenkov/Otlyotov U+S interpolation | `ilowfreq=3`。 | 不支持。 | 未实现 |
 | 低频插值阈值 | `intpvib` 默认 `100 cm-1`，settings 可改。 | `--qrrho-cutoff` 可改。 | 已实现 |
+| 独立频率缩放 | `sclZPE`、`sclheat`、`sclS`、`sclCV`。 | `--zpe-scale`、`--heat-scale`、`--entropy-scale`、`--cv-scale`；`--freq-scale` 同时设置四者。 | 已实现 |
 | qRRHO 阻尼指数 | Shermo 固定模型实现。 | `--qrrho-alpha` 暴露为参数。 | 已实现/语义不同 |
 | 虚频处理为实频 | `imagreal`。 | 记录 `imag_freqs`，不把虚频当实频参与。 | 未实现 |
 | 温度/压力单点 | `-T`、`-P`。 | `--temperature`、`--pressure`。 | 已实现 |
@@ -155,6 +155,7 @@ sclCV
 - 计算并写回 `ZPE`、`Ucorr`、`Hcorr`、`Gcorr`、`U`、`H`、`G`、`S`。
 - 记录 `T`、`P`、`standard_state`、`freq_scale`、`freq_floor`、频率数量和虚频数量。
 - 支持 RRHO 与 Grimme-style qRRHO entropy interpolation。
+- 支持 Shermo-style 独立 `zpe_scale`、`heat_scale`、`entropy_scale`、`cv_scale`。
 - 支持 gas-to-molar 标准态修正。
 - 支持 `workflow --source thermo` 后直接 `isostat --energy-key G`。
 
@@ -169,7 +170,7 @@ sclCV
 - `imagreal`。
 - Shermo `ilowfreq=3`。
 - Shermo 风格 ensemble 热力学平均。
-- 独立 `sclZPE/sclheat/sclS/sclCV`。
+- CV/CP 计算；当前只记录 `cv_scale`。
 
 ### `thermo import`
 
@@ -202,11 +203,9 @@ sclCV
 
 ## 建议后续优先级
 
-1. 新增独立 `--zpe-scale`、`--heat-scale`、`--entropy-scale`、`--cv-scale`，同时保留
-   `--freq-scale` 作为四者统一设置的快捷方式。
-2. 增加 `source_frame` 对齐，覆盖 `thermo import` 和 `thermo combine`。
-3. 增加 Shermo 对照 fixture，把本页 dopamine 的 scale=1 误差阈值变成回归测试。
-4. 只在用户明确需要时再考虑 CV/CP、分项贡献、温度扫描和 `.shm`；这些更像
+1. 增加 `source_frame` 对齐，覆盖 `thermo import` 和 `thermo combine`。
+2. 增加 Shermo 对照 fixture，把本页 dopamine 的 scale=1 误差阈值变成回归测试。
+3. 只在用户明确需要时再考虑 CV/CP、分项贡献、温度扫描和 `.shm`；这些更像
    Shermo 本体能力，不是 SayukiClus 排序工作流的最短路径。
 
 ## 参考

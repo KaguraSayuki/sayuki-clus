@@ -48,6 +48,9 @@ fn print_thermo_help() {
     println!(
         "USAGE:\n  sayukiclus thermo <orca|gaussian> [OPTIONS]\n  sayukiclus thermo import [OPTIONS]\n  sayukiclus thermo combine [OPTIONS]\n  sayukiclus shermo <orca|gaussian|import|combine> [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load [thermo] config before CLI overrides\n  -i, --input <PATH>          XYZ from frequency jobs [default: outputs/isomers.orca-freq.xyz]\n  -o, --output <PATH>         XYZ with thermochemistry labels [default: outputs/isomers.free-energy.xyz]\n      --workdir <PATH>        Run work root containing frame_000001/run.log [default: .sayukiclus/orca-freq]\n      --log-pattern <TEXT>    Log path pattern with {{index}} or {{index:06}}\n  -T, --temperature <K>       Thermochemistry temperature [default: 298.15]\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --standard-state <NAME> Standard state: gas, molar [default: gas]\n      --concentration <M>     Molar standard concentration for --standard-state molar [default: 1.0]\n      --thermo-model <NAME>   Thermochemistry model: rrho, qrrho [default: rrho]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --qrrho-cutoff <CM-1>   qRRHO interpolation cutoff [default: 100]\n      --qrrho-alpha <VALUE>   qRRHO damping exponent [default: 4]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n      --dry-run               Parse logs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output\n\nIMPORT OPTIONS:\n      --table <PATH>          CSV/TSV table with a thermochemistry column\n      --energy-key <KEY>      Table column and XYZ comment key to import [default: G]\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output XYZ with imported labels [default: isomers.gibbs.xyz]\n\nCOMBINE OPTIONS:\n  -i, --input <PATH>          High-level single-point XYZ with E labels [default: outputs/isomers.orca-sp.xyz]\n      --corrections <PATH>    Low-level frequency thermo XYZ with Gcorr labels [default: outputs/isomers.gaussian-thermo.xyz]\n  -o, --output <PATH>         Output XYZ with combined G labels [default: outputs/isomers.final-free-energy.xyz]\n      --sp-energy-key <KEY>   High-level energy key [default: E]\n      --correction-key <KEY>  Thermochemistry correction key [default: Gcorr]\n      --output-key <KEY>      Combined free-energy key [default: G]"
     );
+    println!(
+        "\nSCALE OPTIONS:\n      --freq-scale <VALUE>    Set ZPE, heat, entropy, and CV scales together\n      --zpe-scale <VALUE>     ZPE scale factor; aliases: --sclZPE, --scl-zpe\n      --heat-scale <VALUE>    U/H heating scale factor; aliases: --sclheat, --scl-heat\n      --entropy-scale <VALUE> Entropy scale factor; aliases: --sclS, --scl-s\n      --cv-scale <VALUE>      Reserved CV scale factor; aliases: --sclCV, --scl-cv"
+    );
 }
 
 fn print_thermo_import_help() {
@@ -86,6 +89,9 @@ fn print_workflow_help() {
     );
     println!(
         "\nRUN SCHEDULER OPTIONS:\n      --scheduler <NAME>      Run source executor: local, slurm, pbs [default: local]\n      --scheduler-submit      Submit generated Slurm/PBS script with sbatch/qsub\n      --scheduler-collect     Collect finished Slurm/PBS frame directories before isostat\n      --scheduler-array-throttle <N>  Max running Slurm/PBS array tasks\n      --scheduler-queue <NAME> Scheduler partition/queue\n      --scheduler-account <NAME> Scheduler account/project\n      --scheduler-time <TIME> Scheduler walltime\n      --scheduler-mem <SIZE>  Memory per task\n      --scheduler-cpus-per-task <N> CPUs per array task; defaults from backend parallelism\n      --scheduler-prelude <TEXT> Shell prelude inserted before worker execution\n      --scheduler-bin <COMMAND> sayukiclus binary used inside array tasks"
+    );
+    println!(
+        "\nTHERMO SCALE OPTIONS:\n      --freq-scale <VALUE>    Set ZPE, heat, entropy, and CV scales together\n      --zpe-scale <VALUE>     ZPE scale factor; aliases: --sclZPE, --scl-zpe\n      --heat-scale <VALUE>    U/H heating scale factor; aliases: --sclheat, --scl-heat\n      --entropy-scale <VALUE> Entropy scale factor; aliases: --sclS, --scl-s\n      --cv-scale <VALUE>      Reserved CV scale factor; aliases: --sclCV, --scl-cv"
     );
 }
 
@@ -1333,10 +1339,33 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                     parse_f64(&parse_value(args, &mut index, "--pressure")?, "--pressure")?
             }
             "--freq-scale" | "--frequency-scale" => {
-                thermo_options.frequency_scale = parse_f64(
+                let scale = parse_f64(
                     &parse_value(args, &mut index, "--freq-scale")?,
                     "--freq-scale",
+                )?;
+                thermo_options.set_frequency_scale(scale);
+            }
+            "--zpe-scale" | "--sclZPE" | "--scl-zpe" => {
+                thermo_options.zpe_scale = parse_f64(
+                    &parse_value(args, &mut index, "--zpe-scale")?,
+                    "--zpe-scale",
                 )?
+            }
+            "--heat-scale" | "--sclheat" | "--scl-heat" => {
+                thermo_options.heat_scale = parse_f64(
+                    &parse_value(args, &mut index, "--heat-scale")?,
+                    "--heat-scale",
+                )?
+            }
+            "--entropy-scale" | "--sclS" | "--scl-s" => {
+                thermo_options.entropy_scale = parse_f64(
+                    &parse_value(args, &mut index, "--entropy-scale")?,
+                    "--entropy-scale",
+                )?
+            }
+            "--cv-scale" | "--sclCV" | "--scl-cv" => {
+                thermo_options.cv_scale =
+                    parse_f64(&parse_value(args, &mut index, "--cv-scale")?, "--cv-scale")?
             }
             "--freq-floor" | "--frequency-floor" | "--low-freq" => {
                 thermo_options.frequency_floor_cm = parse_f64(
@@ -1797,10 +1826,33 @@ fn parse_thermo_args(args: &[String]) -> Result<(ThermoCommand, bool)> {
                     parse_f64(&parse_value(args, &mut index, "--pressure")?, "--pressure")?
             }
             "--freq-scale" | "--frequency-scale" => {
-                options.frequency_scale = parse_f64(
+                let scale = parse_f64(
                     &parse_value(args, &mut index, "--freq-scale")?,
                     "--freq-scale",
+                )?;
+                options.set_frequency_scale(scale);
+            }
+            "--zpe-scale" | "--sclZPE" | "--scl-zpe" => {
+                options.zpe_scale = parse_f64(
+                    &parse_value(args, &mut index, "--zpe-scale")?,
+                    "--zpe-scale",
                 )?
+            }
+            "--heat-scale" | "--sclheat" | "--scl-heat" => {
+                options.heat_scale = parse_f64(
+                    &parse_value(args, &mut index, "--heat-scale")?,
+                    "--heat-scale",
+                )?
+            }
+            "--entropy-scale" | "--sclS" | "--scl-s" => {
+                options.entropy_scale = parse_f64(
+                    &parse_value(args, &mut index, "--entropy-scale")?,
+                    "--entropy-scale",
+                )?
+            }
+            "--cv-scale" | "--sclCV" | "--scl-cv" => {
+                options.cv_scale =
+                    parse_f64(&parse_value(args, &mut index, "--cv-scale")?, "--cv-scale")?
             }
             "--freq-floor" | "--frequency-floor" | "--low-freq" => {
                 options.frequency_floor_cm = parse_f64(

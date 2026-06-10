@@ -197,6 +197,60 @@ fn cli_thermo_qrrho_writes_model_parameters() {
     let _ = fs::remove_dir_all(dir);
 }
 
+#[test]
+fn cli_thermo_writes_independent_scale_metadata() {
+    let dir = temp_dir("cli-thermo-independent-scales");
+    write_orca_freq_fixture(&dir);
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "orca",
+            "--freq-scale",
+            "0.5",
+            "--zpe-scale",
+            "0.9806",
+            "--heat-scale",
+            "1.0",
+            "--entropy-scale",
+            "1.0",
+            "--cv-scale",
+            "0.9",
+            "-o",
+            "outputs/isomers.scales.xyz",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(dir.join("outputs/isomers.scales.xyz"), None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(
+        frames[0].metadata.get("freq_scale").map(String::as_str),
+        Some("mixed")
+    );
+    assert_eq!(
+        frames[0].metadata.get("zpe_scale").map(String::as_str),
+        Some("0.980600")
+    );
+    assert_eq!(
+        frames[0].metadata.get("heat_scale").map(String::as_str),
+        Some("1.000000")
+    );
+    assert_eq!(
+        frames[0].metadata.get("entropy_scale").map(String::as_str),
+        Some("1.000000")
+    );
+    assert_eq!(
+        frames[0].metadata.get("cv_scale").map(String::as_str),
+        Some("0.900000")
+    );
+
+    let _ = fs::remove_dir_all(dir);
+}
+
 fn write_import_fixture(dir: &std::path::Path) {
     fs::write(
         dir.join("isomers.xyz"),

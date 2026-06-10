@@ -180,9 +180,9 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 `gaussian`：读取频率任务的 `run.log`，按理想气体 RRHO 或 qRRHO 项计算，并把
 `ZPE=`、`Ucorr=`、`Hcorr=`、`Gcorr=`、`U=`、`H=`、`G=`、`Gstdcorr=`、
 `S=`、`T=`、`P=`、`standard_state=...`、频率计数诊断、`freq_scale=`、
-`thermo_engine=...` 和 `thermo_model=...` 等标签写入 XYZ comment。选择
-`--thermo-model qrrho` 时还会写入 qRRHO 参数。后续 `isostat --energy-key G`
-就可以按自由能排序。
+`zpe_scale=`、`heat_scale=`、`entropy_scale=`、`cv_scale=`、`thermo_engine=...`
+和 `thermo_model=...` 等标签写入 XYZ comment。选择 `--thermo-model qrrho`
+时还会写入 qRRHO 参数。后续 `isostat --energy-key G` 就可以按自由能排序。
 
 这是为了打通工作流的独立子集，不是完整 Shermo parity。解析范围在本项目中固
 定为 ORCA/Gaussian；qRRHO 当前实现 Grimme-style 低频熵插值，完整 Shermo
@@ -218,7 +218,11 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--standard-state <NAME>` | `gas` | 最终 `G` 的标准态：`gas` 或 `molar`。 | 从 1 atm 修正到指定浓度时使用 `molar`。 |
 | `--concentration <M>` | `1.0` | `--standard-state molar` 使用的摩尔浓度；设置该选项会自动选择 `molar`。 | 1 M 使用 `1.0`。 |
 | `--thermo-model <NAME>` | `rrho` | 热化学模型：`rrho` 或 `qrrho`。 | 低频熵插值使用 `qrrho`。 |
-| `--freq-scale <VALUE>` | `1.0` | 谐振频率缩放因子。 | 方法/基组有合理缩放因子时使用。 |
+| `--freq-scale <VALUE>` | `1.0` | 同时设置 ZPE、heat、entropy 和 CV scale。 | 方法/基组只需一个统一缩放因子时使用。 |
+| `--zpe-scale <VALUE>` | `freq-scale` | ZPE 频率缩放因子；别名 `--sclZPE`、`--scl-zpe`。 | 复现 Shermo `sclZPE`。 |
+| `--heat-scale <VALUE>` | `freq-scale` | `U(T)-U(0)` / `H(T)-H(0)` 振动热贡献缩放因子；别名 `--sclheat`、`--scl-heat`。 | 复现 Shermo `sclheat`。 |
+| `--entropy-scale <VALUE>` | `freq-scale` | 振动熵缩放因子；别名 `--sclS`、`--scl-s`。 | 复现 Shermo `sclS`。 |
+| `--cv-scale <VALUE>` | `freq-scale` | CV 缩放因子，仅记录 provenance，当前不计算 CV/CP；别名 `--sclCV`、`--scl-cv`。 | 记录 Shermo `sclCV` 设置。 |
 | `--freq-floor <CM-1>` | `0` | 对低于阈值的正频率抬高后再计算振动项。 | Truhlar-style floor；使用 qRRHO 插值时通常保持 `0`。 |
 | `--qrrho-cutoff <CM-1>` | `100` | qRRHO 低频熵插值阻尼阈值。 | 仅 `--thermo-model qrrho` 使用。 |
 | `--qrrho-alpha <VALUE>` | `4` | qRRHO 阻尼指数。 | 除非复现实验协议，否则保持默认。 |

@@ -203,7 +203,11 @@ Shermo parity for later validation.
 | `pressure` | `pressure_atm`, `p` | Ideal-gas pressure in atm. |
 | `standard_state` | `state`, `thermo_standard_state` | Final Gibbs standard state: `gas` or `molar`. |
 | `concentration` | `concentration_molar`, `standard_concentration` | Molar concentration for `standard_state = "molar"`; setting it also selects `molar`. |
-| `freq_scale` | `frequency_scale`, `scale` | Harmonic frequency scale factor. |
+| `freq_scale` | `frequency_scale`, `scale` | Set ZPE, heat, entropy, and CV scale factors together. |
+| `zpe_scale` | `scl_zpe`, `sclZPE`, `zpve_scale` | ZPE frequency scale factor. |
+| `heat_scale` | `scl_heat`, `sclheat`, `thermal_scale` | `U(T)-U(0)` / `H(T)-H(0)` vibrational heating scale factor. |
+| `entropy_scale` | `scl_s`, `sclS`, `s_scale` | Vibrational entropy scale factor. |
+| `cv_scale` | `scl_cv`, `sclCV` | CV scale factor; currently recorded as provenance only because SayukiClus does not compute CV/CP yet. |
 | `freq_floor` | `frequency_floor`, `low_freq` | Raise positive frequencies below this cm-1 value before vibrational terms. |
 | `qrrho_cutoff` | `qrrho_threshold`, `interp_cutoff` | qRRHO low-frequency entropy interpolation cutoff in cm-1. |
 | `qrrho_alpha` | `qrrho_exponent` | qRRHO damping exponent. |

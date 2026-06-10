@@ -31,7 +31,7 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 - [x] 支持 `thermo import` 从 Shermo/GoodVibes/用户脚本 CSV/TSV 表格按表头导入外部热化学数值。
 - [x] 不把 GAMESS/CP2K 等额外程序 parser 纳入当前项目范围。
 - [x] 已用 dopamine Gaussian 频率日志完成第一轮 Shermo 2.6 数值对照。
-- [ ] 尚未实现完整 Shermo parity、独立 `sclZPE/sclheat/sclS/sclCV`、更复杂标准态变体或 ensemble 加权。
+- [ ] 尚未实现完整 Shermo parity、CV/CP 计算、更复杂标准态变体或 ensemble 加权。
 
 ## 目标
 
@@ -61,7 +61,11 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 | `P` | 压力，atm。 |
 | `standard_state` | `gas` 或 `molar`。 |
 | `concentration_m` | mol/L 浓度。 |
-| `freq_scale` | 频率缩放因子。 |
+| `freq_scale` | 频率缩放因子；四个 scale 相同时为数值，不同时为 `mixed`。 |
+| `zpe_scale` | ZPE 频率缩放因子，对应 Shermo `sclZPE`。 |
+| `heat_scale` | `U(T)-U(0)` / `H(T)-H(0)` 振动热贡献缩放因子，对应 Shermo `sclheat`。 |
+| `entropy_scale` | 振动熵缩放因子，对应 Shermo `sclS`。 |
+| `cv_scale` | CV 缩放因子，对应 Shermo `sclCV`；当前只记录，不计算 CV/CP。 |
 | `freq_floor` | 频率 floor，cm-1。 |
 | `freq_total` | 日志中解析到的频率数量。 |
 | `freq_positive` | 正频率数量。 |
@@ -94,6 +98,7 @@ sayukiclus thermo orca \
   --thermo-model qrrho \
   --qrrho-cutoff 100 \
   --freq-scale 1.0 \
+  --zpe-scale 0.9806 \
   --temperature 298.15 \
   --pressure 1.0 \
   --standard-state molar \
@@ -161,8 +166,8 @@ ORCA opt+freq 是没有 Gaussian 或 Gaussian 阶段不合适时的替代路线�
 - [x] 若 table frame 数和 XYZ frame 数不同，默认报错。
 - [x] 若缺少 `G` 等目标 key，默认报错。
 - [x] 原始电子能不覆盖；自由能作为新 key 添加；`E`/`Energy` 会被拒绝为导入目标 key。
-- [ ] Shermo 式独立 ZPE、heat、entropy、CV scale factor 尚未实现；当前 `freq_scale`
-  会统一缩放振动相关项。
+- [x] Shermo 式独立 ZPE、heat、entropy、CV scale factor 已实现；`freq_scale`
+  仍可作为统一设置四者的快捷方式。
 
 ## 风险
 

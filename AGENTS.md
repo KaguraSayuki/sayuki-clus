@@ -139,8 +139,9 @@ debugging aids, or wrapper internals.
   ORCA/Gaussian frequency `run.log` files, computes
   `ZPE=`, `Ucorr=`, `Hcorr=`, `Gcorr=`, `U=`, `H=`, `G=`, `Gstdcorr=`,
   `S=`, `T=`, `P=`, `standard_state=...`, frequency count diagnostics,
-  `freq_scale=`, `thermo_engine=...`, and `thermo_model=...` labels, plus
-  qRRHO parameters when that model is selected. `thermo combine` combines a
+  `freq_scale=`, `zpe_scale=`, `heat_scale=`, `entropy_scale=`, `cv_scale=`,
+  `thermo_engine=...`, and `thermo_model=...` labels, plus qRRHO parameters
+  when that model is selected. `thermo combine` combines a
   high-level single-point `E` with a lower-level frequency correction such as
   `Gcorr`, writing final labels like `G = E_ORCA + Gcorr_Gaussian` with
   provenance for `isostat --energy-key G`. `thermo import` reads an
@@ -301,12 +302,14 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 - Treat full Shermo parity as unfinished. SayukiClus now has a first
   independent ORCA/Gaussian RRHO/qRRHO write-back path with Grimme-style
   low-frequency entropy interpolation and gas-to-molar standard-state
-  correction, plus `thermo combine` for the normal Gaussian opt/freq correction
-  + ORCA high-level single-point route. ORCA opt/freq is a fallback when
-  Gaussian is unavailable; pure Gaussian is the simplest route, not the
-  preferred high-accuracy production path. Do not plan GAMESS/CP2K or other
-  unsupported program parsers for this project; pending work is real Shermo
-  comparison validation, more
+  correction, Shermo-style independent vibrational scale factors
+  (`zpe_scale`, `heat_scale`, `entropy_scale`, `cv_scale`), plus
+  `thermo combine` for the normal Gaussian opt/freq correction + ORCA
+  high-level single-point route. ORCA opt/freq is a fallback when Gaussian is
+  unavailable; pure Gaussian is the simplest route, not the preferred
+  high-accuracy production path. Do not plan GAMESS/CP2K or other unsupported
+  program parsers for this project; pending work is broader Shermo comparison
+  validation, more
   specialized standard-state variants, ensemble weighting, and richer report
   provenance.
 - Keep Molclus `gentor`/`genmer` parity deferred. When implemented, they should
