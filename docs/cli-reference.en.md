@@ -819,6 +819,8 @@ unsupported or misconfigured backend options are caught during planning. Use
 `--project --strict` for multi-stage projects. Project checks recognize
 intermediate files produced by earlier stages and report OK/WARN/FAIL for
 Gaussian `%NProc/%NProcShared/%Mem` and ORCA `%pal/%maxcore`.
+For CREST sampling stages, it reports whether native TOML `chrg/uhf` settings
+are overridden by `[sample].charge/uhf`.
 If a Gaussian route/template uses `GenECP`, project checks also verify that
 SDD/ECP element groups contain only period-4-or-later elements while period
 1-3 elements stay in the light-element basis group. It does not replace small

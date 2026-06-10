@@ -25,7 +25,7 @@ use sayuki_clus::run::{
 };
 use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
-    sample_plan_table, SampleOptions,
+    sample_plan_table, SampleEngine, SampleOptions,
 };
 use sayuki_clus::script::{script_text, write_script, ScriptWriteOptions};
 use sayuki_clus::thermo::{
@@ -3787,6 +3787,99 @@ fn check_sample_auxiliary_files(
     if let Some(path) = options.ase_script.as_deref() {
         check_project_existing_file(root, stage, "ase sample script", path, checks);
     }
+    check_sample_crest_overrides(root, stage, options, checks);
+}
+
+fn check_sample_crest_overrides(
+    root: &Path,
+    stage: &ProjectStage,
+    options: &SampleOptions,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    if options.engine != SampleEngine::Crest {
+        return;
+    }
+    let Some(path) = options.crest_input.as_deref() else {
+        if options.charge.is_some() || options.uhf.is_some() {
+            checks.push(doctor_check(
+                CheckStatus::Ok,
+                stage_check_name(stage),
+                "CREST charge/uhf are supplied by [sample] command-line options",
+            ));
+        }
+        return;
+    };
+    let resolved = project_resolve_path(root, path);
+    let Ok(text) = fs::read_to_string(&resolved) else {
+        return;
+    };
+    let crest_chrg = crest_toml_i32_value(&text, &["chrg", "charge"]);
+    let crest_uhf = crest_toml_i32_value(&text, &["uhf"]);
+    check_crest_override_value(stage, "chrg", options.charge, crest_chrg, checks);
+    check_crest_override_value(stage, "uhf", options.uhf, crest_uhf, checks);
+}
+
+fn check_crest_override_value(
+    stage: &ProjectStage,
+    key: &str,
+    sample_value: Option<i32>,
+    crest_value: Option<i32>,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    match (sample_value, crest_value) {
+        (Some(sample), Some(crest)) if sample == crest => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("CREST TOML {}={} matches [sample] override", key, crest),
+        )),
+        (Some(sample), Some(crest)) => checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            format!(
+                "[sample].{}={} overrides CREST TOML {}={}",
+                if key == "chrg" { "charge" } else { key },
+                sample,
+                key,
+                crest
+            ),
+        )),
+        (Some(sample), None) => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!(
+                "CREST {}={} is supplied by [sample]",
+                if key == "chrg" { "charge" } else { key },
+                sample
+            ),
+        )),
+        (None, Some(crest)) => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("CREST TOML {}={} is used", key, crest),
+        )),
+        (None, None) => {}
+    }
+}
+
+fn crest_toml_i32_value(text: &str, keys: &[&str]) -> Option<i32> {
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        if !keys
+            .iter()
+            .any(|candidate| key.eq_ignore_ascii_case(candidate))
+        {
+            continue;
+        }
+        let value = value.trim().trim_matches('"').trim_matches('\'');
+        if let Ok(parsed) = value.parse::<i32>() {
+            return Some(parsed);
+        }
+    }
+    None
 }
 
 fn check_run_resource_settings(

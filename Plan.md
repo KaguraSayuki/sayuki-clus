@@ -159,7 +159,8 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
 - [x] `[resources.orca].cores_per_job`、ORCA `%pal nprocs`、`%maxcore` 是否一致；
   `doctor --project` 会检查 `{pal}`、字面 `%pal nprocs` 和
   `%maxcore * pal <= scheduler memory`。
-- [ ] CREST TOML 中的 `chrg/uhf` 是否被 `[sample].charge/uhf` 命令行覆盖。
+- [x] CREST TOML 中的 `chrg/uhf` 是否被 `[sample].charge/uhf` 命令行覆盖；
+  `doctor --project` 会在两边不一致时给出 WARN。
 - [x] Gaussian GenECP 模板中只有第四周期及以后元素进入 SDD/ECP 组；1-3 周期
   元素仍使用轻元素基组。
 - [ ] Gaussian/ORCA/CREST/xTB 的 charge、multiplicity、uhf 在各阶段是否一致。
