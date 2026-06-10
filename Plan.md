@@ -120,6 +120,8 @@ sayukiclus stage collect gaussian-optfreq
 sayukiclus stage run gaussian-thermo
 sayukiclus stage run combine-free-energy
 sayukiclus stage run final-isostat
+sayukiclus stage failed gaussian-optfreq
+sayukiclus stage retry gaussian-optfreq --failed
 ```
 
 设计要求：
@@ -131,7 +133,7 @@ sayukiclus stage run final-isostat
 - [x] `stage run <name>` 运行本地或非 scheduler 阶段。
 - [x] `stage submit <name>` 对 `workflow` scheduler 阶段追加 `--scheduler-submit`。
 - [x] `stage collect <name>` 对 `workflow` scheduler 阶段追加 `--scheduler-collect`。
-- [ ] `stage failed <name>` 和 `stage retry <name> --failed` 作为 P2b，封装
+- [x] `stage failed <name>` 和 `stage retry <name> --failed` 作为 P2b，封装
   `inspect --failed` 与 `run --frames ... --append --resume`。
 
 ### P3：project doctor 和模板 lint
@@ -171,7 +173,7 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
 - [ ] 文档明确 ORCA optfreq fallback、纯 Gaussian lazy route 和标准 production
   route 的区别。
 
-### P5：失败恢复人话化
+### P5：失败恢复人话化（已并入 P2b）
 
 目标：不让用户手写 frame 列表，除非调试。
 
@@ -183,10 +185,11 @@ sayukiclus stage collect gaussian-optfreq
 
 实现边界：
 
-- [ ] 读取 stage config 的 workdir 和 backend。
-- [ ] 复用 `inspect_run` 获取失败 frame。
-- [ ] retry 时转成现有 `run --frames ... --append --resume`。
-- [ ] 不改变底层 `run` 的恢复语义。
+- [x] 读取 stage config 的 workdir 和 workflow source。
+- [x] 复用 `inspect_run` 获取失败 frame。
+- [x] retry 时转成现有 `workflow --frames ... --append --resume`；Slurm/PBS
+  阶段自动追加 `--scheduler-submit`，之后仍用 `stage collect` 收集。
+- [x] 不改变底层 `run` 的恢复语义。
 
 ## v0.3 后续功能 Backlog
 

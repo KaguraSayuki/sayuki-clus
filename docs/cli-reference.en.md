@@ -103,6 +103,8 @@ sayukiclus stage dry-run crest
 sayukiclus stage run crest
 sayukiclus stage submit gaussian-optfreq
 sayukiclus stage collect gaussian-optfreq
+sayukiclus stage failed gaussian-optfreq
+sayukiclus stage retry gaussian-optfreq --failed
 sayukiclus stage run gaussian-thermo
 sayukiclus stage run combine-free-energy
 sayukiclus stage run final-isostat
@@ -115,12 +117,15 @@ sayukiclus stage run final-isostat
 | `run` | Run a local stage or a stage that does not need submit/collect. |
 | `submit` | Add `--scheduler-submit` for a `workflow` scheduler stage. |
 | `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. |
+| `failed` | For a `workflow` stage with `source = "run"`, read `[run].workdir` and show failed frames only. |
+| `retry --failed` | Read failed frames and add `--frames ... --append --resume`; Slurm/PBS stages resubmit those failed frames, then use `stage collect`. |
 
 Common options:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `-p`, `--project <PATH>` | `sayuki.project.toml` | Project index file; stages execute relative to the project file directory. |
+| `--failed` | false | Required by `retry`; builds the frame list from failed records in the stage workdir. |
 
 ## `init`
 

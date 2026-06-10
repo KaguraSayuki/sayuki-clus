@@ -1,6 +1,7 @@
 mod common;
 
 use common::{bin, temp_dir};
+use sayuki_clus::xyz::read_xyz;
 use std::fs;
 use std::process::Command;
 
@@ -229,6 +230,78 @@ fn cli_stage_lists_dry_runs_and_runs_project_stages() {
     assert!(project
         .join("outputs/isostat.final-free-energy.txt")
         .exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_stage_reports_and_retries_failed_run_frames() {
+    let dir = temp_dir("cli-stage-retry-failed");
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"retry-smoke\"\n\n[stage.fake]\norder = 10\ncommand = \"workflow\"\nconfig = \"fake.toml\"\nsummary = \"fake retry stage\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("fake.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"if grep -q FAIL input.xyz; then exit 2; fi; cp input.xyz result.xyz; echo E=-{index}.0\"\nresult_xyz = \"result.xyz\"\nenergy_regex = \"E=([-+0-9.]+)\"\nworkdir = \".sayukiclus/fake\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nFAIL frame2\nH 0 0 1\n",
+    )
+    .unwrap();
+
+    let failed_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "run", "fake"])
+        .output()
+        .unwrap();
+    assert!(!failed_run.status.success());
+
+    let failed = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "failed", "fake"])
+        .output()
+        .unwrap();
+    assert!(failed.status.success());
+    let failed_stdout = String::from_utf8_lossy(&failed.stdout);
+    assert!(failed_stdout.contains("Total: 2  ok: 1  failed: 1"));
+    assert!(failed_stdout.contains("    2 failed"));
+    assert!(failed_stdout.contains("stage retry fake --failed"));
+
+    fs::write(
+        dir.join("isomers.xyz"),
+        "1\nframe1 E=-1.0 source_frame=1\nH 0 0 0\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n",
+    )
+    .unwrap();
+
+    let retry = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "retry", "fake", "--failed"])
+        .output()
+        .unwrap();
+    assert!(retry.status.success());
+    let retry_stdout = String::from_utf8_lossy(&retry.stdout);
+    assert!(retry_stdout.contains("Retrying failed frame(s): 2"));
+    let frames = read_xyz(dir.join("isomers.xyz"), None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert!(frames[1].comment.contains("frame2"));
+    assert!(dir.join("cluster.xyz").exists());
+
+    let no_failed = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "failed", "fake"])
+        .output()
+        .unwrap();
+    assert!(no_failed.status.success());
+    let no_failed_stdout = String::from_utf8_lossy(&no_failed.stdout);
+    assert!(no_failed_stdout.contains("No failed frame jobs."));
     let _ = fs::remove_dir_all(dir);
 }
 

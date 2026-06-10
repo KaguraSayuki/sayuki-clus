@@ -56,6 +56,9 @@ sayukiclus stage dry-run crest
 这个目录会包含 `sayuki.project.toml`、多个阶段 TOML、CREST/xTB/Gaussian/ORCA
 原生模板和 `run-fast.sh`。`sayukiclus stage ...` 会读取项目索引并调用底层
 `workflow`、`thermo` 或 `isostat`；阶段文件和 wrapper 仍保留，方便检查和手动调试。
+逐帧阶段失败后，优先用 `sayukiclus stage failed <阶段名>` 看失败帧，再用
+`sayukiclus stage retry <阶段名> --failed` 回炉；Slurm/PBS 阶段回炉完成后继续
+`sayukiclus stage collect <阶段名>`。
 
 普通单阶段用户建议把 `sayuki.toml` 当作任务文件，而不是把一长串 CLI 参数当作主
 状态保存。日常入口保持很短：
@@ -340,7 +343,7 @@ ASE 也可以作为采样桥接点：把 `[sample].engine` 设成 `ase-md`，并
 | 有一个起始结构，想做构象采样。 | `sample` | 它调用一次 CREST 或 ASE-MD sampler 并收集采样结构。 |
 | 想用一条命令复现整个流程。 | `workflow` | 它串起 `run -> isostat` 或 `sample -> isostat`。 |
 | 想检查服务器环境。 | `doctor` 加 `--dry-run` | 先发现缺程序、路径错误或命令计划错误。 |
-| 之前的 run 部分失败。 | `inspect --failed`、`--frames`、`--append`、`--resume` | 找出失败 frame，只重跑这些 frame，并合并回炉结果。 |
+| 之前的 run 部分失败。 | 项目内用 `stage failed` 和 `stage retry --failed`；调试时用 `inspect --failed`、`--frames`、`--append`、`--resume`。 | 找出失败 frame，只重跑这些 frame，并合并回炉结果。 |
 
 ## 场景 1：已有 isomers 后直接聚类
 
@@ -625,6 +628,8 @@ frame 目录和 `submit.slurm` / `submit.pbs`，你可以手动检查或提交�
 ```bash
 sayukiclus inspect .sayukiclus/run-1234567890-12345
 sayukiclus inspect --workdir .sayukiclus --failed
+sayukiclus stage failed gaussian-optfreq
+sayukiclus stage retry gaussian-optfreq --failed
 ```
 
 在服务器正式跑任务前检查环境和配置：

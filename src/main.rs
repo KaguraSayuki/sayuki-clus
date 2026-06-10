@@ -19,7 +19,7 @@ use sayuki_clus::recipe::{
 use sayuki_clus::run::{
     inspect_run, inspect_table, parse_frame_list, parse_run_scheduler, plan_batch, plan_table,
     run_batch_detailed, run_worker, scheduler_plan_table, EnergyUnit, RunBackend, RunBatchMode,
-    RunOptions,
+    RunOptions, RunScheduler,
 };
 use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
@@ -129,7 +129,7 @@ fn print_project_help() {
 
 fn print_stage_help() {
     println!(
-        "USAGE:\n  sayukiclus stage <SUBCOMMAND> [STAGE] [OPTIONS]\n\nSUBCOMMANDS:\n  list                    List stages from sayuki.project.toml\n  plan <STAGE>            Alias for dry-run\n  dry-run <STAGE>         Dry-run the stage using its configured command\n  run <STAGE>             Run the stage\n  submit <STAGE>          Submit a workflow scheduler stage\n  collect <STAGE>         Collect a workflow scheduler stage\n\nOPTIONS:\n  -p, --project <PATH>    Project file [default: sayuki.project.toml]\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus stage list\n  sayukiclus stage dry-run crest\n  sayukiclus stage submit gaussian-optfreq\n  sayukiclus stage collect gaussian-optfreq"
+        "USAGE:\n  sayukiclus stage <SUBCOMMAND> [STAGE] [OPTIONS]\n\nSUBCOMMANDS:\n  list                    List stages from sayuki.project.toml\n  plan <STAGE>            Alias for dry-run\n  dry-run <STAGE>         Dry-run the stage using its configured command\n  run <STAGE>             Run the stage\n  submit <STAGE>          Submit a workflow scheduler stage\n  collect <STAGE>         Collect a workflow scheduler stage\n  failed <STAGE>          Show failed frame jobs for a workflow run stage\n  retry <STAGE> --failed  Rerun failed frame jobs with append/resume\n\nOPTIONS:\n  -p, --project <PATH>    Project file [default: sayuki.project.toml]\n      --failed            Required by retry; selects failed frames from the stage workdir\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus stage list\n  sayukiclus stage dry-run crest\n  sayukiclus stage submit gaussian-optfreq\n  sayukiclus stage failed gaussian-optfreq\n  sayukiclus stage retry gaussian-optfreq --failed\n  sayukiclus stage collect gaussian-optfreq"
     );
 }
 
@@ -1697,6 +1697,8 @@ enum StageAction {
     Run,
     Submit,
     Collect,
+    Failed,
+    Retry,
 }
 
 #[derive(Clone, Debug)]
@@ -1704,6 +1706,7 @@ struct StageOptions {
     action: StageAction,
     stage_name: Option<String>,
     project_path: PathBuf,
+    retry_failed: bool,
 }
 
 fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
@@ -1717,6 +1720,8 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
         "run" => StageAction::Run,
         "submit" => StageAction::Submit,
         "collect" => StageAction::Collect,
+        "failed" | "failures" => StageAction::Failed,
+        "retry" | "rerun" => StageAction::Retry,
         other => {
             return Err(SayukiError::new(format!(
                 "unknown stage subcommand: {}",
@@ -1727,6 +1732,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
 
     let mut project_path = PathBuf::from("sayuki.project.toml");
     let mut stage_name = None;
+    let mut retry_failed = false;
     let mut index = 1usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -1737,6 +1743,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
             "-p" | "--project" => {
                 project_path = PathBuf::from(parse_value(args, &mut index, "--project")?);
             }
+            "--failed" => retry_failed = true,
             other if !other.starts_with('-') && stage_name.is_none() => {
                 stage_name = Some(other.to_string());
             }
@@ -1751,11 +1758,17 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
             args[0]
         )));
     }
+    if action == StageAction::Retry && !retry_failed {
+        return Err(SayukiError::new(
+            "stage retry currently requires --failed so the selected frame set is explicit",
+        ));
+    }
 
     Ok(StageOptions {
         action,
         stage_name,
         project_path,
+        retry_failed,
     })
 }
 
@@ -2384,7 +2397,7 @@ fn cmd_stage(args: &[String]) -> Result<()> {
     let stage = project.stage(stage_name)?.clone();
     let previous_dir = env::current_dir()?;
     env::set_current_dir(&project.root_dir)?;
-    let result = run_project_stage(&stage, options.action);
+    let result = run_project_stage(&stage, options.action, options.retry_failed);
     let restore = env::set_current_dir(previous_dir);
     match (result, restore) {
         (Ok(()), Ok(())) => Ok(()),
@@ -2407,7 +2420,7 @@ fn print_stage_list(stages: &[ProjectStage]) {
     }
 }
 
-fn run_project_stage(stage: &ProjectStage, action: StageAction) -> Result<()> {
+fn run_project_stage(stage: &ProjectStage, action: StageAction, retry_failed: bool) -> Result<()> {
     println!(
         "Stage {}: {} --config {}",
         stage.name,
@@ -2418,20 +2431,28 @@ fn run_project_stage(stage: &ProjectStage, action: StageAction) -> Result<()> {
     let command = stage.command.split_whitespace().collect::<Vec<_>>();
     match command.as_slice() {
         ["workflow"] => {
-            let mut args = vec!["--config".to_string(), config];
+            let mut args = vec!["--config".to_string(), config.clone()];
             match action {
                 StageAction::List => unreachable!("list handled before dispatch"),
                 StageAction::DryRun => args.push("--dry-run".to_string()),
                 StageAction::Run => {}
                 StageAction::Submit => args.push("--scheduler-submit".to_string()),
                 StageAction::Collect => args.push("--scheduler-collect".to_string()),
+                StageAction::Failed => return stage_failed(stage, &config),
+                StageAction::Retry => return stage_retry(stage, &config, retry_failed),
             }
             cmd_workflow(&args)
         }
         ["thermo", engine] | ["shermo", engine] => {
-            if matches!(action, StageAction::Submit | StageAction::Collect) {
+            if matches!(
+                action,
+                StageAction::Submit
+                    | StageAction::Collect
+                    | StageAction::Failed
+                    | StageAction::Retry
+            ) {
                 return Err(SayukiError::new(format!(
-                    "stage {} uses {}; submit/collect only apply to workflow scheduler stages",
+                    "stage {} uses {}; this action only applies to workflow run stages",
                     stage.name, stage.command
                 )));
             }
@@ -2442,9 +2463,15 @@ fn run_project_stage(stage: &ProjectStage, action: StageAction) -> Result<()> {
             cmd_thermo(&args)
         }
         ["isostat"] => {
-            if matches!(action, StageAction::Submit | StageAction::Collect) {
+            if matches!(
+                action,
+                StageAction::Submit
+                    | StageAction::Collect
+                    | StageAction::Failed
+                    | StageAction::Retry
+            ) {
                 return Err(SayukiError::new(format!(
-                    "stage {} uses isostat; submit/collect only apply to workflow scheduler stages",
+                    "stage {} uses isostat; this action only applies to workflow run stages",
                     stage.name
                 )));
             }
@@ -2459,6 +2486,100 @@ fn run_project_stage(stage: &ProjectStage, action: StageAction) -> Result<()> {
             stage.name, stage.command
         ))),
     }
+}
+
+fn workflow_run_args_for_stage(stage: &ProjectStage, config: &str) -> Result<WorkflowArgs> {
+    let args = vec!["--config".to_string(), config.to_string()];
+    let workflow = parse_workflow_args(&args)?;
+    if workflow.source != WorkflowSource::Run {
+        return Err(SayukiError::new(format!(
+            "stage {} uses workflow source {}; failed/retry only apply to source = \"run\"",
+            stage.name,
+            workflow.source.as_str()
+        )));
+    }
+    if workflow.run_options.work_root.is_none() {
+        return Err(SayukiError::new(format!(
+            "stage {} needs [run].workdir for failed/retry recovery",
+            stage.name
+        )));
+    }
+    Ok(workflow)
+}
+
+fn failed_frame_indices(summary: &sayuki_clus::run::RunInspectSummary) -> Vec<usize> {
+    summary
+        .runs
+        .iter()
+        .filter(|run| run.status != 0)
+        .map(|run| run.index)
+        .collect()
+}
+
+fn format_frame_indices(indices: &[usize]) -> String {
+    indices
+        .iter()
+        .map(|index| index.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn stage_failed(stage: &ProjectStage, config: &str) -> Result<()> {
+    let workflow = workflow_run_args_for_stage(stage, config)?;
+    let work_root = workflow
+        .run_options
+        .work_root
+        .as_ref()
+        .expect("work root checked above");
+    let summary = inspect_run(work_root)?;
+    let failed = failed_frame_indices(&summary);
+    print!("{}", inspect_table(&summary, true));
+    if failed.is_empty() {
+        println!("No failed frame jobs.");
+    } else {
+        println!("Retry with: sayukiclus stage retry {} --failed", stage.name);
+    }
+    Ok(())
+}
+
+fn stage_retry(stage: &ProjectStage, config: &str, retry_failed: bool) -> Result<()> {
+    if !retry_failed {
+        return Err(SayukiError::new(
+            "stage retry currently requires --failed so the selected frame set is explicit",
+        ));
+    }
+    let workflow = workflow_run_args_for_stage(stage, config)?;
+    if workflow.run_options.scheduler_collect {
+        return Err(SayukiError::new(
+            "stage retry --failed cannot use a config with scheduler collect=true; collect after the retry jobs finish",
+        ));
+    }
+    let work_root = workflow
+        .run_options
+        .work_root
+        .as_ref()
+        .expect("work root checked above");
+    let summary = inspect_run(work_root)?;
+    let failed = failed_frame_indices(&summary);
+    if failed.is_empty() {
+        println!("No failed frame jobs to retry.");
+        return Ok(());
+    }
+
+    let frame_list = format_frame_indices(&failed);
+    println!("Retrying failed frame(s): {}", frame_list);
+    let mut args = vec![
+        "--config".to_string(),
+        config.to_string(),
+        "--frames".to_string(),
+        frame_list,
+        "--append".to_string(),
+        "--resume".to_string(),
+    ];
+    if workflow.run_options.scheduler != RunScheduler::Local {
+        args.push("--scheduler-submit".to_string());
+    }
+    cmd_workflow(&args)
 }
 
 fn cmd_recipe(args: &[String]) -> Result<()> {

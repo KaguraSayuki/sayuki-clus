@@ -96,6 +96,8 @@ sayukiclus stage dry-run crest
 sayukiclus stage run crest
 sayukiclus stage submit gaussian-optfreq
 sayukiclus stage collect gaussian-optfreq
+sayukiclus stage failed gaussian-optfreq
+sayukiclus stage retry gaussian-optfreq --failed
 sayukiclus stage run gaussian-thermo
 sayukiclus stage run combine-free-energy
 sayukiclus stage run final-isostat
@@ -108,12 +110,15 @@ sayukiclus stage run final-isostat
 | `run` | 运行本地阶段，或运行不需要 submit/collect 的阶段。 |
 | `submit` | 给 `workflow` scheduler 阶段追加 `--scheduler-submit`。 |
 | `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。 |
+| `failed` | 对 `workflow` 且 `source = "run"` 的阶段读取 `[run].workdir`，只显示失败 frame。 |
+| `retry --failed` | 读取失败 frame 并追加 `--frames ... --append --resume`；Slurm/PBS 阶段会重新提交这些失败 frame，完成后再 `stage collect`。 |
 
 通用选项：
 
 | 选项 | 默认值 | 含义 |
 | --- | --- | --- |
 | `-p`, `--project <PATH>` | `sayuki.project.toml` | 项目索引文件；阶段配置相对项目文件所在目录执行。 |
+| `--failed` | false | `retry` 必须显式传入；表示从 stage workdir 的失败记录生成 frame 列表。 |
 
 ## `init`
 

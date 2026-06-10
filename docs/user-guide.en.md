@@ -335,7 +335,7 @@ now; use ASE scripts as the stable bridge to early MLFF tooling.
 | You have one starting structure and want conformer sampling. | `sample` | It calls CREST or an ASE-MD sampler once and collects sampled structures. |
 | You want a repeatable one-command pipeline. | `workflow` | It chains `run -> isostat` or `sample -> isostat`. |
 | You are testing server readiness. | `doctor` plus `--dry-run` | It catches missing binaries and bad command plans early. |
-| A previous run partly failed. | `inspect --failed`, `--frames`, `--append`, `--resume` | It identifies failed frames, reruns only those frames, and merges recovered results. |
+| A previous run partly failed. | In a project, use `stage failed` and `stage retry --failed`; for debugging, use `inspect --failed`, `--frames`, `--append`, `--resume`. | It identifies failed frames, reruns only those frames, and merges recovered results. |
 
 ## Scenario 1: Sort Existing Isomers
 
@@ -630,6 +630,8 @@ Inspect past frame jobs:
 ```bash
 sayukiclus inspect .sayukiclus/run-1234567890-12345
 sayukiclus inspect --workdir .sayukiclus --failed
+sayukiclus stage failed gaussian-optfreq
+sayukiclus stage retry gaussian-optfreq --failed
 ```
 
 Check the environment and config before spending server time:
