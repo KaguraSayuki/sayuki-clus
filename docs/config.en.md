@@ -23,6 +23,12 @@ For the command-line version of the same options, see
 [CLI Reference](cli-reference.en.md). The CLI reference is the low-level
 interface, not the recommended new-user tutorial.
 
+As a rule, SayukiClus TOML describes workflow orchestration: paths, stage
+handoff, resources, schedulers, collection, and post-processing. When a backend
+already has a mature native input format, keep detailed chemistry there: CREST
+3 TOML input, xTB xcontrol/input, Gaussian `.gjf` templates, and ORCA `.inp`
+templates. SayukiClus keeps common shortcuts plus raw-args escape hatches.
+
 ## Recommended Project Layout
 
 ```text
@@ -349,6 +355,10 @@ Controls `sayukiclus sample` and `workflow --source sample`.
 
 CREST sampling options:
 
+Prefer putting CREST 3 method, charge/uhf, solvent, dynamics, and cregen details
+in the native TOML referenced by `[crest].input`. `[sample]` `charge/uhf` values
+are command-line overrides and will take precedence over the CREST TOML.
+
 | Key | Aliases | Meaning |
 | --- | --- | --- |
 | `bin` | `crest_bin` | CREST executable or command prefix. |
@@ -358,6 +368,11 @@ CREST sampling options:
 | `runtype` | `run_type` | `v3`, `v4`, `nci`, `entropy`, `screen`, or `mdopt`. |
 
 ### `[xtb]`
+
+Prefer putting constraints, fixed atoms, scans, wall/constrain settings, and
+advanced optimization blocks in a native xTB xcontrol file referenced by
+`input` or `xcontrol`; keys such as `gfn`, `opt_level`, and `solvent` are best
+for common short configs or temporary overrides.
 
 | Key | Aliases | Meaning |
 | --- | --- | --- |

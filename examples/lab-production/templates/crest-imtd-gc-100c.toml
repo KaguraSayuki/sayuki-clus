@@ -1,0 +1,26 @@
+# CREST 3 native input template for the lab-production example.
+# SayukiClus still supplies input.xyz as the positional structure and passes
+# -T from [resources.crest].cores_per_job, so this file keeps chemistry and
+# sampling defaults rather than scheduler details.
+
+runtype = "imtd-gc"
+preopt = true
+topo = true
+
+[calculation]
+elog = "energies.log"
+
+[[calculation.level]]
+method = "gfn2"
+chrg = 0
+uhf = 0
+alpb = "dichloromethane"
+
+[dynamics]
+# 100 C.
+temp = 373.15
+shake = 1
+
+[cregen]
+ewin = 10.0
+rthr = 0.25

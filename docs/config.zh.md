@@ -19,6 +19,11 @@ CREST 采样阶段可用 `sayukiclus init --template crest -o crest.toml`，ASE 
 同一组选项的命令行形式见 [CLI 参考](cli-reference.zh.md)。CLI 参考是低层接口
 说明，不建议新用户把长命令当作主要工作方式。
 
+原则上，SayukiClus 的 TOML 描述“流程怎么编排”：输入输出、阶段衔接、资源、
+调度、收集和后处理。程序本身已经有成熟输入格式时，复杂化学细节优先放回原生
+模板：CREST 3 用 TOML input，xTB 用 xcontrol/input，Gaussian 用 `.gjf`
+模板，ORCA 用 `.inp` 模板。SayukiClus 只保留常用快捷键和 raw-args 逃生口。
+
 ## 推荐项目布局
 
 ```text
@@ -332,6 +337,10 @@ Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XY
 
 CREST 采样选项：
 
+建议把 CREST 3 的 method、charge/uhf、溶剂、动力学和 cregen 细节写进
+`[crest].input` 指向的原生 TOML。`[sample]` 里的 `charge/uhf` 会以命令行形式
+覆盖 CREST TOML，仅在临时覆盖时使用。
+
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
 | `bin` | `crest_bin` | CREST 可执行程序或命令前缀。 |
@@ -341,6 +350,10 @@ CREST 采样选项：
 | `runtype` | `run_type` | `v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`。 |
 
 ### `[xtb]`
+
+建议把约束、固定原子、scan、wall/constrain 和高级优化 block 写进 xTB 原生
+xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`solvent`
+这些键适合做常见短配置或临时覆盖。
 
 | 键 | 别名 | 含义 |
 | --- | --- | --- |

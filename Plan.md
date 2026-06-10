@@ -41,6 +41,9 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   `walltime`，并可用 `[resources.xtb]`、`[resources.gaussian]`、
   `[resources.orca]`、`[resources.crest]`、`[resources.ase]` 等覆盖单个程序；
   后端原生 `parallel/pal/nprocshared` 保留为高级覆盖。
+- [x] 高级程序细节优先走原生模板：CREST 3 使用 TOML input，xTB 使用
+  xcontrol/input，Gaussian/ORCA 使用 `.gjf`/`.inp` 模板；SayukiClus 只保留常用
+  快捷键、资源编排和 raw-args 逃生口。
 
 ## 当前短期目标
 
@@ -48,7 +51,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
    `docs/server-validation.*`。
 2. [ ] 继续 generator 工作：补 `generate genmer` 的复杂放置约束、主体/客体规则
    和对称感知去重，再补金属/芳香边界的 rotor perception。
-3. [ ] 补 CREST 3 TOML 和 `--crest-cinp` 在真实 CREST 上的 smoke 记录。
+3. [ ] 补 CREST 3 TOML 和 `--crest-cinp` 在真实 CREST 上的 smoke 记录；示例已先
+   改为引用 CREST 原生 TOML。
 4. [ ] 补 CREGEN 分析侧的二面角 PCA + k-Means helper。
 5. [ ] 等 MAPLE CLI 稳定后，再设计 `RunBackend::Maple`、`[maple]`、
    `doctor --maple` 和 fake-MAPLE 测试。

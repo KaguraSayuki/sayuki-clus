@@ -18,7 +18,8 @@ cp /path/to/your/input.xyz input.xyz
 # 必看：按你的体系确认 Gaussian 模板；多巴胺默认模板不用改基组分组。
 $EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
 
-# 可选：按服务器 CREST 版本修正 --nrun/--mdlen 等 raw args。
+# 可选：按服务器 CREST 版本修正 CREST 原生 TOML 和剩余 raw args。
+$EDITOR templates/crest-imtd-gc-100c.toml
 $EDITOR 00-crest-100c.toml
 
 bash run-fast.sh crest-dry-run
@@ -40,10 +41,16 @@ Slurm 包一层，可以用 `srun -c 96 bash run-fast.sh crest` 或把 `[crest].
 
 注意事项：
 
-- `00-crest-100c.toml` 里的 `--mdlen 10000` 是按“采样长度 10000”写的占位项；
-  不同 CREST 版本可能叫法不同，实际以本机 `crest --help` 为准。SayukiClus
-  目前只把总线程数传给 CREST；“24 条 MTD、每条 MTD 8 核”这类更细的分配请写在
-  `[crest].args` 或站点 wrapper 中。
+- 这套示例故意让 SayukiClus 只管流程、路径、资源和收集，让 CREST/xTB/Gaussian/
+  ORCA 尽量读自己的原生输入文件。CREST 3 细节在
+  `templates/crest-imtd-gc-100c.toml`；如果你另设 xTB 预优化阶段，可用
+  `templates/xtb-preopt.xcontrol` 并在对应阶段写 `[xtb].input = ".../xtb-preopt.xcontrol"`。
+- CREST 阶段的 `chrg/uhf` 放在 `templates/crest-imtd-gc-100c.toml`，不要同时在
+  `[sample]` 里写 `charge/uhf`，否则命令行参数会覆盖 CREST TOML。
+- `00-crest-100c.toml` 里的 `-mdlen 10000` 是按“采样长度 10000 ps”写的占位项；
+  sayuki 当前 CREST 3.0.2 帮助中参数名为 `-mdlen/-len`。如果你们本机脚本使用
+  “24 条 MTD、每条 MTD 8 核”这类更细分配，请把对应 flag 放在 `[crest].args`
+  或站点 wrapper 中。
 - 当前默认 Gaussian 模板是多巴胺/轻元素版本。若体系含第四周期及以后元素，
   再把 Gaussian route 改为 `PBE0/GenECP ...`，并在 GenECP basis/ECP 区只写
   实际出现的第四周期及以后元素使用 `SDD`；1-3 周期元素仍放在 `6-31G(d,p)`
