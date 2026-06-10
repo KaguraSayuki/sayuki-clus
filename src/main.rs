@@ -143,7 +143,7 @@ fn print_gentor_help() {
 
 fn print_genmer_help() {
     println!(
-        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -1823,6 +1823,15 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                     "--min-distance",
                 )?
             }
+            "--dedup-thresh"
+            | "--dedup-threshold"
+            | "--duplicate-thresh"
+            | "--duplicate-threshold" => {
+                options.dedup_threshold = Some(parse_f64(
+                    &parse_value(args, &mut index, "--dedup-thresh")?,
+                    "--dedup-thresh",
+                )?)
+            }
             "--max-attempts" | "--attempts" => {
                 options.max_attempts = Some(parse_usize(
                     &parse_value(args, &mut index, "--max-attempts")?,
@@ -2322,8 +2331,10 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                     result.seed, result.box_size, result.min_distance
                 );
                 println!(
-                    "Attempts: {}, rejected_collision={}",
-                    result.attempts, result.rejected_collisions
+                    "Attempts: {}, rejected_collision={}, rejected_geometry_duplicate={}",
+                    result.attempts,
+                    result.rejected_collisions,
+                    result.rejected_geometry_duplicates
                 );
                 if result.dry_run {
                     println!(

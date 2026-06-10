@@ -197,10 +197,12 @@ debugging aids, or wrapper internals.
   fragment assembler. It reads one or more single-frame fragment XYZ files,
   accepts `--copies` for each fragment, places rigid fragment copies with
   deterministic random rotations/translations inside a cubic `--box-size`,
-  rejects inter-fragment contacts below `--min-distance`, preserves atom order
-  by fragment order, writes multi-frame `traj.xyz`, and can write a generator
-  report. Complex placement regions, fixed host/guest rules, symmetry-aware
-  deduplication, and richer assembly controls remain deferred.
+  rejects inter-fragment contacts below `--min-distance`, optionally rejects
+  sorted-distance-fingerprint duplicate assemblies via `--dedup-thresh`,
+  preserves atom order by fragment order, writes multi-frame `traj.xyz`, and
+  can write a generator report. Complex placement regions, fixed host/guest
+  rules, symmetry-aware deduplication, and richer assembly controls remain
+  deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
@@ -345,9 +347,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 - Keep remaining Molclus `gentor`/`genmer` parity as standalone generator work.
   The explicit/auto simple `generate gentor` path exists with optional chemical
   rotor filtering and optional light duplicate filtering; a first `genmer`
-  assembler exists. Metal/aromatic rotor edge cases and richer genmer controls
-  should stay in generator modules with their own design docs, not additions to
-  `run.rs` or `sample.rs`.
+  assembler exists with optional light assembly duplicate filtering.
+  Metal/aromatic rotor edge cases, richer genmer placement controls, and
+  symmetry-aware deduplication should stay in generator modules with their own
+  design docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
   constants, energy windows, and constrained-search warnings from the official
   CREST docs.

@@ -41,8 +41,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 
 1. [x] 回到真实服务器补 ASE backend 和 ASE-MD sample smoke，并更新
    `docs/server-validation.*`。
-2. [ ] 继续 generator 工作：补 `generate genmer` 的复杂放置约束、重复装配去重，
-   再补金属/芳香边界的 rotor perception。
+2. [ ] 继续 generator 工作：补 `generate genmer` 的复杂放置约束、主体/客体规则
+   和对称感知去重，再补金属/芳香边界的 rotor perception。
 3. [ ] 补 CREST 3 TOML 和 `--crest-cinp` 在真实 CREST 上的 smoke 记录。
 4. [ ] 补 CREGEN 分析侧的二面角 PCA + k-Means helper。
 5. [ ] 等 MAPLE CLI 稳定后，再设计 `RunBackend::Maple`、`[maple]`、
@@ -120,7 +120,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] 可选轻量距离指纹去重 `--dedup-thresh` 已实现。
 - [ ] 金属配位、芳香体系边界、SMARTS 级精细规则仍待完善。
 - [x] `generate genmer` 多片段/团簇装配 MVP 已实现。
-- [ ] `genmer` 复杂放置区域、固定主体/客体规则、近似重复装配去重仍待完善。
+- [x] `genmer --dedup-thresh` 第一版近似重复装配去重已实现。
+- [ ] `genmer` 复杂放置区域、固定主体/客体规则、对称/片段身份感知去重仍待完善。
 - [ ] 后续 generator 工作仍必须放在 `src/generate.rs` 或 `src/generate/`
   模块中，不进入 `run.rs` 或 backend adapter。
 
@@ -288,7 +289,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] P4e：实现第一版 `generate genmer`，支持 fragment copies、随机刚体装配、
   碰撞过滤、固定 seed 和 report。
 - [x] P4f：回到真实服务器做 ASE CPU-only smoke。
-- [ ] P4g：继续 metal/aromatic rotor 边界和 `genmer` 复杂放置/去重。
+- [x] P4g：实现 `generate genmer --dedup-thresh` 轻量重复装配去重。
+- [ ] P4h：继续 metal/aromatic rotor 边界和 `genmer` 复杂放置/主体客体规则。
 
 ## 测试计划
 

@@ -144,6 +144,7 @@ pub struct GenmerOptions {
     pub seed: u64,
     pub box_size: f64,
     pub min_distance: f64,
+    pub dedup_threshold: Option<f64>,
     pub max_attempts: Option<usize>,
     pub dry_run: bool,
 }
@@ -158,6 +159,7 @@ impl Default for GenmerOptions {
             seed: 1,
             box_size: 8.0,
             min_distance: 1.2,
+            dedup_threshold: None,
             max_attempts: None,
             dry_run: false,
         }
@@ -186,9 +188,11 @@ pub struct GenmerResult {
     pub frame_count: usize,
     pub attempts: usize,
     pub rejected_collisions: usize,
+    pub rejected_geometry_duplicates: usize,
     pub seed: u64,
     pub box_size: f64,
     pub min_distance: f64,
+    pub dedup_threshold: Option<f64>,
     pub fragments: Vec<GenmerFragmentRecord>,
     pub records: Vec<GenmerFrameRecord>,
     pub dry_run: bool,
@@ -424,9 +428,11 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         .collect::<Vec<_>>();
     let max_attempts = options.max_attempts.unwrap_or_else(|| options.count * 100);
     let mut rng = DeterministicRng::new(options.seed);
+    let mut accepted_fingerprints = Vec::<Vec<f64>>::new();
     let mut frames_out = Vec::new();
     let mut records = Vec::new();
     let mut rejected_collisions = 0usize;
+    let mut rejected_geometry_duplicates = 0usize;
     let mut attempts = 0usize;
 
     while frames_out.len() < options.count && attempts < max_attempts {
@@ -440,9 +446,17 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_collisions += 1;
             continue;
         }
+        let fingerprint = distance_fingerprint(&candidate.frame);
+        if let Some(threshold) = options.dedup_threshold {
+            if is_geometry_duplicate(&fingerprint, &accepted_fingerprints, threshold) {
+                rejected_geometry_duplicates += 1;
+                continue;
+            }
+        }
         let output_index = frames_out.len() + 1;
         let mut frame = candidate.frame;
         frame.comment = genmer_comment(output_index, options, &loaded, &frame);
+        accepted_fingerprints.push(fingerprint);
         records.push(GenmerFrameRecord {
             output_index,
             attempt: attempts,
@@ -453,11 +467,12 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
 
     if frames_out.len() != options.count {
         return Err(SayukiError::new(format!(
-            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}; increase --max-attempts, reduce --count, increase --box-size, or loosen --min-distance",
+            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_geometry_duplicate={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, or loosen/disable --dedup-thresh",
             frames_out.len(),
             options.count,
             max_attempts,
-            rejected_collisions
+            rejected_collisions,
+            rejected_geometry_duplicates
         )));
     }
 
@@ -468,9 +483,11 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         frame_count: frames_out.len(),
         attempts,
         rejected_collisions,
+        rejected_geometry_duplicates,
         seed: options.seed,
         box_size: options.box_size,
         min_distance: options.min_distance,
+        dedup_threshold: options.dedup_threshold,
         fragments: fragment_records,
         records,
         dry_run: options.dry_run,
@@ -498,9 +515,20 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!("accepted_frames: {}", result.frame_count),
         format!("attempts: {}", result.attempts),
         format!("rejected_collision: {}", result.rejected_collisions),
+        format!(
+            "rejected_geometry_duplicate: {}",
+            result.rejected_geometry_duplicates
+        ),
         format!("seed: {}", result.seed),
         format!("box_size: {:.6}", result.box_size),
         format!("min_distance: {:.6}", result.min_distance),
+        format!(
+            "dedup_threshold: {}",
+            result
+                .dedup_threshold
+                .map(|threshold| format!("{:.6}", threshold))
+                .unwrap_or_else(|| "off".to_string())
+        ),
         "fragments:".to_string(),
     ];
     for (idx, fragment) in result.fragments.iter().enumerate() {
@@ -598,6 +626,13 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
         return Err(SayukiError::new(
             "--min-distance must be a non-negative number",
         ));
+    }
+    if let Some(threshold) = options.dedup_threshold {
+        if !threshold.is_finite() || threshold < 0.0 {
+            return Err(SayukiError::new(
+                "--dedup-thresh must be a non-negative number",
+            ));
+        }
     }
     if let Some(max_attempts) = options.max_attempts {
         if max_attempts < options.count {
@@ -798,8 +833,12 @@ fn genmer_comment(
         .zip(frame.multiplicity)
         .map(|(charge, multiplicity)| format!("{} {} ", charge, multiplicity))
         .unwrap_or_default();
+    let dedup_comment = options
+        .dedup_threshold
+        .map(|threshold| format!(" genmer_dedup_thresh={:.6}", threshold))
+        .unwrap_or_default();
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}",
         spin_prefix,
         index,
         options.seed,
@@ -807,7 +846,8 @@ fn genmer_comment(
         fragments.len(),
         fragments.iter().map(|fragment| fragment.copies).sum::<usize>(),
         options.box_size,
-        options.min_distance
+        options.min_distance,
+        dedup_comment
     )
 }
 
@@ -1612,6 +1652,7 @@ mod tests {
             seed: 17,
             box_size: 6.0,
             min_distance: 0.1,
+            dedup_threshold: None,
             max_attempts: Some(100),
             dry_run: false,
         };
@@ -1657,5 +1698,33 @@ mod tests {
         assert!(error
             .to_string()
             .contains("requires at least one --fragment"));
+    }
+
+    #[test]
+    fn genmer_can_reject_distance_fingerprint_duplicates() {
+        let hydrogen = temp_path("genmer-dedup-h.xyz");
+        let output = temp_path("genmer-dedup-traj.xyz");
+        fs::write(&hydrogen, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![GenmerFragment {
+                path: hydrogen.clone(),
+                copies: 1,
+            }],
+            output_path: output.clone(),
+            count: 2,
+            seed: 1,
+            box_size: 4.0,
+            min_distance: 0.0,
+            dedup_threshold: Some(1.0e-6),
+            max_attempts: Some(5),
+            dry_run: false,
+            ..GenmerOptions::default()
+        };
+        let error = run_genmer(&options).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("accepted 1 of 2"));
+        assert!(message.contains("rejected_geometry_duplicate=4"));
+        assert!(!output.exists());
+        let _ = fs::remove_file(hydrogen);
     }
 }

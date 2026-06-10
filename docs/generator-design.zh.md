@@ -81,6 +81,7 @@ sayukiclus generate gentor \
 - [ ] 主体/客体固定规则。
 - [x] 第一版立方盒边长：`--box-size`。
 - [x] 片段间最小距离：`--min-distance`。
+- [x] 可选轻量距离指纹去重：`--dedup-thresh`。
 - [x] 最大尝试次数：`--max-attempts`。
 - [x] 随机 seed。
 
@@ -96,7 +97,8 @@ sayukiclus generate gentor \
 - [x] 碰撞检查和最小距离检查。
 - [ ] 可选中心片段固定。
 - [x] 多组分数量约束的第一版：每个 `--fragment` 后用 `--copies`。
-- [ ] 近似对称或重复装配去重。
+- [x] 第一版近似重复装配去重：排序原子间距离指纹 RMS。
+- [ ] 更强的对称感知/片段身份感知去重。
 - [ ] 大体系输出数量控制。
 
 ## 模块边界
@@ -124,5 +126,6 @@ sayukiclus generate genmer --fragment a.xyz --copies 2 --fragment b.xyz --copies
 - [ ] Phase G3b：继续改进金属、芳香体系边界和更细的化学规则。
 - [x] Phase G4：实现多片段 `genmer` prototype。
 - [x] Phase G5a：加入多片段数量约束、seed replay 和 assembly report。
-- [ ] Phase G5b：加入 fixed host/guest、复杂区域、重复装配去重和大体系控制。
+- [x] Phase G5b：加入轻量距离指纹重复装配去重。
+- [ ] Phase G5c：加入 fixed host/guest、复杂区域、对称感知去重和大体系控制。
 - [ ] Phase G6：和 `workflow` 连接为 `generate -> run -> isostat`。

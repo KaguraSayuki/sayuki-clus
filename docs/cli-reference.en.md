@@ -195,9 +195,10 @@ it is not a replacement for the final `isostat` energy/RMSD clustering step.
 
 `genmer` currently expects each `--fragment` to be a single-frame XYZ. It
 places rigid fragment copies in a cubic box with random rotations/translations,
-rejects inter-fragment contacts below `--min-distance`, preserves atom order by
-fragment order, and writes `generator=genmer` provenance. It is a seed
-generator, not a force-field optimizer; run xTB/DFT cleanup afterwards.
+rejects inter-fragment contacts below `--min-distance`, can use
+`--dedup-thresh` for light distance-fingerprint deduplication, preserves atom
+order by fragment order, and writes `generator=genmer` provenance. It is a
+seed generator, not a force-field optimizer; run xTB/DFT cleanup afterwards.
 
 ```bash
 sayukiclus generate genmer \
@@ -206,6 +207,7 @@ sayukiclus generate genmer \
   --count 24 \
   --box-size 10.0 \
   --min-distance 1.2 \
+  --dedup-thresh 0.05 \
   --seed 1 \
   --report genmer-report.txt
 ```
@@ -219,6 +221,7 @@ sayukiclus generate genmer \
 | `--seed <N>` | `1` | Deterministic random seed. | Record it for replay. |
 | `--box-size <A>`, `--box` | `8.0` | Side length of the random placement cube in Angstrom. | Increase when collision rejection is too high. |
 | `--min-distance <A>`, `--collision` | `1.2` | Reject inter-fragment atom pairs closer than this distance. Intra-fragment contacts are ignored. | Tighten for cleaner starts; loosen for compact clusters. |
+| `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Remove equivalent or near-duplicate random assemblies quickly; disable it when you want more raw random seeds. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase for dense or many-copy assemblies. |
 | `--report <PATH>` | none | Write an assembly report with fragments, copies, attempts, and accepted frames. | Recommended for reproducible production inputs. |
 | `--dry-run` | false | Validate and plan without writing output. | Check fragment files and counts. |

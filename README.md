@@ -197,7 +197,7 @@ Planned or deferred:
 - full Shermo parity, external comparison validation, and richer temperature
   scans or weighted-ensemble thermochemistry behavior
 - deeper `gentor` rotor perception for metal/edge cases and richer Molclus
-  `genmer`-like placement constraints, duplicate filtering, and reports
+  `genmer`-like placement constraints and symmetry-aware duplicate filtering
 
 The previous Python prototype is kept under `reference/python/` for comparison
 only.

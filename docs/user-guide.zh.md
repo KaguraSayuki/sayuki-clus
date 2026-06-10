@@ -630,6 +630,6 @@ sayukiclus doctor --source sample --engine ase-md \
   Shermo parity、外部验证、更特殊的标准态变体和 ensemble 热化学行为仍暂缓。
 - `generate gentor` 已支持显式 torsion 列表、简单非环 rotatable-bond 自动识
   别、第一版 chemical rotor 过滤、固定 seed、碰撞过滤和可选的轻量距离指纹去
-  重。`generate genmer` 已有第一版刚体片段装配 MVP。金属/芳香边界转子识别与
-  更丰富的 `genmer` 放置/去重控制仍暂缓。
+  重。`generate genmer` 已有第一版刚体片段装配 MVP 和可选轻量装配去重。金属/
+  芳香边界转子识别、更丰富的 `genmer` 放置控制和对称感知装配去重仍暂缓。
 - MAPLE 因仍在早期快速变化中，暂缓实现。

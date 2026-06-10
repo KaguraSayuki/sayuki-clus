@@ -316,6 +316,8 @@ fn cli_generate_genmer_writes_reproducible_assemblies_and_report() {
             "6.0",
             "--min-distance",
             "0.1",
+            "--dedup-thresh",
+            "0.000001",
             "--report",
             "genmer-report.txt",
         ])
@@ -325,16 +327,19 @@ fn cli_generate_genmer_writes_reproducible_assemblies_and_report() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Genmer generated 3 assembly frame"));
     assert!(stdout.contains("Fragments: 2 type"));
+    assert!(stdout.contains("rejected_geometry_duplicate=0"));
     assert!(stdout.contains("Wrote traj.xyz"));
 
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert_eq!(traj.matches("generator=genmer").count(), 3);
     assert!(traj.contains("genmer_total_copies=3"));
+    assert!(traj.contains("genmer_dedup_thresh=0.000001"));
     assert!(traj.contains("\nCl "));
 
     let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
     assert!(report.contains("SayukiClus genmer report"));
     assert!(report.contains("copies=2 atoms=1"));
+    assert!(report.contains("dedup_threshold: 0.000001"));
 
     let repeat = Command::new(bin())
         .current_dir(&dir)
@@ -359,6 +364,8 @@ fn cli_generate_genmer_writes_reproducible_assemblies_and_report() {
             "6.0",
             "--min-distance",
             "0.1",
+            "--dedup-thresh",
+            "0.000001",
             "-q",
         ])
         .output()

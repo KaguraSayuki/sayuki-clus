@@ -55,11 +55,12 @@ sayukiclus generate genmer \
   -o traj.xyz \
   --count 24 \
   --seed 1 \
+  --dedup-thresh 0.05 \
   --report genmer-report.txt
 ```
 
-Metal/aromatic rotor edge cases and richer `genmer` placement/dedup controls
-are still separate future work.
+Metal/aromatic rotor edge cases, richer `genmer` placement controls, and
+symmetry-aware assembly deduplication are still separate future work.
 
 ## isostat
 

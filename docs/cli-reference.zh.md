@@ -162,7 +162,7 @@ sayukiclus generate gentor \
 `--auto-torsions` 时，SayukiClus 会从输入几何推断简单共价图，跳过环键，为每
 条非环重原子桥键选择一个 torsion，并优先用重原子作为 torsion 端点。
 `--rotor-mode chemical` 会进一步跳过短中心键、酰胺样 C-N 键和简单共轭桥
-键。金属配位、芳香体系边界和更复杂的 `genmer` 放置/去重控制仍是后续工作；
+键。金属配位、芳香体系边界和更复杂的 `genmer` 放置/对称感知去重控制仍是后续工作；
 自动启发式过宽或过窄时请继续用显式 `--torsion`。
 `--dedup-thresh` 是可选的轻量预过滤：它按排序的原子间距离指纹比较候选结构，
 适合提前丢掉明显重复的种子，但不能替代最终 `isostat` 的能量/RMSD 聚类。
@@ -185,9 +185,10 @@ sayukiclus generate gentor \
 | `-q`, `--quiet` | false | 不打印摘要。 | 批处理脚本。 |
 
 `genmer` 目前要求每个 `--fragment` 都是单帧 XYZ。它会把片段当作刚体，在立方
-盒中随机旋转和平移，拒绝低于 `--min-distance` 的片段间接触，按 fragment 顺
-序保持原子顺序，并写入 `generator=genmer` provenance。它只是种子生成器，不
-做力场优化；后续仍应交给 xTB/DFT cleanup。
+盒中随机旋转和平移，拒绝低于 `--min-distance` 的片段间接触，可用
+`--dedup-thresh` 做轻量距离指纹去重，按 fragment 顺序保持原子顺序，并写入
+`generator=genmer` provenance。它只是种子生成器，不做力场优化；后续仍应交
+给 xTB/DFT cleanup。
 
 ```bash
 sayukiclus generate genmer \
@@ -196,6 +197,7 @@ sayukiclus generate genmer \
   --count 24 \
   --box-size 10.0 \
   --min-distance 1.2 \
+  --dedup-thresh 0.05 \
   --seed 1 \
   --report genmer-report.txt
 ```
@@ -209,6 +211,7 @@ sayukiclus generate genmer \
 | `--seed <N>` | `1` | 确定性随机种子。 | 报告中记录，方便 replay。 |
 | `--box-size <A>`, `--box` | `8.0` | 随机放置立方盒边长，单位 Angstrom。 | 碰撞拒绝太多时调大。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
+| `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 高密度或多复制数装配时增加。 |
 | `--report <PATH>` | 无 | 写入 fragment、copies、尝试次数和 accepted frame。 | 正式可复现输入建议开启。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 fragment 文件和数量。 |
