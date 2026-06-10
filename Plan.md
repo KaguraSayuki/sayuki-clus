@@ -204,9 +204,14 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
   `G = E_ORCA(wB97M-V/def2-TZVPP/SMD) + Gcorr_Gaussian(PBE0/.../IEFPCM)`。
   `thermo combine` 支持 `sp_method_label` 和 `correction_method_label`，并在 comment/report
   写出 `thermo_formula_detail`。
-- [ ] `isostat` report 汇总 thermo provenance、cluster/member/weight 信息。
-- [ ] 文档明确 ORCA optfreq fallback、纯 Gaussian lazy route 和标准 production
-  route 的区别。
+- [x] `isostat` report 汇总 thermo provenance、cluster/member/weight 信息；
+  `[provenance]` 会输出 `energy_keys`、`observed_energy_keys`、thermo metadata
+  和 combine formula，`[clusters]` 会输出 member frames/energies 和
+  Boltzmann weight。
+- [x] 文档明确 ORCA optfreq fallback、纯 Gaussian lazy route 和标准 production
+  route 的区别；`docs/cli-reference.*.md`、`docs/user-guide.*.md`、
+  `docs/thermochemistry-interop.zh.md` 和 `examples/lab-production/README.zh.md`
+  都按 Gaussian optfreq + ORCA SP 为标准生产线记录。
 
 ### P5：失败恢复人话化（已并入 P2b）
 
