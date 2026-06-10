@@ -47,8 +47,19 @@ sayukiclus generate gentor \
 `workflow --source run`; `--dedup-thresh` can reject obvious distance-fingerprint
 duplicates before expensive optimization. `--rotor-mode chemical` skips short,
 amide-like, and simple conjugated central bonds during automatic torsion
-detection. Metal/aromatic edge cases and `genmer` fragment assembly are still
-separate future work.
+detection. `generate genmer` can assemble first rigid-fragment cluster seeds:
+
+```bash
+sayukiclus generate genmer \
+  --fragment water.xyz --copies 6 \
+  -o traj.xyz \
+  --count 24 \
+  --seed 1 \
+  --report genmer-report.txt
+```
+
+Metal/aromatic rotor edge cases and richer `genmer` placement/dedup controls
+are still separate future work.
 
 ## isostat
 

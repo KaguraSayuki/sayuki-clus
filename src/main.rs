@@ -1,7 +1,8 @@
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{doctor_table, run_doctor, strict_result, DoctorOptions};
 use sayuki_clus::generate::{
-    gentor_report_text, parse_torsion_spec, run_gentor, GentorOptions, RotorMode,
+    genmer_report_text, gentor_report_text, parse_torsion_spec, run_genmer, run_gentor,
+    GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
 };
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
@@ -130,13 +131,19 @@ fn print_script_help() {
 
 fn print_generate_help() {
     println!(
-        "USAGE:\n  sayukiclus generate <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  gentor                  Generate torsion conformers from explicit or auto-detected torsions\n\nEXAMPLES:\n  sayukiclus generate gentor -i input.xyz -o traj.xyz --torsion 1-2-3-4 --count 24 --seed 1\n  sayukiclus generate gentor -i input.xyz -o traj.xyz --auto-torsions --report gentor.txt\n  sayukiclus generate gentor -i input.xyz --torsion 1-2-3-4 --torsion 5-6-7-8 --report gentor.txt"
+        "USAGE:\n  sayukiclus generate <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  gentor                  Generate torsion conformers from explicit or auto-detected torsions\n  genmer                  Assemble cluster/multimer seeds from fragment XYZ files\n\nEXAMPLES:\n  sayukiclus generate gentor -i input.xyz -o traj.xyz --torsion 1-2-3-4 --count 24 --seed 1\n  sayukiclus generate gentor -i input.xyz -o traj.xyz --auto-torsions --report gentor.txt\n  sayukiclus generate genmer --fragment water.xyz --copies 6 -o traj.xyz --count 24 --seed 1"
     );
 }
 
 fn print_gentor_help() {
     println!(
         "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --rotor-mode <MODE>         Auto torsion mode: simple or chemical [default: simple]\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicates within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+    );
+}
+
+fn print_genmer_help() {
+    println!(
+        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -1691,6 +1698,7 @@ fn parse_script_write_args(args: &[String]) -> Result<ScriptWriteOptions> {
 
 enum GenerateCommand {
     Gentor(GentorOptions),
+    Genmer(GenmerOptions),
 }
 
 fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> {
@@ -1773,6 +1781,72 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
     Ok((options, quiet))
 }
 
+fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> {
+    let mut options = GenmerOptions::default();
+    let mut quiet = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_genmer_help();
+                std::process::exit(0);
+            }
+            "--fragment" | "--frag" => {
+                options.fragments.push(GenmerFragment {
+                    path: PathBuf::from(parse_value(args, &mut index, "--fragment")?),
+                    copies: 1,
+                });
+            }
+            "--copies" | "--copy" | "--fragment-count" | "--fragment-copies" => {
+                let copies = parse_usize(&parse_value(args, &mut index, "--copies")?, "--copies")?;
+                let fragment = options.fragments.last_mut().ok_or_else(|| {
+                    SayukiError::new("--copies must follow a --fragment <PATH> entry")
+                })?;
+                fragment.copies = copies;
+            }
+            "-o" | "--output" => {
+                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--count" | "-n" | "--frames" => {
+                options.count = parse_usize(&parse_value(args, &mut index, "--count")?, "--count")?
+            }
+            "--seed" => {
+                options.seed = parse_u64(&parse_value(args, &mut index, "--seed")?, "--seed")?
+            }
+            "--box-size" | "--box" => {
+                options.box_size =
+                    parse_f64(&parse_value(args, &mut index, "--box-size")?, "--box-size")?
+            }
+            "--min-distance" | "--min-dist" | "--collision-min-distance" | "--collision" => {
+                options.min_distance = parse_f64(
+                    &parse_value(args, &mut index, "--min-distance")?,
+                    "--min-distance",
+                )?
+            }
+            "--max-attempts" | "--attempts" => {
+                options.max_attempts = Some(parse_usize(
+                    &parse_value(args, &mut index, "--max-attempts")?,
+                    "--max-attempts",
+                )?)
+            }
+            "--report" | "--report-output" => {
+                options.report_path =
+                    Some(PathBuf::from(parse_value(args, &mut index, "--report")?))
+            }
+            "--dry-run" => options.dry_run = true,
+            "-q" | "--quiet" => quiet = true,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown generate genmer option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    Ok((options, quiet))
+}
+
 fn parse_generate_args(args: &[String]) -> Result<(GenerateCommand, bool)> {
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
         print_generate_help();
@@ -1782,6 +1856,10 @@ fn parse_generate_args(args: &[String]) -> Result<(GenerateCommand, bool)> {
         "gentor" | "torsion" | "torsions" => {
             let (options, quiet) = parse_generate_gentor_args(&args[1..])?;
             Ok((GenerateCommand::Gentor(options), quiet))
+        }
+        "genmer" | "cluster" | "assemble" => {
+            let (options, quiet) = parse_generate_genmer_args(&args[1..])?;
+            Ok((GenerateCommand::Genmer(options), quiet))
         }
         other => Err(SayukiError::new(format!(
             "unknown generate subcommand: {}",
@@ -2217,6 +2295,43 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                     );
                     if result.report_path.is_some() {
                         print!("{}", gentor_report_text(&result));
+                    }
+                } else {
+                    println!("Wrote {}", result.output_path.display());
+                    if let Some(path) = result.report_path {
+                        println!("Wrote report {}", path.display());
+                    }
+                }
+            }
+        }
+        GenerateCommand::Genmer(options) => {
+            let result = run_genmer(&options)?;
+            if !quiet {
+                println!("Genmer generated {} assembly frame(s)", result.frame_count);
+                println!(
+                    "Fragments: {} type(s), {} total copies",
+                    result.fragments.len(),
+                    result
+                        .fragments
+                        .iter()
+                        .map(|fragment| fragment.copies)
+                        .sum::<usize>()
+                );
+                println!(
+                    "Seed: {}, box_size={} Angstrom, min_distance={} Angstrom",
+                    result.seed, result.box_size, result.min_distance
+                );
+                println!(
+                    "Attempts: {}, rejected_collision={}",
+                    result.attempts, result.rejected_collisions
+                );
+                if result.dry_run {
+                    println!(
+                        "Dry run only; genmer output would write {}",
+                        result.output_path.display()
+                    );
+                    if result.report_path.is_some() {
+                        print!("{}", genmer_report_text(&result));
                     }
                 } else {
                     println!("Wrote {}", result.output_path.display());

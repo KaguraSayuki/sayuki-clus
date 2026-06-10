@@ -5,13 +5,13 @@
 生成器应该是独立模块，不能塞进 `run.rs` 或 backend adapter。第一版显式
 torsion 的 `generate gentor` 已实现，并已有 opt-in 的简单非环 rotatable-bond
 自动识别、第一版 chemical rotor 过滤和轻量距离指纹去重；后续仍按本文件边界
-推进金属/芳香边界转子识别和 `genmer`。
+推进金属/芳香边界转子识别和更完整的 `genmer`。
 
 ## 总目标
 
 - [x] `gentor`-like：从单个分子或片段生成初始构象集合，v1 支持显式 torsion
   列表。
-- [ ] `genmer`-like：从多个片段生成团簇、多聚体、主客体或溶剂化初始结构。
+- [x] `genmer`-like：从多个片段生成第一版团簇/多聚体初始结构。
 - [x] 输出统一为 multi-frame `traj.xyz`，交给 `run`、`sample` 或 `isostat`。
 - [x] 已实现的随机过程必须支持固定 seed，保证任务可复现。
 
@@ -75,26 +75,27 @@ sayukiclus generate gentor \
 
 候选输入：
 
-- [ ] 一个或多个片段 XYZ。
-- [ ] 每个片段的数量。
+- [x] 一个或多个片段 XYZ。
+- [x] 每个片段的数量：`--copies`。
 - [ ] 盒子、球壳或距离范围。
 - [ ] 主体/客体固定规则。
-- [ ] 片段间最小距离。
-- [ ] 最大尝试次数。
-- [ ] 随机 seed。
+- [x] 第一版立方盒边长：`--box-size`。
+- [x] 片段间最小距离：`--min-distance`。
+- [x] 最大尝试次数：`--max-attempts`。
+- [x] 随机 seed。
 
 候选输出：
 
-- [ ] `traj.xyz`
-- [ ] `assembly-report.txt`
-- [ ] comment 中记录 `source=genmer-like`、`seed`、`fragment_count`
+- [x] `traj.xyz`
+- [x] `assembly-report.txt`
+- [x] comment 中记录 `generator=genmer`、`seed`、fragment/copy metadata
 
 需要解决的问题：
 
-- [ ] 片段刚体随机平移和旋转。
-- [ ] 碰撞检查和最小距离检查。
+- [x] 片段刚体随机平移和旋转。
+- [x] 碰撞检查和最小距离检查。
 - [ ] 可选中心片段固定。
-- [ ] 多组分数量约束。
+- [x] 多组分数量约束的第一版：每个 `--fragment` 后用 `--copies`。
 - [ ] 近似对称或重复装配去重。
 - [ ] 大体系输出数量控制。
 
@@ -112,7 +113,7 @@ CLI 形状待定：
 
 ```bash
 sayukiclus generate gentor -i input.xyz -o traj.xyz --seed 1
-sayukiclus generate genmer --fragment a.xyz --fragment b.xyz -o traj.xyz --seed 1
+sayukiclus generate genmer --fragment a.xyz --copies 2 --fragment b.xyz --copies 1 -o traj.xyz --seed 1
 ```
 
 ## 实现顺序
@@ -121,6 +122,7 @@ sayukiclus generate genmer --fragment a.xyz --fragment b.xyz -o traj.xyz --seed 
 - [x] Phase G2：加入简单非环 rotatable bond detection。
 - [x] Phase G3a：加入可选 chemical rotor mode 和轻量距离指纹去重。
 - [ ] Phase G3b：继续改进金属、芳香体系边界和更细的化学规则。
-- [ ] Phase G4：实现单中心多片段 `genmer` prototype。
-- [ ] Phase G5：加入多片段数量约束、seed replay 和 assembly report。
+- [x] Phase G4：实现多片段 `genmer` prototype。
+- [x] Phase G5a：加入多片段数量约束、seed replay 和 assembly report。
+- [ ] Phase G5b：加入 fixed host/guest、复杂区域、重复装配去重和大体系控制。
 - [ ] Phase G6：和 `workflow` 连接为 `generate -> run -> isostat`。

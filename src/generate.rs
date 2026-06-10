@@ -1,6 +1,6 @@
 use crate::xyz::{read_xyz, write_xyz, Atom, Frame};
 use crate::{Result, SayukiError};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -126,6 +126,71 @@ pub struct GentorResult {
     pub rotor_mode: RotorMode,
     pub torsions: Vec<Torsion>,
     pub records: Vec<GentorFrameRecord>,
+    pub dry_run: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct GenmerFragment {
+    pub path: PathBuf,
+    pub copies: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct GenmerOptions {
+    pub fragments: Vec<GenmerFragment>,
+    pub output_path: PathBuf,
+    pub report_path: Option<PathBuf>,
+    pub count: usize,
+    pub seed: u64,
+    pub box_size: f64,
+    pub min_distance: f64,
+    pub max_attempts: Option<usize>,
+    pub dry_run: bool,
+}
+
+impl Default for GenmerOptions {
+    fn default() -> Self {
+        Self {
+            fragments: Vec::new(),
+            output_path: PathBuf::from("traj.xyz"),
+            report_path: None,
+            count: 24,
+            seed: 1,
+            box_size: 8.0,
+            min_distance: 1.2,
+            max_attempts: None,
+            dry_run: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct GenmerFragmentRecord {
+    pub path: PathBuf,
+    pub copies: usize,
+    pub atoms: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct GenmerFrameRecord {
+    pub output_index: usize,
+    pub attempt: usize,
+    pub atom_count: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct GenmerResult {
+    pub output_path: PathBuf,
+    pub report_path: Option<PathBuf>,
+    pub requested_count: usize,
+    pub frame_count: usize,
+    pub attempts: usize,
+    pub rejected_collisions: usize,
+    pub seed: u64,
+    pub box_size: f64,
+    pub min_distance: f64,
+    pub fragments: Vec<GenmerFragmentRecord>,
+    pub records: Vec<GenmerFrameRecord>,
     pub dry_run: bool,
 }
 
@@ -346,6 +411,118 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
     lines.join("\n")
 }
 
+pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
+    validate_genmer_options(options)?;
+    let loaded = load_genmer_fragments(options)?;
+    let fragment_records = loaded
+        .iter()
+        .map(|fragment| GenmerFragmentRecord {
+            path: fragment.path.clone(),
+            copies: fragment.copies,
+            atoms: fragment.frame.atoms.len(),
+        })
+        .collect::<Vec<_>>();
+    let max_attempts = options.max_attempts.unwrap_or_else(|| options.count * 100);
+    let mut rng = DeterministicRng::new(options.seed);
+    let mut frames_out = Vec::new();
+    let mut records = Vec::new();
+    let mut rejected_collisions = 0usize;
+    let mut attempts = 0usize;
+
+    while frames_out.len() < options.count && attempts < max_attempts {
+        attempts += 1;
+        let candidate = assemble_genmer_frame(&loaded, options, &mut rng);
+        if has_genmer_collision(
+            &candidate.fragment_ids,
+            &candidate.frame,
+            options.min_distance,
+        ) {
+            rejected_collisions += 1;
+            continue;
+        }
+        let output_index = frames_out.len() + 1;
+        let mut frame = candidate.frame;
+        frame.comment = genmer_comment(output_index, options, &loaded, &frame);
+        records.push(GenmerFrameRecord {
+            output_index,
+            attempt: attempts,
+            atom_count: frame.atoms.len(),
+        });
+        frames_out.push(frame);
+    }
+
+    if frames_out.len() != options.count {
+        return Err(SayukiError::new(format!(
+            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}; increase --max-attempts, reduce --count, increase --box-size, or loosen --min-distance",
+            frames_out.len(),
+            options.count,
+            max_attempts,
+            rejected_collisions
+        )));
+    }
+
+    let result = GenmerResult {
+        output_path: options.output_path.clone(),
+        report_path: options.report_path.clone(),
+        requested_count: options.count,
+        frame_count: frames_out.len(),
+        attempts,
+        rejected_collisions,
+        seed: options.seed,
+        box_size: options.box_size,
+        min_distance: options.min_distance,
+        fragments: fragment_records,
+        records,
+        dry_run: options.dry_run,
+    };
+
+    if !options.dry_run {
+        let output_items = frames_out
+            .into_iter()
+            .map(|frame| (frame, None))
+            .collect::<Vec<_>>();
+        write_xyz(&options.output_path, &output_items)?;
+        if let Some(path) = &options.report_path {
+            write_report(path, &genmer_report_text(&result))?;
+        }
+    }
+
+    Ok(result)
+}
+
+pub fn genmer_report_text(result: &GenmerResult) -> String {
+    let mut lines = vec![
+        "SayukiClus genmer report".to_string(),
+        format!("output: {}", result.output_path.display()),
+        format!("requested_frames: {}", result.requested_count),
+        format!("accepted_frames: {}", result.frame_count),
+        format!("attempts: {}", result.attempts),
+        format!("rejected_collision: {}", result.rejected_collisions),
+        format!("seed: {}", result.seed),
+        format!("box_size: {:.6}", result.box_size),
+        format!("min_distance: {:.6}", result.min_distance),
+        "fragments:".to_string(),
+    ];
+    for (idx, fragment) in result.fragments.iter().enumerate() {
+        lines.push(format!(
+            "  fragment={} path={} copies={} atoms={}",
+            idx + 1,
+            fragment.path.display(),
+            fragment.copies,
+            fragment.atoms
+        ));
+    }
+    lines.push("frames:".to_string());
+    for record in &result.records {
+        lines.push(format!(
+            "  frame={} attempt={} atoms={}",
+            record.output_index, record.attempt, record.atom_count
+        ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
 fn write_report(path: &Path, text: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -354,6 +531,20 @@ fn write_report(path: &Path, text: &str) -> Result<()> {
     }
     fs::write(path, text)?;
     Ok(())
+}
+
+#[derive(Clone, Debug)]
+struct LoadedGenmerFragment {
+    path: PathBuf,
+    copies: usize,
+    frame: Frame,
+    centroid: [f64; 3],
+}
+
+#[derive(Clone, Debug)]
+struct GenmerCandidate {
+    frame: Frame,
+    fragment_ids: Vec<usize>,
 }
 
 fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
@@ -389,6 +580,235 @@ fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
         return Err(SayukiError::new("--angle-step produced no angle bins"));
     }
     Ok(())
+}
+
+fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
+    if options.fragments.is_empty() {
+        return Err(SayukiError::new(
+            "generate genmer requires at least one --fragment <XYZ>",
+        ));
+    }
+    if options.count == 0 {
+        return Err(SayukiError::new("--count must be greater than zero"));
+    }
+    if !options.box_size.is_finite() || options.box_size <= 0.0 {
+        return Err(SayukiError::new("--box-size must be greater than zero"));
+    }
+    if !options.min_distance.is_finite() || options.min_distance < 0.0 {
+        return Err(SayukiError::new(
+            "--min-distance must be a non-negative number",
+        ));
+    }
+    if let Some(max_attempts) = options.max_attempts {
+        if max_attempts < options.count {
+            return Err(SayukiError::new(
+                "--max-attempts must be at least as large as --count",
+            ));
+        }
+    }
+    for fragment in &options.fragments {
+        if fragment.copies == 0 {
+            return Err(SayukiError::new(format!(
+                "fragment {} has zero copies",
+                fragment.path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn load_genmer_fragments(options: &GenmerOptions) -> Result<Vec<LoadedGenmerFragment>> {
+    let mut loaded = Vec::new();
+    for fragment in &options.fragments {
+        let frames = read_xyz(&fragment.path, None)?;
+        if frames.len() != 1 {
+            return Err(SayukiError::new(format!(
+                "generate genmer expects fragment {} to contain exactly one frame, got {}",
+                fragment.path.display(),
+                frames.len()
+            )));
+        }
+        let frame = frames.into_iter().next().unwrap();
+        if frame.atoms.is_empty() {
+            return Err(SayukiError::new(format!(
+                "generate genmer fragment {} contains no atoms",
+                fragment.path.display()
+            )));
+        }
+        loaded.push(LoadedGenmerFragment {
+            path: fragment.path.clone(),
+            copies: fragment.copies,
+            centroid: frame_centroid(&frame),
+            frame,
+        });
+    }
+    Ok(loaded)
+}
+
+fn assemble_genmer_frame(
+    fragments: &[LoadedGenmerFragment],
+    options: &GenmerOptions,
+    rng: &mut DeterministicRng,
+) -> GenmerCandidate {
+    let mut atoms = Vec::new();
+    let mut fragment_ids = Vec::new();
+    let mut fragment_instance = 0usize;
+    let half_box = options.box_size / 2.0;
+    for fragment in fragments {
+        for _ in 0..fragment.copies {
+            fragment_instance += 1;
+            let angles = [
+                rng.next_f64() * 360.0,
+                rng.next_f64() * 360.0,
+                rng.next_f64() * 360.0,
+            ];
+            let translation = [
+                rng.next_range(-half_box, half_box),
+                rng.next_range(-half_box, half_box),
+                rng.next_range(-half_box, half_box),
+            ];
+            for atom in &fragment.frame.atoms {
+                atoms.push(transform_fragment_atom(
+                    atom,
+                    fragment.centroid,
+                    angles,
+                    translation,
+                ));
+                fragment_ids.push(fragment_instance);
+            }
+        }
+    }
+    GenmerCandidate {
+        frame: Frame {
+            atoms,
+            comment: String::new(),
+            source_index: 0,
+            energy_hartree: None,
+            charge: genmer_charge(fragments),
+            multiplicity: genmer_multiplicity(fragments),
+            metadata: HashMap::new(),
+        },
+        fragment_ids,
+    }
+}
+
+fn transform_fragment_atom(
+    atom: &Atom,
+    centroid: [f64; 3],
+    angles_deg: [f64; 3],
+    translation: [f64; 3],
+) -> Atom {
+    let point = [
+        atom.x - centroid[0],
+        atom.y - centroid[1],
+        atom.z - centroid[2],
+    ];
+    let rotated = rotate_euler(point, angles_deg);
+    Atom {
+        symbol: atom.symbol.clone(),
+        x: rotated[0] + translation[0],
+        y: rotated[1] + translation[1],
+        z: rotated[2] + translation[2],
+        extra: atom.extra.clone(),
+    }
+}
+
+fn rotate_euler(point: [f64; 3], angles_deg: [f64; 3]) -> [f64; 3] {
+    let [ax, ay, az] = angles_deg.map(f64::to_radians);
+    let (sin_x, cos_x) = ax.sin_cos();
+    let (sin_y, cos_y) = ay.sin_cos();
+    let (sin_z, cos_z) = az.sin_cos();
+
+    let after_x = [
+        point[0],
+        point[1] * cos_x - point[2] * sin_x,
+        point[1] * sin_x + point[2] * cos_x,
+    ];
+    let after_y = [
+        after_x[0] * cos_y + after_x[2] * sin_y,
+        after_x[1],
+        -after_x[0] * sin_y + after_x[2] * cos_y,
+    ];
+    [
+        after_y[0] * cos_z - after_y[1] * sin_z,
+        after_y[0] * sin_z + after_y[1] * cos_z,
+        after_y[2],
+    ]
+}
+
+fn frame_centroid(frame: &Frame) -> [f64; 3] {
+    let mut sum = [0.0, 0.0, 0.0];
+    for atom in &frame.atoms {
+        sum[0] += atom.x;
+        sum[1] += atom.y;
+        sum[2] += atom.z;
+    }
+    let count = frame.atoms.len() as f64;
+    [sum[0] / count, sum[1] / count, sum[2] / count]
+}
+
+fn has_genmer_collision(fragment_ids: &[usize], frame: &Frame, min_distance: f64) -> bool {
+    if min_distance <= 0.0 {
+        return false;
+    }
+    for left in 0..frame.atoms.len() {
+        for right in (left + 1)..frame.atoms.len() {
+            if fragment_ids[left] == fragment_ids[right] {
+                continue;
+            }
+            if distance(&frame.atoms[left], &frame.atoms[right]) < min_distance {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn genmer_charge(fragments: &[LoadedGenmerFragment]) -> Option<i32> {
+    let mut total = 0i32;
+    for fragment in fragments {
+        let charge = fragment.frame.charge?;
+        total += charge * fragment.copies as i32;
+    }
+    Some(total)
+}
+
+fn genmer_multiplicity(fragments: &[LoadedGenmerFragment]) -> Option<i32> {
+    let all_closed_shell = fragments.iter().all(|fragment| {
+        fragment.frame.multiplicity == Some(1)
+            || (fragment.frame.multiplicity.is_none() && fragment.frame.charge.is_none())
+    });
+    all_closed_shell.then_some(1)
+}
+
+fn genmer_comment(
+    index: usize,
+    options: &GenmerOptions,
+    fragments: &[LoadedGenmerFragment],
+    frame: &Frame,
+) -> String {
+    let fragment_summary = fragments
+        .iter()
+        .enumerate()
+        .map(|(idx, fragment)| format!("{}:{}x", idx + 1, fragment.copies))
+        .collect::<Vec<_>>()
+        .join(",");
+    let spin_prefix = frame
+        .charge
+        .zip(frame.multiplicity)
+        .map(|(charge, multiplicity)| format!("{} {} ", charge, multiplicity))
+        .unwrap_or_default();
+    format!(
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}",
+        spin_prefix,
+        index,
+        options.seed,
+        fragment_summary,
+        fragments.len(),
+        fragments.iter().map(|fragment| fragment.copies).sum::<usize>(),
+        options.box_size,
+        options.min_distance
+    )
 }
 
 fn validate_torsion_combinations(options: &GentorOptions, torsion_count: usize) -> Result<()> {
@@ -905,6 +1325,15 @@ impl DeterministicRng {
     fn next_usize(&mut self, upper: usize) -> usize {
         (self.next_u64() % upper as u64) as usize
     }
+
+    fn next_f64(&mut self) -> f64 {
+        let value = self.next_u64() >> 11;
+        value as f64 / ((1u64 << 53) as f64)
+    }
+
+    fn next_range(&mut self, min: f64, max: f64) -> f64 {
+        min + (max - min) * self.next_f64()
+    }
 }
 
 #[cfg(test)]
@@ -943,6 +1372,14 @@ mod tests {
 
     fn ring_xyz() -> &'static str {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.4 0.0 0.0\nC 1.4 1.4 0.0\nC 0.0 1.4 0.0\n"
+    }
+
+    fn hydrogen_xyz() -> &'static str {
+        "1\n0 1\nH 0.0 0.0 0.0\n"
+    }
+
+    fn chlorine_xyz() -> &'static str {
+        "1\n0 1\nCl 0.0 0.0 0.0\n"
     }
 
     #[test]
@@ -1147,5 +1584,78 @@ mod tests {
         assert!(message.contains("rejected_geometry_duplicate=1"));
         assert!(!output.exists());
         let _ = fs::remove_file(input);
+    }
+
+    #[test]
+    fn genmer_generates_reproducible_assemblies_and_report() {
+        let hydrogen = temp_path("h.xyz");
+        let chlorine = temp_path("cl.xyz");
+        let output = temp_path("genmer-traj.xyz");
+        let repeat = temp_path("genmer-repeat.xyz");
+        let report = temp_path("genmer-report.txt");
+        fs::write(&hydrogen, hydrogen_xyz()).unwrap();
+        fs::write(&chlorine, chlorine_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: hydrogen.clone(),
+                    copies: 2,
+                },
+                GenmerFragment {
+                    path: chlorine.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            count: 3,
+            seed: 17,
+            box_size: 6.0,
+            min_distance: 0.1,
+            max_attempts: Some(100),
+            dry_run: false,
+        };
+        let result = run_genmer(&options).unwrap();
+        assert_eq!(result.frame_count, 3);
+        let frames = read_xyz(&output, None).unwrap();
+        assert_eq!(frames.len(), 3);
+        assert_eq!(frames[0].atoms.len(), 3);
+        assert_eq!(
+            frames[0]
+                .atoms
+                .iter()
+                .map(|atom| atom.symbol.as_str())
+                .collect::<Vec<_>>(),
+            ["H", "H", "Cl"]
+        );
+        assert_eq!(frames[0].charge, Some(0));
+        assert_eq!(frames[0].multiplicity, Some(1));
+        assert!(frames[0].comment.contains("generator=genmer"));
+        assert!(frames[0].comment.contains("genmer_total_copies=3"));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains("SayukiClus genmer report"));
+        assert!(report_text.contains("copies=2 atoms=1"));
+
+        let mut repeat_options = options;
+        repeat_options.output_path = repeat.clone();
+        repeat_options.report_path = None;
+        run_genmer(&repeat_options).unwrap();
+        assert_eq!(
+            fs::read_to_string(&output).unwrap(),
+            fs::read_to_string(&repeat).unwrap()
+        );
+        let _ = fs::remove_file(hydrogen);
+        let _ = fs::remove_file(chlorine);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(repeat);
+        let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_rejects_missing_fragments() {
+        let error = run_genmer(&GenmerOptions::default()).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("requires at least one --fragment"));
     }
 }

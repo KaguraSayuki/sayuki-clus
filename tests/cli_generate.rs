@@ -16,6 +16,14 @@ fn amide_xyz() -> &'static str {
     "4\n0 1\nO 0.0 0.0 0.0\nC 1.23 0.0 0.0\nN 2.56 0.0 0.0\nC 3.98 0.3 0.0\n"
 }
 
+fn hydrogen_xyz() -> &'static str {
+    "1\n0 1\nH 0.0 0.0 0.0\n"
+}
+
+fn chlorine_xyz() -> &'static str {
+    "1\n0 1\nCl 0.0 0.0 0.0\n"
+}
+
 #[test]
 fn cli_generate_gentor_writes_reproducible_traj_and_report() {
     let dir = temp_dir("cli-generate-gentor");
@@ -276,5 +284,103 @@ fn cli_generate_gentor_requires_torsion_list() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("requires at least one --torsion"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_genmer_writes_reproducible_assemblies_and_report() {
+    let dir = temp_dir("cli-generate-genmer");
+    fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();
+    fs::write(dir.join("cl.xyz"), chlorine_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "genmer",
+            "--fragment",
+            "h.xyz",
+            "--copies",
+            "2",
+            "--fragment",
+            "cl.xyz",
+            "--copies",
+            "1",
+            "-o",
+            "traj.xyz",
+            "--count",
+            "3",
+            "--seed",
+            "17",
+            "--box-size",
+            "6.0",
+            "--min-distance",
+            "0.1",
+            "--report",
+            "genmer-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Genmer generated 3 assembly frame"));
+    assert!(stdout.contains("Fragments: 2 type"));
+    assert!(stdout.contains("Wrote traj.xyz"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert_eq!(traj.matches("generator=genmer").count(), 3);
+    assert!(traj.contains("genmer_total_copies=3"));
+    assert!(traj.contains("\nCl "));
+
+    let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("SayukiClus genmer report"));
+    assert!(report.contains("copies=2 atoms=1"));
+
+    let repeat = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "genmer",
+            "--fragment",
+            "h.xyz",
+            "--copies",
+            "2",
+            "--fragment",
+            "cl.xyz",
+            "--copies",
+            "1",
+            "-o",
+            "traj-repeat.xyz",
+            "--count",
+            "3",
+            "--seed",
+            "17",
+            "--box-size",
+            "6.0",
+            "--min-distance",
+            "0.1",
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert!(repeat.status.success());
+    assert_eq!(
+        fs::read_to_string(dir.join("traj.xyz")).unwrap(),
+        fs::read_to_string(dir.join("traj-repeat.xyz")).unwrap()
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_genmer_requires_fragments() {
+    let dir = temp_dir("cli-generate-genmer-missing-fragments");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["generate", "genmer", "-o", "traj.xyz"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("requires at least one --fragment"));
     let _ = fs::remove_dir_all(dir);
 }

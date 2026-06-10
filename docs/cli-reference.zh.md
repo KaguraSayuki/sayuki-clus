@@ -139,11 +139,11 @@ SAYUKICLUS_SKIP_DOCTOR=1 ./run-sayuki.sh --dry-run
 
 ## `generate`
 
-`generate` 用来在昂贵的后端计算前生成初始 multi-frame XYZ。当前第一版子命令
-是 `gentor`：一个小型 Molclus 风格扭转构象生成器，支持用户显式给出的 torsion
-列表，也支持 opt-in 的简单 rotatable-bond 自动识别。它不会调用 xTB、ORCA、
-Gaussian、CREST 或 ASE；生成的 `traj.xyz` 后续交给 `run` 或
-`workflow --source run`。
+`generate` 用来在昂贵的后端计算前生成初始 multi-frame XYZ。`gentor` 是一个
+小型 Molclus 风格扭转构象生成器，支持用户显式给出的 torsion 列表，也支持
+opt-in 的自动 torsion 识别。`genmer` 是第一版 Molclus 风格片段/团簇种子装配器。
+这些 generator 不会调用 xTB、ORCA、Gaussian、CREST 或 ASE；生成的 `traj.xyz`
+后续交给 `run` 或 `workflow --source run`。
 
 ```bash
 sayukiclus generate gentor \
@@ -162,8 +162,8 @@ sayukiclus generate gentor \
 `--auto-torsions` 时，SayukiClus 会从输入几何推断简单共价图，跳过环键，为每
 条非环重原子桥键选择一个 torsion，并优先用重原子作为 torsion 端点。
 `--rotor-mode chemical` 会进一步跳过短中心键、酰胺样 C-N 键和简单共轭桥
-键。金属配位、芳香体系边界和完整 `genmer` 片段装配仍是后续工作；自动启发式
-过宽或过窄时请继续用显式 `--torsion`。
+键。金属配位、芳香体系边界和更复杂的 `genmer` 放置/去重控制仍是后续工作；
+自动启发式过宽或过窄时请继续用显式 `--torsion`。
 `--dedup-thresh` 是可选的轻量预过滤：它按排序的原子间距离指纹比较候选结构，
 适合提前丢掉明显重复的种子，但不能替代最终 `isostat` 的能量/RMSD 聚类。
 
@@ -182,6 +182,36 @@ sayukiclus generate gentor \
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 碰撞过滤丢弃太多时增加。 |
 | `--report <PATH>` | 无 | 写入 seed、torsion、尝试次数和接受角度。 | 正式可复现输入建议开启。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 torsion 列表和碰撞阈值。 |
+| `-q`, `--quiet` | false | 不打印摘要。 | 批处理脚本。 |
+
+`genmer` 目前要求每个 `--fragment` 都是单帧 XYZ。它会把片段当作刚体，在立方
+盒中随机旋转和平移，拒绝低于 `--min-distance` 的片段间接触，按 fragment 顺
+序保持原子顺序，并写入 `generator=genmer` provenance。它只是种子生成器，不
+做力场优化；后续仍应交给 xTB/DFT cleanup。
+
+```bash
+sayukiclus generate genmer \
+  --fragment water.xyz --copies 6 \
+  -o traj.xyz \
+  --count 24 \
+  --box-size 10.0 \
+  --min-distance 1.2 \
+  --seed 1 \
+  --report genmer-report.txt
+```
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--fragment <PATH>`, `--frag` | 必填 | 单帧 fragment XYZ；可重复传入多个片段类型。 | 用已经整理好原子顺序的片段。 |
+| `--copies <N>`, `--fragment-count` | 最近一个 fragment 默认为 `1` | 前一个 `--fragment` 的复制数量。 | 多组分体系中紧跟在对应 fragment 后使用，避免歧义。 |
+| `-o`, `--output <PATH>` | `traj.xyz` | 生成的 multi-frame assembly XYZ。 | 交给 xTB 预筛或其他 cleanup 阶段。 |
+| `--count <N>`, `-n`, `--frames` | `24` | 要写出的 accepted assembly 数。 | smoke 先用小值。 |
+| `--seed <N>` | `1` | 确定性随机种子。 | 报告中记录，方便 replay。 |
+| `--box-size <A>`, `--box` | `8.0` | 随机放置立方盒边长，单位 Angstrom。 | 碰撞拒绝太多时调大。 |
+| `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
+| `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 高密度或多复制数装配时增加。 |
+| `--report <PATH>` | 无 | 写入 fragment、copies、尝试次数和 accepted frame。 | 正式可复现输入建议开启。 |
+| `--dry-run` | false | 验证和计划，不写输出。 | 检查 fragment 文件和数量。 |
 | `-q`, `--quiet` | false | 不打印摘要。 | 批处理脚本。 |
 
 ## `isostat`

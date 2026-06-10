@@ -331,6 +331,7 @@ now; use ASE scripts as the stable bridge to early MLFF tooling.
 | --- | --- | --- |
 | You already have an optimized ensemble. | `isostat` | It only clusters, filters, and reports. |
 | You have one 3D structure and torsions to explore. | `generate gentor` | It writes a reproducible `traj.xyz` from explicit, simple auto-detected, or first-pass chemically filtered torsions before any backend run. |
+| You have fragments for a small cluster or multimer seed. | `generate genmer` | It writes reproducible rigid-fragment assembly seeds before xTB/DFT cleanup. |
 | You have many input frames that each need optimization or single points. | `run` | It creates one frame directory per structure and collects results. |
 | You have one starting structure and want conformer sampling. | `sample` | It calls CREST or an ASE-MD sampler once and collects sampled structures. |
 | You want a repeatable one-command pipeline. | `workflow` | It chains `run -> isostat` or `sample -> isostat`. |
@@ -655,6 +656,7 @@ on the server and do not have input files ready yet.
 - `generate gentor` now covers explicit torsion-list generation, simple
   non-ring rotatable-bond detection, first-pass chemical rotor filtering, fixed
   seeds, collision filtering, and optional light distance-fingerprint duplicate
-  filtering. Metal/aromatic rotor edge cases and Molclus `genmer`-style
-  fragment assembly are still deferred.
+  filtering. `generate genmer` now has a first rigid-fragment assembly MVP.
+  Metal/aromatic rotor edge cases and richer `genmer` placement/dedup controls
+  are still deferred.
 - MAPLE support is deferred while MAPLE is still changing quickly.

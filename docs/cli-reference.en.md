@@ -145,10 +145,11 @@ Write options:
 ## `generate`
 
 `generate` creates initial multi-frame XYZ files before any expensive backend
-calculation. The first implemented subcommand is `gentor`, a small
-Molclus-style torsion generator that uses explicit torsions or opt-in simple
-rotatable-bond detection. It does not call xTB, ORCA, Gaussian, CREST, or ASE;
-feed its `traj.xyz` into `run` or `workflow --source run`.
+calculation. `gentor` is a small Molclus-style torsion generator that uses
+explicit torsions or opt-in auto-detected torsions. `genmer` is a first
+Molclus-style fragment assembler for cluster/multimer seeds. These generators
+do not call xTB, ORCA, Gaussian, CREST, or ASE; feed their `traj.xyz` into
+`run` or `workflow --source run`.
 
 ```bash
 sayukiclus generate gentor \
@@ -168,10 +169,9 @@ SayukiClus rotates the side containing the fourth atom. With `--auto-torsions`,
 SayukiClus infers a simple covalent graph, skips ring bonds, picks one torsion
 per non-ring heavy-atom bridge bond, and prefers heavy atoms as torsion
 endpoints. `--rotor-mode chemical` additionally skips short central bonds,
-amide-like C-N bonds, and simple conjugated bridge bonds. Metal coordination,
-aromatic edge cases, and full `genmer`-style fragment assembly are still future
-work; use explicit `--torsion` entries when the automatic heuristic is too
-broad or too conservative.
+amide-like C-N bonds, and simple conjugated bridge bonds. Metal coordination
+and aromatic edge cases are still future work; use explicit `--torsion` entries
+when the automatic heuristic is too broad or too conservative.
 `--dedup-thresh` is an optional light prefilter based on sorted interatomic
 distance fingerprints. It is useful for avoiding obvious duplicate seeds, but
 it is not a replacement for the final `isostat` energy/RMSD clustering step.
@@ -191,6 +191,37 @@ it is not a replacement for the final `isostat` energy/RMSD clustering step.
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase when collision filtering rejects too many frames. |
 | `--report <PATH>` | none | Write a generator report with seed, torsions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
 | `--dry-run` | false | Validate and plan without writing output. | Check torsion lists and collision settings. |
+| `-q`, `--quiet` | false | Suppress summary output. | Use in scripts. |
+
+`genmer` currently expects each `--fragment` to be a single-frame XYZ. It
+places rigid fragment copies in a cubic box with random rotations/translations,
+rejects inter-fragment contacts below `--min-distance`, preserves atom order by
+fragment order, and writes `generator=genmer` provenance. It is a seed
+generator, not a force-field optimizer; run xTB/DFT cleanup afterwards.
+
+```bash
+sayukiclus generate genmer \
+  --fragment water.xyz --copies 6 \
+  -o traj.xyz \
+  --count 24 \
+  --box-size 10.0 \
+  --min-distance 1.2 \
+  --seed 1 \
+  --report genmer-report.txt
+```
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `--fragment <PATH>`, `--frag` | required | Single-frame fragment XYZ. Repeat for multiple fragment types. | Put fragments in the atom order you want preserved in each generated frame. |
+| `--copies <N>`, `--fragment-count` | `1` for the most recent fragment | Number of copies for the preceding `--fragment`. | Use immediately after each fragment for clear multi-component setups. |
+| `-o`, `--output <PATH>` | `traj.xyz` | Generated multi-frame assembly XYZ. | Feed into xTB prescreening or another cleanup stage. |
+| `--count <N>`, `-n`, `--frames` | `24` | Number of accepted assemblies to write. | Start small for smoke tests. |
+| `--seed <N>` | `1` | Deterministic random seed. | Record it for replay. |
+| `--box-size <A>`, `--box` | `8.0` | Side length of the random placement cube in Angstrom. | Increase when collision rejection is too high. |
+| `--min-distance <A>`, `--collision` | `1.2` | Reject inter-fragment atom pairs closer than this distance. Intra-fragment contacts are ignored. | Tighten for cleaner starts; loosen for compact clusters. |
+| `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase for dense or many-copy assemblies. |
+| `--report <PATH>` | none | Write an assembly report with fragments, copies, attempts, and accepted frames. | Recommended for reproducible production inputs. |
+| `--dry-run` | false | Validate and plan without writing output. | Check fragment files and counts. |
 | `-q`, `--quiet` | false | Suppress summary output. | Use in scripts. |
 
 ## `isostat`

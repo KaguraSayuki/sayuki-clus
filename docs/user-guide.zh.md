@@ -320,6 +320,7 @@ ASE 也可以作为采样桥接点：把 `[sample].engine` 设成 `ase-md`，并
 | --- | --- | --- |
 | 已经有优化后的构象集合。 | `isostat` | 只需要聚类、筛选和报告。 |
 | 有一个 3D 起始结构，想探索 torsion。 | `generate gentor` | 在任何后端计算前，用显式、简单自动识别或第一版化学过滤的 torsion 写出可复现的 `traj.xyz`。 |
+| 有多个片段，想生成小团簇或多聚体初始种子。 | `generate genmer` | 在 xTB/DFT cleanup 前写出可复现的刚体片段装配种子。 |
 | 有很多 frame，每个都要优化或单点。 | `run` | 它会为每个结构创建工作目录并收集结果。 |
 | 有一个起始结构，想做构象采样。 | `sample` | 它调用一次 CREST 或 ASE-MD sampler 并收集采样结构。 |
 | 想用一条命令复现整个流程。 | `workflow` | 它串起 `run -> isostat` 或 `sample -> isostat`。 |
@@ -629,5 +630,6 @@ sayukiclus doctor --source sample --engine ase-md \
   Shermo parity、外部验证、更特殊的标准态变体和 ensemble 热化学行为仍暂缓。
 - `generate gentor` 已支持显式 torsion 列表、简单非环 rotatable-bond 自动识
   别、第一版 chemical rotor 过滤、固定 seed、碰撞过滤和可选的轻量距离指纹去
-  重。金属/芳香边界转子识别与 Molclus `genmer` 风格片段装配仍暂缓。
+  重。`generate genmer` 已有第一版刚体片段装配 MVP。金属/芳香边界转子识别与
+  更丰富的 `genmer` 放置/去重控制仍暂缓。
 - MAPLE 因仍在早期快速变化中，暂缓实现。

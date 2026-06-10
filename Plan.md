@@ -28,7 +28,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] `generate gentor` 已有独立实现：显式 torsion、简单自动 torsion、
   第一版 `--rotor-mode chemical`、碰撞过滤、轻量距离指纹去重、固定 seed、
   `traj.xyz` 和 report。
-- [ ] `generate genmer` 尚未实现。
+- [x] `generate genmer` 已有最小原型：多片段 XYZ、copies、随机刚体放置、
+  片段间碰撞过滤、固定 seed、`traj.xyz` 和 report。
 - [x] MLFF 方向已经启动：已有通用 ASE bridge 和 ASE-MD sampling bridge。
 - [ ] MAPLE backend 继续暂缓，等 MAPLE CLI 接口稳定后再落地。
 - [x] 用户体验方向已经转为 config-first：`sayuki.toml` 是持久任务文件，
@@ -38,8 +39,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 
 1. [ ] 回到真实服务器补 ASE backend 和 ASE-MD sample smoke，并更新
    `docs/server-validation.*`。
-2. [ ] 继续 generator 工作：先做 `generate genmer` 最小原型，再补金属/芳香
-   边界的 rotor perception。
+2. [ ] 继续 generator 工作：补 `generate genmer` 的复杂放置约束、重复装配去重，
+   再补金属/芳香边界的 rotor perception。
 3. [ ] 补 CREST 3 TOML 和 `--crest-cinp` 在真实 CREST 上的 smoke 记录。
 4. [ ] 补 CREGEN 分析侧的二面角 PCA + k-Means helper。
 5. [ ] 等 MAPLE CLI 稳定后，再设计 `RunBackend::Maple`、`[maple]`、
@@ -116,7 +117,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   简单共轭桥键。
 - [x] 可选轻量距离指纹去重 `--dedup-thresh` 已实现。
 - [ ] 金属配位、芳香体系边界、SMARTS 级精细规则仍待完善。
-- [ ] `generate genmer` 多片段/团簇装配未实现。
+- [x] `generate genmer` 多片段/团簇装配 MVP 已实现。
+- [ ] `genmer` 复杂放置区域、固定主体/客体规则、近似重复装配去重仍待完善。
 - [ ] 后续 generator 工作仍必须放在 `src/generate.rs` 或 `src/generate/`
   模块中，不进入 `run.rs` 或 backend adapter。
 
@@ -233,7 +235,7 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] frame-list parsing、partial rerun、append merging、workflow passthrough
   已有测试。
 - [x] dopamine 生产验证和 gentor/CREST 复测已写入文档。
-- [ ] `genmer` prototype 待实现。
+- [x] `genmer` prototype 已实现。
 
 ### Phase 8：Config-First UX
 
@@ -281,8 +283,10 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] P4b：实现 opt-in 简单自动 rotatable-bond detection。
 - [x] P4c：实现 `--dedup-thresh` 轻量距离指纹去重。
 - [x] P4d：实现第一版 `--rotor-mode chemical`。
-- [ ] P4e：回到真实服务器做 ASE smoke，再继续 metal/aromatic rotor 边界和
-  `genmer`。
+- [x] P4e：实现第一版 `generate genmer`，支持 fragment copies、随机刚体装配、
+  碰撞过滤、固定 seed 和 report。
+- [ ] P4f：回到真实服务器做 ASE smoke，再继续 metal/aromatic rotor 边界和
+  `genmer` 复杂放置/去重。
 
 ## 测试计划
 
@@ -299,7 +303,7 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [ ] Server acceptance：真实 ASE MLFF optimization smoke。
 - [ ] Server acceptance：真实 ASE sampling smoke。
 - [ ] Future MLFF smoke：fake/real MAPLE CLI。
-- [ ] Future generator tests：`genmer` seed replay、frame 数限制、碰撞过滤、
+- [x] Generator tests：`genmer` seed replay、frame 数限制、碰撞过滤、
   原子顺序保持、report/comment provenance。
 
 ## 资料来源

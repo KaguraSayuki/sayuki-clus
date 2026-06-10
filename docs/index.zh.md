@@ -32,7 +32,8 @@ release 验证、剩余生成器工作和更完整的热化学 parity。
 ## 文件约定
 
 - `traj.xyz`：`run` 的输入轨迹或候选结构；可由 `generate gentor` 根据显式、
-  简单自动识别或第一版化学过滤 torsion 生成。
+  简单自动识别或第一版化学过滤 torsion 生成，也可由 `generate genmer` 根据
+  片段装配种子生成。
 - `isomers.xyz`：`run` 得到的优化/处理后构象集合。
 - `sampled.xyz`：`sample` 得到的采样集合。
 - `cluster.xyz`：`isostat` 输出的最终聚类集合。

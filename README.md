@@ -133,7 +133,8 @@ Additional developer and roadmap notes:
 - `generate`: write initial `traj.xyz` structures; `generate gentor` supports
   explicit or auto-detected torsion lists, fixed seeds, collision filtering,
   optional chemical rotor filtering, optional distance-fingerprint duplicate
-  filtering, and reports.
+  filtering, and reports; `generate genmer` assembles first cluster/multimer
+  seeds from fragment XYZ files with fixed seed replay and collision filtering.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and
@@ -195,8 +196,8 @@ Planned or deferred:
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
 - full Shermo parity, external comparison validation, and richer temperature
   scans or weighted-ensemble thermochemistry behavior
-- deeper `gentor` rotor perception for metal/edge cases and Molclus
-  `genmer`-like fragment assembly as independent modules
+- deeper `gentor` rotor perception for metal/edge cases and richer Molclus
+  `genmer`-like placement constraints, duplicate filtering, and reports
 
 The previous Python prototype is kept under `reference/python/` for comparison
 only.
