@@ -69,13 +69,14 @@ sayukiclus script write --config sayuki.toml --output run-sayuki.sh
 ```
 
 Generate a reproducible torsion seed ensemble when you know the rotors to scan,
-or ask SayukiClus to detect simple non-ring rotors:
+or ask SayukiClus to detect simple or chemically filtered non-ring rotors:
 
 ```bash
 sayukiclus generate gentor -i input.xyz -o traj.xyz \
   --torsion 1-2-3-4 --count 24 --seed 1 --report gentor-report.txt
 sayukiclus generate gentor -i input.xyz -o traj.xyz \
-  --auto-torsions --count 24 --seed 1 --dedup-thresh 0.05 \
+  --auto-torsions --rotor-mode chemical --count 24 --seed 1 \
+  --dedup-thresh 0.05 \
   --report gentor-report.txt
 ```
 
@@ -131,7 +132,8 @@ Additional developer and roadmap notes:
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
 - `generate`: write initial `traj.xyz` structures; `generate gentor` supports
   explicit or auto-detected torsion lists, fixed seeds, collision filtering,
-  optional distance-fingerprint duplicate filtering, and reports.
+  optional chemical rotor filtering, optional distance-fingerprint duplicate
+  filtering, and reports.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and
@@ -193,7 +195,7 @@ Planned or deferred:
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
 - full Shermo parity, external comparison validation, and richer temperature
   scans or weighted-ensemble thermochemistry behavior
-- more chemically selective `gentor` rotor perception and Molclus
+- deeper `gentor` rotor perception for metal/edge cases and Molclus
   `genmer`-like fragment assembly as independent modules
 
 The previous Python prototype is kept under `reference/python/` for comparison

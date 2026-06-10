@@ -12,7 +12,7 @@ private source code.
 | --- | --- | --- | --- |
 | Directory-independent use | Traditional workflows often follow Molclus directory conventions. | Implemented. Work files live under the current `.sayukiclus/` directory. | Keep this behavior. |
 | Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`, and validated on `sayuki` with fake/xTB/ORCA/Gaussian jobs. | Keep this behavior. |
-| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions and simple auto torsion detection. `genmer` is not implemented. | Improve rotor perception and add independent `genmer`. |
+| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering, and light duplicate filtering. `genmer` is not implemented. | Improve metal/aromatic rotor edge cases and add independent `genmer`. |
 | Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, and generic command exist; xTB/ORCA/Gaussian have passed real Slurm smoke on `sayuki`. | Add real ASE smoke. |
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; CREST passed the dopamine reproduction run. | Add real ASE-MD smoke. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, and PCA reports exist. | Improve reports and recovery workflow docs. |
@@ -51,10 +51,11 @@ Implemented:
 
 SayukiClus now has a first `generate gentor` prototype for torsion-scan
 starting conformers. It supports explicit torsions and opt-in simple non-ring
-rotatable-bond detection, plus optional light distance-fingerprint duplicate
-filtering. It still does not perform chemically selective rotor perception or
-generate cluster/multimer starting structures. Generator logic stays outside
-`run.rs`.
+rotatable-bond detection, plus optional chemical rotor filtering and light
+distance-fingerprint duplicate filtering. The first chemical mode skips short
+central bonds, amide-like C-N bonds, and simple conjugated bridge bonds. It
+still does not handle metal/aromatic edge cases deeply or generate
+cluster/multimer starting structures. Generator logic stays outside `run.rs`.
 
 Planned:
 
@@ -64,7 +65,9 @@ Planned:
 - [x] Add simple automatic rotatable-bond detection for `generate gentor`.
 - [x] Add optional light distance-fingerprint duplicate filtering for
   generated seeds.
-- [ ] Improve automatic rotor perception for conjugation, amides, metals, and
+- [x] Add first chemical rotor mode for short, amide-like, and simple
+  conjugated central bonds.
+- [ ] Improve automatic rotor perception for metals, aromatic edge cases, and
   other chemically sensitive cases.
 - [ ] Implement a `genmer`-like cluster assembler as an independent module.
 

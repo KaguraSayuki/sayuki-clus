@@ -43,7 +43,7 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   validated.
 - [x] First Molclus `gentor`-like explicit torsion generator exists as
   `sayukiclus generate gentor`; simple non-ring rotor detection also exists,
-  while chemically selective rotor perception and `genmer` remain deferred
+  and first chemical rotor filtering exists, while `genmer` remains deferred
   independent generator work.
 - [x] Phase 6 MLFF backend work has started. The current order is a generic
   ASE bridge first, an ASE-MD sampling bridge second, and MAPLE later after
@@ -213,8 +213,10 @@ Current next target:
   the current explicit torsion list path as the reproducible base behavior.
 - [x] Add optional light distance-fingerprint duplicate filtering for
   `generate gentor` via `--dedup-thresh`.
-- [ ] Improve automatic rotor perception for conjugation, amides, metals, and
-  other chemically sensitive cases.
+- [x] Add first chemical rotor mode for automatic torsion detection; it skips
+  short central bonds, amide-like C-N bonds, and simple conjugated bridge bonds.
+- [ ] Continue improving automatic rotor perception for metals, aromatic edge
+  cases, and other chemically sensitive cases.
 - [ ] Add example-driven specifications for remaining generator work before
   implementing it; do not fold it into `run.rs` or `sample.rs`.
 
@@ -530,7 +532,7 @@ sayukiclus isostat --mode cregen
   after the dopamine CREST/backend/server validation work started.
 - [x] Implement simple automatic rotatable-bond detection for `generate gentor`
   after the explicit generator path.
-- [ ] Implement chemically selective rotor perception and `genmer` only after
+- [ ] Improve metal/aromatic rotor perception and implement `genmer` only after
   the current generator path has production feedback.
 
 ### Short-Term Plan: Shermo Alignment And Standard Route
@@ -554,8 +556,10 @@ sayukiclus isostat --mode cregen
   `generate gentor`.
 - [x] P4c: Add optional light distance-fingerprint duplicate filtering for
   `generate gentor`.
-- [ ] P4d: Return to real-server ASE smoke and then continue generator work
-  with chemically selective rotor perception and `genmer`.
+- [x] P4d: Add first `--rotor-mode chemical` for automatic gentor torsions,
+  skipping short, amide-like, and simple conjugated central bonds.
+- [ ] P4e: Return to real-server ASE smoke and then continue generator work
+  with metal/aromatic rotor edge cases and `genmer`.
 
 ## Test Plan
 

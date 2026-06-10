@@ -40,7 +40,8 @@ thermochemistry parity.
 ## File Conventions
 
 - `traj.xyz`: input trajectory or candidate structures for `run`; it can be
-  created by `generate gentor` from explicit or simple auto-detected torsions.
+  created by `generate gentor` from explicit, simple auto-detected, or
+  first-pass chemically filtered torsions.
 - `isomers.xyz`: optimized or processed ensemble from `run`.
 - `sampled.xyz`: sampled ensemble from `sample`.
 - `cluster.xyz`: final clustered ensemble from `isostat`.

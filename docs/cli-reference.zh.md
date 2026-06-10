@@ -150,6 +150,7 @@ sayukiclus generate gentor \
   -i input.xyz \
   -o traj.xyz \
   --auto-torsions \
+  --rotor-mode chemical \
   --count 24 \
   --seed 1 \
   --dedup-thresh 0.05 \
@@ -159,9 +160,10 @@ sayukiclus generate gentor \
 `gentor` 目前要求输入是单帧 XYZ。原子编号为 1-based。显式 torsion 的第二、
 第三个原子是中心键，SayukiClus 会旋转包含第四个原子的那一侧。使用
 `--auto-torsions` 时，SayukiClus 会从输入几何推断简单共价图，跳过环键，为每
-条非环重原子桥键选择一个 torsion，并优先用重原子作为 torsion 端点。共轭、酰
-胺、金属配位和完整 `genmer` 片段装配仍是后续工作；自动启发式过宽或过窄时请
-继续用显式 `--torsion`。
+条非环重原子桥键选择一个 torsion，并优先用重原子作为 torsion 端点。
+`--rotor-mode chemical` 会进一步跳过短中心键、酰胺样 C-N 键和简单共轭桥
+键。金属配位、芳香体系边界和完整 `genmer` 片段装配仍是后续工作；自动启发式
+过宽或过窄时请继续用显式 `--torsion`。
 `--dedup-thresh` 是可选的轻量预过滤：它按排序的原子间距离指纹比较候选结构，
 适合提前丢掉明显重复的种子，但不能替代最终 `isostat` 的能量/RMSD 聚类。
 
@@ -171,6 +173,7 @@ sayukiclus generate gentor \
 | `-o`, `--output <PATH>` | `traj.xyz` | 生成的 multi-frame XYZ。 | 交给 `run`、xTB 预筛或其他 workflow 阶段。 |
 | `--torsion <A-B-C-D>`, `--torsions` | 未设置 `--auto-torsions` 时必填 | 显式 1-based torsion；可重复，也可传逗号分隔列表。 | 从 Molclus/gentor 教程或自己的化学判断列出关键转子。 |
 | `--auto-torsions`, `--auto`, `--detect-torsions` | false | 从输入几何自动识别简单非环 rotatable bond，并追加到显式 torsion 列表后。 | 快速生成种子时使用；正式生产前检查 report。 |
+| `--rotor-mode <MODE>`, `--auto-torsion-mode` | `simple` | 自动 torsion 模式：`simple` 保留第一版非环重原子桥键启发式；`chemical` 还会跳过短键、酰胺样键和简单共轭中心键。 | 无人值守生成种子时可用 `chemical`；复现早期行为用 `simple`。 |
 | `--count <N>`, `-n`, `--frames` | `24` | 要写出的 accepted frame 数。 | 服务器 smoke 用小值；正式预筛前再增加。 |
 | `--seed <N>` | `1` | 确定性随机种子。 | 报告中记录，方便 replay。 |
 | `--angle-step <DEG>` | `60` | 扭转角网格步长，必须能整除 360。 | 粗到细可用 `120`、`90` 或 `60`。 |

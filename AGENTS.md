@@ -190,8 +190,9 @@ debugging aids, or wrapper internals.
   `--collision-min-distance`, optional distance-fingerprint duplicate filtering
   via `--dedup-thresh`, writes multi-frame `traj.xyz`, preserves atom order,
   and can write a generator report. `--auto-torsions` detects simple non-ring
-  rotatable bonds from the input geometry; chemically selective rotor
-  perception and `generate genmer` remain deferred.
+  rotatable bonds from the input geometry; `--rotor-mode chemical` skips short
+  central bonds, amide-like C-N bonds, and simple conjugated bridge bonds.
+  Metal/aromatic rotor edge cases and `generate genmer` remain deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
@@ -333,10 +334,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   specialized standard-state variants, ensemble weighting, and richer report
   provenance.
 - Keep remaining Molclus `gentor`/`genmer` parity as standalone generator work.
-  The explicit/auto simple `generate gentor` path exists with optional light
-  duplicate filtering; chemically selective rotor perception and `genmer`
-  should stay in generator modules with their own design docs, not additions to
-  `run.rs` or `sample.rs`.
+  The explicit/auto simple `generate gentor` path exists with optional chemical
+  rotor filtering and optional light duplicate filtering; metal/aromatic rotor
+  edge cases and `genmer` should stay in generator modules with their own design
+  docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
   constants, energy windows, and constrained-search warnings from the official
   CREST docs.

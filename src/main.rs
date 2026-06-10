@@ -1,6 +1,8 @@
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{doctor_table, run_doctor, strict_result, DoctorOptions};
-use sayuki_clus::generate::{gentor_report_text, parse_torsion_spec, run_gentor, GentorOptions};
+use sayuki_clus::generate::{
+    gentor_report_text, parse_torsion_spec, run_gentor, GentorOptions, RotorMode,
+};
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_isostat_mode, run_isostat, summary_table,
@@ -134,7 +136,7 @@ fn print_generate_help() {
 
 fn print_gentor_help() {
     println!(
-        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicates within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --rotor-mode <MODE>         Auto torsion mode: simple or chemical [default: simple]\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicates within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -198,6 +200,17 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
             raw
         ))
     })
+}
+
+fn parse_rotor_mode(raw: &str) -> Result<RotorMode> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "simple" | "legacy" | "loose" => Ok(RotorMode::Simple),
+        "chemical" | "chem" | "strict" => Ok(RotorMode::Chemical),
+        other => Err(SayukiError::new(format!(
+            "--rotor-mode expects simple or chemical, got {}",
+            other
+        ))),
+    }
 }
 
 fn parse_energy_unit(raw: &str) -> Result<EnergyUnit> {
@@ -1703,6 +1716,12 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
             "--auto-torsions" | "--auto-torsion" | "--auto" | "--detect-torsions" => {
                 options.auto_torsions = true
             }
+            "--rotor-mode" | "--auto-torsion-mode" | "--rotor-perception" => {
+                options.rotor_mode =
+                    parse_rotor_mode(&parse_value(args, &mut index, "--rotor-mode")?)?
+            }
+            "--chemical-rotors" | "--strict-rotors" => options.rotor_mode = RotorMode::Chemical,
+            "--simple-rotors" | "--legacy-rotors" => options.rotor_mode = RotorMode::Simple,
             "--count" | "-n" | "--frames" => {
                 options.count = parse_usize(&parse_value(args, &mut index, "--count")?, "--count")?
             }
@@ -2176,6 +2195,7 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                 if result.auto_torsions {
                     println!("Auto torsions: enabled");
                 }
+                println!("Rotor mode: {}", result.rotor_mode.as_str());
                 println!(
                     "Seed: {}, angle_step={} deg, collision_min_distance={} Angstrom",
                     result.seed, result.angle_step_deg, result.collision_min_distance

@@ -330,7 +330,7 @@ now; use ASE scripts as the stable bridge to early MLFF tooling.
 | Situation | Start with | Why |
 | --- | --- | --- |
 | You already have an optimized ensemble. | `isostat` | It only clusters, filters, and reports. |
-| You have one 3D structure and torsions to explore. | `generate gentor` | It writes a reproducible `traj.xyz` from explicit or simple auto-detected torsions before any backend run. |
+| You have one 3D structure and torsions to explore. | `generate gentor` | It writes a reproducible `traj.xyz` from explicit, simple auto-detected, or first-pass chemically filtered torsions before any backend run. |
 | You have many input frames that each need optimization or single points. | `run` | It creates one frame directory per structure and collects results. |
 | You have one starting structure and want conformer sampling. | `sample` | It calls CREST or an ASE-MD sampler once and collects sampled structures. |
 | You want a repeatable one-command pipeline. | `workflow` | It chains `run -> isostat` or `sample -> isostat`. |
@@ -653,8 +653,8 @@ on the server and do not have input files ready yet.
   standard-state variants, and ensemble thermochemistry behavior are still
   deferred.
 - `generate gentor` now covers explicit torsion-list generation, simple
-  non-ring rotatable-bond detection, fixed seeds, collision filtering, and
-  optional light distance-fingerprint duplicate filtering. Chemically selective
-  rotor perception and Molclus `genmer`-style fragment assembly are still
-  deferred.
+  non-ring rotatable-bond detection, first-pass chemical rotor filtering, fixed
+  seeds, collision filtering, and optional light distance-fingerprint duplicate
+  filtering. Metal/aromatic rotor edge cases and Molclus `genmer`-style
+  fragment assembly are still deferred.
 - MAPLE support is deferred while MAPLE is still changing quickly.

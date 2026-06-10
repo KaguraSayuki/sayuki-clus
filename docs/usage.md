@@ -35,6 +35,7 @@ sayukiclus generate gentor \
   -i input.xyz \
   -o traj.xyz \
   --auto-torsions \
+  --rotor-mode chemical \
   --count 24 \
   --seed 1 \
   --dedup-thresh 0.05 \
@@ -44,8 +45,10 @@ sayukiclus generate gentor \
 `generate gentor` also accepts explicit 1-based torsion lists such as
 `--torsion 1-2-3-4`. It writes `traj.xyz` for `run` or
 `workflow --source run`; `--dedup-thresh` can reject obvious distance-fingerprint
-duplicates before expensive optimization. Chemically selective rotor perception
-and `genmer` fragment assembly are still separate future work.
+duplicates before expensive optimization. `--rotor-mode chemical` skips short,
+amide-like, and simple conjugated central bonds during automatic torsion
+detection. Metal/aromatic edge cases and `genmer` fragment assembly are still
+separate future work.
 
 ## isostat
 

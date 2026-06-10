@@ -4,7 +4,8 @@
 
 生成器应该是独立模块，不能塞进 `run.rs` 或 backend adapter。第一版显式
 torsion 的 `generate gentor` 已实现，并已有 opt-in 的简单非环 rotatable-bond
-自动识别；后续仍按本文件边界推进更化学选择性的转子识别和 `genmer`。
+自动识别、第一版 chemical rotor 过滤和轻量距离指纹去重；后续仍按本文件边界
+推进金属/芳香边界转子识别和 `genmer`。
 
 ## 总目标
 
@@ -28,6 +29,7 @@ torsion 的 `generate gentor` 已实现，并已有 opt-in 的简单非环 rotat
 - [x] `input.xyz`
 - [x] 显式 torsion 列表，例如 `1-2-3-4`
 - [x] 简单自动 torsion 识别：`--auto-torsions`。
+- [x] 自动 torsion 模式：`--rotor-mode simple|chemical`。
 - [x] 每个 torsion 的角度步长
 - [ ] 原子冻结/排除列表
 - [x] 最大 frame 数
@@ -40,7 +42,7 @@ torsion 的 `generate gentor` 已实现，并已有 opt-in 的简单非环 rotat
 - [x] `traj.xyz`
 - [x] `generator-report.txt`
 - [x] comment 中记录 `generator=gentor`、`seed`、`gentor_torsions`、
-  `gentor_angles`
+  `gentor_angles`、`gentor_rotor_mode`
 
 当前 CLI：
 
@@ -50,6 +52,7 @@ sayukiclus generate gentor \
   -o traj.xyz \
   --torsion 1-2-3-4 \
   --auto-torsions \
+  --rotor-mode chemical \
   --count 24 \
   --seed 1 \
   --angle-step 60 \
@@ -61,7 +64,8 @@ sayukiclus generate gentor \
 需要解决的问题：
 
 - [x] 自动识别简单非环可旋转键。
-- [ ] 更精细处理共轭键、酰胺键和金属配位。
+- [x] 第一版 chemical 模式跳过短中心键、酰胺样 C-N 键和简单共轭桥键。
+- [ ] 更精细处理金属配位、芳香体系边界和需要 SMARTS 级判断的情况。
 - [x] 跳过简单环键。
 - [x] 第一版按非键合原子最短距离去掉明显碰撞结构。
 - [x] 生成后按排序距离指纹做可选轻量去重，避免把明显重复结构交给昂贵优化。
@@ -115,7 +119,8 @@ sayukiclus generate genmer --fragment a.xyz --fragment b.xyz -o traj.xyz --seed 
 
 - [x] Phase G1：只支持用户显式 torsion 列表的 `gentor` prototype。
 - [x] Phase G2：加入简单非环 rotatable bond detection。
-- [ ] Phase G3：加入更化学选择性的转子规则；轻量距离指纹去重已先行完成。
+- [x] Phase G3a：加入可选 chemical rotor mode 和轻量距离指纹去重。
+- [ ] Phase G3b：继续改进金属、芳香体系边界和更细的化学规则。
 - [ ] Phase G4：实现单中心多片段 `genmer` prototype。
 - [ ] Phase G5：加入多片段数量约束、seed replay 和 assembly report。
 - [ ] Phase G6：和 `workflow` 连接为 `generate -> run -> isostat`。

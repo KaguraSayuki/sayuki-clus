@@ -155,6 +155,7 @@ sayukiclus generate gentor \
   -i input.xyz \
   -o traj.xyz \
   --auto-torsions \
+  --rotor-mode chemical \
   --count 24 \
   --seed 1 \
   --dedup-thresh 0.05 \
@@ -166,9 +167,11 @@ For explicit torsions, the central bond is the second-third atom and
 SayukiClus rotates the side containing the fourth atom. With `--auto-torsions`,
 SayukiClus infers a simple covalent graph, skips ring bonds, picks one torsion
 per non-ring heavy-atom bridge bond, and prefers heavy atoms as torsion
-endpoints. Conjugation, amides, metal coordination, and full `genmer`-style
-fragment assembly are still future work; use explicit `--torsion` entries when
-the automatic heuristic is too broad or too conservative.
+endpoints. `--rotor-mode chemical` additionally skips short central bonds,
+amide-like C-N bonds, and simple conjugated bridge bonds. Metal coordination,
+aromatic edge cases, and full `genmer`-style fragment assembly are still future
+work; use explicit `--torsion` entries when the automatic heuristic is too
+broad or too conservative.
 `--dedup-thresh` is an optional light prefilter based on sorted interatomic
 distance fingerprints. It is useful for avoiding obvious duplicate seeds, but
 it is not a replacement for the final `isostat` energy/RMSD clustering step.
@@ -179,6 +182,7 @@ it is not a replacement for the final `isostat` energy/RMSD clustering step.
 | `-o`, `--output <PATH>` | `traj.xyz` | Generated multi-frame XYZ. | Feed this into `run`, xTB prescreening, or another workflow stage. |
 | `--torsion <A-B-C-D>`, `--torsions` | required unless `--auto-torsions` is set | Explicit 1-based torsion. Repeat the flag or pass comma-separated entries. | Start with known rotors from a Molclus/gentor tutorial or your own chemical judgment. |
 | `--auto-torsions`, `--auto`, `--detect-torsions` | false | Detect simple non-ring rotatable bonds from the input geometry and append them to any explicit torsions. | Useful for quick seeds; inspect the report before production. |
+| `--rotor-mode <MODE>`, `--auto-torsion-mode` | `simple` | Automatic torsion mode: `simple` keeps the first non-ring heavy-atom bridge heuristic; `chemical` also skips short, amide-like, and simple conjugated central bonds. | Use `chemical` for cleaner unattended seeds; use `simple` to reproduce earlier behavior. |
 | `--count <N>`, `-n`, `--frames` | `24` | Number of accepted frames to write. | Keep small for server smoke tests; increase before production prescreening. |
 | `--seed <N>` | `1` | Deterministic random seed. | Record it for replay. |
 | `--angle-step <DEG>` | `60` | Torsion angle grid step; must divide 360 exactly. | Use `120`, `90`, or `60` for coarse-to-finer rotor coverage. |

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 const BOND_SCALE: f64 = 1.25;
 const AXIS_EPSILON: f64 = 1.0e-10;
+const SHORT_BOND_RATIO: f64 = 0.92;
+const CARBONYL_CO_MAX: f64 = 1.30;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Torsion {
@@ -45,6 +47,21 @@ impl Torsion {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RotorMode {
+    Simple,
+    Chemical,
+}
+
+impl RotorMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Simple => "simple",
+            Self::Chemical => "chemical",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GentorOptions {
     pub input_path: PathBuf,
@@ -52,6 +69,7 @@ pub struct GentorOptions {
     pub report_path: Option<PathBuf>,
     pub torsions: Vec<Torsion>,
     pub auto_torsions: bool,
+    pub rotor_mode: RotorMode,
     pub count: usize,
     pub seed: u64,
     pub angle_step_deg: f64,
@@ -69,6 +87,7 @@ impl Default for GentorOptions {
             report_path: None,
             torsions: Vec::new(),
             auto_torsions: false,
+            rotor_mode: RotorMode::Simple,
             count: 24,
             seed: 1,
             angle_step_deg: 60.0,
@@ -104,6 +123,7 @@ pub struct GentorResult {
     pub collision_min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub auto_torsions: bool,
+    pub rotor_mode: RotorMode,
     pub torsions: Vec<Torsion>,
     pub records: Vec<GentorFrameRecord>,
     pub dry_run: bool,
@@ -252,6 +272,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         collision_min_distance: options.collision_min_distance,
         dedup_threshold: options.dedup_threshold,
         auto_torsions: options.auto_torsions,
+        rotor_mode: options.rotor_mode,
         torsions,
         records,
         dry_run: options.dry_run,
@@ -305,6 +326,7 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
                 .unwrap_or_else(|| "off".to_string())
         ),
         format!("auto_torsions: {}", result.auto_torsions),
+        format!("rotor_mode: {}", result.rotor_mode.as_str()),
         format!("torsions: {}", torsions),
         "frames:".to_string(),
     ];
@@ -396,7 +418,11 @@ fn resolve_gentor_torsions(
 ) -> Result<Vec<Torsion>> {
     let mut torsions = options.torsions.clone();
     if options.auto_torsions {
-        torsions.extend(detect_rotatable_torsions_from_bonds(frame, bonds)?);
+        torsions.extend(detect_rotatable_torsions_from_bonds(
+            frame,
+            bonds,
+            options.rotor_mode,
+        )?);
     }
     let mut seen = HashSet::new();
     torsions.retain(|torsion| seen.insert(torsion.atoms()));
@@ -404,13 +430,21 @@ fn resolve_gentor_torsions(
 }
 
 pub fn detect_rotatable_torsions(frame: &Frame) -> Result<Vec<Torsion>> {
+    detect_rotatable_torsions_with_mode(frame, RotorMode::Simple)
+}
+
+pub fn detect_rotatable_torsions_with_mode(
+    frame: &Frame,
+    rotor_mode: RotorMode,
+) -> Result<Vec<Torsion>> {
     let bonds = infer_bonds(frame);
-    detect_rotatable_torsions_from_bonds(frame, &bonds)
+    detect_rotatable_torsions_from_bonds(frame, &bonds, rotor_mode)
 }
 
 fn detect_rotatable_torsions_from_bonds(
     frame: &Frame,
     bonds: &[HashSet<usize>],
+    rotor_mode: RotorMode,
 ) -> Result<Vec<Torsion>> {
     let mut torsions = Vec::new();
     for b in 0..frame.atoms.len() {
@@ -426,6 +460,11 @@ fn detect_rotatable_torsions_from_bonds(
             if connected_without_edge(bonds, b, c, (b, c)) {
                 continue;
             }
+            if rotor_mode == RotorMode::Chemical
+                && is_chemically_restricted_rotor(frame, bonds, b, c)
+            {
+                continue;
+            }
             let left = preferred_torsion_endpoint(frame, bonds, b, c);
             let right = preferred_torsion_endpoint(frame, bonds, c, b);
             if let (Some(a), Some(d)) = (left, right) {
@@ -436,6 +475,66 @@ fn detect_rotatable_torsions_from_bonds(
         }
     }
     Ok(torsions)
+}
+
+fn is_chemically_restricted_rotor(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    left: usize,
+    right: usize,
+) -> bool {
+    is_short_bond(frame, left, right)
+        || is_amide_like_bond(frame, bonds, left, right)
+        || is_conjugated_bridge(frame, bonds, left, right)
+}
+
+fn is_short_bond(frame: &Frame, left: usize, right: usize) -> bool {
+    let reference =
+        covalent_radius(&frame.atoms[left].symbol) + covalent_radius(&frame.atoms[right].symbol);
+    distance(&frame.atoms[left], &frame.atoms[right]) < reference * SHORT_BOND_RATIO
+}
+
+fn is_amide_like_bond(frame: &Frame, bonds: &[HashSet<usize>], left: usize, right: usize) -> bool {
+    is_carbonyl_carbon_to_nitrogen(frame, bonds, left, right)
+        || is_carbonyl_carbon_to_nitrogen(frame, bonds, right, left)
+}
+
+fn is_carbonyl_carbon_to_nitrogen(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    carbon: usize,
+    nitrogen: usize,
+) -> bool {
+    if !is_element(&frame.atoms[carbon], "C") || !is_element(&frame.atoms[nitrogen], "N") {
+        return false;
+    }
+    bonds[carbon].iter().copied().any(|neighbor| {
+        neighbor != nitrogen
+            && is_element(&frame.atoms[neighbor], "O")
+            && distance(&frame.atoms[carbon], &frame.atoms[neighbor]) <= CARBONYL_CO_MAX
+    })
+}
+
+fn is_conjugated_bridge(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    left: usize,
+    right: usize,
+) -> bool {
+    has_pi_neighbor(frame, bonds, left, right) && has_pi_neighbor(frame, bonds, right, left)
+}
+
+fn has_pi_neighbor(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    center: usize,
+    excluded: usize,
+) -> bool {
+    bonds[center].iter().copied().any(|neighbor| {
+        neighbor != excluded
+            && !is_hydrogen(&frame.atoms[neighbor])
+            && is_short_bond(frame, center, neighbor)
+    })
 }
 
 fn preferred_torsion_endpoint(
@@ -564,12 +663,13 @@ fn gentor_comment(
         .map(|threshold| format!(" gentor_dedup_thresh={:.6}", threshold))
         .unwrap_or_default();
     format!(
-        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_torsions='{}' gentor_angles='{}'{}{}",
+        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}",
         spin_prefix,
         index,
         options.seed,
         options.angle_step_deg,
         options.collision_min_distance,
+        options.rotor_mode.as_str(),
         torsions,
         angles,
         dedup_comment,
@@ -744,6 +844,10 @@ fn is_hydrogen(atom: &Atom) -> bool {
     atom.symbol.trim().eq_ignore_ascii_case("H")
 }
 
+fn is_element(atom: &Atom, symbol: &str) -> bool {
+    atom.symbol.trim().eq_ignore_ascii_case(symbol)
+}
+
 fn distance(left: &Atom, right: &Atom) -> f64 {
     let dx = left.x - right.x;
     let dy = left.y - right.y;
@@ -829,6 +933,14 @@ mod tests {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.5 0.0 0.0\n"
     }
 
+    fn amide_xyz() -> &'static str {
+        "4\n0 1\nO 0.0 0.0 0.0\nC 1.23 0.0 0.0\nN 2.56 0.0 0.0\nC 3.98 0.3 0.0\n"
+    }
+
+    fn diene_xyz() -> &'static str {
+        "4\n0 1\nC 0.0 0.0 0.0\nC 1.34 0.0 0.0\nC 2.82 0.0 0.0\nC 4.16 0.0 0.0\n"
+    }
+
     fn ring_xyz() -> &'static str {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.4 0.0 0.0\nC 1.4 1.4 0.0\nC 0.0 1.4 0.0\n"
     }
@@ -866,6 +978,45 @@ mod tests {
     }
 
     #[test]
+    fn chemical_rotor_mode_skips_amides_and_conjugated_bridges() {
+        let chain = temp_path("chemical-chain.xyz");
+        fs::write(&chain, chain_xyz()).unwrap();
+        let chain_frame = read_xyz(&chain, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&chain_frame, RotorMode::Chemical)
+                .unwrap()
+                .iter()
+                .map(Torsion::one_based_label)
+                .collect::<Vec<_>>(),
+            ["1-2-3-4"]
+        );
+
+        let amide = temp_path("chemical-amide.xyz");
+        fs::write(&amide, amide_xyz()).unwrap();
+        let amide_frame = read_xyz(&amide, None).unwrap().remove(0);
+        assert_eq!(detect_rotatable_torsions(&amide_frame).unwrap().len(), 1);
+        assert!(
+            detect_rotatable_torsions_with_mode(&amide_frame, RotorMode::Chemical)
+                .unwrap()
+                .is_empty()
+        );
+
+        let diene = temp_path("chemical-diene.xyz");
+        fs::write(&diene, diene_xyz()).unwrap();
+        let diene_frame = read_xyz(&diene, None).unwrap().remove(0);
+        assert_eq!(detect_rotatable_torsions(&diene_frame).unwrap().len(), 1);
+        assert!(
+            detect_rotatable_torsions_with_mode(&diene_frame, RotorMode::Chemical)
+                .unwrap()
+                .is_empty()
+        );
+
+        let _ = fs::remove_file(chain);
+        let _ = fs::remove_file(amide);
+        let _ = fs::remove_file(diene);
+    }
+
+    #[test]
     fn gentor_generates_reproducible_frames_and_report() {
         let input = temp_path("input.xyz");
         let output = temp_path("traj.xyz");
@@ -877,6 +1028,7 @@ mod tests {
             report_path: Some(report.clone()),
             torsions: parse_torsion_spec("1-2-3-4").unwrap(),
             auto_torsions: false,
+            rotor_mode: RotorMode::Simple,
             count: 3,
             seed: 42,
             angle_step_deg: 90.0,
@@ -951,6 +1103,7 @@ mod tests {
             output_path: output.clone(),
             torsions: Vec::new(),
             auto_torsions: true,
+            rotor_mode: RotorMode::Simple,
             count: 2,
             seed: 11,
             angle_step_deg: 180.0,
