@@ -23,6 +23,63 @@ smoke。它的目标是验证 SayukiClus 在真实 Slurm、xTB、ORCA 和 Gaussi
 - ORCA B97-3c opt/freq 路线也在本教程中保留为后端验证和没有 Gaussian 时的
   fallback；纯 Gaussian 流程是更省事的简化路径，不作为高精度主线推荐。
 
+## 当前推荐最快路径
+
+若用当前 `dev` 版本重新复现这个 smoke，不必手写下面历史记录中的
+`configs/*.toml` 和临时 shell helper。推荐从项目模板起步，让 `stage` 负责执行
+顺序：
+
+```bash
+module load xtb/6.7.1
+module load gaussian/16-c02
+module load orca/6.1.1
+
+sayukiclus project init lab-gaussian-orca -o dopamine-job
+cd dopamine-job
+cp /path/to/dopamine.seed.xyz input.xyz
+
+# 必看：按本机模块、分区、Gaussian/ORCA 路径和资源限制修正模板。
+$EDITOR 00-crest-100c.toml
+$EDITOR 01-gaussian-optfreq.toml
+$EDITOR 02-orca-final-sp.toml
+$EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
+$EDITOR templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
+
+sayukiclus doctor --project --strict
+sayukiclus stage list
+sayukiclus stage dry-run crest
+sayukiclus stage run crest
+
+sayukiclus stage dry-run gaussian-optfreq
+sayukiclus stage submit gaussian-optfreq
+# 等 Slurm array 完成后：
+sayukiclus stage collect gaussian-optfreq
+sayukiclus stage failed gaussian-optfreq
+
+# 如果只需要 Gaussian optfreq 热化学结果：
+sayukiclus stage run gaussian-thermo
+
+# 推荐生产主线继续做 ORCA high-level SP：
+sayukiclus stage dry-run orca-final-sp
+sayukiclus stage submit orca-final-sp
+# 等 Slurm array 完成后：
+sayukiclus stage collect orca-final-sp
+sayukiclus stage failed orca-final-sp
+
+sayukiclus stage dry-run final
+sayukiclus stage run final
+```
+
+`stage run final` 会顺序执行 `gaussian-thermo -> combine-free-energy ->
+final-isostat`，最终读取 `outputs/cluster.final-free-energy.xyz` 和
+`outputs/isostat.final-free-energy.txt`。如果某个 Slurm 阶段出现失败 frame，先用
+`sayukiclus stage failed <阶段名>` 查看，再用
+`sayukiclus stage retry <阶段名> --failed` 回炉；回炉完成后继续
+`sayukiclus stage collect <阶段名>`。
+
+下面的旧式 `configs/*.toml` 记录是 2026-06-10 当天真实服务器验证的原始过程。
+它保留了具体 job id、故障修复和后端 smoke 细节；日常复现优先用上面的项目入口。
+
 ## 环境
 
 服务器记录：
