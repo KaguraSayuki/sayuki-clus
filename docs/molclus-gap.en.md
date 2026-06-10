@@ -6,6 +6,26 @@ This page compares public Molclus workflows with the current SayukiClus
 implementation. SayukiClus does not depend on Molclus, BaneTask, BaneLib, or
 private source code.
 
+## Design Tradeoffs
+
+SayukiClus is not trying to copy Molclus interactions verbatim. The goal is to
+keep the production workflow ideas that are useful in computational chemistry:
+
+- Keep the `traj.xyz -> isomers.xyz -> cluster.xyz` mental model.
+- Keep staged work: sampling/prescreening -> DFT opt/freq -> high-level
+  single points -> free-energy sorting.
+- Keep failed-frame inspection, rerun, and merge workflows.
+- Remove the need to memorize long command chains or organize jobs inside a
+  program installation directory.
+- Put detailed chemistry back into native CREST/xTB/Gaussian/ORCA templates,
+  while SayukiClus handles project indexing, resources/schedulers, collection,
+  thermochemistry combination, and reporting.
+
+The recommended entry point is therefore `project init` to generate a project
+directory and `stage` to inspect or execute stages. Lower-level `workflow`,
+`run`, `thermo`, and `isostat` commands remain available for debugging,
+scripting, and non-standard jobs.
+
 ## Overview
 
 | Capability | Common Molclus workflow | Current SayukiClus status | Next step |
@@ -16,7 +36,7 @@ private source code.
 | Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, and generic command exist; xTB/ORCA/Gaussian/ASE CPU smokes have passed on `sayuki`. | Add real MLFF calculator or MAPLE adapter validation. |
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; CREST and ASE-MD CPU smokes have passed through dopamine/server validation. | Add real MLFF sampling scripts and richer reports. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, and PCA reports exist. | Improve reports and recovery workflow docs. |
-| Multi-stage refinement | Commonly semiempirical prescreening, DFT optimization/frequency/single point, then free-energy sorting. | Building blocks exist; the recommended standard chain is xTB/CREST prescreening -> Gaussian optfreq -> ORCA high-level SP -> `thermo combine` -> `isostat --energy-key G`, validated in the dopamine smoke. ORCA opt/freq is validated as a fallback. | Turn the standard chain into a smoother recipe. |
+| Multi-stage refinement | Commonly semiempirical prescreening, DFT optimization/frequency/single point, then free-energy sorting. | Building blocks exist; the recommended standard chain is xTB/CREST prescreening -> Gaussian optfreq -> ORCA high-level SP -> `thermo combine` -> `isostat --energy-key G`, validated in the dopamine smoke. ORCA opt/freq is validated as a fallback; `project init` plus `stage run final` now make the standard cleanup chain a first-class entry point. | Keep improving real long-run documentation. |
 | Free energy and thermochemistry | Often paired with Shermo or similar tools. | First ORCA/Gaussian RRHO/qRRHO write-back, Shermo-style independent scale controls, `thermo import`, `thermo combine`, and `source_frame` alignment exist; dopamine Gaussian frequency logs were compared against Shermo 2.6 and reduced to a lightweight regression test. Full Shermo parity, specialized standard states, and ensemble behavior are not replaced yet. | Add more comparisons and a smoother standard-route recipe. |
 | Failure recovery | Users inspect failed jobs and rerun them. | `inspect --failed`, `run --frames`, `run --append`, and workflow passthrough exist. | Validate on real long runs. |
 | Task records | Molclus has its own directory and intermediate-file conventions. | Each frame has `status.json`; run roots have `manifest.json`. | Validate records on long runs. |

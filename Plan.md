@@ -276,10 +276,10 @@ sayukiclus stage collect gaussian-optfreq
 - [x] 更新 `docs/user-guide.zh.md`：以 `project init` 和 `stage` 为主入口。
 - [x] 更新 `docs/config.zh.md`：解释 project file、stage file、native template 三层。
 - [x] 更新 `docs/cli-reference.zh.md` / `.en.md`：补 `project` 和后续 `stage`。
-- [ ] 更新 `docs/molclus-gap.zh.md`：强调“保留流程精髓，去掉反人类交互”。
+- [x] 更新 `docs/molclus-gap.zh.md`：强调“保留流程精髓，去掉反人类交互”。
 - [ ] 更新 `docs/dopamine-production.zh.md`：用 project/stage 写最快路径。
-- [x] 中英文 docs 同步；`config`、`user-guide`、`cli-reference` 已同步 project/stage
-  主入口，生产示例可先中文优先。
+- [x] 中英文 docs 同步；`config`、`user-guide`、`cli-reference` 和
+  `molclus-gap` 已同步 project/stage 主入口，生产示例可先中文优先。
 
 ## 测试计划
 

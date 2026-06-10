@@ -5,6 +5,21 @@
 本文只比较公开可见的 Molclus 工作流和当前 SayukiClus 能力。SayukiClus 不依赖
 Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 
+## 设计取舍
+
+SayukiClus 的目标不是把 Molclus 的交互方式逐字重做一遍，而是保留它在计算化学
+生产里真正有价值的流程骨架：
+
+- 保留 `traj.xyz -> isomers.xyz -> cluster.xyz` 的文件心智模型。
+- 保留“采样/粗筛 -> DFT opt/freq -> 高等级单点 -> 自由能排序”的分阶段工作流。
+- 保留失败 frame 可检查、可回炉、可合并的生产需求。
+- 去掉必须记住大量长命令或在程序安装目录里组织任务的习惯。
+- 把复杂化学输入交还给 CREST/xTB/Gaussian/ORCA 的原生模板，把 SayukiClus
+  用作项目索引、资源/调度包装、收集、热化学拼接和报告层。
+
+因此当前推荐入口是 `project init` 生成项目目录，`stage` 执行或检查阶段；底层
+`workflow`、`run`、`thermo` 和 `isostat` 仍保留给调试、脚本和非标准流程。
+
 ## 总览
 
 | 能力 | Molclus 常见做法 | SayukiClus 当前状态 | 下一步 |
@@ -15,7 +30,7 @@ Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 | 逐帧外部程序 | 可调用 Gaussian、ORCA、MOPAC、xTB、Open Babel 等。 | 已有 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE bridge 和 generic command；xTB/ORCA/Gaussian/ASE CPU smoke 已在 `sayuki` 验证。 | 补真实 MLFF calculator 或 MAPLE adapter。 |
 | 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ；CREST 与 ASE-MD CPU smoke 均已在 dopamine 复测/服务器 smoke 中验证。 | 继续补真实 MLFF 采样脚本和更丰富报告。 |
 | `isostat` / CREGEN-like 后处理 | 按能量和结构差异去重、排序、输出 cluster。 | 已有能量阈值、能量窗口、RMSD、转动常数、Boltzmann、拓扑过滤、PCA 报告。 | 补更完整的分析报告和回炉文档。 |
-| 多阶段精修 | 常见流程是半经验粗筛，再 DFT 优化/频率/单点，最后按自由能排序。 | 组件已有；标准推荐链为 xTB/CREST 粗筛 -> Gaussian optfreq -> ORCA high-level SP -> `thermo combine` -> `isostat --energy-key G`，已在 dopamine smoke 中跑通。ORCA opt/freq 作为 fallback 已验证。 | 抽象成更顺手的 recipe。 |
+| 多阶段精修 | 常见流程是半经验粗筛，再 DFT 优化/频率/单点，最后按自由能排序。 | 组件已有；标准推荐链为 xTB/CREST 粗筛 -> Gaussian optfreq -> ORCA high-level SP -> `thermo combine` -> `isostat --energy-key G`，已在 dopamine smoke 中跑通。ORCA opt/freq 作为 fallback 已验证；`project init` + `stage run final` 已把标准收尾链变成一等入口。 | 继续打磨真实长任务文档。 |
 | 自由能/热化学 | 常和 Shermo 等工具配合，把热校正/自由能用于排序。 | 已有第一版 `thermo` ORCA/Gaussian RRHO/qRRHO、Shermo-style 独立 scale、`thermo import`、`thermo combine` 和 `source_frame` 对齐；已用 dopamine Gaussian 频率日志和 Shermo 2.6 做数值对照与轻量回归测试。完整 Shermo parity、更特殊的标准态变体和 ensemble 行为尚未替代。 | 补更多对照和标准路线 recipe。 |
 | 失败恢复 | 用户可检查失败任务并手动回炉。 | 已有 `inspect --failed`、`run --frames`、`run --append` 和 workflow 透传。 | 用真实长任务验证。 |
 | 任务记录 | Molclus 有自己的目录和中间文件约定。 | 每个 frame 有 `status.json`，run root 有 `manifest.json`。 | 用长任务验证记录。 |
