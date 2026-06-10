@@ -1,6 +1,6 @@
 # SayukiClus And Molclus Gap Notes
 
-Updated: 2026-06-08.
+Updated: 2026-06-10.
 
 This page compares public Molclus workflows with the current SayukiClus
 implementation. SayukiClus does not depend on Molclus, BaneTask, BaneLib, or
@@ -11,16 +11,16 @@ private source code.
 | Capability | Common Molclus workflow | Current SayukiClus status | Next step |
 | --- | --- | --- | --- |
 | Directory-independent use | Traditional workflows often follow Molclus directory conventions. | Implemented. Work files live under the current `.sayukiclus/` directory. | Keep this behavior. |
-| Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`. | Validate on servers. |
+| Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`, and validated on `sayuki` with fake/xTB/ORCA/Gaussian jobs. | Keep this behavior. |
 | Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | Not implemented. Use external CREST, ASE-MD, or user tools for now. | Design independent generator modules first. |
-| Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, and generic command exist. | Real server validation. |
-| Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; `recipe write crest-sample` covers the named CREST sampling stage. | Real CREST/ASE validation. |
+| Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, and generic command exist; xTB/ORCA/Gaussian have passed real Slurm smoke on `sayuki`. | Add real ASE smoke. |
+| Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; CREST passed the dopamine reproduction run. | Add real ASE-MD smoke. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, and PCA reports exist. | Improve reports and recovery workflow docs. |
-| Multi-stage refinement | Commonly semiempirical prescreening, DFT optimization/frequency/single point, then free-energy sorting. | Building blocks exist; `recipe write xtb-preopt` covers xTB prescreening, `recipe write crest-sample` covers CREST sampling, `recipe write orca-opt` covers ORCA DFT optimization, `recipe write orca-sp` covers high-level ORCA single points, `recipe write orca-freq` covers ORCA frequency checks, and `recipe write final-free-energy` covers ORCA RRHO/qRRHO `G=` write-back plus final sorting. Built-in thermo can also parse Gaussian frequency logs when configured. | Validate the full chain with real tools. |
-| Free energy and thermochemistry | Often paired with Shermo or similar tools. | First ORCA/Gaussian RRHO/qRRHO write-back exists through `thermo`; full Shermo parity, more specialized standard-state variants, and ensemble behavior are not replaced yet. | Validate against real ORCA/Gaussian/Shermo cases. |
+| Multi-stage refinement | Commonly semiempirical prescreening, DFT optimization/frequency/single point, then free-energy sorting. | Building blocks exist; the recommended standard chain is xTB/CREST prescreening -> Gaussian optfreq -> ORCA high-level SP -> `thermo combine` -> `isostat --energy-key G`, validated in the dopamine smoke. ORCA opt/freq is validated as a fallback. | Turn the standard chain into a smoother recipe. |
+| Free energy and thermochemistry | Often paired with Shermo or similar tools. | First ORCA/Gaussian RRHO/qRRHO write-back, `thermo import`, and `thermo combine` exist; dopamine Gaussian frequency logs were compared against Shermo 2.6. Full Shermo parity, specialized standard states, and ensemble behavior are not replaced yet. | Add independent scale controls, alignment helpers, and more comparisons. |
 | Failure recovery | Users inspect failed jobs and rerun them. | `inspect --failed`, `run --frames`, `run --append`, and workflow passthrough exist. | Validate on real long runs. |
 | Task records | Molclus has its own directory and intermediate-file conventions. | Each frame has `status.json`; run roots have `manifest.json`. | Validate records on long runs. |
-| Installation | Molclus is distributed as a standalone program. | Linux prerelease binary and installer exist. | Validate release on no-Rust servers. |
+| Installation | Molclus is distributed as a standalone program. | Linux prerelease binary and installer exist, and the no-Rust release smoke passed on `sayuki`. | Fold dev fixes into the next release. |
 
 ## Near-Parity Areas
 
@@ -72,7 +72,9 @@ Planned:
 - [x] Define the write-back format in
   [thermochemistry-interop.zh.md](thermochemistry-interop.zh.md).
 - [x] Add built-in ORCA/Gaussian RRHO/qRRHO `G=` write-back through `sayukiclus thermo`.
-- [ ] Add external Shermo/script import helpers and validated comparison cases.
+- [x] Add external Shermo/script CSV/TSV import helper through `sayukiclus thermo import`.
+- [x] Add a Shermo 2.6 numerical comparison using dopamine Gaussian frequency logs.
+- [ ] Add more Shermo/script comparison cases across methods and systems.
 - [x] Let `isostat` sort with the selected energy key.
 
 ### 4. Multi-Stage Production Templates
@@ -80,8 +82,9 @@ Planned:
 The command pieces can already be chained manually. The first named recipe is
 implemented for xTB preoptimization, CREST sampling, ORCA DFT optimization,
 ORCA high-level single points, ORCA frequency checks, and first ORCA/Gaussian
-RRHO/qRRHO free-energy write-back. Full Shermo parity and broader import
-helpers are still not complete.
+RRHO/qRRHO free-energy write-back. External CSV/TSV free-energy import now
+exists through `thermo import`; Gaussian optfreq corrections plus ORCA
+single-point energies can be combined through `thermo combine`.
 
 Planned:
 
@@ -92,19 +95,22 @@ Planned:
 - [x] ORCA frequency recipe through `sayukiclus recipe write orca-freq`.
 - [x] Final free-energy recipe through `sayukiclus recipe write final-free-energy`.
 - [x] First ORCA/Gaussian RRHO/qRRHO write-back through `sayukiclus thermo`.
-- [ ] External free-energy import helper or validated Shermo/script comparison.
+- [x] External free-energy import helper through `sayukiclus thermo import`.
+- [x] SP+thermal-correction combination helper through `sayukiclus thermo combine`.
+- [x] Shermo 2.6 comparison case on dopamine Gaussian frequency logs.
 
 ### 5. Real Server Validation
 
-Fake-backend tests cover the command loop, but real production validation is
-still pending.
+Fake-backend tests cover the command loop. `sayuki` has passed release/fake/
+xTB/CREST/ORCA/Gaussian/Shermo comparison smokes; ASE remains the real-server
+gap.
 
 Planned:
 
-- [ ] No-Rust release binary install.
-- [ ] Fake backend smoke.
-- [ ] xTB smoke.
-- [ ] CREST smoke.
+- [x] No-Rust release binary install.
+- [x] Fake backend smoke.
+- [x] xTB smoke.
+- [x] CREST smoke.
 - [ ] ASE smoke.
 
 ## Sources

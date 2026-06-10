@@ -1,11 +1,13 @@
 # Server Validation Guide
 
-Updated: 2026-06-08.
+Updated: 2026-06-10.
 
 The goal is to validate release binaries, fake backends, real xTB, real CREST,
-and real ASE workflows on servers without a Rust toolchain. Current status:
-documentation and release artifacts exist; real server validation is still
-pending.
+and real ASE workflows on servers. The `sayuki` server has passed release
+installation smoke, the no-dependency server-validation smoke with the current
+dev binary, and dopamine Slurm+xTB+Gaussian optfreq+ORCA single-point
+production smokes. Real CREST sampling has passed through the dopamine
+reproduction run; ASE remains a separate follow-up check.
 
 ## Acceptance Status
 
@@ -14,12 +16,69 @@ pending.
 - [x] Installer and release smoke scripts ship with the archive.
 - [x] A no-dependency server validation smoke entry point exists:
   `scripts/server-validation-smoke.sh`.
-- [ ] Install and run the binary on a no-Rust server.
-- [ ] Run fake backend smoke on a server.
-- [ ] Run Slurm/PBS prepare, worker, and collect smoke on a server.
-- [ ] Run real xTB smoke on a server.
-- [ ] Run real CREST smoke on a server.
+- [x] Install and run the release binary on a no-Rust server.
+- [x] Run fake backend smoke on a server.
+- [x] Run Slurm/PBS prepare, worker, and collect smoke on a server.
+- [x] Run real xTB smoke on a server.
+- [x] Run real ORCA opt/freq smoke on a server.
+- [x] Run real Gaussian single-point smoke on a server.
+- [x] Run real Gaussian optfreq + ORCA single-point + `thermo combine`
+  standard-route smoke on a server.
+- [x] Run real CREST sampling smoke on a server.
 - [ ] Run real ASE smoke on a server.
+
+## `sayuki` Validation Record
+
+Date: 2026-06-10.
+
+```text
+host: Candle
+OS: Ubuntu 24.04.4 LTS, Linux 6.17.0-22-generic, x86_64
+Slurm partition: candle
+release smoke: v0.2.0-alpha.1 passed
+server-validation smoke root:
+  ~/sayukiclus-runs/server-validation-20260610-113526
+dopamine production smoke root:
+  ~/sayukiclus-runs/dopamine-prod-20260610-114104
+CREST/gentor reproduction smoke root:
+  ~/sayukiclus-runs/dopamine-crest-prod-20260610-143915
+```
+
+Real backend results:
+
+```text
+xTB: 6.7.1, Slurm job 669, 6/6 frames completed
+ORCA: 6.1.1, Slurm jobs 677 and 679, opt/freq 2/2 frames completed
+Gaussian: 16 C.02, Slurm job 681, SP 2/2 frames completed
+CREST: 3.0.2, Slurm job 683, sample 11 frames -> cluster 8 frames
+Standard route: Gaussian optfreq job 705, ORCA final SP job 708, thermo combine
+Open Babel: 3.1.1 executable found, --gen3d hung during dopamine input prep
+ASE: not run
+```
+
+CREST-seeded dopamine follow-up:
+
+```text
+Molclus gentor reproduction: 9-frame dopamine traj.xyz, SayukiClus fake-read 9/9 ok
+xTB: Slurm job 684, 8/8 frames completed
+ORCA: Slurm jobs 692 and 698, opt 6/6 and freq 4/4 frames completed
+thermo qRRHO: outputs/isomers.free-energy.xyz, 4 frames
+final G cluster: outputs/cluster.free-energy.xyz, 3 frames
+Gaussian: Slurm job 702, SP 3/3 frames completed
+summary: outputs/production-summary-crest.txt
+
+Standard Gaussian+ORCA route:
+  Gaussian optfreq job 705: 3/3 frames completed
+  thermo gaussian qRRHO: outputs/isomers.gaussian-thermo.xyz, 3 frames
+  ORCA final SP job 708: 3/3 frames completed
+  thermo combine: outputs/isomers.final-free-energy.xyz, 3 frames
+  final combined G cluster: outputs/cluster.final-free-energy.xyz, 3 frames
+  failure checks: gaussian-optfreq failed 0, orca-sp-final failed 0
+  summary: outputs/production-summary-standard-route.txt
+```
+
+The full dopamine walkthrough is currently documented in Chinese:
+[Dopamine Production Smoke](dopamine-production.zh.md).
 
 ## 1. Install The Release Binary
 

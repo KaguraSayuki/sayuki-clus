@@ -146,6 +146,7 @@ pub(crate) fn backend_input_files(
 
 pub(crate) fn backend_log_failure(options: &RunOptions, log_text: &str) -> Option<String> {
     match options.backend {
+        RunBackend::Orca => orca::log_failure(log_text),
         RunBackend::Gaussian => gaussian::log_failure(log_text),
         RunBackend::Mopac => mopac::log_failure(log_text),
         RunBackend::OpenBabel => openbabel::log_failure(log_text),
@@ -640,6 +641,20 @@ mod tests {
         };
         let err = resolve_run_options(&options).unwrap_err();
         assert!(err.to_string().contains("--orca-pal"));
+    }
+
+    #[test]
+    fn detects_orca_error_termination_in_log() {
+        let options = RunOptions {
+            backend: RunBackend::Orca,
+            ..RunOptions::default()
+        };
+        let reason = backend_log_failure(
+            &options,
+            "ORCA finished by error termination in Startup\nsh: 1: mpirun: not found",
+        )
+        .unwrap();
+        assert!(reason.contains("ORCA"));
     }
 
     #[test]

@@ -4,7 +4,7 @@ use regex::Regex;
 use std::cmp::Ordering;
 use std::f64::consts::PI;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const ATM_TO_PA: f64 = 101_325.0;
 const AMU_TO_KG: f64 = 1.660_539_066_60e-27;
@@ -198,6 +198,90 @@ pub struct ThermoRunResult {
     pub frames: Vec<ThermoFrameResult>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThermoImportOptions {
+    pub input_path: PathBuf,
+    pub output_path: PathBuf,
+    pub table_path: PathBuf,
+    pub energy_key: String,
+    pub dry_run: bool,
+}
+
+impl Default for ThermoImportOptions {
+    fn default() -> Self {
+        Self {
+            input_path: PathBuf::from("isomers.xyz"),
+            output_path: PathBuf::from("isomers.gibbs.xyz"),
+            table_path: PathBuf::from("thermo.csv"),
+            energy_key: "G".to_string(),
+            dry_run: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThermoImportFrameResult {
+    pub index: usize,
+    pub value_hartree: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThermoImportResult {
+    pub input_path: PathBuf,
+    pub output_path: PathBuf,
+    pub table_path: PathBuf,
+    pub energy_key: String,
+    pub frame_count: usize,
+    pub dry_run: bool,
+    pub frames: Vec<ThermoImportFrameResult>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThermoCombineOptions {
+    pub input_path: PathBuf,
+    pub correction_path: PathBuf,
+    pub output_path: PathBuf,
+    pub sp_energy_key: String,
+    pub correction_key: String,
+    pub output_key: String,
+    pub dry_run: bool,
+}
+
+impl Default for ThermoCombineOptions {
+    fn default() -> Self {
+        Self {
+            input_path: PathBuf::from("outputs/isomers.orca-sp.xyz"),
+            correction_path: PathBuf::from("outputs/isomers.gaussian-thermo.xyz"),
+            output_path: PathBuf::from("outputs/isomers.final-free-energy.xyz"),
+            sp_energy_key: "E".to_string(),
+            correction_key: "Gcorr".to_string(),
+            output_key: "G".to_string(),
+            dry_run: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThermoCombineFrameResult {
+    pub index: usize,
+    pub sp_energy_hartree: f64,
+    pub correction_hartree: f64,
+    pub value_hartree: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThermoCombineResult {
+    pub input_path: PathBuf,
+    pub correction_path: PathBuf,
+    pub output_path: PathBuf,
+    pub sp_energy_key: String,
+    pub correction_key: String,
+    pub output_key: String,
+    pub frame_count: usize,
+    pub dry_run: bool,
+    pub frames: Vec<ThermoCombineFrameResult>,
+}
+
 pub fn run_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
     validate_options(options)?;
     let frames = read_xyz(&options.input_path, None)?;
@@ -242,6 +326,133 @@ pub fn run_orca_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
     run_thermo(&options)
 }
 
+pub fn import_thermo_table(options: &ThermoImportOptions) -> Result<ThermoImportResult> {
+    validate_import_options(options)?;
+    let frames = read_xyz(&options.input_path, None)?;
+    let table = read_thermo_import_table(&options.table_path, &options.energy_key)?;
+    if frames.len() != table.len() {
+        return Err(SayukiError::new(format!(
+            "thermo import table has {} row(s), but XYZ has {} frame(s)",
+            table.len(),
+            frames.len()
+        )));
+    }
+
+    let mut outputs = Vec::with_capacity(frames.len());
+    let mut results = Vec::with_capacity(frames.len());
+    for (frame, value_hartree) in frames.into_iter().zip(table) {
+        let mut output_frame = frame.clone();
+        output_frame.energy_hartree = Some(value_hartree);
+        output_frame
+            .metadata
+            .insert(options.energy_key.clone(), format!("{value_hartree:.12}"));
+        output_frame
+            .metadata
+            .insert("thermo_source".to_string(), "external-import".to_string());
+        output_frame.comment =
+            thermo_import_comment(&frame.comment, &options.energy_key, value_hartree);
+        results.push(ThermoImportFrameResult {
+            index: frame.source_index,
+            value_hartree,
+        });
+        outputs.push((output_frame, None));
+    }
+
+    if !options.dry_run {
+        write_xyz(&options.output_path, &outputs)?;
+    }
+
+    Ok(ThermoImportResult {
+        input_path: options.input_path.clone(),
+        output_path: options.output_path.clone(),
+        table_path: options.table_path.clone(),
+        energy_key: options.energy_key.clone(),
+        frame_count: outputs.len(),
+        dry_run: options.dry_run,
+        frames: results,
+    })
+}
+
+pub fn combine_sp_thermo(options: &ThermoCombineOptions) -> Result<ThermoCombineResult> {
+    validate_combine_options(options)?;
+    let sp_keys = vec![options.sp_energy_key.clone()];
+    let sp_frames = read_xyz(&options.input_path, Some(&sp_keys))?;
+    let correction_frames = read_xyz(&options.correction_path, None)?;
+    if sp_frames.len() != correction_frames.len() {
+        return Err(SayukiError::new(format!(
+            "thermo combine input has {} frame(s), but corrections have {} frame(s)",
+            sp_frames.len(),
+            correction_frames.len()
+        )));
+    }
+
+    let mut outputs = Vec::with_capacity(sp_frames.len());
+    let mut results = Vec::with_capacity(sp_frames.len());
+    for (sp_frame, correction_frame) in sp_frames.into_iter().zip(correction_frames.iter()) {
+        let sp_energy =
+            frame_value_for_key(&sp_frame, &options.sp_energy_key).ok_or_else(|| {
+                SayukiError::new(format!(
+                    "{}: frame {} has no numeric '{}' high-level single-point energy",
+                    options.input_path.display(),
+                    sp_frame.source_index,
+                    options.sp_energy_key
+                ))
+            })?;
+        let correction = frame_value_for_key(correction_frame, &options.correction_key)
+            .ok_or_else(|| {
+                SayukiError::new(format!(
+                    "{}: frame {} has no numeric '{}' thermochemistry correction",
+                    options.correction_path.display(),
+                    correction_frame.source_index,
+                    options.correction_key
+                ))
+            })?;
+        let value = sp_energy + correction;
+        let mut output_frame = sp_frame.clone();
+        output_frame.energy_hartree = Some(value);
+        output_frame
+            .metadata
+            .insert(options.output_key.clone(), format!("{value:.12}"));
+        output_frame
+            .metadata
+            .insert(options.correction_key.clone(), format!("{correction:.12}"));
+        output_frame
+            .metadata
+            .insert("thermo_source".to_string(), "sp-thermo-combine".to_string());
+        output_frame.comment = thermo_combine_comment(
+            &sp_frame.comment,
+            options,
+            sp_energy,
+            correction,
+            value,
+            correction_frame,
+        );
+        results.push(ThermoCombineFrameResult {
+            index: sp_frame.source_index,
+            sp_energy_hartree: sp_energy,
+            correction_hartree: correction,
+            value_hartree: value,
+        });
+        outputs.push((output_frame, None));
+    }
+
+    if !options.dry_run {
+        write_xyz(&options.output_path, &outputs)?;
+    }
+
+    Ok(ThermoCombineResult {
+        input_path: options.input_path.clone(),
+        correction_path: options.correction_path.clone(),
+        output_path: options.output_path.clone(),
+        sp_energy_key: options.sp_energy_key.clone(),
+        correction_key: options.correction_key.clone(),
+        output_key: options.output_key.clone(),
+        frame_count: outputs.len(),
+        dry_run: options.dry_run,
+        frames: results,
+    })
+}
+
 fn validate_options(options: &ThermoOptions) -> Result<()> {
     if options.temperature <= 0.0 {
         return Err(SayukiError::new("thermo temperature must be positive"));
@@ -268,6 +479,42 @@ fn validate_options(options: &ThermoOptions) -> Result<()> {
     }
     if options.symmetry_number == 0 {
         return Err(SayukiError::new("thermo symmetry number must be positive"));
+    }
+    Ok(())
+}
+
+fn validate_import_options(options: &ThermoImportOptions) -> Result<()> {
+    validate_comment_key("thermo import --energy-key", &options.energy_key)?;
+    let lower = options.energy_key.to_ascii_lowercase();
+    if lower == "e" || lower == "energy" {
+        return Err(SayukiError::new(
+            "thermo import --energy-key must not overwrite electronic energy; use a new key such as G or H",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_combine_options(options: &ThermoCombineOptions) -> Result<()> {
+    validate_comment_key("thermo combine --sp-energy-key", &options.sp_energy_key)?;
+    validate_comment_key("thermo combine --correction-key", &options.correction_key)?;
+    validate_comment_key("thermo combine --output-key", &options.output_key)?;
+    let lower = options.output_key.to_ascii_lowercase();
+    if lower == "e" || lower == "energy" {
+        return Err(SayukiError::new(
+            "thermo combine --output-key must not overwrite electronic energy; use a key such as G",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_comment_key(label: &str, key: &str) -> Result<()> {
+    if key.trim().is_empty() {
+        return Err(SayukiError::new(format!("{label} cannot be empty")));
+    }
+    if key.chars().any(|ch| ch.is_whitespace() || ch == '=') {
+        return Err(SayukiError::new(format!(
+            "{label} cannot contain whitespace or '='"
+        )));
     }
     Ok(())
 }
@@ -557,6 +804,218 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         format!("thermo_engine={}", options.engine.as_str()),
         format!("thermo_model={}", options.model.as_str()),
     ]);
+    tokens.join(" ")
+}
+
+fn read_thermo_import_table(path: &Path, energy_key: &str) -> Result<Vec<f64>> {
+    let text = fs::read_to_string(path)
+        .map_err(|err| SayukiError::new(format!("failed to read {}: {}", path.display(), err)))?;
+    let delimiter = table_delimiter(path, &text);
+    let mut header: Option<Vec<String>> = None;
+    let mut values = Vec::new();
+    let mut energy_column = None;
+
+    for (line_index, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let fields = parse_table_line(line, delimiter).map_err(|err| {
+            SayukiError::new(format!("{}:{}: {}", path.display(), line_index + 1, err))
+        })?;
+        if header.is_none() {
+            let normalized = fields
+                .into_iter()
+                .map(|field| field.trim_start_matches('\u{feff}').trim().to_string())
+                .collect::<Vec<_>>();
+            energy_column = normalized.iter().position(|field| field == energy_key);
+            if energy_column.is_none() {
+                return Err(SayukiError::new(format!(
+                    "{}: table header has no '{}' column",
+                    path.display(),
+                    energy_key
+                )));
+            }
+            header = Some(normalized);
+            continue;
+        }
+
+        let column = energy_column.expect("energy column is set after header");
+        let raw_value = fields.get(column).ok_or_else(|| {
+            SayukiError::new(format!(
+                "{}:{}: row has no '{}' column",
+                path.display(),
+                line_index + 1,
+                energy_key
+            ))
+        })?;
+        let value = parse_float(raw_value).map_err(|_| {
+            SayukiError::new(format!(
+                "{}:{}: '{}' value is not a number",
+                path.display(),
+                line_index + 1,
+                energy_key
+            ))
+        })?;
+        values.push(value);
+    }
+
+    if header.is_none() {
+        return Err(SayukiError::new(format!(
+            "{}: thermo import table is empty",
+            path.display()
+        )));
+    }
+    if values.is_empty() {
+        return Err(SayukiError::new(format!(
+            "{}: thermo import table has no data rows",
+            path.display()
+        )));
+    }
+    Ok(values)
+}
+
+fn table_delimiter(path: &Path, text: &str) -> char {
+    if path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("tsv"))
+        .unwrap_or(false)
+    {
+        return '\t';
+    }
+    let first = text
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    if first.contains('\t') {
+        '\t'
+    } else {
+        ','
+    }
+}
+
+fn parse_table_line(line: &str, delimiter: char) -> Result<Vec<String>> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '"' {
+            if in_quotes && chars.peek() == Some(&'"') {
+                current.push('"');
+                chars.next();
+            } else {
+                in_quotes = !in_quotes;
+            }
+        } else if ch == delimiter && !in_quotes {
+            fields.push(current.trim().to_string());
+            current.clear();
+        } else {
+            current.push(ch);
+        }
+    }
+    if in_quotes {
+        return Err(SayukiError::new("unterminated quoted field"));
+    }
+    fields.push(current.trim().to_string());
+    Ok(fields)
+}
+
+fn thermo_import_comment(comment: &str, energy_key: &str, value_hartree: f64) -> String {
+    let remove_keys = [
+        format!("{energy_key}="),
+        "thermo_source=".to_string(),
+        "thermo_engine=".to_string(),
+        "thermo_model=".to_string(),
+    ];
+    let mut tokens = comment
+        .split_whitespace()
+        .filter(|token| !remove_keys.iter().any(|key| token.starts_with(key)))
+        .map(|item| item.to_string())
+        .collect::<Vec<_>>();
+    tokens.push(format!("{energy_key}={value_hartree:.12}"));
+    tokens.push("thermo_source=external-import".to_string());
+    tokens.join(" ")
+}
+
+fn frame_value_for_key(frame: &Frame, key: &str) -> Option<f64> {
+    frame
+        .metadata
+        .get(key)
+        .and_then(|value| parse_float(value).ok())
+        .or_else(|| {
+            let lower = key.to_ascii_lowercase();
+            if lower == "e" || lower == "energy" {
+                frame.energy_hartree
+            } else {
+                None
+            }
+        })
+}
+
+fn thermo_combine_comment(
+    comment: &str,
+    options: &ThermoCombineOptions,
+    sp_energy_hartree: f64,
+    correction_hartree: f64,
+    value_hartree: f64,
+    correction_frame: &Frame,
+) -> String {
+    let remove_keys = [
+        format!("{}=", options.output_key),
+        format!("{}=", options.correction_key),
+        "thermo_source=".to_string(),
+        "thermo_engine=".to_string(),
+        "thermo_model=".to_string(),
+        "thermo_sp_key=".to_string(),
+        "thermo_correction_key=".to_string(),
+        "thermo_correction_source=".to_string(),
+        "thermo_correction_engine=".to_string(),
+        "thermo_correction_model=".to_string(),
+    ];
+    let mut tokens = comment
+        .split_whitespace()
+        .filter(|token| !remove_keys.iter().any(|key| token.starts_with(key)))
+        .map(|item| item.to_string())
+        .collect::<Vec<_>>();
+    if !tokens
+        .iter()
+        .any(|token| token.starts_with(&format!("{}=", options.sp_energy_key)))
+    {
+        tokens.push(format!("{}={sp_energy_hartree:.12}", options.sp_energy_key));
+    }
+    tokens.push(format!(
+        "{}={correction_hartree:.12}",
+        options.correction_key
+    ));
+    tokens.push(format!("{}={value_hartree:.12}", options.output_key));
+    tokens.push("thermo_source=sp-thermo-combine".to_string());
+    tokens.push("thermo_engine=combined".to_string());
+    tokens.push("thermo_model=sp-plus-correction".to_string());
+    tokens.push(format!("thermo_sp_key={}", options.sp_energy_key));
+    tokens.push(format!("thermo_correction_key={}", options.correction_key));
+    tokens.push("thermo_correction_source=frequency".to_string());
+    if let Some(engine) = correction_frame.metadata.get("thermo_engine") {
+        tokens.push(format!("thermo_correction_engine={engine}"));
+    }
+    if let Some(model) = correction_frame.metadata.get("thermo_model") {
+        tokens.push(format!("thermo_correction_model={model}"));
+    }
+    for key in [
+        "T",
+        "P",
+        "standard_state",
+        "concentration_m",
+        "freq_scale",
+        "freq_floor",
+        "imag_freqs",
+        "qrrho_cutoff",
+        "qrrho_alpha",
+    ] {
+        if let Some(value) = correction_frame.metadata.get(key) {
+            tokens.push(format!("{key}={value}"));
+        }
+    }
     tokens.join(" ")
 }
 

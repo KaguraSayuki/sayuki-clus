@@ -1,10 +1,12 @@
 # 服务器验证手册
 
-更新日期：2026-06-08。
+更新日期：2026-06-10。
 
 目标是在没有 Rust 环境的服务器上确认 release binary、fake backend、真实 xTB、
-真实 CREST 和真实 ASE 流程可用。当前状态：文档和 release 已准备，真实服务器验
-证待执行。
+真实 CREST 和真实 ASE 流程可用。`sayuki` 服务器已经完成 release 安装 smoke、
+无外部依赖 server-validation smoke，以及 dopamine 小体系 Slurm+xTB+Gaussian
+optfreq+ORCA single-point 生产 smoke。真实 CREST 采样已通过 dopamine 复测，
+ASE smoke 仍待单独执行。
 
 ## 验收状态
 
@@ -13,12 +15,126 @@
 - [x] installer 和 release smoke 脚本已随包发布。
 - [x] 已有无外部依赖的服务器验证入口：
   `scripts/server-validation-smoke.sh`。
-- [ ] 在无 Rust 服务器安装并运行 binary。
-- [ ] 在服务器运行 fake backend smoke。
-- [ ] 在服务器运行 Slurm/PBS prepare、worker 和 collect smoke。
-- [ ] 在服务器运行真实 xTB smoke。
-- [ ] 在服务器运行真实 CREST smoke。
+- [x] 在无 Rust 服务器安装并运行 release binary。
+- [x] 在服务器运行 fake backend smoke。
+- [x] 在服务器运行 Slurm/PBS prepare、worker 和 collect smoke。
+- [x] 在服务器运行真实 xTB smoke。
+- [x] 在服务器运行真实 ORCA opt/freq smoke。
+- [x] 在服务器运行真实 Gaussian single-point smoke。
+- [x] 在服务器运行真实 Gaussian optfreq + ORCA single-point + `thermo combine`
+  标准路线 smoke。
+- [x] 在服务器运行真实 CREST sampling smoke。
 - [ ] 在服务器运行真实 ASE smoke。
+
+## `sayuki` 验证记录
+
+日期：2026-06-10。
+
+服务器：
+
+```text
+host: Candle
+OS: Ubuntu 24.04.4 LTS, Linux 6.17.0-22-generic, x86_64
+Slurm partition: candle
+Slurm CPUs at validation time: 48 allocated / 48 idle / 96 total
+```
+
+安装和基础 smoke：
+
+```text
+release installed: v0.2.0-alpha.1 -> ~/.local/bin/sayukiclus
+release smoke: passed
+server-validation smoke root:
+  ~/sayukiclus-runs/server-validation-20260610-113526
+server-validation result:
+  config-first fake workflow passed
+  failed-frame recovery passed
+  Slurm/PBS prepare + run-worker + collect passed
+```
+
+当前 production smoke 使用从本地 `dev` 工作树同步并在服务器用户目录编译的
+`~/.local/bin/sayukiclus`，因为验证期间修复了 post-release 的 ORCA failure 检
+测和 backend 能量写回问题。
+
+真实后端：
+
+```text
+xTB: 6.7.1, Slurm job 669, 6/6 frames completed
+ORCA: 6.1.1, Slurm jobs 677 and 679, opt/freq 2/2 frames completed
+Gaussian: 16 C.02, Slurm job 681, SP 2/2 frames completed
+CREST: 3.0.2, Slurm job 683, sample 11 frames -> cluster 8 frames
+Standard route: Gaussian optfreq job 705, ORCA final SP job 708, thermo combine
+Open Babel: 3.1.1 executable found, --gen3d hung during dopamine input prep
+ASE: not run in this pass
+```
+
+多巴胺生产 smoke 目录：
+
+```bash
+~/sayukiclus-runs/dopamine-prod-20260610-114104
+~/sayukiclus-runs/dopamine-crest-prod-20260610-143915
+```
+
+关键产物：
+
+```text
+outputs/cluster.free-energy.xyz
+outputs/isostat.free-energy.txt
+outputs/isomers.gaussian-sp.xyz
+outputs/isostat.gaussian-sp.txt
+outputs/isomers.gaussian-optfreq.xyz
+outputs/isomers.gaussian-thermo.xyz
+outputs/isomers.orca-sp-final.xyz
+outputs/isomers.final-free-energy.xyz
+outputs/cluster.final-free-energy.xyz
+outputs/isostat.final-free-energy.txt
+outputs/production-summary.txt
+outputs/production-summary-crest.txt
+outputs/production-summary-standard-route.txt
+logs/environment.txt
+```
+
+最终失败检查：
+
+```text
+.sayukiclus/xtb          ok 6 / failed 0
+.sayukiclus/orca-opt     ok 2 / failed 0
+.sayukiclus/orca-freq    ok 2 / failed 0
+.sayukiclus/gaussian-sp  ok 2 / failed 0
+```
+
+CREST/gentor 复测记录：
+
+```text
+Molclus gentor dopamine tutorial reproduction:
+  gentor.ini: 4-6/e120 and 6-3/e120
+  traj.xyz: 9 frames
+  SayukiClus fake-read-fixed: 9/9 ok, CHG=0 MULT=1 UHF=0
+
+CREST sampling:
+  command: crest input.xyz --v3 -T 24 --chrg 0 --uhf 0 -quick -ewin 8.0
+  Slurm job 683: COMPLETED, 00:12:08, exit 0:0
+  outputs/sampled.crest.xyz: 11 frames
+  outputs/cluster.crest.xyz: 8 frames
+
+CREST-seeded production chain:
+  xTB job 684: 8/8 ok
+  ORCA opt job 692: 6/6 ok
+  ORCA freq job 698: 4/4 ok
+  thermo qRRHO: outputs/isomers.free-energy.xyz 4 frames
+  final G cluster: outputs/cluster.free-energy.xyz 3 frames
+  Gaussian SP job 702: 3/3 ok
+
+Standard Gaussian+ORCA route:
+  Gaussian optfreq job 705: 3/3 ok
+  thermo gaussian qRRHO: outputs/isomers.gaussian-thermo.xyz 3 frames
+  ORCA final SP job 708: 3/3 ok
+  thermo combine: outputs/isomers.final-free-energy.xyz 3 frames
+  final combined G cluster: outputs/cluster.final-free-energy.xyz 3 frames
+  failure checks: gaussian-optfreq failed 0, orca-sp-final failed 0
+```
+
+详细教程见 [多巴胺服务器生产验证](dopamine-production.zh.md)。
 
 ## 1. 安装 release binary
 

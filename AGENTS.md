@@ -133,13 +133,20 @@ debugging aids, or wrapper internals.
   the summary/report; `--pccap` and `--pcaex` mirror the first CREST-style PCA
   controls without implementing full dihedral-angle k-Means clustering.
 - `sayukiclus thermo`: currently supports `thermo orca`, `thermo gaussian`,
-  and `shermo` aliases as a first independent RRHO/qRRHO thermochemistry
-  subset. It reads staged ORCA/Gaussian frequency `run.log` files, computes
+  `thermo combine`, `thermo import`, and `shermo` aliases as a first independent
+  RRHO/qRRHO thermochemistry subset plus high-level single-point combination
+  and external table import helpers. It reads staged
+  ORCA/Gaussian frequency `run.log` files, computes
   `ZPE=`, `Ucorr=`, `Hcorr=`, `Gcorr=`, `U=`, `H=`, `G=`, `Gstdcorr=`,
   `S=`, `T=`, `P=`, `standard_state=...`, frequency count diagnostics,
   `freq_scale=`, `thermo_engine=...`, and `thermo_model=...` labels, plus
-  qRRHO parameters when that model is selected, and writes an XYZ for
-  `isostat --energy-key G`. This is not full Shermo parity.
+  qRRHO parameters when that model is selected. `thermo combine` combines a
+  high-level single-point `E` with a lower-level frequency correction such as
+  `Gcorr`, writing final labels like `G = E_ORCA + Gcorr_Gaussian` with
+  provenance for `isostat --energy-key G`. `thermo import` reads an
+  external CSV/TSV table by header, preserves original electronic `E=` labels,
+  writes imported `G=`-style keys with `thermo_source=external-import`, and
+  writes an XYZ for `isostat --energy-key G`. This is not full Shermo parity.
 - `sayukiclus run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
   runs a generic shell command per frame, extracts optional energies from
   `run.log`, and writes `isomers.xyz`. It supports `--jobs` parallel frame
@@ -294,8 +301,12 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 - Treat full Shermo parity as unfinished. SayukiClus now has a first
   independent ORCA/Gaussian RRHO/qRRHO write-back path with Grimme-style
   low-frequency entropy interpolation and gas-to-molar standard-state
-  correction. Do not plan GAMESS/CP2K or other unsupported program parsers for
-  this project; pending work is real Shermo comparison validation, more
+  correction, plus `thermo combine` for the normal Gaussian opt/freq correction
+  + ORCA high-level single-point route. ORCA opt/freq is a fallback when
+  Gaussian is unavailable; pure Gaussian is the simplest route, not the
+  preferred high-accuracy production path. Do not plan GAMESS/CP2K or other
+  unsupported program parsers for this project; pending work is real Shermo
+  comparison validation, more
   specialized standard-state variants, ensemble weighting, and richer report
   provenance.
 - Keep Molclus `gentor`/`genmer` parity deferred. When implemented, they should

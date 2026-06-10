@@ -104,6 +104,7 @@ Additional developer and roadmap notes:
 - [MLFF Roadmap](docs/mlff-roadmap.md)
 - [Generator Design](docs/generator-design.zh.md)
 - [Thermochemistry Interop](docs/thermochemistry-interop.zh.md)
+- [Shermo Comparison](docs/shermo-comparison.zh.md)
 - [Backend Research Notes](docs/backend-research.md)
 - [Plan](Plan.md)
 - [Agent Notes](AGENTS.md)
@@ -117,7 +118,9 @@ Additional developer and roadmap notes:
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and
-  `G=` labels into XYZ comments.
+  `G=` labels into XYZ comments; `thermo combine` can add Gaussian
+  opt/freq `Gcorr` to ORCA single-point `E`, and `thermo import` can add
+  external Shermo/GoodVibes/user-script CSV/TSV values such as `G=`.
 - `run`: split `traj.xyz`, run a generic command or backend preset per frame,
   and collect `isomers.xyz`.
 - `sample`: run CREST-style sampling or an ASE-MD bridge and collect
@@ -160,12 +163,14 @@ Implemented highlights:
   ASE-MD sampling bridge
 - first ORCA/Gaussian frequency thermochemistry path through `thermo`, including
   RRHO/qRRHO `G=` label write-back and optional 1 atm to molar standard-state
-  correction for final free-energy sorting
+  correction for final free-energy sorting, plus `thermo combine` for the
+  standard Gaussian opt/freq correction + ORCA single-point energy route
 - Linux release packaging and installer scripts for servers without Rust
 
 Planned or deferred:
 
-- real server validation for release binaries, xTB, CREST, and ASE
+- real server validation for ASE; release, xTB, CREST, ORCA, and Gaussian
+  smokes have passed on `sayuki`
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
 - full Shermo parity, external comparison validation, and richer temperature
   scans or weighted-ensemble thermochemistry behavior

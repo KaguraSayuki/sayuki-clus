@@ -42,7 +42,7 @@ Top-level options:
 | `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization or CREST sampling. |
 | `script` | Write Linux/POSIX wrapper scripts | task file | shell script | You want a repeatable project command around `workflow --config`. |
 | `isostat` | Cluster and sort an ensemble | `isomers.xyz` | `cluster.xyz` | You already have optimized or sampled structures. |
-| `thermo` | Write thermochemistry labels | ORCA/Gaussian frequency XYZ/logs | `isomers.free-energy.xyz` | You want the first built-in Shermo-like RRHO/qRRHO free-energy write-back. |
+| `thermo` | Write thermochemistry labels | ORCA/Gaussian frequency XYZ/logs, external tables, or SP+correction XYZ files | `isomers.free-energy.xyz` | You want built-in RRHO/qRRHO write-back, table import, or high-level SP plus frequency-correction combination. |
 | `run` | Run one job per XYZ frame | `traj.xyz` | `isomers.xyz` | You need xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, or a custom command per frame. |
 | `sample` | Run one sampling engine | `input.xyz` | `sampled.xyz` | You want CREST conformers/rotamers or an ASE-MD sampling script. |
 | `workflow` | Source stage plus `isostat` | `traj.xyz` or `input.xyz` | `cluster.xyz` | You want one command for `run -> isostat` or `sample -> isostat`. |
@@ -196,12 +196,26 @@ project. qRRHO currently implements Grimme-style entropy interpolation for
 low-frequency modes, and `--standard-state molar` adds a concentration
 standard-state correction to `G`. Broader Shermo parity still needs external
 comparison validation and ensemble behavior.
+`thermo import` is the separate table-import helper for Shermo, GoodVibes, or
+user-script outputs that already contain corrected values. It reads a CSV/TSV
+column by header name, aligns rows to XYZ frames in order, preserves the
+original electronic `E=...` label, writes a new key such as `G=...`, and tags
+the frame with `thermo_source=external-import`.
+
+For the usual Gaussian + ORCA production route, use Gaussian at a lower or
+medium level for `Opt Freq`, parse its `Gcorr`, run high-level ORCA
+single-points on the same frame order, then use `thermo combine` to write final
+`G = E_ORCA + Gcorr_Gaussian`. ORCA opt/freq remains a useful fallback when
+Gaussian is unavailable; pure Gaussian workflows are the simplest route, not
+the preferred high-accuracy route.
 
 ```bash
 sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-energy.xyz
 sayukiclus thermo orca --thermo-model qrrho --qrrho-cutoff 100 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.qrrho.xyz
 sayukiclus thermo orca --standard-state molar --concentration 1.0 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.1m.xyz
 sayukiclus thermo gaussian -i outputs/isomers.gaussian-freq.xyz --workdir .sayukiclus/gaussian-freq -o outputs/isomers.gaussian-free-energy.xyz
+sayukiclus thermo combine -i outputs/isomers.orca-sp.xyz --corrections outputs/isomers.gaussian-free-energy.xyz -o outputs/isomers.final-free-energy.xyz
+sayukiclus thermo import -i isomers.xyz -o isomers.gibbs.xyz --table shermo.csv --energy-key G
 sayukiclus shermo orca --config final-free-energy.toml --dry-run
 ```
 
@@ -225,6 +239,26 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--symmetry <N>` | `1` | Rotational symmetry number. | Set manually for symmetric molecules. |
 | `--dry-run` | false | Parse logs and print the planned write without creating output. | Check labels before overwriting staged files. |
 | `-q`, `--quiet` | false | Suppress per-frame output. | Use in scripts. |
+
+Import-specific options:
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `thermo import` | n/a | Import an external CSV/TSV table instead of parsing frequency logs. | Use for Shermo, GoodVibes, or script-generated free energies. |
+| `--table <PATH>` | required | CSV/TSV table with a header matching `--energy-key`. | The v1 importer aligns data rows to XYZ frames by order. |
+| `--energy-key <KEY>` | `G` | Table column and XYZ comment key to import. | Use `G`, `H`, or another new key; `E`/`Energy` is rejected to avoid overwriting electronic energies. |
+
+Combine-specific options:
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `thermo combine` | n/a | Combine a high-level single-point XYZ with a frequency-correction XYZ. | Use after Gaussian `Opt Freq` plus ORCA high-level single-points. |
+| `-i`, `--input <PATH>` | `outputs/isomers.orca-sp.xyz` | XYZ containing high-level electronic energies. | Usually the ORCA single-point stage. |
+| `--corrections <PATH>` | `outputs/isomers.gaussian-thermo.xyz` | XYZ containing `Gcorr` or another correction key. | Usually the output of `thermo gaussian`. |
+| `-o`, `--output <PATH>` | `outputs/isomers.final-free-energy.xyz` | XYZ with combined final labels. | Feed into `isostat --energy-key G`. |
+| `--sp-energy-key <KEY>` | `E` | Single-point energy key in the SP XYZ. | Leave as `E` for SayukiClus ORCA output. |
+| `--correction-key <KEY>` | `Gcorr` | Thermal correction key in the correction XYZ. | Use `Gcorr` for Gibbs free-energy ranking. |
+| `--output-key <KEY>` | `G` | Final combined key to write. | Use `G` for downstream `isostat`. |
 
 ## `run`
 

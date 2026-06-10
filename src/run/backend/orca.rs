@@ -62,6 +62,16 @@ pub(super) fn build_command(options: &RunOptions) -> Result<String> {
     Ok(command)
 }
 
+pub(super) fn log_failure(log_text: &str) -> Option<String> {
+    if log_text.contains("ORCA finished by error termination")
+        || log_text.contains("ORCA finished by error")
+    {
+        Some("ORCA reported error termination".to_string())
+    } else {
+        None
+    }
+}
+
 pub(super) fn input_files(
     options: &RunOptions,
     spin: FrameSpinState,

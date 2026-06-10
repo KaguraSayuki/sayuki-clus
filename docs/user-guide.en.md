@@ -128,39 +128,80 @@ source = "run"
 output = "cluster.xtb.xyz"
 ```
 
-Gaussian/ORCA refinement:
+Gaussian opt+freq followed by ORCA high-level single-points:
 
 ```toml
 [run]
 input = "cluster.xtb.xyz"
-output = "isomers.dft.xyz"
+output = "isomers.gaussian-optfreq.xyz"
 backend = "gaussian"
 jobs = 2
 resume = true
 
 [gaussian]
-route = "MP2/6-31G(d) Opt"
+route = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ Opt Freq"
 mem = "8GB"
 nprocshared = 8
 chk = "gaussian.chk"
 
+[workflow]
+source = "run"
+output = "cluster.gaussian-optfreq.xyz"
+```
+
+Then write the Gaussian frequency correction and run ORCA single-points:
+
+```toml
+[thermo]
+engine = "gaussian"
+input = "outputs/isomers.gaussian-optfreq.xyz"
+output = "outputs/isomers.gaussian-thermo.xyz"
+workdir = ".sayukiclus/gaussian-optfreq"
+model = "qrrho"
+
+[run]
+input = "outputs/isomers.gaussian-thermo.xyz"
+output = "outputs/isomers.orca-sp.xyz"
+backend = "orca"
+jobs = 2
+resume = true
+
 [orca]
-keywords = "PBE0 def2-TZVP TightSCF XYZFILE"
+keywords = "r2SCAN-3c TightSCF XYZFILE"
 pal = 8
 
 [workflow]
 source = "run"
-output = "cluster.dft.xyz"
+output = "cluster.orca-sp.xyz"
 ```
 
-To use ORCA for that stage, change `[run].backend` to `orca` and adjust the
-`[orca]` section. For post-HF, TDDFT, ONIOM, or state-specific electronic
-energies, confirm the target value in the backend log and override
-`energy_regex` when needed. For ORCA frequency thermochemistry, use the
-`thermo`/`final-free-energy` path below instead of treating a regex capture as
-a free-energy model.
+Combine the final free-energy labels:
 
-ORCA frequency thermochemistry:
+```bash
+sayukiclus thermo gaussian \
+  -i outputs/isomers.gaussian-optfreq.xyz \
+  -o outputs/isomers.gaussian-thermo.xyz \
+  --workdir .sayukiclus/gaussian-optfreq \
+  --thermo-model qrrho
+
+sayukiclus thermo combine \
+  -i outputs/isomers.orca-sp.xyz \
+  --corrections outputs/isomers.gaussian-thermo.xyz \
+  -o outputs/isomers.final-free-energy.xyz
+
+sayukiclus isostat \
+  -i outputs/isomers.final-free-energy.xyz \
+  -o outputs/cluster.final-free-energy.xyz \
+  --energy-key G \
+  --report outputs/isostat.final-free-energy.txt
+```
+
+This writes the ranking value as `G = E_ORCA + Gcorr_Gaussian`. For post-HF,
+TDDFT, ONIOM, or state-specific electronic energies, confirm the target value
+in the backend log and override `energy_regex` when needed.
+
+ORCA frequency thermochemistry is the fallback route when Gaussian is
+unavailable or unsuitable for the frequency stage:
 
 ```toml
 [thermo]
@@ -204,8 +245,9 @@ sayukiclus workflow --config free-energy.toml
 
 This computes an independent Shermo-like ORCA RRHO/qRRHO subset and writes
 `G=`, correction, and frequency diagnostic labels for final sorting and review.
-Gaussian frequency logs use the same thermo stage; set `engine = "gaussian"`
-and point `input`/`workdir` at the Gaussian frequency stage:
+Pure Gaussian workflows can use the same thermo stage; set
+`engine = "gaussian"` and point `input`/`workdir` at the Gaussian frequency
+stage:
 
 ```toml
 [thermo]

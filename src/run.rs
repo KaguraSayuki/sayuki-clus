@@ -558,10 +558,15 @@ fn apply_log_energy_with_unit(
     };
     let energy_hartree = energy * unit.to_hartree_factor();
     frame.energy_hartree = Some(energy_hartree);
-    if frame.comment.trim().is_empty() {
+    let previous_comment = frame.comment.trim();
+    if previous_comment.is_empty() {
         frame.comment = format!("E={:.12}", energy_hartree);
-    } else if !frame.comment.contains("E=") {
-        frame.comment = format!("{} E={:.12}", frame.comment.trim(), energy_hartree);
+    } else {
+        frame.comment = format!(
+            "E={:.12} original_comment='{}'",
+            energy_hartree,
+            previous_comment.replace('\'', "\\'")
+        );
     }
 }
 
@@ -1279,5 +1284,28 @@ mod tests {
         );
         assert!((frame.energy_hartree.unwrap() - 1.0).abs() < 1e-12);
         assert!(frame.comment.contains("E=1.000000000000"));
+    }
+
+    #[test]
+    fn apply_log_energy_places_new_energy_first() {
+        let regex = Regex::new(r"SCF Done:.*=\s*([-+0-9.EeDd]+)").unwrap();
+        let mut frame = Frame {
+            atoms: Vec::new(),
+            comment: "Energy = -1.0 original_comment='old E=-2.0'".to_string(),
+            source_index: 1,
+            energy_hartree: Some(-1.0),
+            charge: None,
+            multiplicity: None,
+            metadata: Default::default(),
+        };
+        apply_log_energy_with_unit(
+            &mut frame,
+            "SCF Done:  E(RB3LYP) =  -3.0 A.U.",
+            Some(&regex),
+            EnergyUnit::Hartree,
+        );
+        assert_eq!(frame.energy_hartree, Some(-3.0));
+        assert!(frame.comment.starts_with("E=-3.000000000000 "));
+        assert!(frame.comment.contains("old E=-2.0"));
     }
 }

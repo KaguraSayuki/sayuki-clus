@@ -122,37 +122,79 @@ source = "run"
 output = "cluster.xtb.xyz"
 ```
 
-Gaussian/ORCA 精修：
+Gaussian opt+freq 后接 ORCA 高精度单点：
 
 ```toml
 [run]
 input = "cluster.xtb.xyz"
-output = "isomers.dft.xyz"
+output = "isomers.gaussian-optfreq.xyz"
 backend = "gaussian"
 jobs = 2
 resume = true
 
 [gaussian]
-route = "MP2/6-31G(d) Opt"
+route = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ Opt Freq"
 mem = "8GB"
 nprocshared = 8
 chk = "gaussian.chk"
 
+[workflow]
+source = "run"
+output = "cluster.gaussian-optfreq.xyz"
+```
+
+然后从 Gaussian 频率日志写出热校正，再用 ORCA 做高精度 single-point：
+
+```toml
+[thermo]
+engine = "gaussian"
+input = "outputs/isomers.gaussian-optfreq.xyz"
+output = "outputs/isomers.gaussian-thermo.xyz"
+workdir = ".sayukiclus/gaussian-optfreq"
+model = "qrrho"
+
+[run]
+input = "outputs/isomers.gaussian-thermo.xyz"
+output = "outputs/isomers.orca-sp.xyz"
+backend = "orca"
+jobs = 2
+resume = true
+
 [orca]
-keywords = "PBE0 def2-TZVP TightSCF XYZFILE"
+keywords = "r2SCAN-3c TightSCF XYZFILE"
 pal = 8
 
 [workflow]
 source = "run"
-output = "cluster.dft.xyz"
+output = "cluster.orca-sp.xyz"
 ```
 
-如果本阶段改用 ORCA，把 `[run].backend` 改成 `orca`，并调整 `[orca]` 段。后
-HF、TDDFT、ONIOM 或特定态电子能需要确认后端日志中的目标能量，必要时用
-`energy_regex` 覆盖解析规则。ORCA 频率热化学建议用下面的
-`thermo`/`final-free-energy` 路径，不要把无模型的 regex 捕获直接当作自由能。
+组合最终自由能：
 
-ORCA 频率热化学：
+```bash
+sayukiclus thermo gaussian \
+  -i outputs/isomers.gaussian-optfreq.xyz \
+  -o outputs/isomers.gaussian-thermo.xyz \
+  --workdir .sayukiclus/gaussian-optfreq \
+  --thermo-model qrrho
+
+sayukiclus thermo combine \
+  -i outputs/isomers.orca-sp.xyz \
+  --corrections outputs/isomers.gaussian-thermo.xyz \
+  -o outputs/isomers.final-free-energy.xyz
+
+sayukiclus isostat \
+  -i outputs/isomers.final-free-energy.xyz \
+  -o outputs/cluster.final-free-energy.xyz \
+  --energy-key G \
+  --report outputs/isostat.final-free-energy.txt
+```
+
+这条路线把最终排序能量写成 `G = E_ORCA + Gcorr_Gaussian`。后 HF、TDDFT、ONIOM
+或特定态电子能需要确认后端日志中的目标能量，必要时用 `energy_regex` 覆盖解析
+规则。
+
+ORCA 频率热化学是没有 Gaussian 或 Gaussian 阶段不适合时的替代路线：
 
 ```toml
 [thermo]
@@ -195,8 +237,8 @@ sayukiclus workflow --config free-energy.toml
 ```
 
 这会执行一个独立的 Shermo-like ORCA RRHO/qRRHO 子集，并写出 `G=`、校正和频率
-诊断标签，供最终排序与检查。Gaussian 频率日志使用同一个 thermo 阶段；把
-`engine` 设为 `gaussian`，并让 `input`/`workdir` 指向 Gaussian 频率阶段：
+诊断标签，供最终排序与检查。纯 Gaussian 流程也可以用同一个 thermo 阶段完成；
+把 `engine` 设为 `gaussian`，并让 `input`/`workdir` 指向 Gaussian 频率阶段：
 
 ```toml
 [thermo]
@@ -526,6 +568,12 @@ sayukiclus run --config xtb.toml --scheduler slurm --scheduler-collect
 
 如果暂时不想让 SayukiClus 提交任务，去掉 `--scheduler-submit`；它会只准备
 frame 目录和 `submit.slurm` / `submit.pbs`，你可以手动检查或提交。
+
+完整生产 smoke 示例见
+[多巴胺服务器生产验证](dopamine-production.zh.md)。该教程记录了在 `sayuki`
+上用 Slurm 跑通 CREST/xTB 粗筛、Gaussian optfreq、ORCA single-point、
+`thermo combine` 最终自由能，以及 Shermo 2.6 对照的实际目录、配置、job id
+和失败恢复。
 
 并行建议：
 

@@ -13,6 +13,10 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 - [Molclus 差距对照](molclus-gap.zh.md)：当前能力、缺口和下一阶段优先级。
 - [服务器验证](server-validation.zh.md)：无 Rust release binary、fake backend、
   xTB、CREST 和 ASE smoke 验收步骤。
+- [多巴胺服务器生产验证](dopamine-production.zh.md)：`sayuki` 上的 Slurm+xTB+
+  Gaussian optfreq+ORCA single-point 小体系生产 smoke 记录。
+- [Shermo 对照](shermo-comparison.zh.md)：SayukiClus 当前热化学子集与 Shermo
+  2.6 的数值和功能差距。
 - [故障排查](troubleshooting.zh.md)：常见错误和诊断方式。
 - [打包与服务器安装](packaging.md)：release binary 和无 Rust 服务器安装。
 
@@ -21,8 +25,8 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 `v0.2.0-alpha.1` 是已发布的 prerelease，用于工作流审查和 smoke test。它已经
 实现主流程 `traj.xyz -> isomers.xyz -> cluster.xyz`、失败 frame 回炉、CREST
 风格采样结果收集、第一批后端 adapter，以及第一版 ORCA/Gaussian RRHO/qRRHO
-热化学回写路径。下一阶段是配置优先 UX 打磨和生产验证：服务器 release 验证、
-生成器设计和更完整的热化学 parity。
+热化学回写和 `thermo combine` 路径。下一阶段是配置优先 UX 打磨和生产验证：
+服务器 release 验证、生成器设计和更完整的热化学 parity。
 
 ## 文件约定
 
@@ -52,3 +56,5 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 - [gentor/genmer 设计草案](generator-design.zh.md) 记录未来生成器边界。
 - [热化学互操作设计草案](thermochemistry-interop.zh.md) 记录当前
   ORCA/Gaussian RRHO/qRRHO 回写路径和剩余 Shermo/free-energy 边界。
+- [Shermo 对照](shermo-comparison.zh.md) 记录 dopamine 真实日志上的 Shermo
+  2.6 数值比较和未实现项。

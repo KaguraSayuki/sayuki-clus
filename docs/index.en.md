@@ -18,6 +18,11 @@ reviewed together with code.
   priorities.
 - [Server Validation](server-validation.en.md): no-Rust release binary, fake
   backend, xTB, CREST, and ASE smoke acceptance steps.
+- [Dopamine Production Smoke](dopamine-production.zh.md): Chinese walkthrough
+  of the `sayuki` Slurm+xTB+Gaussian optfreq+ORCA single-point validation run.
+- [Shermo Comparison](shermo-comparison.zh.md): Chinese numerical and feature
+  comparison between the current SayukiClus thermochemistry subset and Shermo
+  2.6.
 - [Troubleshooting](troubleshooting.en.md): common failures and diagnostics.
 - [Packaging](packaging.md): release binaries and no-Rust server installation.
 
@@ -26,9 +31,10 @@ reviewed together with code.
 `v0.2.0-alpha.1` is a published prerelease for workflow review and smoke
 testing. It implements the main `traj.xyz -> isomers.xyz -> cluster.xyz` loop,
 failed-frame recovery, CREST-style sampling collection, first backend
-adapters, and a first ORCA/Gaussian RRHO/qRRHO thermochemistry write-back path.
-The next target is config-first UX hardening plus production validation: server
-release validation, generator design, and fuller thermochemistry parity.
+adapters, and first ORCA/Gaussian RRHO/qRRHO thermochemistry write-back plus
+`thermo combine` paths. The next target is config-first UX hardening plus
+production validation: server release validation, generator design, and fuller
+thermochemistry parity.
 
 ## File Conventions
 
@@ -59,3 +65,5 @@ mainly for one-off overrides, smoke tests, debugging, and wrapper internals.
 - [Thermochemistry Interop](thermochemistry-interop.zh.md) records the current
   ORCA/Gaussian RRHO/qRRHO write-back path and the remaining Shermo/free-energy
   boundaries.
+- [Shermo Comparison](shermo-comparison.zh.md) records dopamine real-log
+  comparisons against Shermo 2.6 and the remaining gaps.

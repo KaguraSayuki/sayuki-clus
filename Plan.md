@@ -24,7 +24,9 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] Phase 4 has the first `sample -> isostat` workflow path, split
   conformer/rotamer outputs, CREGEN-like reports, subrmsd-style atom subset
   controls, and distance-fingerprint PCA reports.
-- [ ] Phase 2 and Phase 3 still need real CREST server validation.
+- [x] Phase 2 real CREST sampling server validation completed on `sayuki`.
+- [ ] Phase 3 CREST TOML/constraint passthrough still needs real server
+  validation.
 - [ ] Phase 4 still needs fuller cluster-analysis helpers beyond the first PCA
   report.
 - [x] Phase 5 prerelease packaging is complete for `v0.2.0-alpha.1`: the tag
@@ -73,14 +75,16 @@ Current next target:
   implement `sayukiclus init` first because it is useful without server access.
 - [x] Add first Slurm/PBS scheduler layer with generated array scripts and
   internal `run-worker` execution.
-- [ ] Validate Slurm/PBS prepare, submit, and collect on a real server.
-- [ ] Validate the prerelease binary on a real Linux server without Rust.
+- [x] Validate Slurm prepare, submit, and collect on a real server.
+- [x] Validate Slurm/PBS prepare, worker, and collect smoke on a real server
+  with the current dev binary; PBS was not submitted to a real PBS scheduler.
+- [x] Validate the prerelease binary on a real Linux server without Rust.
 
 ## Progress Tracker
 
 - [x] Phase 1 roadmap file committed.
 - [x] Phase 2 standalone `sayukiclus sample` command implemented.
-- [ ] Phase 2 real CREST server validation completed.
+- [x] Phase 2 real CREST server validation completed.
 - [x] Phase 3 `[sample]` / `[crest]` config implemented.
 - [x] Phase 3 `--crest-input`, `--crest-cinp`, and `--crest-runtype`
   implemented.
@@ -97,7 +101,7 @@ Current next target:
   implemented.
 - [x] Phase 5 `v0.2.0-alpha.1` prerelease published.
 - [x] Phase 5 Linux release artifact generated and uploaded.
-- [ ] Phase 5 Linux release artifact validated on a server without Rust.
+- [x] Phase 5 Linux release artifact validated on a server without Rust.
 - [x] Phase 5 `dev` promoted to `main` for the alpha prerelease.
 - [x] Phase 6 MLFF roadmap written.
 - [x] Phase 6 generic ASE bridge backend implemented.
@@ -115,8 +119,12 @@ Current next target:
   configuration guide, and CLI reference.
 - [x] Failed-frame recovery implemented.
 - [x] First Slurm/PBS scheduler MVP implemented.
-- [ ] Real Slurm/PBS server validation completed.
-- [ ] Server validation executed and recorded.
+- [x] Real Slurm server validation completed for xTB, ORCA opt/freq, and
+  Gaussian SP on `sayuki`.
+- [x] Real CREST sampling server validation completed on `sayuki` with the
+  dopamine CREST/gentor reproduction run.
+- [x] Server validation executed and recorded in
+  `docs/server-validation.zh.md` and `docs/dopamine-production.zh.md`.
 
 ## Missing CREST Logic
 
@@ -176,6 +184,8 @@ Current next target:
 - [x] Add first `sayukiclus thermo orca` implementation and route it through
   `[thermo]`, `workflow --source thermo`, and `recipe write final-free-energy`.
 - [x] Extend built-in thermo parsing to Gaussian frequency logs.
+- [x] Add `sayukiclus thermo combine` for the standard high-level SP plus
+  lower-level frequency-correction route, e.g. `G = E_ORCA + Gcorr_Gaussian`.
 - [x] Add `--thermo-model qrrho` low-frequency entropy interpolation and qRRHO
   parameter labels.
 - [x] Add gas-to-molar standard-state Gibbs correction through
@@ -185,6 +195,9 @@ Current next target:
 - [x] Add `isostat` report provenance for energy keys and thermo metadata
   (`thermo_source`, engine/model, T/P, standard state, imaginary-frequency
   summary).
+- [x] Add `sayukiclus thermo import` for external Shermo/GoodVibes/user-script
+  CSV/TSV tables, preserving original electronic `E=` labels and adding
+  imported `G=`-style keys with `thermo_source=external-import`.
 - [ ] Do not treat `--energy-regex` as a Shermo replacement. It can select a
   number from a backend log, but it does not define the thermochemical model
   behind that number.
@@ -348,7 +361,8 @@ sayukiclus isostat --mode cregen
 
 ### Phase 6: MLFF Backends And Sampling
 
-- [ ] Status: in progress.
+- [x] Status: Slurm MVP validated on `sayuki`; PBS remains script/worker/collect
+  smoke-only until a real PBS site is available.
 - [x] Write `docs/mlff-roadmap.md`.
 - [x] Keep MLFF execution logic out of `src/run.rs`; add backend-specific
   planning under backend modules, with only shared option fields in
@@ -470,13 +484,17 @@ sayukiclus isostat --mode cregen
   variables to `1` so `%pal` ranks do not oversubscribe.
 - [x] Add fake Slurm worker/collect integration tests without requiring Slurm
   in CI.
-- [ ] Add real Slurm smoke on server.
+- [x] Add real Slurm smoke on server.
 - [ ] Add real PBS smoke on server or document site-specific PBS dialect
   differences.
 - [ ] Add richer queue-status inspection once real scheduler behavior is
   validated.
-- [ ] Acceptance gate: a no-Rust release binary can prepare, submit, run, and
-  collect a fake backend array job on a real Slurm or PBS server.
+- [x] Acceptance gate: the current dev binary can prepare/worker/collect fake
+  Slurm/PBS smoke workdirs and can submit, run, and collect real Slurm
+  xTB/ORCA/Gaussian jobs on `sayuki`, including the standard Gaussian optfreq
+  + ORCA single-point + `thermo combine` dopamine smoke. The prerelease binary
+  passed release smoke, but the fuller server-validation script requires
+  post-release fixes.
 
 ### Deferred: Shermo And Generator Parity
 
@@ -488,10 +506,36 @@ sayukiclus isostat --mode cregen
 - [x] Write a Shermo interop/replacement design document.
 - [x] Define how corrected Gibbs/free energies should interact with
   `isostat` sorting, reports, and XYZ comment keys.
+- [x] Add first high-level single-point plus frequency-correction combiner.
+- [x] Add first external table import helper for Shermo/GoodVibes/user-script
+  values.
+- [x] Validate the first Gaussian qRRHO implementation against Shermo 2.6 on
+  the dopamine server smoke logs and document remaining gaps.
+- [ ] Add independent `sclZPE`/heat/entropy/CV-style scale factors if strict
+  Shermo reproduction becomes a supported goal.
 - [x] Write a `gentor`-like generator design document.
 - [x] Write a `genmer`-like generator design document.
 - [ ] Implement these only after the current CREST/backend/release path is
   stable and real server validation has started.
+
+### Short-Term Plan: Shermo Alignment And Standard Route
+
+- [ ] P0: Add Shermo-style independent vibrational scale controls:
+  `--zpe-scale`, `--heat-scale`, `--entropy-scale`, and a reserved/implemented
+  `--cv-scale`, while keeping `--freq-scale` as the shortcut that sets all of
+  them together.
+- [ ] P1: Turn the dopamine Shermo 2.6 comparison into a small regression
+  fixture with tolerances for `ZPE`, `Gcorr`, `G`, and `S`, without putting the
+  full server logs into normal CI.
+- [ ] P2: Add `source_frame` or explicit ID alignment for `thermo import` and
+  `thermo combine`, so filtered/reordered/recovered ensembles do not rely only
+  on frame order.
+- [ ] P3: Add smoother standard-route recipes or templates for
+  Gaussian optfreq -> ORCA single-point -> `thermo combine` ->
+  `isostat --energy-key G`.
+- [ ] P4: After the thermochemistry route is tighter, return to the remaining
+  real-server ASE smoke and then the deferred `gentor`/`genmer` generator
+  modules.
 
 ## Test Plan
 

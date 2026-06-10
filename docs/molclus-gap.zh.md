@@ -1,6 +1,6 @@
 # SayukiClus 与 Molclus 差距对照
 
-更新日期：2026-06-08。
+更新日期：2026-06-10。
 
 本文只比较公开可见的 Molclus 工作流和当前 SayukiClus 能力。SayukiClus 不依赖
 Molclus、BaneTask、BaneLib，也不复制任何私有实现。
@@ -10,16 +10,16 @@ Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 | 能力 | Molclus 常见做法 | SayukiClus 当前状态 | 下一步 |
 | --- | --- | --- | --- |
 | 任意目录运行 | 传统工作流常要求文件放在 Molclus 工作目录或按其目录约定组织。 | 已实现。工作文件默认在当前目录 `.sayukiclus/`。 | 保持。 |
-| 主循环 | `traj.xyz -> isomers.xyz -> cluster.xyz`。 | 已实现：`run -> isostat` 或 `workflow --source run`。 | 上服务器验证。 |
+| 主循环 | `traj.xyz -> isomers.xyz -> cluster.xyz`。 | 已实现：`run -> isostat` 或 `workflow --source run`，并已在 `sayuki` 服务器 fake/xTB/ORCA/Gaussian 任务中验证。 | 保持。 |
 | 构象生成 | `gentor` 生成构象，`genmer` 生成团簇/多聚体。 | 未实现。可用外部 CREST、ASE-MD 或用户工具生成输入。 | 先写设计，再独立实现生成器模块。 |
-| 逐帧外部程序 | 可调用 Gaussian、ORCA、MOPAC、xTB、Open Babel 等。 | 已有 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE bridge 和 generic command。 | 真实服务器验证。 |
-| 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ；`recipe write crest-sample` 已覆盖命名 CREST 采样阶段。 | 真实 CREST/ASE 验证。 |
+| 逐帧外部程序 | 可调用 Gaussian、ORCA、MOPAC、xTB、Open Babel 等。 | 已有 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE bridge 和 generic command；xTB/ORCA/Gaussian 已在 `sayuki` 真实 Slurm 上验证。 | 补 ASE 真实 smoke。 |
+| 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ；CREST 已在 dopamine 复测中验证。 | 补 ASE-MD 真实 smoke。 |
 | `isostat` / CREGEN-like 后处理 | 按能量和结构差异去重、排序、输出 cluster。 | 已有能量阈值、能量窗口、RMSD、转动常数、Boltzmann、拓扑过滤、PCA 报告。 | 补更完整的分析报告和回炉文档。 |
-| 多阶段精修 | 常见流程是半经验粗筛，再 DFT 优化/频率/单点，最后按自由能排序。 | 组件已有，`recipe write xtb-preopt` 覆盖 xTB 粗筛阶段，`recipe write crest-sample` 覆盖 CREST 采样阶段，`recipe write orca-opt` 覆盖 ORCA DFT 优化阶段，`recipe write orca-sp` 覆盖 ORCA 高等级单点阶段，`recipe write orca-freq` 覆盖 ORCA 频率检查阶段，`recipe write final-free-energy` 覆盖 ORCA RRHO/qRRHO `G=` 回写和最终排序。内置 thermo 配置后也可解析 Gaussian 频率日志。 | 用真实工具验证完整链条。 |
-| 自由能/热化学 | 常和 Shermo 等工具配合，把热校正/自由能用于排序。 | 已有第一版 `thermo` ORCA/Gaussian RRHO/qRRHO 回写；完整 Shermo parity、更特殊的标准态变体和 ensemble 行为尚未替代。 | 用真实 ORCA/Gaussian/Shermo 案例验证。 |
+| 多阶段精修 | 常见流程是半经验粗筛，再 DFT 优化/频率/单点，最后按自由能排序。 | 组件已有；标准推荐链为 xTB/CREST 粗筛 -> Gaussian optfreq -> ORCA high-level SP -> `thermo combine` -> `isostat --energy-key G`，已在 dopamine smoke 中跑通。ORCA opt/freq 作为 fallback 已验证。 | 抽象成更顺手的 recipe。 |
+| 自由能/热化学 | 常和 Shermo 等工具配合，把热校正/自由能用于排序。 | 已有第一版 `thermo` ORCA/Gaussian RRHO/qRRHO、`thermo import` 和 `thermo combine`；已用 dopamine Gaussian 频率日志和 Shermo 2.6 做数值对照。完整 Shermo parity、更特殊的标准态变体和 ensemble 行为尚未替代。 | 补独立 scale、对齐和更多对照。 |
 | 失败恢复 | 用户可检查失败任务并手动回炉。 | 已有 `inspect --failed`、`run --frames`、`run --append` 和 workflow 透传。 | 用真实长任务验证。 |
 | 任务记录 | Molclus 有自己的目录和中间文件约定。 | 每个 frame 有 `status.json`，run root 有 `manifest.json`。 | 用长任务验证记录。 |
-| 发布安装 | Molclus 为独立程序包。 | 已有 Linux prerelease binary 和 installer。 | 在无 Rust 服务器验证 release。 |
+| 发布安装 | Molclus 为独立程序包。 | 已有 Linux prerelease binary 和 installer，并已在 `sayuki` 完成无 Rust release smoke。 | 下一版 release 收纳 dev 修复。 |
 
 ## 已经接近 Molclus 的部分
 
@@ -65,14 +65,18 @@ SayukiClus 现在有第一版 ORCA/Gaussian RRHO/qRRHO 回写路径，但还不�
 
 - [x] 先按 [thermochemistry-interop.zh.md](thermochemistry-interop.zh.md) 定义回写格式。
 - [x] 通过 `sayukiclus thermo` 加入内置 ORCA/Gaussian RRHO/qRRHO `G=` 回写。
-- [ ] 增加外部 Shermo/脚本导入 helper 和经验证对比例子。
+- [x] 通过 `sayukiclus thermo import` 增加外部 Shermo/脚本 CSV/TSV 导入 helper。
+- [x] 用 dopamine Gaussian 频率日志增加 Shermo 2.6 数值对照文档。
+- [ ] 增加更多方法/体系的 Shermo/脚本对比例子。
 - [x] `isostat` 按指定 energy key 使用自由能排序。
 
 ### 4. 多阶段生产模板
 
 当前命令组件已经足够拼出粗筛、精修、单点和聚类。xTB 预优化、CREST 采样、
 ORCA DFT 优化、ORCA 高等级单点、ORCA 频率检查，以及第一版 ORCA/Gaussian
-RRHO/qRRHO 自由能回写已经实现；完整 Shermo parity 和更广泛导入 helper 仍未完成。
+RRHO/qRRHO 自由能回写已经实现；外部 CSV/TSV 自由能导入已通过 `thermo import`
+支持；Gaussian optfreq 校正和 ORCA single-point 能量组合已通过 `thermo combine`
+支持。
 
 计划：
 
@@ -83,18 +87,21 @@ RRHO/qRRHO 自由能回写已经实现；完整 Shermo parity 和更广泛导入
 - [x] 通过 `sayukiclus recipe write orca-freq` 写入 ORCA 频率模板。
 - [x] 通过 `sayukiclus recipe write final-free-energy` 写入最终自由能配方。
 - [x] 通过 `sayukiclus thermo` 写入第一版 ORCA/Gaussian RRHO/qRRHO 回写。
-- [ ] 外部自由能导入 helper 或经验证的 Shermo/脚本对比例子。
+- [x] 通过 `sayukiclus thermo import` 写入外部自由能导入 helper。
+- [x] 通过 `sayukiclus thermo combine` 写入 SP+热校正组合 helper。
+- [x] dopamine Gaussian 频率日志上的 Shermo 2.6 对比例子。
 
 ### 5. 真实服务器验证
 
-本地 fake backend 已能覆盖命令闭环，但真实服务器验证还没完成。
+本地 fake backend 已能覆盖命令闭环，`sayuki` 已完成 release/fake/xTB/CREST/
+ORCA/Gaussian/Shermo 对照 smoke；ASE 仍待真实服务器验证。
 
 计划：
 
-- [ ] 无 Rust 服务器安装 release binary。
-- [ ] fake backend smoke。
-- [ ] xTB smoke。
-- [ ] CREST smoke。
+- [x] 无 Rust 服务器安装 release binary。
+- [x] fake backend smoke。
+- [x] xTB smoke。
+- [x] CREST smoke。
 - [ ] ASE smoke。
 
 ## 参考来源

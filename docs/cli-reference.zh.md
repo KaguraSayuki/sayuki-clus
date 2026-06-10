@@ -188,12 +188,20 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 定为 ORCA/Gaussian；qRRHO 当前实现 Grimme-style 低频熵插值，完整 Shermo
 parity 还需要外部对照验证和 ensemble 行为补齐。`--standard-state molar`
 已经可以把 1 atm 理想气体标准态修正到指定摩尔浓度的 `G`。
+`thermo combine` 是推荐生产路线里的组合 helper：Gaussian opt+freq 产生热校正
+`Gcorr`，ORCA 高等级 single-point 产生电子能 `E`，然后组合写出最终
+`G = E_ORCA + Gcorr_Gaussian`。`thermo import` 是单独的外部表格导入 helper，
+适合 Shermo、GoodVibes 或用户脚本已经算好自由能/热校正数值的情况。它按表头
+读取 CSV/TSV 列，v1 按 XYZ frame 顺序对齐，保留原始电子能 `E=...`，新增
+`G=...` 等目标 key，并写入 `thermo_source=external-import`。
 
 ```bash
 sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-energy.xyz
 sayukiclus thermo orca --thermo-model qrrho --qrrho-cutoff 100 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.qrrho.xyz
 sayukiclus thermo orca --standard-state molar --concentration 1.0 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.1m.xyz
 sayukiclus thermo gaussian -i outputs/isomers.gaussian-freq.xyz --workdir .sayukiclus/gaussian-freq -o outputs/isomers.gaussian-free-energy.xyz
+sayukiclus thermo combine -i outputs/isomers.orca-sp.xyz --corrections outputs/isomers.gaussian-free-energy.xyz -o outputs/isomers.final-free-energy.xyz
+sayukiclus thermo import -i isomers.xyz -o isomers.gibbs.xyz --table shermo.csv --energy-key G
 sayukiclus shermo orca --config final-free-energy.toml --dry-run
 ```
 
@@ -217,6 +225,26 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--symmetry <N>` | `1` | 转动对称数。 | 对称分子需要手动设置。 |
 | `--dry-run` | false | 解析日志并打印计划写入，不生成输出。 | 覆盖阶段文件前检查标签。 |
 | `-q`, `--quiet` | false | 不打印每个 frame。 | 批处理脚本。 |
+
+组合专用选项：
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `thermo combine` | 不适用 | 组合 high-level single-point `E` 和 frequency `Gcorr`，写出最终 `G`。 | Gaussian opt+freq + ORCA SP 的推荐生产路线。 |
+| `-i`, `--input <PATH>` | `outputs/isomers.orca-sp.xyz` | 高等级单点 XYZ，通常包含 `E=`。 | ORCA 高精度单点后使用。 |
+| `--corrections <PATH>` | `outputs/isomers.gaussian-thermo.xyz` | 热化学校正 XYZ，通常包含 `Gcorr=`。 | Gaussian opt+freq 后运行 `thermo gaussian` 的输出。 |
+| `-o`, `--output <PATH>` | `outputs/isomers.final-free-energy.xyz` | 写入组合 `G=` 的 XYZ。 | 后续交给 `isostat --energy-key G`。 |
+| `--sp-energy-key <KEY>` | `E` | single-point 电子能 key。 | 大多数后端保持默认。 |
+| `--correction-key <KEY>` | `Gcorr` | 热校正 key。 | 需要用 `Hcorr` 或外部校正时覆盖。 |
+| `--output-key <KEY>` | `G` | 最终组合能量 key。 | 通常保持默认。 |
+
+导入专用选项：
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `thermo import` | 不适用 | 导入外部 CSV/TSV 表，而不是解析频率日志。 | Shermo、GoodVibes 或脚本已经输出自由能表格时使用。 |
+| `--table <PATH>` | 必填 | 带表头的 CSV/TSV，表头需包含 `--energy-key`。 | v1 按数据行顺序对齐 XYZ frame。 |
+| `--energy-key <KEY>` | `G` | 要读取的表格列名，也是写入 XYZ comment 的 key。 | 使用 `G`、`H` 或其他新 key；拒绝 `E`/`Energy` 以免覆盖电子能。 |
 
 ## `run`
 

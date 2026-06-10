@@ -19,7 +19,8 @@ use sayuki_clus::sample::{
 };
 use sayuki_clus::script::{script_text, write_script, ScriptWriteOptions};
 use sayuki_clus::thermo::{
-    parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state, run_thermo,
+    combine_sp_thermo, import_thermo_table, parse_thermo_engine, parse_thermo_model,
+    parse_thermo_standard_state, run_thermo, ThermoCombineOptions, ThermoImportOptions,
     ThermoOptions, ThermoStandardState,
 };
 use sayuki_clus::{Result, SayukiError};
@@ -45,7 +46,19 @@ fn print_isostat_help() {
 
 fn print_thermo_help() {
     println!(
-        "USAGE:\n  sayukiclus thermo <orca|gaussian> [OPTIONS]\n  sayukiclus shermo <orca|gaussian> [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load [thermo] config before CLI overrides\n  -i, --input <PATH>          XYZ from frequency jobs [default: outputs/isomers.orca-freq.xyz]\n  -o, --output <PATH>         XYZ with thermochemistry labels [default: outputs/isomers.free-energy.xyz]\n      --workdir <PATH>        Run work root containing frame_000001/run.log [default: .sayukiclus/orca-freq]\n      --log-pattern <TEXT>    Log path pattern with {{index}} or {{index:06}}\n  -T, --temperature <K>       Thermochemistry temperature [default: 298.15]\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --standard-state <NAME> Standard state: gas, molar [default: gas]\n      --concentration <M>     Molar standard concentration for --standard-state molar [default: 1.0]\n      --thermo-model <NAME>   Thermochemistry model: rrho, qrrho [default: rrho]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --qrrho-cutoff <CM-1>   qRRHO interpolation cutoff [default: 100]\n      --qrrho-alpha <VALUE>   qRRHO damping exponent [default: 4]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n      --dry-run               Parse logs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output"
+        "USAGE:\n  sayukiclus thermo <orca|gaussian> [OPTIONS]\n  sayukiclus thermo import [OPTIONS]\n  sayukiclus thermo combine [OPTIONS]\n  sayukiclus shermo <orca|gaussian|import|combine> [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load [thermo] config before CLI overrides\n  -i, --input <PATH>          XYZ from frequency jobs [default: outputs/isomers.orca-freq.xyz]\n  -o, --output <PATH>         XYZ with thermochemistry labels [default: outputs/isomers.free-energy.xyz]\n      --workdir <PATH>        Run work root containing frame_000001/run.log [default: .sayukiclus/orca-freq]\n      --log-pattern <TEXT>    Log path pattern with {{index}} or {{index:06}}\n  -T, --temperature <K>       Thermochemistry temperature [default: 298.15]\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --standard-state <NAME> Standard state: gas, molar [default: gas]\n      --concentration <M>     Molar standard concentration for --standard-state molar [default: 1.0]\n      --thermo-model <NAME>   Thermochemistry model: rrho, qrrho [default: rrho]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --qrrho-cutoff <CM-1>   qRRHO interpolation cutoff [default: 100]\n      --qrrho-alpha <VALUE>   qRRHO damping exponent [default: 4]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n      --dry-run               Parse logs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output\n\nIMPORT OPTIONS:\n      --table <PATH>          CSV/TSV table with a thermochemistry column\n      --energy-key <KEY>      Table column and XYZ comment key to import [default: G]\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output XYZ with imported labels [default: isomers.gibbs.xyz]\n\nCOMBINE OPTIONS:\n  -i, --input <PATH>          High-level single-point XYZ with E labels [default: outputs/isomers.orca-sp.xyz]\n      --corrections <PATH>    Low-level frequency thermo XYZ with Gcorr labels [default: outputs/isomers.gaussian-thermo.xyz]\n  -o, --output <PATH>         Output XYZ with combined G labels [default: outputs/isomers.final-free-energy.xyz]\n      --sp-energy-key <KEY>   High-level energy key [default: E]\n      --correction-key <KEY>  Thermochemistry correction key [default: Gcorr]\n      --output-key <KEY>      Combined free-energy key [default: G]"
+    );
+}
+
+fn print_thermo_import_help() {
+    println!(
+        "USAGE:\n  sayukiclus thermo import [OPTIONS]\n  sayukiclus shermo import [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output XYZ with imported labels [default: isomers.gibbs.xyz]\n      --table <PATH>          CSV/TSV table with a thermochemistry column\n      --energy-key <KEY>      Table column and XYZ comment key to import [default: G]\n      --dry-run               Parse inputs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output"
+    );
+}
+
+fn print_thermo_combine_help() {
+    println!(
+        "USAGE:\n  sayukiclus thermo combine [OPTIONS]\n  sayukiclus shermo combine [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          High-level single-point XYZ with E labels [default: outputs/isomers.orca-sp.xyz]\n      --corrections <PATH>    Low-level frequency thermo XYZ with Gcorr labels [default: outputs/isomers.gaussian-thermo.xyz]\n  -o, --output <PATH>         Output XYZ with combined free-energy labels [default: outputs/isomers.final-free-energy.xyz]\n      --sp-energy-key <KEY>   High-level energy key [default: E]\n      --correction-key <KEY>  Thermochemistry correction key [default: Gcorr]\n      --output-key <KEY>      Combined free-energy key [default: G]\n      --dry-run               Parse inputs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output"
     );
 }
 
@@ -1616,10 +1629,110 @@ fn parse_script_write_args(args: &[String]) -> Result<ScriptWriteOptions> {
     Ok(options)
 }
 
-fn parse_thermo_args(args: &[String]) -> Result<(ThermoOptions, bool)> {
+enum ThermoCommand {
+    Compute(ThermoOptions),
+    Import(ThermoImportOptions),
+    Combine(ThermoCombineOptions),
+}
+
+fn parse_thermo_import_args(args: &[String]) -> Result<(ThermoImportOptions, bool)> {
+    let mut options = ThermoImportOptions::default();
+    let mut quiet = false;
+    let mut saw_table = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_thermo_import_help();
+                std::process::exit(0);
+            }
+            "-i" | "--input" => {
+                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+            }
+            "-o" | "--output" => {
+                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--table" | "--csv" | "--tsv" => {
+                options.table_path = PathBuf::from(parse_value(args, &mut index, "--table")?);
+                saw_table = true;
+            }
+            "--energy-key" | "--key" => {
+                options.energy_key = parse_value(args, &mut index, "--energy-key")?
+            }
+            "--dry-run" => options.dry_run = true,
+            "-q" | "--quiet" => quiet = true,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown thermo import option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    if !saw_table {
+        return Err(SayukiError::new(
+            "thermo import requires --table <CSV-or-TSV>",
+        ));
+    }
+    Ok((options, quiet))
+}
+
+fn parse_thermo_combine_args(args: &[String]) -> Result<(ThermoCombineOptions, bool)> {
+    let mut options = ThermoCombineOptions::default();
+    let mut quiet = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_thermo_combine_help();
+                std::process::exit(0);
+            }
+            "-i" | "--input" => {
+                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+            }
+            "--corrections" | "--thermo" | "--correction-file" => {
+                options.correction_path =
+                    PathBuf::from(parse_value(args, &mut index, "--corrections")?)
+            }
+            "-o" | "--output" => {
+                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--sp-energy-key" | "--energy-key" => {
+                options.sp_energy_key = parse_value(args, &mut index, "--sp-energy-key")?
+            }
+            "--correction-key" | "--thermal-key" => {
+                options.correction_key = parse_value(args, &mut index, "--correction-key")?
+            }
+            "--output-key" | "--free-energy-key" => {
+                options.output_key = parse_value(args, &mut index, "--output-key")?
+            }
+            "--dry-run" => options.dry_run = true,
+            "-q" | "--quiet" => quiet = true,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown thermo combine option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    Ok((options, quiet))
+}
+
+fn parse_thermo_args(args: &[String]) -> Result<(ThermoCommand, bool)> {
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
         print_thermo_help();
         std::process::exit(0);
+    }
+    if args[0].eq_ignore_ascii_case("import") {
+        let (options, quiet) = parse_thermo_import_args(&args[1..])?;
+        return Ok((ThermoCommand::Import(options), quiet));
+    }
+    if args[0].eq_ignore_ascii_case("combine") {
+        let (options, quiet) = parse_thermo_combine_args(&args[1..])?;
+        return Ok((ThermoCommand::Combine(options), quiet));
     }
     let positional_engine = parse_thermo_engine(&args[0])?;
     let mut options = ThermoOptions {
@@ -1722,7 +1835,7 @@ fn parse_thermo_args(args: &[String]) -> Result<(ThermoOptions, bool)> {
         }
         index += 1;
     }
-    Ok((options, quiet))
+    Ok((ThermoCommand::Compute(options), quiet))
 }
 
 fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
@@ -1870,42 +1983,107 @@ fn cmd_script(args: &[String]) -> Result<()> {
 }
 
 fn cmd_thermo(args: &[String]) -> Result<()> {
-    let (options, quiet) = parse_thermo_args(args)?;
-    let result = run_thermo(&options)?;
-    if !quiet {
-        let standard_state = match options.standard_state {
-            ThermoStandardState::Gas => "gas".to_string(),
-            ThermoStandardState::Molar => format!("{:.6} M", options.concentration_molar),
-        };
-        println!(
-            "Thermo source: {} {}, frames={}, T={} K, P={} atm, standard_state={}",
-            options.engine.label(),
-            options.model.label(),
-            result.frame_count,
-            options.temperature,
-            options.pressure_atm,
-            standard_state
-        );
-        for frame in &result.frames {
-            println!(
-                "Frame {}: G={:.12} H={:.12} Gcorr={:.12} ZPE={:.12} S={:.6} imag_freqs={} from {}",
-                frame.index,
-                frame.properties.g_hartree,
-                frame.properties.h_hartree,
-                frame.properties.g_correction_hartree,
-                frame.properties.zpe_hartree,
-                frame.properties.entropy_j_mol_k,
-                frame.properties.imaginary_frequency_count,
-                frame.log_path.display()
-            );
+    let (command, quiet) = parse_thermo_args(args)?;
+    match command {
+        ThermoCommand::Compute(options) => {
+            let result = run_thermo(&options)?;
+            if !quiet {
+                let standard_state = match options.standard_state {
+                    ThermoStandardState::Gas => "gas".to_string(),
+                    ThermoStandardState::Molar => {
+                        format!("{:.6} M", options.concentration_molar)
+                    }
+                };
+                println!(
+                    "Thermo source: {} {}, frames={}, T={} K, P={} atm, standard_state={}",
+                    options.engine.label(),
+                    options.model.label(),
+                    result.frame_count,
+                    options.temperature,
+                    options.pressure_atm,
+                    standard_state
+                );
+                for frame in &result.frames {
+                    println!(
+                        "Frame {}: G={:.12} H={:.12} Gcorr={:.12} ZPE={:.12} S={:.6} imag_freqs={} from {}",
+                        frame.index,
+                        frame.properties.g_hartree,
+                        frame.properties.h_hartree,
+                        frame.properties.g_correction_hartree,
+                        frame.properties.zpe_hartree,
+                        frame.properties.entropy_j_mol_k,
+                        frame.properties.imaginary_frequency_count,
+                        frame.log_path.display()
+                    );
+                }
+                if result.dry_run {
+                    println!(
+                        "Dry run only; thermo output would write {}",
+                        result.output_path.display()
+                    );
+                } else {
+                    println!("Wrote {}", result.output_path.display());
+                }
+            }
         }
-        if result.dry_run {
-            println!(
-                "Dry run only; thermo output would write {}",
-                result.output_path.display()
-            );
-        } else {
-            println!("Wrote {}", result.output_path.display());
+        ThermoCommand::Import(options) => {
+            let result = import_thermo_table(&options)?;
+            if !quiet {
+                println!(
+                    "Thermo import: table={}, frames={}, energy_key={}",
+                    result.table_path.display(),
+                    result.frame_count,
+                    result.energy_key
+                );
+                for frame in &result.frames {
+                    println!(
+                        "Frame {}: {}={:.12}",
+                        frame.index, result.energy_key, frame.value_hartree
+                    );
+                }
+                if result.dry_run {
+                    println!(
+                        "Dry run only; thermo import output would write {}",
+                        result.output_path.display()
+                    );
+                } else {
+                    println!("Wrote {}", result.output_path.display());
+                }
+            }
+        }
+        ThermoCommand::Combine(options) => {
+            let result = combine_sp_thermo(&options)?;
+            if !quiet {
+                println!(
+                    "Thermo combine: input={}, corrections={}, frames={}, {}={}+{}",
+                    result.input_path.display(),
+                    result.correction_path.display(),
+                    result.frame_count,
+                    result.output_key,
+                    result.sp_energy_key,
+                    result.correction_key
+                );
+                for frame in &result.frames {
+                    println!(
+                        "Frame {}: {}={:.12} {}={:.12} {}={:.12}",
+                        frame.index,
+                        result.sp_energy_key,
+                        frame.sp_energy_hartree,
+                        result.correction_key,
+                        frame.correction_hartree,
+                        result.output_key,
+                        frame.value_hartree
+                    );
+                }
+                if result.dry_run {
+                    println!(
+                        "Dry run only; thermo combine output would write {}",
+                        result.output_path.display()
+                    );
+                } else {
+                    println!("Wrote {}", result.output_path.display());
+                }
+            }
         }
     }
     Ok(())

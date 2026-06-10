@@ -196,3 +196,317 @@ fn cli_thermo_qrrho_writes_model_parameters() {
         .is_some_and(|value| value > 0.0));
     let _ = fs::remove_dir_all(dir);
 }
+
+fn write_import_fixture(dir: &std::path::Path) {
+    fs::write(
+        dir.join("isomers.xyz"),
+        "2\nE=-1.000000 label=a\nH 0 0 0\nH 0 0 0.74\n2\nE=-0.900000 label=b\nH 0 0 0\nH 0 0 0.90\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn cli_thermo_import_csv_and_isostat_use_imported_g() {
+    let dir = temp_dir("cli-thermo-import");
+    write_import_fixture(&dir);
+    fs::write(
+        dir.join("results.csv"),
+        "frame,G\n1,-1.010000\n2,-1.200000\n",
+    )
+    .unwrap();
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "import",
+            "-i",
+            "isomers.xyz",
+            "-o",
+            "isomers.gibbs.xyz",
+            "--table",
+            "results.csv",
+            "--energy-key",
+            "G",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    assert!(String::from_utf8_lossy(&dry_run.stdout).contains("Thermo import"));
+    assert!(!dir.join("isomers.gibbs.xyz").exists());
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "import",
+            "-i",
+            "isomers.xyz",
+            "-o",
+            "isomers.gibbs.xyz",
+            "--table",
+            "results.csv",
+            "--energy-key",
+            "G",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let keys = vec!["G".to_string()];
+    let frames = read_xyz(dir.join("isomers.gibbs.xyz"), Some(&keys)).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(
+        frames[0].metadata.get("E").map(String::as_str),
+        Some("-1.000000")
+    );
+    assert_eq!(
+        frames[0].metadata.get("G").map(String::as_str),
+        Some("-1.010000000000")
+    );
+    assert_eq!(
+        frames[0].metadata.get("thermo_source").map(String::as_str),
+        Some("external-import")
+    );
+    assert_eq!(frames[1].energy_hartree, Some(-1.2));
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "isostat",
+            "-i",
+            "isomers.gibbs.xyz",
+            "-o",
+            "cluster.gibbs.xyz",
+            "--energy-key",
+            "G",
+            "--report",
+            "gibbs-report.txt",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let cluster = read_xyz(dir.join("cluster.gibbs.xyz"), None).unwrap();
+    assert_eq!(cluster[0].energy_hartree, Some(-1.2));
+    let report = fs::read_to_string(dir.join("gibbs-report.txt")).unwrap();
+    assert!(report.contains("energy_keys: G"));
+    assert!(report.contains("thermo_source: external-import"));
+
+    fs::write(
+        dir.join("results.tsv"),
+        "frame\tH\n1\t-0.990000\n2\t-1.100000\n",
+    )
+    .unwrap();
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "shermo",
+            "import",
+            "-i",
+            "isomers.xyz",
+            "-o",
+            "isomers.enthalpy.xyz",
+            "--table",
+            "results.tsv",
+            "--energy-key",
+            "H",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let keys = vec!["H".to_string()];
+    let frames = read_xyz(dir.join("isomers.enthalpy.xyz"), Some(&keys)).unwrap();
+    assert_eq!(
+        frames[0].metadata.get("H").map(String::as_str),
+        Some("-0.990000000000")
+    );
+    assert_eq!(frames[1].energy_hartree, Some(-1.1));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_thermo_combine_sp_energy_and_frequency_correction() {
+    let dir = temp_dir("cli-thermo-combine");
+    fs::write(
+        dir.join("orca-sp.xyz"),
+        "2\nE=-100.000000 label=a\nH 0 0 0\nH 0 0 0.74\n2\nE=-99.950000 label=b\nH 0 0 0\nH 0 0 0.90\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("gaussian-thermo.xyz"),
+        "2\nE=-100.100000 Gcorr=0.010000 G=-100.090000 thermo_source=sayukiclus-thermo thermo_engine=gaussian thermo_model=qrrho T=298.15 imag_freqs=0\nH 0 0 0\nH 0 0 0.74\n2\nE=-99.990000 Gcorr=-0.100000 G=-100.090000 thermo_source=sayukiclus-thermo thermo_engine=gaussian thermo_model=qrrho T=298.15 imag_freqs=0\nH 0 0 0\nH 0 0 0.90\n",
+    )
+    .unwrap();
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "combine",
+            "-i",
+            "orca-sp.xyz",
+            "--corrections",
+            "gaussian-thermo.xyz",
+            "-o",
+            "final-g.xyz",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    assert!(String::from_utf8_lossy(&dry_run.stdout).contains("Thermo combine"));
+    assert!(!dir.join("final-g.xyz").exists());
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "combine",
+            "-i",
+            "orca-sp.xyz",
+            "--corrections",
+            "gaussian-thermo.xyz",
+            "-o",
+            "final-g.xyz",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let keys = vec!["G".to_string()];
+    let frames = read_xyz(dir.join("final-g.xyz"), Some(&keys)).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(
+        frames[0].metadata.get("E").map(String::as_str),
+        Some("-100.000000")
+    );
+    assert_eq!(
+        frames[0].metadata.get("Gcorr").map(String::as_str),
+        Some("0.010000000000")
+    );
+    assert_eq!(
+        frames[0].metadata.get("G").map(String::as_str),
+        Some("-99.990000000000")
+    );
+    assert_eq!(
+        frames[0].metadata.get("thermo_source").map(String::as_str),
+        Some("sp-thermo-combine")
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
+            .get("thermo_correction_engine")
+            .map(String::as_str),
+        Some("gaussian")
+    );
+    assert_eq!(frames[1].energy_hartree, Some(-100.05));
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "isostat",
+            "-i",
+            "final-g.xyz",
+            "-o",
+            "cluster.final-g.xyz",
+            "--energy-key",
+            "G",
+            "--report",
+            "final-g-report.txt",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let cluster = read_xyz(dir.join("cluster.final-g.xyz"), None).unwrap();
+    assert_eq!(cluster[0].energy_hartree, Some(-100.05));
+    let report = fs::read_to_string(dir.join("final-g-report.txt")).unwrap();
+    assert!(report.contains("energy_keys: G"));
+    assert!(report.contains("thermo_source: sp-thermo-combine"));
+
+    fs::write(
+        dir.join("short-thermo.xyz"),
+        "2\nGcorr=0.0\nH 0 0 0\nH 0 0 0.74\n",
+    )
+    .unwrap();
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "combine",
+            "-i",
+            "orca-sp.xyz",
+            "--corrections",
+            "short-thermo.xyz",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("corrections have 1 frame"));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_thermo_import_rejects_bad_table_shape_and_values() {
+    let dir = temp_dir("cli-thermo-import-errors");
+    write_import_fixture(&dir);
+
+    fs::write(dir.join("short.csv"), "G\n-1.0\n").unwrap();
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "import",
+            "-i",
+            "isomers.xyz",
+            "--table",
+            "short.csv",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("table has 1 row"));
+
+    fs::write(dir.join("bad.csv"), "G\nnot-a-number\n-1.2\n").unwrap();
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "import",
+            "-i",
+            "isomers.xyz",
+            "--table",
+            "bad.csv",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("value is not a number"));
+
+    fs::write(dir.join("missing.csv"), "H\n-1.0\n-1.2\n").unwrap();
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "import",
+            "-i",
+            "isomers.xyz",
+            "--table",
+            "missing.csv",
+            "--energy-key",
+            "G",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("has no 'G' column"));
+
+    let _ = fs::remove_dir_all(dir);
+}

@@ -71,6 +71,160 @@ fn parse_int_token(raw: &str) -> Option<i32> {
     })
 }
 
+fn is_key_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || byte == b'_'
+}
+
+fn is_key_char(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
+}
+
+fn is_key_boundary(byte: u8) -> bool {
+    byte.is_ascii_whitespace() || matches!(byte, b',' | b';')
+}
+
+fn skip_quoted(bytes: &[u8], start: usize) -> usize {
+    let quote = bytes[start];
+    let mut idx = start + 1;
+    let mut escaped = false;
+    while idx < bytes.len() {
+        let byte = bytes[idx];
+        if escaped {
+            escaped = false;
+        } else if byte == b'\\' {
+            escaped = true;
+        } else if byte == quote {
+            return idx + 1;
+        }
+        idx += 1;
+    }
+    bytes.len()
+}
+
+fn unescape_quoted_value(raw: &str, quote: u8) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(next) = chars.peek().copied() {
+                if (quote == b'\'' && next == '\'')
+                    || (quote == b'"' && next == '"')
+                    || next == '\\'
+                {
+                    out.push(next);
+                    chars.next();
+                    continue;
+                }
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn parse_top_level_metadata(comment: &str) -> HashMap<String, String> {
+    let bytes = comment.as_bytes();
+    let mut metadata = HashMap::new();
+    let mut idx = 0usize;
+
+    while idx < bytes.len() {
+        if matches!(bytes[idx], b'\'' | b'"') {
+            idx = skip_quoted(bytes, idx);
+            continue;
+        }
+        if !is_key_start(bytes[idx]) || (idx > 0 && !is_key_boundary(bytes[idx - 1])) {
+            idx += 1;
+            continue;
+        }
+
+        let key_start = idx;
+        idx += 1;
+        while idx < bytes.len() && is_key_char(bytes[idx]) {
+            idx += 1;
+        }
+        let key_end = idx;
+
+        let mut cursor = idx;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if cursor >= bytes.len() || bytes[cursor] != b'=' {
+            continue;
+        }
+        cursor += 1;
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if cursor >= bytes.len() {
+            break;
+        }
+
+        let (value, next_idx) = if matches!(bytes[cursor], b'\'' | b'"') {
+            let quote = bytes[cursor];
+            let value_start = cursor + 1;
+            let quoted_end = skip_quoted(bytes, cursor);
+            let closed =
+                quoted_end > cursor + 1 && bytes.get(quoted_end.saturating_sub(1)) == Some(&quote);
+            let value_end = if closed {
+                quoted_end.saturating_sub(1)
+            } else {
+                bytes.len()
+            };
+            (
+                unescape_quoted_value(&comment[value_start..value_end], quote),
+                quoted_end,
+            )
+        } else {
+            let value_start = cursor;
+            while cursor < bytes.len() && !bytes[cursor].is_ascii_whitespace() {
+                cursor += 1;
+            }
+            (
+                comment[value_start..cursor]
+                    .trim_end_matches(',')
+                    .trim_end_matches(';')
+                    .to_string(),
+                cursor,
+            )
+        };
+
+        metadata
+            .entry(comment[key_start..key_end].to_string())
+            .or_insert(value);
+        idx = next_idx;
+    }
+
+    metadata
+}
+
+fn mask_quoted_segments(comment: &str) -> String {
+    let mut out = String::with_capacity(comment.len());
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+
+    for ch in comment.chars() {
+        match quote {
+            Some(active) => {
+                out.push(' ');
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == active {
+                    quote = None;
+                }
+            }
+            None if ch == '\'' || ch == '"' => {
+                quote = Some(ch);
+                out.push(' ');
+            }
+            None => out.push(ch),
+        }
+    }
+
+    out
+}
+
 pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<CommentData> {
     let keys: Vec<String> = energy_keys.map(|items| items.to_vec()).unwrap_or_else(|| {
         DEFAULT_ENERGY_KEYS
@@ -78,27 +232,17 @@ pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<Co
             .map(|item| item.to_string())
             .collect()
     });
-    let mut metadata = HashMap::new();
-
-    let kv_re = Regex::new(r#"([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*("[^"]*"|'[^']*'|\S+)"#)?;
-    for caps in kv_re.captures_iter(comment) {
-        let key = caps.get(1).map(|m| m.as_str()).unwrap_or_default();
-        let value = caps
-            .get(2)
-            .map(|m| m.as_str())
-            .unwrap_or_default()
-            .trim_matches('"')
-            .trim_matches('\'')
-            .trim_end_matches(',')
-            .trim_end_matches(';');
-        metadata.insert(key.to_string(), value.to_string());
-    }
+    let metadata = parse_top_level_metadata(comment);
+    let top_level_comment = mask_quoted_segments(comment);
 
     let tokens: Vec<&str> = comment.split_whitespace().collect();
-    let charge = tokens.first().and_then(|token| parse_int_token(token));
-    let multiplicity = tokens
-        .get(1)
+    let charge_multiplicity = tokens
+        .first()
         .and_then(|token| parse_int_token(token))
+        .zip(tokens.get(1).and_then(|token| parse_int_token(token)));
+    let charge = charge_multiplicity.map(|(charge, _)| charge);
+    let multiplicity = charge_multiplicity
+        .map(|(_, multiplicity)| multiplicity)
         .filter(|value| *value >= 1);
 
     let mut energy = None;
@@ -119,14 +263,14 @@ pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<Co
             .join("|");
         let pattern = format!(r"(?i)\b(?:{})\b\s*(?:=|:)\s*({})", labels, FLOAT_PATTERN);
         let label_re = Regex::new(&pattern)?;
-        if let Some(caps) = label_re.captures(comment) {
+        if let Some(caps) = label_re.captures(&top_level_comment) {
             energy = Some(parse_float(caps.get(1).unwrap().as_str())?);
         }
     }
 
     if energy.is_none() {
         let energy_re = Regex::new(&format!(r"(?i)\bEnergy\b\s*(?:=|:)\s*({})", FLOAT_PATTERN))?;
-        if let Some(caps) = energy_re.captures(comment) {
+        if let Some(caps) = energy_re.captures(&top_level_comment) {
             energy = Some(parse_float(caps.get(1).unwrap().as_str())?);
         }
     }
@@ -354,6 +498,38 @@ mod tests {
 
         let parsed = parse_comment("0 1 E=-1.0", None).unwrap();
         assert_eq!(parsed.energy_hartree, Some(-1.0));
+        assert_eq!(parsed.charge, Some(0));
+        assert_eq!(parsed.multiplicity, Some(1));
+
+        let parsed = parse_comment("E=-3.0 original_comment='old E=-2.0 G=-1.0'", None).unwrap();
+        assert_eq!(parsed.energy_hartree, Some(-3.0));
+        assert_eq!(
+            parsed.metadata.get("original_comment").map(String::as_str),
+            Some("old E=-2.0 G=-1.0")
+        );
+        assert!(!parsed.metadata.contains_key("G"));
+        assert_eq!(parsed.metadata.get("E").map(String::as_str), Some("-3.0"));
+    }
+
+    #[test]
+    fn ignores_energy_labels_inside_quoted_metadata() {
+        let g_key = vec!["G".to_string()];
+        let parsed =
+            parse_comment("E=-3.0 original_comment='old E=-2.0 G=-1.0'", Some(&g_key)).unwrap();
+        assert_eq!(parsed.energy_hartree, None);
+        assert!(!parsed.metadata.contains_key("G"));
+
+        let parsed = parse_comment("G=-4.0 original_comment='old G=-1.0'", Some(&g_key)).unwrap();
+        assert_eq!(parsed.energy_hartree, Some(-4.0));
+        assert_eq!(parsed.metadata.get("G").map(String::as_str), Some("-4.0"));
+    }
+
+    #[test]
+    fn ignores_conformation_index_as_multiplicity() {
+        let parsed = parse_comment("Conformation       2", None).unwrap();
+        assert_eq!(parsed.charge, None);
+        assert_eq!(parsed.multiplicity, None);
+        assert_eq!(parsed.energy_hartree, None);
     }
 
     #[test]
