@@ -36,8 +36,11 @@ bash run-fast.sh orca-dry-run
 bash run-fast.sh orca-submit
 # 等 Slurm ORCA array 完成：
 bash run-fast.sh orca-collect
-bash run-fast.sh final
+sayukiclus stage run final
 ```
+
+`stage run final` 等价于顺序执行 `gaussian-thermo -> combine-free-energy ->
+final-isostat`。如果你想先审核收尾链，用 `sayukiclus stage dry-run final`。
 
 如果你已经在交互式计算节点上运行 CREST，`crest` 步会直接占用当前节点；如果要通过
 Slurm 包一层，可以用 `srun -c 96 bash run-fast.sh crest` 或把 `[crest].bin`

@@ -138,6 +138,7 @@ sayukiclus stage collect gaussian-optfreq
 sayukiclus stage run gaussian-thermo
 sayukiclus stage run combine-free-energy
 sayukiclus stage run final-isostat
+sayukiclus stage run final
 sayukiclus stage failed gaussian-optfreq
 sayukiclus stage retry gaussian-optfreq --failed
 ```
@@ -153,6 +154,8 @@ sayukiclus stage retry gaussian-optfreq --failed
 - [x] `stage collect <name>` 对 `workflow` scheduler 阶段追加 `--scheduler-collect`。
 - [x] `stage failed <name>` 和 `stage retry <name> --failed` 作为 P2b，封装
   `inspect --failed` 与 `run --frames ... --append --resume`。
+- [x] `stage run final` / `stage run standard-free-energy` 作为内置标准收尾链，
+  顺序运行 `gaussian-thermo -> combine-free-energy -> final-isostat`。
 
 ### P3：project doctor 和模板 lint
 
@@ -195,7 +198,7 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
 
 目标：让 Gaussian optfreq + ORCA SP + combine 变成一条显式路线，而不是用户手拼。
 
-- [ ] `stage run final` 或 `stage run standard-free-energy` 可连续执行 thermo
+- [x] `stage run final` 或 `stage run standard-free-energy` 可连续执行 thermo
   gaussian、thermo combine、final isostat。
 - [x] final report 明确写：
   `G = E_ORCA(wB97M-V/def2-TZVPP/SMD) + Gcorr_Gaussian(PBE0/.../IEFPCM)`。

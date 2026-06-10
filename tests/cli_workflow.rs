@@ -186,6 +186,40 @@ fn cli_workflow_isostat_config_dry_run_prints_plan_without_side_effects() {
 }
 
 #[test]
+fn cli_workflow_thermo_config_dry_run_does_not_require_input() {
+    let dir = temp_dir("cli-workflow-thermo-config-dry-run");
+    let config = dir.join("sayuki.toml");
+    let input = dir.join("missing-gaussian.xyz");
+    let thermo_output = dir.join("isomers.gaussian-thermo.xyz");
+    let cluster = dir.join("cluster.gaussian-thermo.xyz");
+    fs::write(
+        &config,
+        format!(
+            "[workflow]\nsource = \"thermo\"\noutput = \"{}\"\nisomers_output = \"{}\"\n\n[thermo]\nengine = \"gaussian\"\ninput = \"{}\"\noutput = \"{}\"\nworkdir = \"{}\"\ndry_run = true\n\n[isostat]\nenergy_key = \"G\"\n",
+            cluster.display(),
+            thermo_output.display(),
+            input.display(),
+            thermo_output.display(),
+            dir.join(".sayukiclus/gaussian-optfreq").display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args(["workflow", "--config", config.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Workflow source: thermo"));
+    assert!(stdout.contains("Workflow dry run: thermo would read"));
+    assert!(stdout.contains("Dry run only; no thermo or isostat output was written."));
+    assert!(!thermo_output.exists());
+    assert!(!cluster.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_workflow_isostat_source_sorts_by_configured_energy_key() {
     let dir = temp_dir("cli-workflow-isostat-energy-key");
     let input = dir.join("free-energy.xyz");

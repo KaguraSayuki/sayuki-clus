@@ -444,8 +444,6 @@ pub fn import_thermo_table(options: &ThermoImportOptions) -> Result<ThermoImport
 
 pub fn combine_sp_thermo(options: &ThermoCombineOptions) -> Result<ThermoCombineResult> {
     validate_combine_options(options)?;
-    let sp_keys = vec![options.sp_energy_key.clone()];
-    let sp_frames = read_xyz(&options.input_path, Some(&sp_keys))?;
     if options.dry_run {
         return Ok(ThermoCombineResult {
             input_path: options.input_path.clone(),
@@ -455,11 +453,13 @@ pub fn combine_sp_thermo(options: &ThermoCombineOptions) -> Result<ThermoCombine
             correction_key: options.correction_key.clone(),
             output_key: options.output_key.clone(),
             align_by: options.align_by.clone(),
-            frame_count: sp_frames.len(),
+            frame_count: 0,
             dry_run: true,
             frames: Vec::new(),
         });
     }
+    let sp_keys = vec![options.sp_energy_key.clone()];
+    let sp_frames = read_xyz(&options.input_path, Some(&sp_keys))?;
     let correction_frames = read_xyz(&options.correction_path, None)?;
     if options.align_by.is_none() && sp_frames.len() != correction_frames.len() {
         return Err(SayukiError::new(format!(
@@ -1768,20 +1768,15 @@ mod tests {
     }
 
     #[test]
-    fn thermo_combine_dry_run_does_not_require_corrections() {
+    fn thermo_combine_dry_run_does_not_require_inputs() {
         let root = std::env::temp_dir().join(format!(
             "sayuki-thermo-combine-dry-run-{}",
             std::process::id()
         ));
-        let input = root.join("orca-sp.xyz");
+        let input = root.join("missing-orca-sp.xyz");
         let corrections = root.join("missing-gaussian-thermo.xyz");
         let output = root.join("final-g.xyz");
         fs::create_dir_all(&root).unwrap();
-        fs::write(
-            &input,
-            "2\nE=-100.0 source_frame=1\nH 0.0 0.0 0.0\nH 0.0 0.0 0.74\n",
-        )
-        .unwrap();
 
         let result = combine_sp_thermo(&ThermoCombineOptions {
             input_path: input.clone(),
@@ -1792,7 +1787,7 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(result.frame_count, 1);
+        assert_eq!(result.frame_count, 0);
         assert!(result.frames.is_empty());
         assert!(!output.exists());
         fs::remove_dir_all(root).unwrap();

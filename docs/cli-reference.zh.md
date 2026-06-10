@@ -105,6 +105,7 @@ sayukiclus stage retry gaussian-optfreq --failed
 sayukiclus stage run gaussian-thermo
 sayukiclus stage run combine-free-energy
 sayukiclus stage run final-isostat
+sayukiclus stage run final
 ```
 
 | 子命令 | 含义 |
@@ -116,6 +117,12 @@ sayukiclus stage run final-isostat
 | `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。 |
 | `failed` | 对 `workflow` 且 `source = "run"` 的阶段读取 `[run].workdir`，只显示失败 frame。 |
 | `retry --failed` | 读取失败 frame 并追加 `--frames ... --append --resume`；Slurm/PBS 阶段会重新提交这些失败 frame，完成后再 `stage collect`。 |
+
+内置链：
+
+| 名称 | 含义 |
+| --- | --- |
+| `final`, `standard-free-energy`, `free-energy` | 顺序运行 `gaussian-thermo -> combine-free-energy -> final-isostat`；支持 `dry-run` 和 `run`。 |
 
 通用选项：
 

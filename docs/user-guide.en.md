@@ -57,7 +57,10 @@ sayukiclus stage dry-run crest
 The directory contains `sayuki.project.toml`, staged TOML files, native
 CREST/xTB/Gaussian/ORCA templates, and `run-fast.sh`. `sayukiclus stage ...`
 uses the project index while leaving the lower-level files visible for review
-and debugging.
+and debugging. After Gaussian optfreq and ORCA single-point stages have been
+collected, use `sayukiclus stage dry-run final` to review the cleanup chain and
+`sayukiclus stage run final` to run Gaussian thermochemistry write-back,
+ORCA+Gaussian free-energy combination, and the final `isostat` in order.
 
 For quick CREST/GFN2-xTB prescreening only:
 

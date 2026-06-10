@@ -259,6 +259,24 @@ fn cli_stage_lists_dry_runs_and_runs_project_stages() {
     assert!(dry_stdout.contains("Stage crest: workflow --config 00-crest-100c.toml"));
     assert!(dry_stdout.contains("CREST_INPUT templates/crest-imtd-gc-100c.toml"));
 
+    let final_dry_run = Command::new(bin())
+        .current_dir(&project)
+        .args(["stage", "dry-run", "final"])
+        .output()
+        .unwrap();
+    assert!(final_dry_run.status.success());
+    let final_dry_stdout = String::from_utf8_lossy(&final_dry_run.stdout);
+    assert!(final_dry_stdout
+        .contains("Stage chain final: gaussian-thermo -> combine-free-energy -> final-isostat"));
+    assert!(final_dry_stdout
+        .contains("Stage gaussian-thermo: workflow --config 03-gaussian-thermo.toml"));
+    assert!(final_dry_stdout.contains(
+        "Stage combine-free-energy: thermo combine --config 04-combine-free-energy.toml"
+    ));
+    assert!(
+        final_dry_stdout.contains("Stage final-isostat: isostat --config 05-final-isostat.toml")
+    );
+
     fs::create_dir_all(project.join("outputs")).unwrap();
     fs::write(
         project.join("outputs/isomers.final-free-energy.xyz"),

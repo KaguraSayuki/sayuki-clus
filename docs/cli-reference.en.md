@@ -113,6 +113,7 @@ sayukiclus stage retry gaussian-optfreq --failed
 sayukiclus stage run gaussian-thermo
 sayukiclus stage run combine-free-energy
 sayukiclus stage run final-isostat
+sayukiclus stage run final
 ```
 
 | Subcommand | Meaning |
@@ -124,6 +125,12 @@ sayukiclus stage run final-isostat
 | `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. |
 | `failed` | For a `workflow` stage with `source = "run"`, read `[run].workdir` and show failed frames only. |
 | `retry --failed` | Read failed frames and add `--frames ... --append --resume`; Slurm/PBS stages resubmit those failed frames, then use `stage collect`. |
+
+Built-in chains:
+
+| Name | Meaning |
+| --- | --- |
+| `final`, `standard-free-energy`, `free-energy` | Run `gaussian-thermo -> combine-free-energy -> final-isostat` in order; supports `dry-run` and `run`. |
 
 Common options:
 

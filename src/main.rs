@@ -12,8 +12,8 @@ use sayuki_clus::isostat::{
     write_report, IsostatOptions, TopologyMode,
 };
 use sayuki_clus::project::{
-    init_project_directory, load_project, project_template_text, ProjectInitOptions, ProjectStage,
-    ProjectTemplate,
+    init_project_directory, load_project, project_template_text, ProjectDefinition,
+    ProjectInitOptions, ProjectStage, ProjectTemplate,
 };
 use sayuki_clus::recipe::{
     recipe_list_table, recipe_text, write_recipe, Recipe, RecipeWriteOptions,
@@ -133,7 +133,7 @@ fn print_project_help() {
 
 fn print_stage_help() {
     println!(
-        "USAGE:\n  sayukiclus stage <SUBCOMMAND> [STAGE] [OPTIONS]\n\nSUBCOMMANDS:\n  list                    List stages from sayuki.project.toml\n  plan <STAGE>            Alias for dry-run\n  dry-run <STAGE>         Dry-run the stage using its configured command\n  run <STAGE>             Run the stage\n  submit <STAGE>          Submit a workflow scheduler stage\n  collect <STAGE>         Collect a workflow scheduler stage\n  failed <STAGE>          Show failed frame jobs for a workflow run stage\n  retry <STAGE> --failed  Rerun failed frame jobs with append/resume\n\nOPTIONS:\n  -p, --project <PATH>    Project file [default: sayuki.project.toml]\n      --failed            Required by retry; selects failed frames from the stage workdir\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus stage list\n  sayukiclus stage dry-run crest\n  sayukiclus stage submit gaussian-optfreq\n  sayukiclus stage failed gaussian-optfreq\n  sayukiclus stage retry gaussian-optfreq --failed\n  sayukiclus stage collect gaussian-optfreq"
+        "USAGE:\n  sayukiclus stage <SUBCOMMAND> [STAGE] [OPTIONS]\n\nSUBCOMMANDS:\n  list                    List stages from sayuki.project.toml\n  plan <STAGE>            Alias for dry-run\n  dry-run <STAGE>         Dry-run the stage using its configured command\n  run <STAGE>             Run the stage\n  submit <STAGE>          Submit a workflow scheduler stage\n  collect <STAGE>         Collect a workflow scheduler stage\n  failed <STAGE>          Show failed frame jobs for a workflow run stage\n  retry <STAGE> --failed  Rerun failed frame jobs with append/resume\n\nBUILT-IN CHAINS:\n  final                   Run gaussian-thermo -> combine-free-energy -> final-isostat\n  standard-free-energy    Alias for final\n\nOPTIONS:\n  -p, --project <PATH>    Project file [default: sayuki.project.toml]\n      --failed            Required by retry; selects failed frames from the stage workdir\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus stage list\n  sayukiclus stage dry-run crest\n  sayukiclus stage submit gaussian-optfreq\n  sayukiclus stage failed gaussian-optfreq\n  sayukiclus stage retry gaussian-optfreq --failed\n  sayukiclus stage collect gaussian-optfreq\n  sayukiclus stage run final"
     );
 }
 
@@ -1705,6 +1705,9 @@ enum StageAction {
     Retry,
 }
 
+const STANDARD_FINAL_STAGE_CHAIN: &[&str] =
+    &["gaussian-thermo", "combine-free-energy", "final-isostat"];
+
 #[derive(Clone, Debug)]
 struct StageOptions {
     action: StageAction,
@@ -2423,16 +2426,65 @@ fn cmd_stage(args: &[String]) -> Result<()> {
         .stage_name
         .as_deref()
         .expect("stage name is required for non-list actions");
-    let stage = project.stage(stage_name)?.clone();
+    let stage = project.stage(stage_name).cloned();
     let previous_dir = env::current_dir()?;
     env::set_current_dir(&project.root_dir)?;
-    let result = run_project_stage(&stage, options.action, options.retry_failed);
+    let result = match stage {
+        Ok(stage) => run_project_stage(&stage, options.action, options.retry_failed),
+        Err(err) => {
+            if let Some(chain) = project_stage_chain(stage_name) {
+                run_project_stage_chain(
+                    &project,
+                    stage_name,
+                    chain,
+                    options.action,
+                    options.retry_failed,
+                )
+            } else {
+                Err(err)
+            }
+        }
+    };
     let restore = env::set_current_dir(previous_dir);
     match (result, restore) {
         (Ok(()), Ok(())) => Ok(()),
         (Err(err), _) => Err(err),
         (Ok(()), Err(err)) => Err(err.into()),
     }
+}
+
+fn project_stage_chain(name: &str) -> Option<&'static [&'static str]> {
+    match name {
+        "final" | "standard-free-energy" | "free-energy" => Some(STANDARD_FINAL_STAGE_CHAIN),
+        _ => None,
+    }
+}
+
+fn run_project_stage_chain(
+    project: &ProjectDefinition,
+    chain_name: &str,
+    stage_names: &[&str],
+    action: StageAction,
+    retry_failed: bool,
+) -> Result<()> {
+    if !matches!(action, StageAction::DryRun | StageAction::Run) {
+        return Err(SayukiError::new(format!(
+            "stage {} is a local chain; use stage dry-run {} or stage run {}",
+            chain_name, chain_name, chain_name
+        )));
+    }
+    if retry_failed {
+        return Err(SayukiError::new(format!(
+            "stage {} does not support --failed; retry failed frames on the scheduler stage first",
+            chain_name
+        )));
+    }
+    println!("Stage chain {}: {}", chain_name, stage_names.join(" -> "));
+    for stage_name in stage_names {
+        let stage = project.stage(stage_name)?;
+        run_project_stage(stage, action, false)?;
+    }
+    Ok(())
 }
 
 fn print_stage_list(stages: &[ProjectStage]) {
@@ -3231,12 +3283,11 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
         }
         WorkflowSource::Thermo => {
             if workflow.thermo_options.dry_run {
-                let thermo = run_thermo(&workflow.thermo_options)?;
                 println!("Workflow source: {}", workflow.source.as_str());
                 println!(
                     "Workflow dry run: thermo would read {} and write {}",
-                    thermo.input_path.display(),
-                    thermo.output_path.display()
+                    workflow.thermo_options.input_path.display(),
+                    workflow.thermo_options.output_path.display()
                 );
                 print_isostat_plan(
                     &workflow.thermo_options.output_path,

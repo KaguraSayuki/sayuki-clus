@@ -58,7 +58,10 @@ sayukiclus stage dry-run crest
 `workflow`、`thermo` 或 `isostat`；阶段文件和 wrapper 仍保留，方便检查和手动调试。
 逐帧阶段失败后，优先用 `sayukiclus stage failed <阶段名>` 看失败帧，再用
 `sayukiclus stage retry <阶段名> --failed` 回炉；Slurm/PBS 阶段回炉完成后继续
-`sayukiclus stage collect <阶段名>`。
+`sayukiclus stage collect <阶段名>`。Gaussian optfreq 和 ORCA single-point 都收集
+完成后，用 `sayukiclus stage dry-run final` 审核收尾链，再用
+`sayukiclus stage run final` 顺序执行 Gaussian 热化学回写、ORCA+Gaussian 自由能拼接
+和最终 `isostat`。
 
 只想快速做 CREST/GFN2-xTB 粗筛时，用 quick 模板：
 
