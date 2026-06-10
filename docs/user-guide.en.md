@@ -652,8 +652,9 @@ on the server and do not have input files ready yet.
   `thermo`; full Shermo parity, external validation, more specialized
   standard-state variants, and ensemble thermochemistry behavior are still
   deferred.
-- `generate gentor` now covers explicit torsion-list generation and simple
-  non-ring rotatable-bond detection with fixed seeds and collision filtering.
-  Chemically selective rotor perception and Molclus `genmer`-style fragment
-  assembly are still deferred.
+- `generate gentor` now covers explicit torsion-list generation, simple
+  non-ring rotatable-bond detection, fixed seeds, collision filtering, and
+  optional light distance-fingerprint duplicate filtering. Chemically selective
+  rotor perception and Molclus `genmer`-style fragment assembly are still
+  deferred.
 - MAPLE support is deferred while MAPLE is still changing quickly.

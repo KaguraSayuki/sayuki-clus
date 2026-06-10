@@ -152,6 +152,7 @@ sayukiclus generate gentor \
   --auto-torsions \
   --count 24 \
   --seed 1 \
+  --dedup-thresh 0.05 \
   --report gentor-report.txt
 ```
 
@@ -161,6 +162,8 @@ sayukiclus generate gentor \
 条非环重原子桥键选择一个 torsion，并优先用重原子作为 torsion 端点。共轭、酰
 胺、金属配位和完整 `genmer` 片段装配仍是后续工作；自动启发式过宽或过窄时请
 继续用显式 `--torsion`。
+`--dedup-thresh` 是可选的轻量预过滤：它按排序的原子间距离指纹比较候选结构，
+适合提前丢掉明显重复的种子，但不能替代最终 `isostat` 的能量/RMSD 聚类。
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
@@ -172,6 +175,7 @@ sayukiclus generate gentor \
 | `--seed <N>` | `1` | 确定性随机种子。 | 报告中记录，方便 replay。 |
 | `--angle-step <DEG>` | `60` | 扭转角网格步长，必须能整除 360。 | 粗到细可用 `120`、`90` 或 `60`。 |
 | `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | 非键合原子对距离低于该值时丢弃；键合对忽略。 | 想要更干净初始结构时调大，张力体系可调小。 |
+| `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选结构和已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速清理 generator 输出；若有意采样端基转动，可关闭或调松。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 碰撞过滤丢弃太多时增加。 |
 | `--report <PATH>` | 无 | 写入 seed、torsion、尝试次数和接受角度。 | 正式可复现输入建议开启。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 torsion 列表和碰撞阈值。 |

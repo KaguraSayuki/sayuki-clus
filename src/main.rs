@@ -134,7 +134,7 @@ fn print_generate_help() {
 
 fn print_gentor_help() {
     println!(
-        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicates within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -1721,6 +1721,15 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
                     "--collision-min-distance",
                 )?
             }
+            "--dedup-thresh"
+            | "--dedup-threshold"
+            | "--fingerprint-thresh"
+            | "--fingerprint-threshold" => {
+                options.dedup_threshold = Some(parse_f64(
+                    &parse_value(args, &mut index, "--dedup-thresh")?,
+                    "--dedup-thresh",
+                )?)
+            }
             "--max-attempts" | "--attempts" => {
                 options.max_attempts = Some(parse_usize(
                     &parse_value(args, &mut index, "--max-attempts")?,
@@ -2171,9 +2180,15 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                     "Seed: {}, angle_step={} deg, collision_min_distance={} Angstrom",
                     result.seed, result.angle_step_deg, result.collision_min_distance
                 );
+                if let Some(threshold) = result.dedup_threshold {
+                    println!("Dedup threshold: {} Angstrom", threshold);
+                }
                 println!(
-                    "Attempts: {}, rejected_collision={}, rejected_duplicate={}",
-                    result.attempts, result.rejected_collisions, result.rejected_duplicates
+                    "Attempts: {}, rejected_collision={}, rejected_duplicate={}, rejected_geometry_duplicate={}",
+                    result.attempts,
+                    result.rejected_collisions,
+                    result.rejected_duplicates,
+                    result.rejected_geometry_duplicates
                 );
                 if result.dry_run {
                     println!(

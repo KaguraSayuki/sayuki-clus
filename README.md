@@ -75,7 +75,8 @@ or ask SayukiClus to detect simple non-ring rotors:
 sayukiclus generate gentor -i input.xyz -o traj.xyz \
   --torsion 1-2-3-4 --count 24 --seed 1 --report gentor-report.txt
 sayukiclus generate gentor -i input.xyz -o traj.xyz \
-  --auto-torsions --count 24 --seed 1 --report gentor-report.txt
+  --auto-torsions --count 24 --seed 1 --dedup-thresh 0.05 \
+  --report gentor-report.txt
 ```
 
 On a server, use the same task file as the durable state:
@@ -130,7 +131,7 @@ Additional developer and roadmap notes:
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
 - `generate`: write initial `traj.xyz` structures; `generate gentor` supports
   explicit or auto-detected torsion lists, fixed seeds, collision filtering,
-  and reports.
+  optional distance-fingerprint duplicate filtering, and reports.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and

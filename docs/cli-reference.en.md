@@ -157,6 +157,7 @@ sayukiclus generate gentor \
   --auto-torsions \
   --count 24 \
   --seed 1 \
+  --dedup-thresh 0.05 \
   --report gentor-report.txt
 ```
 
@@ -168,6 +169,9 @@ per non-ring heavy-atom bridge bond, and prefers heavy atoms as torsion
 endpoints. Conjugation, amides, metal coordination, and full `genmer`-style
 fragment assembly are still future work; use explicit `--torsion` entries when
 the automatic heuristic is too broad or too conservative.
+`--dedup-thresh` is an optional light prefilter based on sorted interatomic
+distance fingerprints. It is useful for avoiding obvious duplicate seeds, but
+it is not a replacement for the final `isostat` energy/RMSD clustering step.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
@@ -179,6 +183,7 @@ the automatic heuristic is too broad or too conservative.
 | `--seed <N>` | `1` | Deterministic random seed. | Record it for replay. |
 | `--angle-step <DEG>` | `60` | Torsion angle grid step; must divide 360 exactly. | Use `120`, `90`, or `60` for coarse-to-finer rotor coverage. |
 | `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | Reject nonbonded atom pairs closer than this distance. Bonded pairs are ignored. | Tighten for cleaner starts, loosen for strained systems. |
+| `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Enable for quick generator cleanup; disable or loosen if a terminal torsion is intentionally sampled. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase when collision filtering rejects too many frames. |
 | `--report <PATH>` | none | Write a generator report with seed, torsions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
 | `--dry-run` | false | Validate and plan without writing output. | Check torsion lists and collision settings. |

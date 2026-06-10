@@ -56,6 +56,7 @@ pub struct GentorOptions {
     pub seed: u64,
     pub angle_step_deg: f64,
     pub collision_min_distance: f64,
+    pub dedup_threshold: Option<f64>,
     pub max_attempts: Option<usize>,
     pub dry_run: bool,
 }
@@ -72,6 +73,7 @@ impl Default for GentorOptions {
             seed: 1,
             angle_step_deg: 60.0,
             collision_min_distance: 0.75,
+            dedup_threshold: None,
             max_attempts: None,
             dry_run: false,
         }
@@ -96,9 +98,11 @@ pub struct GentorResult {
     pub attempts: usize,
     pub rejected_collisions: usize,
     pub rejected_duplicates: usize,
+    pub rejected_geometry_duplicates: usize,
     pub seed: u64,
     pub angle_step_deg: f64,
     pub collision_min_distance: f64,
+    pub dedup_threshold: Option<f64>,
     pub auto_torsions: bool,
     pub torsions: Vec<Torsion>,
     pub records: Vec<GentorFrameRecord>,
@@ -162,10 +166,12 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
 
     let mut rng = DeterministicRng::new(options.seed);
     let mut signatures = HashSet::new();
+    let mut accepted_fingerprints = Vec::<Vec<f64>>::new();
     let mut frames_out = Vec::new();
     let mut records = Vec::new();
     let mut rejected_collisions = 0usize;
     let mut rejected_duplicates = 0usize;
+    let mut rejected_geometry_duplicates = 0usize;
     let mut attempts = 0usize;
 
     while frames_out.len() < options.count && attempts < max_attempts {
@@ -199,9 +205,17 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
             rejected_collisions += 1;
             continue;
         }
+        let fingerprint = distance_fingerprint(&candidate);
+        if let Some(threshold) = options.dedup_threshold {
+            if is_geometry_duplicate(&fingerprint, &accepted_fingerprints, threshold) {
+                rejected_geometry_duplicates += 1;
+                continue;
+            }
+        }
 
         let output_index = frames_out.len() + 1;
         candidate.comment = gentor_comment(output_index, options, &torsions, &angles_deg, base);
+        accepted_fingerprints.push(fingerprint);
         records.push(GentorFrameRecord {
             output_index,
             attempt: attempts,
@@ -213,10 +227,13 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
 
     if frames_out.len() != options.count {
         return Err(SayukiError::new(format!(
-            "generate gentor accepted {} of {} requested frame(s) after {} attempt(s); increase --max-attempts, reduce --count, or loosen --collision-min-distance",
+            "generate gentor accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_duplicate={}, rejected_geometry_duplicate={}; increase --max-attempts, reduce --count, loosen --collision-min-distance, or loosen/disable --dedup-thresh",
             frames_out.len(),
             options.count,
-            max_attempts
+            max_attempts,
+            rejected_collisions,
+            rejected_duplicates,
+            rejected_geometry_duplicates
         )));
     }
 
@@ -229,9 +246,11 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         attempts,
         rejected_collisions,
         rejected_duplicates,
+        rejected_geometry_duplicates,
         seed: options.seed,
         angle_step_deg: options.angle_step_deg,
         collision_min_distance: options.collision_min_distance,
+        dedup_threshold: options.dedup_threshold,
         auto_torsions: options.auto_torsions,
         torsions,
         records,
@@ -268,11 +287,22 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
         format!("attempts: {}", result.attempts),
         format!("rejected_collision: {}", result.rejected_collisions),
         format!("rejected_duplicate: {}", result.rejected_duplicates),
+        format!(
+            "rejected_geometry_duplicate: {}",
+            result.rejected_geometry_duplicates
+        ),
         format!("seed: {}", result.seed),
         format!("angle_step_deg: {:.6}", result.angle_step_deg),
         format!(
             "collision_min_distance: {:.6}",
             result.collision_min_distance
+        ),
+        format!(
+            "dedup_threshold: {}",
+            result
+                .dedup_threshold
+                .map(|threshold| format!("{:.6}", threshold))
+                .unwrap_or_else(|| "off".to_string())
         ),
         format!("auto_torsions: {}", result.auto_torsions),
         format!("torsions: {}", torsions),
@@ -317,6 +347,13 @@ fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
         return Err(SayukiError::new(
             "--collision-min-distance must be a non-negative number",
         ));
+    }
+    if let Some(threshold) = options.dedup_threshold {
+        if !threshold.is_finite() || threshold < 0.0 {
+            return Err(SayukiError::new(
+                "--dedup-thresh must be a non-negative number",
+            ));
+        }
     }
     let bins = angle_bins(options.angle_step_deg)?;
     if let Some(max_attempts) = options.max_attempts {
@@ -522,8 +559,12 @@ fn gentor_comment(
             base.comment.trim().replace('\'', "\\'")
         )
     };
+    let dedup_comment = options
+        .dedup_threshold
+        .map(|threshold| format!(" gentor_dedup_thresh={:.6}", threshold))
+        .unwrap_or_default();
     format!(
-        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_torsions='{}' gentor_angles='{}'{}",
+        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_torsions='{}' gentor_angles='{}'{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -531,6 +572,7 @@ fn gentor_comment(
         options.collision_min_distance,
         torsions,
         angles,
+        dedup_comment,
         original_comment
     )
 }
@@ -642,6 +684,45 @@ fn has_collision(frame: &Frame, bonds: &[HashSet<usize>], min_distance: f64) -> 
     false
 }
 
+fn distance_fingerprint(frame: &Frame) -> Vec<f64> {
+    let mut distances = Vec::new();
+    for left in 0..frame.atoms.len() {
+        for right in (left + 1)..frame.atoms.len() {
+            distances.push(distance(&frame.atoms[left], &frame.atoms[right]));
+        }
+    }
+    distances.sort_by(|left, right| left.total_cmp(right));
+    distances
+}
+
+fn is_geometry_duplicate(
+    candidate: &[f64],
+    accepted_fingerprints: &[Vec<f64>],
+    threshold: f64,
+) -> bool {
+    accepted_fingerprints
+        .iter()
+        .any(|accepted| fingerprint_rms_delta(candidate, accepted) <= threshold)
+}
+
+fn fingerprint_rms_delta(left: &[f64], right: &[f64]) -> f64 {
+    if left.len() != right.len() {
+        return f64::INFINITY;
+    }
+    if left.is_empty() {
+        return 0.0;
+    }
+    let sum_sq = left
+        .iter()
+        .zip(right.iter())
+        .map(|(left, right)| {
+            let delta = left - right;
+            delta * delta
+        })
+        .sum::<f64>();
+    (sum_sq / left.len() as f64).sqrt()
+}
+
 fn covalent_radius(symbol: &str) -> f64 {
     match symbol.trim().to_ascii_uppercase().as_str() {
         "H" => 0.31,
@@ -744,6 +825,10 @@ mod tests {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\n"
     }
 
+    fn collinear_xyz() -> &'static str {
+        "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.5 0.0 0.0\n"
+    }
+
     fn ring_xyz() -> &'static str {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.4 0.0 0.0\nC 1.4 1.4 0.0\nC 0.0 1.4 0.0\n"
     }
@@ -796,6 +881,7 @@ mod tests {
             seed: 42,
             angle_step_deg: 90.0,
             collision_min_distance: 0.6,
+            dedup_threshold: None,
             max_attempts: Some(100),
             dry_run: false,
         };
@@ -869,6 +955,7 @@ mod tests {
             seed: 11,
             angle_step_deg: 180.0,
             collision_min_distance: 0.6,
+            dedup_threshold: None,
             max_attempts: Some(50),
             dry_run: false,
             report_path: None,
@@ -881,5 +968,31 @@ mod tests {
         assert!(text.contains("gentor_torsions='1-2-3-4'"));
         let _ = fs::remove_file(input);
         let _ = fs::remove_file(output);
+    }
+
+    #[test]
+    fn gentor_can_reject_distance_fingerprint_duplicates() {
+        let input = temp_path("collinear-input.xyz");
+        let output = temp_path("collinear-traj.xyz");
+        fs::write(&input, collinear_xyz()).unwrap();
+        let options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            torsions: parse_torsion_spec("1-2-3-4").unwrap(),
+            count: 2,
+            seed: 3,
+            angle_step_deg: 180.0,
+            collision_min_distance: 0.0,
+            dedup_threshold: Some(1.0e-6),
+            max_attempts: Some(10),
+            dry_run: false,
+            ..GentorOptions::default()
+        };
+        let error = run_gentor(&options).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("accepted 1 of 2"));
+        assert!(message.contains("rejected_geometry_duplicate=1"));
+        assert!(!output.exists());
+        let _ = fs::remove_file(input);
     }
 }

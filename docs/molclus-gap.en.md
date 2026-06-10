@@ -51,9 +51,10 @@ Implemented:
 
 SayukiClus now has a first `generate gentor` prototype for torsion-scan
 starting conformers. It supports explicit torsions and opt-in simple non-ring
-rotatable-bond detection, but it still does not perform chemically selective
-rotor perception or generate cluster/multimer starting structures. Generator
-logic stays outside `run.rs`.
+rotatable-bond detection, plus optional light distance-fingerprint duplicate
+filtering. It still does not perform chemically selective rotor perception or
+generate cluster/multimer starting structures. Generator logic stays outside
+`run.rs`.
 
 Planned:
 
@@ -61,6 +62,8 @@ Planned:
   [generator-design.zh.md](generator-design.zh.md).
 - [x] Implement explicit-torsion `generate gentor` as an independent module.
 - [x] Add simple automatic rotatable-bond detection for `generate gentor`.
+- [x] Add optional light distance-fingerprint duplicate filtering for
+  generated seeds.
 - [ ] Improve automatic rotor perception for conjugation, amides, metals, and
   other chemically sensitive cases.
 - [ ] Implement a `genmer`-like cluster assembler as an independent module.

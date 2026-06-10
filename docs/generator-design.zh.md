@@ -33,6 +33,7 @@ torsion 的 `generate gentor` 已实现，并已有 opt-in 的简单非环 rotat
 - [x] 最大 frame 数
 - [x] 随机 seed
 - [x] 碰撞阈值
+- [x] 可选轻量距离指纹去重阈值：`--dedup-thresh`
 
 候选输出：
 
@@ -53,6 +54,7 @@ sayukiclus generate gentor \
   --seed 1 \
   --angle-step 60 \
   --collision-min-distance 0.75 \
+  --dedup-thresh 0.05 \
   --report gentor-report.txt
 ```
 
@@ -62,7 +64,7 @@ sayukiclus generate gentor \
 - [ ] 更精细处理共轭键、酰胺键和金属配位。
 - [x] 跳过简单环键。
 - [x] 第一版按非键合原子最短距离去掉明显碰撞结构。
-- [ ] 生成后做轻量去重，避免把重复结构交给昂贵优化。
+- [x] 生成后按排序距离指纹做可选轻量去重，避免把明显重复结构交给昂贵优化。
 - [x] 保持原子顺序不变。
 
 ## `genmer`-like 团簇装配
@@ -113,7 +115,7 @@ sayukiclus generate genmer --fragment a.xyz --fragment b.xyz -o traj.xyz --seed 
 
 - [x] Phase G1：只支持用户显式 torsion 列表的 `gentor` prototype。
 - [x] Phase G2：加入简单非环 rotatable bond detection。
-- [ ] Phase G3：加入更化学选择性的转子规则和轻量距离指纹去重。
+- [ ] Phase G3：加入更化学选择性的转子规则；轻量距离指纹去重已先行完成。
 - [ ] Phase G4：实现单中心多片段 `genmer` prototype。
 - [ ] Phase G5：加入多片段数量约束、seed replay 和 assembly report。
 - [ ] Phase G6：和 `workflow` 连接为 `generate -> run -> isostat`。

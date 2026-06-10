@@ -8,6 +8,10 @@ fn chain_xyz() -> &'static str {
     "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\n"
 }
 
+fn collinear_xyz() -> &'static str {
+    "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.5 0.0 0.0\n"
+}
+
 #[test]
 fn cli_generate_gentor_writes_reproducible_traj_and_report() {
     let dir = temp_dir("cli-generate-gentor");
@@ -158,6 +162,45 @@ fn cli_generate_gentor_can_auto_detect_torsions() {
     assert!(traj.contains("gentor_torsions='1-2-3-4'"));
     let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
     assert!(report.contains("auto_torsions: true"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_gentor_reports_geometry_dedup_rejections() {
+    let dir = temp_dir("cli-generate-gentor-dedup");
+    fs::write(dir.join("input.xyz"), collinear_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--torsion",
+            "1-2-3-4",
+            "--count",
+            "2",
+            "--seed",
+            "3",
+            "--angle-step",
+            "180",
+            "--collision-min-distance",
+            "0.0",
+            "--dedup-thresh",
+            "0.000001",
+            "--max-attempts",
+            "10",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("accepted 1 of 2"));
+    assert!(stderr.contains("rejected_geometry_duplicate=1"));
+    assert!(!dir.join("traj.xyz").exists());
     let _ = fs::remove_dir_all(dir);
 }
 

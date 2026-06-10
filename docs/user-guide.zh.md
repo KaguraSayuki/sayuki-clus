@@ -628,6 +628,6 @@ sayukiclus doctor --source sample --engine ase-md \
 - 第一版 ORCA/Gaussian RRHO/qRRHO 热化学回写已通过 `thermo` 提供；完整
   Shermo parity、外部验证、更特殊的标准态变体和 ensemble 热化学行为仍暂缓。
 - `generate gentor` 已支持显式 torsion 列表、简单非环 rotatable-bond 自动识
-  别、固定 seed 和碰撞过滤。更化学选择性的转子识别与 Molclus `genmer` 风格
-  片段装配仍暂缓。
+  别、固定 seed、碰撞过滤和可选的轻量距离指纹去重。更化学选择性的转子识别与
+  Molclus `genmer` 风格片段装配仍暂缓。
 - MAPLE 因仍在早期快速变化中，暂缓实现。

@@ -49,14 +49,15 @@ Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 
 SayukiClus 现在已有第一版 `generate gentor` 原型，可生成 torsion scan 初始
 构象。它支持显式 torsion，也支持 opt-in 的简单非环 rotatable-bond 自动识别，
-但还没有更化学选择性的转子感知，也不生成团簇/多聚体初始结构。生成器逻辑仍不
-进入 `run.rs`。
+并可选用轻量距离指纹过滤明显重复种子；但还没有更化学选择性的转子感知，也不
+生成团簇/多聚体初始结构。生成器逻辑仍不进入 `run.rs`。
 
 计划：
 
 - [x] 先按 [generator-design.zh.md](generator-design.zh.md) 固定输入输出和随机种子策略。
 - [x] 显式 torsion 的 `generate gentor` 作为独立模块。
 - [x] 为 `generate gentor` 增加简单自动 rotatable-bond detection。
+- [x] 为生成种子增加可选轻量距离指纹去重。
 - [ ] 改进共轭、酰胺、金属配位等化学敏感情形的自动转子感知。
 - [ ] `genmer`-like 团簇装配器作为独立模块。
 

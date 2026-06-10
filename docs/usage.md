@@ -37,13 +37,15 @@ sayukiclus generate gentor \
   --auto-torsions \
   --count 24 \
   --seed 1 \
+  --dedup-thresh 0.05 \
   --report gentor-report.txt
 ```
 
 `generate gentor` also accepts explicit 1-based torsion lists such as
 `--torsion 1-2-3-4`. It writes `traj.xyz` for `run` or
-`workflow --source run`; chemically selective rotor perception and `genmer`
-fragment assembly are still separate future work.
+`workflow --source run`; `--dedup-thresh` can reject obvious distance-fingerprint
+duplicates before expensive optimization. Chemically selective rotor perception
+and `genmer` fragment assembly are still separate future work.
 
 ## isostat
 

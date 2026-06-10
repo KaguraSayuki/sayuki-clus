@@ -211,6 +211,8 @@ Current next target:
   symmetry, and randomization controls.
 - [x] Add simple automatic rotatable-bond detection for `generate gentor`; keep
   the current explicit torsion list path as the reproducible base behavior.
+- [x] Add optional light distance-fingerprint duplicate filtering for
+  `generate gentor` via `--dedup-thresh`.
 - [ ] Improve automatic rotor perception for conjugation, amides, metals, and
   other chemically sensitive cases.
 - [ ] Add example-driven specifications for remaining generator work before
@@ -550,9 +552,10 @@ sayukiclus isostat --mode cregen
   lists, fixed seeds, collision filtering, `traj.xyz`, and report output.
 - [x] P4b: Add opt-in simple automatic rotatable-bond detection for
   `generate gentor`.
-- [ ] P4c: Return to real-server ASE smoke and then continue generator work
-  with chemically selective rotor perception, light duplicate filtering, and
-  `genmer`.
+- [x] P4c: Add optional light distance-fingerprint duplicate filtering for
+  `generate gentor`.
+- [ ] P4d: Return to real-server ASE smoke and then continue generator work
+  with chemically selective rotor perception and `genmer`.
 
 ## Test Plan
 
