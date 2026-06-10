@@ -5,8 +5,10 @@
 1. CREST/GFN2-xTB 在 100 C、DCM 中采样。
 2. 保留 Boltzmann 权重大于 5% 的构象。
 3. Gaussian PBE0-D3(BJ) optfreq，默认模板适用于多巴胺这类只含 1-3 周期元素的体系：全体系使用 6-31G(d,p)，IEFPCM/DCM。
-4. ORCA wB97M-V/def2-TZVPP SMD/DCM single point。
-5. `thermo gaussian` + `thermo combine` 拼接 ORCA 单点能和 Gaussian 频率校正，再按 `G` 做最终 `isostat`。
+4. `workflow --source thermo` 从 Gaussian 频率日志写出 `G=`，并按 `G` 做 Gaussian
+   热化学排序；不想再算高精度单点时，到这一步即可收尾。
+5. 可选 ORCA wB97M-V/def2-TZVPP SMD/DCM single point。
+6. `thermo combine` 拼接 ORCA 单点能和 Gaussian 频率校正，再按 `G` 做最终 `isostat`。
 
 最快用法：
 
@@ -28,6 +30,8 @@ bash run-fast.sh gaussian-dry-run
 bash run-fast.sh gaussian-submit
 # 等 Slurm Gaussian array 完成：
 bash run-fast.sh gaussian-collect
+bash run-fast.sh gaussian-thermo
+# 如果只需要 Gaussian optfreq 热化学结果，到这里读取 outputs/cluster.gaussian-thermo.xyz。
 bash run-fast.sh orca-dry-run
 bash run-fast.sh orca-submit
 # 等 Slurm ORCA array 完成：
@@ -56,5 +60,8 @@ Slurm 包一层，可以用 `srun -c 96 bash run-fast.sh crest` 或把 `[crest].
   实际出现的第四周期及以后元素使用 `SDD`；1-3 周期元素仍放在 `6-31G(d,p)`
   组里。不要把 Si/P/S/Cl 这类第三周期元素放进 SDD 组。
 - ORCA 模板里 `%maxcore 10000` 是“每核 10000 MB”，配合 24 核约 240 GB。
+- 除 CREST/xTB 粗筛阶段外，只要 XYZ comment 里已有 `G=` 等热化学量，默认排序会优
+  先使用热化学能；`energy_key = "E"` 只应显式留给 CREST/xTB 这类没有热化学量的
+  阶段。
 - 这里展示的是流程模板，不宣称任何化学结论；质子化态、溶剂模型、频率尺度因子和
   qRRHO 参数仍需按项目设定确认。

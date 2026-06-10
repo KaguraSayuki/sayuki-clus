@@ -37,6 +37,12 @@ For the standard multi-stage production route, start with a generated project:
 sayukiclus project init lab-gaussian-orca -o my-job
 ```
 
+For a quick CREST/GFN2-xTB-only prescreening job, use the lightweight template:
+
+```bash
+sayukiclus project init lab-quick -o quick-job
+```
+
 That directory has three layers:
 
 - `sayuki.project.toml`: project index with stage names, stage files, and the
@@ -248,7 +254,7 @@ Controls ensemble sorting and clustering.
 | `boltzmann_thresh` | `boltzmann_threshold`, `min_boltzmann_weight` | Minimum Boltzmann fraction to keep. |
 | `temperature` | `t` | Boltzmann temperature in K. |
 | `top` | none | Keep first N clusters after sorting. |
-| `energy_key` | `energy_keys` | Energy comment keys. String or array accepted. |
+| `energy_key` | `energy_keys` | Energy comment keys. String or array accepted. Default candidates prefer thermochemistry keys, so `G`/free-energy labels win over `E` when present; explicitly set `energy_key = "E"` for CREST/xTB stages. |
 | `subrmsd_atoms` | `subrmsd`, `rmsd_atoms`, `compare_atoms` | 1-based atom list for geometry/RMSD comparison. |
 | `pca` | `cluster_analysis` | Enable PCA coordinates in summary/report. |
 | `pca_components` | `pccap`, `pc_cap` | Number of PCA components. |

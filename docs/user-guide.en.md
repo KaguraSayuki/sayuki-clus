@@ -42,6 +42,36 @@ If the shell cannot find `cargo`, use the full path:
 
 ## Recommended Usage
 
+For the lab-style Gaussian/ORCA production route, start by generating a project:
+
+```bash
+sayukiclus project init lab-gaussian-orca -o dopamine-job
+cd dopamine-job
+cp /path/to/input.xyz input.xyz
+$EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
+$EDITOR templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
+sayukiclus stage list
+sayukiclus stage dry-run crest
+```
+
+The directory contains `sayuki.project.toml`, staged TOML files, native
+CREST/xTB/Gaussian/ORCA templates, and `run-fast.sh`. `sayukiclus stage ...`
+uses the project index while leaving the lower-level files visible for review
+and debugging.
+
+For quick CREST/GFN2-xTB prescreening only:
+
+```bash
+sayukiclus project init lab-quick -o quick-job
+cd quick-job
+cp /path/to/input.xyz input.xyz
+sayukiclus stage dry-run crest-xtb
+sayukiclus stage run crest-xtb
+```
+
+The quick template stops at `outputs/cluster.crest-pop5.xyz` and does not create
+Gaussian or ORCA stages.
+
 For ordinary work, treat `sayuki.toml` as the project task file rather than
 preserving a long CLI command as the main state. The daily entry point stays
 short:
@@ -653,11 +683,11 @@ Use `doctor --project --strict` first for project-level production chains; it
 checks stage configs, templates, inputs, links to earlier stage outputs, CREST
 TOML `chrg/uhf` settings overridden by `[sample]`, cross-stage
 `charge/multiplicity/uhf` consistency, and Gaussian/ORCA core-memory controls
-inside templates. A Gaussian optfreq stage can feed thermochemistry directly;
-when an ORCA single-point stage is present, project checks verify that ORCA SP
-reads geometry from an earlier Gaussian or ORCA optfreq stage instead of
-accidentally reading xTB/CREST output. When Gaussian uses `GenECP`, it checks
-that SDD/ECP groups contain only period-4-or-later elements. Use
+inside templates. A Gaussian optfreq stage can feed thermochemistry directly
+and sort by `G`; when an ORCA single-point stage is present, project checks
+verify that ORCA SP reads geometry from an earlier Gaussian or ORCA optfreq
+stage instead of accidentally reading xTB/CREST output. When Gaussian uses
+`GenECP`, it checks that SDD/ECP groups contain only period-4-or-later elements. Use
 `doctor --no-plan` when you only want to check whether binaries are visible on
 the server and do not have input files ready yet.
 

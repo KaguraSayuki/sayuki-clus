@@ -67,6 +67,10 @@ sayuki.project.toml -> stage list/plan/run/submit/collect -> final report
 - [x] 明确 SayukiClus 不做 Molclus clone，而做更好用的流程包装层。
 - [x] 明确标准生产路线：CREST/xTB sampling -> Gaussian optfreq ->
   ORCA high-level SP -> `thermo combine` -> final `isostat --energy-key G`。
+- [x] 明确快速路线：`lab-quick` 只做 CREST/GFN2-xTB 采样和粗筛，不进入
+  Gaussian/ORCA。
+- [x] 明确排序规则：CREST/xTB 阶段显式按 `E`；进入 Gaussian/ORCA 后，只要
+  XYZ comment 已有 `G`/free-energy 热化学键，默认排序优先使用热化学数据。
 - [x] 明确原生模板优先：CREST TOML、xTB xcontrol、Gaussian gjf、ORCA inp。
 
 ### P1：项目模板生成器
@@ -75,6 +79,7 @@ sayuki.project.toml -> stage list/plan/run/submit/collect -> final report
 
 ```bash
 sayukiclus project init lab-gaussian-orca -o dopamine-job
+sayukiclus project init lab-quick -o quick-job
 ```
 
 应生成：
@@ -96,11 +101,24 @@ run-fast.sh
 README.zh.md
 ```
 
+快速模板生成：
+
+```text
+sayuki.project.toml
+00-crest-xtb.toml
+templates/
+  crest-imtd-gc-100c.toml
+  xtb-preopt.xcontrol
+run-quick.sh
+README.zh.md
+```
+
 验收：
 
 - [x] `project init` 支持 `--force`、`--print`、`-o/--output`。
 - [x] 默认不覆盖已有文件。
 - [x] 输出目录里的 `workflow --config 00-crest-100c.toml --dry-run` 能通过。
+- [x] `project init lab-quick` 能生成只含 CREST/xTB 的快速粗筛项目。
 - [x] 生成的 `sayuki.project.toml` 能索引每个 stage。
 - [x] CLI help、docs/config、docs/user-guide 记录入口。
 

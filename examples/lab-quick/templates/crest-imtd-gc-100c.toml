@@ -1,0 +1,25 @@
+# CREST 3 native input template for the lab-quick example.
+# CREST/GFN2-xTB does sampling and energetic cleanup; SayukiClus handles paths,
+# resource intent, collection, and final CREGEN-style filtering.
+
+runtype = "imtd-gc"
+preopt = true
+topo = true
+
+[calculation]
+elog = "energies.log"
+
+[[calculation.level]]
+method = "gfn2"
+chrg = 0
+uhf = 0
+alpb = "dichloromethane"
+
+[dynamics]
+# 100 C.
+temp = 373.15
+shake = 1
+
+[cregen]
+ewin = 10.0
+rthr = 0.25

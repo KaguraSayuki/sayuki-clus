@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectTemplate {
     LabGaussianOrca,
+    LabQuick,
 }
 
 impl ProjectTemplate {
@@ -13,8 +14,9 @@ impl ProjectTemplate {
         match raw.to_ascii_lowercase().replace('_', "-").as_str() {
             "lab-gaussian-orca" | "gaussian-orca" | "standard" | "standard-route"
             | "production" | "dopamine" => Ok(Self::LabGaussianOrca),
+            "lab-quick" | "quick" | "fast" | "crest-xtb" | "crest" | "xtb" => Ok(Self::LabQuick),
             _ => Err(SayukiError::new(format!(
-                "unknown project template {}; supported templates: lab-gaussian-orca",
+                "unknown project template {}; supported templates: lab-gaussian-orca, lab-quick",
                 raw
             ))),
         }
@@ -23,12 +25,14 @@ impl ProjectTemplate {
     pub fn name(self) -> &'static str {
         match self {
             Self::LabGaussianOrca => "lab-gaussian-orca",
+            Self::LabQuick => "lab-quick",
         }
     }
 
     pub fn default_output_dir(self) -> &'static str {
         match self {
             Self::LabGaussianOrca => "sayuki-lab-gaussian-orca",
+            Self::LabQuick => "sayuki-lab-quick",
         }
     }
 }
@@ -88,6 +92,7 @@ pub struct ProjectStage {
 pub fn project_template_text(template: ProjectTemplate) -> &'static str {
     match template {
         ProjectTemplate::LabGaussianOrca => LAB_GAUSSIAN_ORCA_PROJECT,
+        ProjectTemplate::LabQuick => LAB_QUICK_PROJECT,
     }
 }
 
@@ -190,6 +195,7 @@ pub fn init_project_directory(options: &ProjectInitOptions) -> Result<ProjectIni
 fn project_files(template: ProjectTemplate) -> &'static [ProjectScaffoldFile] {
     match template {
         ProjectTemplate::LabGaussianOrca => LAB_GAUSSIAN_ORCA_FILES,
+        ProjectTemplate::LabQuick => LAB_QUICK_FILES,
     }
 }
 
@@ -263,6 +269,39 @@ const LAB_GAUSSIAN_ORCA_FILES: &[ProjectScaffoldFile] = &[
     },
 ];
 
+const LAB_QUICK_FILES: &[ProjectScaffoldFile] = &[
+    ProjectScaffoldFile {
+        path: "sayuki.project.toml",
+        contents: LAB_QUICK_PROJECT,
+        executable: false,
+    },
+    ProjectScaffoldFile {
+        path: "00-crest-xtb.toml",
+        contents: include_str!("../examples/lab-quick/00-crest-xtb.toml"),
+        executable: false,
+    },
+    ProjectScaffoldFile {
+        path: "templates/crest-imtd-gc-100c.toml",
+        contents: include_str!("../examples/lab-quick/templates/crest-imtd-gc-100c.toml"),
+        executable: false,
+    },
+    ProjectScaffoldFile {
+        path: "templates/xtb-preopt.xcontrol",
+        contents: include_str!("../examples/lab-quick/templates/xtb-preopt.xcontrol"),
+        executable: false,
+    },
+    ProjectScaffoldFile {
+        path: "run-quick.sh",
+        contents: include_str!("../examples/lab-quick/run-quick.sh"),
+        executable: true,
+    },
+    ProjectScaffoldFile {
+        path: "README.zh.md",
+        contents: include_str!("../examples/lab-quick/README.zh.md"),
+        executable: false,
+    },
+];
+
 const LAB_GAUSSIAN_ORCA_PROJECT: &str = r#"# SayukiClus project file.
 # This indexes stage task files. The first implementation writes the project;
 # the planned `sayukiclus stage` command will read this file as its entry point.
@@ -295,9 +334,9 @@ scheduler = "slurm"
 
 [stage.gaussian-thermo]
 order = 40
-command = "thermo gaussian"
+command = "workflow"
 config = "03-gaussian-thermo.toml"
-summary = "Read Gaussian frequency logs and write thermochemistry corrections"
+summary = "Read Gaussian frequency logs and sort by thermochemistry"
 
 [stage.combine-free-energy]
 order = 50
@@ -310,6 +349,22 @@ order = 60
 command = "isostat"
 config = "05-final-isostat.toml"
 summary = "Final G-sorted ensemble cleanup"
+"#;
+
+const LAB_QUICK_PROJECT: &str = r#"# SayukiClus quick project file.
+# CREST/GFN2-xTB only. Use lab-gaussian-orca when you want Gaussian/ORCA follow-up.
+
+[project]
+name = "lab-quick"
+template = "lab-quick"
+description = "CREST/GFN2-xTB sampling and population cleanup only"
+default_input = "input.xyz"
+
+[stage.crest-xtb]
+order = 10
+command = "workflow"
+config = "00-crest-xtb.toml"
+summary = "CREST/GFN2-xTB 100 C sampling and population cleanup"
 "#;
 
 #[cfg(test)]
@@ -326,6 +381,14 @@ mod tests {
             ProjectTemplate::parse("standard-route").unwrap(),
             ProjectTemplate::LabGaussianOrca
         );
+        assert_eq!(
+            ProjectTemplate::parse("quick").unwrap(),
+            ProjectTemplate::LabQuick
+        );
+        assert_eq!(
+            ProjectTemplate::parse("crest-xtb").unwrap(),
+            ProjectTemplate::LabQuick
+        );
         assert!(ProjectTemplate::parse("unknown").is_err());
     }
 
@@ -337,5 +400,14 @@ mod tests {
         assert!(text.contains("order = 10"));
         assert!(text.contains("01-gaussian-optfreq.toml"));
         assert!(text.contains("thermo combine"));
+    }
+
+    #[test]
+    fn quick_project_template_indexes_crest_xtb_only() {
+        let text = project_template_text(ProjectTemplate::LabQuick);
+        assert!(text.contains("[stage.crest-xtb]"));
+        assert!(text.contains("00-crest-xtb.toml"));
+        assert!(!text.contains("[stage.gaussian"));
+        assert!(!text.contains("[stage.orca"));
     }
 }

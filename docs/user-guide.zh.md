@@ -60,6 +60,19 @@ sayukiclus stage dry-run crest
 `sayukiclus stage retry <阶段名> --failed` 回炉；Slurm/PBS 阶段回炉完成后继续
 `sayukiclus stage collect <阶段名>`。
 
+只想快速做 CREST/GFN2-xTB 粗筛时，用 quick 模板：
+
+```bash
+sayukiclus project init lab-quick -o quick-job
+cd quick-job
+cp /path/to/input.xyz input.xyz
+sayukiclus stage dry-run crest-xtb
+sayukiclus stage run crest-xtb
+```
+
+quick 模板只生成 `00-crest-xtb.toml`、CREST/xTB 原生输入和 `run-quick.sh`，结果
+停在 `outputs/cluster.crest-pop5.xyz`。
+
 普通单阶段用户建议把 `sayuki.toml` 当作任务文件，而不是把一长串 CLI 参数当作主
 状态保存。日常入口保持很短：
 
@@ -649,9 +662,10 @@ sayukiclus doctor --source sample --engine ase-md \
 项目级生产链优先用 `doctor --project --strict` 检查 stage 配置、模板、输入、前序
 stage 产物连线、CREST TOML 的 `chrg/uhf` 是否被 `[sample]` 覆盖、跨阶段
 `charge/multiplicity/uhf` 是否一致，以及 Gaussian/ORCA 模板里的核心和内存设置。
-Gaussian optfreq 可以直接进入热化学回写；如果项目里存在 ORCA single-point
-stage，项目检查会确认 ORCA SP 是否读取前序 Gaussian 或 ORCA optfreq 几何，而不
-是误接到 xTB/CREST 输出。若 Gaussian 使用 `GenECP`，还会检查 SDD/ECP 组只包含
+Gaussian optfreq 可以直接进入热化学回写并按 `G` 排序；如果项目里存在 ORCA
+single-point stage，项目检查会确认 ORCA SP 是否读取前序 Gaussian 或 ORCA
+optfreq 几何，而不是误接到 xTB/CREST 输出。若 Gaussian 使用 `GenECP`，还会检查
+SDD/ECP 组只包含
 第四周期及以后元素。只想检查服务器上二进制是否可见、暂时没有输入文件时，用
 `doctor --no-plan`。
 

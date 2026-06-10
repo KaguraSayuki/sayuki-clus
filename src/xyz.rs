@@ -6,13 +6,13 @@ use std::path::Path;
 
 pub(crate) const FLOAT_PATTERN: &str = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][-+]?\d+)?";
 pub const DEFAULT_ENERGY_KEYS: &[&str] = &[
-    "E",
-    "Energy",
-    "energy",
     "G",
     "FreeEnergy",
     "free_energy",
     "Gibbs",
+    "E",
+    "Energy",
+    "energy",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -500,6 +500,11 @@ mod tests {
         assert_eq!(parsed.energy_hartree, Some(-1.0));
         assert_eq!(parsed.charge, Some(0));
         assert_eq!(parsed.multiplicity, Some(1));
+
+        let parsed = parse_comment("E=-3.0 G=-2.0 thermo_source=sayukiclus-thermo", None).unwrap();
+        assert_eq!(parsed.energy_hartree, Some(-2.0));
+        assert_eq!(parsed.metadata.get("E").map(String::as_str), Some("-3.0"));
+        assert_eq!(parsed.metadata.get("G").map(String::as_str), Some("-2.0"));
 
         let parsed = parse_comment("E=-3.0 original_comment='old E=-2.0 G=-1.0'", None).unwrap();
         assert_eq!(parsed.energy_hartree, Some(-3.0));

@@ -127,7 +127,7 @@ fn print_init_help() {
 
 fn print_project_help() {
     println!(
-        "USAGE:\n  sayukiclus project <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  init [TEMPLATE]          Write a project directory with stage configs and native backend templates\n\nINIT OPTIONS:\n      --template <NAME>    Project template: lab-gaussian-orca [default: lab-gaussian-orca]\n  -o, --output <DIR>       Output project directory [default: sayuki-lab-gaussian-orca]\n      --force              Overwrite existing generated files\n      --print              Print sayuki.project.toml to stdout instead of writing files\n  -h, --help               Show this help\n\nEXAMPLES:\n  sayukiclus project init lab-gaussian-orca -o dopamine-job\n  sayukiclus project init --print"
+        "USAGE:\n  sayukiclus project <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  init [TEMPLATE]          Write a project directory with stage configs and native backend templates\n\nINIT OPTIONS:\n      --template <NAME>    Project template: lab-gaussian-orca, lab-quick [default: lab-gaussian-orca]\n  -o, --output <DIR>       Output project directory [default: template-specific]\n      --force              Overwrite existing generated files\n      --print              Print sayuki.project.toml to stdout instead of writing files\n  -h, --help               Show this help\n\nEXAMPLES:\n  sayukiclus project init lab-gaussian-orca -o dopamine-job\n  sayukiclus project init lab-quick -o quick-job\n  sayukiclus project init --print"
     );
 }
 
@@ -2385,9 +2385,14 @@ fn cmd_project(args: &[String]) -> Result<()> {
                     result.output_dir.display()
                 );
                 println!("Wrote {} file(s)", result.files.len());
+                let first_config = match result.template {
+                    ProjectTemplate::LabGaussianOrca => "00-crest-100c.toml",
+                    ProjectTemplate::LabQuick => "00-crest-xtb.toml",
+                };
                 println!(
-                    "Next: cd {} && sayukiclus workflow --config 00-crest-100c.toml --dry-run",
-                    result.output_dir.display()
+                    "Next: cd {} && sayukiclus workflow --config {} --dry-run",
+                    result.output_dir.display(),
+                    first_config
                 );
             }
             Ok(())

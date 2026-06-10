@@ -32,6 +32,12 @@ CREST 采样阶段可用 `sayukiclus init --template crest -o crest.toml`，ASE 
 sayukiclus project init lab-gaussian-orca -o my-job
 ```
 
+只想快速做 CREST/GFN2-xTB 采样和粗筛时，用轻量模板：
+
+```bash
+sayukiclus project init lab-quick -o quick-job
+```
+
 这种目录有三层：
 
 - `sayuki.project.toml`：项目索引，记录 stage 名、阶段文件和 `stage` 入口。
@@ -232,7 +238,7 @@ array 任务生效。
 | `boltzmann_thresh` | `boltzmann_threshold`, `min_boltzmann_weight` | 最小 Boltzmann 权重。 |
 | `temperature` | `t` | Boltzmann 温度，K。 |
 | `top` | 无 | 排序后只保留前 N 个 cluster。 |
-| `energy_key` | `energy_keys` | XYZ comment 能量 key；可用字符串或数组。 |
+| `energy_key` | `energy_keys` | XYZ comment 能量 key；可用字符串或数组。默认候选键热化学优先，`G`/free-energy 存在时优先于 `E`；CREST/xTB 阶段建议显式写 `energy_key = "E"`。 |
 | `subrmsd_atoms` | `subrmsd`, `rmsd_atoms`, `compare_atoms` | 几何/RMSD 比较使用的 1-based 原子列表。 |
 | `pca` | `cluster_analysis` | 在 summary/report 中启用 PCA 坐标。 |
 | `pca_components` | `pccap`, `pc_cap` | PCA 主成分数量。 |

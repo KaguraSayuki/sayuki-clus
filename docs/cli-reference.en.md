@@ -55,12 +55,14 @@ Top-level options:
 ## `project`
 
 `project init` writes a complete project directory with `sayuki.project.toml`,
-stage TOML files, native Gaussian/ORCA/CREST/xTB templates, and a `run-fast.sh`
-wrapper. It does not run external chemistry programs and does not overwrite
+stage TOML files, native backend templates, and a wrapper. The full template
+contains Gaussian/ORCA/CREST/xTB files; the quick template contains only
+CREST/xTB. It does not run external chemistry programs and does not overwrite
 existing files unless `--force` is passed.
 
 ```bash
 sayukiclus project init lab-gaussian-orca -o dopamine-job
+sayukiclus project init lab-quick -o quick-job
 sayukiclus project init --print
 ```
 
@@ -69,12 +71,13 @@ Available project templates:
 | Template | Default output directory | Purpose |
 | --- | --- | --- |
 | `lab-gaussian-orca` | `sayuki-lab-gaussian-orca` | CREST/GFN2-xTB sampling, Gaussian optfreq, ORCA high-level single points, `thermo combine`, and final `isostat`. |
+| `lab-quick` | `sayuki-lab-quick` | CREST/GFN2-xTB sampling and 5% Boltzmann prescreening only; no Gaussian/ORCA stages. |
 
 Write options:
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
-| `--template <NAME>` | `lab-gaussian-orca` | Project template. Positional template names are also accepted. | Select the standard production route. |
+| `--template <NAME>` | `lab-gaussian-orca` | Project template. Positional template names are also accepted. | Select the standard production route or quick prescreening. |
 | `-o`, `--output <DIR>` | template default | Output project directory. | Use one directory per molecule or project, such as `dopamine-job`. |
 | `--force` | false | Overwrite generated files. | Use only after reviewing local edits. |
 | `--print`, `--stdout` | false | Print only `sayuki.project.toml` instead of writing files. | Preview the project index. |
@@ -87,9 +90,11 @@ cd dopamine-job
 sayukiclus workflow --config 00-crest-100c.toml --dry-run
 ```
 
+Quick projects start from `00-crest-xtb.toml`.
+
 The `stage` command reads `sayuki.project.toml` and runs named stages directly;
-the generated stage TOML files and `run-fast.sh` remain transparent lower-level
-files and wrappers.
+the generated stage TOML files and `run-fast.sh` / `run-quick.sh` remain
+transparent lower-level files and wrappers.
 
 ## `stage`
 
@@ -339,7 +344,7 @@ for quick threshold comparisons or script overrides.
 | `--topology-reference <PATH>`, `--reference`, `--origin` | minimum-energy frame | Reference XYZ for topology filtering. Enables topology filtering if it was off. | Use an initial reactant/product geometry when the minimum frame is not the desired topology. |
 | `-T <VALUE>`, `--temperature <VALUE>` | `298.15` | Temperature in K for Boltzmann weights. | Match the experimental or simulation temperature. |
 | `--top <N>` | off | Keep first `N` clusters after energy sorting. | Quickly export a small candidate set for expensive single points. |
-| `--energy-key <KEYS>` | built-in keys | Comment keys used as energy labels, comma or space separated. | Use when your XYZ comment uses nonstandard labels. |
+| `--energy-key <KEYS>` | built-in keys | Comment keys used as energy labels, comma or space separated. The default order prefers thermochemistry keys, so `G`/free-energy labels win over `E` when present. | Set `E` explicitly for CREST/xTB stages; use the default or `G` when Gaussian/ORCA thermochemistry is present. |
 | `-q`, `--quiet` | false | Suppress table output. | Use in scripts that only need files and exit codes. |
 
 Recommended scenarios:

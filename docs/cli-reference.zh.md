@@ -52,11 +52,12 @@
 ## `project`
 
 `project init` 写入一个完整项目目录，包括 `sayuki.project.toml`、阶段 TOML、
-Gaussian/ORCA/CREST/xTB 原生模板和一个 `run-fast.sh` wrapper。它不会运行外部
-化学程序，也不会覆盖已有文件，除非传入 `--force`。
+程序原生模板和 wrapper。完整模板包含 Gaussian/ORCA/CREST/xTB；快速模板只包含
+CREST/xTB。它不会运行外部化学程序，也不会覆盖已有文件，除非传入 `--force`。
 
 ```bash
 sayukiclus project init lab-gaussian-orca -o dopamine-job
+sayukiclus project init lab-quick -o quick-job
 sayukiclus project init --print
 ```
 
@@ -65,12 +66,13 @@ sayukiclus project init --print
 | Template | 默认输出目录 | 用途 |
 | --- | --- | --- |
 | `lab-gaussian-orca` | `sayuki-lab-gaussian-orca` | CREST/GFN2-xTB 采样、Gaussian optfreq、ORCA 高等级单点、`thermo combine` 和最终 `isostat`。 |
+| `lab-quick` | `sayuki-lab-quick` | 只做 CREST/GFN2-xTB 采样和 5% Boltzmann 粗筛，不进入 Gaussian/ORCA。 |
 
 写入选项：
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
-| `--template <NAME>` | `lab-gaussian-orca` | 项目模板。也可直接把 template 名作为位置参数。 | 选择标准生产链。 |
+| `--template <NAME>` | `lab-gaussian-orca` | 项目模板。也可直接把 template 名作为位置参数。 | 选择标准生产链或 quick 粗筛。 |
 | `-o`, `--output <DIR>` | 模板默认目录 | 输出项目目录。 | 每个分子/项目一个目录，例如 `dopamine-job`。 |
 | `--force` | false | 覆盖已生成文件。 | 只在确认本地修改不需要保留后使用。 |
 | `--print`, `--stdout` | false | 只打印 `sayuki.project.toml`，不写文件。 | 预览项目索引。 |
@@ -82,8 +84,10 @@ cd dopamine-job
 sayukiclus workflow --config 00-crest-100c.toml --dry-run
 ```
 
+quick 项目的第一阶段是 `00-crest-xtb.toml`。
+
 `stage` 命令会读取 `sayuki.project.toml` 直接执行各阶段；生成的阶段 TOML 和
-`run-fast.sh` 仍可作为透明的底层文件和 wrapper。
+`run-fast.sh` / `run-quick.sh` 仍可作为透明的底层文件和 wrapper。
 
 ## `stage`
 
@@ -325,7 +329,7 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 | `--topology-reference <PATH>`, `--reference`, `--origin` | 最低能 frame | 用外部 XYZ 作为拓扑参考；若 topology 关闭则自动启用。 | 最低能结构不是目标拓扑时，用初始反应物/产物作参考。 |
 | `-T <VALUE>`, `--temperature <VALUE>` | `298.15` | Boltzmann 权重温度，单位 K。 | 与实验或模拟温度一致。 |
 | `--top <N>` | 关闭 | 能量排序后只保留前 `N` 个 cluster。 | 给昂贵单点快速导出少量候选。 |
-| `--energy-key <KEYS>` | 内置 key | XYZ comment 中用于识别能量的 key，逗号或空格分隔。 | 输入 XYZ 的能量标签不标准时使用。 |
+| `--energy-key <KEYS>` | 内置 key | XYZ comment 中用于识别能量的 key，逗号或空格分隔；默认热化学 key 优先，`G`/free-energy 存在时会先于 `E`。 | CREST/xTB 阶段显式用 `E`；Gaussian/ORCA 有热化学数据时用默认或 `G`。 |
 | `-q`, `--quiet` | false | 不打印表格。 | 批处理脚本只关心文件和退出码时使用。 |
 
 推荐组合：

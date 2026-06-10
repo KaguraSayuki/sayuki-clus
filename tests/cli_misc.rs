@@ -173,6 +173,55 @@ fn cli_project_init_writes_lab_gaussian_orca_project() {
 }
 
 #[test]
+fn cli_project_init_writes_lab_quick_project() {
+    let dir = temp_dir("cli-project-init-quick");
+    let project = dir.join("quick-job");
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["project", "init", "lab-quick", "-o", "quick-job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Wrote lab-quick project"));
+    assert!(stdout.contains("00-crest-xtb.toml --dry-run"));
+
+    let project_text = fs::read_to_string(project.join("sayuki.project.toml")).unwrap();
+    assert!(project_text.contains("[stage.crest-xtb]"));
+    assert!(!project_text.contains("[stage.gaussian"));
+    assert!(!project_text.contains("[stage.orca"));
+    assert!(project.join("00-crest-xtb.toml").exists());
+    assert!(project.join("templates/crest-imtd-gc-100c.toml").exists());
+    assert!(project.join("templates/xtb-preopt.xcontrol").exists());
+    assert!(!project
+        .join("templates/gaussian-pbe0-631gdp-dcm.gjf")
+        .exists());
+    assert!(!project
+        .join("templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp")
+        .exists());
+
+    let dry_run = Command::new(bin())
+        .current_dir(&project)
+        .args(["workflow", "--config", "00-crest-xtb.toml", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(dry_stdout.contains("CREST_INPUT templates/crest-imtd-gc-100c.toml"));
+
+    let printed = Command::new(bin())
+        .current_dir(&dir)
+        .args(["project", "init", "quick", "--print"])
+        .output()
+        .unwrap();
+    assert!(printed.status.success());
+    let printed_stdout = String::from_utf8_lossy(&printed.stdout);
+    assert!(printed_stdout.contains("template = \"lab-quick\""));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_stage_lists_dry_runs_and_runs_project_stages() {
     let dir = temp_dir("cli-stage-project");
     let project = dir.join("dopamine-job");

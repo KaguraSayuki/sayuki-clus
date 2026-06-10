@@ -1,0 +1,12 @@
+$chrg 0
+$spin 0
+
+$gfn
+   method=2
+
+$opt
+   optlevel=normal
+   maxcycle=200
+   logfile=xtbopt.log
+
+$end

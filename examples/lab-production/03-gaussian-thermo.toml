@@ -1,3 +1,9 @@
+[workflow]
+source = "thermo"
+isomers_output = "outputs/isomers.gaussian-thermo.xyz"
+output = "outputs/cluster.gaussian-thermo.xyz"
+report = "outputs/isostat.gaussian-thermo.txt"
+
 [thermo]
 engine = "gaussian"
 model = "qrrho"
@@ -10,3 +16,13 @@ standard_state = "gas"
 freq_scale = 1.0
 qrrho_cutoff = 100.0
 qrrho_alpha = 4.0
+
+[isostat]
+input = "outputs/isomers.gaussian-thermo.xyz"
+output = "outputs/cluster.gaussian-thermo.xyz"
+report = "outputs/isostat.gaussian-thermo.txt"
+mode = "cregen"
+energy_key = "G"
+energy_window = 5.0
+rmsd_thresh = 0.20
+temperature = 298.15
