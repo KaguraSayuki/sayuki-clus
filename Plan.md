@@ -152,9 +152,12 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
 
 - [x] stage config 指向的输入/模板/输出路径是否连得上；`doctor --project`
   会按 stage 顺序识别“前序 stage 产物”与真实缺失文件。
-- [ ] `[resources.gaussian].cores_per_job`、Gaussian `%NProcShared`、
-  `[gaussian].mem` 是否一致或明确说明覆盖关系。
-- [ ] `[resources.orca].cores_per_job`、ORCA `%pal nprocs`、`%maxcore` 是否一致。
+- [x] `[resources.gaussian].cores_per_job`、Gaussian `%NProcShared`、
+  `[gaussian].mem` 是否一致或明确说明覆盖关系；`doctor --project`
+  会检查 `{nprocshared}` / `{mem}` 占位符、字面 Link0 行和 scheduler memory。
+- [x] `[resources.orca].cores_per_job`、ORCA `%pal nprocs`、`%maxcore` 是否一致；
+  `doctor --project` 会检查 `{pal}`、字面 `%pal nprocs` 和
+  `%maxcore * pal <= scheduler memory`。
 - [ ] CREST TOML 中的 `chrg/uhf` 是否被 `[sample].charge/uhf` 命令行覆盖。
 - [ ] Gaussian GenECP 模板中只有第四周期及以后元素进入 SDD/ECP 组；1-3 周期
   元素仍使用轻元素基组。

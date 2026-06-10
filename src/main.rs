@@ -36,6 +36,7 @@ use sayuki_clus::thermo::{
 use sayuki_clus::{Result, SayukiError};
 use std::collections::BTreeSet;
 use std::env;
+use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
@@ -3768,6 +3769,7 @@ fn check_run_auxiliary_files(
     if let Some(path) = options.ase_script.as_deref() {
         check_project_existing_file(root, stage, "ase script", path, checks);
     }
+    check_run_resource_settings(root, stage, options, checks);
 }
 
 fn check_sample_auxiliary_files(
@@ -3785,6 +3787,476 @@ fn check_sample_auxiliary_files(
     if let Some(path) = options.ase_script.as_deref() {
         check_project_existing_file(root, stage, "ase sample script", path, checks);
     }
+}
+
+fn check_run_resource_settings(
+    root: &Path,
+    stage: &ProjectStage,
+    options: &RunOptions,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    match options.backend {
+        RunBackend::Gaussian => check_gaussian_resource_settings(root, stage, options, checks),
+        RunBackend::Orca => check_orca_resource_settings(root, stage, options, checks),
+        _ => {}
+    }
+}
+
+fn check_gaussian_resource_settings(
+    root: &Path,
+    stage: &ProjectStage,
+    options: &RunOptions,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let template = options
+        .gaussian_template
+        .as_deref()
+        .and_then(|path| read_project_template(root, path, stage, "gaussian template", checks));
+    if let Some(template) = template.as_deref() {
+        check_gaussian_nproc_template(stage, options, template, checks);
+        check_gaussian_mem_template(stage, options, template, checks);
+    } else {
+        if let Some(nproc) = options.gaussian_nprocshared {
+            checks.push(doctor_check(
+                CheckStatus::Ok,
+                stage_check_name(stage),
+                format!("generated Gaussian input writes %NProcShared={}", nproc),
+            ));
+        }
+        if let Some(mem) = options.gaussian_mem.as_deref() {
+            checks.push(doctor_check(
+                CheckStatus::Ok,
+                stage_check_name(stage),
+                format!("generated Gaussian input writes %Mem={}", mem),
+            ));
+        }
+    }
+    check_gaussian_scheduler_memory(stage, options, checks);
+}
+
+fn check_gaussian_nproc_template(
+    stage: &ProjectStage,
+    options: &RunOptions,
+    template: &str,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let marker = template_contains_marker(template, "nprocshared");
+    let literal = gaussian_link0_value(template, "nprocshared").and_then(|value| {
+        value
+            .trim()
+            .parse::<usize>()
+            .ok()
+            .map(|parsed| (value, parsed))
+    });
+    match (options.gaussian_nprocshared, marker, literal) {
+        (Some(nproc), true, _) => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("Gaussian %NProcShared uses {{nprocshared}} = {}", nproc),
+        )),
+        (Some(nproc), false, Some((_, literal))) if literal == nproc => {
+            checks.push(doctor_check(
+                CheckStatus::Ok,
+                stage_check_name(stage),
+                format!("Gaussian template literal %NProcShared={} matches config", literal),
+            ))
+        }
+        (Some(nproc), false, Some((raw, _))) => checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            format!(
+                "Gaussian template literal %NProcShared={} differs from configured {}; use {{nprocshared}} or make them equal",
+                raw.trim(),
+                nproc
+            ),
+        )),
+        (Some(nproc), false, None) => checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            format!(
+                "Gaussian nprocshared={} is configured, but template has no {{nprocshared}} or %NProcShared",
+                nproc
+            ),
+        )),
+        (None, true, _) => checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            "Gaussian template uses {nprocshared}, but no cores_per_job or gaussian.nprocshared is configured",
+        )),
+        (None, false, Some((raw, _))) => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("Gaussian template uses literal %NProcShared={}", raw.trim()),
+        )),
+        (None, false, None) => checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            "Gaussian input has no %NProcShared; it will use Gaussian defaults",
+        )),
+    }
+}
+
+fn check_gaussian_mem_template(
+    stage: &ProjectStage,
+    options: &RunOptions,
+    template: &str,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let marker = template_contains_marker(template, "mem");
+    let literal = gaussian_link0_value(template, "mem");
+    match (options.gaussian_mem.as_deref(), marker, literal) {
+        (Some(mem), true, _) => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("Gaussian %Mem uses {{mem}} = {}", mem),
+        )),
+        (Some(mem), false, Some(literal)) if memory_values_match(mem, &literal) => {
+            checks.push(doctor_check(
+                CheckStatus::Ok,
+                stage_check_name(stage),
+                format!("Gaussian template literal %Mem={} matches config", literal.trim()),
+            ))
+        }
+        (Some(mem), false, Some(literal)) => checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            format!(
+                "Gaussian template literal %Mem={} differs from gaussian.mem={}; use {{mem}} or make them equal",
+                literal.trim(),
+                mem
+            ),
+        )),
+        (Some(mem), false, None) => checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            format!(
+                "gaussian.mem={} is configured, but template has no {{mem}} or %Mem",
+                mem
+            ),
+        )),
+        (None, true, _) => checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            "Gaussian template uses {mem}, but gaussian.mem is not configured",
+        )),
+        (None, false, Some(literal)) => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("Gaussian template uses literal %Mem={}", literal.trim()),
+        )),
+        (None, false, None) => checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            "Gaussian input has no %Mem; it will use Gaussian defaults",
+        )),
+    }
+}
+
+fn check_gaussian_scheduler_memory(
+    stage: &ProjectStage,
+    options: &RunOptions,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let Some(scheduler_mem) = options.scheduler_mem.as_deref() else {
+        return;
+    };
+    let Some(gaussian_mem) = options.gaussian_mem.as_deref() else {
+        checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            format!(
+                "scheduler memory is {}, but Gaussian %Mem is not configured",
+                scheduler_mem
+            ),
+        ));
+        return;
+    };
+    match (
+        parse_memory_mb(gaussian_mem),
+        parse_memory_mb(scheduler_mem),
+    ) {
+        (Some(gmem), Some(smem)) if gmem > smem => checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            format!(
+                "Gaussian %Mem={} exceeds scheduler memory {}",
+                gaussian_mem, scheduler_mem
+            ),
+        )),
+        (Some(_), Some(_)) => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!(
+                "Gaussian %Mem={} is within scheduler memory {}",
+                gaussian_mem, scheduler_mem
+            ),
+        )),
+        _ => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!(
+                "Gaussian memory configured as %Mem={} with scheduler memory {}",
+                gaussian_mem, scheduler_mem
+            ),
+        )),
+    }
+}
+
+fn check_orca_resource_settings(
+    root: &Path,
+    stage: &ProjectStage,
+    options: &RunOptions,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let template = options
+        .orca_template
+        .as_deref()
+        .and_then(|path| read_project_template(root, path, stage, "orca template", checks));
+    if let Some(template) = template.as_deref() {
+        check_orca_pal_template(stage, options, template, checks);
+        check_orca_maxcore(stage, options, template, checks);
+    } else {
+        if let Some(pal) = options.orca_pal {
+            checks.push(doctor_check(
+                CheckStatus::Ok,
+                stage_check_name(stage),
+                format!("generated ORCA input writes %pal nprocs {}", pal),
+            ));
+        }
+        check_orca_maxcore(stage, options, &options.orca_blocks, checks);
+    }
+}
+
+fn check_orca_pal_template(
+    stage: &ProjectStage,
+    options: &RunOptions,
+    template: &str,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let marker = template_contains_marker(template, "pal");
+    let literal = orca_pal_nprocs(template);
+    match (options.orca_pal, marker, literal) {
+        (Some(pal), true, _) => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("ORCA %pal uses {{pal}} = {}", pal),
+        )),
+        (Some(pal), false, Some(literal)) if literal == pal => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("ORCA template literal %pal nprocs {} matches config", literal),
+        )),
+        (Some(pal), false, Some(literal)) => checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            format!(
+                "ORCA template literal %pal nprocs {} differs from configured {}; use {{pal}} or make them equal",
+                literal,
+                pal
+            ),
+        )),
+        (Some(pal), false, None) => checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            format!(
+                "ORCA pal={} is configured, but template has no {{pal}} or %pal nprocs",
+                pal
+            ),
+        )),
+        (None, true, _) => checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            "ORCA template uses {pal}, but no cores_per_job or orca.pal is configured",
+        )),
+        (None, false, Some(literal)) => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("ORCA template uses literal %pal nprocs {}", literal),
+        )),
+        (None, false, None) => checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            "ORCA input has no %pal nprocs; it will use ORCA defaults",
+        )),
+    }
+}
+
+fn check_orca_maxcore(
+    stage: &ProjectStage,
+    options: &RunOptions,
+    text: &str,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let maxcore = orca_maxcore_mb(text).or_else(|| orca_maxcore_mb(&options.orca_blocks));
+    let Some(scheduler_mem) = options.scheduler_mem.as_deref() else {
+        if let Some(maxcore) = maxcore {
+            checks.push(doctor_check(
+                CheckStatus::Ok,
+                stage_check_name(stage),
+                format!("ORCA %maxcore {} MB is set", maxcore),
+            ));
+        }
+        return;
+    };
+    let Some(maxcore) = maxcore else {
+        checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            format!(
+                "scheduler memory is {}, but ORCA input has no %maxcore",
+                scheduler_mem
+            ),
+        ));
+        return;
+    };
+    let Some(pal) = options.orca_pal else {
+        checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            format!(
+                "ORCA %maxcore {} MB is set, but pal/nprocs is unknown for scheduler memory comparison",
+                maxcore
+            ),
+        ));
+        return;
+    };
+    match parse_memory_mb(scheduler_mem) {
+        Some(scheduler_mb) if (maxcore as f64) * (pal as f64) > scheduler_mb => {
+            checks.push(doctor_check(
+                CheckStatus::Fail,
+                stage_check_name(stage),
+                format!(
+                    "ORCA %maxcore {} MB * pal {} exceeds scheduler memory {}",
+                    maxcore, pal, scheduler_mem
+                ),
+            ))
+        }
+        Some(_) => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!(
+                "ORCA %maxcore {} MB * pal {} fits scheduler memory {}",
+                maxcore, pal, scheduler_mem
+            ),
+        )),
+        None => checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!(
+                "ORCA %maxcore {} MB with pal {} and scheduler memory {}",
+                maxcore, pal, scheduler_mem
+            ),
+        )),
+    }
+}
+
+fn read_project_template(
+    root: &Path,
+    path: &Path,
+    stage: &ProjectStage,
+    label: &str,
+    checks: &mut Vec<DoctorCheck>,
+) -> Option<String> {
+    let resolved = project_resolve_path(root, path);
+    match fs::read_to_string(&resolved) {
+        Ok(text) => Some(text),
+        Err(err) => {
+            checks.push(doctor_check(
+                CheckStatus::Fail,
+                stage_check_name(stage),
+                format!("failed to read {} {}: {}", label, resolved.display(), err),
+            ));
+            None
+        }
+    }
+}
+
+fn template_contains_marker(template: &str, marker: &str) -> bool {
+    template.contains(&format!("{{{}}}", marker))
+}
+
+fn gaussian_link0_value(template: &str, key: &str) -> Option<String> {
+    for line in template.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix('%') else {
+            continue;
+        };
+        let Some((seen_key, value)) = rest.split_once('=') else {
+            continue;
+        };
+        if seen_key.trim().eq_ignore_ascii_case(key) {
+            return Some(value.trim().to_string());
+        }
+    }
+    None
+}
+
+fn orca_pal_nprocs(template: &str) -> Option<usize> {
+    for line in template.lines() {
+        let tokens = line.split_whitespace().collect::<Vec<_>>();
+        if tokens
+            .first()
+            .map(|token| token.eq_ignore_ascii_case("%pal"))
+            .unwrap_or(false)
+        {
+            for pair in tokens.windows(2) {
+                if pair[0].eq_ignore_ascii_case("nprocs") {
+                    if let Ok(value) = pair[1].parse::<usize>() {
+                        return Some(value);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn orca_maxcore_mb(template: &str) -> Option<usize> {
+    for line in template.lines() {
+        let tokens = line.split_whitespace().collect::<Vec<_>>();
+        if tokens
+            .first()
+            .map(|token| token.eq_ignore_ascii_case("%maxcore"))
+            .unwrap_or(false)
+            && tokens.len() >= 2
+        {
+            if let Ok(value) = tokens[1].parse::<usize>() {
+                return Some(value);
+            }
+        }
+    }
+    None
+}
+
+fn memory_values_match(left: &str, right: &str) -> bool {
+    match (parse_memory_mb(left), parse_memory_mb(right)) {
+        (Some(lhs), Some(rhs)) => (lhs - rhs).abs() < 1e-6,
+        _ => left.trim().eq_ignore_ascii_case(right.trim()),
+    }
+}
+
+fn parse_memory_mb(raw: &str) -> Option<f64> {
+    let compact = raw
+        .trim()
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect::<String>();
+    if compact.is_empty() {
+        return None;
+    }
+    let split_at = compact
+        .find(|ch: char| !(ch.is_ascii_digit() || ch == '.'))
+        .unwrap_or(compact.len());
+    let value = compact[..split_at].parse::<f64>().ok()?;
+    let unit = compact[split_at..].trim().to_ascii_uppercase();
+    let factor = match unit.as_str() {
+        "" | "M" | "MB" => 1.0,
+        "G" | "GB" => 1024.0,
+        "K" | "KB" => 1.0 / 1024.0,
+        "T" | "TB" => 1024.0 * 1024.0,
+        _ => return None,
+    };
+    Some(value * factor)
 }
 
 fn cmd_doctor(args: &[String]) -> Result<()> {

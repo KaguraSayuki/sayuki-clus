@@ -649,9 +649,10 @@ sayukiclus doctor --source sample --engine ase-md \
 ```
 
 Use `doctor --project --strict` first for project-level production chains; it
-checks stage configs, templates, inputs, and links to earlier stage outputs. Use
-`doctor --no-plan` when you only want to check whether binaries are visible on
-the server and do not have input files ready yet.
+checks stage configs, templates, inputs, links to earlier stage outputs, and
+Gaussian/ORCA core-memory controls inside templates. Use `doctor --no-plan` when
+you only want to check whether binaries are visible on the server and do not
+have input files ready yet.
 
 ## Alpha Limitations
 

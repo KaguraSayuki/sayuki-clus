@@ -791,7 +791,7 @@ Most users should use `doctor --config sayuki.toml --strict` for one real task,
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config for planning checks. | Validate `sayuki.toml` before a run. |
-| `--project [PATH]` | `sayuki.project.toml` | Load a project index and check stage configs, inputs, templates, workdirs, and links to earlier stage outputs in stage order. | Use before running a `project init` production chain. |
+| `--project [PATH]` | `sayuki.project.toml` | Load a project index and check stage configs, inputs, templates, workdirs, links to earlier stage outputs, and Gaussian/ORCA core-memory controls in templates. | Use before running a `project init` production chain. |
 | `--crest` | false | Also check CREST availability. | Use before `sample --engine crest`. |
 | `--ase` | false | Also check ASE Python/script availability. | Use before `run --backend ase` or `sample --engine ase-md`. |
 | `--strict` | false | Exit nonzero if any check fails. | Use in CI or server preflight scripts. |
@@ -816,5 +816,8 @@ Most users should use `doctor --config sayuki.toml --strict` for one real task,
 unsupported or misconfigured backend options are caught during planning. Use
 `--no-plan` for no-input server environment checks,
 `--config sayuki.toml --strict` for one-stage config/input checks, and
-`--project --strict` for multi-stage projects. It does not replace small real
-smoke jobs, because convergence still depends on the system and backend settings.
+`--project --strict` for multi-stage projects. Project checks recognize
+intermediate files produced by earlier stages and report OK/WARN/FAIL for
+Gaussian `%NProcShared/%Mem` and ORCA `%pal/%maxcore`. It does not replace small
+real smoke jobs, because convergence still depends on the system and backend
+settings.

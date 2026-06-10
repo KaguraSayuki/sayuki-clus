@@ -329,8 +329,45 @@ fn cli_doctor_project_checks_stage_links() {
     assert!(stdout.contains("stage:gaussian-optfreq"));
     assert!(stdout.contains("input linked from earlier stage"));
     assert!(stdout.contains("gaussian template file"));
+    assert!(stdout.contains("Gaussian %NProcShared uses {nprocshared} = 24"));
+    assert!(stdout.contains("Gaussian %Mem=240GB is within scheduler memory 240G"));
     assert!(stdout.contains("stage:combine-free-energy"));
     assert!(stdout.contains("corrections linked from earlier stage"));
+    assert!(stdout.contains("ORCA %pal uses {pal} = 24"));
+    assert!(stdout.contains("ORCA %maxcore 10000 MB * pal 24 fits scheduler memory 240G"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_fails_on_template_resource_mismatch() {
+    let dir = temp_dir("cli-doctor-project-resource-mismatch");
+    fs::create_dir_all(dir.join("templates")).unwrap();
+    fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"resource-mismatch\"\n\n[stage.gaussian]\ncommand = \"workflow\"\nconfig = \"gaussian.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("templates/bad.gjf"),
+        "%NProcShared=4\n%Mem=8GB\n#P HF/STO-3G\n\nbad\n\n{charge} {multiplicity}\n{coordinates}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("gaussian.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[resources.gaussian]\ncores_per_job = 8\nmemory_per_job = \"16GB\"\n\n[run]\ninput = \"input.xyz\"\nbackend = \"gaussian\"\nworkdir = \".sayukiclus/g16\"\n\n[gaussian]\ntemplate = \"templates/bad.gjf\"\nmem = \"16GB\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(!doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("Gaussian template literal %NProcShared=4 differs"));
+    assert!(stdout.contains("Gaussian template literal %Mem=8GB differs"));
     let _ = fs::remove_dir_all(dir);
 }
 
