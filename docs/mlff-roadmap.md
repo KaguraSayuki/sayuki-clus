@@ -93,7 +93,8 @@ generation separate from per-frame optimization while still feeding the same
   write `E=...` in the XYZ comment.
 - [x] Add fake-ASE integration tests using a tiny script, without requiring ASE
   in CI.
-- [ ] Validate a real ASE calculator script on a server.
+- [x] Validate a real ASE calculator script on a server with a CPU-only conda
+  environment and ASE's built-in Lennard-Jones calculator.
 
 ## Phase MLFF-2: Deferred MAPLE CLI Preset
 
@@ -121,7 +122,8 @@ generation separate from per-frame optimization while still feeding the same
 - [x] Pass `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`, `SAYUKICLUS_CHARGE`,
   `SAYUKICLUS_UHF`, and optional `SAYUKICLUS_THREADS`.
 - [x] Add fake ASE sampler integration tests without requiring ASE in CI.
-- [ ] Validate a real ASE MD or sampling script on a server.
+- [x] Validate a real ASE sampling script on a server with the same CPU-only
+  conda environment.
 
 ## Phase MLFF-4: Sampling Refinements
 
@@ -135,13 +137,15 @@ generation separate from per-frame optimization while still feeding the same
 
 - [x] Add `doctor --ase` checks for Python command visibility, user script
   readability, and ASE run/ASE-MD sample planning.
-- [ ] Add optional real ASE importability probing after the server validation
-  environment is available.
+- [ ] Add optional real ASE importability probing to `doctor --ase`; the
+  current server smoke validates importability through an explicit Python
+  command and real script execution.
 - [ ] Add `doctor --maple` checks for the MAPLE executable and basic version or
   help output.
-- [ ] Document CPU-only and GPU server setup separately.
+- [x] Document CPU-only conda server setup in `docs/server-validation.*`.
+- [ ] Document GPU-specific MLFF setup after a GPU target is available.
 - [ ] Run fake-backend smoke tests on the no-Rust Linux release binary.
-- [ ] Run real ASE smoke tests on a server when one is available.
+- [x] Run real ASE smoke tests on `sayuki`.
 - [ ] Revisit MAPLE smoke tests after the MAPLE adapter is no longer deferred.
 
 ## Sources

@@ -19,8 +19,9 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] `workflow` 已支持 `run -> isostat`、`sample -> isostat`、
   `thermo -> isostat` 和纯 `isostat`。
 - [x] `v0.2.0-alpha.1` 预发布、Linux release 包、安装脚本和 smoke 脚本已经完成。
-- [x] `sayuki` 服务器已经记录过 release/fake/xTB/CREST/Slurm/ORCA/Gaussian
-  小体系验证；PBS 仍只有脚本/worker/collect smoke，没有真实 PBS 站点提交记录。
+- [x] `sayuki` 服务器已经记录过 release/fake/xTB/CREST/Slurm/ORCA/Gaussian/ASE
+  小体系验证；ASE 为 CPU-only conda smoke，PBS 仍只有脚本/worker/collect smoke，
+  没有真实 PBS 站点提交记录。
 - [x] ORCA/Gaussian RRHO/qRRHO 热化学回写已经存在，包含 `thermo`、
   `[thermo]` config、`workflow --source thermo`、`thermo combine`、
   `thermo import` 和标准路线 recipe。
@@ -30,14 +31,15 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   `traj.xyz` 和 report。
 - [x] `generate genmer` 已有最小原型：多片段 XYZ、copies、随机刚体放置、
   片段间碰撞过滤、固定 seed、`traj.xyz` 和 report。
-- [x] MLFF 方向已经启动：已有通用 ASE bridge 和 ASE-MD sampling bridge。
+- [x] MLFF 方向已经启动：已有通用 ASE bridge 和 ASE-MD sampling bridge，并已在
+  `sayuki` 用 CPU-only conda ASE 环境完成真实接口 smoke。
 - [ ] MAPLE backend 继续暂缓，等 MAPLE CLI 接口稳定后再落地。
 - [x] 用户体验方向已经转为 config-first：`sayuki.toml` 是持久任务文件，
   长 CLI 主要用于覆盖、调试、smoke 和 wrapper 内部。
 
 ## 当前短期目标
 
-1. [ ] 回到真实服务器补 ASE backend 和 ASE-MD sample smoke，并更新
+1. [x] 回到真实服务器补 ASE backend 和 ASE-MD sample smoke，并更新
    `docs/server-validation.*`。
 2. [ ] 继续 generator 工作：补 `generate genmer` 的复杂放置约束、重复装配去重，
    再补金属/芳香边界的 rotor perception。
@@ -63,7 +65,7 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] Phase 5：Linux release binary 已在无 Rust 服务器上通过 smoke。
 - [x] Phase 5：`dev` 已按用户确认推进过 alpha 相关稳定内容到 `main`。
 - [x] Phase 6：MLFF roadmap、ASE bridge backend、ASE-MD sampler 已实现。
-- [ ] Phase 6：真实 ASE 服务器验证待完成。
+- [x] Phase 6：真实 ASE 服务器验证已完成 CPU-only conda smoke。
 - [ ] Deferred：MAPLE CLI preset 待实现。
 - [x] Deferred：Shermo interop/replacement 设计文档已写。
 - [x] Deferred：`gentor`/`genmer` generator 设计文档已写。
@@ -131,8 +133,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] `sample --engine ase-md` 已实现。
 - [x] `[ase_sample]` config 已实现。
 - [x] fake ASE sampler tests 已覆盖 `sample` 和 `workflow --source sample`。
-- [ ] 真实 ASE optimization smoke 待服务器验证。
-- [ ] 真实 ASE sampling smoke 待服务器验证。
+- [x] 真实 ASE optimization smoke 已在 `sayuki` 通过 CPU-only conda 环境验证。
+- [x] 真实 ASE sampling smoke 已在 `sayuki` 通过 CPU-only conda 环境验证。
 - [ ] MAPLE backend、`[maple]` config、`doctor --maple`、fake-MAPLE tests
   暂缓。
 
@@ -207,12 +209,12 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] private GitHub release asset 下载和安装流程已记录。
 - [x] 真实服务器已验证 release binary、fake、xTB、CREST、ORCA、Gaussian
   主流程。
-- [ ] ASE 真实服务器验证仍待完成。
+- [x] ASE 真实服务器验证已完成 CPU-only conda smoke。
 
 ### Phase 6：MLFF Backends And Sampling
 
 - [x] 状态：ASE bridge 和 ASE-MD bridge 已实现。
-- [ ] 状态：真实 ASE 服务器验证待完成。
+- [x] 状态：真实 ASE CPU-only 服务器 smoke 已完成。
 - [x] `docs/mlff-roadmap.md` 已写。
 - [x] MLFF 执行逻辑不进入 `src/run.rs`；backend-specific planning 留在
   backend module。
@@ -220,8 +222,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] `sample --engine ase-md`、`[ase_sample]` config、fake sampler tests
   已实现。
 - [ ] MAPLE CLI backend、`[maple]` config、`doctor --maple` 待 MAPLE 接口稳定。
-- [ ] 真实服务器门槛：至少一次 ASE-backed optimization。
-- [ ] 真实服务器门槛：至少一次 ASE-backed sampling workflow。
+- [x] 真实服务器门槛：至少一次 ASE-backed optimization。
+- [x] 真实服务器门槛：至少一次 ASE-backed sampling workflow。
 
 ### Phase 7：Molclus Parity And Production Validation
 
@@ -285,8 +287,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] P4d：实现第一版 `--rotor-mode chemical`。
 - [x] P4e：实现第一版 `generate genmer`，支持 fragment copies、随机刚体装配、
   碰撞过滤、固定 seed 和 report。
-- [ ] P4f：回到真实服务器做 ASE smoke，再继续 metal/aromatic rotor 边界和
-  `genmer` 复杂放置/去重。
+- [x] P4f：回到真实服务器做 ASE CPU-only smoke。
+- [ ] P4g：继续 metal/aromatic rotor 边界和 `genmer` 复杂放置/去重。
 
 ## 测试计划
 
@@ -300,8 +302,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] generator tests 覆盖显式 torsion、自动 torsion、chemical rotor mode、
   fixed seed、碰撞过滤、轻量几何去重、report。
 - [ ] CLI smoke：真实 `sayukiclus doctor --crest --strict`。
-- [ ] Server acceptance：真实 ASE MLFF optimization smoke。
-- [ ] Server acceptance：真实 ASE sampling smoke。
+- [x] Server acceptance：真实 ASE CPU-only optimization smoke。
+- [x] Server acceptance：真实 ASE CPU-only sampling smoke。
 - [ ] Future MLFF smoke：fake/real MAPLE CLI。
 - [x] Generator tests：`genmer` seed replay、frame 数限制、碰撞过滤、
   原子顺序保持、report/comment provenance。

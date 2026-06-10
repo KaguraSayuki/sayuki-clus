@@ -7,7 +7,7 @@ and real ASE workflows on servers. The `sayuki` server has passed release
 installation smoke, the no-dependency server-validation smoke with the current
 dev binary, and dopamine Slurm+xTB+Gaussian optfreq+ORCA single-point
 production smokes. Real CREST sampling has passed through the dopamine
-reproduction run; ASE remains a separate follow-up check.
+reproduction run, and the ASE CPU-only conda smoke has also passed.
 
 ## Acceptance Status
 
@@ -25,7 +25,7 @@ reproduction run; ASE remains a separate follow-up check.
 - [x] Run real Gaussian optfreq + ORCA single-point + `thermo combine`
   standard-route smoke on a server.
 - [x] Run real CREST sampling smoke on a server.
-- [ ] Run real ASE smoke on a server.
+- [x] Run real ASE smoke on a server.
 
 ## `sayuki` Validation Record
 
@@ -42,6 +42,8 @@ dopamine production smoke root:
   ~/sayukiclus-runs/dopamine-prod-20260610-114104
 CREST/gentor reproduction smoke root:
   ~/sayukiclus-runs/dopamine-crest-prod-20260610-143915
+ASE CPU smoke root:
+  ~/sayukiclus-runs/ase-cpu-smoke-20260610-181426
 ```
 
 Real backend results:
@@ -53,7 +55,7 @@ Gaussian: 16 C.02, Slurm job 681, SP 2/2 frames completed
 CREST: 3.0.2, Slurm job 683, sample 11 frames -> cluster 8 frames
 Standard route: Gaussian optfreq job 705, ORCA final SP job 708, thermo combine
 Open Babel: 3.1.1 executable found, --gen3d hung during dopamine input prep
-ASE: not run
+ASE: 3.28.0 in conda env sayukiclus-ase-cpu, CPU-only smoke passed
 ```
 
 CREST-seeded dopamine follow-up:
@@ -75,6 +77,14 @@ Standard Gaussian+ORCA route:
   final combined G cluster: outputs/cluster.final-free-energy.xyz, 3 frames
   failure checks: gaussian-optfreq failed 0, orca-sp-final failed 0
   summary: outputs/production-summary-standard-route.txt
+
+ASE CPU-only smoke:
+  conda env: ~/Software/anaconda3/envs/sayukiclus-ase-cpu
+  ASE: 3.28.0, NumPy: 2.4.6, Python: 3.11.15
+  doctor --ase: passed
+  run --backend ase: 1/1 dopamine frame ok, outputs/isomers.ase-lj.xyz
+  sample --engine ase-md: 4 sampled frames, outputs/sampled.ase-lj.xyz
+  inspect .sayukiclus/ase-run: failed 0
 ```
 
 The full dopamine walkthrough is currently documented in Chinese:
@@ -243,6 +253,20 @@ Acceptance:
 ASE has two roles: `run --backend ase` for per-frame optimization/single point,
 and `sample --engine ase-md` for user-scripted sampling.
 
+If ASE is not installed system-wide but conda is available, create a CPU-only
+environment first. The following example uses ASE's built-in Lennard-Jones
+calculator only as an interface smoke; it is not a chemistry recommendation.
+The repository ships these smoke scripts as `examples/ase_lj_bridge.py` and
+`examples/ase_lj_sampler.py`.
+
+```bash
+~/Software/anaconda3/bin/conda create -y -n sayukiclus-ase-cpu \
+  -c conda-forge python=3.11 ase numpy
+
+ASE_PY=~/Software/anaconda3/envs/sayukiclus-ase-cpu/bin/python
+$ASE_PY -c "import ase, numpy; print(ase.__version__); print(numpy.__version__)"
+```
+
 ```bash
 sayukiclus doctor --ase --backend ase --ase-python python3 --ase-script my_ase_bridge.py --input traj.xyz --strict
 sayukiclus run \
@@ -263,9 +287,45 @@ sayukiclus doctor --source sample --engine ase-md \
 
 Acceptance:
 
-- [ ] Python can import ASE and the target calculator.
-- [ ] The script writes `ase.xyz` or the selected `--ase-result`.
-- [ ] The log contains parseable energy, preferably `ASE_ENERGY=<eV>`.
+- [x] Python can import ASE and the target calculator.
+- [x] The script writes `ase.xyz` or the selected `--ase-result`.
+- [x] The log contains parseable energy, preferably `ASE_ENERGY=<eV>`.
+
+Reproduction command from `sayuki`:
+
+```bash
+cd ~/sayukiclus-runs/ase-cpu-smoke-20260610-181426
+ASE_PY=~/Software/anaconda3/envs/sayukiclus-ase-cpu/bin/python
+
+sayukiclus doctor --source run --backend ase --ase --strict \
+  --input inputs/dopamine.seed.xyz \
+  --workdir .sayukiclus/ase-doctor \
+  --ase-python "$ASE_PY" \
+  --ase-script scripts/ase_lj_bridge.py
+
+sayukiclus run \
+  -i inputs/dopamine.seed.xyz \
+  -o outputs/isomers.ase-lj.xyz \
+  --backend ase \
+  --ase-python "$ASE_PY" \
+  --ase-script scripts/ase_lj_bridge.py \
+  --workdir .sayukiclus/ase-run \
+  --first 1 \
+  --jobs 1
+
+sayukiclus sample \
+  -i inputs/dopamine.seed.xyz \
+  -o outputs/sampled.ase-lj.xyz \
+  --engine ase-md \
+  --ase-python "$ASE_PY" \
+  --ase-script scripts/ase_lj_sampler.py \
+  --ase-output ase_sampled.xyz \
+  --ase-args "--frames 4 --displacement 0.05 --seed 7" \
+  --workdir .sayukiclus/ase-sample \
+  --threads 1 \
+  --charge 0 \
+  --uhf 0
+```
 
 ## `doctor` Boundaries
 

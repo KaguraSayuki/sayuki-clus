@@ -6,7 +6,7 @@
 真实 CREST 和真实 ASE 流程可用。`sayuki` 服务器已经完成 release 安装 smoke、
 无外部依赖 server-validation smoke，以及 dopamine 小体系 Slurm+xTB+Gaussian
 optfreq+ORCA single-point 生产 smoke。真实 CREST 采样已通过 dopamine 复测，
-ASE smoke 仍待单独执行。
+ASE CPU-only conda smoke 也已通过。
 
 ## 验收状态
 
@@ -24,7 +24,7 @@ ASE smoke 仍待单独执行。
 - [x] 在服务器运行真实 Gaussian optfreq + ORCA single-point + `thermo combine`
   标准路线 smoke。
 - [x] 在服务器运行真实 CREST sampling smoke。
-- [ ] 在服务器运行真实 ASE smoke。
+- [x] 在服务器运行真实 ASE smoke。
 
 ## `sayuki` 验证记录
 
@@ -65,7 +65,7 @@ Gaussian: 16 C.02, Slurm job 681, SP 2/2 frames completed
 CREST: 3.0.2, Slurm job 683, sample 11 frames -> cluster 8 frames
 Standard route: Gaussian optfreq job 705, ORCA final SP job 708, thermo combine
 Open Babel: 3.1.1 executable found, --gen3d hung during dopamine input prep
-ASE: not run in this pass
+ASE: 3.28.0 in conda env sayukiclus-ase-cpu, CPU-only smoke passed
 ```
 
 多巴胺生产 smoke 目录：
@@ -73,6 +73,7 @@ ASE: not run in this pass
 ```bash
 ~/sayukiclus-runs/dopamine-prod-20260610-114104
 ~/sayukiclus-runs/dopamine-crest-prod-20260610-143915
+~/sayukiclus-runs/ase-cpu-smoke-20260610-181426
 ```
 
 关键产物：
@@ -132,6 +133,14 @@ Standard Gaussian+ORCA route:
   thermo combine: outputs/isomers.final-free-energy.xyz 3 frames
   final combined G cluster: outputs/cluster.final-free-energy.xyz 3 frames
   failure checks: gaussian-optfreq failed 0, orca-sp-final failed 0
+
+ASE CPU-only smoke:
+  conda env: ~/Software/anaconda3/envs/sayukiclus-ase-cpu
+  ASE: 3.28.0, NumPy: 2.4.6, Python: 3.11.15
+  doctor --ase: passed
+  run --backend ase: 1/1 dopamine frame ok, outputs/isomers.ase-lj.xyz
+  sample --engine ase-md: 4 sampled frames, outputs/sampled.ase-lj.xyz
+  inspect .sayukiclus/ase-run: failed 0
 ```
 
 详细教程见 [多巴胺服务器生产验证](dopamine-production.zh.md)。
@@ -293,6 +302,19 @@ sayukiclus isostat -i crest-sampled.xyz -o crest-cluster.xyz --mode cregen --rep
 ASE 有两个角色：`run --backend ase` 做逐帧优化/单点；`sample --engine ase-md`
 做用户脚本控制的采样。
 
+如果服务器没有系统级 ASE，但有 conda，可以先创建 CPU-only 环境。这个环境不需要
+GPU，也不安装任何深度学习势；下面示例只用 ASE 内置 Lennard-Jones calculator 做接
+口 smoke，不能作为化学结论。仓库示例脚本在 `examples/ase_lj_bridge.py` 和
+`examples/ase_lj_sampler.py`。
+
+```bash
+~/Software/anaconda3/bin/conda create -y -n sayukiclus-ase-cpu \
+  -c conda-forge python=3.11 ase numpy
+
+ASE_PY=~/Software/anaconda3/envs/sayukiclus-ase-cpu/bin/python
+$ASE_PY -c "import ase, numpy; print(ase.__version__); print(numpy.__version__)"
+```
+
 ```bash
 sayukiclus doctor --ase --backend ase --ase-python python3 --ase-script my_ase_bridge.py --input traj.xyz --strict
 sayukiclus run \
@@ -313,9 +335,45 @@ sayukiclus doctor --source sample --engine ase-md \
 
 验收：
 
-- [ ] Python 环境能 import ASE 和目标 calculator。
-- [ ] 脚本写出 `ase.xyz` 或 `--ase-result` 指定文件。
-- [ ] 日志含可解析能量，默认推荐 `ASE_ENERGY=<eV>`。
+- [x] Python 环境能 import ASE 和目标 calculator。
+- [x] 脚本写出 `ase.xyz` 或 `--ase-result` 指定文件。
+- [x] 日志含可解析能量，默认推荐 `ASE_ENERGY=<eV>`。
+
+`sayuki` 上的复现实例：
+
+```bash
+cd ~/sayukiclus-runs/ase-cpu-smoke-20260610-181426
+ASE_PY=~/Software/anaconda3/envs/sayukiclus-ase-cpu/bin/python
+
+sayukiclus doctor --source run --backend ase --ase --strict \
+  --input inputs/dopamine.seed.xyz \
+  --workdir .sayukiclus/ase-doctor \
+  --ase-python "$ASE_PY" \
+  --ase-script scripts/ase_lj_bridge.py
+
+sayukiclus run \
+  -i inputs/dopamine.seed.xyz \
+  -o outputs/isomers.ase-lj.xyz \
+  --backend ase \
+  --ase-python "$ASE_PY" \
+  --ase-script scripts/ase_lj_bridge.py \
+  --workdir .sayukiclus/ase-run \
+  --first 1 \
+  --jobs 1
+
+sayukiclus sample \
+  -i inputs/dopamine.seed.xyz \
+  -o outputs/sampled.ase-lj.xyz \
+  --engine ase-md \
+  --ase-python "$ASE_PY" \
+  --ase-script scripts/ase_lj_sampler.py \
+  --ase-output ase_sampled.xyz \
+  --ase-args "--frames 4 --displacement 0.05 --seed 7" \
+  --workdir .sayukiclus/ase-sample \
+  --threads 1 \
+  --charge 0 \
+  --uhf 0
+```
 
 ## `doctor` 使用边界
 

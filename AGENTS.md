@@ -320,8 +320,9 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 
 - Keep the generic backend path healthy: shell command in, result XYZ plus
   optional energy regex out.
-- Add backend-specific adapters incrementally. xTB, ORCA, Gaussian, MOPAC, and
-  Open Babel have first presets; real-server validation is still pending.
+- Add backend-specific adapters incrementally. xTB, ORCA, Gaussian, MOPAC,
+  Open Babel, and ASE have first presets; release/fake/xTB/CREST/Slurm/ORCA/
+  Gaussian/ASE CPU smokes have passed on `sayuki`.
 - Treat CREST as a sampling/CREGEN-style sorting stage, not as a hidden
   per-frame optimizer backend.
 - Treat ASE/MAPLE MLFF support as external adapters. Use Python/MAPLE

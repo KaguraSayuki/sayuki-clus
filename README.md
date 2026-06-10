@@ -191,8 +191,8 @@ Implemented highlights:
 
 Planned or deferred:
 
-- real server validation for ASE; release, xTB, CREST, ORCA, and Gaussian
-  smokes have passed on `sayuki`
+- richer ASE/MLFF validation with production calculators; CPU-only ASE bridge
+  and sampler smokes have passed on `sayuki`
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
 - full Shermo parity, external comparison validation, and richer temperature
   scans or weighted-ensemble thermochemistry behavior
