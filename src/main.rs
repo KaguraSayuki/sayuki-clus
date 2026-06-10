@@ -3838,6 +3838,7 @@ fn check_gaussian_resource_settings(
         }
         check_gaussian_scheduler_memory(stage, options, None, checks);
     }
+    check_gaussian_genecp_template(stage, options, template.as_deref(), checks);
 }
 
 fn check_gaussian_nproc_template(
@@ -4020,6 +4021,167 @@ fn check_gaussian_scheduler_memory(
             ),
         )),
     }
+}
+
+fn check_gaussian_genecp_template(
+    stage: &ProjectStage,
+    options: &RunOptions,
+    template: Option<&str>,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    if !gaussian_uses_genecp(options, template) {
+        return;
+    }
+    let section_text = gaussian_genecp_section_text(options, template);
+    if section_text.trim().is_empty() {
+        checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            "Gaussian GenECP route detected, but no extra_sections or static basis/ECP section was found",
+        ));
+        return;
+    }
+    let groups = gaussian_sdd_or_ecp_groups(&section_text);
+    if groups.is_empty() {
+        checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            "Gaussian GenECP route detected, but no SDD/ECP element group was recognized",
+        ));
+        return;
+    }
+    let mut light = BTreeSet::new();
+    for group in groups {
+        for symbol in group {
+            if is_period_1_to_3(&symbol) {
+                light.insert(symbol);
+            }
+        }
+    }
+    if light.is_empty() {
+        checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            "Gaussian GenECP SDD/ECP groups contain only period >= 4 elements",
+        ));
+    } else {
+        checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            format!(
+                "Gaussian GenECP SDD/ECP group includes 1-3 period element(s): {}",
+                light.into_iter().collect::<Vec<_>>().join(", ")
+            ),
+        ));
+    }
+}
+
+fn gaussian_uses_genecp(options: &RunOptions, template: Option<&str>) -> bool {
+    options
+        .gaussian_route
+        .to_ascii_lowercase()
+        .contains("genecp")
+        || template
+            .map(|text| text.to_ascii_lowercase().contains("genecp"))
+            .unwrap_or(false)
+}
+
+fn gaussian_genecp_section_text(options: &RunOptions, template: Option<&str>) -> String {
+    let mut text = String::new();
+    let extra_sections = options.gaussian_extra_sections.trim();
+    if !extra_sections.is_empty() {
+        text.push_str(extra_sections);
+        text.push('\n');
+    }
+    if let Some(template) = template {
+        if let Some((_, after_coordinates)) = template.split_once("{coordinates}") {
+            let static_sections = after_coordinates.replace("{extra_sections}", "");
+            let static_sections = static_sections.trim();
+            if !static_sections.is_empty() {
+                text.push_str(static_sections);
+                text.push('\n');
+            }
+        }
+    }
+    text
+}
+
+fn gaussian_sdd_or_ecp_groups(text: &str) -> Vec<Vec<String>> {
+    let mut groups = Vec::new();
+    let mut current_symbols: Option<Vec<String>> = None;
+    let mut current_block = Vec::new();
+    for line in text.lines() {
+        if let Some(symbols) = gaussian_element_group_header(line) {
+            flush_gaussian_genecp_group(&mut groups, &mut current_symbols, &mut current_block);
+            current_symbols = Some(symbols);
+        } else if current_symbols.is_some() {
+            current_block.push(line.to_string());
+        }
+    }
+    flush_gaussian_genecp_group(&mut groups, &mut current_symbols, &mut current_block);
+    groups
+}
+
+fn flush_gaussian_genecp_group(
+    groups: &mut Vec<Vec<String>>,
+    current_symbols: &mut Option<Vec<String>>,
+    current_block: &mut Vec<String>,
+) {
+    let Some(symbols) = current_symbols.take() else {
+        return;
+    };
+    if gaussian_block_uses_sdd_or_ecp(current_block) {
+        groups.push(symbols);
+    }
+    current_block.clear();
+}
+
+fn gaussian_block_uses_sdd_or_ecp(lines: &[String]) -> bool {
+    let joined = lines.join(" ");
+    joined
+        .split(|ch: char| !ch.is_ascii_alphanumeric())
+        .any(|token| token.eq_ignore_ascii_case("sdd") || token.eq_ignore_ascii_case("ecp"))
+}
+
+fn gaussian_element_group_header(line: &str) -> Option<Vec<String>> {
+    let tokens = line.split_whitespace().collect::<Vec<_>>();
+    if tokens.len() < 2 || tokens.last().copied() != Some("0") {
+        return None;
+    }
+    let mut symbols = Vec::new();
+    for token in &tokens[..tokens.len() - 1] {
+        let symbol = normalize_known_element_symbol(token)?;
+        symbols.push(symbol);
+    }
+    Some(symbols)
+}
+
+fn normalize_known_element_symbol(raw: &str) -> Option<String> {
+    let cleaned = raw.trim_matches(|ch: char| ch == ',' || ch == ';');
+    if cleaned.is_empty() || !cleaned.chars().all(|ch| ch.is_ascii_alphabetic()) {
+        return None;
+    }
+    let mut chars = cleaned.chars();
+    let first = chars.next()?.to_ascii_uppercase();
+    let rest = chars.as_str().to_ascii_lowercase();
+    let symbol = format!("{}{}", first, rest);
+    if is_known_element(&symbol) {
+        Some(symbol)
+    } else {
+        None
+    }
+}
+
+fn is_period_1_to_3(symbol: &str) -> bool {
+    const PERIOD_1_TO_3: &str = "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar";
+    PERIOD_1_TO_3
+        .split_whitespace()
+        .any(|known| known == symbol)
+}
+
+fn is_known_element(symbol: &str) -> bool {
+    const ELEMENTS: &str = "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og";
+    ELEMENTS.split_whitespace().any(|known| known == symbol)
 }
 
 fn check_orca_resource_settings(

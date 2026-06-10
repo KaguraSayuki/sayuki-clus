@@ -160,7 +160,7 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
   `doctor --project` 会检查 `{pal}`、字面 `%pal nprocs` 和
   `%maxcore * pal <= scheduler memory`。
 - [ ] CREST TOML 中的 `chrg/uhf` 是否被 `[sample].charge/uhf` 命令行覆盖。
-- [ ] Gaussian GenECP 模板中只有第四周期及以后元素进入 SDD/ECP 组；1-3 周期
+- [x] Gaussian GenECP 模板中只有第四周期及以后元素进入 SDD/ECP 组；1-3 周期
   元素仍使用轻元素基组。
 - [ ] Gaussian/ORCA/CREST/xTB 的 charge、multiplicity、uhf 在各阶段是否一致。
 - [ ] ORCA single-point stage 是否读取 Gaussian optfreq 几何。

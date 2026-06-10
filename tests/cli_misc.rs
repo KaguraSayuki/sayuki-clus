@@ -406,6 +406,70 @@ fn cli_doctor_project_accepts_common_gaussian_link0_prefixes() {
 }
 
 #[test]
+fn cli_doctor_project_accepts_genecp_sdd_for_period4_plus_elements() {
+    let dir = temp_dir("cli-doctor-project-genecp-ok");
+    fs::create_dir_all(dir.join("templates")).unwrap();
+    fs::write(dir.join("input.xyz"), "1\n0 1\nBr 0 0 0\n").unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"genecp-ok\"\n\n[stage.gaussian]\ncommand = \"workflow\"\nconfig = \"gaussian.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("templates/genecp.gjf"),
+        "%nproc 8\n%mem 16GB\n#p opt freq pbe1pbe genecp em=gd3bj\n\ncommon\n\n{charge} {multiplicity}\n{coordinates}\n\n{extra_sections}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("gaussian.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[resources.gaussian]\ncores_per_job = 8\nmemory_per_job = \"16GB\"\n\n[run]\ninput = \"input.xyz\"\nbackend = \"gaussian\"\nworkdir = \".sayukiclus/g16\"\n\n[gaussian]\ntemplate = \"templates/genecp.gjf\"\nextra_sections = \"C H O N 0\\n6-31G(d,p)\\n****\\nBr 0\\nSDD\\n****\\nBr 0\\nSDD\\n\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("Gaussian GenECP SDD/ECP groups contain only period >= 4 elements"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_rejects_genecp_sdd_for_light_elements() {
+    let dir = temp_dir("cli-doctor-project-genecp-bad-light");
+    fs::create_dir_all(dir.join("templates")).unwrap();
+    fs::write(dir.join("input.xyz"), "1\n0 1\nC 0 0 0\n").unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"genecp-bad-light\"\n\n[stage.gaussian]\ncommand = \"workflow\"\nconfig = \"gaussian.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("templates/genecp.gjf"),
+        "%nproc 8\n%mem 16GB\n#p opt freq pbe1pbe genecp em=gd3bj\n\nbad\n\n{charge} {multiplicity}\n{coordinates}\n\n{extra_sections}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("gaussian.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[resources.gaussian]\ncores_per_job = 8\nmemory_per_job = \"16GB\"\n\n[run]\ninput = \"input.xyz\"\nbackend = \"gaussian\"\nworkdir = \".sayukiclus/g16\"\n\n[gaussian]\ntemplate = \"templates/genecp.gjf\"\nextra_sections = \"C Br 0\\nSDD\\n****\\n\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(!doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("Gaussian GenECP SDD/ECP group includes 1-3 period element(s): C"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_doctor_project_fails_on_missing_stage_config() {
     let dir = temp_dir("cli-doctor-project-missing-config");
     fs::write(

@@ -776,5 +776,7 @@ planning 阶段暴露。无输入文件的服务器环境检查用 `--no-plan`�
 /输入检查用 `--config sayuki.toml --strict`，多阶段项目用 `--project --strict`。
 项目级检查会识别由前序 stage 产生的中间文件，并对 Gaussian `%NProc/%NProcShared/%Mem`
 和 ORCA `%pal/%maxcore` 给出 OK/WARN/FAIL。
+如果 Gaussian route/template 使用 `GenECP`，还会检查 SDD/ECP 元素组只包含
+第四周期及以后的元素，1-3 周期元素应留在轻元素基组组里。
 它不能替代真实小体系 smoke，因为
 外部量化任务是否收敛仍取决于体系和后端设置。

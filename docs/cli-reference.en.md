@@ -818,6 +818,9 @@ unsupported or misconfigured backend options are caught during planning. Use
 `--config sayuki.toml --strict` for one-stage config/input checks, and
 `--project --strict` for multi-stage projects. Project checks recognize
 intermediate files produced by earlier stages and report OK/WARN/FAIL for
-Gaussian `%NProc/%NProcShared/%Mem` and ORCA `%pal/%maxcore`. It does not replace small
+Gaussian `%NProc/%NProcShared/%Mem` and ORCA `%pal/%maxcore`.
+If a Gaussian route/template uses `GenECP`, project checks also verify that
+SDD/ECP element groups contain only period-4-or-later elements while period
+1-3 elements stay in the light-element basis group. It does not replace small
 real smoke jobs, because convergence still depends on the system and backend
 settings.
