@@ -9,6 +9,9 @@ use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_isostat_mode, run_isostat, summary_table,
     write_report, IsostatOptions, TopologyMode,
 };
+use sayuki_clus::project::{
+    init_project_directory, project_template_text, ProjectInitOptions, ProjectTemplate,
+};
 use sayuki_clus::recipe::{
     recipe_list_table, recipe_text, write_recipe, Recipe, RecipeWriteOptions,
 };
@@ -34,7 +37,7 @@ use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  init      Write a starter sayuki.toml task file\n  recipe   List and write named workflow recipes\n  script   Write Linux/POSIX workflow wrapper scripts\n  generate  Generate initial traj.xyz structures\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  project   Create and manage project-level workflow templates\n  init      Write a starter sayuki.toml task file\n  recipe    List and write named workflow recipes\n  script    Write Linux/POSIX workflow wrapper scripts\n  generate  Generate initial traj.xyz structures\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -114,6 +117,12 @@ fn print_doctor_help() {
 fn print_init_help() {
     println!(
         "USAGE:\n  sayukiclus init [TEMPLATE] [OPTIONS]\n\nOPTIONS:\n      --template <NAME>       Template: xtb, crest, ase [default: xtb]\n  -o, --output <PATH>         Output config path [default: sayuki.toml]\n      --force                 Overwrite an existing output file\n      --print                 Print template to stdout instead of writing a file\n  -h, --help                  Show this help\n\nEXAMPLES:\n  sayukiclus init --template xtb\n  sayukiclus init crest -o crest.toml\n  sayukiclus init ase --print"
+    );
+}
+
+fn print_project_help() {
+    println!(
+        "USAGE:\n  sayukiclus project <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  init [TEMPLATE]          Write a project directory with stage configs and native backend templates\n\nINIT OPTIONS:\n      --template <NAME>    Project template: lab-gaussian-orca [default: lab-gaussian-orca]\n  -o, --output <DIR>       Output project directory [default: sayuki-lab-gaussian-orca]\n      --force              Overwrite existing generated files\n      --print              Print sayuki.project.toml to stdout instead of writing files\n  -h, --help               Show this help\n\nEXAMPLES:\n  sayukiclus project init lab-gaussian-orca -o dopamine-job\n  sayukiclus project init --print"
     );
 }
 
@@ -1630,6 +1639,50 @@ fn parse_init_args(args: &[String]) -> Result<InitOptions> {
     Ok(options)
 }
 
+fn parse_project_init_args(args: &[String]) -> Result<ProjectInitOptions> {
+    let mut options = ProjectInitOptions::default();
+    let mut template_was_set = false;
+    let mut output_was_set = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_project_help();
+                std::process::exit(0);
+            }
+            "--template" => {
+                options.template =
+                    ProjectTemplate::parse(&parse_value(args, &mut index, "--template")?)?;
+                if !output_was_set {
+                    options.output_dir = PathBuf::from(options.template.default_output_dir());
+                }
+                template_was_set = true;
+            }
+            "-o" | "--output" => {
+                options.output_dir = PathBuf::from(parse_value(args, &mut index, "--output")?);
+                output_was_set = true;
+            }
+            "--force" => options.force = true,
+            "--print" | "--stdout" => options.print_stdout = true,
+            other if !other.starts_with('-') && !template_was_set => {
+                options.template = ProjectTemplate::parse(other)?;
+                if !output_was_set {
+                    options.output_dir = PathBuf::from(options.template.default_output_dir());
+                }
+                template_was_set = true;
+            }
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown project init option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    Ok(options)
+}
+
 fn parse_recipe_write_args(args: &[String]) -> Result<RecipeWriteOptions> {
     let mut recipe = None;
     let mut output_path = None;
@@ -2203,6 +2256,41 @@ fn cmd_init(args: &[String]) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn cmd_project(args: &[String]) -> Result<()> {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print_project_help();
+        return Ok(());
+    }
+
+    match args[0].as_str() {
+        "init" | "new" => {
+            let options = parse_project_init_args(&args[1..])?;
+            if options.print_stdout {
+                print!("{}", project_template_text(options.template));
+                return Ok(());
+            }
+            let result = init_project_directory(&options)?;
+            if result.written {
+                println!(
+                    "Wrote {} project to {}",
+                    result.template.name(),
+                    result.output_dir.display()
+                );
+                println!("Wrote {} file(s)", result.files.len());
+                println!(
+                    "Next: cd {} && sayukiclus workflow --config 00-crest-100c.toml --dry-run",
+                    result.output_dir.display()
+                );
+            }
+            Ok(())
+        }
+        other => Err(SayukiError::new(format!(
+            "unknown project subcommand: {}",
+            other
+        ))),
+    }
 }
 
 fn cmd_recipe(args: &[String]) -> Result<()> {
@@ -2890,6 +2978,7 @@ fn run() -> Result<()> {
         return Ok(());
     }
     match args[0].as_str() {
+        "project" => cmd_project(&args[1..]),
         "init" => cmd_init(&args[1..]),
         "recipe" => cmd_recipe(&args[1..]),
         "script" => cmd_script(&args[1..]),

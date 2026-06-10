@@ -100,6 +100,78 @@ fn cli_init_prints_ase_template_without_writing() {
 }
 
 #[test]
+fn cli_project_init_writes_lab_gaussian_orca_project() {
+    let dir = temp_dir("cli-project-init");
+    let project = dir.join("dopamine-job");
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["project", "init", "lab-gaussian-orca", "-o", "dopamine-job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Wrote lab-gaussian-orca project"));
+
+    let project_text = fs::read_to_string(project.join("sayuki.project.toml")).unwrap();
+    assert!(project_text.contains("[stage.crest]"));
+    assert!(project_text.contains("01-gaussian-optfreq.toml"));
+    assert!(project_text.contains("thermo combine"));
+    assert!(project.join("00-crest-100c.toml").exists());
+    assert!(project.join("templates/crest-imtd-gc-100c.toml").exists());
+    assert!(project
+        .join("templates/gaussian-pbe0-631gdp-dcm.gjf")
+        .exists());
+    assert!(project
+        .join("templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp")
+        .exists());
+    assert!(project.join("templates/xtb-preopt.xcontrol").exists());
+
+    let dry_run = Command::new(bin())
+        .current_dir(&project)
+        .args(["workflow", "--config", "00-crest-100c.toml", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(dry_stdout.contains("CREST_INPUT templates/crest-imtd-gc-100c.toml"));
+
+    let second = Command::new(bin())
+        .current_dir(&dir)
+        .args(["project", "init", "lab-gaussian-orca", "-o", "dopamine-job"])
+        .output()
+        .unwrap();
+    assert!(!second.status.success());
+    let stderr = String::from_utf8_lossy(&second.stderr);
+    assert!(stderr.contains("already exists"));
+
+    let forced = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "project",
+            "init",
+            "lab-gaussian-orca",
+            "-o",
+            "dopamine-job",
+            "--force",
+        ])
+        .output()
+        .unwrap();
+    assert!(forced.status.success());
+
+    let printed = Command::new(bin())
+        .current_dir(&dir)
+        .args(["project", "init", "--print"])
+        .output()
+        .unwrap();
+    assert!(printed.status.success());
+    let printed_stdout = String::from_utf8_lossy(&printed.stdout);
+    assert!(printed_stdout.contains("[project]"));
+    assert!(!dir.join("sayuki-lab-gaussian-orca").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_recipe_lists_available_recipes() {
     let output = Command::new(bin())
         .args(["recipe", "list"])

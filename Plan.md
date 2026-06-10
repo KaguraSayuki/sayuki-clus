@@ -98,11 +98,11 @@ README.zh.md
 
 验收：
 
-- [ ] `project init` 支持 `--force`、`--print`、`-o/--output`。
-- [ ] 默认不覆盖已有文件。
-- [ ] 输出目录里的 `workflow --config 00-crest-100c.toml --dry-run` 能通过。
-- [ ] 生成的 `sayuki.project.toml` 能索引每个 stage。
-- [ ] CLI help、docs/config、docs/user-guide 记录入口。
+- [x] `project init` 支持 `--force`、`--print`、`-o/--output`。
+- [x] 默认不覆盖已有文件。
+- [x] 输出目录里的 `workflow --config 00-crest-100c.toml --dry-run` 能通过。
+- [x] 生成的 `sayuki.project.toml` 能索引每个 stage。
+- [x] CLI help、docs/config、docs/user-guide 记录入口。
 
 ### P2：项目级 stage runner
 
@@ -239,7 +239,7 @@ sayukiclus stage collect gaussian-optfreq
 
 ## 测试计划
 
-- [ ] `project init` integration test：生成完整目录、拒绝覆盖、`--force` 覆盖、
+- [x] `project init` integration test：生成完整目录、拒绝覆盖、`--force` 覆盖、
   `--print` 不写文件。
 - [ ] `stage list/dry-run` integration test：读取项目索引，调用对应 dry-run。
 - [ ] `stage submit/collect` fake scheduler test：复用现有 Slurm/PBS fake。

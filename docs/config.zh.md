@@ -26,6 +26,21 @@ CREST 采样阶段可用 `sayukiclus init --template crest -o crest.toml`，ASE 
 
 ## 推荐项目布局
 
+标准多阶段生产链可用项目生成器起步：
+
+```bash
+sayukiclus project init lab-gaussian-orca -o my-job
+```
+
+这种目录有三层：
+
+- `sayuki.project.toml`：项目索引，记录 stage 名、阶段文件和后续 `stage` 入口。
+- `00-*.toml` / `01-*.toml`：SayukiClus 阶段文件，负责流程、资源、调度和收集。
+- `templates/*`：程序原生输入模板，例如 CREST TOML、xTB xcontrol、Gaussian
+  `.gjf` 和 ORCA `.inp`。
+
+单阶段或自定义流程也可以保持轻量布局：
+
 ```text
 project/
   sayuki.toml

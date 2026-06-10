@@ -4,6 +4,7 @@ pub mod error;
 pub mod generate;
 pub mod init;
 pub mod isostat;
+pub mod project;
 pub mod recipe;
 pub mod run;
 pub mod sample;

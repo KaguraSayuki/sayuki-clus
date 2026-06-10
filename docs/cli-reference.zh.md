@@ -35,6 +35,7 @@
 
 | 命令 | 主要作用 | 常见输入 | 常见输出 | 适合场景 |
 | --- | --- | --- | --- | --- |
+| `project` | 写入项目级流程目录 | project template 名 | `sayuki.project.toml` + 阶段文件 | 想最快生成 Gaussian/ORCA 标准生产链，而不是手动复制多份 TOML。 |
 | `init` | 写入起始任务文件 | template 名 | `sayuki.toml` | 想从配置模板开始，而不是手写长 CLI 命令。 |
 | `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化或 CREST 采样。 |
 | `script` | 写入 Linux/POSIX wrapper 脚本 | 任务文件 | shell 脚本 | 想把 `workflow --config` 固定成一个项目命令。 |
@@ -46,6 +47,42 @@
 | `workflow` | source stage 加 `isostat` | `traj.xyz` 或 `input.xyz` | `cluster.xyz` | 一条命令完成 `run -> isostat` 或 `sample -> isostat`。 |
 | `inspect` | 查看之前的 frame jobs | `.sayukiclus` | 终端表格 | 想知道哪些 frame 成功、失败或被复用。 |
 | `doctor` | 检查环境和计划命令 | config/input | 终端表格 | 上服务器前检查程序、路径和配置。 |
+
+## `project`
+
+`project init` 写入一个完整项目目录，包括 `sayuki.project.toml`、阶段 TOML、
+Gaussian/ORCA/CREST/xTB 原生模板和一个 `run-fast.sh` wrapper。它不会运行外部
+化学程序，也不会覆盖已有文件，除非传入 `--force`。
+
+```bash
+sayukiclus project init lab-gaussian-orca -o dopamine-job
+sayukiclus project init --print
+```
+
+当前项目模板：
+
+| Template | 默认输出目录 | 用途 |
+| --- | --- | --- |
+| `lab-gaussian-orca` | `sayuki-lab-gaussian-orca` | CREST/GFN2-xTB 采样、Gaussian optfreq、ORCA 高等级单点、`thermo combine` 和最终 `isostat`。 |
+
+写入选项：
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--template <NAME>` | `lab-gaussian-orca` | 项目模板。也可直接把 template 名作为位置参数。 | 选择标准生产链。 |
+| `-o`, `--output <DIR>` | 模板默认目录 | 输出项目目录。 | 每个分子/项目一个目录，例如 `dopamine-job`。 |
+| `--force` | false | 覆盖已生成文件。 | 只在确认本地修改不需要保留后使用。 |
+| `--print`, `--stdout` | false | 只打印 `sayuki.project.toml`，不写文件。 | 预览项目索引。 |
+
+生成后先进入目录、放入 `input.xyz`，再审核第一阶段：
+
+```bash
+cd dopamine-job
+sayukiclus workflow --config 00-crest-100c.toml --dry-run
+```
+
+后续 `stage` 命令会读取 `sayuki.project.toml` 直接执行各阶段；当前版本仍使用
+生成的阶段 TOML 和 `run-fast.sh`。
 
 ## `init`
 

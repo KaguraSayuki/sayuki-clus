@@ -41,7 +41,22 @@ cargo run -- isostat -i examples/isomers.xyz -o /tmp/cluster.xyz
 
 ## 推荐使用方式
 
-普通用户建议把 `sayuki.toml` 当作项目任务文件，而不是把一长串 CLI 参数当作主
+如果要走组内常见的 Gaussian/ORCA 标准生产链，最快入口是先生成项目目录：
+
+```bash
+sayukiclus project init lab-gaussian-orca -o dopamine-job
+cd dopamine-job
+cp /path/to/input.xyz input.xyz
+$EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
+$EDITOR templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
+sayukiclus workflow --config 00-crest-100c.toml --dry-run
+```
+
+这个目录会包含 `sayuki.project.toml`、多个阶段 TOML、CREST/xTB/Gaussian/ORCA
+原生模板和 `run-fast.sh`。后续会加入 `sayukiclus stage ...` 直接读取项目索引；
+当前版本先使用生成的阶段文件和 wrapper。
+
+普通单阶段用户建议把 `sayuki.toml` 当作任务文件，而不是把一长串 CLI 参数当作主
 状态保存。日常入口保持很短：
 
 ```bash

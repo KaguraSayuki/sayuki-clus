@@ -31,6 +31,23 @@ templates. SayukiClus keeps common shortcuts plus raw-args escape hatches.
 
 ## Recommended Project Layout
 
+For the standard multi-stage production route, start with a generated project:
+
+```bash
+sayukiclus project init lab-gaussian-orca -o my-job
+```
+
+That directory has three layers:
+
+- `sayuki.project.toml`: project index with stage names, stage files, and the
+  planned `stage` entry point.
+- `00-*.toml` / `01-*.toml`: SayukiClus stage files for workflow orchestration,
+  resources, scheduler settings, and collection.
+- `templates/*`: native backend inputs such as CREST TOML, xTB xcontrol,
+  Gaussian `.gjf`, and ORCA `.inp`.
+
+Single-stage or custom workflows can stay lightweight:
+
 ```text
 project/
   sayuki.toml

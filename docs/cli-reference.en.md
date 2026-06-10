@@ -38,6 +38,7 @@ Top-level options:
 
 | Command | Main purpose | Typical input | Typical output | Use when |
 | --- | --- | --- | --- | --- |
+| `project` | Write a project-level workflow directory | project template name | `sayuki.project.toml` plus stage files | You want the fastest Gaussian/ORCA standard production scaffold instead of copying many TOML files by hand. |
 | `init` | Write a starter task file | template name | `sayuki.toml` | You want to start from config-first templates instead of a long CLI command. |
 | `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization or CREST sampling. |
 | `script` | Write Linux/POSIX wrapper scripts | task file | shell script | You want a repeatable project command around `workflow --config`. |
@@ -49,6 +50,44 @@ Top-level options:
 | `workflow` | Source stage plus `isostat` | `traj.xyz` or `input.xyz` | `cluster.xyz` | You want one command for `run -> isostat` or `sample -> isostat`. |
 | `inspect` | Summarize prior frame jobs | `.sayukiclus` | terminal table | You need to see which frames failed or were reused. |
 | `doctor` | Check environment and planned commands | config/input paths | terminal table | You want to catch missing binaries or bad plans before server time is spent. |
+
+## `project`
+
+`project init` writes a complete project directory with `sayuki.project.toml`,
+stage TOML files, native Gaussian/ORCA/CREST/xTB templates, and a `run-fast.sh`
+wrapper. It does not run external chemistry programs and does not overwrite
+existing files unless `--force` is passed.
+
+```bash
+sayukiclus project init lab-gaussian-orca -o dopamine-job
+sayukiclus project init --print
+```
+
+Available project templates:
+
+| Template | Default output directory | Purpose |
+| --- | --- | --- |
+| `lab-gaussian-orca` | `sayuki-lab-gaussian-orca` | CREST/GFN2-xTB sampling, Gaussian optfreq, ORCA high-level single points, `thermo combine`, and final `isostat`. |
+
+Write options:
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `--template <NAME>` | `lab-gaussian-orca` | Project template. Positional template names are also accepted. | Select the standard production route. |
+| `-o`, `--output <DIR>` | template default | Output project directory. | Use one directory per molecule or project, such as `dopamine-job`. |
+| `--force` | false | Overwrite generated files. | Use only after reviewing local edits. |
+| `--print`, `--stdout` | false | Print only `sayuki.project.toml` instead of writing files. | Preview the project index. |
+
+After generation, enter the directory, add `input.xyz`, and review the first
+stage:
+
+```bash
+cd dopamine-job
+sayukiclus workflow --config 00-crest-100c.toml --dry-run
+```
+
+A future `stage` command will read `sayuki.project.toml` and run named stages
+directly; for now, use the generated stage TOML files and `run-fast.sh`.
 
 ## `init`
 
