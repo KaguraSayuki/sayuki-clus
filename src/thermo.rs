@@ -2,6 +2,7 @@ use crate::xyz::{parse_float, read_xyz, write_xyz, Frame};
 use crate::{Result, SayukiError};
 use regex::Regex;
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -222,6 +223,7 @@ pub struct ThermoImportOptions {
     pub output_path: PathBuf,
     pub table_path: PathBuf,
     pub energy_key: String,
+    pub align_by: Option<String>,
     pub dry_run: bool,
 }
 
@@ -232,6 +234,7 @@ impl Default for ThermoImportOptions {
             output_path: PathBuf::from("isomers.gibbs.xyz"),
             table_path: PathBuf::from("thermo.csv"),
             energy_key: "G".to_string(),
+            align_by: None,
             dry_run: false,
         }
     }
@@ -240,6 +243,7 @@ impl Default for ThermoImportOptions {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThermoImportFrameResult {
     pub index: usize,
+    pub alignment_id: Option<String>,
     pub value_hartree: f64,
 }
 
@@ -249,6 +253,7 @@ pub struct ThermoImportResult {
     pub output_path: PathBuf,
     pub table_path: PathBuf,
     pub energy_key: String,
+    pub align_by: Option<String>,
     pub frame_count: usize,
     pub dry_run: bool,
     pub frames: Vec<ThermoImportFrameResult>,
@@ -262,6 +267,7 @@ pub struct ThermoCombineOptions {
     pub sp_energy_key: String,
     pub correction_key: String,
     pub output_key: String,
+    pub align_by: Option<String>,
     pub dry_run: bool,
 }
 
@@ -274,6 +280,7 @@ impl Default for ThermoCombineOptions {
             sp_energy_key: "E".to_string(),
             correction_key: "Gcorr".to_string(),
             output_key: "G".to_string(),
+            align_by: None,
             dry_run: false,
         }
     }
@@ -282,6 +289,8 @@ impl Default for ThermoCombineOptions {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThermoCombineFrameResult {
     pub index: usize,
+    pub correction_index: usize,
+    pub alignment_id: Option<String>,
     pub sp_energy_hartree: f64,
     pub correction_hartree: f64,
     pub value_hartree: f64,
@@ -295,6 +304,7 @@ pub struct ThermoCombineResult {
     pub sp_energy_key: String,
     pub correction_key: String,
     pub output_key: String,
+    pub align_by: Option<String>,
     pub frame_count: usize,
     pub dry_run: bool,
     pub frames: Vec<ThermoCombineFrameResult>,
@@ -347,8 +357,12 @@ pub fn run_orca_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
 pub fn import_thermo_table(options: &ThermoImportOptions) -> Result<ThermoImportResult> {
     validate_import_options(options)?;
     let frames = read_xyz(&options.input_path, None)?;
-    let table = read_thermo_import_table(&options.table_path, &options.energy_key)?;
-    if frames.len() != table.len() {
+    let table = read_thermo_import_table(
+        &options.table_path,
+        &options.energy_key,
+        options.align_by.as_deref(),
+    )?;
+    if options.align_by.is_none() && frames.len() != table.len() {
         return Err(SayukiError::new(format!(
             "thermo import table has {} row(s), but XYZ has {} frame(s)",
             table.len(),
@@ -356,9 +370,33 @@ pub fn import_thermo_table(options: &ThermoImportOptions) -> Result<ThermoImport
         )));
     }
 
+    let table_by_alignment = if let Some(key) = options.align_by.as_deref() {
+        Some(table_rows_by_alignment(&table, key, &options.table_path)?)
+    } else {
+        None
+    };
+
     let mut outputs = Vec::with_capacity(frames.len());
     let mut results = Vec::with_capacity(frames.len());
-    for (frame, value_hartree) in frames.into_iter().zip(table) {
+    for (offset, frame) in frames.into_iter().enumerate() {
+        let (value_hartree, alignment_id) = if let Some(key) = options.align_by.as_deref() {
+            let id = frame_alignment_id(&frame, key, &options.input_path)?;
+            let row_index = table_by_alignment
+                .as_ref()
+                .and_then(|rows| rows.get(&id))
+                .ok_or_else(|| {
+                    SayukiError::new(format!(
+                        "{}: no table row with {}='{}' for input frame {}",
+                        options.table_path.display(),
+                        key,
+                        id,
+                        frame.source_index
+                    ))
+                })?;
+            (table[*row_index].value_hartree, Some(id))
+        } else {
+            (table[offset].value_hartree, None)
+        };
         let mut output_frame = frame.clone();
         output_frame.energy_hartree = Some(value_hartree);
         output_frame
@@ -371,6 +409,7 @@ pub fn import_thermo_table(options: &ThermoImportOptions) -> Result<ThermoImport
             thermo_import_comment(&frame.comment, &options.energy_key, value_hartree);
         results.push(ThermoImportFrameResult {
             index: frame.source_index,
+            alignment_id,
             value_hartree,
         });
         outputs.push((output_frame, None));
@@ -385,6 +424,7 @@ pub fn import_thermo_table(options: &ThermoImportOptions) -> Result<ThermoImport
         output_path: options.output_path.clone(),
         table_path: options.table_path.clone(),
         energy_key: options.energy_key.clone(),
+        align_by: options.align_by.clone(),
         frame_count: outputs.len(),
         dry_run: options.dry_run,
         frames: results,
@@ -396,7 +436,7 @@ pub fn combine_sp_thermo(options: &ThermoCombineOptions) -> Result<ThermoCombine
     let sp_keys = vec![options.sp_energy_key.clone()];
     let sp_frames = read_xyz(&options.input_path, Some(&sp_keys))?;
     let correction_frames = read_xyz(&options.correction_path, None)?;
-    if sp_frames.len() != correction_frames.len() {
+    if options.align_by.is_none() && sp_frames.len() != correction_frames.len() {
         return Err(SayukiError::new(format!(
             "thermo combine input has {} frame(s), but corrections have {} frame(s)",
             sp_frames.len(),
@@ -404,9 +444,36 @@ pub fn combine_sp_thermo(options: &ThermoCombineOptions) -> Result<ThermoCombine
         )));
     }
 
+    let correction_by_alignment = if let Some(key) = options.align_by.as_deref() {
+        Some(frames_by_alignment(
+            &correction_frames,
+            key,
+            &options.correction_path,
+        )?)
+    } else {
+        None
+    };
     let mut outputs = Vec::with_capacity(sp_frames.len());
     let mut results = Vec::with_capacity(sp_frames.len());
-    for (sp_frame, correction_frame) in sp_frames.into_iter().zip(correction_frames.iter()) {
+    for (offset, sp_frame) in sp_frames.into_iter().enumerate() {
+        let (correction_frame, alignment_id) = if let Some(key) = options.align_by.as_deref() {
+            let id = frame_alignment_id(&sp_frame, key, &options.input_path)?;
+            let frame_index = correction_by_alignment
+                .as_ref()
+                .and_then(|frames| frames.get(&id))
+                .ok_or_else(|| {
+                    SayukiError::new(format!(
+                        "{}: no correction frame with {}='{}' for input frame {}",
+                        options.correction_path.display(),
+                        key,
+                        id,
+                        sp_frame.source_index
+                    ))
+                })?;
+            (&correction_frames[*frame_index], Some(id))
+        } else {
+            (&correction_frames[offset], None)
+        };
         let sp_energy =
             frame_value_for_key(&sp_frame, &options.sp_energy_key).ok_or_else(|| {
                 SayukiError::new(format!(
@@ -447,6 +514,8 @@ pub fn combine_sp_thermo(options: &ThermoCombineOptions) -> Result<ThermoCombine
         );
         results.push(ThermoCombineFrameResult {
             index: sp_frame.source_index,
+            correction_index: correction_frame.source_index,
+            alignment_id,
             sp_energy_hartree: sp_energy,
             correction_hartree: correction,
             value_hartree: value,
@@ -465,6 +534,7 @@ pub fn combine_sp_thermo(options: &ThermoCombineOptions) -> Result<ThermoCombine
         sp_energy_key: options.sp_energy_key.clone(),
         correction_key: options.correction_key.clone(),
         output_key: options.output_key.clone(),
+        align_by: options.align_by.clone(),
         frame_count: outputs.len(),
         dry_run: options.dry_run,
         frames: results,
@@ -871,13 +941,24 @@ fn all_scales_equal(options: &ThermoOptions) -> bool {
         && (options.zpe_scale - options.cv_scale).abs() < tolerance
 }
 
-fn read_thermo_import_table(path: &Path, energy_key: &str) -> Result<Vec<f64>> {
+#[derive(Clone, Debug, PartialEq)]
+struct ThermoImportTableRow {
+    alignment_id: Option<String>,
+    value_hartree: f64,
+}
+
+fn read_thermo_import_table(
+    path: &Path,
+    energy_key: &str,
+    align_by: Option<&str>,
+) -> Result<Vec<ThermoImportTableRow>> {
     let text = fs::read_to_string(path)
         .map_err(|err| SayukiError::new(format!("failed to read {}: {}", path.display(), err)))?;
     let delimiter = table_delimiter(path, &text);
     let mut header: Option<Vec<String>> = None;
     let mut values = Vec::new();
     let mut energy_column = None;
+    let mut alignment_column = None;
 
     for (line_index, line) in text.lines().enumerate() {
         if line.trim().is_empty() {
@@ -899,6 +980,16 @@ fn read_thermo_import_table(path: &Path, energy_key: &str) -> Result<Vec<f64>> {
                     energy_key
                 )));
             }
+            alignment_column = match align_by {
+                Some(key) => Some(table_alignment_column(&normalized, key).ok_or_else(|| {
+                    SayukiError::new(format!(
+                        "{}: table header has no '{}' alignment column",
+                        path.display(),
+                        key
+                    ))
+                })?),
+                None => None,
+            };
             header = Some(normalized);
             continue;
         }
@@ -920,7 +1011,26 @@ fn read_thermo_import_table(path: &Path, energy_key: &str) -> Result<Vec<f64>> {
                 energy_key
             ))
         })?;
-        values.push(value);
+        let alignment_id = match (align_by, alignment_column) {
+            (Some(key), Some(column)) => {
+                let raw_id = fields.get(column).ok_or_else(|| {
+                    SayukiError::new(format!(
+                        "{}:{}: row has no '{}' alignment column",
+                        path.display(),
+                        line_index + 1,
+                        key
+                    ))
+                })?;
+                Some(normalize_alignment_id(key, raw_id).map_err(|err| {
+                    SayukiError::new(format!("{}:{}: {}", path.display(), line_index + 1, err))
+                })?)
+            }
+            _ => None,
+        };
+        values.push(ThermoImportTableRow {
+            alignment_id,
+            value_hartree: value,
+        });
     }
 
     if header.is_none() {
@@ -936,6 +1046,138 @@ fn read_thermo_import_table(path: &Path, energy_key: &str) -> Result<Vec<f64>> {
         )));
     }
     Ok(values)
+}
+
+fn table_alignment_column(header: &[String], key: &str) -> Option<usize> {
+    alignment_key_candidates(key)
+        .iter()
+        .find_map(|candidate| header.iter().position(|field| field == candidate))
+}
+
+fn table_rows_by_alignment(
+    rows: &[ThermoImportTableRow],
+    key: &str,
+    path: &Path,
+) -> Result<BTreeMap<String, usize>> {
+    let mut by_id = BTreeMap::new();
+    for (index, row) in rows.iter().enumerate() {
+        let id = row.alignment_id.clone().ok_or_else(|| {
+            SayukiError::new(format!(
+                "{}: table row is missing '{}' alignment id",
+                path.display(),
+                key
+            ))
+        })?;
+        if by_id.insert(id.clone(), index).is_some() {
+            return Err(SayukiError::new(format!(
+                "{}: duplicate {}='{}' in thermo import table",
+                path.display(),
+                key,
+                id
+            )));
+        }
+    }
+    Ok(by_id)
+}
+
+fn frames_by_alignment(
+    frames: &[Frame],
+    key: &str,
+    path: &Path,
+) -> Result<BTreeMap<String, usize>> {
+    let mut by_id = BTreeMap::new();
+    for (index, frame) in frames.iter().enumerate() {
+        let id = frame_alignment_id(frame, key, path)?;
+        if by_id.insert(id.clone(), index).is_some() {
+            return Err(SayukiError::new(format!(
+                "{}: duplicate {}='{}' in XYZ frames",
+                path.display(),
+                key,
+                id
+            )));
+        }
+    }
+    Ok(by_id)
+}
+
+fn frame_alignment_id(frame: &Frame, key: &str, path: &Path) -> Result<String> {
+    if is_frame_index_alignment_key(key) {
+        let raw = frame
+            .metadata
+            .get("source_frame")
+            .map(String::as_str)
+            .unwrap_or_else(|| "");
+        if raw.trim().is_empty() {
+            return Ok(frame.source_index.to_string());
+        }
+        return normalize_alignment_id(key, raw).map_err(|err| {
+            SayukiError::new(format!(
+                "{}: frame {} has invalid {} metadata: {}",
+                path.display(),
+                frame.source_index,
+                key,
+                err
+            ))
+        });
+    }
+    let raw = frame.metadata.get(key).ok_or_else(|| {
+        SayukiError::new(format!(
+            "{}: frame {} has no '{}' alignment metadata",
+            path.display(),
+            frame.source_index,
+            key
+        ))
+    })?;
+    normalize_alignment_id(key, raw).map_err(|err| {
+        SayukiError::new(format!(
+            "{}: frame {} has invalid {} metadata: {}",
+            path.display(),
+            frame.source_index,
+            key,
+            err
+        ))
+    })
+}
+
+fn alignment_key_candidates(key: &str) -> Vec<String> {
+    if is_frame_index_alignment_key(key) {
+        vec![
+            "source_frame".to_string(),
+            "source_index".to_string(),
+            "frame".to_string(),
+            "index".to_string(),
+        ]
+    } else {
+        vec![key.to_string()]
+    }
+}
+
+fn is_frame_index_alignment_key(key: &str) -> bool {
+    matches!(
+        key.to_ascii_lowercase().replace('-', "_").as_str(),
+        "source_frame" | "source_index" | "frame" | "index"
+    )
+}
+
+fn normalize_alignment_id(key: &str, raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(SayukiError::new("alignment id is empty"));
+    }
+    if is_frame_index_alignment_key(key) {
+        let value = trimmed.parse::<usize>().map_err(|_| {
+            SayukiError::new(format!(
+                "frame alignment id '{}' is not a positive integer",
+                trimmed
+            ))
+        })?;
+        if value == 0 {
+            return Err(SayukiError::new("frame alignment id must be positive"));
+        }
+        Ok(value.to_string())
+    } else {
+        Ok(trimmed.to_string())
+    }
 }
 
 fn table_delimiter(path: &Path, text: &str) -> char {

@@ -46,7 +46,7 @@ fn print_isostat_help() {
 
 fn print_thermo_help() {
     println!(
-        "USAGE:\n  sayukiclus thermo <orca|gaussian> [OPTIONS]\n  sayukiclus thermo import [OPTIONS]\n  sayukiclus thermo combine [OPTIONS]\n  sayukiclus shermo <orca|gaussian|import|combine> [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load [thermo] config before CLI overrides\n  -i, --input <PATH>          XYZ from frequency jobs [default: outputs/isomers.orca-freq.xyz]\n  -o, --output <PATH>         XYZ with thermochemistry labels [default: outputs/isomers.free-energy.xyz]\n      --workdir <PATH>        Run work root containing frame_000001/run.log [default: .sayukiclus/orca-freq]\n      --log-pattern <TEXT>    Log path pattern with {{index}} or {{index:06}}\n  -T, --temperature <K>       Thermochemistry temperature [default: 298.15]\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --standard-state <NAME> Standard state: gas, molar [default: gas]\n      --concentration <M>     Molar standard concentration for --standard-state molar [default: 1.0]\n      --thermo-model <NAME>   Thermochemistry model: rrho, qrrho [default: rrho]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --qrrho-cutoff <CM-1>   qRRHO interpolation cutoff [default: 100]\n      --qrrho-alpha <VALUE>   qRRHO damping exponent [default: 4]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n      --dry-run               Parse logs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output\n\nIMPORT OPTIONS:\n      --table <PATH>          CSV/TSV table with a thermochemistry column\n      --energy-key <KEY>      Table column and XYZ comment key to import [default: G]\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output XYZ with imported labels [default: isomers.gibbs.xyz]\n\nCOMBINE OPTIONS:\n  -i, --input <PATH>          High-level single-point XYZ with E labels [default: outputs/isomers.orca-sp.xyz]\n      --corrections <PATH>    Low-level frequency thermo XYZ with Gcorr labels [default: outputs/isomers.gaussian-thermo.xyz]\n  -o, --output <PATH>         Output XYZ with combined G labels [default: outputs/isomers.final-free-energy.xyz]\n      --sp-energy-key <KEY>   High-level energy key [default: E]\n      --correction-key <KEY>  Thermochemistry correction key [default: Gcorr]\n      --output-key <KEY>      Combined free-energy key [default: G]"
+        "USAGE:\n  sayukiclus thermo <orca|gaussian> [OPTIONS]\n  sayukiclus thermo import [OPTIONS]\n  sayukiclus thermo combine [OPTIONS]\n  sayukiclus shermo <orca|gaussian|import|combine> [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load [thermo] config before CLI overrides\n  -i, --input <PATH>          XYZ from frequency jobs [default: outputs/isomers.orca-freq.xyz]\n  -o, --output <PATH>         XYZ with thermochemistry labels [default: outputs/isomers.free-energy.xyz]\n      --workdir <PATH>        Run work root containing frame_000001/run.log [default: .sayukiclus/orca-freq]\n      --log-pattern <TEXT>    Log path pattern with {{index}} or {{index:06}}\n  -T, --temperature <K>       Thermochemistry temperature [default: 298.15]\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --standard-state <NAME> Standard state: gas, molar [default: gas]\n      --concentration <M>     Molar standard concentration for --standard-state molar [default: 1.0]\n      --thermo-model <NAME>   Thermochemistry model: rrho, qrrho [default: rrho]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --qrrho-cutoff <CM-1>   qRRHO interpolation cutoff [default: 100]\n      --qrrho-alpha <VALUE>   qRRHO damping exponent [default: 4]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n      --dry-run               Parse logs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output\n\nIMPORT OPTIONS:\n      --table <PATH>          CSV/TSV table with a thermochemistry column\n      --energy-key <KEY>      Table column and XYZ comment key to import [default: G]\n      --align-by <KEY>        Match table rows by comment metadata key instead of order\n      --source-frame          Shortcut for --align-by source_frame\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output XYZ with imported labels [default: isomers.gibbs.xyz]\n\nCOMBINE OPTIONS:\n  -i, --input <PATH>          High-level single-point XYZ with E labels [default: outputs/isomers.orca-sp.xyz]\n      --corrections <PATH>    Low-level frequency thermo XYZ with Gcorr labels [default: outputs/isomers.gaussian-thermo.xyz]\n  -o, --output <PATH>         Output XYZ with combined G labels [default: outputs/isomers.final-free-energy.xyz]\n      --sp-energy-key <KEY>   High-level energy key [default: E]\n      --correction-key <KEY>  Thermochemistry correction key [default: Gcorr]\n      --output-key <KEY>      Combined free-energy key [default: G]\n      --align-by <KEY>        Match correction frames by comment metadata key instead of order\n      --source-frame          Shortcut for --align-by source_frame"
     );
     println!(
         "\nSCALE OPTIONS:\n      --freq-scale <VALUE>    Set ZPE, heat, entropy, and CV scales together\n      --zpe-scale <VALUE>     ZPE scale factor; aliases: --sclZPE, --scl-zpe\n      --heat-scale <VALUE>    U/H heating scale factor; aliases: --sclheat, --scl-heat\n      --entropy-scale <VALUE> Entropy scale factor; aliases: --sclS, --scl-s\n      --cv-scale <VALUE>      Reserved CV scale factor; aliases: --sclCV, --scl-cv"
@@ -55,13 +55,13 @@ fn print_thermo_help() {
 
 fn print_thermo_import_help() {
     println!(
-        "USAGE:\n  sayukiclus thermo import [OPTIONS]\n  sayukiclus shermo import [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output XYZ with imported labels [default: isomers.gibbs.xyz]\n      --table <PATH>          CSV/TSV table with a thermochemistry column\n      --energy-key <KEY>      Table column and XYZ comment key to import [default: G]\n      --dry-run               Parse inputs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output"
+        "USAGE:\n  sayukiclus thermo import [OPTIONS]\n  sayukiclus shermo import [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output XYZ with imported labels [default: isomers.gibbs.xyz]\n      --table <PATH>          CSV/TSV table with a thermochemistry column\n      --energy-key <KEY>      Table column and XYZ comment key to import [default: G]\n      --align-by <KEY>        Match table rows by comment metadata key instead of order\n      --source-frame          Shortcut for --align-by source_frame\n      --dry-run               Parse inputs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output"
     );
 }
 
 fn print_thermo_combine_help() {
     println!(
-        "USAGE:\n  sayukiclus thermo combine [OPTIONS]\n  sayukiclus shermo combine [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          High-level single-point XYZ with E labels [default: outputs/isomers.orca-sp.xyz]\n      --corrections <PATH>    Low-level frequency thermo XYZ with Gcorr labels [default: outputs/isomers.gaussian-thermo.xyz]\n  -o, --output <PATH>         Output XYZ with combined free-energy labels [default: outputs/isomers.final-free-energy.xyz]\n      --sp-energy-key <KEY>   High-level energy key [default: E]\n      --correction-key <KEY>  Thermochemistry correction key [default: Gcorr]\n      --output-key <KEY>      Combined free-energy key [default: G]\n      --dry-run               Parse inputs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output"
+        "USAGE:\n  sayukiclus thermo combine [OPTIONS]\n  sayukiclus shermo combine [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>          High-level single-point XYZ with E labels [default: outputs/isomers.orca-sp.xyz]\n      --corrections <PATH>    Low-level frequency thermo XYZ with Gcorr labels [default: outputs/isomers.gaussian-thermo.xyz]\n  -o, --output <PATH>         Output XYZ with combined free-energy labels [default: outputs/isomers.final-free-energy.xyz]\n      --sp-energy-key <KEY>   High-level energy key [default: E]\n      --correction-key <KEY>  Thermochemistry correction key [default: Gcorr]\n      --output-key <KEY>      Combined free-energy key [default: G]\n      --align-by <KEY>        Match correction frames by comment metadata key instead of order\n      --source-frame          Shortcut for --align-by source_frame\n      --dry-run               Parse inputs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output"
     );
 }
 
@@ -1688,6 +1688,10 @@ fn parse_thermo_import_args(args: &[String]) -> Result<(ThermoImportOptions, boo
             "--energy-key" | "--key" => {
                 options.energy_key = parse_value(args, &mut index, "--energy-key")?
             }
+            "--align-by" | "--align-key" | "--match-key" => {
+                options.align_by = Some(parse_value(args, &mut index, "--align-by")?)
+            }
+            "--source-frame" => options.align_by = Some("source_frame".to_string()),
             "--dry-run" => options.dry_run = true,
             "-q" | "--quiet" => quiet = true,
             other => {
@@ -1736,6 +1740,10 @@ fn parse_thermo_combine_args(args: &[String]) -> Result<(ThermoCombineOptions, b
             "--output-key" | "--free-energy-key" => {
                 options.output_key = parse_value(args, &mut index, "--output-key")?
             }
+            "--align-by" | "--align-key" | "--match-key" => {
+                options.align_by = Some(parse_value(args, &mut index, "--align-by")?)
+            }
+            "--source-frame" => options.align_by = Some("source_frame".to_string()),
             "--dry-run" => options.dry_run = true,
             "-q" | "--quiet" => quiet = true,
             other => {
@@ -2087,11 +2095,21 @@ fn cmd_thermo(args: &[String]) -> Result<()> {
                     result.frame_count,
                     result.energy_key
                 );
+                if let Some(key) = &result.align_by {
+                    println!("Alignment: {key}");
+                }
                 for frame in &result.frames {
-                    println!(
-                        "Frame {}: {}={:.12}",
-                        frame.index, result.energy_key, frame.value_hartree
-                    );
+                    if let Some(id) = &frame.alignment_id {
+                        println!(
+                            "Frame {} [{}]: {}={:.12}",
+                            frame.index, id, result.energy_key, frame.value_hartree
+                        );
+                    } else {
+                        println!(
+                            "Frame {}: {}={:.12}",
+                            frame.index, result.energy_key, frame.value_hartree
+                        );
+                    }
                 }
                 if result.dry_run {
                     println!(
@@ -2115,17 +2133,35 @@ fn cmd_thermo(args: &[String]) -> Result<()> {
                     result.sp_energy_key,
                     result.correction_key
                 );
+                if let Some(key) = &result.align_by {
+                    println!("Alignment: {key}");
+                }
                 for frame in &result.frames {
-                    println!(
-                        "Frame {}: {}={:.12} {}={:.12} {}={:.12}",
-                        frame.index,
-                        result.sp_energy_key,
-                        frame.sp_energy_hartree,
-                        result.correction_key,
-                        frame.correction_hartree,
-                        result.output_key,
-                        frame.value_hartree
-                    );
+                    if let Some(id) = &frame.alignment_id {
+                        println!(
+                            "Frame {} [{} <- {}]: {}={:.12} {}={:.12} {}={:.12}",
+                            frame.index,
+                            id,
+                            frame.correction_index,
+                            result.sp_energy_key,
+                            frame.sp_energy_hartree,
+                            result.correction_key,
+                            frame.correction_hartree,
+                            result.output_key,
+                            frame.value_hartree
+                        );
+                    } else {
+                        println!(
+                            "Frame {}: {}={:.12} {}={:.12} {}={:.12}",
+                            frame.index,
+                            result.sp_energy_key,
+                            frame.sp_energy_hartree,
+                            result.correction_key,
+                            frame.correction_hartree,
+                            result.output_key,
+                            frame.value_hartree
+                        );
+                    }
                 }
                 if result.dry_run {
                     println!(

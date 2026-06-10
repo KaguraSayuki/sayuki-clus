@@ -23,12 +23,12 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 - [x] `workflow --source isostat` 可以把已有 XYZ 的纯后处理写进配置文件或 wrapper。
 - [x] `thermo orca` 提供 ORCA 频率日志到 `G=`/`H=`/`ZPE=` 和诊断标签的第一版 RRHO/qRRHO 回写。
 - [x] `thermo gaussian` 提供 Gaussian 频率日志到 `G=`/`H=`/`ZPE=` 和诊断标签的第一版 RRHO/qRRHO 回写。
-- [x] `thermo combine` 支持把高精度 single-point `E` 与频率任务 `Gcorr` 按 frame 顺序组合为最终 `G`。
+- [x] `thermo combine` 支持把高精度 single-point `E` 与频率任务 `Gcorr` 按 frame 顺序或 `source_frame`/自定义 key 组合为最终 `G`。
 - [x] `workflow --source thermo` 可以先写回自由能标签，再调用 `isostat`。
 - [x] `recipe write final-free-energy` 提供 ORCA RRHO/qRRHO 回写后的最终排序模板。
 - [x] 支持温度、压力、频率缩放、低频 floor、qRRHO 低频熵插值、gas-to-molar
   标准态修正和手动转动对称数。
-- [x] 支持 `thermo import` 从 Shermo/GoodVibes/用户脚本 CSV/TSV 表格按表头导入外部热化学数值。
+- [x] 支持 `thermo import` 从 Shermo/GoodVibes/用户脚本 CSV/TSV 表格按表头导入外部热化学数值，并可按 `source_frame`/自定义 key 对齐。
 - [x] 不把 GAMESS/CP2K 等额外程序 parser 纳入当前项目范围。
 - [x] 已用 dopamine Gaussian 频率日志完成第一轮 Shermo 2.6 数值对照。
 - [ ] 尚未实现完整 Shermo parity、CV/CP 计算、更复杂标准态变体或 ensemble 加权。
@@ -81,6 +81,7 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 | `thermo_correction_key` | 组合自由能时使用的热校正 key，通常是 `Gcorr`。 |
 | `thermo_correction_engine` | 组合自由能时热校正来自的频率程序，例如 `gaussian`。 |
 | `thermo_correction_model` | 组合自由能时热校正模型，例如 `qrrho`。 |
+| `source_frame` | 原始 frame 编号；`run` 收集到能量时会写入，用于后续 `thermo import/combine --source-frame` 对齐。 |
 
 示例：
 
@@ -115,7 +116,8 @@ sayukiclus thermo combine \
   -o outputs/isomers.final-free-energy.xyz \
   --sp-energy-key E \
   --correction-key Gcorr \
-  --output-key G
+  --output-key G \
+  --source-frame
 
 sayukiclus workflow --source thermo \
   -i outputs/isomers.orca-freq.xyz \
@@ -129,15 +131,18 @@ sayukiclus workflow --config final-free-energy.toml --dry-run
 
 ## 外部导入命令形状
 
-外部 Shermo/GoodVibes/用户脚本导入已支持 CSV/TSV 表头映射。v1 默认按数据行顺序
-对齐 XYZ frame，能量单位约定为 Hartree：
+外部 Shermo/GoodVibes/用户脚本导入已支持 CSV/TSV 表头映射。默认按数据行顺序
+对齐 XYZ frame；如果表格包含 `source_frame`、`source_index`、`frame` 或 `index`
+列，可以加 `--source-frame` 允许表格是全集、XYZ 是筛选子集。也可以用
+`--align-by label` 按自定义 comment metadata 对齐。能量单位约定为 Hartree：
 
 ```bash
 sayukiclus thermo import \
   -i isomers.xyz \
   -o isomers.gibbs.xyz \
   --table shermo.csv \
-  --energy-key G
+  --energy-key G \
+  --source-frame
 
 sayukiclus isostat \
   -i isomers.gibbs.xyz \
@@ -162,8 +167,9 @@ ORCA opt+freq 是没有 Gaussian 或 Gaussian 阶段不合适时的替代路线�
 ## 数据对齐规则
 
 - [x] 默认按 frame 顺序对齐。
-- [ ] 可选按 `source_frame` 或用户指定 ID 对齐。
+- [x] 可选按 `source_frame` 或用户指定 ID 对齐。
 - [x] 若 table frame 数和 XYZ frame 数不同，默认报错。
+- [x] 显式对齐时允许表格/校正文件是全集，但当前 XYZ 中每个 frame 都必须匹配到唯一 ID。
 - [x] 若缺少 `G` 等目标 key，默认报错。
 - [x] 原始电子能不覆盖；自由能作为新 key 添加；`E`/`Energy` 会被拒绝为导入目标 key。
 - [x] Shermo 式独立 ZPE、heat、entropy、CV scale factor 已实现；`freq_scale`
@@ -181,7 +187,7 @@ ORCA opt+freq 是没有 Gaussian 或 Gaussian 阶段不合适时的替代路线�
 - [x] Phase T1：确定 comment key 和最终排序入口。
 - [x] Phase T2：写第一版 `thermo orca` / `thermo gaussian`，支持 ORCA/Gaussian 频率日志、RRHO/qRRHO 和 frame 顺序/`source_frame` 对齐。
 - [x] Phase T3：支持 CSV/TSV 表头映射。
-- [ ] Phase T4：支持 `source_frame` 对齐和缺失值报告。
+- [x] Phase T4：支持 `source_frame` 对齐和缺失值报告。
 - [x] Phase T5：让 `workflow` 文档加入 Shermo interop 推荐流程。
 - [x] Phase T5b：支持 high-level SP `E` + low-level freq `Gcorr` 的组合自由能写回。
 - [x] Phase T5c：用真实 Gaussian dopamine 频率日志完成 Shermo 2.6 数值对照。

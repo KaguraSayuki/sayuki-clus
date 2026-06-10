@@ -178,11 +178,11 @@ Shermo 设置。
 
 - 按 CSV/TSV 表头导入外部 `G`、`H` 等 key。
 - 默认按 frame 顺序对齐。
+- 可用 `--source-frame` 或 `--align-by <KEY>` 按表格列和 XYZ comment metadata 对齐；显式对齐时允许表格是全集、XYZ 是子集。
 - 保留原始 `E`，写入 `thermo_source=external-import`。
 
 未实现：
 
-- 按 `source_frame` 或用户指定 ID 对齐。
 - 缺失值/重复值的详细报告。
 - 单位自动识别和转换；当前约定导入值为 Hartree。
 
@@ -191,21 +191,20 @@ Shermo 设置。
 已实现：
 
 - 按 frame 顺序组合高精度 single-point `E` 与频率热校正 `Gcorr`。
+- 可用 `--source-frame` 或 `--align-by <KEY>` 按两边 XYZ comment metadata 对齐。
 - 默认写 `G = E + Gcorr`。
 - 保留 `thermo_correction_engine`、`thermo_correction_model`、`T/P`、频率参数等来源信息。
 - 已在 dopamine 标准路线验证：Gaussian optfreq job 705 + ORCA final SP job 708。
 
 未实现：
 
-- 按结构 ID 或 `source_frame` 自动对齐。
 - 多个 SP level 或多个 correction source 的矩阵式组合。
-- 自动检查几何是否来自同一 frame 序列；当前只检查 frame 数和 key 是否存在。
+- 自动检查几何是否真正等价；当前默认顺序模式检查 frame 数，显式对齐模式检查 ID 和 key 是否存在。
 
 ## 建议后续优先级
 
-1. 增加 `source_frame` 对齐，覆盖 `thermo import` 和 `thermo combine`。
-2. 增加 Shermo 对照 fixture，把本页 dopamine 的 scale=1 误差阈值变成回归测试。
-3. 只在用户明确需要时再考虑 CV/CP、分项贡献、温度扫描和 `.shm`；这些更像
+1. 增加 Shermo 对照 fixture，把本页 dopamine 的 scale=1 误差阈值变成回归测试。
+2. 只在用户明确需要时再考虑 CV/CP、分项贡献、温度扫描和 `.shm`；这些更像
    Shermo 本体能力，不是 SayukiClus 排序工作流的最短路径。
 
 ## 参考

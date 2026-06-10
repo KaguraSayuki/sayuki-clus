@@ -199,9 +199,10 @@ standard-state correction to `G`. Broader Shermo parity still needs external
 comparison validation and ensemble behavior.
 `thermo import` is the separate table-import helper for Shermo, GoodVibes, or
 user-script outputs that already contain corrected values. It reads a CSV/TSV
-column by header name, aligns rows to XYZ frames in order, preserves the
-original electronic `E=...` label, writes a new key such as `G=...`, and tags
-the frame with `thermo_source=external-import`.
+column by header name, aligns rows to XYZ frames in order by default, and can
+instead match comment metadata with `--source-frame` or `--align-by <KEY>`.
+It preserves the original electronic `E=...` label, writes a new key such as
+`G=...`, and tags the frame with `thermo_source=external-import`.
 
 For the usual Gaussian + ORCA production route, use Gaussian at a lower or
 medium level for `Opt Freq`, parse its `Gcorr`, run high-level ORCA
@@ -215,8 +216,8 @@ sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-
 sayukiclus thermo orca --thermo-model qrrho --qrrho-cutoff 100 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.qrrho.xyz
 sayukiclus thermo orca --standard-state molar --concentration 1.0 -i outputs/isomers.orca-freq.xyz -o outputs/isomers.1m.xyz
 sayukiclus thermo gaussian -i outputs/isomers.gaussian-freq.xyz --workdir .sayukiclus/gaussian-freq -o outputs/isomers.gaussian-free-energy.xyz
-sayukiclus thermo combine -i outputs/isomers.orca-sp.xyz --corrections outputs/isomers.gaussian-free-energy.xyz -o outputs/isomers.final-free-energy.xyz
-sayukiclus thermo import -i isomers.xyz -o isomers.gibbs.xyz --table shermo.csv --energy-key G
+sayukiclus thermo combine -i outputs/isomers.orca-sp.xyz --corrections outputs/isomers.gaussian-free-energy.xyz -o outputs/isomers.final-free-energy.xyz --source-frame
+sayukiclus thermo import -i isomers.xyz -o isomers.gibbs.xyz --table shermo.csv --energy-key G --source-frame
 sayukiclus shermo orca --config final-free-energy.toml --dry-run
 ```
 
@@ -250,8 +251,10 @@ Import-specific options:
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `thermo import` | n/a | Import an external CSV/TSV table instead of parsing frequency logs. | Use for Shermo, GoodVibes, or script-generated free energies. |
-| `--table <PATH>` | required | CSV/TSV table with a header matching `--energy-key`. | The v1 importer aligns data rows to XYZ frames by order. |
+| `--table <PATH>` | required | CSV/TSV table with a header matching `--energy-key`. | The default importer aligns data rows to XYZ frames by order. |
 | `--energy-key <KEY>` | `G` | Table column and XYZ comment key to import. | Use `G`, `H`, or another new key; `E`/`Energy` is rejected to avoid overwriting electronic energies. |
+| `--align-by <KEY>` | order | Match table rows by a table column and XYZ comment metadata key instead of order; `source_frame` accepts table columns `source_frame`, `source_index`, `frame`, or `index`. | Use when the table is a superset and the XYZ is a filtered subset. |
+| `--source-frame` | false | Shortcut for `--align-by source_frame`. | Use when Shermo/script tables keep original frame numbers. |
 
 Combine-specific options:
 
@@ -264,6 +267,8 @@ Combine-specific options:
 | `--sp-energy-key <KEY>` | `E` | Single-point energy key in the SP XYZ. | Leave as `E` for SayukiClus ORCA output. |
 | `--correction-key <KEY>` | `Gcorr` | Thermal correction key in the correction XYZ. | Use `Gcorr` for Gibbs free-energy ranking. |
 | `--output-key <KEY>` | `G` | Final combined key to write. | Use `G` for downstream `isostat`. |
+| `--align-by <KEY>` | order | Match SP and correction frames by XYZ comment metadata instead of order. | Use when either file has been filtered or reordered. |
+| `--source-frame` | false | Shortcut for `--align-by source_frame`. | Common for SayukiClus `run` outputs and recovered/filtered ensembles. |
 
 ## `run`
 

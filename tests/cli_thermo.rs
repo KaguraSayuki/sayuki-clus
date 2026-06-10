@@ -384,6 +384,72 @@ fn cli_thermo_import_csv_and_isostat_use_imported_g() {
 }
 
 #[test]
+fn cli_thermo_import_aligns_table_by_source_frame() {
+    let dir = temp_dir("cli-thermo-import-source-frame");
+    fs::write(
+        dir.join("isomers.xyz"),
+        "2\nE=-0.900000 source_frame=2 label=b\nH 0 0 0\nH 0 0 0.90\n2\nE=-1.000000 source_frame=1 label=a\nH 0 0 0\nH 0 0 0.74\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("results.csv"),
+        "source_frame,G\n1,-1.010000\n2,-1.200000\n3,-0.500000\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "import",
+            "-i",
+            "isomers.xyz",
+            "-o",
+            "isomers.gibbs.xyz",
+            "--table",
+            "results.csv",
+            "--energy-key",
+            "G",
+            "--source-frame",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let keys = vec!["G".to_string()];
+    let frames = read_xyz(dir.join("isomers.gibbs.xyz"), Some(&keys)).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(
+        frames[0].metadata.get("source_frame").map(String::as_str),
+        Some("2")
+    );
+    assert_eq!(frames[0].energy_hartree, Some(-1.2));
+    assert_eq!(frames[1].energy_hartree, Some(-1.01));
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "import",
+            "-i",
+            "isomers.xyz",
+            "--table",
+            "results.csv",
+            "--energy-key",
+            "G",
+            "--align-by",
+            "label",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("alignment column"));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_thermo_combine_sp_energy_and_frequency_correction() {
     let dir = temp_dir("cli-thermo-combine");
     fs::write(
@@ -503,6 +569,55 @@ fn cli_thermo_combine_sp_energy_and_frequency_correction() {
         .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("corrections have 1 frame"));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_thermo_combine_aligns_corrections_by_source_frame() {
+    let dir = temp_dir("cli-thermo-combine-source-frame");
+    fs::write(
+        dir.join("orca-sp.xyz"),
+        "2\nE=-99.950000 source_frame=2 label=b\nH 0 0 0\nH 0 0 0.90\n2\nE=-100.000000 source_frame=1 label=a\nH 0 0 0\nH 0 0 0.74\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("gaussian-thermo.xyz"),
+        "2\nsource_frame=1 Gcorr=0.010000 thermo_source=sayukiclus-thermo thermo_engine=gaussian\nH 0 0 0\nH 0 0 0.74\n2\nsource_frame=2 Gcorr=-0.100000 thermo_source=sayukiclus-thermo thermo_engine=gaussian\nH 0 0 0\nH 0 0 0.90\n2\nsource_frame=3 Gcorr=0.500000 thermo_source=sayukiclus-thermo thermo_engine=gaussian\nH 0 0 0\nH 0 0 1.10\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "combine",
+            "-i",
+            "orca-sp.xyz",
+            "--corrections",
+            "gaussian-thermo.xyz",
+            "-o",
+            "final-g.xyz",
+            "--source-frame",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let keys = vec!["G".to_string()];
+    let frames = read_xyz(dir.join("final-g.xyz"), Some(&keys)).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(
+        frames[0].metadata.get("source_frame").map(String::as_str),
+        Some("2")
+    );
+    assert_eq!(
+        frames[0].metadata.get("Gcorr").map(String::as_str),
+        Some("-0.100000000000")
+    );
+    assert_eq!(frames[0].energy_hartree, Some(-100.05));
+    assert_eq!(frames[1].energy_hartree, Some(-99.99));
 
     let _ = fs::remove_dir_all(dir);
 }

@@ -165,7 +165,8 @@ Implemented highlights:
   RRHO/qRRHO `G=` label write-back and optional 1 atm to molar standard-state
   correction for final free-energy sorting, Shermo-style independent
   ZPE/heat/entropy/CV scale controls, plus `thermo combine` for the standard
-  Gaussian opt/freq correction + ORCA single-point energy route
+  Gaussian opt/freq correction + ORCA single-point energy route and
+  `source_frame`/custom-key alignment for imported or combined corrections
 - Linux release packaging and installer scripts for servers without Rust
 
 Planned or deferred:

@@ -527,7 +527,7 @@ sayukiclus isostat --mode cregen
 - [ ] P1: Turn the dopamine Shermo 2.6 comparison into a small regression
   fixture with tolerances for `ZPE`, `Gcorr`, `G`, and `S`, without putting the
   full server logs into normal CI.
-- [ ] P2: Add `source_frame` or explicit ID alignment for `thermo import` and
+- [x] P2: Add `source_frame` or explicit ID alignment for `thermo import` and
   `thermo combine`, so filtered/reordered/recovered ensembles do not rely only
   on frame order.
 - [ ] P3: Add smoother standard-route recipes or templates for

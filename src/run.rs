@@ -559,12 +559,24 @@ fn apply_log_energy_with_unit(
     let energy_hartree = energy * unit.to_hartree_factor();
     frame.energy_hartree = Some(energy_hartree);
     let previous_comment = frame.comment.trim();
+    let source_frame = frame
+        .metadata
+        .get("source_frame")
+        .map(String::as_str)
+        .unwrap_or_else(|| "")
+        .trim();
+    let source_frame = if source_frame.is_empty() {
+        frame.source_index.to_string()
+    } else {
+        source_frame.to_string()
+    };
     if previous_comment.is_empty() {
-        frame.comment = format!("E={:.12}", energy_hartree);
+        frame.comment = format!("E={:.12} source_frame={}", energy_hartree, source_frame);
     } else {
         frame.comment = format!(
-            "E={:.12} original_comment='{}'",
+            "E={:.12} source_frame={} original_comment='{}'",
             energy_hartree,
+            source_frame,
             previous_comment.replace('\'', "\\'")
         );
     }
@@ -1284,6 +1296,7 @@ mod tests {
         );
         assert!((frame.energy_hartree.unwrap() - 1.0).abs() < 1e-12);
         assert!(frame.comment.contains("E=1.000000000000"));
+        assert!(frame.comment.contains("source_frame=1"));
     }
 
     #[test]
@@ -1306,6 +1319,7 @@ mod tests {
         );
         assert_eq!(frame.energy_hartree, Some(-3.0));
         assert!(frame.comment.starts_with("E=-3.000000000000 "));
+        assert!(frame.comment.contains("source_frame=1"));
         assert!(frame.comment.contains("old E=-2.0"));
     }
 }

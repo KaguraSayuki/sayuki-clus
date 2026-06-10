@@ -187,7 +187,8 @@ sayukiclus thermo gaussian \
 sayukiclus thermo combine \
   -i outputs/isomers.orca-sp.xyz \
   --corrections outputs/isomers.gaussian-thermo.xyz \
-  -o outputs/isomers.final-free-energy.xyz
+  -o outputs/isomers.final-free-energy.xyz \
+  --source-frame
 
 sayukiclus isostat \
   -i outputs/isomers.final-free-energy.xyz \

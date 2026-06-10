@@ -144,15 +144,19 @@ debugging aids, or wrapper internals.
   when that model is selected. `thermo combine` combines a
   high-level single-point `E` with a lower-level frequency correction such as
   `Gcorr`, writing final labels like `G = E_ORCA + Gcorr_Gaussian` with
-  provenance for `isostat --energy-key G`. `thermo import` reads an
+  provenance for `isostat --energy-key G`; it can align by frame order,
+  `source_frame`, or another comment metadata key. `thermo import` reads an
   external CSV/TSV table by header, preserves original electronic `E=` labels,
   writes imported `G=`-style keys with `thermo_source=external-import`, and
-  writes an XYZ for `isostat --energy-key G`. This is not full Shermo parity.
+  writes an XYZ for `isostat --energy-key G`; it can also align by
+  `source_frame` or a user-selected table/comment key. This is not full Shermo
+  parity.
 - `sayukiclus run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
   runs a generic shell command per frame, extracts optional energies from
-  `run.log`, and writes `isomers.xyz`. It supports `--jobs` parallel frame
-  execution, `--resume` reuse of completed frame directories, and command
-  placeholders for `{charge}`, `{multiplicity}`, and `{uhf}`.
+  `run.log`, and writes `isomers.xyz` with `source_frame=` provenance when an
+  energy is collected. It supports `--jobs` parallel frame execution,
+  `--resume` reuse of completed frame directories, and command placeholders for
+  `{charge}`, `{multiplicity}`, and `{uhf}`.
 - `sayukiclus workflow`: runs a source stage and then `isostat` as one
   command. `--source run` is the default `traj.xyz -> isomers.xyz ->
   cluster.xyz` loop, `--source sample` runs CREST-style sampling into
