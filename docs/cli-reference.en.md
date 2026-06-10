@@ -41,6 +41,7 @@ Top-level options:
 | `init` | Write a starter task file | template name | `sayuki.toml` | You want to start from config-first templates instead of a long CLI command. |
 | `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization or CREST sampling. |
 | `script` | Write Linux/POSIX wrapper scripts | task file | shell script | You want a repeatable project command around `workflow --config`. |
+| `generate` | Generate initial structures | `input.xyz` | `traj.xyz` | You want reproducible Molclus `gentor`-style starting conformers before `run`. |
 | `isostat` | Cluster and sort an ensemble | `isomers.xyz` | `cluster.xyz` | You already have optimized or sampled structures. |
 | `thermo` | Write thermochemistry labels | ORCA/Gaussian frequency XYZ/logs, external tables, or SP+correction XYZ files | `isomers.free-energy.xyz` | You want built-in RRHO/qRRHO write-back, table import, or high-level SP plus frequency-correction combination. |
 | `run` | Run one job per XYZ frame | `traj.xyz` | `isomers.xyz` | You need xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, or a custom command per frame. |
@@ -140,6 +141,45 @@ Write options:
 | `--force` | false | Overwrite an existing script. | Use only after reviewing local edits. |
 | `--print`, `--stdout` | false | Print the script instead of writing it. | Preview or pipe into another tool. |
 | `--no-doctor` | false | Omit the strict doctor preflight from the generated script. | Use for very small local smoke wrappers or unusual environments. |
+
+## `generate`
+
+`generate` creates initial multi-frame XYZ files before any expensive backend
+calculation. The first implemented subcommand is `gentor`, a small
+Molclus-style torsion generator that only uses explicit user-provided torsion
+lists. It does not call xTB, ORCA, Gaussian, CREST, or ASE; feed its
+`traj.xyz` into `run` or `workflow --source run`.
+
+```bash
+sayukiclus generate gentor \
+  -i input.xyz \
+  -o traj.xyz \
+  --torsion 1-2-3-4 \
+  --torsion 5-6-7-8 \
+  --count 24 \
+  --seed 1 \
+  --report gentor-report.txt
+```
+
+`gentor` currently expects a single-frame input XYZ. Atom indices are 1-based.
+The central bond is the second-third atom of each torsion; SayukiClus infers a
+simple covalent graph from the input geometry and rotates the side containing
+the fourth atom. Ring handling, automatic rotatable-bond detection, and
+`genmer`-style fragment assembly are still future work.
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `-i`, `--input <PATH>` | `input.xyz` | Single-frame starting structure. | Use a roughly reasonable 3D structure with the atom order you want to preserve. |
+| `-o`, `--output <PATH>` | `traj.xyz` | Generated multi-frame XYZ. | Feed this into `run`, xTB prescreening, or another workflow stage. |
+| `--torsion <A-B-C-D>`, `--torsions` | required | Explicit 1-based torsion. Repeat the flag or pass comma-separated entries. | Start with known rotors from a Molclus/gentor tutorial or your own chemical judgment. |
+| `--count <N>`, `-n`, `--frames` | `24` | Number of accepted frames to write. | Keep small for server smoke tests; increase before production prescreening. |
+| `--seed <N>` | `1` | Deterministic random seed. | Record it for replay. |
+| `--angle-step <DEG>` | `60` | Torsion angle grid step; must divide 360 exactly. | Use `120`, `90`, or `60` for coarse-to-finer rotor coverage. |
+| `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | Reject nonbonded atom pairs closer than this distance. Bonded pairs are ignored. | Tighten for cleaner starts, loosen for strained systems. |
+| `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase when collision filtering rejects too many frames. |
+| `--report <PATH>` | none | Write a generator report with seed, torsions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
+| `--dry-run` | false | Validate and plan without writing output. | Check torsion lists and collision settings. |
+| `-q`, `--quiet` | false | Suppress summary output. | Use in scripts. |
 
 ## `isostat`
 

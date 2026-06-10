@@ -42,6 +42,9 @@ debugging aids, or wrapper internals.
 - `src/sample.rs`: standalone sampling command planning, subprocess execution,
   CREST conformer/rotamer collection, and ASE-MD sample collection. Keep
   engine-specific logic in `src/sample/` modules.
+- `src/generate.rs`: standalone initial-structure generators. Keep Molclus
+  `gentor`/`genmer` parity work here or in `src/generate/` submodules, not in
+  `run.rs`, `sample.rs`, or backend adapters.
 - `src/config.rs`: lightweight `sayuki.toml` reader and config-to-options
   mapping. Keep it dependency-free unless a stronger TOML need clearly appears.
 - Keep new backend-specific logic out of `src/run.rs` unless it is part of the
@@ -66,8 +69,8 @@ debugging aids, or wrapper internals.
   Molclus parity notes and next gaps.
 - `docs/server-validation.en.md` and `docs/server-validation.zh.md`: no-Rust
   server validation checklist for release binaries and real backends.
-- `docs/generator-design.zh.md`: deferred `gentor`/`genmer`-style generator
-  design.
+- `docs/generator-design.zh.md`: `gentor`/`genmer`-style generator design and
+  current implementation boundaries.
 - `docs/thermochemistry-interop.zh.md`: current ORCA/Gaussian RRHO/qRRHO write-back
   path and remaining Shermo/free-energy boundaries.
 
@@ -180,6 +183,13 @@ debugging aids, or wrapper internals.
   `mdopt`.
   It also supports `--engine ase-md`, `[ase_sample]`, and
   `SAYUKICLUS_INPUT` / `SAYUKICLUS_OUTPUT` style script metadata.
+- `sayukiclus generate gentor`: first standalone Molclus `gentor`-like
+  generator prototype. It reads one input XYZ frame, requires explicit
+  1-based `--torsion A-B-C-D` entries, supports fixed `--seed`,
+  `--angle-step`, `--count`, collision filtering via
+  `--collision-min-distance`, writes multi-frame `traj.xyz`, preserves atom
+  order, and can write a generator report. Automatic rotatable-bond detection
+  and `generate genmer` remain deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
@@ -320,9 +330,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   validation, more
   specialized standard-state variants, ensemble weighting, and richer report
   provenance.
-- Keep Molclus `gentor`/`genmer` parity deferred. When implemented, they should
-  be standalone generator modules with their own design docs, not additions to
-  `run.rs` or `sample.rs`.
+- Keep remaining Molclus `gentor`/`genmer` parity as standalone generator work.
+  The explicit-torsion `generate gentor` path exists; automatic rotor
+  detection and `genmer` should stay in generator modules with their own design
+  docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
   constants, energy windows, and constrained-search warnings from the official
   CREST docs.
@@ -336,6 +347,7 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 Integration tests are split by CLI surface:
 
 - `tests/cli_isostat.rs`: `isostat` sorting/report behavior.
+- `tests/cli_generate.rs`: `generate gentor` behavior.
 - `tests/cli_run.rs`: `run` and runner backend presets.
 - `tests/cli_sample.rs`: CREST-style `sample` behavior.
 - `tests/cli_sample_ase.rs`: ASE-MD sampling bridge behavior.

@@ -47,13 +47,15 @@ Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 
 ### 2. `gentor` / `genmer` 生成器
 
-SayukiClus 目前不生成 torsion scan 初始构象，也不生成团簇/多聚体初始结构。
-这不是 `run.rs` 应该承担的职责。
+SayukiClus 现在已有第一版显式 torsion 的 `generate gentor` 原型，可生成 torsion
+scan 初始构象。它仍不会自动识别可旋转键，也不生成团簇/多聚体初始结构。生成器
+逻辑仍不进入 `run.rs`。
 
 计划：
 
 - [x] 先按 [generator-design.zh.md](generator-design.zh.md) 固定输入输出和随机种子策略。
-- [ ] `gentor`-like 扭转生成器作为独立模块。
+- [x] 显式 torsion 的 `generate gentor` 作为独立模块。
+- [ ] 为 `generate gentor` 增加自动 rotatable-bond detection。
 - [ ] `genmer`-like 团簇装配器作为独立模块。
 
 ### 3. Shermo 与自由能

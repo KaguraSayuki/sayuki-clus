@@ -1,6 +1,7 @@
 pub mod config;
 pub mod doctor;
 pub mod error;
+pub mod generate;
 pub mod init;
 pub mod isostat;
 pub mod recipe;

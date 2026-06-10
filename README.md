@@ -68,6 +68,13 @@ sayukiclus script write --config sayuki.toml --output run-sayuki.sh
 ./run-sayuki.sh --dry-run
 ```
 
+Generate a reproducible torsion seed ensemble when you know the rotors to scan:
+
+```bash
+sayukiclus generate gentor -i input.xyz -o traj.xyz \
+  --torsion 1-2-3-4 --count 24 --seed 1 --report gentor-report.txt
+```
+
 On a server, use the same task file as the durable state:
 
 ```bash
@@ -118,6 +125,8 @@ Additional developer and roadmap notes:
   template.
 - `recipe`: list and write named multi-stage workflow recipes.
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
+- `generate`: write initial `traj.xyz` structures; `generate gentor` supports
+  explicit torsion lists, fixed seeds, collision filtering, and reports.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and
@@ -179,7 +188,8 @@ Planned or deferred:
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
 - full Shermo parity, external comparison validation, and richer temperature
   scans or weighted-ensemble thermochemistry behavior
-- Molclus `gentor`/`genmer`-like generators as independent modules
+- automatic `gentor` rotatable-bond detection and Molclus `genmer`-like
+  fragment assembly as independent modules
 
 The previous Python prototype is kept under `reference/python/` for comparison
 only.

@@ -1,0 +1,138 @@
+mod common;
+
+use common::{bin, temp_dir};
+use std::fs;
+use std::process::Command;
+
+fn chain_xyz() -> &'static str {
+    "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\n"
+}
+
+#[test]
+fn cli_generate_gentor_writes_reproducible_traj_and_report() {
+    let dir = temp_dir("cli-generate-gentor");
+    fs::write(dir.join("input.xyz"), chain_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--torsion",
+            "1-2-3-4",
+            "--count",
+            "3",
+            "--seed",
+            "12",
+            "--angle-step",
+            "90",
+            "--collision-min-distance",
+            "0.6",
+            "--report",
+            "gentor-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Gentor generated 3 frame"));
+    assert!(stdout.contains("Torsions: 1-2-3-4"));
+    assert!(stdout.contains("Wrote traj.xyz"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert_eq!(traj.matches("generator=gentor").count(), 3);
+    assert!(traj.contains("gentor_torsions='1-2-3-4'"));
+    assert!(traj.contains("gentor_angle_step=90.000000"));
+
+    let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
+    assert!(report.contains("SayukiClus gentor report"));
+    assert!(report.contains("accepted_frames: 3"));
+    assert!(report.contains("torsions: 1-2-3-4"));
+
+    let repeat = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj-repeat.xyz",
+            "--torsion",
+            "1-2-3-4",
+            "--count",
+            "3",
+            "--seed",
+            "12",
+            "--angle-step",
+            "90",
+            "--collision",
+            "0.6",
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert!(repeat.status.success());
+    assert_eq!(
+        fs::read_to_string(dir.join("traj.xyz")).unwrap(),
+        fs::read_to_string(dir.join("traj-repeat.xyz")).unwrap()
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_gentor_dry_run_does_not_write_output() {
+    let dir = temp_dir("cli-generate-gentor-dry-run");
+    fs::write(dir.join("input.xyz"), chain_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--torsion",
+            "1-2-3-4",
+            "--count",
+            "2",
+            "--seed",
+            "1",
+            "--angle-step",
+            "180",
+            "--report",
+            "gentor-report.txt",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run only"));
+    assert!(stdout.contains("SayukiClus gentor report"));
+    assert!(!dir.join("traj.xyz").exists());
+    assert!(!dir.join("gentor-report.txt").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_gentor_requires_torsion_list() {
+    let dir = temp_dir("cli-generate-gentor-missing-torsion");
+    fs::write(dir.join("input.xyz"), chain_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["generate", "gentor", "-i", "input.xyz", "-o", "traj.xyz"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("requires at least one --torsion"));
+    let _ = fs::remove_dir_all(dir);
+}

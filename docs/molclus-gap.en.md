@@ -49,15 +49,17 @@ Implemented:
 
 ### 2. `gentor` / `genmer` Generators
 
-SayukiClus does not currently generate torsion-scan conformers or
-cluster/multimer starting structures. These should not be folded into
-`run.rs`.
+SayukiClus now has a first explicit-torsion `generate gentor` prototype for
+torsion-scan starting conformers. It still does not automatically detect
+rotatable bonds or generate cluster/multimer starting structures. Generator
+logic stays outside `run.rs`.
 
 Planned:
 
 - [x] First freeze inputs, outputs, and seed behavior in
   [generator-design.zh.md](generator-design.zh.md).
-- [ ] Implement a `gentor`-like torsion generator as an independent module.
+- [x] Implement explicit-torsion `generate gentor` as an independent module.
+- [ ] Add automatic rotatable-bond detection for `generate gentor`.
 - [ ] Implement a `genmer`-like cluster assembler as an independent module.
 
 ### 3. Shermo And Free Energy

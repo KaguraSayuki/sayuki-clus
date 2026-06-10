@@ -1,0 +1,709 @@
+use crate::xyz::{read_xyz, write_xyz, Atom, Frame};
+use crate::{Result, SayukiError};
+use std::collections::{HashSet, VecDeque};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const BOND_SCALE: f64 = 1.25;
+const AXIS_EPSILON: f64 = 1.0e-10;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Torsion {
+    atoms: [usize; 4],
+}
+
+impl Torsion {
+    pub fn new_one_based(a: usize, b: usize, c: usize, d: usize) -> Result<Self> {
+        if a == 0 || b == 0 || c == 0 || d == 0 {
+            return Err(SayukiError::new(
+                "torsion atom indices are 1-based and must be positive",
+            ));
+        }
+        let atoms = [a - 1, b - 1, c - 1, d - 1];
+        let unique = atoms.iter().copied().collect::<HashSet<_>>();
+        if unique.len() != 4 {
+            return Err(SayukiError::new(format!(
+                "torsion {}-{}-{}-{} must contain four distinct atoms",
+                a, b, c, d
+            )));
+        }
+        Ok(Self { atoms })
+    }
+
+    pub fn atoms(&self) -> [usize; 4] {
+        self.atoms
+    }
+
+    pub fn one_based_label(&self) -> String {
+        format!(
+            "{}-{}-{}-{}",
+            self.atoms[0] + 1,
+            self.atoms[1] + 1,
+            self.atoms[2] + 1,
+            self.atoms[3] + 1
+        )
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct GentorOptions {
+    pub input_path: PathBuf,
+    pub output_path: PathBuf,
+    pub report_path: Option<PathBuf>,
+    pub torsions: Vec<Torsion>,
+    pub count: usize,
+    pub seed: u64,
+    pub angle_step_deg: f64,
+    pub collision_min_distance: f64,
+    pub max_attempts: Option<usize>,
+    pub dry_run: bool,
+}
+
+impl Default for GentorOptions {
+    fn default() -> Self {
+        Self {
+            input_path: PathBuf::from("input.xyz"),
+            output_path: PathBuf::from("traj.xyz"),
+            report_path: None,
+            torsions: Vec::new(),
+            count: 24,
+            seed: 1,
+            angle_step_deg: 60.0,
+            collision_min_distance: 0.75,
+            max_attempts: None,
+            dry_run: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct GentorFrameRecord {
+    pub output_index: usize,
+    pub attempt: usize,
+    pub angles_deg: Vec<f64>,
+    pub signature: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct GentorResult {
+    pub input_path: PathBuf,
+    pub output_path: PathBuf,
+    pub report_path: Option<PathBuf>,
+    pub requested_count: usize,
+    pub frame_count: usize,
+    pub attempts: usize,
+    pub rejected_collisions: usize,
+    pub rejected_duplicates: usize,
+    pub seed: u64,
+    pub angle_step_deg: f64,
+    pub collision_min_distance: f64,
+    pub torsions: Vec<Torsion>,
+    pub records: Vec<GentorFrameRecord>,
+    pub dry_run: bool,
+}
+
+pub fn parse_torsion_spec(raw: &str) -> Result<Vec<Torsion>> {
+    let normalized = raw.replace([',', ':', ';'], " ");
+    let mut torsions = Vec::new();
+    for item in normalized.split_whitespace() {
+        let parts = item
+            .split(['-', '_'])
+            .filter(|part| !part.trim().is_empty())
+            .collect::<Vec<_>>();
+        if parts.len() != 4 {
+            return Err(SayukiError::new(format!(
+                "torsion spec expects 1-2-3-4 style entries, got {}",
+                item
+            )));
+        }
+        let mut indices = [0usize; 4];
+        for (idx, part) in parts.iter().enumerate() {
+            indices[idx] = part.parse::<usize>().map_err(|_| {
+                SayukiError::new(format!(
+                    "torsion atom index expects a positive integer, got {}",
+                    part
+                ))
+            })?;
+        }
+        torsions.push(Torsion::new_one_based(
+            indices[0], indices[1], indices[2], indices[3],
+        )?);
+    }
+    if torsions.is_empty() {
+        return Err(SayukiError::new("torsion spec is empty"));
+    }
+    Ok(torsions)
+}
+
+pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
+    validate_gentor_options(options)?;
+    let frames = read_xyz(&options.input_path, None)?;
+    if frames.len() != 1 {
+        return Err(SayukiError::new(format!(
+            "generate gentor expects exactly one input frame, got {}",
+            frames.len()
+        )));
+    }
+    let base = &frames[0];
+    validate_torsions(base, &options.torsions)?;
+
+    let bins = angle_bins(options.angle_step_deg)?;
+    let max_attempts = options.max_attempts.unwrap_or_else(|| options.count * 100);
+    let bonds = infer_bonds(base);
+    let rotation_sets = options
+        .torsions
+        .iter()
+        .map(|torsion| rotating_side(base, &bonds, torsion))
+        .collect::<Result<Vec<_>>>()?;
+
+    let mut rng = DeterministicRng::new(options.seed);
+    let mut signatures = HashSet::new();
+    let mut frames_out = Vec::new();
+    let mut records = Vec::new();
+    let mut rejected_collisions = 0usize;
+    let mut rejected_duplicates = 0usize;
+    let mut attempts = 0usize;
+
+    while frames_out.len() < options.count && attempts < max_attempts {
+        attempts += 1;
+        let bins_for_frame = (0..options.torsions.len())
+            .map(|_| rng.next_usize(bins))
+            .collect::<Vec<_>>();
+        let signature = bins_for_frame
+            .iter()
+            .map(|bin| bin.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        if !signatures.insert(signature.clone()) {
+            rejected_duplicates += 1;
+            continue;
+        }
+
+        let angles_deg = bins_for_frame
+            .iter()
+            .map(|bin| *bin as f64 * options.angle_step_deg)
+            .collect::<Vec<_>>();
+        let mut candidate = base.clone();
+        for ((torsion, moving_atoms), angle) in options
+            .torsions
+            .iter()
+            .zip(rotation_sets.iter())
+            .zip(angles_deg.iter())
+        {
+            rotate_torsion(&mut candidate, torsion, moving_atoms, *angle)?;
+        }
+        if has_collision(&candidate, &bonds, options.collision_min_distance) {
+            rejected_collisions += 1;
+            continue;
+        }
+
+        let output_index = frames_out.len() + 1;
+        candidate.comment = gentor_comment(output_index, options, &angles_deg, base);
+        records.push(GentorFrameRecord {
+            output_index,
+            attempt: attempts,
+            angles_deg,
+            signature,
+        });
+        frames_out.push(candidate);
+    }
+
+    if frames_out.len() != options.count {
+        return Err(SayukiError::new(format!(
+            "generate gentor accepted {} of {} requested frame(s) after {} attempt(s); increase --max-attempts, reduce --count, or loosen --collision-min-distance",
+            frames_out.len(),
+            options.count,
+            max_attempts
+        )));
+    }
+
+    let result = GentorResult {
+        input_path: options.input_path.clone(),
+        output_path: options.output_path.clone(),
+        report_path: options.report_path.clone(),
+        requested_count: options.count,
+        frame_count: frames_out.len(),
+        attempts,
+        rejected_collisions,
+        rejected_duplicates,
+        seed: options.seed,
+        angle_step_deg: options.angle_step_deg,
+        collision_min_distance: options.collision_min_distance,
+        torsions: options.torsions.clone(),
+        records,
+        dry_run: options.dry_run,
+    };
+
+    if !options.dry_run {
+        let output_items = frames_out
+            .into_iter()
+            .map(|frame| (frame, None))
+            .collect::<Vec<_>>();
+        write_xyz(&options.output_path, &output_items)?;
+        if let Some(path) = &options.report_path {
+            write_report(path, &gentor_report_text(&result))?;
+        }
+    }
+
+    Ok(result)
+}
+
+pub fn gentor_report_text(result: &GentorResult) -> String {
+    let torsions = result
+        .torsions
+        .iter()
+        .map(Torsion::one_based_label)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut lines = vec![
+        "SayukiClus gentor report".to_string(),
+        format!("input: {}", result.input_path.display()),
+        format!("output: {}", result.output_path.display()),
+        format!("requested_frames: {}", result.requested_count),
+        format!("accepted_frames: {}", result.frame_count),
+        format!("attempts: {}", result.attempts),
+        format!("rejected_collision: {}", result.rejected_collisions),
+        format!("rejected_duplicate: {}", result.rejected_duplicates),
+        format!("seed: {}", result.seed),
+        format!("angle_step_deg: {:.6}", result.angle_step_deg),
+        format!(
+            "collision_min_distance: {:.6}",
+            result.collision_min_distance
+        ),
+        format!("torsions: {}", torsions),
+        "frames:".to_string(),
+    ];
+    for record in &result.records {
+        let angles = record
+            .angles_deg
+            .iter()
+            .map(|angle| format!("{:.6}", angle))
+            .collect::<Vec<_>>()
+            .join(",");
+        lines.push(format!(
+            "  frame={} attempt={} signature={} angles_deg={}",
+            record.output_index, record.attempt, record.signature, angles
+        ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn write_report(path: &Path, text: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    fs::write(path, text)?;
+    Ok(())
+}
+
+fn validate_gentor_options(options: &GentorOptions) -> Result<()> {
+    if options.torsions.is_empty() {
+        return Err(SayukiError::new(
+            "generate gentor requires at least one --torsion 1-2-3-4",
+        ));
+    }
+    if options.count == 0 {
+        return Err(SayukiError::new("--count must be greater than zero"));
+    }
+    if !options.collision_min_distance.is_finite() || options.collision_min_distance < 0.0 {
+        return Err(SayukiError::new(
+            "--collision-min-distance must be a non-negative number",
+        ));
+    }
+    let bins = angle_bins(options.angle_step_deg)?;
+    let mut combinations = 1usize;
+    for _ in &options.torsions {
+        combinations = combinations.saturating_mul(bins);
+    }
+    if options.count > combinations {
+        return Err(SayukiError::new(format!(
+            "--count {} exceeds {} unique torsion angle combination(s) from --angle-step {}",
+            options.count, combinations, options.angle_step_deg
+        )));
+    }
+    if let Some(max_attempts) = options.max_attempts {
+        if max_attempts < options.count {
+            return Err(SayukiError::new(
+                "--max-attempts must be at least as large as --count",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_torsions(frame: &Frame, torsions: &[Torsion]) -> Result<()> {
+    for torsion in torsions {
+        for index in torsion.atoms {
+            if index >= frame.atoms.len() {
+                return Err(SayukiError::new(format!(
+                    "torsion {} references atom {}, but input has only {} atom(s)",
+                    torsion.one_based_label(),
+                    index + 1,
+                    frame.atoms.len()
+                )));
+            }
+        }
+        let axis = vector_between(
+            &frame.atoms[torsion.atoms[1]],
+            &frame.atoms[torsion.atoms[2]],
+        );
+        if norm(axis) < AXIS_EPSILON {
+            return Err(SayukiError::new(format!(
+                "torsion {} has a zero-length central axis",
+                torsion.one_based_label()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn angle_bins(angle_step_deg: f64) -> Result<usize> {
+    if !angle_step_deg.is_finite() || angle_step_deg <= 0.0 || angle_step_deg > 360.0 {
+        return Err(SayukiError::new(
+            "--angle-step must be a number in the range (0, 360]",
+        ));
+    }
+    let bins = (360.0 / angle_step_deg).round();
+    if bins < 1.0 || (bins * angle_step_deg - 360.0).abs() > 1.0e-6 {
+        return Err(SayukiError::new(
+            "--angle-step must divide 360 degrees exactly, e.g. 60, 90, 120, or 180",
+        ));
+    }
+    Ok(bins as usize)
+}
+
+fn gentor_comment(
+    index: usize,
+    options: &GentorOptions,
+    angles_deg: &[f64],
+    base: &Frame,
+) -> String {
+    let torsions = options
+        .torsions
+        .iter()
+        .map(Torsion::one_based_label)
+        .collect::<Vec<_>>()
+        .join(",");
+    let angles = angles_deg
+        .iter()
+        .map(|angle| format!("{:.6}", angle))
+        .collect::<Vec<_>>()
+        .join(",");
+    let spin_prefix = base
+        .charge
+        .zip(base.multiplicity)
+        .map(|(charge, multiplicity)| format!("{} {} ", charge, multiplicity))
+        .unwrap_or_default();
+    let original_comment = if base.comment.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            " original_comment='{}'",
+            base.comment.trim().replace('\'', "\\'")
+        )
+    };
+    format!(
+        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_torsions='{}' gentor_angles='{}'{}",
+        spin_prefix,
+        index,
+        options.seed,
+        options.angle_step_deg,
+        options.collision_min_distance,
+        torsions,
+        angles,
+        original_comment
+    )
+}
+
+fn infer_bonds(frame: &Frame) -> Vec<HashSet<usize>> {
+    let mut bonds = vec![HashSet::new(); frame.atoms.len()];
+    for left in 0..frame.atoms.len() {
+        for right in (left + 1)..frame.atoms.len() {
+            let cutoff = (covalent_radius(&frame.atoms[left].symbol)
+                + covalent_radius(&frame.atoms[right].symbol))
+                * BOND_SCALE;
+            if distance(&frame.atoms[left], &frame.atoms[right]) <= cutoff {
+                bonds[left].insert(right);
+                bonds[right].insert(left);
+            }
+        }
+    }
+    bonds
+}
+
+fn rotating_side(frame: &Frame, bonds: &[HashSet<usize>], torsion: &Torsion) -> Result<Vec<usize>> {
+    let [_, b, c, d] = torsion.atoms;
+    let mut visited = vec![false; frame.atoms.len()];
+    let mut queue = VecDeque::new();
+    visited[b] = true;
+    visited[c] = true;
+    queue.push_back(c);
+
+    while let Some(atom) = queue.pop_front() {
+        for &next in &bonds[atom] {
+            if !visited[next] {
+                visited[next] = true;
+                queue.push_back(next);
+            }
+        }
+    }
+
+    if !visited[d] {
+        return Err(SayukiError::new(format!(
+            "torsion {} side atom {} is not connected to the rotating side; check the input geometry or torsion list",
+            torsion.one_based_label(),
+            d + 1
+        )));
+    }
+
+    Ok(visited
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, is_moving)| is_moving.then_some(idx))
+        .collect())
+}
+
+fn rotate_torsion(
+    frame: &mut Frame,
+    torsion: &Torsion,
+    moving_atoms: &[usize],
+    angle_deg: f64,
+) -> Result<()> {
+    let [_, b, c, _] = torsion.atoms;
+    let origin = point(&frame.atoms[b]);
+    let axis = vector_between(&frame.atoms[b], &frame.atoms[c]);
+    let axis_norm = norm(axis);
+    if axis_norm < AXIS_EPSILON {
+        return Err(SayukiError::new(format!(
+            "torsion {} has a zero-length central axis",
+            torsion.one_based_label()
+        )));
+    }
+    let unit = [
+        axis[0] / axis_norm,
+        axis[1] / axis_norm,
+        axis[2] / axis_norm,
+    ];
+    let angle_rad = angle_deg.to_radians();
+    let cos = angle_rad.cos();
+    let sin = angle_rad.sin();
+
+    for &idx in moving_atoms {
+        let atom = &frame.atoms[idx];
+        let p = [atom.x - origin[0], atom.y - origin[1], atom.z - origin[2]];
+        let cross = cross(unit, p);
+        let dot = dot(unit, p);
+        let rotated = [
+            p[0] * cos + cross[0] * sin + unit[0] * dot * (1.0 - cos),
+            p[1] * cos + cross[1] * sin + unit[1] * dot * (1.0 - cos),
+            p[2] * cos + cross[2] * sin + unit[2] * dot * (1.0 - cos),
+        ];
+        frame.atoms[idx].x = origin[0] + rotated[0];
+        frame.atoms[idx].y = origin[1] + rotated[1];
+        frame.atoms[idx].z = origin[2] + rotated[2];
+    }
+    Ok(())
+}
+
+fn has_collision(frame: &Frame, bonds: &[HashSet<usize>], min_distance: f64) -> bool {
+    if min_distance <= 0.0 {
+        return false;
+    }
+    for (left, bonded) in bonds.iter().enumerate().take(frame.atoms.len()) {
+        for right in (left + 1)..frame.atoms.len() {
+            if bonded.contains(&right) {
+                continue;
+            }
+            if distance(&frame.atoms[left], &frame.atoms[right]) < min_distance {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn covalent_radius(symbol: &str) -> f64 {
+    match symbol.trim().to_ascii_uppercase().as_str() {
+        "H" => 0.31,
+        "B" => 0.84,
+        "C" => 0.76,
+        "N" => 0.71,
+        "O" => 0.66,
+        "F" => 0.57,
+        "P" => 1.07,
+        "S" => 1.05,
+        "CL" => 1.02,
+        "BR" => 1.20,
+        "I" => 1.39,
+        _ => 0.77,
+    }
+}
+
+fn distance(left: &Atom, right: &Atom) -> f64 {
+    let dx = left.x - right.x;
+    let dy = left.y - right.y;
+    let dz = left.z - right.z;
+    (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+fn point(atom: &Atom) -> [f64; 3] {
+    [atom.x, atom.y, atom.z]
+}
+
+fn vector_between(left: &Atom, right: &Atom) -> [f64; 3] {
+    [right.x - left.x, right.y - left.y, right.z - left.z]
+}
+
+fn dot(left: [f64; 3], right: [f64; 3]) -> f64 {
+    left[0] * right[0] + left[1] * right[1] + left[2] * right[2]
+}
+
+fn cross(left: [f64; 3], right: [f64; 3]) -> [f64; 3] {
+    [
+        left[1] * right[2] - left[2] * right[1],
+        left[2] * right[0] - left[0] * right[2],
+        left[0] * right[1] - left[1] * right[0],
+    ]
+}
+
+fn norm(vector: [f64; 3]) -> f64 {
+    dot(vector, vector).sqrt()
+}
+
+struct DeterministicRng {
+    state: u64,
+}
+
+impl DeterministicRng {
+    fn new(seed: u64) -> Self {
+        let state = if seed == 0 {
+            0x9e37_79b9_7f4a_7c15
+        } else {
+            seed
+        };
+        Self { state }
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let mut x = self.state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.state = x;
+        x
+    }
+
+    fn next_usize(&mut self, upper: usize) -> usize {
+        (self.next_u64() % upper as u64) as usize
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_path(name: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "sayuki-clus-gentor-{}-{}-{}",
+            std::process::id(),
+            stamp,
+            name
+        ))
+    }
+
+    fn chain_xyz() -> &'static str {
+        "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\n"
+    }
+
+    #[test]
+    fn parses_torsion_specs() {
+        let torsions = parse_torsion_spec("1-2-3-4, 5_6_7_8").unwrap();
+        assert_eq!(torsions.len(), 2);
+        assert_eq!(torsions[0].atoms(), [0, 1, 2, 3]);
+        assert_eq!(torsions[1].one_based_label(), "5-6-7-8");
+        assert!(parse_torsion_spec("1-2-3").is_err());
+        assert!(parse_torsion_spec("1-2-2-4").is_err());
+    }
+
+    #[test]
+    fn gentor_generates_reproducible_frames_and_report() {
+        let input = temp_path("input.xyz");
+        let output = temp_path("traj.xyz");
+        let report = temp_path("gentor.txt");
+        fs::write(&input, chain_xyz()).unwrap();
+        let options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            torsions: parse_torsion_spec("1-2-3-4").unwrap(),
+            count: 3,
+            seed: 42,
+            angle_step_deg: 90.0,
+            collision_min_distance: 0.6,
+            max_attempts: Some(100),
+            dry_run: false,
+        };
+        let result = run_gentor(&options).unwrap();
+        assert_eq!(result.frame_count, 3);
+        assert!(result.attempts >= 3);
+        let frames = read_xyz(&output, None).unwrap();
+        assert_eq!(frames.len(), 3);
+        assert_eq!(frames[0].charge, Some(0));
+        assert_eq!(frames[0].multiplicity, Some(1));
+        assert_eq!(
+            frames[0]
+                .atoms
+                .iter()
+                .map(|atom| atom.symbol.as_str())
+                .collect::<Vec<_>>(),
+            ["C", "C", "C", "C"]
+        );
+        assert!(frames[0].comment.contains("generator=gentor"));
+        assert!(frames[0].comment.contains("gentor_torsions='1-2-3-4'"));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains("SayukiClus gentor report"));
+        assert!(report_text.contains("accepted_frames: 3"));
+
+        let repeat = temp_path("repeat.xyz");
+        let mut repeat_options = options;
+        repeat_options.output_path = repeat.clone();
+        repeat_options.report_path = None;
+        run_gentor(&repeat_options).unwrap();
+        assert_eq!(
+            fs::read_to_string(output).unwrap(),
+            fs::read_to_string(&repeat).unwrap()
+        );
+        let _ = fs::remove_file(input);
+        let _ = fs::remove_file(repeat);
+        let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn gentor_dry_run_does_not_write_outputs() {
+        let input = temp_path("input.xyz");
+        let output = temp_path("dry-traj.xyz");
+        fs::write(&input, chain_xyz()).unwrap();
+        let options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            torsions: parse_torsion_spec("1-2-3-4").unwrap(),
+            count: 2,
+            seed: 7,
+            angle_step_deg: 180.0,
+            dry_run: true,
+            ..GentorOptions::default()
+        };
+        let result = run_gentor(&options).unwrap();
+        assert_eq!(result.frame_count, 2);
+        assert!(!output.exists());
+        let _ = fs::remove_file(input);
+    }
+}

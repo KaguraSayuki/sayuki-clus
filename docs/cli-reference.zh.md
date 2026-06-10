@@ -38,6 +38,7 @@
 | `init` | 写入起始任务文件 | template 名 | `sayuki.toml` | 想从配置模板开始，而不是手写长 CLI 命令。 |
 | `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化或 CREST 采样。 |
 | `script` | 写入 Linux/POSIX wrapper 脚本 | 任务文件 | shell 脚本 | 想把 `workflow --config` 固定成一个项目命令。 |
+| `generate` | 生成初始结构 | `input.xyz` | `traj.xyz` | 想在 `run` 前得到可复现的 Molclus `gentor` 风格初始构象。 |
 | `isostat` | 对构象集合聚类、排序、筛选 | `isomers.xyz` | `cluster.xyz` | 已经有优化或采样后的 multi-frame XYZ。 |
 | `thermo` | 写回热化学标签 | ORCA/Gaussian 频率 XYZ/log | `isomers.free-energy.xyz` | 需要内置的第一版 Shermo-like RRHO/qRRHO 自由能回写。 |
 | `run` | 对每个 XYZ frame 跑一次外部程序 | `traj.xyz` | `isomers.xyz` | 逐帧调用 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE 或自定义命令。 |
@@ -135,6 +136,43 @@ SAYUKICLUS_SKIP_DOCTOR=1 ./run-sayuki.sh --dry-run
 | `--force` | false | 覆盖已有脚本。 | 只在确认本地修改不需要保留后使用。 |
 | `--print`, `--stdout` | false | 只打印脚本，不写文件。 | 预览或交给其他工具处理。 |
 | `--no-doctor` | false | 生成脚本时不包含严格 doctor 预检查。 | 小型本地 smoke 或特殊环境下使用。 |
+
+## `generate`
+
+`generate` 用来在昂贵的后端计算前生成初始 multi-frame XYZ。当前第一版子命令
+是 `gentor`：一个小型 Molclus 风格扭转构象生成器，只使用用户显式给出的 torsion
+列表。它不会调用 xTB、ORCA、Gaussian、CREST 或 ASE；生成的 `traj.xyz` 后续交
+给 `run` 或 `workflow --source run`。
+
+```bash
+sayukiclus generate gentor \
+  -i input.xyz \
+  -o traj.xyz \
+  --torsion 1-2-3-4 \
+  --torsion 5-6-7-8 \
+  --count 24 \
+  --seed 1 \
+  --report gentor-report.txt
+```
+
+`gentor` 目前要求输入是单帧 XYZ。原子编号为 1-based。每个 torsion 的第二、
+第三个原子是中心键；SayukiClus 会从输入几何推断一个简单共价图，并旋转包含第
+四个原子的那一侧。环体系处理、自动识别可旋转键和 `genmer` 片段装配仍是后续
+工作。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `-i`, `--input <PATH>` | `input.xyz` | 单帧起始结构。 | 使用原子顺序已经整理好的大致合理 3D 结构。 |
+| `-o`, `--output <PATH>` | `traj.xyz` | 生成的 multi-frame XYZ。 | 交给 `run`、xTB 预筛或其他 workflow 阶段。 |
+| `--torsion <A-B-C-D>`, `--torsions` | 必填 | 显式 1-based torsion；可重复，也可传逗号分隔列表。 | 从 Molclus/gentor 教程或自己的化学判断列出关键转子。 |
+| `--count <N>`, `-n`, `--frames` | `24` | 要写出的 accepted frame 数。 | 服务器 smoke 用小值；正式预筛前再增加。 |
+| `--seed <N>` | `1` | 确定性随机种子。 | 报告中记录，方便 replay。 |
+| `--angle-step <DEG>` | `60` | 扭转角网格步长，必须能整除 360。 | 粗到细可用 `120`、`90` 或 `60`。 |
+| `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | 非键合原子对距离低于该值时丢弃；键合对忽略。 | 想要更干净初始结构时调大，张力体系可调小。 |
+| `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 碰撞过滤丢弃太多时增加。 |
+| `--report <PATH>` | 无 | 写入 seed、torsion、尝试次数和接受角度。 | 正式可复现输入建议开启。 |
+| `--dry-run` | false | 验证和计划，不写输出。 | 检查 torsion 列表和碰撞阈值。 |
+| `-q`, `--quiet` | false | 不打印摘要。 | 批处理脚本。 |
 
 ## `isostat`
 

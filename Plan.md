@@ -41,8 +41,9 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   keep Shermo as an external comparison/companion until real cases,
   more specialized standard-state variants, and ensemble behavior are
   validated.
-- [ ] Molclus `gentor`/`genmer`-like structure generators remain deferred;
-  they should be independent generator modules, not bolted onto `run.rs`.
+- [x] First Molclus `gentor`-like explicit torsion generator exists as
+  `sayukiclus generate gentor`; automatic rotor detection and `genmer` remain
+  deferred independent generator work.
 - [x] Phase 6 MLFF backend work has started. The current order is a generic
   ASE bridge first, an ASE-MD sampling bridge second, and MAPLE later after
   its early active development settles.
@@ -201,14 +202,16 @@ Current next target:
 - [ ] Do not treat `--energy-regex` as a Shermo replacement. It can select a
   number from a backend log, but it does not define the thermochemical model
   behind that number.
-- [ ] Molclus `gentor`-like torsion/rotor conformer generation is deferred.
-  It should become a standalone generator module after the runner, sampler, and
-  sorter are stable.
+- [x] Molclus `gentor`-like explicit torsion conformer generation has a first
+  standalone `generate gentor` implementation with fixed seed replay, collision
+  filtering, `traj.xyz`, and report output.
 - [ ] Molclus `genmer`-like multimer/cluster assembly is deferred. It should
   become a standalone generator module with its own placement, collision,
   symmetry, and randomization controls.
-- [ ] Add example-driven specifications for both generator families before
-  implementing them; do not fold them into `run.rs` or `sample.rs`.
+- [ ] Add automatic rotatable-bond detection for `generate gentor`; keep the
+  current explicit torsion list path as the reproducible base behavior.
+- [ ] Add example-driven specifications for remaining generator work before
+  implementing it; do not fold it into `run.rs` or `sample.rs`.
 
 ## Remaining Phases
 
@@ -518,8 +521,10 @@ sayukiclus isostat --mode cregen
   Shermo reproduction becomes a supported goal.
 - [x] Write a `gentor`-like generator design document.
 - [x] Write a `genmer`-like generator design document.
-- [ ] Implement these only after the current CREST/backend/release path is
-  stable and real server validation has started.
+- [x] Implement first explicit-torsion `sayukiclus generate gentor` prototype
+  after the dopamine CREST/backend/server validation work started.
+- [ ] Implement automatic rotatable-bond detection and `genmer` only after the
+  current explicit generator path has production feedback.
 
 ### Short-Term Plan: Shermo Alignment And Standard Route
 
@@ -536,9 +541,10 @@ sayukiclus isostat --mode cregen
 - [x] P3: Add smoother standard-route recipes or templates for
   Gaussian optfreq -> ORCA single-point -> `thermo combine` ->
   `isostat --energy-key G`.
-- [ ] P4: After the thermochemistry route is tighter, return to the remaining
-  real-server ASE smoke and then the deferred `gentor`/`genmer` generator
-  modules.
+- [x] P4a: Add first standalone `generate gentor` prototype for explicit torsion
+  lists, fixed seeds, collision filtering, `traj.xyz`, and report output.
+- [ ] P4b: Return to real-server ASE smoke and then continue generator work with
+  automatic rotatable-bond detection and `genmer`.
 
 ## Test Plan
 

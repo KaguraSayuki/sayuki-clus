@@ -1,16 +1,18 @@
 # gentor / genmer 风格生成器设计草案
 
-更新日期：2026-06-08。
+更新日期：2026-06-10。
 
-本阶段不实现生成器代码，只先固定边界。生成器应该是独立模块，不能塞进
-`run.rs` 或 backend adapter。
+生成器应该是独立模块，不能塞进 `run.rs` 或 backend adapter。第一版显式
+torsion 的 `generate gentor` 已实现；后续仍按本文件边界推进自动转子识别和
+`genmer`。
 
 ## 总目标
 
-- [ ] `gentor`-like：从单个分子或片段生成初始构象集合。
+- [x] `gentor`-like：从单个分子或片段生成初始构象集合，v1 支持显式 torsion
+  列表。
 - [ ] `genmer`-like：从多个片段生成团簇、多聚体、主客体或溶剂化初始结构。
-- [ ] 输出统一为 multi-frame `traj.xyz`，交给 `run`、`sample` 或 `isostat`。
-- [ ] 所有随机过程必须支持固定 seed，保证任务可复现。
+- [x] 输出统一为 multi-frame `traj.xyz`，交给 `run`、`sample` 或 `isostat`。
+- [x] 已实现的随机过程必须支持固定 seed，保证任务可复现。
 
 ## 非目标
 
@@ -23,27 +25,42 @@
 
 候选输入：
 
-- [ ] `input.xyz`
-- [ ] 可选 torsion 列表，例如 `1-2-3-4`
-- [ ] 每个 torsion 的角度步长或候选角度
+- [x] `input.xyz`
+- [x] 显式 torsion 列表，例如 `1-2-3-4`
+- [x] 每个 torsion 的角度步长
 - [ ] 原子冻结/排除列表
-- [ ] 最大 frame 数
-- [ ] 随机 seed
-- [ ] 碰撞阈值
+- [x] 最大 frame 数
+- [x] 随机 seed
+- [x] 碰撞阈值
 
 候选输出：
 
-- [ ] `traj.xyz`
-- [ ] `generator-report.txt`
-- [ ] comment 中记录 `source=gentor-like`、`seed`、`torsion_id`、`angle`
+- [x] `traj.xyz`
+- [x] `generator-report.txt`
+- [x] comment 中记录 `generator=gentor`、`seed`、`gentor_torsions`、
+  `gentor_angles`
+
+当前 CLI：
+
+```bash
+sayukiclus generate gentor \
+  -i input.xyz \
+  -o traj.xyz \
+  --torsion 1-2-3-4 \
+  --count 24 \
+  --seed 1 \
+  --angle-step 60 \
+  --collision-min-distance 0.75 \
+  --report gentor-report.txt
+```
 
 需要解决的问题：
 
 - [ ] 自动识别可旋转键。
 - [ ] 处理环、共轭键、酰胺键和金属配位。
-- [ ] 去掉明显碰撞结构。
+- [x] 第一版按非键合原子最短距离去掉明显碰撞结构。
 - [ ] 生成后做轻量去重，避免把重复结构交给昂贵优化。
-- [ ] 保持原子顺序不变。
+- [x] 保持原子顺序不变。
 
 ## `genmer`-like 团簇装配
 
@@ -91,9 +108,9 @@ sayukiclus generate genmer --fragment a.xyz --fragment b.xyz -o traj.xyz --seed 
 
 ## 实现顺序
 
-- [ ] Phase G1：只支持用户显式 torsion 列表的 `gentor` prototype。
+- [x] Phase G1：只支持用户显式 torsion 列表的 `gentor` prototype。
 - [ ] Phase G2：加入自动 rotatable bond detection。
-- [ ] Phase G3：加入 collision filter 和轻量距离指纹去重。
+- [ ] Phase G3：加入轻量距离指纹去重。
 - [ ] Phase G4：实现单中心多片段 `genmer` prototype。
 - [ ] Phase G5：加入多片段数量约束、seed replay 和 assembly report。
 - [ ] Phase G6：和 `workflow` 连接为 `generate -> run -> isostat`。

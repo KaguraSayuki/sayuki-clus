@@ -1,5 +1,6 @@
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{doctor_table, run_doctor, strict_result, DoctorOptions};
+use sayuki_clus::generate::{gentor_report_text, parse_torsion_spec, run_gentor, GentorOptions};
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_isostat_mode, run_isostat, summary_table,
@@ -30,7 +31,7 @@ use std::path::PathBuf;
 
 fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  init      Write a starter sayuki.toml task file\n  recipe   List and write named workflow recipes\n  script   Write Linux/POSIX workflow wrapper scripts\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nCOMMANDS:\n  init      Write a starter sayuki.toml task file\n  recipe   List and write named workflow recipes\n  script   Write Linux/POSIX workflow wrapper scripts\n  generate  Generate initial traj.xyz structures\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  workflow  Run a source pipeline and then isostat in one step\n  inspect   Inspect a .sayukiclus run directory\n  doctor    Check server environment and planned backend commands\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -115,13 +116,25 @@ fn print_init_help() {
 
 fn print_recipe_help() {
     println!(
-        "USAGE:\n  sayukiclus recipe <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  list                    List available recipes\n  write <NAME>            Write a recipe task file\n\nWRITE OPTIONS:\n  -o, --output <PATH>     Output config path [default: <recipe>.toml]\n      --force             Overwrite an existing output file\n      --print             Print recipe to stdout instead of writing a file\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus recipe list\n  sayukiclus recipe write xtb-preopt\n  sayukiclus recipe write crest-sample\n  sayukiclus recipe write orca-opt\n  sayukiclus recipe write orca-sp\n  sayukiclus recipe write orca-freq\n  sayukiclus recipe write final-free-energy\n  sayukiclus recipe write xtb-preopt -o xtb.toml\n  sayukiclus recipe write xtb-preopt --print"
+        "USAGE:\n  sayukiclus recipe <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  list                    List available recipes\n  write <NAME>            Write a recipe task file\n\nWRITE OPTIONS:\n  -o, --output <PATH>     Output config path [default: <recipe>.toml]\n      --force             Overwrite an existing output file\n      --print             Print recipe to stdout instead of writing a file\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus recipe list\n  sayukiclus recipe write xtb-preopt\n  sayukiclus recipe write crest-sample\n  sayukiclus recipe write orca-opt\n  sayukiclus recipe write orca-sp\n  sayukiclus recipe write orca-freq\n  sayukiclus recipe write gaussian-optfreq\n  sayukiclus recipe write orca-final-sp\n  sayukiclus recipe write final-free-energy\n  sayukiclus recipe write standard-free-energy\n  sayukiclus recipe write xtb-preopt -o xtb.toml\n  sayukiclus recipe write xtb-preopt --print"
     );
 }
 
 fn print_script_help() {
     println!(
         "USAGE:\n  sayukiclus script <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  write                   Write a Linux/POSIX workflow wrapper script\n\nWRITE OPTIONS:\n      --config <PATH>     Task file used by the wrapper [default: sayuki.toml]\n  -o, --output <PATH>     Output script path [default: run-sayuki.sh]\n      --force             Overwrite an existing output file\n      --print             Print script to stdout instead of writing a file\n      --no-doctor         Do not include a strict doctor preflight in the script\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus script write --config sayuki.toml --output run-sayuki.sh\n  sayukiclus script write --config xtb-preopt.toml -o run-xtb.sh\n  SAYUKICLUS_SKIP_DOCTOR=1 ./run-sayuki.sh --dry-run"
+    );
+}
+
+fn print_generate_help() {
+    println!(
+        "USAGE:\n  sayukiclus generate <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  gentor                  Generate torsion conformers from an explicit torsion list\n\nEXAMPLES:\n  sayukiclus generate gentor -i input.xyz -o traj.xyz --torsion 1-2-3-4 --count 24 --seed 1\n  sayukiclus generate gentor -i input.xyz --torsion 1-2-3-4 --torsion 5-6-7-8 --report gentor.txt"
+    );
+}
+
+fn print_gentor_help() {
+    println!(
+        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -165,6 +178,11 @@ fn parse_f64(raw: &str, name: &str) -> Result<f64> {
 
 fn parse_usize(raw: &str, name: &str) -> Result<usize> {
     raw.parse::<usize>()
+        .map_err(|_| SayukiError::new(format!("{} expects an integer, got {}", name, raw)))
+}
+
+fn parse_u64(raw: &str, name: &str) -> Result<u64> {
+    raw.parse::<u64>()
         .map_err(|_| SayukiError::new(format!("{} expects an integer, got {}", name, raw)))
 }
 
@@ -1658,6 +1676,89 @@ fn parse_script_write_args(args: &[String]) -> Result<ScriptWriteOptions> {
     Ok(options)
 }
 
+enum GenerateCommand {
+    Gentor(GentorOptions),
+}
+
+fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> {
+    let mut options = GentorOptions::default();
+    let mut quiet = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_gentor_help();
+                std::process::exit(0);
+            }
+            "-i" | "--input" => {
+                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+            }
+            "-o" | "--output" => {
+                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--torsion" | "--torsions" => {
+                let mut parsed = parse_torsion_spec(&parse_value(args, &mut index, "--torsion")?)?;
+                options.torsions.append(&mut parsed);
+            }
+            "--count" | "-n" | "--frames" => {
+                options.count = parse_usize(&parse_value(args, &mut index, "--count")?, "--count")?
+            }
+            "--seed" => {
+                options.seed = parse_u64(&parse_value(args, &mut index, "--seed")?, "--seed")?
+            }
+            "--angle-step" | "--step" | "--grid" => {
+                options.angle_step_deg = parse_f64(
+                    &parse_value(args, &mut index, "--angle-step")?,
+                    "--angle-step",
+                )?
+            }
+            "--collision-min-distance" | "--collision" | "--min-distance" => {
+                options.collision_min_distance = parse_f64(
+                    &parse_value(args, &mut index, "--collision-min-distance")?,
+                    "--collision-min-distance",
+                )?
+            }
+            "--max-attempts" | "--attempts" => {
+                options.max_attempts = Some(parse_usize(
+                    &parse_value(args, &mut index, "--max-attempts")?,
+                    "--max-attempts",
+                )?)
+            }
+            "--report" | "--report-output" => {
+                options.report_path =
+                    Some(PathBuf::from(parse_value(args, &mut index, "--report")?))
+            }
+            "--dry-run" => options.dry_run = true,
+            "-q" | "--quiet" => quiet = true,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown generate gentor option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    Ok((options, quiet))
+}
+
+fn parse_generate_args(args: &[String]) -> Result<(GenerateCommand, bool)> {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print_generate_help();
+        std::process::exit(0);
+    }
+    match args[0].as_str() {
+        "gentor" | "torsion" | "torsions" => {
+            let (options, quiet) = parse_generate_gentor_args(&args[1..])?;
+            Ok((GenerateCommand::Gentor(options), quiet))
+        }
+        other => Err(SayukiError::new(format!(
+            "unknown generate subcommand: {}",
+            other
+        ))),
+    }
+}
+
 enum ThermoCommand {
     Compute(ThermoOptions),
     Import(ThermoImportOptions),
@@ -2040,6 +2141,52 @@ fn cmd_script(args: &[String]) -> Result<()> {
             other
         ))),
     }
+}
+
+fn cmd_generate(args: &[String]) -> Result<()> {
+    let (command, quiet) = parse_generate_args(args)?;
+    match command {
+        GenerateCommand::Gentor(options) => {
+            let result = run_gentor(&options)?;
+            if !quiet {
+                let torsions = result
+                    .torsions
+                    .iter()
+                    .map(|torsion| torsion.one_based_label())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                println!(
+                    "Gentor generated {} frame(s) from {}",
+                    result.frame_count,
+                    result.input_path.display()
+                );
+                println!("Torsions: {}", torsions);
+                println!(
+                    "Seed: {}, angle_step={} deg, collision_min_distance={} Angstrom",
+                    result.seed, result.angle_step_deg, result.collision_min_distance
+                );
+                println!(
+                    "Attempts: {}, rejected_collision={}, rejected_duplicate={}",
+                    result.attempts, result.rejected_collisions, result.rejected_duplicates
+                );
+                if result.dry_run {
+                    println!(
+                        "Dry run only; gentor output would write {}",
+                        result.output_path.display()
+                    );
+                    if result.report_path.is_some() {
+                        print!("{}", gentor_report_text(&result));
+                    }
+                } else {
+                    println!("Wrote {}", result.output_path.display());
+                    if let Some(path) = result.report_path {
+                        println!("Wrote report {}", path.display());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn cmd_thermo(args: &[String]) -> Result<()> {
@@ -2557,6 +2704,7 @@ fn run() -> Result<()> {
         "init" => cmd_init(&args[1..]),
         "recipe" => cmd_recipe(&args[1..]),
         "script" => cmd_script(&args[1..]),
+        "generate" | "gen" => cmd_generate(&args[1..]),
         "isostat" => cmd_isostat(&args[1..]),
         "thermo" | "shermo" => cmd_thermo(&args[1..]),
         "run" => cmd_run(&args[1..]),

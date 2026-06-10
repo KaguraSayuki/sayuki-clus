@@ -26,6 +26,24 @@ For an installed release binary, use `sayukiclus` directly.
 - Energy threshold: `0.25 kcal/mol`
 - Temperature: `298.15 K`
 
+## generate
+
+Generate a reproducible torsion seed ensemble before frame jobs:
+
+```bash
+sayukiclus generate gentor \
+  -i input.xyz \
+  -o traj.xyz \
+  --torsion 1-2-3-4 \
+  --count 24 \
+  --seed 1 \
+  --report gentor-report.txt
+```
+
+`generate gentor` currently requires explicit 1-based torsion lists. It writes
+`traj.xyz` for `run` or `workflow --source run`; automatic rotor detection and
+`genmer` fragment assembly are still separate future work.
+
 ## isostat
 
 Deduplicate and sort optimized structures:
