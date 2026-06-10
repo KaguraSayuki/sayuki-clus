@@ -329,7 +329,7 @@ fn cli_doctor_project_checks_stage_links() {
     assert!(stdout.contains("stage:gaussian-optfreq"));
     assert!(stdout.contains("input linked from earlier stage"));
     assert!(stdout.contains("gaussian template file"));
-    assert!(stdout.contains("Gaussian %NProcShared uses {nprocshared} = 24"));
+    assert!(stdout.contains("Gaussian %NProc uses template core placeholder = 24"));
     assert!(stdout.contains("Gaussian %Mem=240GB is within scheduler memory 240G"));
     assert!(stdout.contains("stage:combine-free-energy"));
     assert!(stdout.contains("corrections linked from earlier stage"));
@@ -366,8 +366,42 @@ fn cli_doctor_project_fails_on_template_resource_mismatch() {
         .unwrap();
     assert!(!doctor.status.success());
     let stdout = String::from_utf8_lossy(&doctor.stdout);
-    assert!(stdout.contains("Gaussian template literal %NProcShared=4 differs"));
+    assert!(stdout.contains("Gaussian template literal %NProc=4 differs"));
     assert!(stdout.contains("Gaussian template literal %Mem=8GB differs"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_accepts_common_gaussian_link0_prefixes() {
+    let dir = temp_dir("cli-doctor-project-gaussian-prefixes");
+    fs::create_dir_all(dir.join("templates")).unwrap();
+    fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"gaussian-prefixes\"\n\n[stage.gaussian]\ncommand = \"workflow\"\nconfig = \"gaussian.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("templates/common.gjf"),
+        "%nproc 8\n%mem 16GB\n#p opt freq pbe1pbe genecp em=gd3bj\n\ncommon\n\n{charge} {multiplicity}\n{coordinates}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("gaussian.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[resources.gaussian]\ncores_per_job = 8\nmemory_per_job = \"16GB\"\n\n[run]\ninput = \"input.xyz\"\nbackend = \"gaussian\"\nworkdir = \".sayukiclus/g16\"\n\n[gaussian]\ntemplate = \"templates/common.gjf\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("Gaussian template literal %NProc=8 matches config"));
+    assert!(stdout.contains("Gaussian template uses literal %Mem=16GB"));
+    assert!(stdout.contains("Gaussian %Mem=16GB is within scheduler memory 16GB"));
     let _ = fs::remove_dir_all(dir);
 }
 

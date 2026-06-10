@@ -590,7 +590,7 @@ for temporarily changing the route, resources, or checkpoint policy.
 | `--gaussian-link0 <TEXT>` | empty | Extra raw Link 0 lines. | Add `%OldChk`, `%RWF`, `%NoSave`, or site-specific controls. |
 | `--gaussian-extra-section <TEXT>`, `--gaussian-extra-sections` | empty | Extra sections after coordinates. | Use for modredundant constraints, basis/ECP blocks, or scan definitions. |
 | `--gaussian-mem <SIZE>` | none | Write `%Mem=SIZE`. | Use server allocation, e.g. `8GB`. |
-| `--gaussian-nprocshared <N>`, `--gaussian-nproc`, `--gaussian-parallel` | none | Write `%NProcShared=N`. Must be positive. | Coordinate with `--jobs` and scheduler cores. |
+| `--gaussian-nprocshared <N>`, `--gaussian-nproc`, `--gaussian-parallel` | none | Write `%NProcShared=N` in generated inputs; templates may use `%NProc` or `%NProcShared`. Must be positive. | Coordinate with `--jobs` and scheduler cores. |
 | `--gaussian-chk <PATH>` | `gaussian.chk` | Write `%Chk=PATH`. | Keep checkpoint files for restart, frequency, or orbital analysis. |
 | `--gaussian-no-chk` | false | Do not write `%Chk`. | Use when scratch policy forbids keeping chk files. |
 
@@ -818,6 +818,6 @@ unsupported or misconfigured backend options are caught during planning. Use
 `--config sayuki.toml --strict` for one-stage config/input checks, and
 `--project --strict` for multi-stage projects. Project checks recognize
 intermediate files produced by earlier stages and report OK/WARN/FAIL for
-Gaussian `%NProcShared/%Mem` and ORCA `%pal/%maxcore`. It does not replace small
+Gaussian `%NProc/%NProcShared/%Mem` and ORCA `%pal/%maxcore`. It does not replace small
 real smoke jobs, because convergence still depends on the system and backend
 settings.

@@ -3815,6 +3815,12 @@ fn check_gaussian_resource_settings(
     if let Some(template) = template.as_deref() {
         check_gaussian_nproc_template(stage, options, template, checks);
         check_gaussian_mem_template(stage, options, template, checks);
+        check_gaussian_scheduler_memory(
+            stage,
+            options,
+            gaussian_link0_value(template, &["mem"]).as_deref(),
+            checks,
+        );
     } else {
         if let Some(nproc) = options.gaussian_nprocshared {
             checks.push(doctor_check(
@@ -3830,8 +3836,8 @@ fn check_gaussian_resource_settings(
                 format!("generated Gaussian input writes %Mem={}", mem),
             ));
         }
+        check_gaussian_scheduler_memory(stage, options, None, checks);
     }
-    check_gaussian_scheduler_memory(stage, options, checks);
 }
 
 fn check_gaussian_nproc_template(
@@ -3840,58 +3846,71 @@ fn check_gaussian_nproc_template(
     template: &str,
     checks: &mut Vec<DoctorCheck>,
 ) {
-    let marker = template_contains_marker(template, "nprocshared");
-    let literal = gaussian_link0_value(template, "nprocshared").and_then(|value| {
-        value
-            .trim()
-            .parse::<usize>()
-            .ok()
-            .map(|parsed| (value, parsed))
-    });
-    match (options.gaussian_nprocshared, marker, literal) {
+    let marker = template_contains_marker(template, "nprocshared")
+        || template_contains_marker(template, "nproc");
+    let literal = gaussian_link0_value(template, &["nprocshared", "nproc"]);
+    match (options.gaussian_nprocshared, marker, literal.as_deref()) {
         (Some(nproc), true, _) => checks.push(doctor_check(
             CheckStatus::Ok,
             stage_check_name(stage),
-            format!("Gaussian %NProcShared uses {{nprocshared}} = {}", nproc),
+            format!("Gaussian %NProc uses template core placeholder = {}", nproc),
         )),
-        (Some(nproc), false, Some((_, literal))) if literal == nproc => {
-            checks.push(doctor_check(
+        (Some(nproc), false, Some(raw)) => match raw.trim().parse::<usize>() {
+            Ok(literal) if literal == nproc => checks.push(doctor_check(
                 CheckStatus::Ok,
                 stage_check_name(stage),
-                format!("Gaussian template literal %NProcShared={} matches config", literal),
-            ))
-        }
-        (Some(nproc), false, Some((raw, _))) => checks.push(doctor_check(
-            CheckStatus::Fail,
-            stage_check_name(stage),
-            format!(
-                "Gaussian template literal %NProcShared={} differs from configured {}; use {{nprocshared}} or make them equal",
-                raw.trim(),
-                nproc
-            ),
-        )),
+                format!("Gaussian template literal %NProc={} matches config", literal),
+            )),
+            Ok(_) => checks.push(doctor_check(
+                CheckStatus::Fail,
+                stage_check_name(stage),
+                format!(
+                    "Gaussian template literal %NProc={} differs from configured {}; use {{nproc}}/{{nprocshared}} or make them equal",
+                    raw.trim(),
+                    nproc
+                ),
+            )),
+            Err(_) => checks.push(doctor_check(
+                CheckStatus::Fail,
+                stage_check_name(stage),
+                format!(
+                    "Gaussian template literal %NProc={} is not a valid core count",
+                    raw.trim()
+                ),
+            )),
+        },
         (Some(nproc), false, None) => checks.push(doctor_check(
             CheckStatus::Warn,
             stage_check_name(stage),
             format!(
-                "Gaussian nprocshared={} is configured, but template has no {{nprocshared}} or %NProcShared",
+                "Gaussian nprocshared={} is configured, but template has no {{nproc}}/{{nprocshared}} or %NProc/%NProcShared",
                 nproc
             ),
         )),
         (None, true, _) => checks.push(doctor_check(
             CheckStatus::Fail,
             stage_check_name(stage),
-            "Gaussian template uses {nprocshared}, but no cores_per_job or gaussian.nprocshared is configured",
+            "Gaussian template uses {nproc}/{nprocshared}, but no cores_per_job or gaussian.nprocshared is configured",
         )),
-        (None, false, Some((raw, _))) => checks.push(doctor_check(
-            CheckStatus::Ok,
-            stage_check_name(stage),
-            format!("Gaussian template uses literal %NProcShared={}", raw.trim()),
-        )),
+        (None, false, Some(raw)) => match raw.trim().parse::<usize>() {
+            Ok(_) => checks.push(doctor_check(
+                CheckStatus::Ok,
+                stage_check_name(stage),
+                format!("Gaussian template uses literal %NProc={}", raw.trim()),
+            )),
+            Err(_) => checks.push(doctor_check(
+                CheckStatus::Fail,
+                stage_check_name(stage),
+                format!(
+                    "Gaussian template literal %NProc={} is not a valid core count",
+                    raw.trim()
+                ),
+            )),
+        },
         (None, false, None) => checks.push(doctor_check(
             CheckStatus::Warn,
             stage_check_name(stage),
-            "Gaussian input has no %NProcShared; it will use Gaussian defaults",
+            "Gaussian input has no %NProc/%NProcShared; it will use Gaussian defaults",
         )),
     }
 }
@@ -3903,7 +3922,7 @@ fn check_gaussian_mem_template(
     checks: &mut Vec<DoctorCheck>,
 ) {
     let marker = template_contains_marker(template, "mem");
-    let literal = gaussian_link0_value(template, "mem");
+    let literal = gaussian_link0_value(template, &["mem"]);
     match (options.gaussian_mem.as_deref(), marker, literal) {
         (Some(mem), true, _) => checks.push(doctor_check(
             CheckStatus::Ok,
@@ -3955,12 +3974,13 @@ fn check_gaussian_mem_template(
 fn check_gaussian_scheduler_memory(
     stage: &ProjectStage,
     options: &RunOptions,
+    template_mem: Option<&str>,
     checks: &mut Vec<DoctorCheck>,
 ) {
     let Some(scheduler_mem) = options.scheduler_mem.as_deref() else {
         return;
     };
-    let Some(gaussian_mem) = options.gaussian_mem.as_deref() else {
+    let Some(gaussian_mem) = options.gaussian_mem.as_deref().or(template_mem) else {
         checks.push(doctor_check(
             CheckStatus::Warn,
             stage_check_name(stage),
@@ -4175,17 +4195,24 @@ fn template_contains_marker(template: &str, marker: &str) -> bool {
     template.contains(&format!("{{{}}}", marker))
 }
 
-fn gaussian_link0_value(template: &str, key: &str) -> Option<String> {
+fn gaussian_link0_value(template: &str, keys: &[&str]) -> Option<String> {
     for line in template.lines() {
         let trimmed = line.trim();
         let Some(rest) = trimmed.strip_prefix('%') else {
             continue;
         };
-        let Some((seen_key, value)) = rest.split_once('=') else {
-            continue;
+        let rest = rest.trim_start();
+        let (seen_key, value) = match rest.split_once('=') {
+            Some((seen_key, value)) => (seen_key.trim(), value.trim()),
+            None => {
+                let mut parts = rest.splitn(2, char::is_whitespace);
+                let seen_key = parts.next().unwrap_or("").trim();
+                let value = parts.next().unwrap_or("").trim();
+                (seen_key, value)
+            }
         };
-        if seen_key.trim().eq_ignore_ascii_case(key) {
-            return Some(value.trim().to_string());
+        if keys.iter().any(|key| seen_key.eq_ignore_ascii_case(key)) {
+            return Some(value.to_string());
         }
     }
     None

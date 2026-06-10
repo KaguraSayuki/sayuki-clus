@@ -113,8 +113,8 @@ adapter 内置能量模式中的其他量，请使用自定义 `--energy-regex`�
 `--gaussian-no-chk`。后 HF 和 TDDFT 任务建议先用一个 frame dry-run，确认
 `run.log` 中解析的是想要的能量。配置文件中推荐用
 `[resources].cores_per_job` 控制默认并行，再用 `[resources.gaussian]` 覆盖
-Gaussian 专属资源；它会写 `%NProcShared`，并用于 Slurm/PBS CPU 推断和
-OMP/MKL/OpenBLAS 线程环境。
+Gaussian 专属资源；生成输入时会写 `%NProcShared`，模板检查接受 `%NProc`/
+`%NProcShared`，并用于 Slurm/PBS CPU 推断和 OMP/MKL/OpenBLAS 线程环境。
 
 ## MOPAC
 

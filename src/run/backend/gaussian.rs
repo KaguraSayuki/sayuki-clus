@@ -69,6 +69,13 @@ fn build_input(options: &RunOptions, frame: &Frame, spin: FrameSpinState) -> Res
                         .map(|value| value.to_string())
                         .unwrap_or_default(),
                 ),
+                (
+                    "nproc",
+                    options
+                        .gaussian_nprocshared
+                        .map(|value| value.to_string())
+                        .unwrap_or_default(),
+                ),
                 ("chk", options.gaussian_chk.clone().unwrap_or_default()),
                 ("link0", options.gaussian_link0.clone()),
                 ("extra_sections", options.gaussian_extra_sections.clone()),

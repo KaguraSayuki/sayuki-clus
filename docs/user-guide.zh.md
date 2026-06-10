@@ -610,9 +610,9 @@ frame 目录和 `submit.slurm` / `submit.pbs`，你可以手动检查或提交�
 并行建议：
 
 - `[resources].jobs` 控制本地同时跑多少个 frame。
-- `[resources].cores_per_job` 会自动映射到 xTB `-P`、Gaussian
-  `%NProcShared`、ORCA `%pal nprocs`、CREST/ASE-MD threads 和 Slurm/PBS
-  `cpus_per_task`。
+- `[resources].cores_per_job` 会自动映射到 xTB `-P`、Gaussian 生成输入里的
+  `%NProcShared` 和模板检查里的 `%NProc`/`%NProcShared`、ORCA `%pal nprocs`、
+  CREST/ASE-MD threads 和 Slurm/PBS `cpus_per_task`。
 - `[resources].max_queue_jobs` 控制同时在队列里跑多少个 frame，通常按许可证、
   节点空闲情况和存储压力设置。
 - 针对单个程序使用 `[resources.xtb]`、`[resources.gaussian]`、

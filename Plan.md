@@ -152,9 +152,10 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
 
 - [x] stage config 指向的输入/模板/输出路径是否连得上；`doctor --project`
   会按 stage 顺序识别“前序 stage 产物”与真实缺失文件。
-- [x] `[resources.gaussian].cores_per_job`、Gaussian `%NProcShared`、
+- [x] `[resources.gaussian].cores_per_job`、Gaussian `%NProc`/`%NProcShared`、
   `[gaussian].mem` 是否一致或明确说明覆盖关系；`doctor --project`
-  会检查 `{nprocshared}` / `{mem}` 占位符、字面 Link0 行和 scheduler memory。
+  会检查 `{nproc}`/`{nprocshared}`/`{mem}` 占位符、常见大小写/空格写法的字面
+  Link0 行和 scheduler memory。
 - [x] `[resources.orca].cores_per_job`、ORCA `%pal nprocs`、`%maxcore` 是否一致；
   `doctor --project` 会检查 `{pal}`、字面 `%pal nprocs` 和
   `%maxcore * pal <= scheduler memory`。

@@ -518,7 +518,7 @@ mod tests {
         ));
         fs::write(
             &template_path,
-            "%Mem={mem}\n%NProcShared={nprocshared}\n%Chk={chk}\n#P PBE0/genecp Opt Freq\n\nTemplate\n\n{charge} {multiplicity}\n{coordinates}\n\n{extra_sections}\n",
+            "%mem={mem}\n%nproc={nproc}\n%Chk={chk}\n#p opt freq pbe1pbe genecp em=gd3bj\n\nTemplate\n\n{charge} {multiplicity}\n{coordinates}\n\n{extra_sections}\n",
         )
         .unwrap();
         let options = RunOptions {
@@ -542,9 +542,10 @@ mod tests {
             &one_atom_frame(),
         )
         .unwrap();
-        assert!(input[0].1.contains("%Mem=240GB"));
-        assert!(input[0].1.contains("%NProcShared=24"));
+        assert!(input[0].1.contains("%mem=240GB"));
+        assert!(input[0].1.contains("%nproc=24"));
         assert!(input[0].1.contains("%Chk=frame.chk"));
+        assert!(input[0].1.contains("#p opt freq pbe1pbe genecp em=gd3bj"));
         assert!(input[0].1.contains("0 1"));
         assert!(input[0].1.contains("H         0.00000000"));
         assert!(input[0].1.contains("6-31G(d,p)"));

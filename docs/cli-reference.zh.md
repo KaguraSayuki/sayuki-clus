@@ -562,7 +562,7 @@ MPn、CCSD(T)、TD-HF/TD-DFT 能量，并从最后一个 orientation block 恢�
 | `--gaussian-link0 <TEXT>` | 空 | 额外 Link 0 行。 | `%OldChk`、`%RWF`、`%NoSave`、站点特殊设置。 |
 | `--gaussian-extra-section <TEXT>`, `--gaussian-extra-sections` | 空 | 坐标后的额外 section。 | ModRedundant 约束、基组/ECP、扫描定义。 |
 | `--gaussian-mem <SIZE>` | 无 | 写 `%Mem=SIZE`。 | 按队列分配设置，例如 `8GB`。 |
-| `--gaussian-nprocshared <N>`, `--gaussian-nproc`, `--gaussian-parallel` | 无 | 写 `%NProcShared=N`，必须为正。 | 与 `--jobs` 和调度核数协调。 |
+| `--gaussian-nprocshared <N>`, `--gaussian-nproc`, `--gaussian-parallel` | 无 | 生成输入时写 `%NProcShared=N`；模板里可写 `%NProc` 或 `%NProcShared`，必须为正。 | 与 `--jobs` 和调度核数协调。 |
 | `--gaussian-chk <PATH>` | `gaussian.chk` | 写 `%Chk=PATH`。 | 需要重启、频率、轨道分析时保留 chk。 |
 | `--gaussian-no-chk` | false | 不写 `%Chk`。 | scratch 策略不允许保留 chk 时使用。 |
 
@@ -774,7 +774,7 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 `doctor` 还接受和 `workflow` 相同的 run/backend/sample 选项；错误配置会在
 planning 阶段暴露。无输入文件的服务器环境检查用 `--no-plan`，单阶段任务前的配置
 /输入检查用 `--config sayuki.toml --strict`，多阶段项目用 `--project --strict`。
-项目级检查会识别由前序 stage 产生的中间文件，并对 Gaussian `%NProcShared/%Mem`
+项目级检查会识别由前序 stage 产生的中间文件，并对 Gaussian `%NProc/%NProcShared/%Mem`
 和 ORCA `%pal/%maxcore` 给出 OK/WARN/FAIL。
 它不能替代真实小体系 smoke，因为
 外部量化任务是否收敛仍取决于体系和后端设置。

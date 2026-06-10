@@ -93,7 +93,9 @@ Important workflow details for SayukiClus:
 
 - Gaussian input is section based: optional Link 0 lines, route section, title,
   charge/multiplicity, coordinates, then optional method-specific sections.
-- `%Chk`, `%Mem`, and `%NProcShared` are Link 0 controls. SayukiClus writes
+- `%Chk`, `%Mem`, `%NProc`, and `%NProcShared` are Link 0 controls.
+  SayukiClus writes `%NProcShared` for generated inputs and accepts common
+  `%nproc`/`%mem` template spelling during project checks. It writes
   `%Chk=gaussian.chk` unless users override it with `--gaussian-chk` or disable
   it with `--gaussian-no-chk`; this keeps restart and analysis files available.
 - The route section must stay raw and user-controlled. Gaussian workflows may

@@ -406,13 +406,13 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | --- | --- | --- |
 | `bin` | `gaussian_bin` | Gaussian 可执行程序。 |
 | `input` | `input_name`, `input_file`, `gjf` | 生成的 Gaussian 输入文件名。 |
-| `template` | `template_file`, `input_template` | 外部 Gaussian `.gjf` 模板；支持 `{charge}`, `{multiplicity}`, `{coordinates}`, `{mem}`, `{nprocshared}`, `{chk}`。 |
+| `template` | `template_file`, `input_template` | 外部 Gaussian `.gjf` 模板；支持 `{charge}`, `{multiplicity}`, `{coordinates}`, `{mem}`, `{nproc}`, `{nprocshared}`, `{chk}`。 |
 | `route` | `keywords` | Gaussian route section。 |
 | `title` | 无 | Gaussian title section。 |
 | `link0` | `link0_lines` | 额外 Link 0 行。 |
 | `extra_sections` | `extra_section`, `sections` | 坐标后的额外 section。 |
 | `mem` | `memory` | `%Mem`。 |
-| `nprocshared` | `nproc`, `parallel`, `threads` | `%NProcShared`；高级覆盖，普通用户建议改用 `[resources].cores_per_job`。 |
+| `nprocshared` | `nproc`, `parallel`, `threads` | `%NProcShared`/`%NProc`；高级覆盖，普通用户建议改用 `[resources].cores_per_job`。 |
 | `chk` | `checkpoint` | `%Chk`；设为 `none` 或空字符串可关闭。 |
 | `no_chk` | `no_checkpoint` | 为 true 时关闭 `%Chk`。 |
 

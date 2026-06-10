@@ -126,8 +126,9 @@ TDDFT workflows, check the parsed energy in `run.log` during a one-frame
 dry-run before launching the full ensemble. In config files, prefer
 `[resources].cores_per_job` for default parallelism and
 `[resources.gaussian]` for Gaussian-specific resources; it writes
-`%NProcShared` and is used for Slurm/PBS CPU inference and OMP/MKL/OpenBLAS
-thread variables.
+`%NProcShared` for generated inputs, accepts `%NProc`/`%NProcShared` in
+templates, and is used for Slurm/PBS CPU inference and OMP/MKL/OpenBLAS thread
+variables.
 
 ## MOPAC
 

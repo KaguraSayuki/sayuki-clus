@@ -427,13 +427,13 @@ for common short configs or temporary overrides.
 | --- | --- | --- |
 | `bin` | `gaussian_bin` | Gaussian executable. |
 | `input` | `input_name`, `input_file`, `gjf` | Generated Gaussian input filename. |
-| `template` | `template_file`, `input_template` | External Gaussian `.gjf` template; supports `{charge}`, `{multiplicity}`, `{coordinates}`, `{mem}`, `{nprocshared}`, and `{chk}`. |
+| `template` | `template_file`, `input_template` | External Gaussian `.gjf` template; supports `{charge}`, `{multiplicity}`, `{coordinates}`, `{mem}`, `{nproc}`, `{nprocshared}`, and `{chk}`. |
 | `route` | `keywords` | Gaussian route section. |
 | `title` | none | Gaussian title section. |
 | `link0` | `link0_lines` | Extra Link 0 lines. |
 | `extra_sections` | `extra_section`, `sections` | Extra sections after coordinates. |
 | `mem` | `memory` | `%Mem`. |
-| `nprocshared` | `nproc`, `parallel`, `threads` | `%NProcShared`; advanced override, most users should use `[resources].cores_per_job` instead. |
+| `nprocshared` | `nproc`, `parallel`, `threads` | `%NProcShared`/`%NProc`; advanced override, most users should use `[resources].cores_per_job` instead. |
 | `chk` | `checkpoint` | `%Chk`; use `none` or empty string to disable. |
 | `no_chk` | `no_checkpoint` | Disable `%Chk` when true. |
 

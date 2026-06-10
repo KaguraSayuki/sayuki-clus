@@ -611,7 +611,8 @@ directories and `submit.slurm` / `submit.pbs` for review or manual submission.
 Parallelism guidance:
 
 - `[resources].jobs` controls local frame concurrency.
-- `[resources].cores_per_job` maps to xTB `-P`, Gaussian `%NProcShared`, ORCA
+- `[resources].cores_per_job` maps to xTB `-P`, Gaussian `%NProcShared` in
+  generated inputs and `%NProc`/`%NProcShared` template checks, ORCA
   `%pal nprocs`, CREST/ASE-MD threads, and Slurm/PBS `cpus_per_task`.
 - `[resources].max_queue_jobs` controls how many frames run at once in the
   queue; set it from licenses, available nodes, and filesystem pressure.
