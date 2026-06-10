@@ -5,4 +5,6 @@ output = "outputs/isomers.final-free-energy.xyz"
 sp_energy_key = "E"
 correction_key = "Gcorr"
 output_key = "G"
+sp_method_label = "E_ORCA(wB97M-V/def2-TZVPP/SMD-DCM)"
+correction_method_label = "Gcorr_Gaussian(PBE0-D3BJ/6-31G(d,p)/IEFPCM-DCM)"
 source_frame = true

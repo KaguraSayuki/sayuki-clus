@@ -442,6 +442,8 @@ Combine-specific options:
 | `--sp-energy-key <KEY>` | `E` | Single-point energy key in the SP XYZ. | Leave as `E` for SayukiClus ORCA output. |
 | `--correction-key <KEY>` | `Gcorr` | Thermal correction key in the correction XYZ. | Use `Gcorr` for Gibbs free-energy ranking. |
 | `--output-key <KEY>` | `G` | Final combined key to write. | Use `G` for downstream `isostat`. |
+| `--sp-method-label <TEXT>` | none | Method label for the single-point term, written as `thermo_sp_label`. | Use `E_ORCA(...)` in production templates. |
+| `--correction-method-label <TEXT>` | none | Method label for the frequency-correction term, written as `thermo_correction_label`. | Use `Gcorr_Gaussian(...)` in production templates. |
 | `--align-by <KEY>` | order | Match SP and correction frames by XYZ comment metadata instead of order. | Use when either file has been filtered or reordered. |
 | `--source-frame` | false | Shortcut for `--align-by source_frame`. | Common for SayukiClus `run` outputs and recovered/filtered ensembles. |
 

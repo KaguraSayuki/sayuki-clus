@@ -493,6 +493,10 @@ fn cli_thermo_combine_sp_energy_and_frequency_correction() {
             "gaussian-thermo.xyz",
             "-o",
             "final-g.xyz",
+            "--sp-method-label",
+            "E_ORCA(wB97M-V/def2-TZVPP/SMD-DCM)",
+            "--correction-method-label",
+            "Gcorr_Gaussian(PBE0-D3BJ/6-31G(d,p)/IEFPCM-DCM)",
             "-q",
         ])
         .status()
@@ -532,6 +536,29 @@ fn cli_thermo_combine_sp_energy_and_frequency_correction() {
     assert_eq!(
         frames[0]
             .metadata
+            .get("thermo_sp_label")
+            .map(String::as_str),
+        Some("E_ORCA(wB97M-V/def2-TZVPP/SMD-DCM)")
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
+            .get("thermo_correction_label")
+            .map(String::as_str),
+        Some("Gcorr_Gaussian(PBE0-D3BJ/6-31G(d,p)/IEFPCM-DCM)")
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
+            .get("thermo_formula_detail")
+            .map(String::as_str),
+        Some(
+            "G=E_ORCA(wB97M-V/def2-TZVPP/SMD-DCM)+Gcorr_Gaussian(PBE0-D3BJ/6-31G(d,p)/IEFPCM-DCM)"
+        )
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
             .get("thermo_correction_engine")
             .map(String::as_str),
         Some("gaussian")
@@ -561,6 +588,7 @@ fn cli_thermo_combine_sp_energy_and_frequency_correction() {
     assert!(report.contains("energy_keys: G"));
     assert!(report.contains("thermo_source: sp-thermo-combine"));
     assert!(report.contains("thermo_formula: G=E+Gcorr"));
+    assert!(report.contains("thermo_formula_detail: G=E_ORCA(wB97M-V/def2-TZVPP/SMD-DCM)+Gcorr_Gaussian(PBE0-D3BJ/6-31G(d,p)/IEFPCM-DCM)"));
     assert!(report.contains("thermo_correction_engine: gaussian"));
 
     fs::write(

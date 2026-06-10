@@ -860,6 +860,28 @@ impl SayukiConfig {
         if let Some(value) = self.string("thermo", &["output_key", "free_energy_key"])? {
             options.output_key = value;
         }
+        if let Some(value) = self.string(
+            "thermo",
+            &[
+                "sp_method_label",
+                "sp_label",
+                "sp_method",
+                "high_level_label",
+            ],
+        )? {
+            options.sp_method_label = Some(value);
+        }
+        if let Some(value) = self.string(
+            "thermo",
+            &[
+                "correction_method_label",
+                "correction_label",
+                "freq_method_label",
+                "low_level_label",
+            ],
+        )? {
+            options.correction_method_label = Some(value);
+        }
         if let Some(value) = self.string("thermo", &["align_by", "align_key", "match_key"])? {
             options.align_by = Some(value);
         }
@@ -1530,6 +1552,8 @@ mod tests {
             sp_energy_key = "E_ORCA"
             correction_key = "Gcorr_Gaussian"
             output_key = "G"
+            sp_method_label = "E_ORCA(wB97M-V/def2-TZVPP/SMD-DCM)"
+            correction_method_label = "Gcorr_Gaussian(PBE0-D3BJ/6-31G(d,p)/IEFPCM-DCM)"
             source_frame = true
             workdir = "freq-work"
             log_pattern = "freq-{index:06}.log"
@@ -1707,6 +1731,14 @@ mod tests {
         assert_eq!(combine.sp_energy_key, "E_ORCA");
         assert_eq!(combine.correction_key, "Gcorr_Gaussian");
         assert_eq!(combine.output_key, "G");
+        assert_eq!(
+            combine.sp_method_label.as_deref(),
+            Some("E_ORCA(wB97M-V/def2-TZVPP/SMD-DCM)")
+        );
+        assert_eq!(
+            combine.correction_method_label.as_deref(),
+            Some("Gcorr_Gaussian(PBE0-D3BJ/6-31G(d,p)/IEFPCM-DCM)")
+        );
         assert_eq!(combine.align_by.as_deref(), Some("source_frame"));
         assert!(combine.dry_run);
 

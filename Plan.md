@@ -197,9 +197,10 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
 
 - [ ] `stage run final` 或 `stage run standard-free-energy` 可连续执行 thermo
   gaussian、thermo combine、final isostat。
-- [ ] final report 明确写：
+- [x] final report 明确写：
   `G = E_ORCA(wB97M-V/def2-TZVPP/SMD) + Gcorr_Gaussian(PBE0/.../IEFPCM)`。
-  当前已写 key 级公式 `thermo_formula=G=E+Gcorr`，方法级标签仍需从模板/配置传入。
+  `thermo combine` 支持 `sp_method_label` 和 `correction_method_label`，并在 comment/report
+  写出 `thermo_formula_detail`。
 - [ ] `isostat` report 汇总 thermo provenance、cluster/member/weight 信息。
 - [ ] 文档明确 ORCA optfreq fallback、纯 Gaussian lazy route 和标准 production
   route 的区别。

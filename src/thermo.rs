@@ -267,6 +267,8 @@ pub struct ThermoCombineOptions {
     pub sp_energy_key: String,
     pub correction_key: String,
     pub output_key: String,
+    pub sp_method_label: Option<String>,
+    pub correction_method_label: Option<String>,
     pub align_by: Option<String>,
     pub dry_run: bool,
 }
@@ -280,6 +282,8 @@ impl Default for ThermoCombineOptions {
             sp_energy_key: "E".to_string(),
             correction_key: "Gcorr".to_string(),
             output_key: "G".to_string(),
+            sp_method_label: None,
+            correction_method_label: None,
             align_by: None,
             dry_run: false,
         }
@@ -1294,6 +1298,9 @@ fn thermo_combine_comment(
         "thermo_model=".to_string(),
         "thermo_output_key=".to_string(),
         "thermo_formula=".to_string(),
+        "thermo_formula_detail=".to_string(),
+        "thermo_sp_label=".to_string(),
+        "thermo_correction_label=".to_string(),
         "thermo_sp_key=".to_string(),
         "thermo_correction_key=".to_string(),
         "thermo_correction_source=".to_string(),
@@ -1324,6 +1331,32 @@ fn thermo_combine_comment(
         "thermo_formula={}={}+{}",
         options.output_key, options.sp_energy_key, options.correction_key
     ));
+    let sp_label = options
+        .sp_method_label
+        .as_deref()
+        .map(metadata_safe_label)
+        .filter(|label| !label.is_empty());
+    let correction_label = options
+        .correction_method_label
+        .as_deref()
+        .map(metadata_safe_label)
+        .filter(|label| !label.is_empty());
+    if let Some(label) = sp_label.as_deref() {
+        tokens.push(format!("thermo_sp_label={label}"));
+    }
+    if let Some(label) = correction_label.as_deref() {
+        tokens.push(format!("thermo_correction_label={label}"));
+    }
+    if sp_label.is_some() || correction_label.is_some() {
+        tokens.push(format!(
+            "thermo_formula_detail={}={}+{}",
+            options.output_key,
+            sp_label.as_deref().unwrap_or(&options.sp_energy_key),
+            correction_label
+                .as_deref()
+                .unwrap_or(&options.correction_key)
+        ));
+    }
     tokens.push(format!("thermo_sp_key={}", options.sp_energy_key));
     tokens.push(format!("thermo_correction_key={}", options.correction_key));
     tokens.push("thermo_correction_source=frequency".to_string());
@@ -1353,6 +1386,10 @@ fn thermo_combine_comment(
         }
     }
     tokens.join(" ")
+}
+
+fn metadata_safe_label(label: &str) -> String {
+    label.split_whitespace().collect::<Vec<_>>().join("_")
 }
 
 fn translational_entropy(mass_amu: f64, temperature: f64, pressure_pa: f64) -> f64 {

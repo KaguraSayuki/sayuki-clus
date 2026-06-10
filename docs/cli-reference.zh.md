@@ -407,6 +407,8 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--sp-energy-key <KEY>` | `E` | single-point 电子能 key。 | 大多数后端保持默认。 |
 | `--correction-key <KEY>` | `Gcorr` | 热校正 key。 | 需要用 `Hcorr` 或外部校正时覆盖。 |
 | `--output-key <KEY>` | `G` | 最终组合能量 key。 | 通常保持默认。 |
+| `--sp-method-label <TEXT>` | 无 | single-point 项的方法标签，会写入 `thermo_sp_label`。 | 在生产模板里写 `E_ORCA(...)`。 |
+| `--correction-method-label <TEXT>` | 无 | 频率热校正项的方法标签，会写入 `thermo_correction_label`。 | 在生产模板里写 `Gcorr_Gaussian(...)`。 |
 | `--align-by <KEY>` | 按顺序 | 按两边 XYZ comment metadata 中的 key 对齐，而不是按 frame 顺序。 | SP 和频率校正文件被筛选或重排时使用。 |
 | `--source-frame` | false | `--align-by source_frame` 的快捷方式。 | SayukiClus `run` 输出和回收/筛选后的常用对齐方式。 |
 
