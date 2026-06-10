@@ -340,6 +340,8 @@ fn cli_doctor_project_checks_stage_links() {
     assert!(stdout.contains("corrections linked from earlier stage"));
     assert!(stdout.contains("ORCA %pal uses {pal} = 24"));
     assert!(stdout.contains("ORCA %maxcore 10000 MB * pal 24 fits scheduler memory 240G"));
+    assert!(stdout
+        .contains("ORCA single-point input comes from Gaussian optfreq stage gaussian-optfreq"));
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -374,6 +376,38 @@ fn cli_doctor_project_fails_on_cross_stage_charge_mismatch() {
     assert!(stdout.contains("gaussian run.gaussian=0"));
     assert!(stdout.contains("orca run.orca=1"));
     assert!(stdout.contains("multiplicity consistent"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_fails_when_orca_sp_skips_gaussian_optfreq_geometry() {
+    let dir = temp_dir("cli-doctor-project-orca-sp-source");
+    fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"bad-orca-sp-source\"\n\n[stage.xtb]\norder = 10\ncommand = \"workflow\"\nconfig = \"xtb.toml\"\n\n[stage.orca]\norder = 20\ncommand = \"workflow\"\nconfig = \"orca.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("xtb.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"outputs/xtb.xyz\"\noutput = \"outputs/xtb-cluster.xyz\"\n\n[run]\ninput = \"input.xyz\"\noutput = \"outputs/xtb.xyz\"\nbackend = \"xtb\"\nworkdir = \".sayukiclus/xtb\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("orca.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"outputs/orca.xyz\"\noutput = \"outputs/orca-cluster.xyz\"\n\n[run]\ninput = \"outputs/xtb.xyz\"\noutput = \"outputs/orca.xyz\"\nbackend = \"orca\"\nworkdir = \".sayukiclus/orca\"\n\n[orca]\nkeywords = \"wB97M-V def2-TZVPP TightSCF XYZFILE\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(!doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("ORCA single-point input comes from xtb (workflow run.xtb)"));
+    assert!(stdout.contains("instead of Gaussian optfreq geometry"));
     let _ = fs::remove_dir_all(dir);
 }
 

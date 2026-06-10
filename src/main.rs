@@ -3329,6 +3329,20 @@ impl ProjectSpinSnapshot {
     }
 }
 
+#[derive(Clone, Debug)]
+struct ProjectProducedInfo {
+    path: PathBuf,
+    stage: String,
+    source: String,
+    gaussian_optfreq: bool,
+}
+
+#[derive(Clone, Debug)]
+struct ProjectOutputContext {
+    source: String,
+    gaussian_optfreq: bool,
+}
+
 fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
     let mut checks = Vec::new();
     let project = match load_project(project_path) {
@@ -3355,6 +3369,7 @@ fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
     };
 
     let mut produced = BTreeSet::new();
+    let mut produced_infos = Vec::new();
     let mut spin_snapshots = Vec::new();
     for stage in &project.stages {
         let config_path = project_resolve_path(&project.root_dir, &stage.config_path);
@@ -3388,6 +3403,7 @@ fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
             stage,
             &config,
             &produced,
+            &produced_infos,
             &mut stage_outputs,
             &mut checks,
         ) {
@@ -3406,12 +3422,76 @@ fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
                 err.to_string(),
             )),
         }
+        let output_context = match project_stage_output_context(&project.root_dir, stage, &config) {
+            Ok(context) => context,
+            Err(err) => {
+                checks.push(doctor_check(
+                    CheckStatus::Fail,
+                    stage_check_name(stage),
+                    err.to_string(),
+                ));
+                ProjectOutputContext {
+                    source: stage.command.clone(),
+                    gaussian_optfreq: false,
+                }
+            }
+        };
         for output in stage_outputs {
-            produced.insert(output);
+            produced.insert(output.clone());
+            produced_infos.push(ProjectProducedInfo {
+                path: output,
+                stage: stage.name.clone(),
+                source: output_context.source.clone(),
+                gaussian_optfreq: output_context.gaussian_optfreq,
+            });
         }
     }
     check_project_spin_consistency(&spin_snapshots, &mut checks);
     checks
+}
+
+fn project_stage_output_context(
+    root: &Path,
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+) -> Result<ProjectOutputContext> {
+    let command = stage.command.split_whitespace().collect::<Vec<_>>();
+    if command.as_slice() != ["workflow"] {
+        return Ok(ProjectOutputContext {
+            source: stage.command.clone(),
+            gaussian_optfreq: false,
+        });
+    }
+    let source = config
+        .workflow_source()?
+        .as_deref()
+        .map(parse_workflow_source)
+        .transpose()?
+        .unwrap_or(WorkflowSource::Run);
+    match source {
+        WorkflowSource::Run => {
+            let mut options = RunOptions::default();
+            config.apply_run(&mut options)?;
+            let gaussian_optfreq = options.backend == RunBackend::Gaussian
+                && gaussian_stage_looks_like_optfreq(root, stage, &options);
+            Ok(ProjectOutputContext {
+                source: format!("workflow run.{}", options.backend.as_str()),
+                gaussian_optfreq,
+            })
+        }
+        WorkflowSource::Sample => Ok(ProjectOutputContext {
+            source: "workflow sample".to_string(),
+            gaussian_optfreq: false,
+        }),
+        WorkflowSource::Thermo => Ok(ProjectOutputContext {
+            source: "workflow thermo".to_string(),
+            gaussian_optfreq: false,
+        }),
+        WorkflowSource::Isostat => Ok(ProjectOutputContext {
+            source: "workflow isostat".to_string(),
+            gaussian_optfreq: false,
+        }),
+    }
 }
 
 fn project_stage_spin_snapshot(
@@ -3554,14 +3634,21 @@ fn project_stage_doctor_checks(
     stage: &ProjectStage,
     config: &SayukiConfig,
     produced: &BTreeSet<PathBuf>,
+    produced_infos: &[ProjectProducedInfo],
     outputs: &mut Vec<PathBuf>,
     checks: &mut Vec<DoctorCheck>,
 ) -> Result<()> {
     let command = stage.command.split_whitespace().collect::<Vec<_>>();
     match command.as_slice() {
-        ["workflow"] => {
-            check_project_workflow_stage(root, stage, config, produced, outputs, checks)
-        }
+        ["workflow"] => check_project_workflow_stage(
+            root,
+            stage,
+            config,
+            produced,
+            produced_infos,
+            outputs,
+            checks,
+        ),
         ["thermo", "combine"] | ["shermo", "combine"] => {
             check_project_thermo_combine_stage(root, stage, config, produced, outputs, checks)
         }
@@ -3586,6 +3673,7 @@ fn check_project_workflow_stage(
     stage: &ProjectStage,
     config: &SayukiConfig,
     produced: &BTreeSet<PathBuf>,
+    produced_infos: &[ProjectProducedInfo],
     outputs: &mut Vec<PathBuf>,
     checks: &mut Vec<DoctorCheck>,
 ) -> Result<()> {
@@ -3613,6 +3701,7 @@ fn check_project_workflow_stage(
                 checks,
             );
             check_run_auxiliary_files(root, stage, &run_options, checks);
+            check_orca_single_point_input(root, stage, &run_options, produced_infos, checks);
             add_project_output(
                 root,
                 stage,
@@ -4065,6 +4154,87 @@ fn check_run_resource_settings(
         RunBackend::Orca => check_orca_resource_settings(root, stage, options, checks),
         _ => {}
     }
+}
+
+fn check_orca_single_point_input(
+    root: &Path,
+    stage: &ProjectStage,
+    options: &RunOptions,
+    produced_infos: &[ProjectProducedInfo],
+    checks: &mut Vec<DoctorCheck>,
+) {
+    if options.backend != RunBackend::Orca || !orca_stage_looks_like_single_point(root, options) {
+        return;
+    }
+    let input = project_resolve_path(root, &options.input_path);
+    let Some(producer) = produced_infos.iter().find(|info| info.path == input) else {
+        checks.push(doctor_check(
+            CheckStatus::Warn,
+            stage_check_name(stage),
+            format!(
+                "ORCA single-point input is not produced by an earlier Gaussian optfreq stage: {}",
+                input.display()
+            ),
+        ));
+        return;
+    };
+    if producer.gaussian_optfreq {
+        checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!(
+                "ORCA single-point input comes from Gaussian optfreq stage {}: {}",
+                producer.stage,
+                input.display()
+            ),
+        ));
+    } else {
+        checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            format!(
+                "ORCA single-point input comes from {} ({}) instead of Gaussian optfreq geometry: {}",
+                producer.stage,
+                producer.source,
+                input.display()
+            ),
+        ));
+    }
+}
+
+fn gaussian_stage_looks_like_optfreq(
+    root: &Path,
+    stage: &ProjectStage,
+    options: &RunOptions,
+) -> bool {
+    let mut text = format!(
+        "{} {} {}",
+        stage.name,
+        stage.config_path.display(),
+        options.gaussian_route
+    );
+    if let Some(template_path) = options.gaussian_template.as_deref() {
+        let resolved = project_resolve_path(root, template_path);
+        if let Ok(template) = fs::read_to_string(resolved) {
+            text.push('\n');
+            text.push_str(&template);
+        }
+    }
+    let lower = text.to_ascii_lowercase();
+    lower.contains("optfreq") || (lower.contains("opt") && lower.contains("freq"))
+}
+
+fn orca_stage_looks_like_single_point(root: &Path, options: &RunOptions) -> bool {
+    if let Some(template_path) = options.orca_template.as_deref() {
+        let resolved = project_resolve_path(root, template_path);
+        if let Ok(template) = fs::read_to_string(resolved) {
+            let lower = template.to_ascii_lowercase();
+            return !lower.contains("opt") && !lower.contains("freq");
+        }
+    }
+    let text = format!("{}\n{}", options.orca_keywords, options.orca_blocks);
+    let lower = text.to_ascii_lowercase();
+    !lower.contains("opt") && !lower.contains("freq")
 }
 
 fn check_gaussian_resource_settings(

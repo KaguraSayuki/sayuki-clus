@@ -649,8 +649,10 @@ sayukiclus doctor --source sample --engine ase-md \
 项目级生产链优先用 `doctor --project --strict` 检查 stage 配置、模板、输入、前序
 stage 产物连线、CREST TOML 的 `chrg/uhf` 是否被 `[sample]` 覆盖、跨阶段
 `charge/multiplicity/uhf` 是否一致，以及 Gaussian/ORCA 模板里的核心和内存设置。
-若 Gaussian 使用 `GenECP`，还会检查 SDD/ECP 组只包含第四周期及以后元素。只想
-检查服务器上二进制是否可见、暂时没有输入文件时，用 `doctor --no-plan`。
+标准 Gaussian optfreq -> ORCA single-point 路线还会检查 ORCA SP 是否读取前序
+Gaussian optfreq 几何。若 Gaussian 使用 `GenECP`，还会检查 SDD/ECP 组只包含
+第四周期及以后元素。只想检查服务器上二进制是否可见、暂时没有输入文件时，用
+`doctor --no-plan`。
 
 ## Alpha 限制
 
