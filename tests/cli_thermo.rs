@@ -521,6 +521,17 @@ fn cli_thermo_combine_sp_energy_and_frequency_correction() {
     assert_eq!(
         frames[0]
             .metadata
+            .get("thermo_output_key")
+            .map(String::as_str),
+        Some("G")
+    );
+    assert_eq!(
+        frames[0].metadata.get("thermo_formula").map(String::as_str),
+        Some("G=E+Gcorr")
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
             .get("thermo_correction_engine")
             .map(String::as_str),
         Some("gaussian")
@@ -549,6 +560,8 @@ fn cli_thermo_combine_sp_energy_and_frequency_correction() {
     let report = fs::read_to_string(dir.join("final-g-report.txt")).unwrap();
     assert!(report.contains("energy_keys: G"));
     assert!(report.contains("thermo_source: sp-thermo-combine"));
+    assert!(report.contains("thermo_formula: G=E+Gcorr"));
+    assert!(report.contains("thermo_correction_engine: gaussian"));
 
     fs::write(
         dir.join("short-thermo.xyz"),

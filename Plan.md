@@ -188,7 +188,8 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
   会识别 Gaussian 或 ORCA `opt/freq` stage 产物，并拒绝 ORCA SP 误读
   xTB/CREST 输出。Gaussian optfreq 后直接进入 `thermo`/`isostat` 的两段式流程
   不会被强制要求再接高精度单点。
-- [ ] `thermo combine` 是否明确写出 `G = E_high + Gcorr_low` 的 provenance。
+- [x] `thermo combine` 是否明确写出 `G = E_high + Gcorr_low` 的 provenance；
+  comment/report 会写 `thermo_output_key` 和 `thermo_formula`。
 
 ### P4：标准热化学路线一等公民化
 
@@ -198,6 +199,7 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
   gaussian、thermo combine、final isostat。
 - [ ] final report 明确写：
   `G = E_ORCA(wB97M-V/def2-TZVPP/SMD) + Gcorr_Gaussian(PBE0/.../IEFPCM)`。
+  当前已写 key 级公式 `thermo_formula=G=E+Gcorr`，方法级标签仍需从模板/配置传入。
 - [ ] `isostat` report 汇总 thermo provenance、cluster/member/weight 信息。
 - [ ] 文档明确 ORCA optfreq fallback、纯 Gaussian lazy route 和标准 production
   route 的区别。

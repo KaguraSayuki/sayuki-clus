@@ -80,6 +80,8 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 | `thermo_source` | 例如 `sayukiclus-thermo`、`Shermo`、`GoodVibes`、`user-script`。 |
 | `thermo_engine` | `orca`、`gaussian` 等解析来源。 |
 | `thermo_model` | `rrho`、`qrrho` 等模型描述。 |
+| `thermo_output_key` | 组合自由能写出的目标 key，通常是 `G`。 |
+| `thermo_formula` | 组合自由能公式，例如 `G=E+Gcorr`，用于 final report provenance。 |
 | `thermo_sp_key` | 组合自由能时使用的 single-point 能量 key，通常是 `E`。 |
 | `thermo_correction_key` | 组合自由能时使用的热校正 key，通常是 `Gcorr`。 |
 | `thermo_correction_engine` | 组合自由能时热校正来自的频率程序，例如 `gaussian`。 |

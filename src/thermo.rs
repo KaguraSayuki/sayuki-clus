@@ -1292,6 +1292,8 @@ fn thermo_combine_comment(
         "thermo_source=".to_string(),
         "thermo_engine=".to_string(),
         "thermo_model=".to_string(),
+        "thermo_output_key=".to_string(),
+        "thermo_formula=".to_string(),
         "thermo_sp_key=".to_string(),
         "thermo_correction_key=".to_string(),
         "thermo_correction_source=".to_string(),
@@ -1317,6 +1319,11 @@ fn thermo_combine_comment(
     tokens.push("thermo_source=sp-thermo-combine".to_string());
     tokens.push("thermo_engine=combined".to_string());
     tokens.push("thermo_model=sp-plus-correction".to_string());
+    tokens.push(format!("thermo_output_key={}", options.output_key));
+    tokens.push(format!(
+        "thermo_formula={}={}+{}",
+        options.output_key, options.sp_energy_key, options.correction_key
+    ));
     tokens.push(format!("thermo_sp_key={}", options.sp_energy_key));
     tokens.push(format!("thermo_correction_key={}", options.correction_key));
     tokens.push("thermo_correction_source=frequency".to_string());
