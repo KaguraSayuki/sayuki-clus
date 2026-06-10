@@ -328,6 +328,9 @@ fn cli_doctor_project_checks_stage_links() {
     assert!(stdout.contains("loaded sayuki.project.toml with 6 stage(s)"));
     assert!(stdout.contains("CREST TOML chrg=0 is used"));
     assert!(stdout.contains("CREST TOML uhf=0 is used"));
+    assert!(stdout.contains("charge consistent: crest sample.crest TOML=0"));
+    assert!(stdout.contains("multiplicity consistent: crest sample.crest TOML=1"));
+    assert!(stdout.contains("uhf consistent: crest sample.crest TOML=0"));
     assert!(stdout.contains("stage:gaussian-optfreq"));
     assert!(stdout.contains("input linked from earlier stage"));
     assert!(stdout.contains("gaussian template file"));
@@ -337,6 +340,40 @@ fn cli_doctor_project_checks_stage_links() {
     assert!(stdout.contains("corrections linked from earlier stage"));
     assert!(stdout.contains("ORCA %pal uses {pal} = 24"));
     assert!(stdout.contains("ORCA %maxcore 10000 MB * pal 24 fits scheduler memory 240G"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_fails_on_cross_stage_charge_mismatch() {
+    let dir = temp_dir("cli-doctor-project-spin-mismatch");
+    fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"spin-mismatch\"\n\n[stage.gaussian]\norder = 10\ncommand = \"workflow\"\nconfig = \"gaussian.toml\"\n\n[stage.orca]\norder = 20\ncommand = \"workflow\"\nconfig = \"orca.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("gaussian.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"outputs/gaussian.xyz\"\noutput = \"outputs/gaussian-cluster.xyz\"\n\n[run]\ninput = \"input.xyz\"\noutput = \"outputs/gaussian.xyz\"\nbackend = \"gaussian\"\nworkdir = \".sayukiclus/gaussian\"\ncharge = 0\nmultiplicity = 1\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("orca.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"outputs/orca.xyz\"\noutput = \"outputs/orca-cluster.xyz\"\n\n[run]\ninput = \"outputs/gaussian.xyz\"\noutput = \"outputs/orca.xyz\"\nbackend = \"orca\"\nworkdir = \".sayukiclus/orca\"\ncharge = 1\nmultiplicity = 1\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(!doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("charge mismatch across stages"));
+    assert!(stdout.contains("gaussian run.gaussian=0"));
+    assert!(stdout.contains("orca run.orca=1"));
+    assert!(stdout.contains("multiplicity consistent"));
     let _ = fs::remove_dir_all(dir);
 }
 

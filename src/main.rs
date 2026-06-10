@@ -3303,6 +3303,32 @@ fn stage_check_name(stage: &ProjectStage) -> String {
     format!("stage:{}", stage.name)
 }
 
+#[derive(Clone, Debug)]
+struct ProjectSpinSnapshot {
+    stage: String,
+    source: String,
+    charge: Option<i32>,
+    multiplicity: Option<i32>,
+    uhf: Option<i32>,
+}
+
+impl ProjectSpinSnapshot {
+    fn label(&self) -> String {
+        format!("{} {}", self.stage, self.source)
+    }
+
+    fn effective_multiplicity(&self) -> Option<i32> {
+        self.multiplicity.or_else(|| self.uhf.map(|uhf| uhf + 1))
+    }
+
+    fn effective_uhf(&self) -> Option<i32> {
+        self.uhf.or_else(|| {
+            self.multiplicity
+                .map(|multiplicity| (multiplicity - 1).max(0))
+        })
+    }
+}
+
 fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
     let mut checks = Vec::new();
     let project = match load_project(project_path) {
@@ -3329,6 +3355,7 @@ fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
     };
 
     let mut produced = BTreeSet::new();
+    let mut spin_snapshots = Vec::new();
     for stage in &project.stages {
         let config_path = project_resolve_path(&project.root_dir, &stage.config_path);
         if !config_path.is_file() {
@@ -3370,11 +3397,156 @@ fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
                 err.to_string(),
             ));
         }
+        match project_stage_spin_snapshot(&project.root_dir, stage, &config) {
+            Ok(Some(snapshot)) => spin_snapshots.push(snapshot),
+            Ok(None) => {}
+            Err(err) => checks.push(doctor_check(
+                CheckStatus::Fail,
+                stage_check_name(stage),
+                err.to_string(),
+            )),
+        }
         for output in stage_outputs {
             produced.insert(output);
         }
     }
+    check_project_spin_consistency(&spin_snapshots, &mut checks);
     checks
+}
+
+fn project_stage_spin_snapshot(
+    root: &Path,
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+) -> Result<Option<ProjectSpinSnapshot>> {
+    if stage
+        .command
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .as_slice()
+        != ["workflow"]
+    {
+        return Ok(None);
+    }
+    let source = config
+        .workflow_source()?
+        .as_deref()
+        .map(parse_workflow_source)
+        .transpose()?
+        .unwrap_or(WorkflowSource::Run);
+    match source {
+        WorkflowSource::Run => {
+            let mut options = RunOptions::default();
+            config.apply_run(&mut options)?;
+            if options.charge.is_none() && options.multiplicity.is_none() && options.uhf.is_none() {
+                return Ok(None);
+            }
+            Ok(Some(ProjectSpinSnapshot {
+                stage: stage.name.clone(),
+                source: format!("run.{}", options.backend.as_str()),
+                charge: options.charge,
+                multiplicity: options.multiplicity,
+                uhf: options.uhf,
+            }))
+        }
+        WorkflowSource::Sample => {
+            let mut options = SampleOptions::default();
+            config.apply_sample(&mut options)?;
+            let mut charge = options.charge;
+            let mut uhf = options.uhf;
+            let mut source = format!("sample.{}", options.engine.as_str());
+            if options.engine == SampleEngine::Crest {
+                if let Some(path) = options.crest_input.as_deref() {
+                    let resolved = project_resolve_path(root, path);
+                    if let Ok(text) = fs::read_to_string(&resolved) {
+                        if charge.is_none() {
+                            charge = crest_toml_i32_value(&text, &["chrg", "charge"]);
+                        }
+                        if uhf.is_none() {
+                            uhf = crest_toml_i32_value(&text, &["uhf"]);
+                        }
+                        if charge.is_some() || uhf.is_some() {
+                            source = "sample.crest TOML".to_string();
+                        }
+                    }
+                }
+            }
+            if charge.is_none() && uhf.is_none() {
+                return Ok(None);
+            }
+            Ok(Some(ProjectSpinSnapshot {
+                stage: stage.name.clone(),
+                source,
+                charge,
+                multiplicity: None,
+                uhf,
+            }))
+        }
+        WorkflowSource::Thermo | WorkflowSource::Isostat => Ok(None),
+    }
+}
+
+fn check_project_spin_consistency(
+    snapshots: &[ProjectSpinSnapshot],
+    checks: &mut Vec<DoctorCheck>,
+) {
+    check_project_spin_key(
+        "charge",
+        snapshots
+            .iter()
+            .filter_map(|snapshot| snapshot.charge.map(|value| (snapshot.label(), value)))
+            .collect(),
+        checks,
+    );
+    check_project_spin_key(
+        "multiplicity",
+        snapshots
+            .iter()
+            .filter_map(|snapshot| {
+                snapshot
+                    .effective_multiplicity()
+                    .map(|value| (snapshot.label(), value))
+            })
+            .collect(),
+        checks,
+    );
+    check_project_spin_key(
+        "uhf",
+        snapshots
+            .iter()
+            .filter_map(|snapshot| {
+                snapshot
+                    .effective_uhf()
+                    .map(|value| (snapshot.label(), value))
+            })
+            .collect(),
+        checks,
+    );
+}
+
+fn check_project_spin_key(key: &str, values: Vec<(String, i32)>, checks: &mut Vec<DoctorCheck>) {
+    if values.len() < 2 {
+        return;
+    }
+    let first = values[0].1;
+    let detail = values
+        .iter()
+        .map(|(label, value)| format!("{}={}", label, value))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if values.iter().all(|(_, value)| *value == first) {
+        checks.push(doctor_check(
+            CheckStatus::Ok,
+            "project-spin",
+            format!("{} consistent: {}", key, detail),
+        ));
+    } else {
+        checks.push(doctor_check(
+            CheckStatus::Fail,
+            "project-spin",
+            format!("{} mismatch across stages: {}", key, detail),
+        ));
+    }
 }
 
 fn project_stage_doctor_checks(

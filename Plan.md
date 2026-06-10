@@ -163,7 +163,9 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
   `doctor --project` 会在两边不一致时给出 WARN。
 - [x] Gaussian GenECP 模板中只有第四周期及以后元素进入 SDD/ECP 组；1-3 周期
   元素仍使用轻元素基组。
-- [ ] Gaussian/ORCA/CREST/xTB 的 charge、multiplicity、uhf 在各阶段是否一致。
+- [x] Gaussian/ORCA/CREST/xTB 的 charge、multiplicity、uhf 在各阶段是否一致；
+  `doctor --project` 会比较显式设置，并用 `uhf + 1` / `multiplicity - 1`
+  做 CREST/xTB 与 Gaussian/ORCA 的轻量交叉检查。
 - [ ] ORCA single-point stage 是否读取 Gaussian optfreq 几何。
 - [ ] `thermo combine` 是否明确写出 `G = E_high + Gcorr_low` 的 provenance。
 

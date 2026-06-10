@@ -651,11 +651,12 @@ sayukiclus doctor --source sample --engine ase-md \
 
 Use `doctor --project --strict` first for project-level production chains; it
 checks stage configs, templates, inputs, links to earlier stage outputs, CREST
-TOML `chrg/uhf` settings overridden by `[sample]`, and Gaussian/ORCA
-core-memory controls inside templates. When Gaussian uses `GenECP`, it also
-checks that SDD/ECP groups contain only period-4-or-later elements. Use
-`doctor --no-plan` when you only want to check whether binaries are visible on
-the server and do not have input files ready yet.
+TOML `chrg/uhf` settings overridden by `[sample]`, cross-stage
+`charge/multiplicity/uhf` consistency, and Gaussian/ORCA core-memory controls
+inside templates. When Gaussian uses `GenECP`, it also checks that SDD/ECP
+groups contain only period-4-or-later elements. Use `doctor --no-plan` when you
+only want to check whether binaries are visible on the server and do not have
+input files ready yet.
 
 ## Alpha Limitations
 

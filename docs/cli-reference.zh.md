@@ -778,6 +778,9 @@ planning 阶段暴露。无输入文件的服务器环境检查用 `--no-plan`�
 和 ORCA `%pal/%maxcore` 给出 OK/WARN/FAIL。
 CREST 采样阶段会提示原生 TOML 里的 `chrg/uhf` 是否被 `[sample].charge/uhf`
 覆盖。
+项目内多个计算 stage 如果显式设置了 `charge`、`multiplicity` 或 `uhf`，
+`doctor --project` 会检查它们是否一致；CREST/xTB 的 `uhf` 会按 `uhf + 1`
+与 Gaussian/ORCA 的 multiplicity 对照。
 如果 Gaussian route/template 使用 `GenECP`，还会检查 SDD/ECP 元素组只包含
 第四周期及以后的元素，1-3 周期元素应留在轻元素基组组里。
 它不能替代真实小体系 smoke，因为
