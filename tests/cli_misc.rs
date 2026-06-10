@@ -373,6 +373,79 @@ fn cli_stage_reports_and_retries_failed_run_frames() {
 }
 
 #[test]
+fn cli_stage_submits_and_collects_fake_slurm_stage() {
+    let dir = temp_dir("cli-stage-submit-collect-slurm");
+    let fake_bin_dir = dir.join("bin");
+    fs::create_dir_all(&fake_bin_dir).unwrap();
+    let fake_sbatch = fake_bin_dir.join("sbatch");
+    fs::write(&fake_sbatch, "#!/bin/sh\necho Submitted batch job 4242\n").unwrap();
+    let mut perms = fs::metadata(&fake_sbatch).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake_sbatch, perms).unwrap();
+    let path = format!(
+        "{}:{}",
+        fake_bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"slurm-smoke\"\n\n[stage.fake-slurm]\norder = 10\ncommand = \"workflow\"\nconfig = \"fake-slurm.toml\"\nsummary = \"fake slurm stage\"\nscheduler = \"slurm\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("fake-slurm.toml"),
+        format!(
+            "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"cp input.xyz result.xyz; echo E=-{{index}}.0\"\nresult_xyz = \"result.xyz\"\nenergy_regex = \"E=([-+0-9.]+)\"\nworkdir = \".sayukiclus/fake-slurm\"\n\n[scheduler]\nkind = \"slurm\"\narray_throttle = 2\ncpus_per_task = 1\nbin = \"{}\"\n\n[isostat]\nenergy_key = \"E\"\n",
+            bin()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n",
+    )
+    .unwrap();
+
+    let submit = Command::new(bin())
+        .current_dir(&dir)
+        .env("PATH", &path)
+        .args(["stage", "submit", "fake-slurm"])
+        .output()
+        .unwrap();
+    assert!(submit.status.success());
+    let submit_stdout = String::from_utf8_lossy(&submit.stdout);
+    assert!(submit_stdout.contains("Stage fake-slurm: workflow --config fake-slurm.toml"));
+    assert!(submit_stdout.contains("Submitted batch job 4242"));
+    let workdir = dir.join(".sayukiclus/fake-slurm");
+    assert!(workdir.join("submit.slurm").exists());
+    assert!(workdir.join("frame_000001/worker.json").exists());
+
+    for index in 1..=2 {
+        let frame_dir = workdir.join(format!("frame_{:06}", index));
+        let worker = Command::new(bin())
+            .args(["run-worker", "--frame-dir", frame_dir.to_str().unwrap()])
+            .status()
+            .unwrap();
+        assert!(worker.success());
+    }
+
+    let collect = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "collect", "fake-slurm"])
+        .output()
+        .unwrap();
+    assert!(collect.status.success());
+    let collect_stdout = String::from_utf8_lossy(&collect.stdout);
+    assert!(collect_stdout.contains("Stage fake-slurm: workflow --config fake-slurm.toml"));
+    assert!(dir.join("cluster.xyz").exists());
+    let frames = read_xyz(dir.join("isomers.xyz"), None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_doctor_project_checks_stage_links() {
     let dir = temp_dir("cli-doctor-project");
     let project = dir.join("dopamine-job");

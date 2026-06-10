@@ -286,7 +286,8 @@ sayukiclus stage collect gaussian-optfreq
 - [x] `project init` integration test：生成完整目录、拒绝覆盖、`--force` 覆盖、
   `--print` 不写文件。
 - [x] `stage list/dry-run` integration test：读取项目索引，调用对应 dry-run。
-- [ ] `stage submit/collect` fake scheduler test：复用现有 Slurm/PBS fake。
+- [x] `stage submit/collect` fake scheduler test：复用 fake Slurm `sbatch`、
+  `run-worker` 和 `stage collect`。
 - [ ] `doctor --project` unit/integration tests：资源/模板冲突、缺文件、GenECP 元素分组。
 - [ ] 保持现有命令族测试：`run`、`sample`、`workflow`、`thermo`、`isostat`、
   `generate` 不因 project 层变化回归。
