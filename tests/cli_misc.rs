@@ -306,6 +306,57 @@ fn cli_stage_reports_and_retries_failed_run_frames() {
 }
 
 #[test]
+fn cli_doctor_project_checks_stage_links() {
+    let dir = temp_dir("cli-doctor-project");
+    let project = dir.join("dopamine-job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["project", "init", "lab-gaussian-orca", "-o", "dopamine-job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&project)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("project"));
+    assert!(stdout.contains("loaded sayuki.project.toml with 6 stage(s)"));
+    assert!(stdout.contains("stage:gaussian-optfreq"));
+    assert!(stdout.contains("input linked from earlier stage"));
+    assert!(stdout.contains("gaussian template file"));
+    assert!(stdout.contains("stage:combine-free-energy"));
+    assert!(stdout.contains("corrections linked from earlier stage"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_fails_on_missing_stage_config() {
+    let dir = temp_dir("cli-doctor-project-missing-config");
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"broken\"\n\n[stage.missing]\ncommand = \"workflow\"\nconfig = \"missing.toml\"\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(!doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("FAIL"));
+    assert!(stdout.contains("stage:missing"));
+    assert!(stdout.contains("config not found"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_recipe_lists_available_recipes() {
     let output = Command::new(bin())
         .args(["recipe", "list"])

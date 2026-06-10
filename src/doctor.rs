@@ -22,6 +22,7 @@ pub struct DoctorCheck {
 #[derive(Clone, Debug, Default)]
 pub struct DoctorOptions {
     pub config_path: Option<PathBuf>,
+    pub project_path: Option<PathBuf>,
     pub run_options: Option<RunOptions>,
     pub sample_options: Option<SampleOptions>,
     pub check_crest: bool,
@@ -105,7 +106,7 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
     if let Some(run_options) = &options.run_options {
         checked_ase |= run_options.backend == RunBackend::Ase;
         checks.extend(check_run_options(run_options));
-    } else if options.sample_options.is_none() {
+    } else if options.sample_options.is_none() && options.project_path.is_none() {
         checks.extend(check_program("xtb", false));
     }
 

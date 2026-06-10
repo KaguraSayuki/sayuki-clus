@@ -1,5 +1,7 @@
 use sayuki_clus::config::SayukiConfig;
-use sayuki_clus::doctor::{doctor_table, run_doctor, strict_result, DoctorOptions};
+use sayuki_clus::doctor::{
+    doctor_table, run_doctor, strict_result, CheckStatus, DoctorCheck, DoctorOptions,
+};
 use sayuki_clus::generate::{
     genmer_report_text, gentor_report_text, parse_torsion_spec, run_genmer, run_gentor,
     GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
@@ -32,9 +34,10 @@ use sayuki_clus::thermo::{
     ThermoOptions, ThermoStandardState,
 };
 use sayuki_clus::{Result, SayukiError};
+use std::collections::BTreeSet;
 use std::env;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 fn print_help() {
     println!(
@@ -111,7 +114,7 @@ fn print_inspect_help() {
 
 fn print_doctor_help() {
     println!(
-        "USAGE:\n  sayukiclus doctor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --crest                 Also check CREST availability\n      --ase                   Also check ASE Python/script availability\n      --strict                Exit non-zero if any check fails\n      --no-plan               Skip config/input planning checks\n      --source <NAME>         Workflow source used for planning: run, sample, thermo, or isostat\n      --engine <NAME>         Sample engine used with --source sample: crest or ase-md\n      --backend <NAME>        Backend preset used for planning checks\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac\n      --ase-python <COMMAND>  Python command used by ASE run/sample checks\n      --ase-script <PATH>     ASE bridge or sample script used by planning checks\n      --obabel-bin <COMMAND>  Open Babel executable used by --backend openbabel\n      --input <PATH>          Input XYZ used for planning checks\n      --workdir <PATH>        Work root used for planning checks\n      --first <N>             Only plan the first N frames\n      --frames <LIST>         Only plan selected 1-based frames/ranges\n  -h, --help                  Show this help\n\nDoctor also accepts run/backend/sample/workflow options for environment checks."
+        "USAGE:\n  sayukiclus doctor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n      --project [PATH]        Check a project index [default: sayuki.project.toml]\n      --crest                 Also check CREST availability\n      --ase                   Also check ASE Python/script availability\n      --strict                Exit non-zero if any check fails\n      --no-plan               Skip config/input planning checks\n      --source <NAME>         Workflow source used for planning: run, sample, thermo, or isostat\n      --engine <NAME>         Sample engine used with --source sample: crest or ase-md\n      --backend <NAME>        Backend preset used for planning checks\n      --xtb-bin <COMMAND>     xTB executable used by --backend xtb\n      --orca-bin <COMMAND>    ORCA executable used by --backend orca\n      --gaussian-bin <COMMAND> Gaussian executable used by --backend gaussian\n      --mopac-bin <COMMAND>   MOPAC executable used by --backend mopac\n      --ase-python <COMMAND>  Python command used by ASE run/sample checks\n      --ase-script <PATH>     ASE bridge or sample script used by planning checks\n      --obabel-bin <COMMAND>  Open Babel executable used by --backend openbabel\n      --input <PATH>          Input XYZ used for planning checks\n      --workdir <PATH>        Work root used for planning checks\n      --first <N>             Only plan the first N frames\n      --frames <LIST>         Only plan selected 1-based frames/ranges\n  -h, --help                  Show this help\n\nDoctor also accepts run/backend/sample/workflow options for environment checks."
     );
 }
 
@@ -2292,6 +2295,18 @@ fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
             "--ase" => options.check_ase = true,
             "--strict" => options.strict = true,
             "--no-plan" => no_plan = true,
+            "--project" => {
+                let next_is_value = args
+                    .get(index + 1)
+                    .map(|value| !value.starts_with('-'))
+                    .unwrap_or(false);
+                if next_is_value {
+                    index += 1;
+                    options.project_path = Some(PathBuf::from(args[index].clone()));
+                } else {
+                    options.project_path = Some(PathBuf::from("sayuki.project.toml"));
+                }
+            }
             "--config" => {
                 passthrough.push(args[index].clone());
                 passthrough.push(parse_value(args, &mut index, "--config")?);
@@ -2300,7 +2315,8 @@ fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
         }
         index += 1;
     }
-    if !no_plan
+    let project_only = options.project_path.is_some() && options.config_path.is_none();
+    if !(no_plan || project_only)
         && options
             .config_path
             .as_ref()
@@ -3250,9 +3266,533 @@ fn cmd_inspect(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn doctor_check(
+    status: CheckStatus,
+    name: impl Into<String>,
+    detail: impl Into<String>,
+) -> DoctorCheck {
+    DoctorCheck {
+        status,
+        name: name.into(),
+        detail: detail.into(),
+    }
+}
+
+fn normalize_project_path(path: PathBuf) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => normalized.push(".."),
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    normalized
+}
+
+fn project_resolve_path(root: &Path, path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        normalize_project_path(path.to_path_buf())
+    } else {
+        normalize_project_path(root.join(path))
+    }
+}
+
+fn stage_check_name(stage: &ProjectStage) -> String {
+    format!("stage:{}", stage.name)
+}
+
+fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
+    let mut checks = Vec::new();
+    let project = match load_project(project_path) {
+        Ok(project) => {
+            checks.push(doctor_check(
+                CheckStatus::Ok,
+                "project",
+                format!(
+                    "loaded {} with {} stage(s)",
+                    project.path.display(),
+                    project.stages.len()
+                ),
+            ));
+            project
+        }
+        Err(err) => {
+            checks.push(doctor_check(
+                CheckStatus::Fail,
+                "project",
+                format!("could not load {}: {}", project_path.display(), err),
+            ));
+            return checks;
+        }
+    };
+
+    let mut produced = BTreeSet::new();
+    for stage in &project.stages {
+        let config_path = project_resolve_path(&project.root_dir, &stage.config_path);
+        if !config_path.is_file() {
+            checks.push(doctor_check(
+                CheckStatus::Fail,
+                stage_check_name(stage),
+                format!("config not found: {}", config_path.display()),
+            ));
+            continue;
+        }
+        checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("config {}", config_path.display()),
+        ));
+        let config = match SayukiConfig::load(&config_path) {
+            Ok(config) => config,
+            Err(err) => {
+                checks.push(doctor_check(
+                    CheckStatus::Fail,
+                    stage_check_name(stage),
+                    format!("config parse failed: {}", err),
+                ));
+                continue;
+            }
+        };
+        let mut stage_outputs = Vec::new();
+        if let Err(err) = project_stage_doctor_checks(
+            &project.root_dir,
+            stage,
+            &config,
+            &produced,
+            &mut stage_outputs,
+            &mut checks,
+        ) {
+            checks.push(doctor_check(
+                CheckStatus::Fail,
+                stage_check_name(stage),
+                err.to_string(),
+            ));
+        }
+        for output in stage_outputs {
+            produced.insert(output);
+        }
+    }
+    checks
+}
+
+fn project_stage_doctor_checks(
+    root: &Path,
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+    produced: &BTreeSet<PathBuf>,
+    outputs: &mut Vec<PathBuf>,
+    checks: &mut Vec<DoctorCheck>,
+) -> Result<()> {
+    let command = stage.command.split_whitespace().collect::<Vec<_>>();
+    match command.as_slice() {
+        ["workflow"] => {
+            check_project_workflow_stage(root, stage, config, produced, outputs, checks)
+        }
+        ["thermo", "combine"] | ["shermo", "combine"] => {
+            check_project_thermo_combine_stage(root, stage, config, produced, outputs, checks)
+        }
+        ["thermo", engine] | ["shermo", engine] => {
+            parse_thermo_engine(engine)?;
+            check_project_thermo_stage(root, stage, config, produced, outputs, checks)
+        }
+        ["isostat"] => check_project_isostat_stage(root, stage, config, produced, outputs, checks),
+        _ => {
+            checks.push(doctor_check(
+                CheckStatus::Fail,
+                stage_check_name(stage),
+                format!("unsupported stage command '{}'", stage.command),
+            ));
+            Ok(())
+        }
+    }
+}
+
+fn check_project_workflow_stage(
+    root: &Path,
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+    produced: &BTreeSet<PathBuf>,
+    outputs: &mut Vec<PathBuf>,
+    checks: &mut Vec<DoctorCheck>,
+) -> Result<()> {
+    let source = config
+        .workflow_source()?
+        .as_deref()
+        .map(parse_workflow_source)
+        .transpose()?
+        .unwrap_or(WorkflowSource::Run);
+    let mut iso_options = IsostatOptions::default();
+    config.apply_isostat(&mut iso_options)?;
+    if let Some(path) = iso_options.topology_reference_path.as_deref() {
+        check_project_existing_file(root, stage, "topology_reference", path, checks);
+    }
+    match source {
+        WorkflowSource::Run => {
+            let mut run_options = RunOptions::default();
+            config.apply_run(&mut run_options)?;
+            check_project_input(
+                root,
+                stage,
+                "input",
+                &run_options.input_path,
+                produced,
+                checks,
+            );
+            check_run_auxiliary_files(root, stage, &run_options, checks);
+            add_project_output(
+                root,
+                stage,
+                "isomers_output",
+                workflow_isomers_output(config, run_options.output_path)?,
+                outputs,
+                checks,
+            );
+            add_project_output(
+                root,
+                stage,
+                "cluster_output",
+                workflow_cluster_output(config)?,
+                outputs,
+                checks,
+            );
+            if let Some(work_root) = run_options.work_root {
+                add_project_output(root, stage, "workdir", work_root, outputs, checks);
+            }
+        }
+        WorkflowSource::Sample => {
+            let mut sample_options = SampleOptions::default();
+            config.apply_sample(&mut sample_options)?;
+            check_project_input(
+                root,
+                stage,
+                "sample input",
+                &sample_options.input_path,
+                produced,
+                checks,
+            );
+            check_sample_auxiliary_files(root, stage, &sample_options, checks);
+            add_project_output(
+                root,
+                stage,
+                "sample_output",
+                workflow_sample_output(config, sample_options.output_path)?,
+                outputs,
+                checks,
+            );
+            add_project_output(
+                root,
+                stage,
+                "cluster_output",
+                workflow_cluster_output(config)?,
+                outputs,
+                checks,
+            );
+            if let Some(path) = sample_options.conformers_output_path {
+                add_project_output(root, stage, "conformers_output", path, outputs, checks);
+            }
+            if let Some(path) = sample_options.rotamers_output_path {
+                add_project_output(root, stage, "rotamers_output", path, outputs, checks);
+            }
+            if let Some(work_root) = sample_options.work_root {
+                add_project_output(root, stage, "workdir", work_root, outputs, checks);
+            }
+        }
+        WorkflowSource::Thermo => {
+            let mut thermo_options = ThermoOptions::default();
+            config.apply_thermo(&mut thermo_options)?;
+            check_project_input(
+                root,
+                stage,
+                "thermo input",
+                &thermo_options.input_path,
+                produced,
+                checks,
+            );
+            check_project_input(
+                root,
+                stage,
+                "thermo workdir",
+                &thermo_options.work_root,
+                produced,
+                checks,
+            );
+            add_project_output(
+                root,
+                stage,
+                "thermo_output",
+                workflow_isomers_output(config, thermo_options.output_path)?,
+                outputs,
+                checks,
+            );
+            add_project_output(
+                root,
+                stage,
+                "cluster_output",
+                workflow_cluster_output(config)?,
+                outputs,
+                checks,
+            );
+        }
+        WorkflowSource::Isostat => {
+            let input = config
+                .workflow_isomers_output()?
+                .or(config.isostat_input()?)
+                .unwrap_or_else(|| PathBuf::from("isomers.xyz"));
+            check_project_input(root, stage, "isostat input", &input, produced, checks);
+            add_project_output(
+                root,
+                stage,
+                "cluster_output",
+                workflow_cluster_output(config)?,
+                outputs,
+                checks,
+            );
+        }
+    }
+    Ok(())
+}
+
+fn check_project_thermo_stage(
+    root: &Path,
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+    produced: &BTreeSet<PathBuf>,
+    outputs: &mut Vec<PathBuf>,
+    checks: &mut Vec<DoctorCheck>,
+) -> Result<()> {
+    let mut thermo_options = ThermoOptions::default();
+    config.apply_thermo(&mut thermo_options)?;
+    check_project_input(
+        root,
+        stage,
+        "thermo input",
+        &thermo_options.input_path,
+        produced,
+        checks,
+    );
+    check_project_input(
+        root,
+        stage,
+        "thermo workdir",
+        &thermo_options.work_root,
+        produced,
+        checks,
+    );
+    add_project_output(
+        root,
+        stage,
+        "thermo_output",
+        thermo_options.output_path,
+        outputs,
+        checks,
+    );
+    Ok(())
+}
+
+fn check_project_thermo_combine_stage(
+    root: &Path,
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+    produced: &BTreeSet<PathBuf>,
+    outputs: &mut Vec<PathBuf>,
+    checks: &mut Vec<DoctorCheck>,
+) -> Result<()> {
+    let mut options = ThermoCombineOptions::default();
+    config.apply_thermo_combine(&mut options)?;
+    check_project_input(
+        root,
+        stage,
+        "sp input",
+        &options.input_path,
+        produced,
+        checks,
+    );
+    check_project_input(
+        root,
+        stage,
+        "corrections",
+        &options.correction_path,
+        produced,
+        checks,
+    );
+    add_project_output(
+        root,
+        stage,
+        "combine_output",
+        options.output_path,
+        outputs,
+        checks,
+    );
+    Ok(())
+}
+
+fn check_project_isostat_stage(
+    root: &Path,
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+    produced: &BTreeSet<PathBuf>,
+    outputs: &mut Vec<PathBuf>,
+    checks: &mut Vec<DoctorCheck>,
+) -> Result<()> {
+    let mut options = IsostatOptions::default();
+    config.apply_isostat(&mut options)?;
+    let input = config
+        .isostat_input()?
+        .unwrap_or_else(|| PathBuf::from("isomers.xyz"));
+    check_project_input(root, stage, "isostat input", &input, produced, checks);
+    if let Some(path) = options.topology_reference_path.as_deref() {
+        check_project_existing_file(root, stage, "topology_reference", path, checks);
+    }
+    add_project_output(
+        root,
+        stage,
+        "isostat output",
+        config
+            .isostat_output()?
+            .unwrap_or_else(|| PathBuf::from("cluster.xyz")),
+        outputs,
+        checks,
+    );
+    Ok(())
+}
+
+fn workflow_cluster_output(config: &SayukiConfig) -> Result<PathBuf> {
+    Ok(config
+        .workflow_output()?
+        .or(config.isostat_output()?)
+        .unwrap_or_else(|| PathBuf::from("cluster.xyz")))
+}
+
+fn workflow_isomers_output(config: &SayukiConfig, default: PathBuf) -> Result<PathBuf> {
+    Ok(config.workflow_isomers_output()?.unwrap_or(default))
+}
+
+fn workflow_sample_output(config: &SayukiConfig, default: PathBuf) -> Result<PathBuf> {
+    Ok(config.workflow_sample_output()?.unwrap_or(default))
+}
+
+fn check_project_input(
+    root: &Path,
+    stage: &ProjectStage,
+    label: &str,
+    path: &Path,
+    produced: &BTreeSet<PathBuf>,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let resolved = project_resolve_path(root, path);
+    if resolved.exists() {
+        checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("{} exists: {}", label, resolved.display()),
+        ));
+    } else if produced.contains(&resolved) {
+        checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!(
+                "{} linked from earlier stage: {}",
+                label,
+                resolved.display()
+            ),
+        ));
+    } else {
+        checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            format!(
+                "{} not found and no earlier stage produces it: {}",
+                label,
+                resolved.display()
+            ),
+        ));
+    }
+}
+
+fn check_project_existing_file(
+    root: &Path,
+    stage: &ProjectStage,
+    label: &str,
+    path: &Path,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let resolved = project_resolve_path(root, path);
+    if resolved.is_file() {
+        checks.push(doctor_check(
+            CheckStatus::Ok,
+            stage_check_name(stage),
+            format!("{} file: {}", label, resolved.display()),
+        ));
+    } else {
+        checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            format!("{} file not found: {}", label, resolved.display()),
+        ));
+    }
+}
+
+fn add_project_output(
+    root: &Path,
+    stage: &ProjectStage,
+    label: &str,
+    path: PathBuf,
+    outputs: &mut Vec<PathBuf>,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let resolved = project_resolve_path(root, &path);
+    checks.push(doctor_check(
+        CheckStatus::Ok,
+        stage_check_name(stage),
+        format!("{} will write: {}", label, resolved.display()),
+    ));
+    outputs.push(resolved);
+}
+
+fn check_run_auxiliary_files(
+    root: &Path,
+    stage: &ProjectStage,
+    options: &RunOptions,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    if let Some(path) = options.xtb_input.as_deref() {
+        check_project_existing_file(root, stage, "xtb input", path, checks);
+    }
+    if let Some(path) = options.orca_template.as_deref() {
+        check_project_existing_file(root, stage, "orca template", path, checks);
+    }
+    if let Some(path) = options.gaussian_template.as_deref() {
+        check_project_existing_file(root, stage, "gaussian template", path, checks);
+    }
+    if let Some(path) = options.ase_script.as_deref() {
+        check_project_existing_file(root, stage, "ase script", path, checks);
+    }
+}
+
+fn check_sample_auxiliary_files(
+    root: &Path,
+    stage: &ProjectStage,
+    options: &SampleOptions,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    if let Some(path) = options.crest_input.as_deref() {
+        check_project_existing_file(root, stage, "crest input", path, checks);
+    }
+    if let Some(path) = options.crest_cinp.as_deref() {
+        check_project_existing_file(root, stage, "crest constraint", path, checks);
+    }
+    if let Some(path) = options.ase_script.as_deref() {
+        check_project_existing_file(root, stage, "ase sample script", path, checks);
+    }
+}
+
 fn cmd_doctor(args: &[String]) -> Result<()> {
     let options = parse_doctor_args(args)?;
-    let report = run_doctor(&options);
+    let mut report = run_doctor(&options);
+    if let Some(project_path) = &options.project_path {
+        report.checks.extend(project_doctor_checks(project_path));
+    }
     print!("{}", doctor_table(&report));
     io::stdout().flush()?;
     if options.strict {

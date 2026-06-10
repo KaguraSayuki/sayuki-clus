@@ -784,12 +784,14 @@ ensemble before clustering.
 backend binary availability. With `--strict`, any failed check returns a
 nonzero exit status.
 
-Most users should use `doctor --config sayuki.toml --strict` for real task
-checks and `doctor --no-plan` for no-input server environment checks.
+Most users should use `doctor --config sayuki.toml --strict` for one real task,
+`doctor --project --strict` for project-level stage links, and
+`doctor --no-plan` for no-input server environment checks.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config for planning checks. | Validate `sayuki.toml` before a run. |
+| `--project [PATH]` | `sayuki.project.toml` | Load a project index and check stage configs, inputs, templates, workdirs, and links to earlier stage outputs in stage order. | Use before running a `project init` production chain. |
 | `--crest` | false | Also check CREST availability. | Use before `sample --engine crest`. |
 | `--ase` | false | Also check ASE Python/script availability. | Use before `run --backend ase` or `sample --engine ase-md`. |
 | `--strict` | false | Exit nonzero if any check fails. | Use in CI or server preflight scripts. |
@@ -812,7 +814,7 @@ checks and `doctor --no-plan` for no-input server environment checks.
 
 `doctor` also accepts the same run/backend/sample options as `workflow`;
 unsupported or misconfigured backend options are caught during planning. Use
-`--no-plan` for no-input server environment checks, and
-`--config sayuki.toml --strict` before real jobs. It does not replace small real
-smoke jobs, because convergence still depends on the system and backend
-settings.
+`--no-plan` for no-input server environment checks,
+`--config sayuki.toml --strict` for one-stage config/input checks, and
+`--project --strict` for multi-stage projects. It does not replace small real
+smoke jobs, because convergence still depends on the system and backend settings.

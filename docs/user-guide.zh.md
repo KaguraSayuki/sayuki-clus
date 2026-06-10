@@ -636,6 +636,7 @@ sayukiclus stage retry gaussian-optfreq --failed
 
 ```bash
 sayukiclus doctor --config sayuki.toml
+sayukiclus doctor --project --strict
 sayukiclus doctor --config sayuki.toml --crest --strict
 sayukiclus doctor --config ase.toml --ase --strict
 sayukiclus doctor --source sample --engine ase-md \
@@ -645,7 +646,9 @@ sayukiclus doctor --source sample --engine ase-md \
   --strict
 ```
 
-只想检查服务器上二进制是否可见、暂时没有输入文件时，用 `doctor --no-plan`。
+项目级生产链优先用 `doctor --project --strict` 检查 stage 配置、模板、输入和前序
+stage 产物连线。只想检查服务器上二进制是否可见、暂时没有输入文件时，用
+`doctor --no-plan`。
 
 ## Alpha 限制
 

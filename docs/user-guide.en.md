@@ -638,6 +638,7 @@ Check the environment and config before spending server time:
 
 ```bash
 sayukiclus doctor --config sayuki.toml
+sayukiclus doctor --project --strict
 sayukiclus doctor --config sayuki.toml --crest --strict
 sayukiclus doctor --config ase.toml --ase --strict
 sayukiclus doctor --source sample --engine ase-md \
@@ -647,8 +648,10 @@ sayukiclus doctor --source sample --engine ase-md \
   --strict
 ```
 
-Use `doctor --no-plan` when you only want to check whether binaries are visible
-on the server and do not have input files ready yet.
+Use `doctor --project --strict` first for project-level production chains; it
+checks stage configs, templates, inputs, and links to earlier stage outputs. Use
+`doctor --no-plan` when you only want to check whether binaries are visible on
+the server and do not have input files ready yet.
 
 ## Alpha Limitations
 

@@ -743,12 +743,14 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 `doctor` 检查平台、配置读取、run/input 规划、sample 规划和 backend 可执行程序。
 `--strict` 会让任何失败检查返回非零退出码。
 
-多数用户应通过 `doctor --config sayuki.toml --strict` 检查真实任务，通过
-`doctor --no-plan` 检查没有输入文件时的服务器环境。
+多数用户应通过 `doctor --config sayuki.toml --strict` 检查单个真实任务，通过
+`doctor --project --strict` 检查项目级 stage 连线，通过 `doctor --no-plan`
+检查没有输入文件时的服务器环境。
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 加载配置做规划检查。 | 上服务器前验证 `sayuki.toml`。 |
+| `--project [PATH]` | `sayuki.project.toml` | 读取项目索引，按 stage 顺序检查配置、输入、模板、workdir 和前序 stage 产物连线。 | 跑 `project init` 生成的生产链前使用。 |
 | `--crest` | false | 额外检查 CREST。 | 跑 `sample --engine crest` 前使用。 |
 | `--ase` | false | 额外检查 ASE Python/脚本可用性。 | 跑 `run --backend ase` 或 `sample --engine ase-md` 前使用。 |
 | `--strict` | false | 有失败检查就非零退出。 | CI 或服务器 preflight。 |
@@ -770,6 +772,7 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 | `-h`, `--help` | false | 显示帮助。 | 查询。 |
 
 `doctor` 还接受和 `workflow` 相同的 run/backend/sample 选项；错误配置会在
-planning 阶段暴露。无输入文件的服务器环境检查用 `--no-plan`，真实任务前的配置
-/输入检查用 `--config sayuki.toml --strict`。它不能替代真实小体系 smoke，因为
+planning 阶段暴露。无输入文件的服务器环境检查用 `--no-plan`，单阶段任务前的配置
+/输入检查用 `--config sayuki.toml --strict`，多阶段项目用 `--project --strict`。
+它不能替代真实小体系 smoke，因为
 外部量化任务是否收敛仍取决于体系和后端设置。

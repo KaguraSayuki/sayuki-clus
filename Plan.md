@@ -150,7 +150,8 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
 
 检查项：
 
-- [ ] stage config 指向的输入/模板/输出路径是否连得上。
+- [x] stage config 指向的输入/模板/输出路径是否连得上；`doctor --project`
+  会按 stage 顺序识别“前序 stage 产物”与真实缺失文件。
 - [ ] `[resources.gaussian].cores_per_job`、Gaussian `%NProcShared`、
   `[gaussian].mem` 是否一致或明确说明覆盖关系。
 - [ ] `[resources.orca].cores_per_job`、ORCA `%pal nprocs`、`%maxcore` 是否一致。
