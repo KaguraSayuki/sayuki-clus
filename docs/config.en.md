@@ -144,6 +144,41 @@ Slurm/PBS `cpus_per_task`.
 | `memory_per_job` | `mem_per_job`, `mem`, `memory` | Memory requested for each Slurm/PBS array task. |
 | `walltime` | `time`, `time_per_job`, `job_time` | Walltime requested for each Slurm/PBS array task. |
 
+`[resources]` provides defaults. Add backend-specific override sections when
+one program needs different cores, memory, queue throttles, or walltime:
+
+```toml
+[resources]
+jobs = 8
+cores_per_job = 4
+max_queue_jobs = 24
+memory_per_job = "8G"
+walltime = "02:00:00"
+
+[resources.gaussian]
+jobs = 2
+cores_per_job = 8
+max_queue_jobs = 6
+memory_per_job = "24G"
+walltime = "12:00:00"
+
+[resources.orca]
+jobs = 4
+cores_per_job = 16
+memory_per_job = "32G"
+walltime = "04:00:00"
+```
+
+Supported override sections include `[resources.run]`, `[resources.sample]`,
+`[resources.xtb]`, `[resources.orca]`, `[resources.gaussian]`,
+`[resources.g16]`, `[resources.mopac]`, `[resources.ase]`,
+`[resources.openbabel]`, `[resources.obabel]`, `[resources.crest]`,
+`[resources.ase-md]`, and `[resources.ase_sample]`. `run` applies only the
+override for the active `[run].backend`; `sample` applies only the override for
+the active `[sample].engine`. Today `sample` uses only `cores_per_job` as
+sampler threads; `max_queue_jobs`, `memory_per_job`, and `walltime` affect only
+Slurm/PBS array tasks created by `run`.
+
 If `[resources].cores_per_job = 8` and a legacy key such as `[orca].pal = 4`
 are both present with different values, SayukiClus fails with a configuration
 error. Either use `[resources]` only or keep advanced backend overrides equal.

@@ -217,9 +217,12 @@ debugging aids, or wrapper internals.
   `jobs`, `cores_per_job`, `max_queue_jobs`, `memory_per_job`, and `walltime`
   onto local frame concurrency, backend parallelism (`xtb.parallel`,
   `orca.pal`, `gaussian.nprocshared`), sampler threads, and Slurm/PBS task
-  resources. Backend-native resource keys remain advanced overrides; if a
-  config sets both forms with conflicting values, SayukiClus reports a config
-  error instead of silently choosing one.
+  resources. `[resources]` is the default layer; `[resources.xtb]`,
+  `[resources.orca]`, `[resources.gaussian]`, `[resources.crest]`,
+  `[resources.ase]`, and related backend/sample sections override it for the
+  active backend or sample engine. Backend-native resource keys remain
+  advanced overrides; if a config sets both forms with conflicting values,
+  SayukiClus reports a config error instead of silently choosing one.
 - `--dry-run`: prints planned source commands without creating work directories
   or executing external programs.
 - `--backend xtb`: initial xTB optimization preset for `run` and `workflow`.

@@ -596,6 +596,9 @@ frame 目录和 `submit.slurm` / `submit.pbs`，你可以手动检查或提交�
   `cpus_per_task`。
 - `[resources].max_queue_jobs` 控制同时在队列里跑多少个 frame，通常按许可证、
   节点空闲情况和存储压力设置。
+- 针对单个程序使用 `[resources.xtb]`、`[resources.gaussian]`、
+  `[resources.orca]`、`[resources.crest]` 或 `[resources.ase]` 覆盖默认值；
+  例如 Gaussian optfreq 可以 8 核 24G，ORCA final SP 可以 16 核 32G。
 - 后端原生的 `[xtb].parallel`、`[gaussian].nprocshared`、`[orca].pal` 仍可作
   高级覆盖；若和 `[resources].cores_per_job` 数值不同，配置会报错。
 

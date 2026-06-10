@@ -132,6 +132,40 @@ SayukiClus 会把这些键映射到 xTB `parallel`、ORCA `pal`、Gaussian
 | `memory_per_job` | `mem_per_job`, `mem`, `memory` | 每个 Slurm/PBS array task 的内存。 |
 | `walltime` | `time`, `time_per_job`, `job_time` | 每个 Slurm/PBS array task 的 walltime。 |
 
+`[resources]` 是默认值；需要给某个程序单独设置时，增加后端覆盖段：
+
+```toml
+[resources]
+jobs = 8
+cores_per_job = 4
+max_queue_jobs = 24
+memory_per_job = "8G"
+walltime = "02:00:00"
+
+[resources.gaussian]
+jobs = 2
+cores_per_job = 8
+max_queue_jobs = 6
+memory_per_job = "24G"
+walltime = "12:00:00"
+
+[resources.orca]
+jobs = 4
+cores_per_job = 16
+memory_per_job = "32G"
+walltime = "04:00:00"
+```
+
+支持的覆盖段包括 `[resources.run]`、`[resources.sample]`、
+`[resources.xtb]`、`[resources.orca]`、`[resources.gaussian]`、
+`[resources.g16]`、`[resources.mopac]`、`[resources.ase]`、
+`[resources.openbabel]`、`[resources.obabel]`、`[resources.crest]`、
+`[resources.ase-md]` 和 `[resources.ase_sample]`。运行 `run` 时只应用当前
+`[run].backend` 对应的覆盖；运行 `sample` 时只应用当前 `[sample].engine`
+对应的覆盖。目前 `sample` 阶段只使用 `cores_per_job` 作为 sampler threads；
+`max_queue_jobs`、`memory_per_job` 和 `walltime` 只对 `run` 阶段的 Slurm/PBS
+array 任务生效。
+
 如果同时写 `[resources].cores_per_job = 8` 和 `[orca].pal = 4` 这类旧字段，且
 数值不同，SayukiClus 会直接报错。要么只写 `[resources]`，要么把旧字段作为高
 级覆盖并保持数值一致。

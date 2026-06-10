@@ -13,6 +13,18 @@ cores_per_job = 4
 max_queue_jobs = 32
 walltime = "02:00:00"
 memory_per_job = "8G"
+# Optional per-program overrides:
+# [resources.gaussian]
+# jobs = 2
+# cores_per_job = 8
+# max_queue_jobs = 6
+# walltime = "12:00:00"
+# memory_per_job = "24G"
+# [resources.orca]
+# jobs = 4
+# cores_per_job = 16
+# walltime = "04:00:00"
+# memory_per_job = "32G"
 
 [xtb]
 gfn = "2"

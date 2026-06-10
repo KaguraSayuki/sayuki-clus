@@ -3,7 +3,7 @@ use crate::isostat::{
 };
 use crate::run::{parse_frame_list, parse_run_scheduler, EnergyUnit, RunBackend, RunOptions};
 use crate::sample::{
-    parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
+    parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleEngine, SampleOptions,
 };
 use crate::thermo::{
     parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state, ThermoOptions,
@@ -30,11 +30,37 @@ pub struct SayukiConfig {
 
 #[derive(Clone, Debug, Default)]
 struct ResourceDefaults {
-    jobs: Option<usize>,
-    cores_per_job: Option<usize>,
-    max_queue_jobs: Option<usize>,
-    memory_per_job: Option<String>,
-    walltime: Option<String>,
+    jobs: Option<ResourceValue<usize>>,
+    cores_per_job: Option<ResourceValue<usize>>,
+    max_queue_jobs: Option<ResourceValue<usize>>,
+    memory_per_job: Option<ResourceValue<String>>,
+    walltime: Option<ResourceValue<String>>,
+}
+
+#[derive(Clone, Debug)]
+struct ResourceValue<T> {
+    value: T,
+    source: String,
+}
+
+impl ResourceDefaults {
+    fn overlay(&mut self, other: Self) {
+        if other.jobs.is_some() {
+            self.jobs = other.jobs;
+        }
+        if other.cores_per_job.is_some() {
+            self.cores_per_job = other.cores_per_job;
+        }
+        if other.max_queue_jobs.is_some() {
+            self.max_queue_jobs = other.max_queue_jobs;
+        }
+        if other.memory_per_job.is_some() {
+            self.memory_per_job = other.memory_per_job;
+        }
+        if other.walltime.is_some() {
+            self.walltime = other.walltime;
+        }
+    }
 }
 
 impl SayukiConfig {
@@ -49,7 +75,6 @@ impl SayukiConfig {
     }
 
     pub fn apply_run(&self, options: &mut RunOptions) -> Result<()> {
-        self.apply_resources_to_run(options)?;
         if let Some(value) = self.path("run", &["input", "input_path"])? {
             options.input_path = value;
         }
@@ -105,6 +130,7 @@ impl SayukiConfig {
             options.uhf = Some(value);
         }
 
+        self.apply_resources_to_run(options)?;
         self.apply_scheduler(options)?;
         self.apply_xtb(options)?;
         self.apply_orca(options)?;
@@ -116,77 +142,89 @@ impl SayukiConfig {
     }
 
     fn apply_resources_to_run(&self, options: &mut RunOptions) -> Result<()> {
-        let resources = self.resource_defaults()?;
+        let resources = self.resource_defaults(run_resource_sections(&options.backend))?;
         if let Some(value) = resources.jobs {
-            ensure_positive_resource("jobs", value)?;
-            ensure_usize_compatible(self, "run", &["jobs"], "[resources].jobs", value)?;
-            options.jobs = value;
+            ensure_positive_resource(&value.source, value.value)?;
+            ensure_usize_compatible(self, "run", &["jobs"], &value.source, value.value)?;
+            options.jobs = value.value;
         }
         if let Some(value) = resources.cores_per_job {
-            ensure_positive_resource("cores_per_job", value)?;
-            ensure_usize_compatible(
-                self,
-                "xtb",
-                &["parallel"],
-                "[resources].cores_per_job",
-                value,
-            )?;
-            ensure_usize_compatible(
-                self,
-                "orca",
-                &["pal", "nprocs", "parallel"],
-                "[resources].cores_per_job",
-                value,
-            )?;
-            ensure_usize_compatible(
-                self,
-                "gaussian",
-                &["nprocshared", "nproc", "parallel", "threads"],
-                "[resources].cores_per_job",
-                value,
-            )?;
+            ensure_positive_resource(&value.source, value.value)?;
+            match &options.backend {
+                RunBackend::Xtb => {
+                    ensure_usize_compatible(
+                        self,
+                        "xtb",
+                        &["parallel"],
+                        &value.source,
+                        value.value,
+                    )?;
+                    options.xtb_parallel = Some(value.value);
+                }
+                RunBackend::Orca => {
+                    ensure_usize_compatible(
+                        self,
+                        "orca",
+                        &["pal", "nprocs", "parallel"],
+                        &value.source,
+                        value.value,
+                    )?;
+                    options.orca_pal = Some(value.value);
+                }
+                RunBackend::Gaussian => {
+                    ensure_usize_compatible(
+                        self,
+                        "gaussian",
+                        &["nprocshared", "nproc", "parallel", "threads"],
+                        &value.source,
+                        value.value,
+                    )?;
+                    options.gaussian_nprocshared = Some(value.value);
+                }
+                RunBackend::Generic
+                | RunBackend::Mopac
+                | RunBackend::Ase
+                | RunBackend::OpenBabel => {}
+            }
             ensure_usize_compatible(
                 self,
                 "scheduler",
                 &["cpus_per_task", "ncpus", "cores_per_task"],
-                "[resources].cores_per_job",
-                value,
+                &value.source,
+                value.value,
             )?;
-            options.xtb_parallel = Some(value);
-            options.orca_pal = Some(value);
-            options.gaussian_nprocshared = Some(value);
-            options.scheduler_cpus_per_task = Some(value);
+            options.scheduler_cpus_per_task = Some(value.value);
         }
         if let Some(value) = resources.max_queue_jobs {
-            ensure_positive_resource("max_queue_jobs", value)?;
+            ensure_positive_resource(&value.source, value.value)?;
             ensure_usize_compatible(
                 self,
                 "scheduler",
                 &["array_throttle", "throttle", "max_running"],
-                "[resources].max_queue_jobs",
-                value,
+                &value.source,
+                value.value,
             )?;
-            options.scheduler_array_throttle = Some(value);
+            options.scheduler_array_throttle = Some(value.value);
         }
         if let Some(value) = resources.memory_per_job {
             ensure_string_compatible(
                 self,
                 "scheduler",
                 &["mem", "memory"],
-                "[resources].memory_per_job",
-                &value,
+                &value.source,
+                &value.value,
             )?;
-            options.scheduler_mem = Some(value);
+            options.scheduler_mem = Some(value.value);
         }
         if let Some(value) = resources.walltime {
             ensure_string_compatible(
                 self,
                 "scheduler",
                 &["time", "walltime"],
-                "[resources].walltime",
-                &value,
+                &value.source,
+                &value.value,
             )?;
-            options.scheduler_time = Some(value);
+            options.scheduler_time = Some(value.value);
         }
         Ok(())
     }
@@ -436,7 +474,6 @@ impl SayukiConfig {
     }
 
     pub fn apply_sample(&self, options: &mut SampleOptions) -> Result<()> {
-        self.apply_resources_to_sample(options)?;
         if let Some(value) = self.path("sample", &["input", "input_path"])? {
             options.input_path = value;
         }
@@ -449,6 +486,7 @@ impl SayukiConfig {
         if let Some(value) = self.string("sample", &["engine"])? {
             options.engine = parse_sample_engine(&value)?;
         }
+        self.apply_resources_to_sample(options)?;
         if let Some(value) = self.usize("sample", &["threads", "t"])? {
             options.threads = Some(value);
         }
@@ -516,17 +554,17 @@ impl SayukiConfig {
     }
 
     fn apply_resources_to_sample(&self, options: &mut SampleOptions) -> Result<()> {
-        let resources = self.resource_defaults()?;
+        let resources = self.resource_defaults(sample_resource_sections(options.engine))?;
         if let Some(value) = resources.cores_per_job {
-            ensure_positive_resource("cores_per_job", value)?;
+            ensure_positive_resource(&value.source, value.value)?;
             ensure_usize_compatible(
                 self,
                 "sample",
                 &["threads", "t"],
-                "[resources].cores_per_job",
-                value,
+                &value.source,
+                value.value,
             )?;
-            options.threads = Some(value);
+            options.threads = Some(value.value);
         }
         Ok(())
     }
@@ -805,14 +843,23 @@ impl SayukiConfig {
         self.string("workflow", &["source", "pipeline"])
     }
 
-    fn resource_defaults(&self) -> Result<ResourceDefaults> {
+    fn resource_defaults(&self, sections: &[&str]) -> Result<ResourceDefaults> {
+        let mut resources = ResourceDefaults::default();
+        for section in sections {
+            resources.overlay(self.resource_section(section)?);
+        }
+        Ok(resources)
+    }
+
+    fn resource_section(&self, section: &str) -> Result<ResourceDefaults> {
         Ok(ResourceDefaults {
-            jobs: self.usize(
-                "resources",
+            jobs: self.resource_usize(
+                section,
                 &["jobs", "local_jobs", "frame_jobs", "workers"],
+                "jobs",
             )?,
-            cores_per_job: self.usize(
-                "resources",
+            cores_per_job: self.resource_usize(
+                section,
                 &[
                     "cores_per_job",
                     "cores",
@@ -822,25 +869,53 @@ impl SayukiConfig {
                     "nprocs",
                     "parallel",
                 ],
+                "cores_per_job",
             )?,
-            max_queue_jobs: self.usize(
-                "resources",
+            max_queue_jobs: self.resource_usize(
+                section,
                 &[
                     "max_queue_jobs",
                     "array_throttle",
                     "throttle",
                     "max_running",
                 ],
+                "max_queue_jobs",
             )?,
-            memory_per_job: self.string(
-                "resources",
+            memory_per_job: self.resource_string(
+                section,
                 &["memory_per_job", "mem_per_job", "mem", "memory"],
+                "memory_per_job",
             )?,
-            walltime: self.string(
-                "resources",
+            walltime: self.resource_string(
+                section,
                 &["walltime", "time", "time_per_job", "job_time"],
+                "walltime",
             )?,
         })
+    }
+
+    fn resource_usize(
+        &self,
+        section: &str,
+        keys: &[&str],
+        canonical: &str,
+    ) -> Result<Option<ResourceValue<usize>>> {
+        Ok(self.usize(section, keys)?.map(|value| ResourceValue {
+            value,
+            source: format!("[{}].{}", section, canonical),
+        }))
+    }
+
+    fn resource_string(
+        &self,
+        section: &str,
+        keys: &[&str],
+        canonical: &str,
+    ) -> Result<Option<ResourceValue<String>>> {
+        Ok(self.string(section, keys)?.map(|value| ResourceValue {
+            value,
+            source: format!("[{}].{}", section, canonical),
+        }))
     }
 
     fn get(&self, section: &str, keys: &[&str]) -> Option<&ConfigValue> {
@@ -960,11 +1035,46 @@ fn typed_error(section: &str, keys: &[&str], expected: &str, message: String) ->
     ))
 }
 
-fn ensure_positive_resource(name: &str, value: usize) -> Result<()> {
+fn run_resource_sections(backend: &RunBackend) -> &'static [&'static str] {
+    match backend {
+        RunBackend::Generic => &["resources", "resources.run"],
+        RunBackend::Xtb => &["resources", "resources.run", "resources.xtb"],
+        RunBackend::Orca => &["resources", "resources.run", "resources.orca"],
+        RunBackend::Gaussian => &[
+            "resources",
+            "resources.run",
+            "resources.gaussian",
+            "resources.g16",
+        ],
+        RunBackend::Mopac => &["resources", "resources.run", "resources.mopac"],
+        RunBackend::Ase => &["resources", "resources.run", "resources.ase"],
+        RunBackend::OpenBabel => &[
+            "resources",
+            "resources.run",
+            "resources.openbabel",
+            "resources.obabel",
+        ],
+    }
+}
+
+fn sample_resource_sections(engine: SampleEngine) -> &'static [&'static str] {
+    match engine {
+        SampleEngine::Crest => &["resources", "resources.sample", "resources.crest"],
+        SampleEngine::AseMd => &[
+            "resources",
+            "resources.sample",
+            "resources.ase",
+            "resources.ase-md",
+            "resources.ase_sample",
+        ],
+    }
+}
+
+fn ensure_positive_resource(resource_name: &str, value: usize) -> Result<()> {
     if value == 0 {
         return Err(SayukiError::new(format!(
-            "[resources].{} must be greater than zero",
-            name
+            "{} must be greater than zero",
+            resource_name
         )));
     }
     Ok(())
@@ -1570,9 +1680,9 @@ mod tests {
         let mut run = RunOptions::default();
         cfg.apply_run(&mut run).unwrap();
         assert_eq!(run.jobs, 12);
-        assert_eq!(run.xtb_parallel, Some(6));
+        assert_eq!(run.xtb_parallel, None);
         assert_eq!(run.orca_pal, Some(6));
-        assert_eq!(run.gaussian_nprocshared, Some(6));
+        assert_eq!(run.gaussian_nprocshared, None);
         assert_eq!(run.scheduler_cpus_per_task, Some(6));
         assert_eq!(run.scheduler_array_throttle, Some(3));
         assert_eq!(run.scheduler_mem.as_deref(), Some("10G"));
@@ -1590,6 +1700,9 @@ mod tests {
             [resources]
             cores_per_job = 8
 
+            [run]
+            backend = "orca"
+
             [orca]
             pal = 4
             "#,
@@ -1600,6 +1713,66 @@ mod tests {
         let error = cfg.apply_run(&mut run).unwrap_err();
         assert!(error.to_string().contains("[resources].cores_per_job"));
         assert!(error.to_string().contains("[orca].pal|nprocs|parallel"));
+    }
+
+    #[test]
+    fn backend_resource_sections_override_global_defaults() {
+        let cfg = parse_config(
+            r#"
+            [resources]
+            jobs = 8
+            cores_per_job = 4
+            max_queue_jobs = 12
+            memory_per_job = "8G"
+            walltime = "01:00:00"
+
+            [resources.orca]
+            jobs = 2
+            cores_per_job = 16
+            max_queue_jobs = 3
+            memory_per_job = "24G"
+            walltime = "06:00:00"
+
+            [xtb]
+            parallel = 2
+
+            [run]
+            backend = "orca"
+            "#,
+        )
+        .unwrap();
+
+        let mut run = RunOptions::default();
+        cfg.apply_run(&mut run).unwrap();
+        assert_eq!(run.jobs, 2);
+        assert_eq!(run.xtb_parallel, Some(2));
+        assert_eq!(run.orca_pal, Some(16));
+        assert_eq!(run.gaussian_nprocshared, None);
+        assert_eq!(run.scheduler_cpus_per_task, Some(16));
+        assert_eq!(run.scheduler_array_throttle, Some(3));
+        assert_eq!(run.scheduler_mem.as_deref(), Some("24G"));
+        assert_eq!(run.scheduler_time.as_deref(), Some("06:00:00"));
+    }
+
+    #[test]
+    fn sample_resource_sections_override_global_defaults() {
+        let cfg = parse_config(
+            r#"
+            [resources]
+            cores_per_job = 4
+
+            [resources.crest]
+            cores_per_job = 10
+
+            [sample]
+            engine = "crest"
+            "#,
+        )
+        .unwrap();
+
+        let mut sample = SampleOptions::default();
+        cfg.apply_sample(&mut sample).unwrap();
+        assert_eq!(sample.threads, Some(10));
     }
 
     #[test]

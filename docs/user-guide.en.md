@@ -615,6 +615,10 @@ Parallelism guidance:
   `%pal nprocs`, CREST/ASE-MD threads, and Slurm/PBS `cpus_per_task`.
 - `[resources].max_queue_jobs` controls how many frames run at once in the
   queue; set it from licenses, available nodes, and filesystem pressure.
+- Use `[resources.xtb]`, `[resources.gaussian]`, `[resources.orca]`,
+  `[resources.crest]`, or `[resources.ase]` to override defaults for one
+  program; for example Gaussian optfreq can use 8 cores and 24G while ORCA
+  final SP uses 16 cores and 32G.
 - Backend-native `[xtb].parallel`, `[gaussian].nprocshared`, and `[orca].pal`
   remain advanced overrides. If they conflict with
   `[resources].cores_per_job`, the config fails clearly.

@@ -45,8 +45,8 @@ sayukiclus recipe write orca-final-sp
 sayukiclus recipe write standard-free-energy
 ```
 
-Edit `sayuki.toml` for the current stage. Resource settings are intentionally
-backend-neutral:
+Edit `sayuki.toml` for the current stage. Resource settings start
+backend-neutral and can be overridden per program:
 
 ```toml
 [resources]
@@ -55,6 +55,18 @@ cores_per_job = 4
 max_queue_jobs = 12
 walltime = "02:00:00"
 memory_per_job = "8G"
+
+[resources.gaussian]
+jobs = 2
+cores_per_job = 8
+memory_per_job = "24G"
+walltime = "12:00:00"
+
+[resources.orca]
+jobs = 4
+cores_per_job = 16
+memory_per_job = "32G"
+walltime = "04:00:00"
 ```
 
 Review the planned commands before spending compute time:

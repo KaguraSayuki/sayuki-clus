@@ -38,7 +38,9 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   长 CLI 主要用于覆盖、调试、smoke 和 wrapper 内部。
 - [x] `sayuki.toml` 资源配置开始转为 resources-first：普通用户写
   `[resources].jobs`、`cores_per_job`、`max_queue_jobs`、`memory_per_job` 和
-  `walltime`，后端原生 `parallel/pal/nprocshared` 保留为高级覆盖。
+  `walltime`，并可用 `[resources.xtb]`、`[resources.gaussian]`、
+  `[resources.orca]`、`[resources.crest]`、`[resources.ase]` 等覆盖单个程序；
+  后端原生 `parallel/pal/nprocshared` 保留为高级覆盖。
 
 ## 当前短期目标
 
@@ -250,7 +252,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   `workflow --config sayuki.toml --dry-run`、`workflow --config sayuki.toml`
   为主线。
 - [x] `[resources]` 统一资源层已实现，用 `jobs`、`cores_per_job` 和
-  `max_queue_jobs` 代替模板中的 `parallel/pal/nprocshared/threads`。
+  `max_queue_jobs` 代替模板中的 `parallel/pal/nprocshared/threads`，并支持
+  backend/sample 级覆盖。
 - [x] docs index 引导新用户先看 user guide 和 config guide。
 - [x] 用户指南已覆盖 xTB prescreen、Gaussian/ORCA refinement、CREST sampling、
   ASE bridge workflows。
