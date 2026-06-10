@@ -400,7 +400,7 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--qrrho-cutoff <CM-1>` | `100` | qRRHO 低频熵插值阻尼阈值。 | 仅 `--thermo-model qrrho` 使用。 |
 | `--qrrho-alpha <VALUE>` | `4` | qRRHO 阻尼指数。 | 除非复现实验协议，否则保持默认。 |
 | `--symmetry <N>` | `1` | 转动对称数。 | 对称分子需要手动设置。 |
-| `--dry-run` | false | 只打印计划写入，不读取频率日志或生成输出。 | 检查阶段路径和输出标签。 |
+| `--dry-run` | false | 只打印计划写入，不读取输入 XYZ/频率日志或生成输出。 | 检查阶段路径和输出标签。 |
 | `-q`, `--quiet` | false | 不打印每个 frame。 | 批处理脚本。 |
 
 组合专用选项：

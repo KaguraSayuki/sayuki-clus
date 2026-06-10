@@ -316,16 +316,16 @@ pub struct ThermoCombineResult {
 
 pub fn run_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
     validate_options(options)?;
-    let frames = read_xyz(&options.input_path, None)?;
     if options.dry_run {
         return Ok(ThermoRunResult {
             input_path: options.input_path.clone(),
             output_path: options.output_path.clone(),
-            frame_count: frames.len(),
+            frame_count: 0,
             dry_run: true,
             frames: Vec::new(),
         });
     }
+    let frames = read_xyz(&options.input_path, None)?;
     let mut outputs = Vec::with_capacity(frames.len());
     let mut results = Vec::with_capacity(frames.len());
 
@@ -1738,18 +1738,13 @@ mod tests {
     }
 
     #[test]
-    fn thermo_dry_run_does_not_require_logs() {
+    fn thermo_dry_run_does_not_require_inputs_or_logs() {
         let root =
             std::env::temp_dir().join(format!("sayuki-thermo-dry-run-{}", std::process::id()));
-        let input = root.join("isomers.xyz");
+        let input = root.join("missing-isomers.xyz");
         let output = root.join("free-energy.xyz");
         let work_root = root.join("missing-workdir");
         fs::create_dir_all(&root).unwrap();
-        fs::write(
-            &input,
-            "3\nE=-76.0 source_frame=1\nO 0.0 0.0 0.0\nH 0.0 0.757 0.586\nH 0.0 -0.757 0.586\n",
-        )
-        .unwrap();
 
         let result = run_thermo(&ThermoOptions {
             engine: ThermoEngine::Gaussian,
@@ -1761,7 +1756,7 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(result.frame_count, 1);
+        assert_eq!(result.frame_count, 0);
         assert!(result.frames.is_empty());
         assert!(!output.exists());
         fs::remove_dir_all(root).unwrap();

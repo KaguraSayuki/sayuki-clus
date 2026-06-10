@@ -425,7 +425,7 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--qrrho-cutoff <CM-1>` | `100` | qRRHO damping cutoff for low-frequency entropy interpolation. | Used only by `--thermo-model qrrho`. |
 | `--qrrho-alpha <VALUE>` | `4` | qRRHO damping exponent. | Keep the default unless matching a published protocol. |
 | `--symmetry <N>` | `1` | Rotational symmetry number. | Set manually for symmetric molecules. |
-| `--dry-run` | false | Print the planned write without reading frequency logs or creating output. | Check stage paths and output labels. |
+| `--dry-run` | false | Print the planned write without reading input XYZ/frequency logs or creating output. | Check stage paths and output labels. |
 | `-q`, `--quiet` | false | Suppress per-frame output. | Use in scripts. |
 
 Import-specific options:
