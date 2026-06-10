@@ -2,360 +2,262 @@
 
 更新日期：2026-06-10。
 
-本文件是 SayukiClus 的当前决策源。勾选项表示已经在 `dev` 或稳定分支实现并记录；
-未勾选项表示待实现、刻意暂缓，或仍需要真实服务器验证。项目主线仍是：
+本文件是 SayukiClus 的当前决策源。下一阶段目标不是复刻 Molclus 的全部习惯，
+而是把 Molclus 值得保留的“把多程序生产流程串起来”的能力，改造成 SayukiClus
+自己的 config-first、project-first、可检查、可恢复、可复现体验。
+
+当前稳定主线仍是：
 
 ```text
-traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
+traj.xyz/input.xyz -> sample/run -> isomers.xyz/sampled.xyz -> isostat -> cluster.xyz
 ```
 
-## 总览
+v0.3 主线要把它提升为：
 
-- [x] Rust CLI 已覆盖第一版 Molclus 风格主循环：拆分结构、运行后端、收集
-  `isomers.xyz`、再由 `isostat` 输出 `cluster.xyz`。
-- [x] `isostat` 已有 CREGEN-like 后处理核心：能量窗口、RMSD、转动常数、
-  Boltzmann 权重、拓扑过滤、`subrmsd` 原子子集和 PCA report。
-- [x] CREST 风格采样作为独立 `sample` 命令存在，不隐藏在 `run.rs`。
-- [x] `workflow` 已支持 `run -> isostat`、`sample -> isostat`、
+```text
+sayuki.project.toml -> stage list/plan/run/submit/collect -> final report
+```
+
+## v0.3 设计原则
+
+- [x] 保留 Molclus 精髓：一条命令链串起 CREST/xTB/Gaussian/ORCA/Shermo-like
+  热化学和 CREGEN-like 后处理。
+- [x] 不保留 Molclus 反人类部分：不要求用户背长命令、不靠神秘工作目录猜状态、
+  不把所有设置塞进一个巨大配置文件、不把程序原生输入格式重新发明一遍。
+- [x] SayukiClus 管流程、路径、资源、调度、收集、失败恢复和报告。
+- [x] 程序细节优先交给原生模板：CREST 3 TOML、xTB xcontrol/input、
+  Gaussian `.gjf`、ORCA `.inp`。
+- [x] 资源配置优先走 `[resources]` 和 `[resources.<program>]`；后端原生
+  `parallel`、`pal`、`nprocshared` 只作为高级覆盖。
+- [x] 标准高精度生产路线默认是 Gaussian 低/中精度 `optfreq` + ORCA 高精度
+  single-point + `thermo combine`；纯 ORCA optfreq 是没有 Gaussian 时的 fallback，
+  纯 Gaussian 是最省心路线，不是主推高精度路线。
+- [x] 真实计算默认走 Slurm/PBS/local scheduler，不占满登录节点。
+
+## 当前已完成能力
+
+- [x] Rust CLI 主循环：拆分 frame、运行后端、收集 `isomers.xyz`、`isostat`
+  输出 `cluster.xyz`。
+- [x] `workflow` 支持 `run -> isostat`、`sample -> isostat`、
   `thermo -> isostat` 和纯 `isostat`。
-- [x] `v0.2.0-alpha.1` 预发布、Linux release 包、安装脚本和 smoke 脚本已经完成。
-- [x] `sayuki` 服务器已经记录过 release/fake/xTB/CREST/Slurm/ORCA/Gaussian/ASE
-  小体系验证；ASE 为 CPU-only conda smoke，PBS 仍只有脚本/worker/collect smoke，
-  没有真实 PBS 站点提交记录。
-- [x] ORCA/Gaussian RRHO/qRRHO 热化学回写已经存在，包含 `thermo`、
-  `[thermo]` config、`workflow --source thermo`、`thermo combine`、
-  `thermo import` 和标准路线 recipe。
-- [ ] 完整 Shermo parity 仍未完成；Shermo 继续作为外部对照和 companion。
-- [x] `generate gentor` 已有独立实现：显式 torsion、简单自动 torsion、
-  第一版 `--rotor-mode chemical`、碰撞过滤、轻量距离指纹去重、固定 seed、
-  `traj.xyz` 和 report。
-- [x] `generate genmer` 已有最小原型：多片段 XYZ、copies、随机刚体放置、
-  片段间碰撞过滤、固定 seed、`traj.xyz` 和 report。
-- [x] MLFF 方向已经启动：已有通用 ASE bridge 和 ASE-MD sampling bridge，并已在
-  `sayuki` 用 CPU-only conda ASE 环境完成真实接口 smoke。
-- [ ] MAPLE backend 继续暂缓，等 MAPLE CLI 接口稳定后再落地。
-- [x] 用户体验方向已经转为 config-first：`sayuki.toml` 是持久任务文件，
-  长 CLI 主要用于覆盖、调试、smoke 和 wrapper 内部。
-- [x] `sayuki.toml` 资源配置开始转为 resources-first：普通用户写
-  `[resources].jobs`、`cores_per_job`、`max_queue_jobs`、`memory_per_job` 和
-  `walltime`，并可用 `[resources.xtb]`、`[resources.gaussian]`、
-  `[resources.orca]`、`[resources.crest]`、`[resources.ase]` 等覆盖单个程序；
-  后端原生 `parallel/pal/nprocshared` 保留为高级覆盖。
-- [x] 高级程序细节优先走原生模板：CREST 3 使用 TOML input，xTB 使用
-  xcontrol/input，Gaussian/ORCA 使用 `.gjf`/`.inp` 模板；SayukiClus 只保留常用
-  快捷键、资源编排和 raw-args 逃生口。
+- [x] xTB、ORCA、Gaussian、MOPAC、Open Babel 第一版 backend preset 已实现。
+- [x] CREST 作为独立 `sample` 命令实现，不隐藏成 `run --backend crest`。
+- [x] `isostat` 已实现 CREGEN-like 核心：energy window、RMSD、rotational
+  constants、Boltzmann、topology、`subrmsd`、PCA report。
+- [x] ORCA/Gaussian RRHO/qRRHO 子集已实现，包含 `thermo gaussian/orca`、
+  `thermo import`、`thermo combine` 和 `workflow --source thermo`。
+- [x] `generate gentor` 已有显式 torsion、简单自动 torsion、chemical rotor mode、
+  碰撞过滤、距离指纹去重、固定 seed 和 report。
+- [x] `generate genmer` 已有多片段/copies/随机刚体放置/碰撞过滤/固定 seed/report
+  MVP，并有轻量重复装配去重。
+- [x] ASE bridge 和 ASE-MD sample bridge 已实现，并在 `sayuki` 上完成 CPU-only
+  conda smoke。
+- [x] Slurm/PBS scheduler MVP 已实现；Slurm 已在 `sayuki` 真实 submit/collect，
+  PBS 仍只有脚本/worker/collect smoke。
+- [x] `v0.2.0-alpha.1` release、Linux 安装脚本和 no-Rust smoke 已完成。
+- [x] `sayuki` 服务器已记录 release/fake/xTB/CREST/ORCA/Gaussian/ASE 小体系验证。
+- [x] 文档已建立：CLI/config/user guide/backends/server validation/Molclus gap/
+  thermochemistry/Shermo comparison/generator design。
 
-## 当前短期目标
+## v0.3 短期目标
 
-1. [x] 回到真实服务器补 ASE backend 和 ASE-MD sample smoke，并更新
-   `docs/server-validation.*`。
-2. [ ] 继续 generator 工作：补 `generate genmer` 的复杂放置约束、主体/客体规则
-   和对称感知去重，再补金属/芳香边界的 rotor perception。
-3. [ ] 补 CREST 3 TOML 和 `--crest-cinp` 在真实 CREST 上的 smoke 记录；示例已先
-   改为引用 CREST 原生 TOML。
-4. [ ] 补 CREGEN 分析侧的二面角 PCA + k-Means helper。
-5. [ ] 等 MAPLE CLI 稳定后，再设计 `RunBackend::Maple`、`[maple]`、
-   `doctor --maple` 和 fake-MAPLE 测试。
+### P0：重写路线图并固定产品方向
 
-## 进度总表
+- [x] `Plan.md` 改为中文 v0.3 项目化路线图。
+- [x] 明确 SayukiClus 不做 Molclus clone，而做更好用的流程包装层。
+- [x] 明确标准生产路线：CREST/xTB sampling -> Gaussian optfreq ->
+  ORCA high-level SP -> `thermo combine` -> final `isostat --energy-key G`。
+- [x] 明确原生模板优先：CREST TOML、xTB xcontrol、Gaussian gjf、ORCA inp。
 
-- [x] Phase 1：路线图文件建立。
-- [x] Phase 2：独立 `sayukiclus sample` 命令实现。
-- [x] Phase 2：真实 CREST 采样在 `sayuki` 上完成基本验证。
-- [x] Phase 3：`[sample]` / `[crest]` config、`--crest-input`、
-  `--crest-cinp`、`--crest-runtype` 已实现。
-- [ ] Phase 3：真实 CREST TOML/constraint passthrough 验证仍待完成。
-- [x] Phase 4：`isostat --mode fast|cregen`、拓扑 reference、split 输出、
-  report、`subrmsd` 和 PCA controls 已实现。
-- [ ] Phase 4：完整二面角 PCA + k-Means 分析 helper 待实现。
-- [x] Phase 5：xTB、ORCA、Gaussian、MOPAC、Open Babel 第一版 backend preset
-  已实现。
-- [x] Phase 5：`v0.2.0-alpha.1` 预发布和 Linux release asset 已完成。
-- [x] Phase 5：Linux release binary 已在无 Rust 服务器上通过 smoke。
-- [x] Phase 5：`dev` 已按用户确认推进过 alpha 相关稳定内容到 `main`。
-- [x] Phase 6：MLFF roadmap、ASE bridge backend、ASE-MD sampler 已实现。
-- [x] Phase 6：真实 ASE 服务器验证已完成 CPU-only conda smoke。
-- [ ] Deferred：MAPLE CLI preset 待实现。
-- [x] Deferred：Shermo interop/replacement 设计文档已写。
-- [x] Deferred：`gentor`/`genmer` generator 设计文档已写。
-- [x] 文档：中英文 wiki 首页、用户指南、CLI reference、backend/config 文档、
-  troubleshooting、Molclus gap、server validation 均已建立。
-- [x] 运行恢复：`run --frames`、`run --append`、`workflow --source run`
-  passthrough 已实现。
-- [x] 调度：Slurm/PBS scheduler MVP 已实现。
-- [x] `sayuki` 上真实 Slurm xTB、ORCA opt/freq、Gaussian SP 验证已记录。
-- [x] `sayuki` 上真实 CREST 采样和 dopamine CREST/gentor 复测记录已写入文档。
+### P1：项目模板生成器
 
-## 未完成清单
+目标：用户不用从零复制多个文件，而是生成一个完整项目目录。
+
+```bash
+sayukiclus project init lab-gaussian-orca -o dopamine-job
+```
+
+应生成：
+
+```text
+sayuki.project.toml
+00-crest-100c.toml
+01-gaussian-optfreq.toml
+02-orca-final-sp.toml
+03-gaussian-thermo.toml
+04-combine-free-energy.toml
+05-final-isostat.toml
+templates/
+  crest-imtd-gc-100c.toml
+  gaussian-pbe0-631gdp-dcm.gjf
+  orca-wb97mv-def2-tzvpp-smd-dcm.inp
+  xtb-preopt.xcontrol
+run-fast.sh
+README.zh.md
+```
+
+验收：
+
+- [ ] `project init` 支持 `--force`、`--print`、`-o/--output`。
+- [ ] 默认不覆盖已有文件。
+- [ ] 输出目录里的 `workflow --config 00-crest-100c.toml --dry-run` 能通过。
+- [ ] 生成的 `sayuki.project.toml` 能索引每个 stage。
+- [ ] CLI help、docs/config、docs/user-guide 记录入口。
+
+### P2：项目级 stage runner
+
+目标：用户记住 `stage`，而不是记住 `workflow/thermo/isostat/run` 的组合顺序。
+
+推荐形态：
+
+```bash
+sayukiclus stage list
+sayukiclus stage plan crest
+sayukiclus stage dry-run crest
+sayukiclus stage run crest
+sayukiclus stage submit gaussian-optfreq
+sayukiclus stage collect gaussian-optfreq
+sayukiclus stage run gaussian-thermo
+sayukiclus stage run combine-free-energy
+sayukiclus stage run final-isostat
+```
+
+设计要求：
+
+- [ ] 默认读取 `sayuki.project.toml`。
+- [ ] `stage list` 显示 stage 名、config、command、summary、scheduler。
+- [ ] `stage dry-run <name>` 根据 stage command 调用现有 `workflow/thermo/isostat`
+  dry-run，不复制执行逻辑。
+- [ ] `stage run <name>` 运行本地或非 scheduler 阶段。
+- [ ] `stage submit <name>` 对 `workflow` scheduler 阶段追加 `--scheduler-submit`。
+- [ ] `stage collect <name>` 对 `workflow` scheduler 阶段追加 `--scheduler-collect`。
+- [ ] `stage failed <name>` 和 `stage retry <name> --failed` 作为 P2b，封装
+  `inspect --failed` 与 `run --frames ... --append --resume`。
+
+### P3：project doctor 和模板 lint
+
+目标：把容易出错的生产设置提前报出来，而不是等队列跑废。
+
+推荐入口：
+
+```bash
+sayukiclus doctor --project
+sayukiclus template check templates/gaussian-pbe0-631gdp-dcm.gjf
+sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
+```
+
+检查项：
+
+- [ ] stage config 指向的输入/模板/输出路径是否连得上。
+- [ ] `[resources.gaussian].cores_per_job`、Gaussian `%NProcShared`、
+  `[gaussian].mem` 是否一致或明确说明覆盖关系。
+- [ ] `[resources.orca].cores_per_job`、ORCA `%pal nprocs`、`%maxcore` 是否一致。
+- [ ] CREST TOML 中的 `chrg/uhf` 是否被 `[sample].charge/uhf` 命令行覆盖。
+- [ ] Gaussian GenECP 模板中只有第四周期及以后元素进入 SDD/ECP 组；1-3 周期
+  元素仍使用轻元素基组。
+- [ ] Gaussian/ORCA/CREST/xTB 的 charge、multiplicity、uhf 在各阶段是否一致。
+- [ ] ORCA single-point stage 是否读取 Gaussian optfreq 几何。
+- [ ] `thermo combine` 是否明确写出 `G = E_high + Gcorr_low` 的 provenance。
+
+### P4：标准热化学路线一等公民化
+
+目标：让 Gaussian optfreq + ORCA SP + combine 变成一条显式路线，而不是用户手拼。
+
+- [ ] `stage run final` 或 `stage run standard-free-energy` 可连续执行 thermo
+  gaussian、thermo combine、final isostat。
+- [ ] final report 明确写：
+  `G = E_ORCA(wB97M-V/def2-TZVPP/SMD) + Gcorr_Gaussian(PBE0/.../IEFPCM)`。
+- [ ] `isostat` report 汇总 thermo provenance、cluster/member/weight 信息。
+- [ ] 文档明确 ORCA optfreq fallback、纯 Gaussian lazy route 和标准 production
+  route 的区别。
+
+### P5：失败恢复人话化
+
+目标：不让用户手写 frame 列表，除非调试。
+
+```bash
+sayukiclus stage failed gaussian-optfreq
+sayukiclus stage retry gaussian-optfreq --failed
+sayukiclus stage collect gaussian-optfreq
+```
+
+实现边界：
+
+- [ ] 读取 stage config 的 workdir 和 backend。
+- [ ] 复用 `inspect_run` 获取失败 frame。
+- [ ] retry 时转成现有 `run --frames ... --append --resume`。
+- [ ] 不改变底层 `run` 的恢复语义。
+
+## v0.3 后续功能 Backlog
 
 ### CREST / CREGEN
 
-- [ ] 不原生重写 CREST iMTD-GC；SayukiClus 继续调用外部 CREST 并做收集/后处理。
-- [x] `sample` 已支持外部 CREST 风格采样。
-- [ ] 完整 CREST 3 TOML schema 建模未实现；当前只支持 `--crest-input`
-  透传。
-- [x] `--crest-cinp` constraint 文件透传已实现。
-- [ ] 自动 constraint 生成和 wall-potential helper 未实现。
-- [x] CREGEN-like 核心过滤已实现：energy window、RMSD、rotational constants、
-  Boltzmann、topology、`subrmsd`。
-- [x] `--topology-reference` 已实现。
-- [x] conformer/rotamer split 输出已实现。
-- [x] CREGEN-like text report 已实现。
-- [x] 距离指纹 PCA 坐标和 explained variance 已写入 report。
-- [ ] 完整二面角 PCA + k-Means clustering 未实现。
-- [ ] 更丰富的 CREST subprocess adapter 或 wrapper 仍待设计。
-
-### 热化学 / Shermo
-
-- [x] ORCA/Gaussian RRHO/qRRHO 子集已实现：ZPE、热校正、熵、焓、Gibbs、
-  温压控制、频率 scaling、low-frequency floor、Grimme-style qRRHO 熵插值、
-  gas-to-molar standard-state correction。
-- [x] `isostat` report 已记录 energy-key 和 thermo provenance。
-- [x] `thermo import` 可导入 Shermo/GoodVibes/user-script CSV/TSV 表格，
-  保留原始 `E=` 并写入外部 `G=` 等 key。
-- [x] `thermo combine` 已支持高精度 single-point 能量加低精度频率校正：
-  例如 `G = E_ORCA + Gcorr_Gaussian`。
-- [x] dopamine Gaussian qRRHO 已用 Shermo 2.6 fixture 做回归对照。
-- [ ] 不把 `--energy-regex` 当 Shermo 替代品；它只能抽取数字，不能说明
-  热化学模型。
-- [ ] 更特殊标准态、ensemble weighting、更多真实体系 Shermo 对照仍待推进。
+- [ ] 真实 CREST 3 TOML passthrough smoke。
+- [ ] 真实 `--crest-cinp` constraint smoke。
+- [ ] 二面角 PCA + k-Means report helper。
+- [ ] 自动 constraint 生成和 wall-potential helper。
+- [ ] 不原生重写 CREST iMTD-GC。
 
 ### Molclus Generator
 
-- [x] `generate gentor` 显式 torsion prototype 已实现。
-- [x] 简单非环 rotatable-bond 自动识别已实现。
-- [x] 第一版 `--rotor-mode chemical` 已实现：跳过短中心键、酰胺样 C-N 键、
-  简单共轭桥键。
-- [x] 可选轻量距离指纹去重 `--dedup-thresh` 已实现。
-- [ ] 金属配位、芳香体系边界、SMARTS 级精细规则仍待完善。
-- [x] `generate genmer` 多片段/团簇装配 MVP 已实现。
-- [x] `genmer --dedup-thresh` 第一版近似重复装配去重已实现。
-- [ ] `genmer` 复杂放置区域、固定主体/客体规则、对称/片段身份感知去重仍待完善。
-- [ ] 后续 generator 工作仍必须放在 `src/generate.rs` 或 `src/generate/`
-  模块中，不进入 `run.rs` 或 backend adapter。
+- [ ] `gentor` 金属配位、芳香体系、SMARTS 级转子规则。
+- [ ] `genmer` 主体/客体、放置区域、片段数量约束。
+- [ ] `genmer` 对称/片段身份感知去重。
+- [ ] workflow 示例：`generate -> run/sample -> isostat`。
+
+### 热化学 / Shermo
+
+- [x] dopamine Gaussian qRRHO 已用 Shermo 2.6 fixture 做回归对照。
+- [ ] 更多真实体系 Shermo 对照。
+- [ ] 更特殊标准态、浓度和 ensemble weighting 行为。
+- [ ] Shermo companion 文档继续标注 SayukiClus 已实现/未实现边界。
+- [ ] 不规划 GAMESS/CP2K 等额外热化学 parser；主线保持 ORCA/Gaussian + 外部表格导入。
 
 ### MLFF / MAPLE
 
-- [x] 通用 ASE bridge backend 已实现。
-- [x] `[ase]` config 已实现。
-- [x] 用户自带 ASE Python script 可通过环境变量接收 frame 路径和 metadata。
-- [x] fake-ASE integration tests 已覆盖 `run`。
-- [x] `sample --engine ase-md` 已实现。
-- [x] `[ase_sample]` config 已实现。
-- [x] fake ASE sampler tests 已覆盖 `sample` 和 `workflow --source sample`。
-- [x] 真实 ASE optimization smoke 已在 `sayuki` 通过 CPU-only conda 环境验证。
-- [x] 真实 ASE sampling smoke 已在 `sayuki` 通过 CPU-only conda 环境验证。
-- [ ] MAPLE backend、`[maple]` config、`doctor --maple`、fake-MAPLE tests
-  暂缓。
+- [x] ASE backend 和 ASE-MD sampler 已实现。
+- [x] 真实 ASE CPU-only smoke 已完成。
+- [ ] MAPLE CLI 稳定后再做 `RunBackend::Maple`、`[maple]`、`doctor --maple`、
+  fake-MAPLE tests。
+- [ ] 不在 Rust core 内嵌 Python/模型/GPU 推理环境。
 
-### Release / Server / Scheduler
+### Scheduler / Server
 
-- [x] Linux release documentation、private-release installer、no-Rust smoke
-  script 已实现。
-- [x] release archive 已包含 smoke script。
-- [x] 本地/CI 可执行目标会自动跑 release smoke。
-- [x] 真实 Slurm prepare/submit/collect 已在 `sayuki` 验证。
-- [x] Slurm/PBS fake worker/collect integration tests 已在 CI 覆盖。
-- [ ] 真实 PBS 提交待有 PBS 站点后验证，或记录站点差异。
-- [ ] 队列状态 inspection 需要在更多真实 scheduler 行为验证后再做。
+- [x] Slurm 真实 submit/collect 已在 `sayuki` 通过。
+- [x] PBS fake script/worker/collect 已有测试。
+- [ ] 真实 PBS 提交待有 PBS 站点后验证。
+- [ ] queue/status inspection 在更多真实 scheduler 行为验证后设计。
 
-## 分阶段路线
+## 文档计划
 
-### Phase 1：路线图文件
-
-- [x] 状态：完成。
-- [x] 根目录 `Plan.md` 是 CREST/CREGEN/generator/server 验证相关路线图。
-- [x] `AGENTS.md` 指向 `Plan.md`，避免路线图散落在多个文档中。
-- [x] 验收：路线图已提交到 `dev`，工作树干净。
-
-### Phase 2：CREST-like Sampling Command
-
-- [x] 状态：核心命令完成。
-- [x] 状态：基础真实 CREST 服务器验证已完成。
-- [x] 独立 `sayukiclus sample` 命令已实现。
-- [x] CREST 不作为 `run --backend crest`，因为它是采样 workflow，不是逐帧优化器。
-- [x] 默认 work root：`.sayukiclus/sample-<timestamp>/`。
-- [x] `--dry-run`、`--resume`、`--keepdir` 已实现。
-- [x] `--collect conformers|rotamers|both` 已实现。
-- [x] 优先收集 `crest_conformers.xyz`，也支持 `crest_rotamers.xyz`。
-- [x] fake CREST command 可写 `crest_conformers.xyz` 并被收集为 `sampled.xyz`。
-
-### Phase 3：CREST Input And Constraints
-
-- [x] 状态：CLI/config 已完成。
-- [ ] 状态：真实 CREST TOML/constraint 验证待完成。
-- [x] `[sample]` 和 `[crest]` config 已实现。
-- [x] CLI option 覆盖 config value。
-- [x] `--crest-input input.toml` 已实现。
-- [x] `--crest-cinp constraints.inp` 已实现。
-- [x] `--crest-runtype v3|v4|nci|entropy|screen|mdopt` 已实现。
-- [x] `--crest-args` 已实现。
-- [x] 进入 `.sayukiclus/sample-*` 前会解析/复制相对路径。
-- [x] 文档已说明 SayukiClus 目前不自动生成 constraints。
-- [ ] 真实服务器门槛：用真实 CREST 验证 TOML input 和 `--crest-cinp`。
-
-### Phase 4：CREGEN Parity Improvements
-
-- [x] 状态：主要过滤/report 已完成。
-- [ ] 状态：更完整 cluster-analysis helper 待实现。
-- [x] `isostat --mode fast|cregen` 已实现。
-- [x] energy window、RMSD、rotational constants、Boltzmann、topology filter
-  已实现。
-- [x] topology reference/origin controls 已实现。
-- [x] conformer/rotamer 输出分离已实现。
-- [x] CREGEN-like text report 已实现。
-- [x] `subrmsd` atom subset 已实现。
-- [x] PCA controls、PCA coordinates、explained variance 已实现。
-- [ ] full dihedral-angle PCA + k-Means helper 待实现。
-
-### Phase 5：Backend, Packaging, Release
-
-- [x] 状态：alpha 所需 first backend adapter expansion 完成。
-- [x] 状态：`v0.2.0-alpha.1` 预发布完成。
-- [x] xTB、ORCA、Gaussian、MOPAC、Open Babel backend preset 已实现。
-- [x] backend-specific command construction 保持在 backend module，不放进
-  generic scheduler。
-- [x] Linux release 文档、installer、smoke script 已完成。
-- [x] private GitHub release asset 下载和安装流程已记录。
-- [x] 真实服务器已验证 release binary、fake、xTB、CREST、ORCA、Gaussian
-  主流程。
-- [x] ASE 真实服务器验证已完成 CPU-only conda smoke。
-
-### Phase 6：MLFF Backends And Sampling
-
-- [x] 状态：ASE bridge 和 ASE-MD bridge 已实现。
-- [x] 状态：真实 ASE CPU-only 服务器 smoke 已完成。
-- [x] `docs/mlff-roadmap.md` 已写。
-- [x] MLFF 执行逻辑不进入 `src/run.rs`；backend-specific planning 留在
-  backend module。
-- [x] 通用 ASE bridge backend、`[ase]` config、fake tests 已实现。
-- [x] `sample --engine ase-md`、`[ase_sample]` config、fake sampler tests
-  已实现。
-- [ ] MAPLE CLI backend、`[maple]` config、`doctor --maple` 待 MAPLE 接口稳定。
-- [x] 真实服务器门槛：至少一次 ASE-backed optimization。
-- [x] 真实服务器门槛：至少一次 ASE-backed sampling workflow。
-
-### Phase 7：Molclus Parity And Production Validation
-
-- [x] 状态：进行中。
-- [x] `docs/molclus-gap.zh.md` / `docs/molclus-gap.en.md` 已写。
-- [x] `docs/server-validation.zh.md` / `docs/server-validation.en.md` 已写。
-- [x] README 和 docs index 已链接 Molclus gap / server validation。
-- [x] `run --frames`、`run --append`、`workflow --source run` passthrough 已实现。
-- [x] 文档已写 operational recovery loop：
-  `inspect --failed -> run --frames ... --append --resume -> isostat`。
-- [x] frame-list parsing、partial rerun、append merging、workflow passthrough
-  已有测试。
-- [x] dopamine 生产验证和 gentor/CREST 复测已写入文档。
-- [x] `genmer` prototype 已实现。
-
-### Phase 8：Config-First UX
-
-- [x] 状态：进行中，核心体验已落地。
-- [x] README Quick Start 以 `sayukiclus init --template xtb`、
-  `workflow --config sayuki.toml --dry-run`、`workflow --config sayuki.toml`
-  为主线。
-- [x] `[resources]` 统一资源层已实现，用 `jobs`、`cores_per_job` 和
-  `max_queue_jobs` 代替模板中的 `parallel/pal/nprocshared/threads`，并支持
-  backend/sample 级覆盖。
-- [x] ORCA/Gaussian 已支持外部 `.inp` / `.gjf` 模板文件，方便复杂生产输入
-  继续由用户按原生格式维护。
-- [x] docs index 引导新用户先看 user guide 和 config guide。
-- [x] 用户指南已覆盖 xTB prescreen、Gaussian/ORCA refinement、CREST sampling、
-  ASE bridge workflows。
-- [x] `sayukiclus init --template xtb|crest|ase` 已实现。
-- [x] `recipe list`、`recipe write xtb-preopt|crest-sample|orca-opt|orca-sp|
-  orca-freq|gaussian-optfreq|orca-final-sp|final-free-energy|standard-free-energy`
-  已实现。
-- [x] `script write --config sayuki.toml --output run-sayuki.sh` 已实现。
-- [x] 生成 wrapper script 保持 Linux/POSIX-only。
-
-### Phase 9：HPC Scheduler Dispatch
-
-- [x] 状态：Slurm MVP 已在 `sayuki` 验证；PBS 仍为 script/worker/collect smoke。
-- [x] `--scheduler local|slurm|pbs` 已实现。
-- [x] local 是默认路径。
-- [x] Slurm/PBS array script 生成已实现。
-- [x] 隐藏 `run-worker --frame-dir ...` 已实现。
-- [x] `--scheduler-submit` 和 `--scheduler-collect` 已实现。
-- [x] `[scheduler]` config 已实现。
-- [x] 根据 `[resources].cores_per_job` 推断 per-task CPU；后端原生
-  `[xtb].parallel`、`[gaussian].nprocshared`、`[orca].pal` 保留为高级覆盖。
-- [x] shared-memory backend 的线程环境变量设置已实现。
-- [x] fake Slurm/PBS worker/collect integration tests 已实现。
-- [x] 真实 Slurm xTB/ORCA/Gaussian jobs 已在 `sayuki` prepare/submit/collect。
-- [ ] 真实 PBS smoke 待有站点后验证。
-- [ ] queue-status inspection 待真实 scheduler 行为更稳定后设计。
-
-## 短期计划：Shermo Alignment And Standard Route
-
-- [x] P0：加入 Shermo-style 独立 scale controls：
-  `--zpe-scale`、`--heat-scale`、`--entropy-scale`、`--cv-scale`；
-  `--freq-scale` 仍作为统一快捷选项。
-- [x] P1：把 dopamine Shermo 2.6 对照做成小型 regression fixture。
-- [x] P2：`thermo import` 和 `thermo combine` 支持 `source_frame` / 显式 ID 对齐。
-- [x] P3：加入 Gaussian optfreq -> ORCA single-point -> `thermo combine` ->
-  `isostat --energy-key G` 的标准路线 recipe/template。
-- [x] P4a：实现显式 torsion `generate gentor` prototype。
-- [x] P4b：实现 opt-in 简单自动 rotatable-bond detection。
-- [x] P4c：实现 `--dedup-thresh` 轻量距离指纹去重。
-- [x] P4d：实现第一版 `--rotor-mode chemical`。
-- [x] P4e：实现第一版 `generate genmer`，支持 fragment copies、随机刚体装配、
-  碰撞过滤、固定 seed 和 report。
-- [x] P4f：回到真实服务器做 ASE CPU-only smoke。
-- [x] P4g：实现 `generate genmer --dedup-thresh` 轻量重复装配去重。
-- [ ] P4h：继续 metal/aromatic rotor 边界和 `genmer` 复杂放置/主体客体规则。
+- [ ] 更新 `docs/user-guide.zh.md`：以 `project init` 和 `stage` 为主入口。
+- [ ] 更新 `docs/config.zh.md`：解释 project file、stage file、native template 三层。
+- [ ] 更新 `docs/cli-reference.zh.md` / `.en.md`：补 `project` 和后续 `stage`。
+- [ ] 更新 `docs/molclus-gap.zh.md`：强调“保留流程精髓，去掉反人类交互”。
+- [ ] 更新 `docs/dopamine-production.zh.md`：用 project/stage 写最快路径。
+- [ ] 中英文 docs 同步；生产示例可先中文优先。
 
 ## 测试计划
 
-- [x] Unit tests 覆盖 sample command planning、CREST output discovery、config precedence、
-  constraint path handling、reference topology、`subrmsd`、PCA report、frame-list parser。
-- [x] Integration tests 覆盖 fake CREST、sample、sample -> isostat、workflow、
-  isostat PCA report、fake ASE backend、fake ASE sampler、Slurm/PBS fake worker/collect。
-- [x] CLI integration tests 按命令族拆分。
-- [x] release smoke 可用本地 binary 跑 `scripts/smoke-release.sh`。
-- [x] server validation smoke 可用本地 binary 跑 `scripts/server-validation-smoke.sh`。
-- [x] generator tests 覆盖显式 torsion、自动 torsion、chemical rotor mode、
-  fixed seed、碰撞过滤、轻量几何去重、report。
-- [ ] CLI smoke：真实 `sayukiclus doctor --crest --strict`。
-- [x] Server acceptance：真实 ASE CPU-only optimization smoke。
-- [x] Server acceptance：真实 ASE CPU-only sampling smoke。
-- [ ] Future MLFF smoke：fake/real MAPLE CLI。
-- [x] Generator tests：`genmer` seed replay、frame 数限制、碰撞过滤、
-  原子顺序保持、report/comment provenance。
+- [ ] `project init` integration test：生成完整目录、拒绝覆盖、`--force` 覆盖、
+  `--print` 不写文件。
+- [ ] `stage list/dry-run` integration test：读取项目索引，调用对应 dry-run。
+- [ ] `stage submit/collect` fake scheduler test：复用现有 Slurm/PBS fake。
+- [ ] `doctor --project` unit/integration tests：资源/模板冲突、缺文件、GenECP 元素分组。
+- [ ] 保持现有命令族测试：`run`、`sample`、`workflow`、`thermo`、`isostat`、
+  `generate` 不因 project 层变化回归。
+- [ ] 提交前运行：
 
-## 资料来源
+```bash
+cargo fmt -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
 
-- [x] CREST command、runtype、CREGEN keywords：
-  <https://crest-lab.github.io/crest-docs/page/documentation/keywords.html>
-- [x] CREST 3 TOML input model：
-  <https://crest-lab.github.io/crest-docs/page/documentation/inputfiles.html>
-- [x] Standard iMTD-GC workflow and CREGEN thresholds：
-  <https://crest-lab.github.io/crest-docs/page/examples/example_1.html>
-- [x] Constraint behavior and `--cinp`：
-  <https://crest-lab.github.io/crest-docs/page/examples/example_4.html>
-- [x] ASE optimizer and calculator docs：
-  <https://ase-lib.org/ase/optimize.html>
-- [x] ASE calculator interface docs：
-  <https://ase.gitlab.io/ase/ase/calculators/calculators.html>
-- [x] MAPLE installation、quick start、input/output、optimization docs：
-  <https://www.maplechem.org/tutorials/installation.html>,
-  <https://www.maplechem.org/tutorials/quickstart.html>,
-  <https://www.maplechem.org/tutorials/input_output.html>,
-  <https://www.maplechem.org/tasks/opt/optimization.html>
-- [x] Public Molclus FAQ：
-  <https://www.umsyar.com/730>
-- [x] Public discussion of Molclus backend/clustering behavior：
-  <https://www.researchgate.net/post/How_to_get_the_center_structure_of_the_primary_cluster_of_a_few_conformers>
-- [x] Literature example using Molclus `gentor`, MOPAC PM7, and `isostat`：
-  <https://pmc.ncbi.nlm.nih.gov/articles/PMC9482987/>
-
-## 假设
+## 分支与发布
 
 - [x] 新功能先落在 `dev`。
 - [x] `main` 保持稳定 release 分支。
-- [x] 第一版 sampling 调用外部 CREST binary，不重写 CREST iMTD-GC。
-- [x] `sample` 保持独立命令；CREST 不隐藏成 `run --backend crest`。
-- [x] `reference/python/` 只保留为参考，不新增功能。
-- [x] MLFF 先调用外部 Python/MAPLE 工具；不在 Rust core 内嵌模型推理。
-- [x] 生产目标仍是 Linux/POSIX 服务器；Windows wrapper 暂不做。
+- [ ] v0.3 project/stage UX 在 `dev` 经用户确认后再合入 `main`。
+- [ ] 发布包继续面向 Linux/POSIX 服务器；Windows wrapper 暂不做。
+- [ ] `reference/python/` 继续只作参考，不新增功能。
