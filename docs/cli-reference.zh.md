@@ -140,31 +140,34 @@ SAYUKICLUS_SKIP_DOCTOR=1 ./run-sayuki.sh --dry-run
 ## `generate`
 
 `generate` 用来在昂贵的后端计算前生成初始 multi-frame XYZ。当前第一版子命令
-是 `gentor`：一个小型 Molclus 风格扭转构象生成器，只使用用户显式给出的 torsion
-列表。它不会调用 xTB、ORCA、Gaussian、CREST 或 ASE；生成的 `traj.xyz` 后续交
-给 `run` 或 `workflow --source run`。
+是 `gentor`：一个小型 Molclus 风格扭转构象生成器，支持用户显式给出的 torsion
+列表，也支持 opt-in 的简单 rotatable-bond 自动识别。它不会调用 xTB、ORCA、
+Gaussian、CREST 或 ASE；生成的 `traj.xyz` 后续交给 `run` 或
+`workflow --source run`。
 
 ```bash
 sayukiclus generate gentor \
   -i input.xyz \
   -o traj.xyz \
-  --torsion 1-2-3-4 \
-  --torsion 5-6-7-8 \
+  --auto-torsions \
   --count 24 \
   --seed 1 \
   --report gentor-report.txt
 ```
 
-`gentor` 目前要求输入是单帧 XYZ。原子编号为 1-based。每个 torsion 的第二、
-第三个原子是中心键；SayukiClus 会从输入几何推断一个简单共价图，并旋转包含第
-四个原子的那一侧。环体系处理、自动识别可旋转键和 `genmer` 片段装配仍是后续
-工作。
+`gentor` 目前要求输入是单帧 XYZ。原子编号为 1-based。显式 torsion 的第二、
+第三个原子是中心键，SayukiClus 会旋转包含第四个原子的那一侧。使用
+`--auto-torsions` 时，SayukiClus 会从输入几何推断简单共价图，跳过环键，为每
+条非环重原子桥键选择一个 torsion，并优先用重原子作为 torsion 端点。共轭、酰
+胺、金属配位和完整 `genmer` 片段装配仍是后续工作；自动启发式过宽或过窄时请
+继续用显式 `--torsion`。
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `-i`, `--input <PATH>` | `input.xyz` | 单帧起始结构。 | 使用原子顺序已经整理好的大致合理 3D 结构。 |
 | `-o`, `--output <PATH>` | `traj.xyz` | 生成的 multi-frame XYZ。 | 交给 `run`、xTB 预筛或其他 workflow 阶段。 |
-| `--torsion <A-B-C-D>`, `--torsions` | 必填 | 显式 1-based torsion；可重复，也可传逗号分隔列表。 | 从 Molclus/gentor 教程或自己的化学判断列出关键转子。 |
+| `--torsion <A-B-C-D>`, `--torsions` | 未设置 `--auto-torsions` 时必填 | 显式 1-based torsion；可重复，也可传逗号分隔列表。 | 从 Molclus/gentor 教程或自己的化学判断列出关键转子。 |
+| `--auto-torsions`, `--auto`, `--detect-torsions` | false | 从输入几何自动识别简单非环 rotatable bond，并追加到显式 torsion 列表后。 | 快速生成种子时使用；正式生产前检查 report。 |
 | `--count <N>`, `-n`, `--frames` | `24` | 要写出的 accepted frame 数。 | 服务器 smoke 用小值；正式预筛前再增加。 |
 | `--seed <N>` | `1` | 确定性随机种子。 | 报告中记录，方便 replay。 |
 | `--angle-step <DEG>` | `60` | 扭转角网格步长，必须能整除 360。 | 粗到细可用 `120`、`90` 或 `60`。 |

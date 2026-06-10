@@ -122,6 +122,46 @@ fn cli_generate_gentor_dry_run_does_not_write_output() {
 }
 
 #[test]
+fn cli_generate_gentor_can_auto_detect_torsions() {
+    let dir = temp_dir("cli-generate-gentor-auto");
+    fs::write(dir.join("input.xyz"), chain_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--auto-torsions",
+            "--count",
+            "3",
+            "--seed",
+            "12",
+            "--angle-step",
+            "90",
+            "--collision-min-distance",
+            "0.6",
+            "--report",
+            "gentor-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Auto torsions: enabled"));
+    assert!(stdout.contains("Torsions: 1-2-3-4"));
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert_eq!(traj.matches("generator=gentor").count(), 3);
+    assert!(traj.contains("gentor_torsions='1-2-3-4'"));
+    let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
+    assert!(report.contains("auto_torsions: true"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_gentor_requires_torsion_list() {
     let dir = temp_dir("cli-generate-gentor-missing-torsion");
     fs::write(dir.join("input.xyz"), chain_xyz()).unwrap();

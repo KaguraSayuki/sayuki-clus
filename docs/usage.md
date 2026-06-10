@@ -34,15 +34,16 @@ Generate a reproducible torsion seed ensemble before frame jobs:
 sayukiclus generate gentor \
   -i input.xyz \
   -o traj.xyz \
-  --torsion 1-2-3-4 \
+  --auto-torsions \
   --count 24 \
   --seed 1 \
   --report gentor-report.txt
 ```
 
-`generate gentor` currently requires explicit 1-based torsion lists. It writes
-`traj.xyz` for `run` or `workflow --source run`; automatic rotor detection and
-`genmer` fragment assembly are still separate future work.
+`generate gentor` also accepts explicit 1-based torsion lists such as
+`--torsion 1-2-3-4`. It writes `traj.xyz` for `run` or
+`workflow --source run`; chemically selective rotor perception and `genmer`
+fragment assembly are still separate future work.
 
 ## isostat
 

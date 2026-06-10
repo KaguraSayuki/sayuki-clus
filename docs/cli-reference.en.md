@@ -146,32 +146,35 @@ Write options:
 
 `generate` creates initial multi-frame XYZ files before any expensive backend
 calculation. The first implemented subcommand is `gentor`, a small
-Molclus-style torsion generator that only uses explicit user-provided torsion
-lists. It does not call xTB, ORCA, Gaussian, CREST, or ASE; feed its
-`traj.xyz` into `run` or `workflow --source run`.
+Molclus-style torsion generator that uses explicit torsions or opt-in simple
+rotatable-bond detection. It does not call xTB, ORCA, Gaussian, CREST, or ASE;
+feed its `traj.xyz` into `run` or `workflow --source run`.
 
 ```bash
 sayukiclus generate gentor \
   -i input.xyz \
   -o traj.xyz \
-  --torsion 1-2-3-4 \
-  --torsion 5-6-7-8 \
+  --auto-torsions \
   --count 24 \
   --seed 1 \
   --report gentor-report.txt
 ```
 
 `gentor` currently expects a single-frame input XYZ. Atom indices are 1-based.
-The central bond is the second-third atom of each torsion; SayukiClus infers a
-simple covalent graph from the input geometry and rotates the side containing
-the fourth atom. Ring handling, automatic rotatable-bond detection, and
-`genmer`-style fragment assembly are still future work.
+For explicit torsions, the central bond is the second-third atom and
+SayukiClus rotates the side containing the fourth atom. With `--auto-torsions`,
+SayukiClus infers a simple covalent graph, skips ring bonds, picks one torsion
+per non-ring heavy-atom bridge bond, and prefers heavy atoms as torsion
+endpoints. Conjugation, amides, metal coordination, and full `genmer`-style
+fragment assembly are still future work; use explicit `--torsion` entries when
+the automatic heuristic is too broad or too conservative.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `-i`, `--input <PATH>` | `input.xyz` | Single-frame starting structure. | Use a roughly reasonable 3D structure with the atom order you want to preserve. |
 | `-o`, `--output <PATH>` | `traj.xyz` | Generated multi-frame XYZ. | Feed this into `run`, xTB prescreening, or another workflow stage. |
-| `--torsion <A-B-C-D>`, `--torsions` | required | Explicit 1-based torsion. Repeat the flag or pass comma-separated entries. | Start with known rotors from a Molclus/gentor tutorial or your own chemical judgment. |
+| `--torsion <A-B-C-D>`, `--torsions` | required unless `--auto-torsions` is set | Explicit 1-based torsion. Repeat the flag or pass comma-separated entries. | Start with known rotors from a Molclus/gentor tutorial or your own chemical judgment. |
+| `--auto-torsions`, `--auto`, `--detect-torsions` | false | Detect simple non-ring rotatable bonds from the input geometry and append them to any explicit torsions. | Useful for quick seeds; inspect the report before production. |
 | `--count <N>`, `-n`, `--frames` | `24` | Number of accepted frames to write. | Keep small for server smoke tests; increase before production prescreening. |
 | `--seed <N>` | `1` | Deterministic random seed. | Record it for replay. |
 | `--angle-step <DEG>` | `60` | Torsion angle grid step; must divide 360 exactly. | Use `120`, `90`, or `60` for coarse-to-finer rotor coverage. |

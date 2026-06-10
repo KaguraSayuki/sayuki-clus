@@ -468,10 +468,23 @@ logs/environment.txt
 
 多巴胺教程的核心是用 Molclus 自带 `gentor` 对少数可旋转键做系统扫描；瑞德西
 韦教程强调，大柔性分子才更适合先用动力学产生 `traj.xyz`，再逐级 xTB/DFT
-筛选。SayukiClus 目前还没有内置 `gentor` 生成器，所以本轮分成两个互补验证：
+筛选。本轮服务器复测发生在 SayukiClus 内置 `generate gentor` 完成之前，所以
+当时分成两个互补验证：
 
 - 用 Molclus 原生 `gentor` 复现教程里的多巴胺 9-frame 扫描种子。
 - 用 CREST 3.0.2 的 iMTD-GC 快速采样作为动力学生成构象的 SayukiClus 生产链输入。
+
+当前版本已可用内置生成器做同类前处理，例如：
+
+```bash
+sayukiclus generate gentor \
+  -i inputs/dopamine.seed.xyz \
+  -o inputs/dopamine.traj.xyz \
+  --auto-torsions \
+  --count 9 \
+  --seed 1 \
+  --report outputs/gentor-report.txt
+```
 
 ### gentor 扫描种子复现
 
@@ -796,7 +809,8 @@ outputs/shermo-compare-allscale09806.csv
 
 ## 复用建议
 
-- 正式生产前，把静态 torsion seed 换成 CREST、Open Babel 或用户自己的采样结果。
+- 正式生产前，把静态 torsion seed 换成 `generate gentor`、CREST、Open Babel
+  或用户自己的采样结果。
 - 推荐主线是 Gaussian optfreq 给热校正、ORCA single-point 给最终电子能，然后用
   `thermo combine` 合成最终 `G`。
 - ORCA opt/freq 可以作为没有 Gaussian 时的 fallback；纯 Gaussian 流程适合快速

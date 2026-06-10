@@ -42,8 +42,9 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
   more specialized standard-state variants, and ensemble behavior are
   validated.
 - [x] First Molclus `gentor`-like explicit torsion generator exists as
-  `sayukiclus generate gentor`; automatic rotor detection and `genmer` remain
-  deferred independent generator work.
+  `sayukiclus generate gentor`; simple non-ring rotor detection also exists,
+  while chemically selective rotor perception and `genmer` remain deferred
+  independent generator work.
 - [x] Phase 6 MLFF backend work has started. The current order is a generic
   ASE bridge first, an ASE-MD sampling bridge second, and MAPLE later after
   its early active development settles.
@@ -208,8 +209,10 @@ Current next target:
 - [ ] Molclus `genmer`-like multimer/cluster assembly is deferred. It should
   become a standalone generator module with its own placement, collision,
   symmetry, and randomization controls.
-- [ ] Add automatic rotatable-bond detection for `generate gentor`; keep the
-  current explicit torsion list path as the reproducible base behavior.
+- [x] Add simple automatic rotatable-bond detection for `generate gentor`; keep
+  the current explicit torsion list path as the reproducible base behavior.
+- [ ] Improve automatic rotor perception for conjugation, amides, metals, and
+  other chemically sensitive cases.
 - [ ] Add example-driven specifications for remaining generator work before
   implementing it; do not fold it into `run.rs` or `sample.rs`.
 
@@ -523,8 +526,10 @@ sayukiclus isostat --mode cregen
 - [x] Write a `genmer`-like generator design document.
 - [x] Implement first explicit-torsion `sayukiclus generate gentor` prototype
   after the dopamine CREST/backend/server validation work started.
-- [ ] Implement automatic rotatable-bond detection and `genmer` only after the
-  current explicit generator path has production feedback.
+- [x] Implement simple automatic rotatable-bond detection for `generate gentor`
+  after the explicit generator path.
+- [ ] Implement chemically selective rotor perception and `genmer` only after
+  the current generator path has production feedback.
 
 ### Short-Term Plan: Shermo Alignment And Standard Route
 
@@ -543,8 +548,11 @@ sayukiclus isostat --mode cregen
   `isostat --energy-key G`.
 - [x] P4a: Add first standalone `generate gentor` prototype for explicit torsion
   lists, fixed seeds, collision filtering, `traj.xyz`, and report output.
-- [ ] P4b: Return to real-server ASE smoke and then continue generator work with
-  automatic rotatable-bond detection and `genmer`.
+- [x] P4b: Add opt-in simple automatic rotatable-bond detection for
+  `generate gentor`.
+- [ ] P4c: Return to real-server ASE smoke and then continue generator work
+  with chemically selective rotor perception, light duplicate filtering, and
+  `genmer`.
 
 ## Test Plan
 

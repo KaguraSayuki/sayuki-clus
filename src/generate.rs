@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 const BOND_SCALE: f64 = 1.25;
 const AXIS_EPSILON: f64 = 1.0e-10;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Torsion {
     atoms: [usize; 4],
 }
@@ -51,6 +51,7 @@ pub struct GentorOptions {
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
     pub torsions: Vec<Torsion>,
+    pub auto_torsions: bool,
     pub count: usize,
     pub seed: u64,
     pub angle_step_deg: f64,
@@ -66,6 +67,7 @@ impl Default for GentorOptions {
             output_path: PathBuf::from("traj.xyz"),
             report_path: None,
             torsions: Vec::new(),
+            auto_torsions: false,
             count: 24,
             seed: 1,
             angle_step_deg: 60.0,
@@ -97,6 +99,7 @@ pub struct GentorResult {
     pub seed: u64,
     pub angle_step_deg: f64,
     pub collision_min_distance: f64,
+    pub auto_torsions: bool,
     pub torsions: Vec<Torsion>,
     pub records: Vec<GentorFrameRecord>,
     pub dry_run: bool,
@@ -136,7 +139,7 @@ pub fn parse_torsion_spec(raw: &str) -> Result<Vec<Torsion>> {
 }
 
 pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
-    validate_gentor_options(options)?;
+    validate_gentor_scalar_options(options)?;
     let frames = read_xyz(&options.input_path, None)?;
     if frames.len() != 1 {
         return Err(SayukiError::new(format!(
@@ -145,13 +148,14 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         )));
     }
     let base = &frames[0];
-    validate_torsions(base, &options.torsions)?;
+    let bonds = infer_bonds(base);
+    let torsions = resolve_gentor_torsions(base, &bonds, options)?;
+    validate_torsions(base, &torsions)?;
+    validate_torsion_combinations(options, torsions.len())?;
 
     let bins = angle_bins(options.angle_step_deg)?;
     let max_attempts = options.max_attempts.unwrap_or_else(|| options.count * 100);
-    let bonds = infer_bonds(base);
-    let rotation_sets = options
-        .torsions
+    let rotation_sets = torsions
         .iter()
         .map(|torsion| rotating_side(base, &bonds, torsion))
         .collect::<Result<Vec<_>>>()?;
@@ -166,7 +170,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
 
     while frames_out.len() < options.count && attempts < max_attempts {
         attempts += 1;
-        let bins_for_frame = (0..options.torsions.len())
+        let bins_for_frame = (0..torsions.len())
             .map(|_| rng.next_usize(bins))
             .collect::<Vec<_>>();
         let signature = bins_for_frame
@@ -184,8 +188,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
             .map(|bin| *bin as f64 * options.angle_step_deg)
             .collect::<Vec<_>>();
         let mut candidate = base.clone();
-        for ((torsion, moving_atoms), angle) in options
-            .torsions
+        for ((torsion, moving_atoms), angle) in torsions
             .iter()
             .zip(rotation_sets.iter())
             .zip(angles_deg.iter())
@@ -198,7 +201,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         }
 
         let output_index = frames_out.len() + 1;
-        candidate.comment = gentor_comment(output_index, options, &angles_deg, base);
+        candidate.comment = gentor_comment(output_index, options, &torsions, &angles_deg, base);
         records.push(GentorFrameRecord {
             output_index,
             attempt: attempts,
@@ -229,7 +232,8 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         seed: options.seed,
         angle_step_deg: options.angle_step_deg,
         collision_min_distance: options.collision_min_distance,
-        torsions: options.torsions.clone(),
+        auto_torsions: options.auto_torsions,
+        torsions,
         records,
         dry_run: options.dry_run,
     };
@@ -270,6 +274,7 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
             "collision_min_distance: {:.6}",
             result.collision_min_distance
         ),
+        format!("auto_torsions: {}", result.auto_torsions),
         format!("torsions: {}", torsions),
         "frames:".to_string(),
     ];
@@ -299,10 +304,10 @@ fn write_report(path: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_gentor_options(options: &GentorOptions) -> Result<()> {
-    if options.torsions.is_empty() {
+fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
+    if options.torsions.is_empty() && !options.auto_torsions {
         return Err(SayukiError::new(
-            "generate gentor requires at least one --torsion 1-2-3-4",
+            "generate gentor requires at least one --torsion 1-2-3-4 or --auto-torsions",
         ));
     }
     if options.count == 0 {
@@ -314,8 +319,28 @@ fn validate_gentor_options(options: &GentorOptions) -> Result<()> {
         ));
     }
     let bins = angle_bins(options.angle_step_deg)?;
+    if let Some(max_attempts) = options.max_attempts {
+        if max_attempts < options.count {
+            return Err(SayukiError::new(
+                "--max-attempts must be at least as large as --count",
+            ));
+        }
+    }
+    if bins == 0 {
+        return Err(SayukiError::new("--angle-step produced no angle bins"));
+    }
+    Ok(())
+}
+
+fn validate_torsion_combinations(options: &GentorOptions, torsion_count: usize) -> Result<()> {
+    if torsion_count == 0 {
+        return Err(SayukiError::new(
+            "generate gentor found no torsions; add explicit --torsion entries or check the input geometry",
+        ));
+    }
+    let bins = angle_bins(options.angle_step_deg)?;
     let mut combinations = 1usize;
-    for _ in &options.torsions {
+    for _ in 0..torsion_count {
         combinations = combinations.saturating_mul(bins);
     }
     if options.count > combinations {
@@ -324,14 +349,106 @@ fn validate_gentor_options(options: &GentorOptions) -> Result<()> {
             options.count, combinations, options.angle_step_deg
         )));
     }
-    if let Some(max_attempts) = options.max_attempts {
-        if max_attempts < options.count {
-            return Err(SayukiError::new(
-                "--max-attempts must be at least as large as --count",
-            ));
+    Ok(())
+}
+
+fn resolve_gentor_torsions(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    options: &GentorOptions,
+) -> Result<Vec<Torsion>> {
+    let mut torsions = options.torsions.clone();
+    if options.auto_torsions {
+        torsions.extend(detect_rotatable_torsions_from_bonds(frame, bonds)?);
+    }
+    let mut seen = HashSet::new();
+    torsions.retain(|torsion| seen.insert(torsion.atoms()));
+    Ok(torsions)
+}
+
+pub fn detect_rotatable_torsions(frame: &Frame) -> Result<Vec<Torsion>> {
+    let bonds = infer_bonds(frame);
+    detect_rotatable_torsions_from_bonds(frame, &bonds)
+}
+
+fn detect_rotatable_torsions_from_bonds(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+) -> Result<Vec<Torsion>> {
+    let mut torsions = Vec::new();
+    for b in 0..frame.atoms.len() {
+        if is_hydrogen(&frame.atoms[b]) {
+            continue;
+        }
+        let mut neighbors = bonds[b].iter().copied().collect::<Vec<_>>();
+        neighbors.sort_unstable();
+        for c in neighbors {
+            if b >= c || is_hydrogen(&frame.atoms[c]) {
+                continue;
+            }
+            if connected_without_edge(bonds, b, c, (b, c)) {
+                continue;
+            }
+            let left = preferred_torsion_endpoint(frame, bonds, b, c);
+            let right = preferred_torsion_endpoint(frame, bonds, c, b);
+            if let (Some(a), Some(d)) = (left, right) {
+                torsions.push(Torsion {
+                    atoms: [a, b, c, d],
+                });
+            }
         }
     }
-    Ok(())
+    Ok(torsions)
+}
+
+fn preferred_torsion_endpoint(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    center: usize,
+    excluded: usize,
+) -> Option<usize> {
+    let mut candidates = bonds[center]
+        .iter()
+        .copied()
+        .filter(|idx| *idx != excluded)
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|idx| {
+        (
+            is_hydrogen(&frame.atoms[*idx]),
+            usize::MAX - bonds[*idx].len(),
+            *idx,
+        )
+    });
+    candidates.first().copied()
+}
+
+fn connected_without_edge(
+    bonds: &[HashSet<usize>],
+    start: usize,
+    target: usize,
+    skipped_edge: (usize, usize),
+) -> bool {
+    let mut visited = vec![false; bonds.len()];
+    let mut queue = VecDeque::new();
+    visited[start] = true;
+    queue.push_back(start);
+    while let Some(atom) = queue.pop_front() {
+        if atom == target {
+            return true;
+        }
+        for &next in &bonds[atom] {
+            if same_edge((atom, next), skipped_edge) || visited[next] {
+                continue;
+            }
+            visited[next] = true;
+            queue.push_back(next);
+        }
+    }
+    false
+}
+
+fn same_edge(left: (usize, usize), right: (usize, usize)) -> bool {
+    (left.0 == right.0 && left.1 == right.1) || (left.0 == right.1 && left.1 == right.0)
 }
 
 fn validate_torsions(frame: &Frame, torsions: &[Torsion]) -> Result<()> {
@@ -378,11 +495,11 @@ fn angle_bins(angle_step_deg: f64) -> Result<usize> {
 fn gentor_comment(
     index: usize,
     options: &GentorOptions,
+    torsions: &[Torsion],
     angles_deg: &[f64],
     base: &Frame,
 ) -> String {
-    let torsions = options
-        .torsions
+    let torsions = torsions
         .iter()
         .map(Torsion::one_based_label)
         .collect::<Vec<_>>()
@@ -542,6 +659,10 @@ fn covalent_radius(symbol: &str) -> f64 {
     }
 }
 
+fn is_hydrogen(atom: &Atom) -> bool {
+    atom.symbol.trim().eq_ignore_ascii_case("H")
+}
+
 fn distance(left: &Atom, right: &Atom) -> f64 {
     let dx = left.x - right.x;
     let dy = left.y - right.y;
@@ -623,6 +744,10 @@ mod tests {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\n"
     }
 
+    fn ring_xyz() -> &'static str {
+        "4\n0 1\nC 0.0 0.0 0.0\nC 1.4 0.0 0.0\nC 1.4 1.4 0.0\nC 0.0 1.4 0.0\n"
+    }
+
     #[test]
     fn parses_torsion_specs() {
         let torsions = parse_torsion_spec("1-2-3-4, 5_6_7_8").unwrap();
@@ -631,6 +756,28 @@ mod tests {
         assert_eq!(torsions[1].one_based_label(), "5-6-7-8");
         assert!(parse_torsion_spec("1-2-3").is_err());
         assert!(parse_torsion_spec("1-2-2-4").is_err());
+    }
+
+    #[test]
+    fn detects_simple_rotatable_torsions_and_skips_ring_bonds() {
+        let chain = temp_path("chain.xyz");
+        fs::write(&chain, chain_xyz()).unwrap();
+        let chain_frame = read_xyz(&chain, None).unwrap().remove(0);
+        let torsions = detect_rotatable_torsions(&chain_frame).unwrap();
+        assert_eq!(
+            torsions
+                .iter()
+                .map(Torsion::one_based_label)
+                .collect::<Vec<_>>(),
+            ["1-2-3-4"]
+        );
+
+        let ring = temp_path("ring.xyz");
+        fs::write(&ring, ring_xyz()).unwrap();
+        let ring_frame = read_xyz(&ring, None).unwrap().remove(0);
+        assert!(detect_rotatable_torsions(&ring_frame).unwrap().is_empty());
+        let _ = fs::remove_file(chain);
+        let _ = fs::remove_file(ring);
     }
 
     #[test]
@@ -644,6 +791,7 @@ mod tests {
             output_path: output.clone(),
             report_path: Some(report.clone()),
             torsions: parse_torsion_spec("1-2-3-4").unwrap(),
+            auto_torsions: false,
             count: 3,
             seed: 42,
             angle_step_deg: 90.0,
@@ -705,5 +853,33 @@ mod tests {
         assert_eq!(result.frame_count, 2);
         assert!(!output.exists());
         let _ = fs::remove_file(input);
+    }
+
+    #[test]
+    fn gentor_can_use_auto_detected_torsions() {
+        let input = temp_path("auto-input.xyz");
+        let output = temp_path("auto-traj.xyz");
+        fs::write(&input, chain_xyz()).unwrap();
+        let options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            torsions: Vec::new(),
+            auto_torsions: true,
+            count: 2,
+            seed: 11,
+            angle_step_deg: 180.0,
+            collision_min_distance: 0.6,
+            max_attempts: Some(50),
+            dry_run: false,
+            report_path: None,
+        };
+        let result = run_gentor(&options).unwrap();
+        assert!(result.auto_torsions);
+        assert_eq!(result.torsions.len(), 1);
+        assert_eq!(result.torsions[0].one_based_label(), "1-2-3-4");
+        let text = fs::read_to_string(&output).unwrap();
+        assert!(text.contains("gentor_torsions='1-2-3-4'"));
+        let _ = fs::remove_file(input);
+        let _ = fs::remove_file(output);
     }
 }

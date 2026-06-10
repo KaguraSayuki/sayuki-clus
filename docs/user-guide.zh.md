@@ -319,7 +319,7 @@ ASE 也可以作为采样桥接点：把 `[sample].engine` 设成 `ase-md`，并
 | 现在的情况 | 从哪个命令开始 | 原因 |
 | --- | --- | --- |
 | 已经有优化后的构象集合。 | `isostat` | 只需要聚类、筛选和报告。 |
-| 有一个 3D 起始结构，并且知道要扫哪些 torsion。 | `generate gentor` | 在任何后端计算前，用显式扭转旋转写出可复现的 `traj.xyz`。 |
+| 有一个 3D 起始结构，想探索 torsion。 | `generate gentor` | 在任何后端计算前，用显式或简单自动识别的 torsion 写出可复现的 `traj.xyz`。 |
 | 有很多 frame，每个都要优化或单点。 | `run` | 它会为每个结构创建工作目录并收集结果。 |
 | 有一个起始结构，想做构象采样。 | `sample` | 它调用一次 CREST 或 ASE-MD sampler 并收集采样结构。 |
 | 想用一条命令复现整个流程。 | `workflow` | 它串起 `run -> isostat` 或 `sample -> isostat`。 |
@@ -627,6 +627,7 @@ sayukiclus doctor --source sample --engine ase-md \
 - CREST 由外部程序调用；SayukiClus 不重写 iMTD-GC。
 - 第一版 ORCA/Gaussian RRHO/qRRHO 热化学回写已通过 `thermo` 提供；完整
   Shermo parity、外部验证、更特殊的标准态变体和 ensemble 热化学行为仍暂缓。
-- `generate gentor` 已支持显式 torsion 列表、固定 seed 和碰撞过滤。自动识别
-  rotatable bond 与 Molclus `genmer` 风格片段装配仍暂缓。
+- `generate gentor` 已支持显式 torsion 列表、简单非环 rotatable-bond 自动识
+  别、固定 seed 和碰撞过滤。更化学选择性的转子识别与 Molclus `genmer` 风格
+  片段装配仍暂缓。
 - MAPLE 因仍在早期快速变化中，暂缓实现。

@@ -185,11 +185,12 @@ debugging aids, or wrapper internals.
   `SAYUKICLUS_INPUT` / `SAYUKICLUS_OUTPUT` style script metadata.
 - `sayukiclus generate gentor`: first standalone Molclus `gentor`-like
   generator prototype. It reads one input XYZ frame, requires explicit
-  1-based `--torsion A-B-C-D` entries, supports fixed `--seed`,
-  `--angle-step`, `--count`, collision filtering via
+  1-based `--torsion A-B-C-D` entries unless `--auto-torsions` is set, supports
+  fixed `--seed`, `--angle-step`, `--count`, collision filtering via
   `--collision-min-distance`, writes multi-frame `traj.xyz`, preserves atom
-  order, and can write a generator report. Automatic rotatable-bond detection
-  and `generate genmer` remain deferred.
+  order, and can write a generator report. `--auto-torsions` detects simple
+  non-ring rotatable bonds from the input geometry; chemically selective rotor
+  perception and `generate genmer` remain deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
@@ -331,9 +332,9 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   specialized standard-state variants, ensemble weighting, and richer report
   provenance.
 - Keep remaining Molclus `gentor`/`genmer` parity as standalone generator work.
-  The explicit-torsion `generate gentor` path exists; automatic rotor
-  detection and `genmer` should stay in generator modules with their own design
-  docs, not additions to `run.rs` or `sample.rs`.
+  The explicit/auto simple `generate gentor` path exists; chemically selective
+  rotor perception and `genmer` should stay in generator modules with their own
+  design docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
   constants, energy windows, and constrained-search warnings from the official
   CREST docs.

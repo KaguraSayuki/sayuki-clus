@@ -11,7 +11,7 @@ Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 | --- | --- | --- | --- |
 | 任意目录运行 | 传统工作流常要求文件放在 Molclus 工作目录或按其目录约定组织。 | 已实现。工作文件默认在当前目录 `.sayukiclus/`。 | 保持。 |
 | 主循环 | `traj.xyz -> isomers.xyz -> cluster.xyz`。 | 已实现：`run -> isostat` 或 `workflow --source run`，并已在 `sayuki` 服务器 fake/xTB/ORCA/Gaussian 任务中验证。 | 保持。 |
-| 构象生成 | `gentor` 生成构象，`genmer` 生成团簇/多聚体。 | 未实现。可用外部 CREST、ASE-MD 或用户工具生成输入。 | 先写设计，再独立实现生成器模块。 |
+| 构象生成 | `gentor` 生成构象，`genmer` 生成团簇/多聚体。 | 已有 `generate gentor`，支持显式 torsion 和简单自动 torsion detection。`genmer` 未实现。 | 改进转子感知并新增独立 `genmer`。 |
 | 逐帧外部程序 | 可调用 Gaussian、ORCA、MOPAC、xTB、Open Babel 等。 | 已有 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE bridge 和 generic command；xTB/ORCA/Gaussian 已在 `sayuki` 真实 Slurm 上验证。 | 补 ASE 真实 smoke。 |
 | 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ；CREST 已在 dopamine 复测中验证。 | 补 ASE-MD 真实 smoke。 |
 | `isostat` / CREGEN-like 后处理 | 按能量和结构差异去重、排序、输出 cluster。 | 已有能量阈值、能量窗口、RMSD、转动常数、Boltzmann、拓扑过滤、PCA 报告。 | 补更完整的分析报告和回炉文档。 |
@@ -47,15 +47,17 @@ Molclus、BaneTask、BaneLib，也不复制任何私有实现。
 
 ### 2. `gentor` / `genmer` 生成器
 
-SayukiClus 现在已有第一版显式 torsion 的 `generate gentor` 原型，可生成 torsion
-scan 初始构象。它仍不会自动识别可旋转键，也不生成团簇/多聚体初始结构。生成器
-逻辑仍不进入 `run.rs`。
+SayukiClus 现在已有第一版 `generate gentor` 原型，可生成 torsion scan 初始
+构象。它支持显式 torsion，也支持 opt-in 的简单非环 rotatable-bond 自动识别，
+但还没有更化学选择性的转子感知，也不生成团簇/多聚体初始结构。生成器逻辑仍不
+进入 `run.rs`。
 
 计划：
 
 - [x] 先按 [generator-design.zh.md](generator-design.zh.md) 固定输入输出和随机种子策略。
 - [x] 显式 torsion 的 `generate gentor` 作为独立模块。
-- [ ] 为 `generate gentor` 增加自动 rotatable-bond detection。
+- [x] 为 `generate gentor` 增加简单自动 rotatable-bond detection。
+- [ ] 改进共轭、酰胺、金属配位等化学敏感情形的自动转子感知。
 - [ ] `genmer`-like 团簇装配器作为独立模块。
 
 ### 3. Shermo 与自由能

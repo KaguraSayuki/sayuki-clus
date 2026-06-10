@@ -128,13 +128,13 @@ fn print_script_help() {
 
 fn print_generate_help() {
     println!(
-        "USAGE:\n  sayukiclus generate <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  gentor                  Generate torsion conformers from an explicit torsion list\n\nEXAMPLES:\n  sayukiclus generate gentor -i input.xyz -o traj.xyz --torsion 1-2-3-4 --count 24 --seed 1\n  sayukiclus generate gentor -i input.xyz --torsion 1-2-3-4 --torsion 5-6-7-8 --report gentor.txt"
+        "USAGE:\n  sayukiclus generate <SUBCOMMAND> [OPTIONS]\n\nSUBCOMMANDS:\n  gentor                  Generate torsion conformers from explicit or auto-detected torsions\n\nEXAMPLES:\n  sayukiclus generate gentor -i input.xyz -o traj.xyz --torsion 1-2-3-4 --count 24 --seed 1\n  sayukiclus generate gentor -i input.xyz -o traj.xyz --auto-torsions --report gentor.txt\n  sayukiclus generate gentor -i input.xyz --torsion 1-2-3-4 --torsion 5-6-7-8 --report gentor.txt"
     );
 }
 
 fn print_gentor_help() {
     println!(
-        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -1700,6 +1700,9 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
                 let mut parsed = parse_torsion_spec(&parse_value(args, &mut index, "--torsion")?)?;
                 options.torsions.append(&mut parsed);
             }
+            "--auto-torsions" | "--auto-torsion" | "--auto" | "--detect-torsions" => {
+                options.auto_torsions = true
+            }
             "--count" | "-n" | "--frames" => {
                 options.count = parse_usize(&parse_value(args, &mut index, "--count")?, "--count")?
             }
@@ -2161,6 +2164,9 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                     result.input_path.display()
                 );
                 println!("Torsions: {}", torsions);
+                if result.auto_torsions {
+                    println!("Auto torsions: enabled");
+                }
                 println!(
                     "Seed: {}, angle_step={} deg, collision_min_distance={} Angstrom",
                     result.seed, result.angle_step_deg, result.collision_min_distance

@@ -3,8 +3,8 @@
 更新日期：2026-06-10。
 
 生成器应该是独立模块，不能塞进 `run.rs` 或 backend adapter。第一版显式
-torsion 的 `generate gentor` 已实现；后续仍按本文件边界推进自动转子识别和
-`genmer`。
+torsion 的 `generate gentor` 已实现，并已有 opt-in 的简单非环 rotatable-bond
+自动识别；后续仍按本文件边界推进更化学选择性的转子识别和 `genmer`。
 
 ## 总目标
 
@@ -27,6 +27,7 @@ torsion 的 `generate gentor` 已实现；后续仍按本文件边界推进自�
 
 - [x] `input.xyz`
 - [x] 显式 torsion 列表，例如 `1-2-3-4`
+- [x] 简单自动 torsion 识别：`--auto-torsions`。
 - [x] 每个 torsion 的角度步长
 - [ ] 原子冻结/排除列表
 - [x] 最大 frame 数
@@ -47,6 +48,7 @@ sayukiclus generate gentor \
   -i input.xyz \
   -o traj.xyz \
   --torsion 1-2-3-4 \
+  --auto-torsions \
   --count 24 \
   --seed 1 \
   --angle-step 60 \
@@ -56,8 +58,9 @@ sayukiclus generate gentor \
 
 需要解决的问题：
 
-- [ ] 自动识别可旋转键。
-- [ ] 处理环、共轭键、酰胺键和金属配位。
+- [x] 自动识别简单非环可旋转键。
+- [ ] 更精细处理共轭键、酰胺键和金属配位。
+- [x] 跳过简单环键。
 - [x] 第一版按非键合原子最短距离去掉明显碰撞结构。
 - [ ] 生成后做轻量去重，避免把重复结构交给昂贵优化。
 - [x] 保持原子顺序不变。
@@ -109,8 +112,8 @@ sayukiclus generate genmer --fragment a.xyz --fragment b.xyz -o traj.xyz --seed 
 ## 实现顺序
 
 - [x] Phase G1：只支持用户显式 torsion 列表的 `gentor` prototype。
-- [ ] Phase G2：加入自动 rotatable bond detection。
-- [ ] Phase G3：加入轻量距离指纹去重。
+- [x] Phase G2：加入简单非环 rotatable bond detection。
+- [ ] Phase G3：加入更化学选择性的转子规则和轻量距离指纹去重。
 - [ ] Phase G4：实现单中心多片段 `genmer` prototype。
 - [ ] Phase G5：加入多片段数量约束、seed replay 和 assembly report。
 - [ ] Phase G6：和 `workflow` 连接为 `generate -> run -> isostat`。
