@@ -32,6 +32,36 @@ fn cli_isostat_generates_three_clusters() {
     assert!(report_text.contains("member_frames: 1,2"));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_isostat_dry_run_prints_plan_without_writing_output() {
+    let dir = temp_dir("cli-isostat-dry-run");
+    let output = dir.join("cluster.xyz");
+    let report = dir.join("report.txt");
+    let run = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            "missing-final.xyz",
+            "-o",
+            output.to_str().unwrap(),
+            "--report",
+            report.to_str().unwrap(),
+            "--energy-key",
+            "G",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("Dry run: isostat would read missing-final.xyz"));
+    assert!(stdout.contains("report would write"));
+    assert!(!output.exists());
+    assert!(!report.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_isostat_accepts_cregen_mode() {
     let dir = temp_dir("cli-isostat-mode");

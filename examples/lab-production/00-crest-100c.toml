@@ -1,0 +1,37 @@
+[workflow]
+source = "sample"
+sample_output = "outputs/sampled.crest-100c.xyz"
+output = "outputs/cluster.crest-pop5.xyz"
+report = "outputs/isostat.crest-pop5.txt"
+
+[resources.crest]
+cores_per_job = 96
+
+[sample]
+input = "input.xyz"
+output = "outputs/sampled.crest-100c.xyz"
+engine = "crest"
+workdir = ".sayukiclus/crest-100c"
+charge = 0
+uhf = 0
+collect = "conformers"
+keepdir = true
+
+[crest]
+bin = "crest"
+runtype = "v3"
+# 100 C = 373.15 K. 这里把“采样 10000”和“24 条 MTD”放在 raw args 中，
+# 请按本机 CREST 版本确认 --mdlen / --nrun 的准确参数名。
+# SayukiClus 会用 [resources.crest].cores_per_job 生成 CREST -T 总线程数。
+args = "--gfn2 --alpb dichloromethane --T 373.15 --nrun 24 --mdlen 10000"
+
+[isostat]
+input = "outputs/sampled.crest-100c.xyz"
+output = "outputs/cluster.crest-pop5.xyz"
+report = "outputs/isostat.crest-pop5.txt"
+mode = "cregen"
+temperature = 373.15
+energy_key = "E"
+boltzmann_thresh = 0.05
+energy_window = 10.0
+rmsd_thresh = 0.25

@@ -1,0 +1,8 @@
+[thermo]
+input = "outputs/isomers.orca-final-sp.xyz"
+corrections = "outputs/isomers.gaussian-thermo.xyz"
+output = "outputs/isomers.final-free-energy.xyz"
+sp_energy_key = "E"
+correction_key = "Gcorr"
+output_key = "G"
+source_frame = true

@@ -1,0 +1,9 @@
+[isostat]
+input = "outputs/isomers.final-free-energy.xyz"
+output = "outputs/cluster.final-free-energy.xyz"
+report = "outputs/isostat.final-free-energy.txt"
+mode = "cregen"
+energy_key = "G"
+energy_window = 5.0
+rmsd_thresh = 0.20
+temperature = 298.15

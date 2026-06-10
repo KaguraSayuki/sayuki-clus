@@ -130,6 +130,57 @@ fn generated_input_path(raw: &str, flag: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+fn coordinate_block(frame: &Frame) -> String {
+    let mut text = String::new();
+    for atom in &frame.atoms {
+        text.push_str(&format!(
+            "{:<3} {:>16.8} {:>16.8} {:>16.8}\n",
+            atom.symbol, atom.x, atom.y, atom.z
+        ));
+    }
+    text.trim_end_matches('\n').to_string()
+}
+
+fn replace_all_markers(mut text: String, markers: &[&str], value: &str) -> String {
+    for marker in markers {
+        text = text.replace(marker, value);
+    }
+    text
+}
+
+fn render_input_template(
+    template: &str,
+    frame: Option<&Frame>,
+    spin: FrameSpinState,
+    extra: &[(&str, String)],
+) -> String {
+    let mut text = template.to_string();
+    text = text.replace("{charge}", &spin.charge.to_string());
+    text = text.replace("{multiplicity}", &spin.multiplicity.to_string());
+    text = text.replace("{mult}", &spin.multiplicity.to_string());
+    text = text.replace("{uhf}", &spin.uhf.to_string());
+    text = text.replace("{input}", "input.xyz");
+    text = text.replace("{input_xyz}", "input.xyz");
+    if let Some(frame) = frame {
+        text = replace_all_markers(
+            text,
+            &[
+                "{coordinates}",
+                "{coords}",
+                "{atoms}",
+                "{coordinate_block}",
+                "@COORDINATES@",
+                "@COORDS@",
+            ],
+            &coordinate_block(frame),
+        );
+    }
+    for (key, value) in extra {
+        text = text.replace(&format!("{{{}}}", key), value);
+    }
+    text
+}
+
 pub(crate) fn backend_input_files(
     options: &RunOptions,
     spin: FrameSpinState,
@@ -137,7 +188,7 @@ pub(crate) fn backend_input_files(
 ) -> Result<Vec<(PathBuf, String)>> {
     match options.backend {
         RunBackend::Generic | RunBackend::Xtb | RunBackend::OpenBabel => Ok(Vec::new()),
-        RunBackend::Orca => orca::input_files(options, spin),
+        RunBackend::Orca => orca::input_files(options, frame, spin),
         RunBackend::Gaussian => gaussian::input_files(options, frame, spin),
         RunBackend::Mopac => mopac::input_files(options, frame, spin),
         RunBackend::Ase => ase::input_files(options),
@@ -457,6 +508,80 @@ mod tests {
         assert!(input[0].1.contains("#P MP2/6-31G(d) Opt"));
         assert!(input[0].1.contains("-1 2"));
         assert!(input[0].1.contains("1 2 F"));
+    }
+
+    #[test]
+    fn gaussian_backend_can_render_external_template() {
+        let template_path = env::temp_dir().join(format!(
+            "sayuki-gaussian-template-{}.gjf",
+            std::process::id()
+        ));
+        fs::write(
+            &template_path,
+            "%Mem={mem}\n%NProcShared={nprocshared}\n%Chk={chk}\n#P PBE0/genecp Opt Freq\n\nTemplate\n\n{charge} {multiplicity}\n{coordinates}\n\n{extra_sections}\n",
+        )
+        .unwrap();
+        let options = RunOptions {
+            backend: RunBackend::Gaussian,
+            gaussian_template: Some(template_path.clone()),
+            gaussian_mem: Some("240GB".to_string()),
+            gaussian_nprocshared: Some(24),
+            gaussian_chk: Some("frame.chk".to_string()),
+            gaussian_extra_sections: "C H 0\n6-31G(d,p)\n****".to_string(),
+            charge: Some(0),
+            multiplicity: Some(1),
+            ..RunOptions::default()
+        };
+        let input = backend_input_files(
+            &options,
+            FrameSpinState {
+                charge: 0,
+                multiplicity: 1,
+                uhf: 0,
+            },
+            &one_atom_frame(),
+        )
+        .unwrap();
+        assert!(input[0].1.contains("%Mem=240GB"));
+        assert!(input[0].1.contains("%NProcShared=24"));
+        assert!(input[0].1.contains("%Chk=frame.chk"));
+        assert!(input[0].1.contains("0 1"));
+        assert!(input[0].1.contains("H         0.00000000"));
+        assert!(input[0].1.contains("6-31G(d,p)"));
+        let _ = fs::remove_file(template_path);
+    }
+
+    #[test]
+    fn orca_backend_can_render_external_template() {
+        let template_path =
+            env::temp_dir().join(format!("sayuki-orca-template-{}.inp", std::process::id()));
+        fs::write(
+            &template_path,
+            "! wB97M-V def2-TZVPP TightSCF XYZFILE\n%pal nprocs {pal} end\n%cpcm\n  smd true\n  SMDsolvent \"CH2Cl2\"\nend\n* xyzfile {charge} {multiplicity} {input_xyz}\n",
+        )
+        .unwrap();
+        let options = RunOptions {
+            backend: RunBackend::Orca,
+            orca_template: Some(template_path.clone()),
+            orca_pal: Some(24),
+            charge: Some(0),
+            multiplicity: Some(1),
+            ..RunOptions::default()
+        };
+        let input = backend_input_files(
+            &options,
+            FrameSpinState {
+                charge: 0,
+                multiplicity: 1,
+                uhf: 0,
+            },
+            &one_atom_frame(),
+        )
+        .unwrap();
+        assert!(input[0].1.contains("%pal nprocs 24 end"));
+        assert!(input[0].1.contains("SMDsolvent \"CH2Cl2\""));
+        assert!(input[0].1.contains("* xyzfile 0 1 input.xyz"));
+        let _ = fs::remove_file(template_path);
     }
 
     #[test]

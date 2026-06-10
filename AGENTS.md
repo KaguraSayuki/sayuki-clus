@@ -237,7 +237,8 @@ debugging aids, or wrapper internals.
   single-point jobs without `orca.xyz`, and extracts `FINAL SINGLE POINT
   ENERGY` from `run.log`.
   Structured options include ORCA executable, simple input keywords, extra input
-  blocks, generated input filename, and `%pal nprocs`.
+  blocks, generated input filename, external `.inp` template files with
+  SayukiClus placeholders, and `%pal nprocs`.
 - `--backend gaussian`: initial route-agnostic Gaussian job preset for `run`
   and `workflow`. It writes `gaussian.gjf`, runs `g16 < gaussian.gjf`, keeps
   `%Chk=gaussian.chk` unless `--gaussian-no-chk` is used, parses the last
@@ -246,7 +247,9 @@ debugging aids, or wrapper internals.
   single-point jobs, extracts the last common SCF/MP2-5/CC/TDDFT electronic
   energy, and treats `Error termination` in `run.log` as a failed frame. Use
   `--energy-regex` for ONIOM, state-averaged methods, thermochemistry/Gibbs
-  values, or unusual post-HF output.
+  values, or unusual post-HF output. `[gaussian].template` can point at an
+  external `.gjf` template using SayukiClus placeholders such as `{charge}`,
+  `{multiplicity}`, `{coordinates}`, `{mem}`, `{nprocshared}`, and `{chk}`.
 - `--backend mopac`: initial MOPAC job preset for `run` and `workflow`. It
   writes `mopac.mop`, runs `mopac mopac.mop`, reads `mopac.out`/`mopac.arc`
   through `run.log`, recovers final coordinates into `mopac.xyz`, injects

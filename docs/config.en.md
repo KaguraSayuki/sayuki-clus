@@ -264,7 +264,7 @@ Shermo parity for later validation.
 | `qrrho_cutoff` | `qrrho_threshold`, `interp_cutoff` | qRRHO low-frequency entropy interpolation cutoff in cm-1. |
 | `qrrho_alpha` | `qrrho_exponent` | qRRHO damping exponent. |
 | `symmetry` | `symmetry_number`, `sigma` | Rotational symmetry number. |
-| `dry_run` | `dry-run` | Parse logs and print the planned write without creating output. |
+| `dry_run` | `dry-run` | Print the planned write without reading frequency logs or creating output. |
 
 ### `[workflow]`
 
@@ -384,6 +384,7 @@ CREST sampling options:
 | --- | --- | --- |
 | `bin` | `orca_bin` | ORCA executable. |
 | `input` | `input_name`, `input_file` | Generated ORCA input filename. |
+| `template` | `template_file`, `input_template` | External ORCA `.inp` template; supports `{charge}`, `{multiplicity}`, `{input_xyz}`, `{coordinates}`, and `{pal}`. |
 | `keywords` | `simple_input` | ORCA simple input line. |
 | `blocks` | `extra_blocks` | Extra ORCA blocks. |
 | `pal` | `nprocs`, `parallel` | ORCA `%pal` nprocs; advanced override, most users should use `[resources].cores_per_job` instead. |
@@ -394,6 +395,7 @@ CREST sampling options:
 | --- | --- | --- |
 | `bin` | `gaussian_bin` | Gaussian executable. |
 | `input` | `input_name`, `input_file`, `gjf` | Generated Gaussian input filename. |
+| `template` | `template_file`, `input_template` | External Gaussian `.gjf` template; supports `{charge}`, `{multiplicity}`, `{coordinates}`, `{mem}`, `{nprocshared}`, and `{chk}`. |
 | `route` | `keywords` | Gaussian route section. |
 | `title` | none | Gaussian title section. |
 | `link0` | `link0_lines` | Extra Link 0 lines. |

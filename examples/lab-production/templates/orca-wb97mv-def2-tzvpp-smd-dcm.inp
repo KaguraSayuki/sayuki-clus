@@ -1,0 +1,8 @@
+! wB97M-V def2-TZVPP TightSCF XYZFILE
+%pal nprocs {pal} end
+%maxcore 10000
+%cpcm
+  smd true
+  SMDsolvent "CH2Cl2"
+end
+* xyzfile {charge} {multiplicity} {input_xyz}

@@ -44,13 +44,13 @@ fn print_version() {
 
 fn print_isostat_help() {
     println!(
-        "USAGE:\n  sayukiclus isostat [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --report <PATH>         Write a CREGEN-like text report\n      --mode <MODE>           Sorting mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --subrmsd-atoms <LIST>  Use 1-based atoms/ranges for geometry and RMSD comparison\n      --pca                   Add PCA coordinates to summary/report\n      --pca-components <N>    Number of PCA components to report [default: 2]\n      --pca-exclude-atoms <LIST>  Exclude 1-based atoms/ranges from PCA setup\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n      --top <N>               Keep only first N clusters after energy sorting\n      --energy-key <KEYS>     Comma/space separated comment keys used as energy labels\n  -q, --quiet                 Suppress table output"
+        "USAGE:\n  sayukiclus isostat [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load sayuki.toml before applying CLI options\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output clustered XYZ [default: cluster.xyz]\n      --report <PATH>         Write a CREGEN-like text report\n      --dry-run               Print planned isostat input/output without reading or writing XYZ\n      --mode <MODE>           Sorting mode: fast, cregen [default: fast]\n      --geom-thresh <VALUE>   Geometry threshold in Angstrom [default: 0.1]\n      --energy-thresh <VALUE> Energy threshold in kcal/mol [default: 0.25]\n      --energy-window <VALUE> Keep frames within kcal/mol from the minimum energy\n      --rmsd-thresh <VALUE>   Best-fit RMSD threshold in Angstrom\n      --subrmsd-atoms <LIST>  Use 1-based atoms/ranges for geometry and RMSD comparison\n      --pca                   Add PCA coordinates to summary/report\n      --pca-components <N>    Number of PCA components to report [default: 2]\n      --pca-exclude-atoms <LIST>  Exclude 1-based atoms/ranges from PCA setup\n      --rot-thresh <VALUE>    Relative rotational-constant threshold\n      --boltzmann-thresh <F>  Minimum Boltzmann weight fraction to keep\n      --topology-check <MODE> Topology mode: off, filter [default: off]\n      --topology-scale <VALUE> Bond cutoff scale for topology checks [default: 1.25]\n      --topology-reference <PATH> Reference XYZ for topology filtering\n  -T <VALUE>                  Boltzmann temperature in K [default: 298.15]\n      --top <N>               Keep only first N clusters after energy sorting\n      --energy-key <KEYS>     Comma/space separated comment keys used as energy labels\n  -q, --quiet                 Suppress table output"
     );
 }
 
 fn print_thermo_help() {
     println!(
-        "USAGE:\n  sayukiclus thermo <orca|gaussian> [OPTIONS]\n  sayukiclus thermo import [OPTIONS]\n  sayukiclus thermo combine [OPTIONS]\n  sayukiclus shermo <orca|gaussian|import|combine> [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load [thermo] config before CLI overrides\n  -i, --input <PATH>          XYZ from frequency jobs [default: outputs/isomers.orca-freq.xyz]\n  -o, --output <PATH>         XYZ with thermochemistry labels [default: outputs/isomers.free-energy.xyz]\n      --workdir <PATH>        Run work root containing frame_000001/run.log [default: .sayukiclus/orca-freq]\n      --log-pattern <TEXT>    Log path pattern with {{index}} or {{index:06}}\n  -T, --temperature <K>       Thermochemistry temperature [default: 298.15]\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --standard-state <NAME> Standard state: gas, molar [default: gas]\n      --concentration <M>     Molar standard concentration for --standard-state molar [default: 1.0]\n      --thermo-model <NAME>   Thermochemistry model: rrho, qrrho [default: rrho]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --qrrho-cutoff <CM-1>   qRRHO interpolation cutoff [default: 100]\n      --qrrho-alpha <VALUE>   qRRHO damping exponent [default: 4]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n      --dry-run               Parse logs and print planned write without creating output\n  -q, --quiet                 Suppress per-frame output\n\nIMPORT OPTIONS:\n      --table <PATH>          CSV/TSV table with a thermochemistry column\n      --energy-key <KEY>      Table column and XYZ comment key to import [default: G]\n      --align-by <KEY>        Match table rows by comment metadata key instead of order\n      --source-frame          Shortcut for --align-by source_frame\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output XYZ with imported labels [default: isomers.gibbs.xyz]\n\nCOMBINE OPTIONS:\n  -i, --input <PATH>          High-level single-point XYZ with E labels [default: outputs/isomers.orca-sp.xyz]\n      --corrections <PATH>    Low-level frequency thermo XYZ with Gcorr labels [default: outputs/isomers.gaussian-thermo.xyz]\n  -o, --output <PATH>         Output XYZ with combined G labels [default: outputs/isomers.final-free-energy.xyz]\n      --sp-energy-key <KEY>   High-level energy key [default: E]\n      --correction-key <KEY>  Thermochemistry correction key [default: Gcorr]\n      --output-key <KEY>      Combined free-energy key [default: G]\n      --align-by <KEY>        Match correction frames by comment metadata key instead of order\n      --source-frame          Shortcut for --align-by source_frame"
+        "USAGE:\n  sayukiclus thermo <orca|gaussian> [OPTIONS]\n  sayukiclus thermo import [OPTIONS]\n  sayukiclus thermo combine [OPTIONS]\n  sayukiclus shermo <orca|gaussian|import|combine> [OPTIONS]\n\nOPTIONS:\n      --config <PATH>         Load [thermo] config before CLI overrides\n  -i, --input <PATH>          XYZ from frequency jobs [default: outputs/isomers.orca-freq.xyz]\n  -o, --output <PATH>         XYZ with thermochemistry labels [default: outputs/isomers.free-energy.xyz]\n      --workdir <PATH>        Run work root containing frame_000001/run.log [default: .sayukiclus/orca-freq]\n      --log-pattern <TEXT>    Log path pattern with {{index}} or {{index:06}}\n  -T, --temperature <K>       Thermochemistry temperature [default: 298.15]\n      --pressure <ATM>        Ideal-gas pressure in atm [default: 1.0]\n      --standard-state <NAME> Standard state: gas, molar [default: gas]\n      --concentration <M>     Molar standard concentration for --standard-state molar [default: 1.0]\n      --thermo-model <NAME>   Thermochemistry model: rrho, qrrho [default: rrho]\n      --freq-scale <VALUE>    Harmonic frequency scale factor [default: 1.0]\n      --freq-floor <CM-1>     Raise positive frequencies below this value [default: 0]\n      --qrrho-cutoff <CM-1>   qRRHO interpolation cutoff [default: 100]\n      --qrrho-alpha <VALUE>   qRRHO damping exponent [default: 4]\n      --symmetry <N>          Rotational symmetry number [default: 1]\n      --dry-run               Print planned thermo write without reading logs or creating output\n  -q, --quiet                 Suppress per-frame output\n\nIMPORT OPTIONS:\n      --table <PATH>          CSV/TSV table with a thermochemistry column\n      --energy-key <KEY>      Table column and XYZ comment key to import [default: G]\n      --align-by <KEY>        Match table rows by comment metadata key instead of order\n      --source-frame          Shortcut for --align-by source_frame\n  -i, --input <PATH>          Input multi-frame XYZ [default: isomers.xyz]\n  -o, --output <PATH>         Output XYZ with imported labels [default: isomers.gibbs.xyz]\n\nCOMBINE OPTIONS:\n  -i, --input <PATH>          High-level single-point XYZ with E labels [default: outputs/isomers.orca-sp.xyz]\n      --corrections <PATH>    Low-level frequency thermo XYZ with Gcorr labels [default: outputs/isomers.gaussian-thermo.xyz]\n  -o, --output <PATH>         Output XYZ with combined G labels [default: outputs/isomers.final-free-energy.xyz]\n      --sp-energy-key <KEY>   High-level energy key [default: E]\n      --correction-key <KEY>  Thermochemistry correction key [default: Gcorr]\n      --output-key <KEY>      Combined free-energy key [default: G]\n      --align-by <KEY>        Match correction frames by comment metadata key instead of order\n      --source-frame          Shortcut for --align-by source_frame"
     );
     println!(
         "\nSCALE OPTIONS:\n      --freq-scale <VALUE>    Set ZPE, heat, entropy, and CV scales together\n      --zpe-scale <VALUE>     ZPE scale factor; aliases: --sclZPE, --scl-zpe\n      --heat-scale <VALUE>    U/H heating scale factor; aliases: --sclheat, --scl-heat\n      --entropy-scale <VALUE> Entropy scale factor; aliases: --sclS, --scl-s\n      --cv-scale <VALUE>      Reserved CV scale factor; aliases: --sclCV, --scl-cv"
@@ -296,7 +296,14 @@ fn split_energy_keys(raw: &str) -> Vec<String> {
 
 fn parse_isostat_args(
     args: &[String],
-) -> Result<(PathBuf, PathBuf, Option<PathBuf>, IsostatOptions, bool)> {
+) -> Result<(
+    PathBuf,
+    PathBuf,
+    Option<PathBuf>,
+    IsostatOptions,
+    bool,
+    bool,
+)> {
     let mut input = PathBuf::from("isomers.xyz");
     let mut output = PathBuf::from("cluster.xyz");
     let mut report_output = None;
@@ -314,6 +321,7 @@ fn parse_isostat_args(
         config.apply_isostat(&mut options)?;
     }
     let mut quiet = false;
+    let mut dry_run = false;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -329,6 +337,7 @@ fn parse_isostat_args(
             "--report" | "--report-output" => {
                 report_output = Some(PathBuf::from(parse_value(args, &mut index, "--report")?))
             }
+            "--dry-run" => dry_run = true,
             "--mode" => {
                 options.mode = parse_isostat_mode(&parse_value(args, &mut index, "--mode")?)?
             }
@@ -434,7 +443,7 @@ fn parse_isostat_args(
         }
         index += 1;
     }
-    Ok((input, output, report_output, options, quiet))
+    Ok((input, output, report_output, options, quiet, dry_run))
 }
 
 fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
@@ -1932,6 +1941,9 @@ fn parse_thermo_import_args(args: &[String]) -> Result<(ThermoImportOptions, boo
 
 fn parse_thermo_combine_args(args: &[String]) -> Result<(ThermoCombineOptions, bool)> {
     let mut options = ThermoCombineOptions::default();
+    if let Some(config) = load_config_arg(args)? {
+        config.apply_thermo_combine(&mut options)?;
+    }
     let mut quiet = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -1965,6 +1977,9 @@ fn parse_thermo_combine_args(args: &[String]) -> Result<(ThermoCombineOptions, b
             "--source-frame" => options.align_by = Some("source_frame".to_string()),
             "--dry-run" => options.dry_run = true,
             "-q" | "--quiet" => quiet = true,
+            "--config" => {
+                let _ = parse_value(args, &mut index, "--config")?;
+            }
             other => {
                 return Err(SayukiError::new(format!(
                     "unknown thermo combine option: {}",
@@ -2492,7 +2507,14 @@ fn cmd_thermo(args: &[String]) -> Result<()> {
 }
 
 fn cmd_isostat(args: &[String]) -> Result<()> {
-    let (input, output, report_output, options, quiet) = parse_isostat_args(args)?;
+    let (input, output, report_output, options, quiet, dry_run) = parse_isostat_args(args)?;
+    if dry_run {
+        if !quiet {
+            print_isostat_plan(&input, &output, report_output.as_deref(), &options);
+            println!("Dry run only; no isostat output was written.");
+        }
+        return Ok(());
+    }
     let result = run_isostat(&input, &output, &options)?;
     write_optional_report(&report_output, &result, &input, &output, quiet)?;
     if !quiet {
@@ -2605,14 +2627,14 @@ fn print_sample_split_outputs(outputs: &[sayuki_clus::sample::SampleSplitOutput]
     }
 }
 
-fn print_workflow_isostat_plan(
+fn print_isostat_plan(
     input: &std::path::Path,
     output: &std::path::Path,
     report_output: Option<&std::path::Path>,
     options: &IsostatOptions,
 ) {
     println!(
-        "Workflow dry run: isostat would read {} and write {}",
+        "Dry run: isostat would read {} and write {}",
         input.display(),
         output.display()
     );
@@ -2666,7 +2688,7 @@ fn print_workflow_isostat_plan(
         }
     }
     if let Some(path) = report_output {
-        println!("Workflow dry run: report would write {}", path.display());
+        println!("Dry run: report would write {}", path.display());
     }
 }
 
@@ -2678,7 +2700,7 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
                 let plans = plan_batch(&workflow.run_options)?;
                 print!("{}", plan_table(&plans));
                 print!("{}", scheduler_plan_table(&workflow.run_options, &plans)?);
-                print_workflow_isostat_plan(
+                print_isostat_plan(
                     &workflow.run_options.output_path,
                     &workflow.cluster_output,
                     workflow.report_output.as_deref(),
@@ -2720,7 +2742,7 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
                 let plan = plan_sample(&workflow.sample_options)?;
                 print!("{}", sample_plan_table(&plan));
                 println!("Workflow source: {}", workflow.source.as_str());
-                print_workflow_isostat_plan(
+                print_isostat_plan(
                     &workflow.sample_options.output_path,
                     &workflow.cluster_output,
                     workflow.report_output.as_deref(),
@@ -2763,7 +2785,7 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
         WorkflowSource::Isostat => {
             if workflow.dry_run {
                 println!("Workflow source: {}", workflow.source.as_str());
-                print_workflow_isostat_plan(
+                print_isostat_plan(
                     &workflow.isostat_input,
                     &workflow.cluster_output,
                     workflow.report_output.as_deref(),
@@ -2799,7 +2821,7 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
                     thermo.input_path.display(),
                     thermo.output_path.display()
                 );
-                print_workflow_isostat_plan(
+                print_isostat_plan(
                     &workflow.thermo_options.output_path,
                     &workflow.cluster_output,
                     workflow.report_output.as_deref(),

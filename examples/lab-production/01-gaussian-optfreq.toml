@@ -1,0 +1,43 @@
+[workflow]
+source = "run"
+isomers_output = "outputs/isomers.gaussian-optfreq.xyz"
+output = "outputs/cluster.gaussian-optfreq.xyz"
+report = "outputs/isostat.gaussian-optfreq.txt"
+
+[resources.gaussian]
+jobs = 4
+cores_per_job = 24
+max_queue_jobs = 4
+memory_per_job = "240G"
+walltime = "48:00:00"
+
+[run]
+input = "outputs/cluster.crest-pop5.xyz"
+output = "outputs/isomers.gaussian-optfreq.xyz"
+backend = "gaussian"
+workdir = ".sayukiclus/gaussian-optfreq"
+resume = true
+charge = 0
+multiplicity = 1
+
+[gaussian]
+bin = "g16"
+input = "gaussian-optfreq.gjf"
+template = "templates/gaussian-pbe0-631gdp-dcm.gjf"
+mem = "240GB"
+chk = "gaussian.chk"
+
+[scheduler]
+kind = "slurm"
+queue = "cpu"
+job_name = "sayuki-g16-optfreq"
+prelude = "module load gaussian"
+
+[isostat]
+input = "outputs/isomers.gaussian-optfreq.xyz"
+output = "outputs/cluster.gaussian-optfreq.xyz"
+report = "outputs/isostat.gaussian-optfreq.txt"
+mode = "cregen"
+energy_key = "E"
+energy_window = 5.0
+rmsd_thresh = 0.20

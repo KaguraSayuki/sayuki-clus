@@ -313,6 +313,15 @@ pub struct ThermoCombineResult {
 pub fn run_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
     validate_options(options)?;
     let frames = read_xyz(&options.input_path, None)?;
+    if options.dry_run {
+        return Ok(ThermoRunResult {
+            input_path: options.input_path.clone(),
+            output_path: options.output_path.clone(),
+            frame_count: frames.len(),
+            dry_run: true,
+            frames: Vec::new(),
+        });
+    }
     let mut outputs = Vec::with_capacity(frames.len());
     let mut results = Vec::with_capacity(frames.len());
 
@@ -335,15 +344,13 @@ pub fn run_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
         outputs.push((output_frame, None));
     }
 
-    if !options.dry_run {
-        write_xyz(&options.output_path, &outputs)?;
-    }
+    write_xyz(&options.output_path, &outputs)?;
 
     Ok(ThermoRunResult {
         input_path: options.input_path.clone(),
         output_path: options.output_path.clone(),
         frame_count: outputs.len(),
-        dry_run: options.dry_run,
+        dry_run: false,
         frames: results,
     })
 }
@@ -435,6 +442,20 @@ pub fn combine_sp_thermo(options: &ThermoCombineOptions) -> Result<ThermoCombine
     validate_combine_options(options)?;
     let sp_keys = vec![options.sp_energy_key.clone()];
     let sp_frames = read_xyz(&options.input_path, Some(&sp_keys))?;
+    if options.dry_run {
+        return Ok(ThermoCombineResult {
+            input_path: options.input_path.clone(),
+            correction_path: options.correction_path.clone(),
+            output_path: options.output_path.clone(),
+            sp_energy_key: options.sp_energy_key.clone(),
+            correction_key: options.correction_key.clone(),
+            output_key: options.output_key.clone(),
+            align_by: options.align_by.clone(),
+            frame_count: sp_frames.len(),
+            dry_run: true,
+            frames: Vec::new(),
+        });
+    }
     let correction_frames = read_xyz(&options.correction_path, None)?;
     if options.align_by.is_none() && sp_frames.len() != correction_frames.len() {
         return Err(SayukiError::new(format!(
@@ -523,9 +544,7 @@ pub fn combine_sp_thermo(options: &ThermoCombineOptions) -> Result<ThermoCombine
         outputs.push((output_frame, None));
     }
 
-    if !options.dry_run {
-        write_xyz(&options.output_path, &outputs)?;
-    }
+    write_xyz(&options.output_path, &outputs)?;
 
     Ok(ThermoCombineResult {
         input_path: options.input_path.clone(),
@@ -536,7 +555,7 @@ pub fn combine_sp_thermo(options: &ThermoCombineOptions) -> Result<ThermoCombine
         output_key: options.output_key.clone(),
         align_by: options.align_by.clone(),
         frame_count: outputs.len(),
-        dry_run: options.dry_run,
+        dry_run: false,
         frames: results,
     })
 }
@@ -1672,6 +1691,67 @@ mod tests {
             multiplicity: Some(1),
             metadata: Default::default(),
         }
+    }
+
+    #[test]
+    fn thermo_dry_run_does_not_require_logs() {
+        let root =
+            std::env::temp_dir().join(format!("sayuki-thermo-dry-run-{}", std::process::id()));
+        let input = root.join("isomers.xyz");
+        let output = root.join("free-energy.xyz");
+        let work_root = root.join("missing-workdir");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            &input,
+            "3\nE=-76.0 source_frame=1\nO 0.0 0.0 0.0\nH 0.0 0.757 0.586\nH 0.0 -0.757 0.586\n",
+        )
+        .unwrap();
+
+        let result = run_thermo(&ThermoOptions {
+            engine: ThermoEngine::Gaussian,
+            input_path: input.clone(),
+            output_path: output.clone(),
+            work_root,
+            dry_run: true,
+            ..ThermoOptions::default()
+        })
+        .unwrap();
+
+        assert_eq!(result.frame_count, 1);
+        assert!(result.frames.is_empty());
+        assert!(!output.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn thermo_combine_dry_run_does_not_require_corrections() {
+        let root = std::env::temp_dir().join(format!(
+            "sayuki-thermo-combine-dry-run-{}",
+            std::process::id()
+        ));
+        let input = root.join("orca-sp.xyz");
+        let corrections = root.join("missing-gaussian-thermo.xyz");
+        let output = root.join("final-g.xyz");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            &input,
+            "2\nE=-100.0 source_frame=1\nH 0.0 0.0 0.0\nH 0.0 0.0 0.74\n",
+        )
+        .unwrap();
+
+        let result = combine_sp_thermo(&ThermoCombineOptions {
+            input_path: input.clone(),
+            correction_path: corrections,
+            output_path: output.clone(),
+            dry_run: true,
+            ..ThermoCombineOptions::default()
+        })
+        .unwrap();
+
+        assert_eq!(result.frame_count, 1);
+        assert!(result.frames.is_empty());
+        assert!(!output.exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

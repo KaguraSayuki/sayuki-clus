@@ -254,6 +254,8 @@ traj.xyz -> frame jobs -> isomers.xyz -> cluster.xyz
 - [x] `[resources]` 统一资源层已实现，用 `jobs`、`cores_per_job` 和
   `max_queue_jobs` 代替模板中的 `parallel/pal/nprocshared/threads`，并支持
   backend/sample 级覆盖。
+- [x] ORCA/Gaussian 已支持外部 `.inp` / `.gjf` 模板文件，方便复杂生产输入
+  继续由用户按原生格式维护。
 - [x] docs index 引导新用户先看 user guide 和 config guide。
 - [x] 用户指南已覆盖 xTB prescreen、Gaussian/ORCA refinement、CREST sampling、
   ASE bridge workflows。

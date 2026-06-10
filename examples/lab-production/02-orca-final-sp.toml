@@ -1,0 +1,41 @@
+[workflow]
+source = "run"
+isomers_output = "outputs/isomers.orca-final-sp.xyz"
+output = "outputs/cluster.orca-final-sp.xyz"
+report = "outputs/isostat.orca-final-sp.txt"
+
+[resources.orca]
+jobs = 4
+cores_per_job = 24
+max_queue_jobs = 4
+memory_per_job = "240G"
+walltime = "24:00:00"
+
+[run]
+input = "outputs/isomers.gaussian-optfreq.xyz"
+output = "outputs/isomers.orca-final-sp.xyz"
+backend = "orca"
+workdir = ".sayukiclus/orca-final-sp"
+resume = true
+charge = 0
+multiplicity = 1
+
+[orca]
+bin = "orca"
+input = "orca-final-sp.inp"
+template = "templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp"
+
+[scheduler]
+kind = "slurm"
+queue = "cpu"
+job_name = "sayuki-orca-sp"
+prelude = "module load orca"
+
+[isostat]
+input = "outputs/isomers.orca-final-sp.xyz"
+output = "outputs/cluster.orca-final-sp.xyz"
+report = "outputs/isostat.orca-final-sp.txt"
+mode = "cregen"
+energy_key = "E"
+energy_window = 5.0
+rmsd_thresh = 0.20

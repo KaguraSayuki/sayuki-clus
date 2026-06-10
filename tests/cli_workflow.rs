@@ -50,7 +50,7 @@ fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
     assert!(stdout.contains("Dry run: 2 frame job(s)"));
     assert!(stdout.contains("--gfn 2"));
     assert!(stdout.contains("--opt loose"));
-    assert!(stdout.contains("Workflow dry run"));
+    assert!(stdout.contains("Dry run: isostat would read"));
     assert!(stdout.contains("report would write"));
     assert!(stdout.contains("Isostat mode: cregen"));
     assert!(stdout.contains("Isostat topology reference"));

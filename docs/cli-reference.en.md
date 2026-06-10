@@ -245,6 +245,7 @@ for quick threshold comparisons or script overrides.
 | `-i`, `--input <PATH>` | `isomers.xyz` | Input multi-frame XYZ. | Use explicit paths in scripted workflows. |
 | `-o`, `--output <PATH>` | `cluster.xyz` | Output clustered XYZ. | Use a run-specific name when comparing thresholds. |
 | `--report <PATH>`, `--report-output <PATH>` | none | Write a text report with filters, representatives, members, weights, energy-key provenance, and thermo metadata when present. | Recommended for serious runs and later review. |
+| `--dry-run` | false | Print the planned input, output, report, and filter thresholds without reading or writing XYZ. | Use when checking final-stage scripts. |
 | `--mode <MODE>` | `fast` | Select sorter mode label. Accepted values: `fast`, `cregen`. Current behavior keeps the fast distance-matrix path while enabling CREGEN-like reporting/filter options. | Use `cregen` when documenting CREST/CREGEN-style cleanup. |
 | `--geom-thresh <VALUE>` | `0.1` | Distance-matrix geometry threshold in Angstrom. | Tighten for rigid molecules; loosen when noisy optimizations split duplicates. |
 | `--energy-thresh <VALUE>` | `0.25` | Maximum energy difference in kcal/mol for structures to merge as duplicates. | Increase slightly for noisy semiempirical jobs; keep small for high-level single points. |
@@ -335,7 +336,7 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--qrrho-cutoff <CM-1>` | `100` | qRRHO damping cutoff for low-frequency entropy interpolation. | Used only by `--thermo-model qrrho`. |
 | `--qrrho-alpha <VALUE>` | `4` | qRRHO damping exponent. | Keep the default unless matching a published protocol. |
 | `--symmetry <N>` | `1` | Rotational symmetry number. | Set manually for symmetric molecules. |
-| `--dry-run` | false | Parse logs and print the planned write without creating output. | Check labels before overwriting staged files. |
+| `--dry-run` | false | Print the planned write without reading frequency logs or creating output. | Check stage paths and output labels. |
 | `-q`, `--quiet` | false | Suppress per-frame output. | Use in scripts. |
 
 Import-specific options:

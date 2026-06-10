@@ -1,6 +1,8 @@
-use super::{generated_input_path, shell_word, FrameSpinState};
+use super::{generated_input_path, render_input_template, shell_word, FrameSpinState};
 use crate::run::RunOptions;
+use crate::xyz::Frame;
 use crate::{Result, SayukiError};
+use std::fs;
 use std::path::PathBuf;
 
 pub(super) const ENERGY_REGEX: &str = r"(?i)FINAL SINGLE POINT ENERGY\s+([-+0-9.EeDd]+)";
@@ -27,8 +29,34 @@ pub(super) fn validate_options(options: &RunOptions) -> Result<()> {
     Ok(())
 }
 
-fn build_input(options: &RunOptions, spin: FrameSpinState) -> Result<String> {
+fn build_input(options: &RunOptions, frame: &Frame, spin: FrameSpinState) -> Result<String> {
     validate_options(options)?;
+
+    if let Some(template_path) = &options.orca_template {
+        let template = fs::read_to_string(template_path).map_err(|err| {
+            SayukiError::new(format!(
+                "failed to read ORCA template {}: {}",
+                template_path.display(),
+                err
+            ))
+        })?;
+        return Ok(render_input_template(
+            &template,
+            Some(frame),
+            spin,
+            &[
+                ("keywords", keywords_with_xyzfile(&options.orca_keywords)),
+                ("blocks", options.orca_blocks.clone()),
+                (
+                    "pal",
+                    options
+                        .orca_pal
+                        .map(|value| value.to_string())
+                        .unwrap_or_default(),
+                ),
+            ],
+        ));
+    }
 
     let mut text = String::new();
     text.push_str("! ");
@@ -74,10 +102,11 @@ pub(super) fn log_failure(log_text: &str) -> Option<String> {
 
 pub(super) fn input_files(
     options: &RunOptions,
+    frame: &Frame,
     spin: FrameSpinState,
 ) -> Result<Vec<(PathBuf, String)>> {
     Ok(vec![(
         generated_input_path(&options.orca_input, "--orca-input-name")?,
-        build_input(options, spin)?,
+        build_input(options, frame, spin)?,
     )])
 }

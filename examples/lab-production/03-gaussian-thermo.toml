@@ -1,0 +1,12 @@
+[thermo]
+engine = "gaussian"
+model = "qrrho"
+input = "outputs/isomers.gaussian-optfreq.xyz"
+output = "outputs/isomers.gaussian-thermo.xyz"
+workdir = ".sayukiclus/gaussian-optfreq"
+temperature = 298.15
+pressure = 1.0
+standard_state = "gas"
+freq_scale = 1.0
+qrrho_cutoff = 100.0
+qrrho_alpha = 4.0

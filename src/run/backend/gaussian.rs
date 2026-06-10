@@ -1,7 +1,8 @@
-use super::{generated_input_path, shell_word, FrameSpinState};
+use super::{generated_input_path, render_input_template, shell_word, FrameSpinState};
 use crate::run::RunOptions;
 use crate::xyz::{parse_float, Atom, Frame};
 use crate::{Result, SayukiError};
+use std::fs;
 use std::path::PathBuf;
 
 pub(super) const ENERGY_REGEX: &str = r"(?i)(?:SCF Done:\s+E\([^)]+\)\s*=|EUMP[23]\s*=|UMP4\([^)]*\)\s*=|\bMP5\s*=|E\(CORR\)\s*=|CCSD\(T\)\s*=|Total Energy,\s*E\(TD-HF/TD-DFT\)\s*=)\s*([-+0-9.EeDd]+)";
@@ -36,12 +37,44 @@ pub(super) fn validate_options(options: &RunOptions) -> Result<()> {
         return Err(SayukiError::new("--gaussian-nprocshared must be positive"));
     }
     generated_input_path(&options.gaussian_input, "--gaussian-input-name")?;
-    route(&options.gaussian_route)?;
+    if options.gaussian_template.is_none() {
+        route(&options.gaussian_route)?;
+    }
     Ok(())
 }
 
 fn build_input(options: &RunOptions, frame: &Frame, spin: FrameSpinState) -> Result<String> {
     validate_options(options)?;
+
+    if let Some(template_path) = &options.gaussian_template {
+        let template = fs::read_to_string(template_path).map_err(|err| {
+            SayukiError::new(format!(
+                "failed to read Gaussian template {}: {}",
+                template_path.display(),
+                err
+            ))
+        })?;
+        return Ok(render_input_template(
+            &template,
+            Some(frame),
+            spin,
+            &[
+                ("route", route(&options.gaussian_route)?),
+                ("title", options.gaussian_title.clone()),
+                ("mem", options.gaussian_mem.clone().unwrap_or_default()),
+                (
+                    "nprocshared",
+                    options
+                        .gaussian_nprocshared
+                        .map(|value| value.to_string())
+                        .unwrap_or_default(),
+                ),
+                ("chk", options.gaussian_chk.clone().unwrap_or_default()),
+                ("link0", options.gaussian_link0.clone()),
+                ("extra_sections", options.gaussian_extra_sections.clone()),
+            ],
+        ));
+    }
 
     let mut text = String::new();
     if let Some(chk) = &options.gaussian_chk {

@@ -1,0 +1,10 @@
+%Chk={chk}
+%Mem={mem}
+%NProcShared={nprocshared}
+#P PBE0/6-31G(d,p) EmpiricalDispersion=GD3BJ Opt Freq SCRF=(IEFPCM,Solvent=Dichloromethane) Int=UltraFine
+
+SayukiClus PBE0-D3BJ optfreq IEFPCM DCM
+
+{charge} {multiplicity}
+{coordinates}
+

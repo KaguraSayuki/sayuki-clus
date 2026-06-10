@@ -6,8 +6,8 @@ use crate::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleEngine, SampleOptions,
 };
 use crate::thermo::{
-    parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state, ThermoOptions,
-    ThermoStandardState,
+    parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state, ThermoCombineOptions,
+    ThermoOptions, ThermoStandardState,
 };
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
@@ -335,6 +335,9 @@ impl SayukiConfig {
         if let Some(value) = self.string("orca", &["input", "input_name", "input_file"])? {
             options.orca_input = value;
         }
+        if let Some(value) = self.path("orca", &["template", "template_file", "input_template"])? {
+            options.orca_template = Some(value);
+        }
         if let Some(value) = self.string("orca", &["keywords", "simple_input"])? {
             options.orca_keywords = value;
         }
@@ -355,6 +358,11 @@ impl SayukiConfig {
             self.string("gaussian", &["input", "input_name", "input_file", "gjf"])?
         {
             options.gaussian_input = value;
+        }
+        if let Some(value) =
+            self.path("gaussian", &["template", "template_file", "input_template"])?
+        {
+            options.gaussian_template = Some(value);
         }
         if let Some(value) = self.string("gaussian", &["route", "keywords"])? {
             options.gaussian_route = value;
@@ -804,6 +812,45 @@ impl SayukiConfig {
         }
         if let Some(value) = self.usize("thermo", &["symmetry", "symmetry_number", "sigma"])? {
             options.symmetry_number = value;
+        }
+        if let Some(value) = self.bool("thermo", &["dry_run", "dry-run"])? {
+            options.dry_run = value;
+        }
+        Ok(())
+    }
+
+    pub fn apply_thermo_combine(&self, options: &mut ThermoCombineOptions) -> Result<()> {
+        if let Some(value) = self.path("thermo", &["input", "input_path", "sp_input"])? {
+            options.input_path = value;
+        }
+        if let Some(value) = self.path(
+            "thermo",
+            &[
+                "corrections",
+                "correction_path",
+                "correction_file",
+                "thermo",
+            ],
+        )? {
+            options.correction_path = value;
+        }
+        if let Some(value) = self.path("thermo", &["output", "output_path"])? {
+            options.output_path = value;
+        }
+        if let Some(value) = self.string("thermo", &["sp_energy_key", "energy_key"])? {
+            options.sp_energy_key = value;
+        }
+        if let Some(value) = self.string("thermo", &["correction_key", "thermal_key"])? {
+            options.correction_key = value;
+        }
+        if let Some(value) = self.string("thermo", &["output_key", "free_energy_key"])? {
+            options.output_key = value;
+        }
+        if let Some(value) = self.string("thermo", &["align_by", "align_key", "match_key"])? {
+            options.align_by = Some(value);
+        }
+        if self.bool("thermo", &["source_frame"])?.unwrap_or(false) {
+            options.align_by = Some("source_frame".to_string());
         }
         if let Some(value) = self.bool("thermo", &["dry_run", "dry-run"])? {
             options.dry_run = value;
@@ -1402,12 +1449,14 @@ mod tests {
 
             [orca]
             bin = "orca"
+            template = "orca-template.inp"
             keywords = "PBE0 def2-SVP Opt"
             blocks = "%scf\n  maxiter 500\nend"
             pal = 4
 
             [gaussian]
             bin = "g16"
+            template = "gaussian-template.gjf"
             route = "MP2/6-31G(d) Opt"
             mem = "2GB"
             nprocshared = 4
@@ -1462,7 +1511,12 @@ mod tests {
             engine = "gaussian"
             model = "qrrho"
             input = "freq.xyz"
+            corrections = "corr.xyz"
             output = "free.xyz"
+            sp_energy_key = "E_ORCA"
+            correction_key = "Gcorr_Gaussian"
+            output_key = "G"
+            source_frame = true
             workdir = "freq-work"
             log_pattern = "freq-{index:06}.log"
             temperature = 310.0
@@ -1531,10 +1585,15 @@ mod tests {
         assert_eq!(run.xtb_solvent.as_deref(), Some("water"));
         assert!(run.xtb_strict);
         assert_eq!(run.orca_bin, "orca");
+        assert_eq!(run.orca_template, Some(PathBuf::from("orca-template.inp")));
         assert_eq!(run.orca_keywords, "PBE0 def2-SVP Opt");
         assert!(run.orca_blocks.contains("maxiter"));
         assert_eq!(run.orca_pal, Some(4));
         assert_eq!(run.gaussian_bin, "g16");
+        assert_eq!(
+            run.gaussian_template,
+            Some(PathBuf::from("gaussian-template.gjf"))
+        );
         assert_eq!(run.gaussian_route, "MP2/6-31G(d) Opt");
         assert_eq!(run.gaussian_mem.as_deref(), Some("2GB"));
         assert_eq!(run.gaussian_nprocshared, Some(4));
@@ -1625,6 +1684,17 @@ mod tests {
         assert_eq!(thermo.qrrho_alpha, 4.0);
         assert_eq!(thermo.symmetry_number, 2);
         assert!(thermo.dry_run);
+
+        let mut combine = ThermoCombineOptions::default();
+        cfg.apply_thermo_combine(&mut combine).unwrap();
+        assert_eq!(combine.input_path, PathBuf::from("freq.xyz"));
+        assert_eq!(combine.correction_path, PathBuf::from("corr.xyz"));
+        assert_eq!(combine.output_path, PathBuf::from("free.xyz"));
+        assert_eq!(combine.sp_energy_key, "E_ORCA");
+        assert_eq!(combine.correction_key, "Gcorr_Gaussian");
+        assert_eq!(combine.output_key, "G");
+        assert_eq!(combine.align_by.as_deref(), Some("source_frame"));
+        assert!(combine.dry_run);
 
         let mut sample = SampleOptions::default();
         cfg.apply_sample(&mut sample).unwrap();

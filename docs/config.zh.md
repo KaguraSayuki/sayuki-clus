@@ -249,7 +249,7 @@ array 任务生效。
 | `qrrho_cutoff` | `qrrho_threshold`, `interp_cutoff` | qRRHO 低频熵插值阈值，cm-1。 |
 | `qrrho_alpha` | `qrrho_exponent` | qRRHO 阻尼指数。 |
 | `symmetry` | `symmetry_number`, `sigma` | 转动对称数。 |
-| `dry_run` | `dry-run` | 解析日志并打印计划写入，不创建输出。 |
+| `dry_run` | `dry-run` | 只打印计划写入，不读取频率日志或创建输出。 |
 
 ### `[workflow]`
 
@@ -367,6 +367,7 @@ CREST 采样选项：
 | --- | --- | --- |
 | `bin` | `orca_bin` | ORCA 可执行程序。 |
 | `input` | `input_name`, `input_file` | 生成的 ORCA 输入文件名。 |
+| `template` | `template_file`, `input_template` | 外部 ORCA `.inp` 模板；支持 `{charge}`, `{multiplicity}`, `{input_xyz}`, `{coordinates}`, `{pal}`。 |
 | `keywords` | `simple_input` | ORCA simple input 行。 |
 | `blocks` | `extra_blocks` | 额外 ORCA blocks。 |
 | `pal` | `nprocs`, `parallel` | ORCA `%pal` nprocs；高级覆盖，普通用户建议改用 `[resources].cores_per_job`。 |
@@ -377,6 +378,7 @@ CREST 采样选项：
 | --- | --- | --- |
 | `bin` | `gaussian_bin` | Gaussian 可执行程序。 |
 | `input` | `input_name`, `input_file`, `gjf` | 生成的 Gaussian 输入文件名。 |
+| `template` | `template_file`, `input_template` | 外部 Gaussian `.gjf` 模板；支持 `{charge}`, `{multiplicity}`, `{coordinates}`, `{mem}`, `{nprocshared}`, `{chk}`。 |
 | `route` | `keywords` | Gaussian route section。 |
 | `title` | 无 | Gaussian title section。 |
 | `link0` | `link0_lines` | 额外 Link 0 行。 |

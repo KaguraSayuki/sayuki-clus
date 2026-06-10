@@ -235,6 +235,7 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 | `-i`, `--input <PATH>` | `isomers.xyz` | 输入 multi-frame XYZ。 | 脚本中建议显式指定。 |
 | `-o`, `--output <PATH>` | `cluster.xyz` | 输出聚类后的 XYZ。 | 比较不同阈值时使用不同文件名。 |
 | `--report <PATH>`, `--report-output <PATH>` | 无 | 写出筛选统计、代表结构、成员 frame、权重、能量 key provenance；存在 thermo metadata 时也会记录来源。 | 正式任务建议总是开启。 |
+| `--dry-run` | false | 只打印输入、输出、报告和筛选阈值计划，不读取或写入 XYZ。 | 检查最终阶段脚本时使用。 |
 | `--mode <MODE>` | `fast` | 选择 sorter 模式标签；可选值：`fast`、`cregen`。目前仍保留快速距离矩阵路径，同时支持 CREGEN-like 过滤和报告。 | 想按 CREST/CREGEN 风格记录后处理时用 `cregen`。 |
 | `--geom-thresh <VALUE>` | `0.1` | 距离矩阵几何阈值，单位 Angstrom。 | 刚性分子可收紧；优化噪声大时可略放宽。 |
 | `--energy-thresh <VALUE>` | `0.25` | 合并重复结构时允许的能量差，单位 kcal/mol。 | 半经验噪声大可略增；高精度单点后保持较小。 |
@@ -315,7 +316,7 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--qrrho-cutoff <CM-1>` | `100` | qRRHO 低频熵插值阻尼阈值。 | 仅 `--thermo-model qrrho` 使用。 |
 | `--qrrho-alpha <VALUE>` | `4` | qRRHO 阻尼指数。 | 除非复现实验协议，否则保持默认。 |
 | `--symmetry <N>` | `1` | 转动对称数。 | 对称分子需要手动设置。 |
-| `--dry-run` | false | 解析日志并打印计划写入，不生成输出。 | 覆盖阶段文件前检查标签。 |
+| `--dry-run` | false | 只打印计划写入，不读取频率日志或生成输出。 | 检查阶段路径和输出标签。 |
 | `-q`, `--quiet` | false | 不打印每个 frame。 | 批处理脚本。 |
 
 组合专用选项：
