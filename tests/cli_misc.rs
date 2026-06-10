@@ -341,7 +341,7 @@ fn cli_doctor_project_checks_stage_links() {
     assert!(stdout.contains("ORCA %pal uses {pal} = 24"));
     assert!(stdout.contains("ORCA %maxcore 10000 MB * pal 24 fits scheduler memory 240G"));
     assert!(stdout
-        .contains("ORCA single-point input comes from Gaussian optfreq stage gaussian-optfreq"));
+        .contains("ORCA single-point input comes from gaussian optfreq stage gaussian-optfreq"));
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -380,7 +380,7 @@ fn cli_doctor_project_fails_on_cross_stage_charge_mismatch() {
 }
 
 #[test]
-fn cli_doctor_project_fails_when_orca_sp_skips_gaussian_optfreq_geometry() {
+fn cli_doctor_project_fails_when_orca_sp_skips_optfreq_geometry() {
     let dir = temp_dir("cli-doctor-project-orca-sp-source");
     fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
     fs::write(
@@ -407,7 +407,71 @@ fn cli_doctor_project_fails_when_orca_sp_skips_gaussian_optfreq_geometry() {
     assert!(!doctor.status.success());
     let stdout = String::from_utf8_lossy(&doctor.stdout);
     assert!(stdout.contains("ORCA single-point input comes from xtb (workflow run.xtb)"));
-    assert!(stdout.contains("instead of Gaussian optfreq geometry"));
+    assert!(stdout.contains("instead of optfreq geometry"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_accepts_orca_sp_from_orca_optfreq_geometry() {
+    let dir = temp_dir("cli-doctor-project-orca-optfreq-sp");
+    fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"orca-optfreq-sp\"\n\n[stage.orca-optfreq]\norder = 10\ncommand = \"workflow\"\nconfig = \"orca-optfreq.toml\"\n\n[stage.orca-sp]\norder = 20\ncommand = \"workflow\"\nconfig = \"orca-sp.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("orca-optfreq.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"outputs/orca-optfreq.xyz\"\noutput = \"outputs/orca-optfreq-cluster.xyz\"\n\n[run]\ninput = \"input.xyz\"\noutput = \"outputs/orca-optfreq.xyz\"\nbackend = \"orca\"\nworkdir = \".sayukiclus/orca-optfreq\"\n\n[orca]\nkeywords = \"B97-3c Opt Freq XYZFILE\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("orca-sp.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"outputs/orca-sp.xyz\"\noutput = \"outputs/orca-sp-cluster.xyz\"\n\n[run]\ninput = \"outputs/orca-optfreq.xyz\"\noutput = \"outputs/orca-sp.xyz\"\nbackend = \"orca\"\nworkdir = \".sayukiclus/orca-sp\"\n\n[orca]\nkeywords = \"wB97M-V def2-TZVPP TightSCF XYZFILE\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("ORCA single-point input comes from orca optfreq stage orca-optfreq"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_accepts_gaussian_optfreq_direct_thermo() {
+    let dir = temp_dir("cli-doctor-project-gaussian-thermo");
+    fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"gaussian-thermo\"\n\n[stage.gaussian-optfreq]\norder = 10\ncommand = \"workflow\"\nconfig = \"gaussian-optfreq.toml\"\n\n[stage.gaussian-thermo]\norder = 20\ncommand = \"workflow\"\nconfig = \"gaussian-thermo.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("gaussian-optfreq.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"outputs/gaussian-optfreq.xyz\"\noutput = \"outputs/gaussian-optfreq-cluster.xyz\"\n\n[run]\ninput = \"input.xyz\"\noutput = \"outputs/gaussian-optfreq.xyz\"\nbackend = \"gaussian\"\nworkdir = \".sayukiclus/gaussian-optfreq\"\n\n[gaussian]\nroute = \"#p opt freq pbe1pbe/6-31G(d)\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("gaussian-thermo.toml"),
+        "[workflow]\nsource = \"thermo\"\nisomers_output = \"outputs/gaussian-thermo.xyz\"\noutput = \"outputs/gaussian-thermo-cluster.xyz\"\n\n[thermo]\nengine = \"gaussian\"\ninput = \"outputs/gaussian-optfreq.xyz\"\noutput = \"outputs/gaussian-thermo.xyz\"\nworkdir = \".sayukiclus/gaussian-optfreq\"\n\n[isostat]\nenergy_key = \"G\"\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("thermo input linked from earlier stage"));
+    assert!(stdout.contains("thermo workdir linked from earlier stage"));
+    assert!(!stdout.contains("ORCA single-point"));
     let _ = fs::remove_dir_all(dir);
 }
 

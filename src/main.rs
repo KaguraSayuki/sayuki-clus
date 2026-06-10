@@ -3334,13 +3334,13 @@ struct ProjectProducedInfo {
     path: PathBuf,
     stage: String,
     source: String,
-    gaussian_optfreq: bool,
+    optfreq_backend: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 struct ProjectOutputContext {
     source: String,
-    gaussian_optfreq: bool,
+    optfreq_backend: Option<String>,
 }
 
 fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
@@ -3432,7 +3432,7 @@ fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
                 ));
                 ProjectOutputContext {
                     source: stage.command.clone(),
-                    gaussian_optfreq: false,
+                    optfreq_backend: None,
                 }
             }
         };
@@ -3442,7 +3442,7 @@ fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
                 path: output,
                 stage: stage.name.clone(),
                 source: output_context.source.clone(),
-                gaussian_optfreq: output_context.gaussian_optfreq,
+                optfreq_backend: output_context.optfreq_backend.clone(),
             });
         }
     }
@@ -3459,7 +3459,7 @@ fn project_stage_output_context(
     if command.as_slice() != ["workflow"] {
         return Ok(ProjectOutputContext {
             source: stage.command.clone(),
-            gaussian_optfreq: false,
+            optfreq_backend: None,
         });
     }
     let source = config
@@ -3472,24 +3472,23 @@ fn project_stage_output_context(
         WorkflowSource::Run => {
             let mut options = RunOptions::default();
             config.apply_run(&mut options)?;
-            let gaussian_optfreq = options.backend == RunBackend::Gaussian
-                && gaussian_stage_looks_like_optfreq(root, stage, &options);
+            let optfreq_backend = run_optfreq_backend(root, stage, &options);
             Ok(ProjectOutputContext {
                 source: format!("workflow run.{}", options.backend.as_str()),
-                gaussian_optfreq,
+                optfreq_backend,
             })
         }
         WorkflowSource::Sample => Ok(ProjectOutputContext {
             source: "workflow sample".to_string(),
-            gaussian_optfreq: false,
+            optfreq_backend: None,
         }),
         WorkflowSource::Thermo => Ok(ProjectOutputContext {
             source: "workflow thermo".to_string(),
-            gaussian_optfreq: false,
+            optfreq_backend: None,
         }),
         WorkflowSource::Isostat => Ok(ProjectOutputContext {
             source: "workflow isostat".to_string(),
-            gaussian_optfreq: false,
+            optfreq_backend: None,
         }),
     }
 }
@@ -4172,18 +4171,19 @@ fn check_orca_single_point_input(
             CheckStatus::Warn,
             stage_check_name(stage),
             format!(
-                "ORCA single-point input is not produced by an earlier Gaussian optfreq stage: {}",
+                "ORCA single-point input is not produced by an earlier optfreq stage: {}",
                 input.display()
             ),
         ));
         return;
     };
-    if producer.gaussian_optfreq {
+    if let Some(backend) = producer.optfreq_backend.as_deref() {
         checks.push(doctor_check(
             CheckStatus::Ok,
             stage_check_name(stage),
             format!(
-                "ORCA single-point input comes from Gaussian optfreq stage {}: {}",
+                "ORCA single-point input comes from {} optfreq stage {}: {}",
+                backend,
                 producer.stage,
                 input.display()
             ),
@@ -4193,7 +4193,7 @@ fn check_orca_single_point_input(
             CheckStatus::Fail,
             stage_check_name(stage),
             format!(
-                "ORCA single-point input comes from {} ({}) instead of Gaussian optfreq geometry: {}",
+                "ORCA single-point input comes from {} ({}) instead of optfreq geometry: {}",
                 producer.stage,
                 producer.source,
                 input.display()
@@ -4202,11 +4202,20 @@ fn check_orca_single_point_input(
     }
 }
 
-fn gaussian_stage_looks_like_optfreq(
-    root: &Path,
-    stage: &ProjectStage,
-    options: &RunOptions,
-) -> bool {
+fn run_optfreq_backend(root: &Path, stage: &ProjectStage, options: &RunOptions) -> Option<String> {
+    let text = match options.backend {
+        RunBackend::Gaussian => gaussian_stage_text(root, stage, options),
+        RunBackend::Orca => orca_stage_text(root, options),
+        _ => return None,
+    };
+    if stage_text_looks_like_optfreq(&text) {
+        Some(options.backend.as_str().to_string())
+    } else {
+        None
+    }
+}
+
+fn gaussian_stage_text(root: &Path, stage: &ProjectStage, options: &RunOptions) -> String {
     let mut text = format!(
         "{} {} {}",
         stage.name,
@@ -4220,21 +4229,35 @@ fn gaussian_stage_looks_like_optfreq(
             text.push_str(&template);
         }
     }
-    let lower = text.to_ascii_lowercase();
-    lower.contains("optfreq") || (lower.contains("opt") && lower.contains("freq"))
+    text
 }
 
-fn orca_stage_looks_like_single_point(root: &Path, options: &RunOptions) -> bool {
+fn orca_stage_text(root: &Path, options: &RunOptions) -> String {
     if let Some(template_path) = options.orca_template.as_deref() {
         let resolved = project_resolve_path(root, template_path);
         if let Ok(template) = fs::read_to_string(resolved) {
-            let lower = template.to_ascii_lowercase();
-            return !lower.contains("opt") && !lower.contains("freq");
+            return template;
         }
     }
-    let text = format!("{}\n{}", options.orca_keywords, options.orca_blocks);
+    format!("{}\n{}", options.orca_keywords, options.orca_blocks)
+}
+
+fn stage_text_looks_like_optfreq(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    !lower.contains("opt") && !lower.contains("freq")
+    lower.contains("optfreq") || (stage_text_has_opt(&lower) && stage_text_has_freq(&lower))
+}
+
+fn orca_stage_looks_like_single_point(root: &Path, options: &RunOptions) -> bool {
+    let text = orca_stage_text(root, options).to_ascii_lowercase();
+    !stage_text_has_opt(&text) && !stage_text_has_freq(&text)
+}
+
+fn stage_text_has_opt(lower_text: &str) -> bool {
+    lower_text.contains("opt")
+}
+
+fn stage_text_has_freq(lower_text: &str) -> bool {
+    lower_text.contains("freq")
 }
 
 fn check_gaussian_resource_settings(

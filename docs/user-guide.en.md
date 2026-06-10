@@ -653,12 +653,13 @@ Use `doctor --project --strict` first for project-level production chains; it
 checks stage configs, templates, inputs, links to earlier stage outputs, CREST
 TOML `chrg/uhf` settings overridden by `[sample]`, cross-stage
 `charge/multiplicity/uhf` consistency, and Gaussian/ORCA core-memory controls
-inside templates. For the standard Gaussian optfreq -> ORCA single-point route,
-it also checks that ORCA SP reads geometry from an earlier Gaussian optfreq
-stage. When Gaussian uses `GenECP`, it checks that SDD/ECP groups contain only
-period-4-or-later elements. Use `doctor --no-plan` when you only want to check
-whether binaries are visible on the server and do not have input files ready
-yet.
+inside templates. A Gaussian optfreq stage can feed thermochemistry directly;
+when an ORCA single-point stage is present, project checks verify that ORCA SP
+reads geometry from an earlier Gaussian or ORCA optfreq stage instead of
+accidentally reading xTB/CREST output. When Gaussian uses `GenECP`, it checks
+that SDD/ECP groups contain only period-4-or-later elements. Use
+`doctor --no-plan` when you only want to check whether binaries are visible on
+the server and do not have input files ready yet.
 
 ## Alpha Limitations
 

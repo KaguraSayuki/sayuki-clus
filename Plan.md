@@ -166,8 +166,10 @@ sayukiclus template check templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
 - [x] Gaussian/ORCA/CREST/xTB 的 charge、multiplicity、uhf 在各阶段是否一致；
   `doctor --project` 会比较显式设置，并用 `uhf + 1` / `multiplicity - 1`
   做 CREST/xTB 与 Gaussian/ORCA 的轻量交叉检查。
-- [x] ORCA single-point stage 是否读取 Gaussian optfreq 几何；`doctor --project`
-  会识别 Gaussian `opt/freq` stage 产物，并拒绝 ORCA SP 误读 xTB/CREST 输出。
+- [x] ORCA single-point stage 是否读取前序 optfreq 几何；`doctor --project`
+  会识别 Gaussian 或 ORCA `opt/freq` stage 产物，并拒绝 ORCA SP 误读
+  xTB/CREST 输出。Gaussian optfreq 后直接进入 `thermo`/`isostat` 的两段式流程
+  不会被强制要求再接高精度单点。
 - [ ] `thermo combine` 是否明确写出 `G = E_high + Gcorr_low` 的 provenance。
 
 ### P4：标准热化学路线一等公民化

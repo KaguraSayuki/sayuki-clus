@@ -824,9 +824,10 @@ are overridden by `[sample].charge/uhf`.
 When multiple calculation stages explicitly set `charge`, `multiplicity`, or
 `uhf`, `doctor --project` checks them for consistency; CREST/xTB `uhf` values
 are compared to Gaussian/ORCA multiplicity through `uhf + 1`.
-For the standard Gaussian optfreq -> ORCA single-point route, project checks
-also verify that ORCA SP reads geometry from an earlier Gaussian optfreq stage
-instead of accidentally reading xTB/CREST output.
+Gaussian optfreq can be followed directly by thermochemistry. When an ORCA
+single-point stage is present, project checks also verify that ORCA SP reads
+geometry from an earlier Gaussian or ORCA optfreq stage instead of accidentally
+reading xTB/CREST output.
 If a Gaussian route/template uses `GenECP`, project checks also verify that
 SDD/ECP element groups contain only period-4-or-later elements while period
 1-3 elements stay in the light-element basis group. It does not replace small

@@ -781,8 +781,9 @@ CREST 采样阶段会提示原生 TOML 里的 `chrg/uhf` 是否被 `[sample].cha
 项目内多个计算 stage 如果显式设置了 `charge`、`multiplicity` 或 `uhf`，
 `doctor --project` 会检查它们是否一致；CREST/xTB 的 `uhf` 会按 `uhf + 1`
 与 Gaussian/ORCA 的 multiplicity 对照。
-对标准 Gaussian optfreq -> ORCA single-point 路线，项目检查还会确认 ORCA SP
-输入来自前序 Gaussian optfreq 几何，而不是误接到 xTB/CREST 输出。
+Gaussian optfreq 可以直接进入热化学回写。若项目中存在 ORCA single-point
+stage，项目检查还会确认 ORCA SP 输入来自前序 Gaussian 或 ORCA optfreq 几何，
+而不是误接到 xTB/CREST 输出。
 如果 Gaussian route/template 使用 `GenECP`，还会检查 SDD/ECP 元素组只包含
 第四周期及以后的元素，1-3 周期元素应留在轻元素基组组里。
 它不能替代真实小体系 smoke，因为
