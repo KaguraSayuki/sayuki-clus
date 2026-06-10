@@ -524,7 +524,7 @@ sayukiclus isostat --mode cregen
   `--zpe-scale`, `--heat-scale`, `--entropy-scale`, and a reserved/implemented
   `--cv-scale`, while keeping `--freq-scale` as the shortcut that sets all of
   them together.
-- [ ] P1: Turn the dopamine Shermo 2.6 comparison into a small regression
+- [x] P1: Turn the dopamine Shermo 2.6 comparison into a small regression
   fixture with tolerances for `ZPE`, `Gcorr`, `G`, and `S`, without putting the
   full server logs into normal CI.
 - [x] P2: Add `source_frame` or explicit ID alignment for `thermo import` and

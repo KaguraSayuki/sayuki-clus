@@ -158,6 +158,7 @@ Shermo 设置。
 - 支持 Shermo-style 独立 `zpe_scale`、`heat_scale`、`entropy_scale`、`cv_scale`。
 - 支持 gas-to-molar 标准态修正。
 - 支持 `workflow --source thermo` 后直接 `isostat --energy-key G`。
+- 已将本页 dopamine scale=1 对照精简为单元测试 fixture，覆盖 `ZPE`、`Gcorr`、`G` 和 `S` 容差。
 
 未实现：
 
@@ -203,8 +204,9 @@ Shermo 设置。
 
 ## 建议后续优先级
 
-1. 增加 Shermo 对照 fixture，把本页 dopamine 的 scale=1 误差阈值变成回归测试。
-2. 只在用户明确需要时再考虑 CV/CP、分项贡献、温度扫描和 `.shm`；这些更像
+1. 将 Gaussian optfreq -> ORCA single-point -> `thermo combine` 标准路线抽成更顺手的 recipe/template。
+2. 增加更多方法/体系的 Shermo 或脚本对比例子。
+3. 只在用户明确需要时再考虑 CV/CP、分项贡献、温度扫描和 `.shm`；这些更像
    Shermo 本体能力，不是 SayukiClus 排序工作流的最短路径。
 
 ## 参考
