@@ -12,10 +12,13 @@ sayukiclus workflow --config sayuki.toml
 
 CREST 采样阶段可用 `sayukiclus init --template crest -o crest.toml`，ASE bridge
 阶段可用 `sayukiclus init --template ase -o ase.toml`。命名的 xTB 预优化、
-CREST 采样、ORCA DFT 优化、ORCA 单点、ORCA 频率或最终自由能清理阶段可用
+CREST 采样、ORCA DFT 优化、ORCA 单点、ORCA 频率、Gaussian opt/freq、
+ORCA final SP 或最终自由能清理阶段可用
 `sayukiclus recipe write xtb-preopt`、`sayukiclus recipe write crest-sample`、
 `sayukiclus recipe write orca-opt`、`sayukiclus recipe write orca-sp`、
-`sayukiclus recipe write orca-freq` 或 `sayukiclus recipe write final-free-energy`。
+`sayukiclus recipe write orca-freq`、`sayukiclus recipe write gaussian-optfreq`、
+`sayukiclus recipe write orca-final-sp`、`sayukiclus recipe write final-free-energy`
+或 `sayukiclus recipe write standard-free-energy`。
 `examples/sayuki.toml` 仍保留为包含全部 section 的参考模板。
 
 同一组选项的命令行形式见 [CLI 参考](cli-reference.zh.md)。CLI 参考是低层接口
@@ -67,13 +70,19 @@ sayukiclus recipe write crest-sample -o crest-sample.toml
 sayukiclus recipe write orca-opt -o dft-opt.toml
 sayukiclus recipe write orca-freq -o freq.toml
 sayukiclus recipe write orca-sp -o sp.toml
+sayukiclus recipe write gaussian-optfreq -o gaussian-optfreq.toml
+sayukiclus recipe write orca-final-sp -o orca-final-sp.toml
 sayukiclus recipe write final-free-energy -o free-energy.toml
+sayukiclus recipe write standard-free-energy -o standard-free-energy.toml
 sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 sayukiclus script write --config crest-sample.toml --output run-crest.sh
 sayukiclus script write --config dft-opt.toml --output run-dft.sh
 sayukiclus script write --config freq.toml --output run-freq.sh
 sayukiclus script write --config sp.toml --output run-sp.sh
+sayukiclus script write --config gaussian-optfreq.toml --output run-gaussian-optfreq.sh
+sayukiclus script write --config orca-final-sp.toml --output run-orca-final-sp.sh
 sayukiclus script write --config free-energy.toml --output run-free-energy.sh
+sayukiclus script write --config standard-free-energy.toml --output run-standard-free-energy.sh
 sayukiclus workflow --config xtb.toml --jobs 32
 sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
 ```

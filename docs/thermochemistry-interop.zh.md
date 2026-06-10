@@ -26,6 +26,9 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 - [x] `thermo combine` 支持把高精度 single-point `E` 与频率任务 `Gcorr` 按 frame 顺序或 `source_frame`/自定义 key 组合为最终 `G`。
 - [x] `workflow --source thermo` 可以先写回自由能标签，再调用 `isostat`。
 - [x] `recipe write final-free-energy` 提供 ORCA RRHO/qRRHO 回写后的最终排序模板。
+- [x] `recipe write gaussian-optfreq`、`recipe write orca-final-sp` 和
+  `recipe write standard-free-energy` 提供 Gaussian optfreq -> ORCA single-point
+  -> `thermo combine` -> `isostat --energy-key G` 标准路线模板。
 - [x] 支持温度、压力、频率缩放、低频 floor、qRRHO 低频熵插值、gas-to-molar
   标准态修正和手动转动对称数。
 - [x] 支持 `thermo import` 从 Shermo/GoodVibes/用户脚本 CSV/TSV 表格按表头导入外部热化学数值，并可按 `source_frame`/自定义 key 对齐。
@@ -126,6 +129,9 @@ sayukiclus workflow --source thermo \
   --energy-key G
 
 sayukiclus recipe write final-free-energy
+sayukiclus recipe write gaussian-optfreq
+sayukiclus recipe write orca-final-sp
+sayukiclus recipe write standard-free-energy
 sayukiclus workflow --config final-free-energy.toml --dry-run
 ```
 

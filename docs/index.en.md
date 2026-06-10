@@ -48,8 +48,10 @@ Treat `sayuki.toml` as the project task file. Start with
 `sayukiclus init --template xtb` or
 `sayukiclus recipe write xtb-preopt`, `sayukiclus recipe write crest-sample`,
 `sayukiclus recipe write orca-opt`, `sayukiclus recipe write orca-sp`,
-`sayukiclus recipe write orca-freq`, or
-`sayukiclus recipe write final-free-energy`, then use
+`sayukiclus recipe write orca-freq`, `sayukiclus recipe write gaussian-optfreq`,
+`sayukiclus recipe write orca-final-sp`,
+`sayukiclus recipe write final-free-energy`, or
+`sayukiclus recipe write standard-free-energy`, then use
 `sayukiclus workflow --config <task-file> --dry-run` to review the plan and
 `sayukiclus workflow --config <task-file>` for the real run. Use
 `sayukiclus script write` for Linux/POSIX wrapper scripts. Long CLI forms are

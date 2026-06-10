@@ -66,13 +66,19 @@ sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt -o dft-opt.toml
 sayukiclus recipe write orca-freq -o freq.toml
 sayukiclus recipe write orca-sp -o sp.toml
+sayukiclus recipe write gaussian-optfreq -o gaussian-optfreq.toml
+sayukiclus recipe write orca-final-sp -o orca-final-sp.toml
 sayukiclus recipe write final-free-energy -o free-energy.toml
+sayukiclus recipe write standard-free-energy -o standard-free-energy.toml
 sayukiclus workflow --config xtb-preopt.toml --dry-run
 sayukiclus workflow --config crest-sample.toml --dry-run
 sayukiclus workflow --config dft-opt.toml --dry-run
 sayukiclus workflow --config freq.toml --dry-run
 sayukiclus workflow --config sp.toml --dry-run
+sayukiclus workflow --config gaussian-optfreq.toml --dry-run
+sayukiclus workflow --config orca-final-sp.toml --dry-run
 sayukiclus workflow --config free-energy.toml --dry-run
+sayukiclus workflow --config standard-free-energy.toml --dry-run
 ```
 
 For Linux server work, write a small wrapper so the stage has one stable

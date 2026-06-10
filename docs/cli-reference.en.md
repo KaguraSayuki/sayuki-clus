@@ -86,7 +86,10 @@ sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
 sayukiclus recipe write orca-freq
+sayukiclus recipe write gaussian-optfreq
+sayukiclus recipe write orca-final-sp
 sayukiclus recipe write final-free-energy
+sayukiclus recipe write standard-free-energy
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -100,7 +103,10 @@ Available recipes:
 | `orca-opt` | `orca-opt.toml` | ORCA DFT optimization followed by CREGEN-like `isostat` cleanup. |
 | `orca-sp` | `orca-sp.toml` | ORCA high-level single points followed by CREGEN-like `isostat` cleanup. |
 | `orca-freq` | `orca-freq.toml` | ORCA harmonic frequency checks with electronic-energy cleanup. |
+| `gaussian-optfreq` | `gaussian-optfreq.toml` | Gaussian `Opt Freq` stage for the standard free-energy route. |
+| `orca-final-sp` | `orca-final-sp.toml` | ORCA high-level single points on Gaussian opt/freq geometries. |
 | `final-free-energy` | `final-free-energy.toml` | ORCA RRHO `G=` write-back followed by final CREGEN-like cleanup. |
+| `standard-free-energy` | `standard-free-energy.toml` | Final `isostat` after Gaussian thermochemistry plus ORCA SP `thermo combine`. |
 
 Write options:
 

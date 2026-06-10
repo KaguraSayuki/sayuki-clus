@@ -117,8 +117,14 @@ fn cli_recipe_lists_available_recipes() {
     assert!(stdout.contains("orca-sp.toml"));
     assert!(stdout.contains("orca-freq"));
     assert!(stdout.contains("orca-freq.toml"));
+    assert!(stdout.contains("gaussian-optfreq"));
+    assert!(stdout.contains("gaussian-optfreq.toml"));
+    assert!(stdout.contains("orca-final-sp"));
+    assert!(stdout.contains("orca-final-sp.toml"));
     assert!(stdout.contains("final-free-energy"));
     assert!(stdout.contains("final-free-energy.toml"));
+    assert!(stdout.contains("standard-free-energy"));
+    assert!(stdout.contains("standard-free-energy.toml"));
 }
 
 #[test]
@@ -295,6 +301,78 @@ fn cli_recipe_write_orca_freq_dry_runs_workflow() {
 }
 
 #[test]
+fn cli_recipe_write_gaussian_optfreq_dry_runs_workflow() {
+    let dir = temp_dir("cli-recipe-gaussian-optfreq");
+    let outputs = dir.join("outputs");
+    fs::create_dir_all(&outputs).unwrap();
+    fs::write(outputs.join("cluster.xtb.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "gaussian-optfreq"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let config = dir.join("gaussian-optfreq.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(text.contains("backend = \"gaussian\""));
+    assert!(text.contains("input = \"outputs/cluster.xtb.xyz\""));
+    assert!(text.contains("input = \"gaussian-optfreq.gjf\""));
+    assert!(text.contains("Opt Freq"));
+    assert!(text.contains("outputs/cluster.gaussian-optfreq.xyz"));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["workflow", "--config", "gaussian-optfreq.toml", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(stdout.contains("Dry run: 1 frame job"));
+    assert!(stdout.contains("g16 < gaussian-optfreq.gjf"));
+    assert!(stdout.contains("outputs/isomers.gaussian-optfreq.xyz"));
+    assert!(stdout.contains("outputs/cluster.gaussian-optfreq.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_recipe_write_orca_final_sp_dry_runs_workflow() {
+    let dir = temp_dir("cli-recipe-orca-final-sp");
+    let outputs = dir.join("outputs");
+    fs::create_dir_all(&outputs).unwrap();
+    fs::write(
+        outputs.join("cluster.gaussian-optfreq.xyz"),
+        "1\n0 1\nH 0 0 0\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "orca-final-sp"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let config = dir.join("orca-final-sp.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(text.contains("input = \"outputs/cluster.gaussian-optfreq.xyz\""));
+    assert!(text.contains("input = \"orca-final-sp.inp\""));
+    assert!(text.contains("outputs/cluster.orca-final-sp.xyz"));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["workflow", "--config", "orca-final-sp.toml", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(stdout.contains("Dry run: 1 frame job"));
+    assert!(stdout.contains("orca orca-final-sp.inp"));
+    assert!(stdout.contains("outputs/isomers.orca-final-sp.xyz"));
+    assert!(stdout.contains("outputs/cluster.orca-final-sp.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_recipe_write_final_free_energy_dry_runs_workflow() {
     let dir = temp_dir("cli-recipe-final-free-energy");
     let outputs = dir.join("outputs");
@@ -343,6 +421,48 @@ fn cli_recipe_write_final_free_energy_dry_runs_workflow() {
     assert!(stdout.contains("thermo would read outputs/isomers.orca-freq.xyz"));
     assert!(stdout.contains("outputs/isomers.free-energy.xyz"));
     assert!(stdout.contains("outputs/cluster.free-energy.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_recipe_write_standard_free_energy_dry_runs_workflow() {
+    let dir = temp_dir("cli-recipe-standard-free-energy");
+    let outputs = dir.join("outputs");
+    fs::create_dir_all(&outputs).unwrap();
+    fs::write(
+        outputs.join("isomers.final-free-energy.xyz"),
+        "1\nG=-76.0 thermo_source=sp-thermo-combine\nH 0 0 0\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "standard-free-energy"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let config = dir.join("standard-free-energy.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(text.contains("source = \"isostat\""));
+    assert!(text.contains("thermo combine"));
+    assert!(text.contains("input = \"outputs/isomers.final-free-energy.xyz\""));
+    assert!(text.contains("energy_key = \"G\""));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "workflow",
+            "--config",
+            "standard-free-energy.toml",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(stdout.contains("Workflow source: isostat"));
+    assert!(stdout.contains("isostat would read outputs/isomers.final-free-energy.xyz"));
+    assert!(stdout.contains("outputs/cluster.final-free-energy.xyz"));
     let _ = fs::remove_dir_all(dir);
 }
 

@@ -9,7 +9,10 @@ pub enum Recipe {
     OrcaOpt,
     OrcaSp,
     OrcaFreq,
+    GaussianOptFreq,
+    OrcaFinalSp,
     FinalFreeEnergy,
+    StandardFreeEnergy,
 }
 
 impl Recipe {
@@ -22,8 +25,17 @@ impl Recipe {
                 Ok(Self::OrcaSp)
             }
             "orca-freq" | "orca-frequency" | "freq" | "frequency" => Ok(Self::OrcaFreq),
+            "gaussian-optfreq" | "gaussian-opt-freq" | "gaussian-freq" | "g16-optfreq"
+            | "g16-freq" | "optfreq" => Ok(Self::GaussianOptFreq),
+            "orca-final-sp" | "orca-production-sp" | "orca-high-level-sp" | "final-sp"
+            | "production-sp" => Ok(Self::OrcaFinalSp),
             "final-free-energy" | "free-energy" | "freeenergy" | "gibbs" | "shermo"
             | "final-isostat" => Ok(Self::FinalFreeEnergy),
+            "standard-free-energy"
+            | "standard-route"
+            | "standard-gibbs"
+            | "combine-free-energy"
+            | "combined-free-energy" => Ok(Self::StandardFreeEnergy),
             _ => Err(SayukiError::new(format!(
                 "unknown recipe {}; run 'sayukiclus recipe list'",
                 raw
@@ -38,7 +50,10 @@ impl Recipe {
             Self::OrcaOpt => "orca-opt",
             Self::OrcaSp => "orca-sp",
             Self::OrcaFreq => "orca-freq",
+            Self::GaussianOptFreq => "gaussian-optfreq",
+            Self::OrcaFinalSp => "orca-final-sp",
             Self::FinalFreeEnergy => "final-free-energy",
+            Self::StandardFreeEnergy => "standard-free-energy",
         }
     }
 
@@ -49,7 +64,12 @@ impl Recipe {
             Self::OrcaOpt => "ORCA DFT optimization followed by CREGEN-like isostat cleanup",
             Self::OrcaSp => "ORCA high-level single points followed by CREGEN-like isostat cleanup",
             Self::OrcaFreq => "ORCA frequency checks with electronic-energy cleanup",
+            Self::GaussianOptFreq => "Gaussian opt+freq stage for the standard free-energy route",
+            Self::OrcaFinalSp => "ORCA high-level single points on Gaussian opt/freq geometries",
             Self::FinalFreeEnergy => "ORCA RRHO free-energy write-back followed by final cleanup",
+            Self::StandardFreeEnergy => {
+                "Final isostat template after Gaussian thermo plus ORCA SP combine"
+            }
         }
     }
 
@@ -60,7 +80,10 @@ impl Recipe {
             Self::OrcaOpt => "orca-opt.toml",
             Self::OrcaSp => "orca-sp.toml",
             Self::OrcaFreq => "orca-freq.toml",
+            Self::GaussianOptFreq => "gaussian-optfreq.toml",
+            Self::OrcaFinalSp => "orca-final-sp.toml",
             Self::FinalFreeEnergy => "final-free-energy.toml",
+            Self::StandardFreeEnergy => "standard-free-energy.toml",
         }
     }
 }
@@ -87,7 +110,10 @@ pub fn all_recipes() -> &'static [Recipe] {
         Recipe::OrcaOpt,
         Recipe::OrcaSp,
         Recipe::OrcaFreq,
+        Recipe::GaussianOptFreq,
+        Recipe::OrcaFinalSp,
         Recipe::FinalFreeEnergy,
+        Recipe::StandardFreeEnergy,
     ]
 }
 
@@ -98,7 +124,10 @@ pub fn recipe_text(recipe: Recipe) -> &'static str {
         Recipe::OrcaOpt => ORCA_OPT_RECIPE,
         Recipe::OrcaSp => ORCA_SP_RECIPE,
         Recipe::OrcaFreq => ORCA_FREQ_RECIPE,
+        Recipe::GaussianOptFreq => GAUSSIAN_OPTFREQ_RECIPE,
+        Recipe::OrcaFinalSp => ORCA_FINAL_SP_RECIPE,
         Recipe::FinalFreeEnergy => FINAL_FREE_ENERGY_RECIPE,
+        Recipe::StandardFreeEnergy => STANDARD_FREE_ENERGY_RECIPE,
     }
 }
 
@@ -394,6 +423,129 @@ kind = "local"
 # bin = "/path/to/sayukiclus"
 "#;
 
+const GAUSSIAN_OPTFREQ_RECIPE: &str = r#"# SayukiClus recipe: gaussian-optfreq
+# Purpose: run the normal production-route Gaussian Opt Freq stage on
+# prescreened structures, collect optimized geometries/frequency logs, and keep
+# a staged XYZ for `thermo gaussian`.
+#
+# Typical standard route:
+#   1. sayukiclus workflow --config gaussian-optfreq.toml
+#   2. sayukiclus workflow --config orca-final-sp.toml
+#   3. sayukiclus thermo gaussian -i outputs/isomers.gaussian-optfreq.xyz \
+#        -o outputs/isomers.gaussian-thermo.xyz \
+#        --workdir .sayukiclus/gaussian-optfreq --thermo-model qrrho
+#   4. sayukiclus thermo combine -i outputs/isomers.orca-final-sp.xyz \
+#        --corrections outputs/isomers.gaussian-thermo.xyz \
+#        -o outputs/isomers.final-free-energy.xyz --source-frame
+#   5. sayukiclus workflow --config standard-free-energy.toml
+#
+# Review with:
+#   sayukiclus workflow --config gaussian-optfreq.toml --dry-run
+
+[workflow]
+source = "run"
+output = "outputs/cluster.gaussian-optfreq.xyz"
+isomers_output = "outputs/isomers.gaussian-optfreq.xyz"
+report = "outputs/isostat.gaussian-optfreq.txt"
+
+[run]
+input = "outputs/cluster.xtb.xyz"
+output = "outputs/isomers.gaussian-optfreq.xyz"
+backend = "gaussian"
+workdir = ".sayukiclus/gaussian-optfreq"
+jobs = 2
+resume = true
+# For failed-frame recovery after `sayukiclus inspect --failed`:
+# frames = "2,4-6"
+# append = true
+
+[gaussian]
+bin = "g16"
+input = "gaussian-optfreq.gjf"
+route = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ Opt Freq"
+title = "SayukiClus Gaussian optfreq"
+nprocshared = 8
+mem = "8GB"
+chk = "gaussian.chk"
+# extra_sections = ""
+
+[isostat]
+mode = "cregen"
+energy_key = "E"
+energy_window = 3.0
+rmsd_thresh = 0.20
+report = "outputs/isostat.gaussian-optfreq.txt"
+pca = true
+pca_components = 2
+
+[scheduler]
+kind = "local"
+# kind = "slurm"
+# array_throttle = 6
+# queue = "cpu"
+# account = "project"
+# time = "12:00:00"
+# mem = "12G"
+# cpus_per_task = 8
+# prelude = "module load gaussian"
+# bin = "/path/to/sayukiclus"
+"#;
+
+const ORCA_FINAL_SP_RECIPE: &str = r#"# SayukiClus recipe: orca-final-sp
+# Purpose: run high-level ORCA single points on Gaussian Opt Freq geometries.
+# The output is intended for:
+#   sayukiclus thermo combine -i outputs/isomers.orca-final-sp.xyz \
+#     --corrections outputs/isomers.gaussian-thermo.xyz \
+#     -o outputs/isomers.final-free-energy.xyz --source-frame
+#
+# Review with:
+#   sayukiclus workflow --config orca-final-sp.toml --dry-run
+
+[workflow]
+source = "run"
+output = "outputs/cluster.orca-final-sp.xyz"
+isomers_output = "outputs/isomers.orca-final-sp.xyz"
+report = "outputs/isostat.orca-final-sp.txt"
+
+[run]
+input = "outputs/cluster.gaussian-optfreq.xyz"
+output = "outputs/isomers.orca-final-sp.xyz"
+backend = "orca"
+workdir = ".sayukiclus/orca-final-sp"
+jobs = 4
+resume = true
+# Single-point ORCA jobs may not write a geometry file; SayukiClus falls back
+# to the input geometry and writes the parsed ORCA energy into the XYZ comment.
+
+[orca]
+bin = "orca"
+input = "orca-final-sp.inp"
+keywords = "r2SCAN-3c TightSCF XYZFILE"
+pal = 8
+# blocks = "%maxcore 2000"
+
+[isostat]
+mode = "cregen"
+energy_key = "E"
+energy_window = 3.0
+rmsd_thresh = 0.20
+report = "outputs/isostat.orca-final-sp.txt"
+pca = true
+pca_components = 2
+
+[scheduler]
+kind = "local"
+# kind = "slurm"
+# array_throttle = 6
+# queue = "cpu"
+# account = "project"
+# time = "04:00:00"
+# mem = "16G"
+# cpus_per_task = 8
+# prelude = "module load orca"
+# bin = "/path/to/sayukiclus"
+"#;
+
 const FINAL_FREE_ENERGY_RECIPE: &str = r#"# SayukiClus recipe: final-free-energy
 # Purpose: compute Shermo-like RRHO/qRRHO thermochemistry from ORCA frequency
 # logs, write G= free-energy labels, then perform final CREGEN-like cleanup.
@@ -446,6 +598,47 @@ pca = true
 pca_components = 2
 "#;
 
+const STANDARD_FREE_ENERGY_RECIPE: &str = r#"# SayukiClus recipe: standard-free-energy
+# Purpose: final CREGEN-like cleanup after the standard production route:
+# Gaussian Opt Freq -> thermo gaussian -> ORCA high-level SP -> thermo combine.
+#
+# This recipe expects the combined XYZ to already exist:
+#   outputs/isomers.final-free-energy.xyz
+#
+# Prepare it with:
+#   sayukiclus thermo gaussian \
+#     -i outputs/isomers.gaussian-optfreq.xyz \
+#     -o outputs/isomers.gaussian-thermo.xyz \
+#     --workdir .sayukiclus/gaussian-optfreq \
+#     --thermo-model qrrho
+#
+#   sayukiclus thermo combine \
+#     -i outputs/isomers.orca-final-sp.xyz \
+#     --corrections outputs/isomers.gaussian-thermo.xyz \
+#     -o outputs/isomers.final-free-energy.xyz \
+#     --source-frame
+#
+# Review with:
+#   sayukiclus workflow --config standard-free-energy.toml --dry-run
+
+[workflow]
+source = "isostat"
+output = "outputs/cluster.final-free-energy.xyz"
+report = "outputs/isostat.final-free-energy.txt"
+
+[isostat]
+input = "outputs/isomers.final-free-energy.xyz"
+output = "outputs/cluster.final-free-energy.xyz"
+report = "outputs/isostat.final-free-energy.txt"
+mode = "cregen"
+energy_key = "G"
+energy_window = 3.0
+rmsd_thresh = 0.20
+temperature = 298.15
+pca = true
+pca_components = 2
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -466,11 +659,26 @@ mod tests {
         assert_eq!(Recipe::parse("freq").unwrap(), Recipe::OrcaFreq);
         assert_eq!(Recipe::parse("orca-frequency").unwrap(), Recipe::OrcaFreq);
         assert_eq!(
+            Recipe::parse("gaussian-optfreq").unwrap(),
+            Recipe::GaussianOptFreq
+        );
+        assert_eq!(Recipe::parse("optfreq").unwrap(), Recipe::GaussianOptFreq);
+        assert_eq!(Recipe::parse("orca-final-sp").unwrap(), Recipe::OrcaFinalSp);
+        assert_eq!(Recipe::parse("final-sp").unwrap(), Recipe::OrcaFinalSp);
+        assert_eq!(
             Recipe::parse("free-energy").unwrap(),
             Recipe::FinalFreeEnergy
         );
         assert_eq!(Recipe::parse("shermo").unwrap(), Recipe::FinalFreeEnergy);
-        assert!(Recipe::parse("gaussian-opt").is_err());
+        assert_eq!(
+            Recipe::parse("standard-route").unwrap(),
+            Recipe::StandardFreeEnergy
+        );
+        assert_eq!(
+            Recipe::parse("combine-free-energy").unwrap(),
+            Recipe::StandardFreeEnergy
+        );
+        assert!(Recipe::parse("gaussian-opt-only").is_err());
     }
 
     #[test]
@@ -486,8 +694,14 @@ mod tests {
         assert!(table.contains("orca-sp.toml"));
         assert!(table.contains("orca-freq"));
         assert!(table.contains("orca-freq.toml"));
+        assert!(table.contains("gaussian-optfreq"));
+        assert!(table.contains("gaussian-optfreq.toml"));
+        assert!(table.contains("orca-final-sp"));
+        assert!(table.contains("orca-final-sp.toml"));
         assert!(table.contains("final-free-energy"));
         assert!(table.contains("final-free-energy.toml"));
+        assert!(table.contains("standard-free-energy"));
+        assert!(table.contains("standard-free-energy.toml"));
     }
 
     #[test]
@@ -512,9 +726,21 @@ mod tests {
         assert!(recipe_text(Recipe::OrcaFreq).contains("orca-freq.inp"));
         assert!(recipe_text(Recipe::OrcaFreq).contains("Freq XYZFILE"));
         assert!(recipe_text(Recipe::OrcaFreq).contains("[scheduler]"));
+        assert!(recipe_text(Recipe::GaussianOptFreq).contains("backend = \"gaussian\""));
+        assert!(recipe_text(Recipe::GaussianOptFreq).contains("gaussian-optfreq.gjf"));
+        assert!(recipe_text(Recipe::GaussianOptFreq).contains("Opt Freq"));
+        assert!(recipe_text(Recipe::GaussianOptFreq).contains("[scheduler]"));
+        assert!(recipe_text(Recipe::OrcaFinalSp).contains("backend = \"orca\""));
+        assert!(recipe_text(Recipe::OrcaFinalSp).contains("orca-final-sp.inp"));
+        assert!(recipe_text(Recipe::OrcaFinalSp).contains("outputs/cluster.gaussian-optfreq.xyz"));
+        assert!(recipe_text(Recipe::OrcaFinalSp).contains("[scheduler]"));
         assert!(recipe_text(Recipe::FinalFreeEnergy).contains("source = \"thermo\""));
         assert!(recipe_text(Recipe::FinalFreeEnergy).contains("[thermo]"));
         assert!(recipe_text(Recipe::FinalFreeEnergy).contains("energy_key = \"G\""));
         assert!(recipe_text(Recipe::FinalFreeEnergy).contains("outputs/isomers.free-energy.xyz"));
+        assert!(recipe_text(Recipe::StandardFreeEnergy).contains("source = \"isostat\""));
+        assert!(recipe_text(Recipe::StandardFreeEnergy).contains("thermo combine"));
+        assert!(recipe_text(Recipe::StandardFreeEnergy)
+            .contains("outputs/isomers.final-free-energy.xyz"));
     }
 }

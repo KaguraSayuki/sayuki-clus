@@ -107,9 +107,13 @@ debugging aids, or wrapper internals.
   task file that reads `outputs/cluster.xtb.xyz`, `recipe write orca-sp`
   writes a high-level ORCA single-point task file, and `recipe write orca-freq`
   writes an ORCA frequency-check task file; both ORCA follow-up recipes read
-  `outputs/cluster.orca.xyz`. `recipe write final-free-energy` writes a
-  `source = "thermo"` task file that reads ORCA frequency logs, writes `G=`
-  labels into `outputs/isomers.free-energy.xyz`, and then runs final
+  `outputs/cluster.orca.xyz`. `recipe write gaussian-optfreq` writes the
+  standard-route Gaussian `Opt Freq` stage, `recipe write orca-final-sp` writes
+  ORCA high-level single points on Gaussian opt/freq geometries, and
+  `recipe write standard-free-energy` writes final `isostat` cleanup after
+  `thermo gaussian` plus `thermo combine`. `recipe write final-free-energy`
+  writes a `source = "thermo"` task file that reads ORCA frequency logs, writes
+  `G=` labels into `outputs/isomers.free-energy.xyz`, and then runs final
   CREGEN-like cleanup. All recipes use staged output paths under `outputs/`.
   Recipe writes follow the same no-overwrite-by-default, `--force`, and
   `--print` behavior as `init`.

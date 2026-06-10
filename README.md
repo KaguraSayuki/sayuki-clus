@@ -42,7 +42,10 @@ sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
 sayukiclus recipe write orca-freq
+sayukiclus recipe write gaussian-optfreq
+sayukiclus recipe write orca-final-sp
 sayukiclus recipe write final-free-energy
+sayukiclus recipe write standard-free-energy
 ```
 
 Edit `sayuki.toml` for the current stage, then review the planned commands

@@ -82,7 +82,10 @@ sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
 sayukiclus recipe write orca-freq
+sayukiclus recipe write gaussian-optfreq
+sayukiclus recipe write orca-final-sp
 sayukiclus recipe write final-free-energy
+sayukiclus recipe write standard-free-energy
 sayukiclus recipe write xtb-preopt -o xtb.toml
 sayukiclus recipe write xtb-preopt --print
 ```
@@ -96,7 +99,10 @@ sayukiclus recipe write xtb-preopt --print
 | `orca-opt` | `orca-opt.toml` | ORCA DFT 优化后接 CREGEN-like `isostat` 清理。 |
 | `orca-sp` | `orca-sp.toml` | ORCA 高等级单点后接 CREGEN-like `isostat` 清理。 |
 | `orca-freq` | `orca-freq.toml` | ORCA 谐振频率检查，收集电子能阶段结果。 |
+| `gaussian-optfreq` | `gaussian-optfreq.toml` | 标准自由能路线里的 Gaussian `Opt Freq` 阶段。 |
+| `orca-final-sp` | `orca-final-sp.toml` | 在 Gaussian opt/freq 几何上做 ORCA 高等级 single-point。 |
 | `final-free-energy` | `final-free-energy.toml` | ORCA RRHO 写回 `G=` 后做最终 CREGEN-like 清理。 |
+| `standard-free-energy` | `standard-free-energy.toml` | Gaussian 热校正 + ORCA 单点经 `thermo combine` 后的最终 `isostat`。 |
 
 写入选项：
 

@@ -95,6 +95,9 @@ Planned:
 - [x] High-level ORCA single-point recipe through `sayukiclus recipe write orca-sp`.
 - [x] ORCA frequency recipe through `sayukiclus recipe write orca-freq`.
 - [x] Final free-energy recipe through `sayukiclus recipe write final-free-energy`.
+- [x] Standard-route Gaussian opt/freq recipe through `sayukiclus recipe write gaussian-optfreq`.
+- [x] Standard-route ORCA final SP recipe through `sayukiclus recipe write orca-final-sp`.
+- [x] Standard-route final cleanup recipe through `sayukiclus recipe write standard-free-energy`.
 - [x] First ORCA/Gaussian RRHO/qRRHO write-back through `sayukiclus thermo`.
 - [x] External free-energy import helper through `sayukiclus thermo import`.
 - [x] SP+thermal-correction combination helper through `sayukiclus thermo combine`.

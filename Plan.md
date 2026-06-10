@@ -451,8 +451,11 @@ sayukiclus isostat --mode cregen
 - [x] Add `sayukiclus recipe write orca-opt`.
 - [x] Add `sayukiclus recipe write orca-sp`.
 - [x] Add `sayukiclus recipe write orca-freq`.
+- [x] Add `sayukiclus recipe write gaussian-optfreq`.
+- [x] Add `sayukiclus recipe write orca-final-sp`.
 - [x] Add `workflow --source isostat` for pure config-first post-processing.
 - [x] Add `sayukiclus recipe write final-free-energy`.
+- [x] Add `sayukiclus recipe write standard-free-energy`.
 - [x] Add `sayukiclus thermo orca` / `sayukiclus shermo orca`.
 - [x] Add `[thermo]` config and `workflow --source thermo`.
 - [x] Add `sayukiclus script write --config sayuki.toml --output run-sayuki.sh`.
@@ -530,7 +533,7 @@ sayukiclus isostat --mode cregen
 - [x] P2: Add `source_frame` or explicit ID alignment for `thermo import` and
   `thermo combine`, so filtered/reordered/recovered ensembles do not rely only
   on frame order.
-- [ ] P3: Add smoother standard-route recipes or templates for
+- [x] P3: Add smoother standard-route recipes or templates for
   Gaussian optfreq -> ORCA single-point -> `thermo combine` ->
   `isostat --energy-key G`.
 - [ ] P4: After the thermochemistry route is tighter, return to the remaining

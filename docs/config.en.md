@@ -15,11 +15,15 @@ sayukiclus workflow --config sayuki.toml
 Use `sayukiclus init --template crest -o crest.toml` for CREST sampling or
 `sayukiclus init --template ase -o ase.toml` for an ASE bridge stage.
 For named xTB preoptimization, CREST sampling, ORCA DFT optimization, ORCA
-single-point, ORCA frequency, or final free-energy cleanup stages, use
+single-point, ORCA frequency, Gaussian opt/freq, ORCA final SP, or final
+free-energy cleanup stages, use
 `sayukiclus recipe write xtb-preopt`,
 `sayukiclus recipe write crest-sample`, `sayukiclus recipe write orca-opt`,
-`sayukiclus recipe write orca-sp`, `sayukiclus recipe write orca-freq`, or
-`sayukiclus recipe write final-free-energy`.
+`sayukiclus recipe write orca-sp`, `sayukiclus recipe write orca-freq`,
+`sayukiclus recipe write gaussian-optfreq`,
+`sayukiclus recipe write orca-final-sp`,
+`sayukiclus recipe write final-free-energy`, or
+`sayukiclus recipe write standard-free-energy`.
 `examples/sayuki.toml` remains the full all-sections reference template.
 
 For the command-line version of the same options, see
@@ -78,13 +82,19 @@ sayukiclus recipe write crest-sample -o crest-sample.toml
 sayukiclus recipe write orca-opt -o dft-opt.toml
 sayukiclus recipe write orca-freq -o freq.toml
 sayukiclus recipe write orca-sp -o sp.toml
+sayukiclus recipe write gaussian-optfreq -o gaussian-optfreq.toml
+sayukiclus recipe write orca-final-sp -o orca-final-sp.toml
 sayukiclus recipe write final-free-energy -o free-energy.toml
+sayukiclus recipe write standard-free-energy -o standard-free-energy.toml
 sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 sayukiclus script write --config crest-sample.toml --output run-crest.sh
 sayukiclus script write --config dft-opt.toml --output run-dft.sh
 sayukiclus script write --config freq.toml --output run-freq.sh
 sayukiclus script write --config sp.toml --output run-sp.sh
+sayukiclus script write --config gaussian-optfreq.toml --output run-gaussian-optfreq.sh
+sayukiclus script write --config orca-final-sp.toml --output run-orca-final-sp.sh
 sayukiclus script write --config free-energy.toml --output run-free-energy.sh
+sayukiclus script write --config standard-free-energy.toml --output run-standard-free-energy.sh
 sayukiclus workflow --config xtb.toml --jobs 32
 sayukiclus workflow --config dft-opt.toml --first 1 --dry-run
 ```

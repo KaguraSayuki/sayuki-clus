@@ -87,6 +87,9 @@ RRHO/qRRHO 自由能回写已经实现；外部 CSV/TSV 自由能导入已通过
 - [x] 通过 `sayukiclus recipe write orca-sp` 写入 ORCA 高等级单点配方。
 - [x] 通过 `sayukiclus recipe write orca-freq` 写入 ORCA 频率模板。
 - [x] 通过 `sayukiclus recipe write final-free-energy` 写入最终自由能配方。
+- [x] 通过 `sayukiclus recipe write gaussian-optfreq` 写入标准路线 Gaussian opt/freq 模板。
+- [x] 通过 `sayukiclus recipe write orca-final-sp` 写入标准路线 ORCA final SP 模板。
+- [x] 通过 `sayukiclus recipe write standard-free-energy` 写入标准路线最终清理模板。
 - [x] 通过 `sayukiclus thermo` 写入第一版 ORCA/Gaussian RRHO/qRRHO 回写。
 - [x] 通过 `sayukiclus thermo import` 写入外部自由能导入 helper。
 - [x] 通过 `sayukiclus thermo combine` 写入 SP+热校正组合 helper。
