@@ -288,10 +288,10 @@ sayukiclus stage collect gaussian-optfreq
 - [x] `stage list/dry-run` integration test：读取项目索引，调用对应 dry-run。
 - [x] `stage submit/collect` fake scheduler test：复用 fake Slurm `sbatch`、
   `run-worker` 和 `stage collect`。
-- [ ] `doctor --project` unit/integration tests：资源/模板冲突、缺文件、GenECP 元素分组。
-- [ ] 保持现有命令族测试：`run`、`sample`、`workflow`、`thermo`、`isostat`、
+- [x] `doctor --project` unit/integration tests：资源/模板冲突、缺文件、GenECP 元素分组。
+- [x] 保持现有命令族测试：`run`、`sample`、`workflow`、`thermo`、`isostat`、
   `generate` 不因 project 层变化回归。
-- [ ] 提交前运行：
+- [x] 本轮阶段提交前运行：
 
 ```bash
 cargo fmt -- --check
