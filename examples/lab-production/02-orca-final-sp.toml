@@ -21,6 +21,13 @@ charge = 0
 multiplicity = 1
 
 [orca]
+# If your cluster has no ORCA module, uncomment and edit this block:
+# setup = '''
+# export ORCA_HOME=/home/alice/Software/orca_6_1_1
+# export PATH="$ORCA_HOME:$PATH"
+# export LD_LIBRARY_PATH="$ORCA_HOME:$LD_LIBRARY_PATH"
+# '''
+# bin = "$ORCA_HOME/orca"
 bin = "orca"
 input = "orca-final-sp.inp"
 template = "templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp"

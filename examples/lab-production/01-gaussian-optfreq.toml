@@ -21,6 +21,11 @@ charge = 0
 multiplicity = 1
 
 [gaussian]
+# If your cluster has no Gaussian module, uncomment and edit this block:
+# setup = '''
+# export GAUSSIAN_HOME=/home/alice/Software/gaussian/g16
+# source "$GAUSSIAN_HOME/bsd/g16.profile"
+# '''
 bin = "g16"
 input = "gaussian-optfreq.gjf"
 template = "templates/gaussian-pbe0-631gdp-dcm.gjf"

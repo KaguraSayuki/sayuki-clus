@@ -3,6 +3,11 @@ input = "examples/traj.xyz"
 output = "isomers.xyz"
 backend = "xtb"
 resume = true
+# Optional setup shared by every frame command:
+# setup = '''
+# export SAYUKI_SOFTWARE=/home/alice/Software
+# export PATH="$SAYUKI_SOFTWARE/bin:$PATH"
+# '''
 # For failed-frame recovery after `sayukiclus inspect --failed`:
 # frames = "5,9-12"
 # append = true
@@ -27,6 +32,12 @@ memory_per_job = "8G"
 # memory_per_job = "32G"
 
 [xtb]
+# setup = '''
+# export XTBHOME=/home/alice/Software/xtb
+# export PATH="$XTBHOME/bin:$PATH"
+# export XTBPATH="$XTBHOME/share/xtb"
+# '''
+# bin = "$XTBHOME/bin/xtb"
 gfn = "2"
 opt_level = "tight"
 acc = "0.5"
@@ -35,12 +46,22 @@ solvent_model = "alpb"
 
 # Switch [run].backend to "orca" to use this section.
 [orca]
+# setup = '''
+# export ORCA_HOME=/home/alice/Software/orca_6_1_1
+# export PATH="$ORCA_HOME:$PATH"
+# export LD_LIBRARY_PATH="$ORCA_HOME:$LD_LIBRARY_PATH"
+# '''
+# bin = "$ORCA_HOME/orca"
 bin = "orca"
 keywords = "B97-3c Opt XYZFILE"
 # blocks = "%scf\n  maxiter 500\nend"
 
 # Switch [run].backend to "gaussian" to use this section.
 [gaussian]
+# setup = '''
+# export GAUSSIAN_HOME=/home/alice/Software/gaussian/g16
+# source "$GAUSSIAN_HOME/bsd/g16.profile"
+# '''
 bin = "g16"
 route = "MP2/6-31G(d) Opt"
 mem = "8GB"
@@ -49,6 +70,10 @@ chk = "gaussian.chk"
 # no_chk = true
 
 [ase]
+# setup = '''
+# source /home/alice/miniconda3/etc/profile.d/conda.sh
+# conda activate ase-cpu
+# '''
 python = "python3"
 script = "ase_runner.py"
 result = "ase.xyz"
@@ -108,6 +133,10 @@ collect = "conformers"
 # keepdir = true
 
 [crest]
+# setup = '''
+# export CREST_HOME=/home/alice/Software/crest
+# export PATH="$CREST_HOME/bin:$PATH"
+# '''
 bin = "crest"
 runtype = "v3"
 # input = "crest.toml"

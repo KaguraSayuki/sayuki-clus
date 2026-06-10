@@ -167,6 +167,41 @@ output = "cluster.xyz"
 kind = "slurm"
 ```
 
+## Program Paths And Environment
+
+If the server does not provide modules, or a program needs several environment
+lines such as `PATH` and `LD_LIBRARY_PATH`, avoid hiding that complexity inside
+a long `bin` value. Put it in a multiline backend `setup`, choose an obvious
+variable name, and reference that variable from `bin` or native templates:
+
+```toml
+[orca]
+setup = '''
+export ORCA_HOME=/home/alice/Software/orca_6_1_1
+export PATH="$ORCA_HOME:$PATH"
+export LD_LIBRARY_PATH="$ORCA_HOME:$LD_LIBRARY_PATH"
+'''
+bin = "$ORCA_HOME/orca"
+template = "templates/orca-final-sp.inp"
+
+[gaussian]
+setup = '''
+export GAUSSIAN_HOME=/home/alice/Software/gaussian/g16
+source "$GAUSSIAN_HOME/bsd/g16.profile"
+'''
+bin = "g16"
+template = "templates/gaussian-optfreq.gjf"
+```
+
+`[run].setup` runs before every frame command. Backend snippets such as
+`[xtb].setup`, `[orca].setup`, and `[gaussian].setup` apply only to that
+backend. Sampling follows the same idea: `[sample].setup` is shared sampling
+environment, while `[crest].setup` and `[ase_sample].setup` apply only to the
+selected sampler. Slurm/PBS array tasks run run-backend snippets because they
+are stored in the worker command. If your cluster already has modules,
+`[scheduler].prelude = "module load orca"` is still fine; `setup` is meant for
+account-specific software locations and multiline `export/source` blocks.
+
 ## Full Section Reference
 
 Most users should set these values through configuration files. CLI flags are
@@ -236,6 +271,7 @@ Controls `sayukiclus run` and `workflow --source run`.
 | `output` | `output_path` | Collected output XYZ. |
 | `backend` | none | `generic`, `xtb`, `orca`, `gaussian`, `mopac`, `ase`, or `openbabel`. |
 | `command` | `command_template` | Generic shell command template. |
+| `setup` | `before_run` | Shell snippet executed before each frame command, useful for environment shared by all backends. |
 | `result_xyz` | `result` | Result XYZ expected in each frame directory. |
 | `workdir` | `work_root` | Work root for frame directories. |
 | `first` | none | Only plan/process the first N frames. |
@@ -371,6 +407,7 @@ Controls `sayukiclus sample` and `workflow --source sample`.
 | `output` | `output_path` | Collected sampled XYZ. |
 | `workdir` | `work_root` | Sample work root. |
 | `engine` | none | `crest` or `ase-md`. |
+| `setup` | `before_run` | Shared shell snippet executed before the sample command. |
 | `threads` | `t` | Threads passed to the sampler; most users should use `[resources].cores_per_job` instead. |
 | `charge` | none | Molecular charge. |
 | `uhf` | none | Unpaired electron count. |
@@ -399,6 +436,7 @@ are command-line overrides and will take precedence over the CREST TOML.
 | Key | Aliases | Meaning |
 | --- | --- | --- |
 | `bin` | `crest_bin` | CREST executable or command prefix. |
+| `setup` | `before_run` | Shell snippet executed before CREST, useful for `CREST_HOME`, xTB paths, or sourced environments. |
 | `args` | `crest_args` | Raw CREST args appended last. |
 | `input` | `input_toml`, `toml` | CREST TOML input copied into workdir. |
 | `cinp` | `constraints`, `constraint_input` | CREST constraint input copied into workdir. |
@@ -414,6 +452,7 @@ for common short configs or temporary overrides.
 | Key | Aliases | Meaning |
 | --- | --- | --- |
 | `bin` | `xtb_bin` | xTB executable. |
+| `setup` | `before_run` | Shell snippet executed before xTB, such as account-local `XTBHOME`/`PATH` setup. |
 | `args` | `xtb_args` | Raw xTB args appended last. |
 | `gfn` | none | xTB GFN level. |
 | `opt_level` | `opt` | xTB optimization level. |
@@ -435,6 +474,7 @@ for common short configs or temporary overrides.
 | Key | Aliases | Meaning |
 | --- | --- | --- |
 | `bin` | `orca_bin` | ORCA executable. |
+| `setup` | `before_run` | Shell snippet executed before ORCA, useful for `ORCA_HOME`, `PATH`, and `LD_LIBRARY_PATH`. |
 | `input` | `input_name`, `input_file` | Generated ORCA input filename. |
 | `template` | `template_file`, `input_template` | External ORCA `.inp` template; supports `{charge}`, `{multiplicity}`, `{input_xyz}`, `{coordinates}`, and `{pal}`. |
 | `keywords` | `simple_input` | ORCA simple input line. |
@@ -446,6 +486,7 @@ for common short configs or temporary overrides.
 | Key | Aliases | Meaning |
 | --- | --- | --- |
 | `bin` | `gaussian_bin` | Gaussian executable. |
+| `setup` | `before_run` | Shell snippet executed before Gaussian, commonly used to source `g16.profile`. |
 | `input` | `input_name`, `input_file`, `gjf` | Generated Gaussian input filename. |
 | `template` | `template_file`, `input_template` | External Gaussian `.gjf` template; supports `{charge}`, `{multiplicity}`, `{coordinates}`, `{mem}`, `{nproc}`, `{nprocshared}`, and `{chk}`. |
 | `route` | `keywords` | Gaussian route section. |
@@ -462,6 +503,7 @@ for common short configs or temporary overrides.
 | Key | Aliases | Meaning |
 | --- | --- | --- |
 | `bin` | `mopac_bin` | MOPAC executable. |
+| `setup` | `before_run` | Shell snippet executed before MOPAC. |
 | `input` | `input_name`, `input_file`, `mop` | Generated MOPAC input filename. |
 | `keywords` | `keyword_line` | MOPAC keyword line. |
 | `title` | `comment` | MOPAC title/comment line. |
@@ -472,6 +514,7 @@ for common short configs or temporary overrides.
 | Key | Aliases | Meaning |
 | --- | --- | --- |
 | `bin` | `obabel_bin`, `openbabel_bin` | Open Babel executable. |
+| `setup` | `before_run` | Shell snippet executed before Open Babel. |
 | `args` | `obabel_args` | Raw Open Babel args appended last. |
 | `gen3d` | none | Pass `--gen3d`. |
 | `add_hydrogens` | `hydrogens`, `h` | Pass `-h`. |
@@ -491,6 +534,7 @@ for common short configs or temporary overrides.
 | Key | Aliases | Meaning |
 | --- | --- | --- |
 | `python` | `python_bin`, `ase_python` | Python/shell command. |
+| `setup` | `before_run` | Shell snippet executed before the ASE bridge or ASE-MD command, useful for conda/venv activation. |
 | `script` | `runner`, `bridge` | ASE script path. |
 | `result` | `result_xyz`, `output` | Run bridge result XYZ. |
 | `energy_regex` | none | Run bridge energy regex. |
@@ -505,6 +549,7 @@ for common short configs or temporary overrides.
 | Key | Aliases | Meaning |
 | --- | --- | --- |
 | `python` | `python_bin`, `ase_python` | Python/shell command. |
+| `setup` | `before_run` | Shell snippet used only for ASE-MD sampling; appended after `[ase].setup`. |
 | `script` | `runner`, `bridge` | ASE sampling script. |
 | `output` | `sample_output`, `sampled_output`, `result` | ASE-MD sample output. |
 | `args` | `ase_args` | ASE-MD sample args. |

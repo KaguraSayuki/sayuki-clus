@@ -349,8 +349,45 @@ pub(crate) fn resolve_run_options(options: &RunOptions) -> Result<RunOptions> {
             "--command is required unless a backend preset supplies one",
         ));
     }
+    let setup = combined_setup(&resolved);
+    if !setup.trim().is_empty() {
+        resolved.command_template = command_with_setup(&setup, &resolved.command_template);
+    }
 
     Ok(resolved)
+}
+
+fn combined_setup(options: &RunOptions) -> String {
+    let backend_setup = match options.backend {
+        RunBackend::Generic => "",
+        RunBackend::Xtb => &options.xtb_setup,
+        RunBackend::Orca => &options.orca_setup,
+        RunBackend::Gaussian => &options.gaussian_setup,
+        RunBackend::Mopac => &options.mopac_setup,
+        RunBackend::Ase => &options.ase_setup,
+        RunBackend::OpenBabel => &options.openbabel_setup,
+    };
+    [options.command_setup.as_str(), backend_setup]
+        .into_iter()
+        .filter_map(|setup| {
+            let trimmed = setup.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn command_with_setup(setup: &str, command: &str) -> String {
+    let mut text = setup.trim().to_string();
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    text.push_str(command.trim_start());
+    text
 }
 
 fn fallback_frame(input_frame: &Frame, note: &str) -> Frame {

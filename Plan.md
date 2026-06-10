@@ -29,6 +29,9 @@ sayuki.project.toml -> stage list/plan/run/submit/collect -> final report
   Gaussian `.gjf`、ORCA `.inp`。
 - [x] 资源配置优先走 `[resources]` 和 `[resources.<program>]`；后端原生
   `parallel`、`pal`、`nprocshared` 只作为高级覆盖。
+- [x] 程序路径和账号私有环境优先走可读的多行 `setup` 片段，例如
+  `ORCA_HOME`、`GAUSSIAN_HOME`、`XTBHOME`，不要求用户把复杂
+  `PATH/LD_LIBRARY_PATH/source` 写进一行 `bin`。
 - [x] 标准高精度生产路线默认是 Gaussian 低/中精度 `optfreq` + ORCA 高精度
   single-point + `thermo combine`；纯 ORCA optfreq 是没有 Gaussian 时的 fallback，
   纯 Gaussian 是最省心路线，不是主推高精度路线。
@@ -56,6 +59,9 @@ sayuki.project.toml -> stage list/plan/run/submit/collect -> final report
   PBS 仍只有脚本/worker/collect smoke。
 - [x] `v0.2.0-alpha.1` release、Linux 安装脚本和 no-Rust smoke 已完成。
 - [x] `sayuki` 服务器已记录 release/fake/xTB/CREST/ORCA/Gaussian/ASE 小体系验证。
+- [x] `[run].setup`、各 run 后端 `[xtb]/[orca]/[gaussian]/[mopac]/[openbabel]/[ase].setup`
+  以及采样 `[sample]/[crest]/[ase_sample].setup` 已支持多行 shell 环境片段，
+  并进入 config 文档、init/recipe 和项目模板。
 - [x] 文档已建立：CLI/config/user guide/backends/server validation/Molclus gap/
   thermochemistry/Shermo comparison/generator design。
 

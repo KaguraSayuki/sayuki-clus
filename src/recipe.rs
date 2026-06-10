@@ -197,6 +197,12 @@ resume = true
 # append = true
 
 [xtb]
+# setup = '''
+# export XTBHOME=/home/alice/Software/xtb
+# export PATH="$XTBHOME/bin:$PATH"
+# export XTBPATH="$XTBHOME/share/xtb"
+# '''
+# bin = "$XTBHOME/bin/xtb"
 bin = "xtb"
 gfn = "2"
 opt_level = "tight"
@@ -252,6 +258,10 @@ resume = true
 # rotamers_output = "outputs/sampled.crest.rotamers.xyz"
 
 [crest]
+# setup = '''
+# export CREST_HOME=/home/alice/Software/crest
+# export PATH="$CREST_HOME/bin:$PATH"
+# '''
 bin = "crest"
 runtype = "v3"
 # input = "crest.toml"
@@ -298,6 +308,12 @@ resume = true
 # append = true
 
 [orca]
+# setup = '''
+# export ORCA_HOME=/home/alice/Software/orca_6_1_1
+# export PATH="$ORCA_HOME:$PATH"
+# export LD_LIBRARY_PATH="$ORCA_HOME:$LD_LIBRARY_PATH"
+# '''
+# bin = "$ORCA_HOME/orca"
 bin = "orca"
 input = "orca.inp"
 keywords = "B97-3c Opt XYZFILE"
@@ -351,6 +367,12 @@ resume = true
 # to the input geometry and writes the parsed ORCA energy into the XYZ comment.
 
 [orca]
+# setup = '''
+# export ORCA_HOME=/home/alice/Software/orca_6_1_1
+# export PATH="$ORCA_HOME:$PATH"
+# export LD_LIBRARY_PATH="$ORCA_HOME:$LD_LIBRARY_PATH"
+# '''
+# bin = "$ORCA_HOME/orca"
 bin = "orca"
 input = "orca-sp.inp"
 keywords = "PBE0 def2-TZVP D4 TightSCF XYZFILE"
@@ -407,6 +429,12 @@ resume = true
 # back to the input geometry when ORCA exits successfully without orca.xyz.
 
 [orca]
+# setup = '''
+# export ORCA_HOME=/home/alice/Software/orca_6_1_1
+# export PATH="$ORCA_HOME:$PATH"
+# export LD_LIBRARY_PATH="$ORCA_HOME:$LD_LIBRARY_PATH"
+# '''
+# bin = "$ORCA_HOME/orca"
 bin = "orca"
 input = "orca-freq.inp"
 keywords = "PBE0 def2-TZVP D4 TightSCF Freq XYZFILE"
@@ -472,6 +500,10 @@ resume = true
 # append = true
 
 [gaussian]
+# setup = '''
+# export GAUSSIAN_HOME=/home/alice/Software/gaussian/g16
+# source "$GAUSSIAN_HOME/bsd/g16.profile"
+# '''
 bin = "g16"
 input = "gaussian-optfreq.gjf"
 route = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ Opt Freq"
@@ -531,6 +563,12 @@ resume = true
 # to the input geometry and writes the parsed ORCA energy into the XYZ comment.
 
 [orca]
+# setup = '''
+# export ORCA_HOME=/home/alice/Software/orca_6_1_1
+# export PATH="$ORCA_HOME:$PATH"
+# export LD_LIBRARY_PATH="$ORCA_HOME:$LD_LIBRARY_PATH"
+# '''
+# bin = "$ORCA_HOME/orca"
 bin = "orca"
 input = "orca-final-sp.inp"
 keywords = "r2SCAN-3c TightSCF XYZFILE"

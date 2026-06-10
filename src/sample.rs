@@ -197,12 +197,16 @@ pub struct SampleOptions {
     pub output_path: PathBuf,
     pub work_root: Option<PathBuf>,
     pub engine: SampleEngine,
+    pub sample_setup: String,
     pub crest_bin: String,
+    pub crest_setup: String,
     pub crest_args: String,
     pub crest_input: Option<PathBuf>,
     pub crest_cinp: Option<PathBuf>,
     pub crest_runtype: Option<CrestRuntype>,
     pub ase_python: String,
+    pub ase_setup: String,
+    pub ase_sample_setup: String,
     pub ase_script: Option<PathBuf>,
     pub ase_sample_output: String,
     pub ase_args: String,
@@ -224,12 +228,16 @@ impl Default for SampleOptions {
             output_path: PathBuf::from("sampled.xyz"),
             work_root: None,
             engine: SampleEngine::Crest,
+            sample_setup: String::new(),
             crest_bin: "crest".to_string(),
+            crest_setup: String::new(),
             crest_args: String::new(),
             crest_input: None,
             crest_cinp: None,
             crest_runtype: None,
             ase_python: "python3".to_string(),
+            ase_setup: String::new(),
+            ase_sample_setup: String::new(),
             ase_script: None,
             ase_sample_output: "ase_sampled.xyz".to_string(),
             ase_args: String::new(),
@@ -389,6 +397,38 @@ fn build_crest_command(options: &SampleOptions) -> Result<String> {
     Ok(command)
 }
 
+fn combined_sample_setup(options: &SampleOptions) -> String {
+    let mut snippets = vec![options.sample_setup.as_str()];
+    match options.engine {
+        SampleEngine::Crest => snippets.push(options.crest_setup.as_str()),
+        SampleEngine::AseMd => {
+            snippets.push(options.ase_setup.as_str());
+            snippets.push(options.ase_sample_setup.as_str());
+        }
+    }
+    snippets
+        .into_iter()
+        .filter_map(|setup| {
+            let trimmed = setup.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn command_with_setup(setup: &str, command: &str) -> String {
+    let mut text = setup.trim().to_string();
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    text.push_str(command.trim_start());
+    text
+}
+
 fn sample_split_outputs(options: &SampleOptions) -> Result<Vec<SampleSplitOutput>> {
     if options.conformers_output_path.is_some()
         && !options.collect.includes(SampleOutputKind::Conformers)
@@ -458,6 +498,12 @@ pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
     let command = match options.engine {
         SampleEngine::Crest => build_crest_command(options)?,
         SampleEngine::AseMd => ase::build_command(options)?,
+    };
+    let setup = combined_sample_setup(options);
+    let command = if setup.is_empty() {
+        command
+    } else {
+        command_with_setup(&setup, &command)
     };
     let crest_input_copy = options
         .crest_input

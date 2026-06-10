@@ -72,7 +72,7 @@ fn cli_sample_ase_md_dry_run_uses_config() {
     fs::write(
         &config,
         format!(
-            "[sample]\ninput = \"{}\"\noutput = \"{}\"\nengine = \"ase-md\"\ndry_run = true\nworkdir = \"{}\"\nthreads = 2\n\n[ase_sample]\npython = \"sh\"\nscript = \"{}\"\noutput = \"generated/ase sampled.xyz\"\nargs = \"--nsteps 5\"\n",
+            "[sample]\ninput = \"{}\"\noutput = \"{}\"\nengine = \"ase-md\"\ndry_run = true\nworkdir = \"{}\"\nthreads = 2\n\n[ase]\nsetup = '''\nsource /opt/miniconda/etc/profile.d/conda.sh\n'''\n\n[ase_sample]\nsetup = '''\nconda activate ase-cpu\n'''\npython = \"sh\"\nscript = \"{}\"\noutput = \"generated/ase sampled.xyz\"\nargs = \"--nsteps 5\"\n",
             input.display(),
             output.display(),
             workdir.display(),
@@ -90,6 +90,8 @@ fn cli_sample_ase_md_dry_run_uses_config() {
     assert!(stdout.contains("Dry run: ASE-MD sampling"));
     assert!(stdout.contains("ASE_SCRIPT"));
     assert!(stdout.contains("RUNTYPE n/a"));
+    assert!(stdout.contains("source /opt/miniconda/etc/profile.d/conda.sh"));
+    assert!(stdout.contains("conda activate ase-cpu"));
     assert!(stdout.contains("SAYUKICLUS_OUTPUT='generated/ase sampled.xyz'"));
     assert!(stdout.contains("--nsteps 5"));
     assert!(!workdir.exists());

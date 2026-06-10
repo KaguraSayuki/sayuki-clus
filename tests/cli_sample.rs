@@ -97,6 +97,37 @@ fn cli_sample_collects_fake_crest_conformers() {
     assert_eq!(read_xyz(&output, None).unwrap().len(), 1);
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_sample_crest_applies_multiline_setup() {
+    let dir = temp_dir("cli-sample-crest-setup");
+    let input = dir.join("input.xyz");
+    let output = dir.join("sampled.xyz");
+    let workdir = dir.join("sample-work");
+    let config = dir.join("crest.toml");
+    fs::write(&input, "1\nE=-1.0\nH 0 0 0\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[sample]\ninput = \"{}\"\noutput = \"{}\"\nworkdir = \"{}\"\nsetup = '''\nexport SAYUKI_SAMPLE_ROOT=/opt/sample\n'''\n\n[crest]\nsetup = '''\nexport CREST_HOME=/opt/fake-crest\n'''\nbin = \"sh -c 'test \\\"$SAYUKI_SAMPLE_ROOT\\\" = /opt/sample && test \\\"$CREST_HOME\\\" = /opt/fake-crest && cp input.xyz crest_conformers.xyz && echo CREST_HOME=$CREST_HOME' sh\"\n",
+            input.display(),
+            output.display(),
+            workdir.display()
+        ),
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args(["sample", "--config", config.to_str().unwrap(), "-q"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(read_xyz(&output, None).unwrap().len(), 1);
+    let log = fs::read_to_string(workdir.join("sample.log")).unwrap();
+    assert!(log.contains("CREST_HOME=/opt/fake-crest"));
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_sample_collects_both_conformers_and_rotamers() {
     let dir = temp_dir("cli-sample-both");

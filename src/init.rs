@@ -111,6 +111,12 @@ workdir = ".sayukiclus/xtb"
 resume = true
 
 [xtb]
+# setup = '''
+# export XTBHOME=/home/alice/Software/xtb
+# export PATH="$XTBHOME/bin:$PATH"
+# export XTBPATH="$XTBHOME/share/xtb"
+# '''
+# bin = "$XTBHOME/bin/xtb"
 bin = "xtb"
 gfn = "2"
 opt_level = "tight"
@@ -156,6 +162,10 @@ collect = "conformers"
 resume = true
 
 [crest]
+# setup = '''
+# export CREST_HOME=/home/alice/Software/crest
+# export PATH="$CREST_HOME/bin:$PATH"
+# '''
 bin = "crest"
 runtype = "v3"
 # input = "crest.toml"
@@ -195,6 +205,10 @@ workdir = ".sayukiclus/ase"
 resume = true
 
 [ase]
+# setup = '''
+# source /home/alice/miniconda3/etc/profile.d/conda.sh
+# conda activate ase-cpu
+# '''
 python = "python3"
 script = "ase_runner.py"
 result = "ase.xyz"

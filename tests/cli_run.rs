@@ -518,6 +518,38 @@ fn cli_run_orca_backend_generates_input_and_collects_energy() {
 }
 
 #[test]
+fn cli_run_orca_backend_applies_multiline_setup() {
+    let dir = temp_dir("cli-run-orca-setup");
+    let traj = dir.join("traj.xyz");
+    let config = dir.join("orca.toml");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[run]\ninput = \"{}\"\noutput = \"{}\"\nbackend = \"orca\"\nworkdir = \"{}\"\n\n[orca]\nsetup = '''\nexport ORCA_HOME=/opt/fake-orca\nexport ORCA_MARKER=from_setup\n'''\nbin = \"sh -c 'test \\\"$ORCA_HOME\\\" = /opt/fake-orca && test \\\"$ORCA_MARKER\\\" = from_setup && test -f orca.inp && cp input.xyz orca.xyz && echo ORCA_HOME=$ORCA_HOME && echo FINAL SINGLE POINT ENERGY -3.0' sh\"\nkeywords = \"B97-3c SP XYZFILE\"\n",
+            traj.display(),
+            isomers.display(),
+            workdir.display()
+        ),
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args(["run", "--config", config.to_str().unwrap(), "-q"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-3.0));
+    let log = fs::read_to_string(workdir.join("frame_000001/run.log")).unwrap();
+    assert!(log.contains("ORCA_HOME=/opt/fake-orca"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_run_orca_backend_falls_back_to_input_geometry_for_single_points() {
     let dir = temp_dir("cli-run-orca-sp-fallback");
     let traj = dir.join("traj.xyz");

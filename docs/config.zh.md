@@ -151,6 +151,40 @@ output = "cluster.xyz"
 kind = "slurm"
 ```
 
+## 程序路径与环境
+
+如果服务器没有配置 module，或者某个程序需要同时设置 `PATH`、
+`LD_LIBRARY_PATH` 等多行环境变量，不建议把这些路径塞进很长的 `bin`。推荐在
+后端段写一个多行 `setup`，取一个一眼能看懂的变量名，然后在 `bin` 或原生模板
+里引用它：
+
+```toml
+[orca]
+setup = '''
+export ORCA_HOME=/home/alice/Software/orca_6_1_1
+export PATH="$ORCA_HOME:$PATH"
+export LD_LIBRARY_PATH="$ORCA_HOME:$LD_LIBRARY_PATH"
+'''
+bin = "$ORCA_HOME/orca"
+template = "templates/orca-final-sp.inp"
+
+[gaussian]
+setup = '''
+export GAUSSIAN_HOME=/home/alice/Software/gaussian/g16
+source "$GAUSSIAN_HOME/bsd/g16.profile"
+'''
+bin = "g16"
+template = "templates/gaussian-optfreq.gjf"
+```
+
+`[run].setup` 会在所有 frame 任务前执行，`[xtb].setup`、`[orca].setup`、
+`[gaussian].setup` 等只在对应后端生效。采样阶段同理：`[sample].setup` 是共享
+采样环境，`[crest].setup` 和 `[ase_sample].setup` 只在对应 sampler 生效。
+Slurm/PBS 阵列任务也会执行 run 后端的这些片段，因为它们会被写进 worker 的实
+际命令。集群已经有 module 时，继续用 `[scheduler].prelude = "module load orca"`
+也可以；`setup` 更适合每个账号软件路径不同、需要多行 `export/source` 的情
+况。
+
 ## 完整配置段参考
 
 多数用户应优先在配置文件中设置这些值；CLI 参数只用于一次性覆盖、调试或脚本
@@ -218,6 +252,7 @@ array 任务生效。
 | `output` | `output_path` | 收集后的输出 XYZ。 |
 | `backend` | 无 | `generic`, `xtb`, `orca`, `gaussian`, `mopac`, `ase`, `openbabel`。 |
 | `command` | `command_template` | 通用 shell 命令模板。 |
+| `setup` | `before_run` | 每个 frame 命令前执行的 shell 片段，适合所有后端共享的环境变量。 |
 | `result_xyz` | `result` | 每个 frame 目录中的结果 XYZ。 |
 | `workdir` | `work_root` | frame 工作根目录。 |
 | `first` | 无 | 只规划/处理前 N 个 frame。 |
@@ -349,6 +384,7 @@ Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XY
 | `output` | `output_path` | 收集后的采样 XYZ。 |
 | `workdir` | `work_root` | sample 工作根目录。 |
 | `engine` | 无 | `crest` 或 `ase-md`。 |
+| `setup` | `before_run` | sample 命令前执行的共享 shell 片段。 |
 | `threads` | `t` | 传给 sampler 的线程数；普通用户建议改用 `[resources].cores_per_job`。 |
 | `charge` | 无 | 分子电荷。 |
 | `uhf` | 无 | 未成对电子数。 |
@@ -377,6 +413,7 @@ CREST 采样选项：
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
 | `bin` | `crest_bin` | CREST 可执行程序或命令前缀。 |
+| `setup` | `before_run` | CREST 命令前执行的 shell 片段，适合设置 `CREST_HOME`、xTB 路径或 source 环境。 |
 | `args` | `crest_args` | 最后追加的原始 CREST 参数。 |
 | `input` | `input_toml`, `toml` | 复制到 workdir 的 CREST TOML input。 |
 | `cinp` | `constraints`, `constraint_input` | 复制到 workdir 的 CREST 约束输入。 |
@@ -391,6 +428,7 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
 | `bin` | `xtb_bin` | xTB 可执行程序。 |
+| `setup` | `before_run` | xTB 命令前执行的 shell 片段，例如账号本地的 `XTBHOME`/`PATH` 设置。 |
 | `args` | `xtb_args` | 最后追加的原始 xTB 参数。 |
 | `gfn` | 无 | xTB GFN level。 |
 | `opt_level` | `opt` | xTB 优化等级。 |
@@ -412,6 +450,7 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
 | `bin` | `orca_bin` | ORCA 可执行程序。 |
+| `setup` | `before_run` | ORCA 命令前执行的 shell 片段，适合设置 `ORCA_HOME`、`PATH` 和 `LD_LIBRARY_PATH`。 |
 | `input` | `input_name`, `input_file` | 生成的 ORCA 输入文件名。 |
 | `template` | `template_file`, `input_template` | 外部 ORCA `.inp` 模板；支持 `{charge}`, `{multiplicity}`, `{input_xyz}`, `{coordinates}`, `{pal}`。 |
 | `keywords` | `simple_input` | ORCA simple input 行。 |
@@ -423,6 +462,7 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
 | `bin` | `gaussian_bin` | Gaussian 可执行程序。 |
+| `setup` | `before_run` | Gaussian 命令前执行的 shell 片段，适合 source `g16.profile`。 |
 | `input` | `input_name`, `input_file`, `gjf` | 生成的 Gaussian 输入文件名。 |
 | `template` | `template_file`, `input_template` | 外部 Gaussian `.gjf` 模板；支持 `{charge}`, `{multiplicity}`, `{coordinates}`, `{mem}`, `{nproc}`, `{nprocshared}`, `{chk}`。 |
 | `route` | `keywords` | Gaussian route section。 |
@@ -439,6 +479,7 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
 | `bin` | `mopac_bin` | MOPAC 可执行程序。 |
+| `setup` | `before_run` | MOPAC 命令前执行的 shell 片段。 |
 | `input` | `input_name`, `input_file`, `mop` | 生成的 MOPAC 输入文件名。 |
 | `keywords` | `keyword_line` | MOPAC keyword line。 |
 | `title` | `comment` | MOPAC title/comment。 |
@@ -449,6 +490,7 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
 | `bin` | `obabel_bin`, `openbabel_bin` | Open Babel 可执行程序。 |
+| `setup` | `before_run` | Open Babel 命令前执行的 shell 片段。 |
 | `args` | `obabel_args` | 最后追加的原始 Open Babel 参数。 |
 | `gen3d` | 无 | 传 `--gen3d`。 |
 | `add_hydrogens` | `hydrogens`, `h` | 传 `-h`。 |
@@ -468,6 +510,7 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
 | `python` | `python_bin`, `ase_python` | Python/shell 命令。 |
+| `setup` | `before_run` | ASE bridge 或 ASE-MD 命令前执行的 shell 片段，适合 conda/venv 激活。 |
 | `script` | `runner`, `bridge` | ASE 脚本路径。 |
 | `result` | `result_xyz`, `output` | run bridge 结果 XYZ。 |
 | `energy_regex` | 无 | run bridge 能量 regex。 |
@@ -482,6 +525,7 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
 | `python` | `python_bin`, `ase_python` | Python/shell 命令。 |
+| `setup` | `before_run` | 只用于 ASE-MD sampling 的 shell 片段；会追加在 `[ase].setup` 后面。 |
 | `script` | `runner`, `bridge` | ASE 采样脚本。 |
 | `output` | `sample_output`, `sampled_output`, `result` | ASE-MD 采样输出。 |
 | `args` | `ase_args` | ASE-MD 采样参数。 |

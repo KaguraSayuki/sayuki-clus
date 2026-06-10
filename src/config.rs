@@ -98,6 +98,9 @@ impl SayukiConfig {
         if let Some(value) = self.string("run", &["command", "command_template"])? {
             options.command_template = value;
         }
+        if let Some(value) = self.string("run", &["setup", "before_run"])? {
+            options.command_setup = value;
+        }
         if let Some(value) = self.string("run", &["result_xyz", "result"])? {
             options.result_xyz = value;
         }
@@ -294,6 +297,9 @@ impl SayukiConfig {
         if let Some(value) = self.string("xtb", &["bin", "xtb_bin"])? {
             options.xtb_bin = value;
         }
+        if let Some(value) = self.string("xtb", &["setup", "before_run"])? {
+            options.xtb_setup = value;
+        }
         if let Some(value) = self.string("xtb", &["args", "xtb_args"])? {
             options.xtb_args = value;
         }
@@ -346,6 +352,9 @@ impl SayukiConfig {
         if let Some(value) = self.string("orca", &["bin", "orca_bin"])? {
             options.orca_bin = value;
         }
+        if let Some(value) = self.string("orca", &["setup", "before_run"])? {
+            options.orca_setup = value;
+        }
         if let Some(value) = self.string("orca", &["input", "input_name", "input_file"])? {
             options.orca_input = value;
         }
@@ -367,6 +376,9 @@ impl SayukiConfig {
     fn apply_gaussian(&self, options: &mut RunOptions) -> Result<()> {
         if let Some(value) = self.string("gaussian", &["bin", "gaussian_bin"])? {
             options.gaussian_bin = value;
+        }
+        if let Some(value) = self.string("gaussian", &["setup", "before_run"])? {
+            options.gaussian_setup = value;
         }
         if let Some(value) =
             self.string("gaussian", &["input", "input_name", "input_file", "gjf"])?
@@ -419,6 +431,9 @@ impl SayukiConfig {
         if let Some(value) = self.string("mopac", &["bin", "mopac_bin"])? {
             options.mopac_bin = value;
         }
+        if let Some(value) = self.string("mopac", &["setup", "before_run"])? {
+            options.mopac_setup = value;
+        }
         if let Some(value) = self.string("mopac", &["input", "input_name", "input_file", "mop"])? {
             options.mopac_input = value;
         }
@@ -439,6 +454,9 @@ impl SayukiConfig {
     fn apply_openbabel(&self, options: &mut RunOptions) -> Result<()> {
         if let Some(value) = self.string("openbabel", &["bin", "obabel_bin", "openbabel_bin"])? {
             options.openbabel_bin = value;
+        }
+        if let Some(value) = self.string("openbabel", &["setup", "before_run"])? {
+            options.openbabel_setup = value;
         }
         if let Some(value) = self.string("openbabel", &["args", "obabel_args"])? {
             options.openbabel_args = value;
@@ -480,6 +498,9 @@ impl SayukiConfig {
         if let Some(value) = self.string("ase", &["python", "python_bin", "ase_python"])? {
             options.ase_python = value;
         }
+        if let Some(value) = self.string("ase", &["setup", "before_run"])? {
+            options.ase_setup = value;
+        }
         if let Some(value) = self.path("ase", &["script", "runner", "bridge"])? {
             options.ase_script = Some(value);
         }
@@ -507,6 +528,9 @@ impl SayukiConfig {
         }
         if let Some(value) = self.string("sample", &["engine"])? {
             options.engine = parse_sample_engine(&value)?;
+        }
+        if let Some(value) = self.string("sample", &["setup", "before_run"])? {
+            options.sample_setup = value;
         }
         self.apply_resources_to_sample(options)?;
         if let Some(value) = self.usize("sample", &["threads", "t"])? {
@@ -595,6 +619,9 @@ impl SayukiConfig {
         if let Some(value) = self.string("crest", &["bin", "crest_bin"])? {
             options.crest_bin = value;
         }
+        if let Some(value) = self.string("crest", &["setup", "before_run"])? {
+            options.crest_setup = value;
+        }
         if let Some(value) = self.string("crest", &["args", "crest_args"])? {
             options.crest_args = value;
         }
@@ -614,6 +641,9 @@ impl SayukiConfig {
         if let Some(value) = self.string("ase", &["python", "python_bin", "ase_python"])? {
             options.ase_python = value;
         }
+        if let Some(value) = self.string("ase", &["setup", "before_run"])? {
+            options.ase_setup = value;
+        }
         if let Some(value) = self.path("ase", &["script", "runner", "bridge"])? {
             options.ase_script = Some(value);
         }
@@ -632,6 +662,9 @@ impl SayukiConfig {
     fn apply_ase_sample(&self, options: &mut SampleOptions) -> Result<()> {
         if let Some(value) = self.string("ase_sample", &["python", "python_bin", "ase_python"])? {
             options.ase_python = value;
+        }
+        if let Some(value) = self.string("ase_sample", &["setup", "before_run"])? {
+            options.ase_sample_setup = value;
         }
         if let Some(value) = self.path("ase_sample", &["script", "runner", "bridge"])? {
             options.ase_script = Some(value);
@@ -1254,10 +1287,14 @@ fn config_f64(value: &ConfigValue) -> std::result::Result<f64, String> {
 fn parse_config(text: &str) -> Result<SayukiConfig> {
     let mut config = SayukiConfig::default();
     let mut section = String::new();
-    for (line_index, raw_line) in text.lines().enumerate() {
+    let lines = text.lines().collect::<Vec<_>>();
+    let mut line_index = 0usize;
+    while line_index < lines.len() {
+        let raw_line = lines[line_index];
         let line_no = line_index + 1;
         let line = strip_comment(raw_line).trim().to_string();
         if line.is_empty() {
+            line_index += 1;
             continue;
         }
         if line.starts_with('[') {
@@ -1272,6 +1309,7 @@ fn parse_config(text: &str) -> Result<SayukiConfig> {
                 return Err(SayukiError::new(format!("{}: empty section", line_no)));
             }
             config.sections.entry(section.clone()).or_default();
+            line_index += 1;
             continue;
         }
         let Some((key, value)) = split_key_value(&line) else {
@@ -1290,6 +1328,8 @@ fn parse_config(text: &str) -> Result<SayukiConfig> {
         if key.is_empty() {
             return Err(SayukiError::new(format!("{}: empty key", line_no)));
         }
+        let (value, next_line_index) = collect_multiline_value(&lines, line_index, value.trim())
+            .map_err(|err| SayukiError::new(format!("{}: {}", line_no, err)))?;
         let parsed = parse_value(value.trim())
             .map_err(|err| SayukiError::new(format!("{}: {}", line_no, err)))?;
         config
@@ -1297,8 +1337,43 @@ fn parse_config(text: &str) -> Result<SayukiConfig> {
             .entry(section.clone())
             .or_default()
             .insert(key, parsed);
+        line_index = next_line_index;
     }
     Ok(config)
+}
+
+fn collect_multiline_value<'a>(
+    lines: &[&'a str],
+    start_index: usize,
+    value: &'a str,
+) -> std::result::Result<(String, usize), String> {
+    let Some(delimiter) = multiline_string_delimiter(value) else {
+        return Ok((value.to_string(), start_index + 1));
+    };
+    if value[delimiter.len()..].contains(delimiter) {
+        return Ok((value.to_string(), start_index + 1));
+    }
+    let mut collected = value.to_string();
+    let mut index = start_index + 1;
+    while index < lines.len() {
+        collected.push('\n');
+        collected.push_str(lines[index]);
+        if collected[delimiter.len()..].contains(delimiter) {
+            return Ok((collected, index + 1));
+        }
+        index += 1;
+    }
+    Err("unterminated multiline string".to_string())
+}
+
+fn multiline_string_delimiter(raw: &str) -> Option<&'static str> {
+    if raw.starts_with("\"\"\"") {
+        Some("\"\"\"")
+    } else if raw.starts_with("'''") {
+        Some("'''")
+    } else {
+        None
+    }
 }
 
 fn strip_comment(raw: &str) -> String {
@@ -1380,6 +1455,19 @@ fn parse_value(raw: &str) -> std::result::Result<ConfigValue, String> {
 }
 
 fn parse_string(raw: &str) -> std::result::Result<String, String> {
+    if let Some(delimiter) = multiline_string_delimiter(raw) {
+        if !raw.ends_with(delimiter) || raw.len() < delimiter.len() * 2 {
+            return Err("unterminated multiline string".to_string());
+        }
+        let mut inner = &raw[delimiter.len()..raw.len() - delimiter.len()];
+        if let Some(stripped) = inner.strip_prefix('\n') {
+            inner = stripped;
+        }
+        if delimiter == "'''" {
+            return Ok(inner.to_string());
+        }
+        return parse_escaped_string(inner);
+    }
     let quote = raw.chars().next().unwrap_or('"');
     if !matches!(quote, '"' | '\'') {
         return Err("expected string".to_string());
@@ -1391,6 +1479,10 @@ fn parse_string(raw: &str) -> std::result::Result<String, String> {
     if quote == '\'' {
         return Ok(inner.to_string());
     }
+    parse_escaped_string(inner)
+}
+
+fn parse_escaped_string(inner: &str) -> std::result::Result<String, String> {
     let mut out = String::new();
     let mut chars = inner.chars();
     while let Some(ch) = chars.next() {
@@ -1508,6 +1600,7 @@ mod tests {
 
             [ase]
             python = "python3"
+            setup = "source /opt/conda/etc/profile.d/conda.sh"
             script = "ase_bridge.py"
             result = "ase-result.xyz"
             energy_regex = "ASE_ENERGY=([-+0-9.]+)"
@@ -1582,6 +1675,7 @@ mod tests {
             output = "sampled.xyz"
             workdir = "sample-work"
             engine = "crest"
+            setup = "export SAMPLE_ROOT=/opt/sample"
             threads = 4
             charge = -1
             uhf = 2
@@ -1594,12 +1688,14 @@ mod tests {
 
             [ase_sample]
             python = "sh"
+            setup = "conda activate ase-sample"
             script = "ase_sampler.sh"
             output = "ase-sampled.xyz"
             args = "--nsteps 20"
 
             [crest]
             bin = "crest"
+            setup = "export CREST_HOME=/opt/crest"
             args = "--gfn2"
             input = "crest.toml"
             cinp = "constraints.inp"
@@ -1643,6 +1739,7 @@ mod tests {
         assert_eq!(run.mopac_title, "Sayuki MOPAC frame");
         assert_eq!(run.mopac_extra_lines, "SYMMETRY");
         assert_eq!(run.ase_python, "python3");
+        assert_eq!(run.ase_setup, "source /opt/conda/etc/profile.d/conda.sh");
         assert_eq!(run.ase_script, Some(PathBuf::from("ase_bridge.py")));
         assert_eq!(run.ase_result, "ase-result.xyz");
         assert_eq!(
@@ -1747,6 +1844,7 @@ mod tests {
         assert_eq!(sample.input_path, PathBuf::from("input.xyz"));
         assert_eq!(sample.output_path, PathBuf::from("sampled.xyz"));
         assert_eq!(sample.work_root, Some(PathBuf::from("sample-work")));
+        assert_eq!(sample.sample_setup, "export SAMPLE_ROOT=/opt/sample");
         assert_eq!(sample.threads, Some(4));
         assert_eq!(sample.charge, Some(-1));
         assert_eq!(sample.uhf, Some(2));
@@ -1762,12 +1860,15 @@ mod tests {
             Some(PathBuf::from("sample-rotamers.xyz"))
         );
         assert_eq!(sample.crest_bin, "crest");
+        assert_eq!(sample.crest_setup, "export CREST_HOME=/opt/crest");
         assert_eq!(sample.crest_args, "--gfn2");
         assert_eq!(sample.crest_input, Some(PathBuf::from("crest.toml")));
         assert_eq!(sample.crest_cinp, Some(PathBuf::from("constraints.inp")));
         assert_eq!(sample.crest_runtype.unwrap().as_str(), "v4");
         assert_eq!(sample.collect.as_str(), "both");
         assert_eq!(sample.ase_python, "sh");
+        assert_eq!(sample.ase_setup, "source /opt/conda/etc/profile.d/conda.sh");
+        assert_eq!(sample.ase_sample_setup, "conda activate ase-sample");
         assert_eq!(sample.ase_script, Some(PathBuf::from("ase_sampler.sh")));
         assert_eq!(sample.ase_sample_output, "ase-sampled.xyz");
         assert_eq!(sample.ase_args, "--nsteps 20");
@@ -1904,5 +2005,79 @@ mod tests {
             cfg.string("run", &["command"]).unwrap(),
             Some("echo # not a comment".to_string())
         );
+    }
+
+    #[test]
+    fn parses_multiline_setup_strings() {
+        let cfg = parse_config(
+            r#"
+            [run]
+            setup = '''
+            export SAYUKI_COMMON_HOME=/opt/sayuki-common
+            export PATH="$SAYUKI_COMMON_HOME/bin:$PATH"
+            '''
+
+            [orca]
+            setup = '''
+            export ORCA_HOME=/opt/orca-6
+            export PATH="$ORCA_HOME:$PATH"
+            export LD_LIBRARY_PATH="$ORCA_HOME:$LD_LIBRARY_PATH"
+            '''
+            bin = "$ORCA_HOME/orca"
+
+            [gaussian]
+            before_run = """
+            export GAUSSIAN_ROOT=/opt/gaussian
+            source "$GAUSSIAN_ROOT/g16/bsd/g16.profile"
+            """
+
+            [sample]
+            setup = '''
+            export SAMPLE_HOME=/opt/sample
+            '''
+
+            [crest]
+            setup = '''
+            export CREST_HOME=/opt/crest
+            '''
+
+            [ase_sample]
+            setup = '''
+            conda activate ase-cpu
+            '''
+            "#,
+        )
+        .unwrap();
+
+        let mut run = RunOptions::default();
+        cfg.apply_run(&mut run).unwrap();
+        assert!(run
+            .command_setup
+            .trim_start()
+            .starts_with("export SAYUKI_COMMON_HOME"));
+        assert!(run.command_setup.contains("$SAYUKI_COMMON_HOME/bin:$PATH"));
+        assert!(run.orca_setup.trim_start().starts_with("export ORCA_HOME"));
+        assert!(run.orca_setup.contains("LD_LIBRARY_PATH"));
+        assert_eq!(run.orca_bin, "$ORCA_HOME/orca");
+        assert!(run
+            .gaussian_setup
+            .trim_start()
+            .starts_with("export GAUSSIAN_ROOT"));
+        assert!(run.gaussian_setup.contains("g16.profile"));
+
+        let mut sample = SampleOptions::default();
+        cfg.apply_sample(&mut sample).unwrap();
+        assert!(sample
+            .sample_setup
+            .trim_start()
+            .starts_with("export SAMPLE_HOME"));
+        assert!(sample
+            .crest_setup
+            .trim_start()
+            .starts_with("export CREST_HOME"));
+        assert!(sample
+            .ase_sample_setup
+            .trim_start()
+            .starts_with("conda activate ase-cpu"));
     }
 }
