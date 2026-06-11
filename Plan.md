@@ -127,6 +127,8 @@ searchable by feature.
   - [x] Move `run` and backend section application into `src/config/run.rs`.
   - [x] Move `sample`, CREST, and ASE-MD section application into
     `src/config/sample.rs`.
+  - [x] Move `gentor` and `genmer` section application into
+    `src/config/generate.rs`.
 - [ ] Keep config aliases and precedence behavior unchanged.
 - [ ] Split `tests/cli_misc.rs` into init/project/stage/recipe/script/doctor
   test files.
