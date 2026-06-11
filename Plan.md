@@ -119,7 +119,7 @@ cargo run -- generate genmer --help
 Goal: separate config parsing/application concerns and make integration tests
 searchable by feature.
 
-- [ ] Split `src/config.rs` into parser, section application, resource mapping,
+- [x] Split `src/config.rs` into parser, section application, resource mapping,
   and compatibility validation modules.
   - [x] Move lightweight config syntax parsing into `src/config/parser.rs`.
   - [x] Move `[resources]` resolution and compatibility checks into
@@ -133,17 +133,17 @@ searchable by feature.
   - [x] Move `thermo` section application into `src/config/thermo.rs`.
   - [x] Move config value coercion and typed error formatting into
     `src/config/value.rs`.
-- [ ] Keep config aliases and precedence behavior unchanged.
+- [x] Keep config aliases and precedence behavior unchanged.
 - [x] Split `tests/cli_misc.rs` into init/project/stage/recipe/script/doctor
   test files.
-- [ ] Split `tests/cli_generate.rs` into gentor and genmer test files, with
+- [x] Split `tests/cli_generate.rs` into gentor and genmer test files, with
   shared fixtures in `tests/common`.
 
 Acceptance checks:
 
 ```bash
 cargo test --test cli_init --test cli_project --test cli_stage --test cli_recipe --test cli_script --test cli_doctor
-cargo test --test cli_generate
+cargo test --test cli_generate_gentor --test cli_generate_genmer
 cargo test
 ```
 
