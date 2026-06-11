@@ -699,6 +699,34 @@ fn cli_generate_genmer_keeps_fixed_fragment_in_place() {
 }
 
 #[test]
+fn cli_generate_genmer_uses_explicit_placement_center() {
+    let dir = temp_dir("cli-generate-genmer-placement-center");
+    fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();
+    fs::write(
+        dir.join("genmer.toml"),
+        "[genmer]\nfragments = [\"h.xyz\"]\nplacement_center = [10.0, 20.0, 30.0]\nmin_radius = 0.0\nmax_radius = 0.0\nbox_size = 4.0\nmin_distance = 0.0\ncount = 1\nseed = 31\noutput = \"traj.xyz\"\nreport = \"genmer-report.txt\"\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["generate", "genmer", "--config", "genmer.toml"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Placement center: 10.000000,20.000000,30.000000"));
+    assert!(stdout.contains("Placement radius: min=0, max=0"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("genmer_placement_center='10.000000,20.000000,30.000000'"));
+    assert!(traj.contains("H     10.0000000000    20.0000000000    30.0000000000"));
+    let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("placement_center: 10.000000,20.000000,30.000000"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_genmer_requires_fragments() {
     let dir = temp_dir("cli-generate-genmer-missing-fragments");
     let output = Command::new(bin())

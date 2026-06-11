@@ -239,6 +239,7 @@ pub struct GenmerOptions {
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
     pub fixed_fragment: Option<usize>,
+    pub placement_center: Option<[f64; 3]>,
     pub placement_min_radius: Option<f64>,
     pub placement_max_radius: Option<f64>,
     pub host_guest_min_distance: Option<f64>,
@@ -262,6 +263,7 @@ impl Default for GenmerOptions {
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
             fixed_fragment: None,
+            placement_center: None,
             placement_min_radius: None,
             placement_max_radius: None,
             host_guest_min_distance: None,
@@ -333,6 +335,7 @@ pub struct GenmerResult {
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
     pub fixed_fragment: Option<usize>,
+    pub placement_center: Option<[f64; 3]>,
     pub placement_min_radius: Option<f64>,
     pub placement_max_radius: Option<f64>,
     pub host_guest_min_distance: Option<f64>,
@@ -455,6 +458,33 @@ pub fn parse_genmer_pair_distance_spec(raw: &str) -> Result<Vec<GenmerPairDistan
         return Err(SayukiError::new("genmer pair distance spec is empty"));
     }
     Ok(rules)
+}
+
+pub fn parse_genmer_placement_center_spec(raw: &str) -> Result<[f64; 3]> {
+    let parts = raw
+        .replace([',', ';'], " ")
+        .split_whitespace()
+        .map(|part| {
+            part.parse::<f64>().map_err(|_| {
+                SayukiError::new(format!(
+                    "genmer placement center expects numeric x,y,z values, got {}",
+                    part
+                ))
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if parts.len() != 3 {
+        return Err(SayukiError::new(format!(
+            "genmer placement center expects exactly three coordinates, got {} value(s)",
+            parts.len()
+        )));
+    }
+    if parts.iter().any(|value| !value.is_finite()) {
+        return Err(SayukiError::new(
+            "genmer placement center coordinates must be finite numbers",
+        ));
+    }
+    Ok([parts[0], parts[1], parts[2]])
 }
 
 pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
@@ -754,6 +784,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         dedup_threshold: options.dedup_threshold,
         dedup_mode: options.dedup_mode,
         fixed_fragment: options.fixed_fragment,
+        placement_center: options.placement_center,
         placement_min_radius: options.placement_min_radius,
         placement_max_radius: options.placement_max_radius,
         host_guest_min_distance: options.host_guest_min_distance,
@@ -844,6 +875,13 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
                 .fixed_fragment
                 .map(|index| index.to_string())
                 .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "placement_center: {}",
+            result
+                .placement_center
+                .map(genmer_center_label)
+                .unwrap_or_else(|| "auto".to_string())
         ),
         format!(
             "dedup_threshold: {}",
@@ -981,6 +1019,13 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
         if min_radius > max_radius {
             return Err(SayukiError::new(
                 "--min-radius must be less than or equal to --max-radius",
+            ));
+        }
+    }
+    if let Some(center) = options.placement_center {
+        if center.iter().any(|value| !value.is_finite()) {
+            return Err(SayukiError::new(
+                "--placement-center coordinates must be finite numbers",
             ));
         }
     }
@@ -1151,10 +1196,12 @@ fn assemble_genmer_frame(
     let mut fragment_type_ids = Vec::new();
     let mut fragment_instance = 0usize;
     let half_box = options.box_size / 2.0;
-    let placement_origin = options
-        .fixed_fragment
-        .map(|index| fragments[index - 1].centroid)
-        .unwrap_or([0.0, 0.0, 0.0]);
+    let placement_origin = options.placement_center.unwrap_or_else(|| {
+        options
+            .fixed_fragment
+            .map(|index| fragments[index - 1].centroid)
+            .unwrap_or([0.0, 0.0, 0.0])
+    });
     for (fragment_type_index, fragment) in fragments.iter().enumerate() {
         for _ in 0..fragment.copies {
             fragment_instance += 1;
@@ -1460,6 +1507,10 @@ fn genmer_comment(
         .fixed_fragment
         .map(|index| format!(" genmer_fixed_fragment={}", index))
         .unwrap_or_default();
+    let center_comment = options
+        .placement_center
+        .map(|center| format!(" genmer_placement_center='{}'", genmer_center_label(center)))
+        .unwrap_or_default();
     let min_radius_comment = options
         .placement_min_radius
         .map(|radius| format!(" genmer_min_radius={:.6}", radius))
@@ -1493,7 +1544,7 @@ fn genmer_comment(
         )
     };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -1505,6 +1556,7 @@ fn genmer_comment(
         dedup_comment,
         dedup_mode_comment,
         fixed_comment,
+        center_comment,
         min_radius_comment,
         max_radius_comment,
         host_guest_min_comment,
@@ -1512,6 +1564,10 @@ fn genmer_comment(
         pair_min_comment,
         pair_max_comment
     )
+}
+
+fn genmer_center_label(center: [f64; 3]) -> String {
+    format!("{:.6},{:.6},{:.6}", center[0], center[1], center[2])
 }
 
 fn validate_torsion_combinations(options: &GentorOptions, torsion_count: usize) -> Result<()> {
@@ -2769,6 +2825,7 @@ mod tests {
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
             fixed_fragment: None,
+            placement_center: None,
             placement_min_radius: None,
             placement_max_radius: None,
             host_guest_min_distance: None,

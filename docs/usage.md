@@ -60,10 +60,10 @@ sayukiclus generate genmer \
 ```
 
 Complex coordination / SMARTS-level aromatic and rotor edge cases, richer
-`genmer` placement controls, and symmetry-aware assembly deduplication are
+multi-host `genmer` placement controls, and symmetry-aware assembly deduplication are
 still separate future work. For host/guest or other selected fragment pairs,
-`genmer` can already keep one fragment fixed, place guests in a centroid shell,
-and constrain nearest fragment-pair distances.
+`genmer` can already keep one fragment fixed, use an explicit placement center,
+place guests in a centroid shell, and constrain nearest fragment-pair distances.
 
 ## isostat
 

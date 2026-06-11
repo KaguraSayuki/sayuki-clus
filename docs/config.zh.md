@@ -290,8 +290,9 @@ array 任务生效。
 | `seed` | 无 | 随机种子。 |
 | `box_size` | `box` | 随机放置立方盒边长。 |
 | `fixed_fragment` | `fixed_fragment_index`, `host_fragment`, `host` | 固定输入坐标的 1-based fragment type。 |
-| `min_radius` | `placement_min_radius`, `shell_min_radius` | 非固定片段质心到 origin 或 fixed fragment 的最小距离。 |
-| `max_radius` | `placement_max_radius`, `shell_max_radius` | 非固定片段质心到 origin 或 fixed fragment 的最大距离。 |
+| `placement_center` | `center`, `origin`, `placement_origin`, `shell_center` | 随机盒/球壳放置中心，接受 `x,y,z` 字符串或三元素数组。 |
+| `min_radius` | `placement_min_radius`, `shell_min_radius` | 非固定片段质心到放置中心的最小距离。 |
+| `max_radius` | `placement_max_radius`, `shell_max_radius` | 非固定片段质心到放置中心的最大距离。 |
 | `host_guest_min_distance` | `host_guest_min_dist`, `host_guest_min`, `host_min_distance`, `guest_min_distance` | fixed host 与每个非固定 guest copy 的最近原子距离下限；需要 `fixed_fragment`。 |
 | `host_guest_max_distance` | `host_guest_max_dist`, `host_guest_max`, `host_max_distance`, `guest_max_distance` | fixed host 与每个非固定 guest copy 的最近原子距离上限；需要 `fixed_fragment`。 |
 | `pair_min_distances` | `pair_min_distance`, `fragment_pair_min_distances`, `fragment_pair_min_distance` | fragment-type pair 下限，例如 `["1-2:1.5"]`；每个 pair instance 的最近原子距离必须不小于该值。 |

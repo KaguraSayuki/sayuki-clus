@@ -88,6 +88,7 @@ sayukiclus generate gentor \
 - [x] 每个片段的数量：`--copies`。
 - [x] 第一版盒子和球壳距离范围：`--box-size`、`--min-radius`、
   `--max-radius`。
+- [x] 第一版显式放置中心：`--placement-center` / `[genmer].placement_center`。
 - [x] 第一版主体固定规则：`--fixed-fragment` / `host_fragment` 固定一个
   1-based fragment type 的单个 copy。
 - [x] 第一版立方盒边长：`--box-size`。
@@ -109,6 +110,8 @@ sayukiclus generate gentor \
 - [x] 可选中心片段固定，其余片段围绕 fixed fragment 质心随机放置。
 - [x] 可选球壳放置：非固定片段质心可限制在 origin/fixed host 周围的
   `min_radius..max_radius`。
+- [x] 可选显式放置中心：随机盒和球壳可围绕用户给出的 `x,y,z` 中心，
+  而不是只能围绕 origin 或 fixed host 质心。
 - [x] 第一版 host/guest 最近原子距离窗口：`--host-guest-min-distance` /
   `--host-guest-max-distance` 约束每个 guest copy 与 fixed host 的最近接触范围。
 - [x] 第一版 fragment-type pair 最近原子距离窗口：`--pair-min-distance` /

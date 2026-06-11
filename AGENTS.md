@@ -214,13 +214,14 @@ debugging aids, or wrapper internals.
   fingerprints by fragment-type pairs for multi-component deduplication.
   `--fixed-fragment` keeps one 1-based fragment
   type fixed in its input coordinates while placing the remaining fragments
-  around its centroid; `--min-radius` / `--max-radius` constrain non-fixed
-  fragment centroids to a shell around the origin or fixed host.
+  around its centroid; `--placement-center` can explicitly choose the random
+  cube or shell center; `--min-radius` / `--max-radius` constrain non-fixed
+  fragment centroids to a shell around the active placement center.
   `--host-guest-min-distance` / `--host-guest-max-distance` constrain each
   guest copy's nearest atom-atom distance to the fixed host.
   `--pair-min-distance I-J:A` / `--pair-max-distance I-J:A` add first
   fragment-type-pair nearest-distance windows. Multi-host rules, richer
-  pair-specific regions, symmetry-aware deduplication, and assembly controls
+  pair-specific regions, stronger symmetry-aware deduplication, and assembly controls
   remain deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
@@ -381,12 +382,12 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   rotor filtering, first-pass metal-ligand/aromatic boundary guards, and
   optional light duplicate filtering, plus include/exclude filters for
   auto-detected central bonds; a first `genmer` assembler exists with optional
-  light assembly duplicate filtering, one-fragment fixed-host placement, and
-  shell-radius placement plus first host/guest and fragment-pair
-  nearest-distance windows. It also has a first fragment-type-aware assembly
-  dedup mode.
+  light assembly duplicate filtering, one-fragment fixed-host placement,
+  explicit placement centers, and shell-radius placement plus first host/guest
+  and fragment-pair nearest-distance windows. It also has a first
+  fragment-type-aware assembly dedup mode.
   Complex metal coordination / SMARTS-level rotor edge cases, richer genmer
-  placement controls, and symmetry-aware deduplication should stay in generator
+  multi-host/pair-specific placement controls, and symmetry-aware deduplication should stay in generator
   modules with their own design docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
   constants, energy windows, and constrained-search warnings from the official
