@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 mod parse;
+mod rng;
 
 pub use parse::{
     parse_bond_spec, parse_genmer_acceptance_quota_spec, parse_genmer_centroid_region_spec,
@@ -16,6 +17,7 @@ pub use parse::{
     parse_genmer_region_requirement_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
     parse_torsion_spec,
 };
+use rng::DeterministicRng;
 
 const BOND_SCALE: f64 = 1.25;
 const AXIS_EPSILON: f64 = 1.0e-10;
@@ -5184,43 +5186,6 @@ fn norm(vector: [f64; 3]) -> f64 {
 fn normalize_vector(vector: [f64; 3]) -> [f64; 3] {
     let length = norm(vector);
     [vector[0] / length, vector[1] / length, vector[2] / length]
-}
-
-struct DeterministicRng {
-    state: u64,
-}
-
-impl DeterministicRng {
-    fn new(seed: u64) -> Self {
-        let state = if seed == 0 {
-            0x9e37_79b9_7f4a_7c15
-        } else {
-            seed
-        };
-        Self { state }
-    }
-
-    fn next_u64(&mut self) -> u64 {
-        let mut x = self.state;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.state = x;
-        x
-    }
-
-    fn next_usize(&mut self, upper: usize) -> usize {
-        (self.next_u64() % upper as u64) as usize
-    }
-
-    fn next_f64(&mut self) -> f64 {
-        let value = self.next_u64() >> 11;
-        value as f64 / ((1u64 << 53) as f64)
-    }
-
-    fn next_range(&mut self, min: f64, max: f64) -> f64 {
-        min + (max - min) * self.next_f64()
-    }
 }
 
 #[cfg(test)]
