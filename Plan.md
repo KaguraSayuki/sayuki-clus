@@ -99,10 +99,10 @@ helpers without changing public entry points.
   `src/generate/fingerprint.rs`.
 - [x] Move gentor parsing, validation, rotor detection, frame generation, and
   reporting into `src/generate/gentor.rs` plus small helper modules.
-- [ ] Move genmer parsing, validation, placement, region checks, dedup, quotas,
+- [x] Move genmer parsing, validation, placement, region checks, dedup, quotas,
   diagnostics, and reporting into `src/generate/genmer.rs` plus small helper
   modules.
-- [ ] Move shared geometry, bonding, fingerprint, vector, and deterministic RNG
+- [x] Move shared geometry, bonding, fingerprint, vector, and deterministic RNG
   helpers into focused internal modules.
 
 Acceptance checks:
