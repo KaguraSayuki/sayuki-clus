@@ -1,6 +1,6 @@
 # SayukiClus 路线图
 
-更新日期：2026-06-10。
+更新日期：2026-06-11。
 
 本文件是 SayukiClus 的当前决策源。下一阶段目标不是复刻 Molclus 的全部习惯，
 而是把 Molclus 值得保留的“把多程序生产流程串起来”的能力，改造成 SayukiClus
@@ -12,13 +12,13 @@
 traj.xyz/input.xyz -> sample/run -> isomers.xyz/sampled.xyz -> isostat -> cluster.xyz
 ```
 
-v0.3 主线要把它提升为：
+v0.4 alpha 主线已经把它提升为：
 
 ```text
 sayuki.project.toml -> stage list/plan/run/submit/collect -> final report
 ```
 
-## v0.3 设计原则
+## v0.4 alpha 设计原则
 
 - [x] 保留 Molclus 精髓：一条命令链串起 CREST/xTB/Gaussian/ORCA/Shermo-like
   热化学和 CREGEN-like 后处理。
@@ -65,7 +65,7 @@ sayuki.project.toml -> stage list/plan/run/submit/collect -> final report
 - [x] 文档已建立：CLI/config/user guide/backends/server validation/Molclus gap/
   thermochemistry/Shermo comparison/generator design。
 
-## v0.3 短期目标
+## v0.4 alpha 已完成目标
 
 ### P0：重写路线图并固定产品方向
 
@@ -237,7 +237,7 @@ sayukiclus stage collect gaussian-optfreq
   阶段自动追加 `--scheduler-submit`，之后仍用 `stage collect` 收集。
 - [x] 不改变底层 `run` 的恢复语义。
 
-## v0.3 后续功能 Backlog
+## v0.4 后续功能 Backlog
 
 ### CREST / CREGEN
 
@@ -399,7 +399,7 @@ cargo test
 
 - [x] 新功能先落在 `dev`。
 - [x] `main` 保持稳定 release 分支。
-- [x] v0.3 project/stage UX 已在 `dev` 经用户确认，准备作为
-  `v0.3.0-alpha.1` 合入 `main` 并发布 prerelease。
+- [x] v0.4 alpha release scope 已在 `dev` 经用户确认，准备作为
+  `v0.4.0-alpha.1` 合入 `main` 并发布 prerelease。
 - [ ] 发布包继续面向 Linux/POSIX 服务器；Windows wrapper 暂不做。
 - [x] 删除旧 `reference/python/` 原型；Python 只保留外部桥接示例，不再作为第二套实现。

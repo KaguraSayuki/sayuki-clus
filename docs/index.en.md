@@ -28,14 +28,16 @@ reviewed together with code.
 
 ## Current Alpha Scope
 
-`v0.3.0-alpha.1` is a published prerelease for config-first project workflows,
-server smoke tests, and small production-route trials. It includes
-`project init` / `stage` entry points, Slurm/PBS dispatch, CREST/xTB sampling,
-the Gaussian optfreq + ORCA single-point + `thermo combine` standard route,
-`gentor`/`genmer` generator MVPs, ASE CPU bridge support, and multiline
-`setup` snippets for account-specific program environments. The next targets
-are deeper CREST/CREGEN analysis, remaining generator controls, deferred real
-MAPLE validation on a suitable target, and real PBS validation.
+`v0.4.0-alpha.1` is the current prerelease for config-first project workflows,
+server smoke tests, generator seed preparation, MLFF adapters, and small
+production-route trials. It includes `project init` / `stage` entry points,
+Slurm/PBS dispatch, CREST/xTB sampling, the Gaussian optfreq + ORCA
+single-point + `thermo combine` standard route, first MAPLE CLI preset support,
+current-scope `gentor`/`genmer` controls, ASE CPU bridge support, concentration
+standard states, `thermo ensemble`, and multiline `setup` snippets for
+account-specific program environments. Deferred work includes real MAPLE
+validation on a suitable target, real PBS validation, and the planned internal
+refactor.
 
 ## File Conventions
 
@@ -63,7 +65,7 @@ mainly for one-off overrides, smoke tests, debugging, and wrapper internals.
 
 - [Plan](../Plan.md) tracks checked roadmap items.
 - [Agent Notes](../AGENTS.md) records implementation conventions.
-- [Release Notes](releases/v0.3.0-alpha.1.md) describe the current prerelease.
+- [Release Notes](releases/v0.4.0-alpha.1.md) describe the current prerelease.
 - [Generator Design](generator-design.zh.md) records current and deferred
   generator boundaries.
 - [Thermochemistry Interop](thermochemistry-interop.zh.md) records the current

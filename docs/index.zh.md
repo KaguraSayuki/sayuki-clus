@@ -22,12 +22,14 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 
 ## 当前 Alpha 范围
 
-`v0.3.0-alpha.1` 是已发布的 prerelease，用于配置优先项目工作流、服务器 smoke
-test 和小体系生产路线试跑。它已经包含 `project init` / `stage` 项目入口、
-Slurm/PBS 调度、CREST/xTB 采样、Gaussian optfreq + ORCA single-point +
-`thermo combine` 标准路线、`gentor`/`genmer` 生成器 MVP、ASE CPU bridge，以及
-面向不同账号软件路径的多行 `setup` 环境片段。下一阶段会继续打磨 CREST/CREGEN
-深层分析、剩余 generator 控制、等待合适目标环境的真实 MAPLE 验证和真实 PBS 验证。
+`v0.4.0-alpha.1` 是当前 prerelease，用于配置优先项目工作流、服务器 smoke
+test、初始结构种子生成、MLFF adapter 和小体系生产路线试跑。它已经包含
+`project init` / `stage` 项目入口、Slurm/PBS 调度、CREST/xTB 采样、
+Gaussian optfreq + ORCA single-point + `thermo combine` 标准路线、第一版
+MAPLE CLI preset、当前 release scope 的 `gentor`/`genmer` 控制、ASE CPU
+bridge、浓度标准态、`thermo ensemble`，以及面向不同账号软件路径的多行
+`setup` 环境片段。后续暂缓项包括等待合适目标环境的真实 MAPLE 验证、真实 PBS
+验证，以及计划中的内部大重构。
 
 ## 文件约定
 
@@ -53,7 +55,7 @@ Slurm/PBS 调度、CREST/xTB 采样、Gaussian optfreq + ORCA single-point +
 
 - [Plan](../Plan.md) 记录路线图和已完成事项。
 - [AGENTS](../AGENTS.md) 记录实现约定。
-- [Release Notes](releases/v0.3.0-alpha.1.md) 记录当前 prerelease。
+- [Release Notes](releases/v0.4.0-alpha.1.md) 记录当前 prerelease。
 - [gentor/genmer 设计草案](generator-design.zh.md) 记录当前和未来生成器边界。
 - [热化学互操作设计草案](thermochemistry-interop.zh.md) 记录当前
   ORCA/Gaussian RRHO/qRRHO 回写路径和剩余 Shermo/free-energy 边界。
