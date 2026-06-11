@@ -53,4 +53,22 @@ EOF
   --workdir "$tmp/work" \
   >/dev/null
 
+"$bin" run \
+  -i "$tmp/traj.xyz" \
+  -o "$tmp/maple-isomers.xyz" \
+  --backend maple \
+  --maple-bin "sh -c 'cp input.xyz maple_opt.xyz && printf \"Energy: -1.234\\n\" > maple.out' sh" \
+  --maple-model ani2x \
+  --maple-task opt \
+  --maple-device cpu \
+  --maple-opt-method lbfgs \
+  --maple-opt-level medium \
+  --workdir "$tmp/maple-work" \
+  -q
+
+test -s "$tmp/maple-isomers.xyz"
+grep -q 'E=-1.234' "$tmp/maple-isomers.xyz"
+grep -q '^#model=ani2x' "$tmp/maple-work/frame_000001/maple.inp"
+test -s "$tmp/maple-work/frame_000001/maple_opt.xyz"
+
 echo "SayukiClus release smoke test passed."

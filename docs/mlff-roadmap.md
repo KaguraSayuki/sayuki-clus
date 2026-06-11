@@ -148,7 +148,8 @@ generation separate from per-frame optimization while still feeding the same
   a MAPLE installation.
 - [x] Document CPU-only conda server setup in `docs/server-validation.*`.
 - [ ] Document GPU-specific MLFF setup after a GPU target is available.
-- [ ] Run fake-backend smoke tests on the no-Rust Linux release binary.
+- [x] Run fake-backend smoke tests on the no-Rust Linux release binary,
+  including a fake MAPLE CLI optimization path.
 - [x] Run real ASE smoke tests on `sayuki`.
 - [ ] Run real MAPLE CLI smoke tests on a server or workstation with MAPLE
   installed.

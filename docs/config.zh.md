@@ -317,7 +317,7 @@ array 任务生效。
 | --- | --- | --- |
 | `input` | `input_path` | 输入 multi-frame XYZ。 |
 | `output` | `output_path` | 收集后的输出 XYZ。 |
-| `backend` | 无 | `generic`, `xtb`, `orca`, `gaussian`, `mopac`, `ase`, `openbabel`。 |
+| `backend` | 无 | `generic`, `xtb`, `orca`, `gaussian`, `mopac`, `ase`, `maple`, `openbabel`。 |
 | `command` | `command_template` | 通用 shell 命令模板。 |
 | `setup` | `before_run` | 每个 frame 命令前执行的 shell 片段，适合所有后端共享的环境变量。 |
 | `result_xyz` | `result` | 每个 frame 目录中的结果 XYZ。 |

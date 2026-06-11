@@ -337,7 +337,7 @@ Controls `sayukiclus run` and `workflow --source run`.
 | --- | --- | --- |
 | `input` | `input_path` | Input multi-frame XYZ. |
 | `output` | `output_path` | Collected output XYZ. |
-| `backend` | none | `generic`, `xtb`, `orca`, `gaussian`, `mopac`, `ase`, or `openbabel`. |
+| `backend` | none | `generic`, `xtb`, `orca`, `gaussian`, `mopac`, `ase`, `maple`, or `openbabel`. |
 | `command` | `command_template` | Generic shell command template. |
 | `setup` | `before_run` | Shell snippet executed before each frame command, useful for environment shared by all backends. |
 | `result_xyz` | `result` | Result XYZ expected in each frame directory. |
