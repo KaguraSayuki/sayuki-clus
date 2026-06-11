@@ -18,6 +18,11 @@ const HARTREE_KCAL_MOL: f64 = 627.509_474_063_1;
 const WAVENUMBER_TO_KELVIN: f64 = 1.438_776_877_503_933_8;
 const SPEED_OF_LIGHT: f64 = 299_792_458.0;
 
+// The thermo module is a first independent RRHO/qRRHO subset, not a full
+// Shermo clone. It owns log parsing, low-frequency damping, scale factors,
+// standard-state corrections, and XYZ comment provenance; backend runners only
+// provide staged frequency logs and geometries. Keep new engines explicit
+// here so final `G=` labels remain traceable by `isostat --energy-key G`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThermoEngine {
     Orca,
@@ -108,6 +113,10 @@ pub fn parse_thermo_standard_state(raw: &str) -> Result<ThermoStandardState> {
 pub fn parse_thermo_standard_state_setting(
     raw: &str,
 ) -> Result<(ThermoStandardState, Option<f64>)> {
+    // Accept compact aliases because config files are often copied between gas
+    // and solution workflows. Returning concentration separately keeps the
+    // selected standard-state semantic explicit while still supporting
+    // one-token forms such as `1M` or `0.1M`.
     let normalized = raw
         .trim()
         .to_ascii_lowercase()

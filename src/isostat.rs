@@ -43,6 +43,10 @@ pub fn parse_atom_exclusion(raw: &str) -> Result<Vec<usize>> {
 }
 
 pub fn parse_dihedral_selection(raw: &str) -> Result<Vec<DihedralSpec>> {
+    // CLI/config dihedral specs are 1-based because users copy atom labels from
+    // molecular viewers and XYZ files. DihedralSpec normalizes to 0-based
+    // indices at construction time so PCA feature generation can stay purely
+    // array-index based.
     let normalized = raw.replace([',', ':', ';'], " ");
     let mut dihedrals = Vec::new();
     for item in normalized.split_whitespace() {

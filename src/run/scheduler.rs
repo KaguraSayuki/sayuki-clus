@@ -4,6 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+// Scheduler support is intentionally a planning layer around the same per-frame
+// worker path used by local execution. Generated Slurm/PBS scripts should only
+// set resources and call `sayukiclus run-worker`; backend chemistry, input
+// rendering, energy parsing, resume, and collection stay in the normal run
+// machinery so local, prepare/submit, and collect flows cannot drift apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunScheduler {
     Local,
@@ -89,6 +94,11 @@ pub(crate) fn backend_parallelism(options: &RunOptions) -> usize {
     }
 }
 
+// `cpus_per_task` defaults to backend parallelism because most backends expose
+// their own thread/process knob (xTB --parallel, Gaussian %NProcShared, ORCA
+// %pal). If the user sets scheduler CPUs explicitly, it must be at least the
+// backend parallelism; otherwise a submitted job would ask the scheduler for
+// fewer CPUs than the generated backend input intends to consume.
 pub(crate) fn effective_cpus_per_task(options: &RunOptions) -> Result<usize> {
     let inferred = backend_parallelism(options);
     let cpus = options.scheduler_cpus_per_task.unwrap_or(inferred).max(1);

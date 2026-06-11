@@ -45,11 +45,37 @@ debugging aids, or wrapper internals.
 - `src/sample.rs`: standalone sampling command planning, subprocess execution,
   CREST conformer/rotamer collection, and ASE-MD sample collection. Keep
   engine-specific logic in `src/sample/` modules.
-- `src/generate.rs`: standalone initial-structure generators. Keep Molclus
-  `gentor`/`genmer` parity work here or in `src/generate/` submodules, not in
-  `run.rs`, `sample.rs`, or backend adapters.
-- `src/config.rs`: lightweight `sayuki.toml` reader and config-to-options
-  mapping. Keep it dependency-free unless a stronger TOML need clearly appears.
+- `src/main.rs`: thin binary entrypoint for top-level dispatch, error printing,
+  and process exit.
+- `src/cli/`: hand-written CLI parsing, help text, command execution wrappers,
+  writer commands, and project-doctor plumbing. Keep parser compatibility
+  comments close to the command modules; do not introduce `clap` during the
+  current refactor track.
+- `src/generate.rs`: public generator option/spec/result types and re-exports.
+  Keep Molclus `gentor`/`genmer` parity work in `src/generate/` submodules,
+  not in `run.rs`, `sample.rs`, or backend adapters.
+- `src/generate/gentor.rs`: torsion-based generation, auto-rotor perception,
+  collision/dedup rejection, and gentor reports.
+- `src/generate/genmer.rs`: fragment assembly, host/guest regions,
+  pair-distance constraints, quotas, dedup modes, diagnostics, and genmer
+  reports.
+- `src/generate/geometry.rs`, `bonding.rs`, `chemistry.rs`,
+  `fingerprint.rs`, `rng.rs`, `parse.rs`, and `report_io.rs`: shared generator
+  internals. Keep comments on 0-based internal indices vs 1-based user labels,
+  deterministic RNG, bonding cutoffs, and approximation limits.
+- `src/config.rs`: lightweight `SayukiConfig` entrypoint, config section/key
+  lookup, typed accessors, and workflow/isostat path getters. Keep it
+  dependency-free unless a stronger TOML need clearly appears.
+- `src/config/parser.rs`: dependency-free syntax parser for the current
+  `sayuki.toml` subset.
+- `src/config/value.rs`: conversion from parser values into typed accessors and
+  consistent config type errors.
+- `src/config/resources.rs`: `[resources]` precedence and compatibility
+  checks against backend-native and scheduler-native resource keys.
+- `src/config/run.rs`, `sample.rs`, `generate.rs`, `isostat.rs`, and
+  `thermo.rs`: section-to-options application for each feature surface. Keep
+  aliases and precedence behavior stable unless a user-facing migration is
+  intentional and documented.
 - Keep new backend-specific logic out of `src/run.rs` unless it is part of the
   generic scheduler.
 - `docs/backend-research.md`: notes from official xTB/CREST docs and the
@@ -537,13 +563,23 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 
 Integration tests are split by CLI surface:
 
+- `tests/cli_init.rs`: version and `init` behavior.
+- `tests/cli_project.rs`: `project init` templates.
+- `tests/cli_stage.rs`: project stage list/dry-run/run/retry/submit/collect.
+- `tests/cli_doctor.rs`: project and backend doctor checks.
+- `tests/cli_recipe.rs`: recipe listing/writing and recipe dry-runs.
+- `tests/cli_script.rs`: script wrapper generation.
 - `tests/cli_isostat.rs`: `isostat` sorting/report behavior.
-- `tests/cli_generate.rs`: `generate gentor` behavior.
+- `tests/cli_generate_gentor.rs`: `generate gentor` behavior.
+- `tests/cli_generate_genmer.rs`: `generate genmer` behavior.
 - `tests/cli_run.rs`: `run` and runner backend presets.
 - `tests/cli_sample.rs`: CREST-style `sample` behavior.
 - `tests/cli_sample_ase.rs`: ASE-MD sampling bridge behavior.
 - `tests/cli_workflow.rs`: `workflow` source pipelines.
-- `tests/cli_misc.rs`: version and doctor checks.
+
+Shared integration-test helpers live in `tests/common/`. Generator XYZ fixtures
+live in `tests/common/generate.rs`; keep fixture-only `allow(dead_code)` scoped
+there because each integration target compiles its own copy of `tests/common`.
 
 Before committing Rust changes, run:
 

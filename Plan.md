@@ -149,12 +149,12 @@ cargo test
 
 ## Phase R4: Documentation And Maintenance Notes
 
-- [ ] Update `AGENTS.md` after the new module layout stabilizes.
-- [ ] Update `docs/cli-reference.*.md` only if user-facing command help changes.
-- [ ] Add maintenance comments for module boundaries, compatibility constraints,
+- [x] Update `AGENTS.md` after the new module layout stabilizes.
+- [x] Update `docs/cli-reference.*.md` only if user-facing command help changes.
+- [x] Add maintenance comments for module boundaries, compatibility constraints,
   important algorithms, chemistry/thermo assumptions, scheduler lifecycle, and
   test fixtures.
-- [ ] Keep archived roadmaps under `docs/archive/`; do not let historical
+- [x] Keep archived roadmaps under `docs/archive/`; do not let historical
   completed checklists grow back into the active `Plan.md`.
 
 ## Deferred, Not Current Blockers
