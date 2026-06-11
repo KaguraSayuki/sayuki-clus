@@ -315,8 +315,8 @@ sayukiclus stage collect gaussian-optfreq
     等价标签，并在 `dedup-mode symmetry` 中使用 site-local 指纹。
   - [ ] 更强片段内部对称、同构装配和 binding-site 等价性处理。
 - [ ] `genmer` 大体系输出数量控制和诊断。
-  - [ ] acceptance quotas：按 fragment type、region 或距离窗口限制 accepted frame
-    配额/上限。
+  - [x] acceptance quotas：第一版支持按 all、fragment type/label 和
+    host/guest region index/label 限制 accepted frame 配额。
   - [ ] rejection diagnostics：细分碰撞、host/guest、pair、region、dedup 等拒绝原因。
   - [ ] adaptive attempt hints：根据拒绝比例提示应放宽的参数或增加 attempts。
 - [x] generator 支持 `--config` 和项目 stage，`doctor --project` 可检查

@@ -343,6 +343,8 @@ filters around each selected center, and `--host-guest-plane-normal` /
 `--host-guest-region-label I:LABEL` can mark explicit `--host-guest-region`
 entries as equivalent binding sites; `--dedup-mode symmetry` then compares
 matching guests with site-local atom-distance signatures for same-label regions.
+`--acceptance-quota KEY=N` limits how many accepted frames can match a category
+such as `all`, `fragment:1`, `fragment:guest`, `region:1`, or `region:pocket`.
 `--host-guest-hosts` and `--host-guest-guests` can narrow those
 host/guest rules to selected fixed-host or non-fixed-guest fragment types. `--pair-min-distance` and
 `--pair-max-distance` generalize that idea to any fragment-type pair such as
@@ -418,6 +420,7 @@ sayukiclus generate genmer \
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Remove equivalent or near-duplicate random assemblies quickly; disable it when you want more raw random seeds. |
 | `--dedup-mode <MODE>` | `distance` | Distance-fingerprint mode: `distance` for global sorting, `fragment` for fragment-type-pair grouping, `centroid` for fragment-centroid topology, or `symmetry` for copy-pair atom-distance signatures. | Use `fragment` for multi-component clusters, `centroid` when rigid-fragment orientation should not create a distinct seed, and `symmetry` when atom order/copy exchange should be ignored but orientation should still matter. |
 | `--fragment-label <I:LABEL>` | off | Treat same-label fragment types as equivalent in `fragment`, `centroid`, and `symmetry` dedup modes. | Use for user-declared equivalent guests, sites, or fragment types before full isomorphism support. |
+| `--acceptance-quota <KEY=N>` | off | Limit accepted frames matching `all`, `fragment:<I|LABEL>`, `region:<I|LABEL>`, or `site:<LABEL>`; repeat for multiple quotas. | Balance several fragment/site classes instead of letting the first easy class fill all requested frames. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase for dense or many-copy assemblies. |
 | `--report <PATH>` | none | Write an assembly report with fragments, copies, attempts, and accepted frames. | Recommended for reproducible production inputs. |
 | `--dry-run` | false | Validate and plan without writing output. | Check fragment files and counts. |

@@ -314,6 +314,8 @@ fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host
 `--host-guest-plane-normal` / `--host-guest-plane-side` 增加第一版单侧半空间过滤。
 `--host-guest-region-label I:LABEL` 可把显式 `--host-guest-region` 标成等价 binding
 site；`--dedup-mode symmetry` 会对同标签 region 中的 guest 使用 site-local 原子距离签名。
+`--acceptance-quota KEY=N` 可限制某类候选最多接受多少帧，例如 `all`、
+`fragment:1`、`fragment:guest`、`region:1` 或 `region:pocket`。
 `--host-guest-hosts` 和
 `--host-guest-guests` 可把这些 host/guest 规则收窄到指定 fixed-host 或
 non-fixed-guest fragment type。`--pair-min-distance` 和 `--pair-max-distance` 可把同样的最近距离窗口推广到任意
@@ -381,6 +383,7 @@ sayukiclus generate genmer \
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
 | `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按 fragment type pair 分组，`centroid` 为片段质心拓扑，`symmetry` 为 copy-pair 原子距离签名。 | 多组分团簇中，不希望不同片段类型互换时使用 `fragment`；希望忽略刚体片段取向时使用 `centroid`；希望忽略 atom order/copy 交换但保留取向差异时使用 `symmetry`。 |
 | `--fragment-label <I:LABEL>` | 关闭 | 让相同标签的 fragment type 在 `fragment`、`centroid` 和 `symmetry` 去重模式中按同一身份处理。 | 完整 isomorphism 支持前，用于声明等价 guest、位点或 fragment type。 |
+| `--acceptance-quota <KEY=N>` | 关闭 | 限制匹配 `all`、`fragment:<I|LABEL>`、`region:<I|LABEL>` 或 `site:<LABEL>` 的 accepted frame 数；可重复。 | 平衡多个 fragment/site 类别，避免最容易生成的一类占满所有 frame。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 高密度或多复制数装配时增加。 |
 | `--report <PATH>` | 无 | 写入 fragment、copies、尝试次数和 accepted frame。 | 正式可复现输入建议开启。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 fragment 文件和数量。 |

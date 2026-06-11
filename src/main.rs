@@ -3,13 +3,14 @@ use sayuki_clus::doctor::{
     doctor_table, run_doctor, strict_result, CheckStatus, DoctorCheck, DoctorOptions,
 };
 use sayuki_clus::generate::{
-    genmer_report_text, gentor_report_text, parse_bond_spec, parse_genmer_centroid_region_spec,
-    parse_genmer_distance_window_spec, parse_genmer_fixed_fragment_spec,
-    parse_genmer_fragment_label_spec, parse_genmer_pair_distance_spec,
-    parse_genmer_pair_distance_window_spec, parse_genmer_placement_center_spec,
-    parse_genmer_placement_centers_spec, parse_genmer_region_label_spec, parse_gentor_atom_spec,
-    parse_gentor_bond_pattern_spec, parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode,
-    GenmerFragment, GenmerOptions, GenmerPlaneSide, GentorOptions, RotorMode,
+    genmer_report_text, gentor_report_text, parse_bond_spec, parse_genmer_acceptance_quota_spec,
+    parse_genmer_centroid_region_spec, parse_genmer_distance_window_spec,
+    parse_genmer_fixed_fragment_spec, parse_genmer_fragment_label_spec,
+    parse_genmer_pair_distance_spec, parse_genmer_pair_distance_window_spec,
+    parse_genmer_placement_center_spec, parse_genmer_placement_centers_spec,
+    parse_genmer_region_label_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
+    parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions,
+    GenmerPlaneSide, GentorOptions, RotorMode,
 };
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
@@ -215,6 +216,7 @@ fn print_genmer_help() {
             "      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n",
             "      --dedup-mode <MODE>         Dedup fingerprint mode: distance, fragment, centroid, or symmetry [default: distance]\n",
             "      --fragment-label <I:LABEL> Treat same-label fragment types as equivalent in fragment/centroid/symmetry dedup\n",
+            "      --acceptance-quota <KEY=N> Limit accepted frames for all, fragment:<I|LABEL>, or region:<I|LABEL>\n",
             "      --max-attempts <N>          Maximum random attempts [default: count * 100]\n",
             "      --report <PATH>             Write an assembly report\n",
             "      --dry-run                   Validate and plan without writing output\n",
@@ -2267,6 +2269,18 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                         "--fragment-label",
                     )?)?)
             }
+            "--acceptance-quota"
+            | "--acceptance-quotas"
+            | "--accepted-quota"
+            | "--accepted-quotas"
+            | "--quota"
+            | "--quotas" => options
+                .acceptance_quotas
+                .extend(parse_genmer_acceptance_quota_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--acceptance-quota",
+                )?)?),
             "--fixed-fragment" | "--host-fragment" | "--fixed-host" => {
                 options.fixed_fragment = Some(parse_usize(
                     &parse_value(args, &mut index, "--fixed-fragment")?,
@@ -3516,6 +3530,9 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                         "Host-guest region labels: {}",
                         result.host_guest_region_labels.len()
                     );
+                }
+                if !result.acceptance_quotas.is_empty() {
+                    println!("Acceptance quotas: {}", result.acceptance_quotas.len());
                 }
                 if result.placement_min_radius.is_some() || result.placement_max_radius.is_some() {
                     println!(

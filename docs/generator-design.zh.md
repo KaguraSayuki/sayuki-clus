@@ -165,6 +165,8 @@ sayukiclus generate gentor \
   copy 的原子距离签名，忽略同种 copy 交换和简单 atom order 对称。
 - [x] 第一版 binding-site equivalence dedup：`--host-guest-region-label I:LABEL`
   可声明显式 host/guest region 等价标签，`symmetry` 去重使用 site-local 指纹。
+- [x] 第一版 acceptance quotas：`--acceptance-quota KEY=N` 支持按 `all`、
+  `fragment:<I|LABEL>`、`region:<I|LABEL>` 或 `site:<LABEL>` 限制 accepted frame。
 - [ ] 更强 host/guest 区域表达。
 - [ ] 更强的片段内部对称、图同构装配和 binding-site 等价去重。
 - [ ] 大体系输出数量控制。

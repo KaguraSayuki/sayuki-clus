@@ -1,11 +1,11 @@
 use crate::generate::{
-    parse_bond_spec, parse_genmer_centroid_region_spec, parse_genmer_distance_window_spec,
-    parse_genmer_fixed_fragment_spec, parse_genmer_fragment_label_spec,
-    parse_genmer_pair_distance_spec, parse_genmer_pair_distance_window_spec,
-    parse_genmer_placement_center_spec, parse_genmer_placement_centers_spec,
-    parse_genmer_region_label_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
-    parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions, GenmerPlaneSide,
-    GentorOptions, RotorMode,
+    parse_bond_spec, parse_genmer_acceptance_quota_spec, parse_genmer_centroid_region_spec,
+    parse_genmer_distance_window_spec, parse_genmer_fixed_fragment_spec,
+    parse_genmer_fragment_label_spec, parse_genmer_pair_distance_spec,
+    parse_genmer_pair_distance_window_spec, parse_genmer_placement_center_spec,
+    parse_genmer_placement_centers_spec, parse_genmer_region_label_spec, parse_gentor_atom_spec,
+    parse_gentor_bond_pattern_spec, parse_torsion_spec, GenmerDedupMode, GenmerFragment,
+    GenmerOptions, GenmerPlaneSide, GentorOptions, RotorMode,
 };
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -1044,6 +1044,25 @@ impl SayukiConfig {
             options.fragment_labels = values
                 .iter()
                 .map(|value| parse_genmer_fragment_label_spec(value))
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect();
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "acceptance_quotas",
+                "acceptance_quota",
+                "accepted_quotas",
+                "accepted_quota",
+                "quotas",
+                "quota",
+            ],
+        )? {
+            options.acceptance_quotas = values
+                .iter()
+                .map(|value| parse_genmer_acceptance_quota_spec(value))
                 .collect::<Result<Vec<_>>>()?
                 .into_iter()
                 .flatten()

@@ -492,6 +492,41 @@ impl GenmerRegionLabel {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GenmerAcceptanceQuota {
+    pub key: String,
+    pub limit: usize,
+}
+
+impl GenmerAcceptanceQuota {
+    pub fn new(key: &str, limit: usize) -> Result<Self> {
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(SayukiError::new(
+                "genmer acceptance quota key cannot be empty",
+            ));
+        }
+        if key.chars().any(char::is_whitespace) {
+            return Err(SayukiError::new(
+                "genmer acceptance quota key cannot contain whitespace",
+            ));
+        }
+        if limit == 0 {
+            return Err(SayukiError::new(
+                "genmer acceptance quota limit must be greater than zero",
+            ));
+        }
+        Ok(Self {
+            key: key.to_string(),
+            limit,
+        })
+    }
+
+    pub fn label(&self) -> String {
+        format!("{}={}", self.key, self.limit)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GenmerOptions {
     pub fragments: Vec<GenmerFragment>,
@@ -504,6 +539,7 @@ pub struct GenmerOptions {
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
     pub fragment_labels: Vec<GenmerFragmentLabel>,
+    pub acceptance_quotas: Vec<GenmerAcceptanceQuota>,
     pub fixed_fragment: Option<usize>,
     pub fixed_fragments: Vec<usize>,
     pub placement_center: Option<[f64; 3]>,
@@ -550,6 +586,7 @@ impl Default for GenmerOptions {
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
             fragment_labels: Vec::new(),
+            acceptance_quotas: Vec::new(),
             fixed_fragment: None,
             fixed_fragments: Vec::new(),
             placement_center: None,
@@ -668,6 +705,7 @@ pub struct GenmerResult {
     pub attempts: usize,
     pub rejected_collisions: usize,
     pub rejected_distance_constraints: usize,
+    pub rejected_quota_constraints: usize,
     pub rejected_pair_distance_constraints: usize,
     pub rejected_pair_centroid_distance_constraints: usize,
     pub rejected_geometry_duplicates: usize,
@@ -678,6 +716,7 @@ pub struct GenmerResult {
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
     pub fragment_labels: Vec<GenmerFragmentLabel>,
+    pub acceptance_quotas: Vec<GenmerAcceptanceQuota>,
     pub fixed_fragment: Option<usize>,
     pub fixed_fragments: Vec<usize>,
     pub placement_center: Option<[f64; 3]>,
@@ -1201,6 +1240,33 @@ pub fn parse_genmer_region_label_spec(raw: &str) -> Result<Vec<GenmerRegionLabel
     Ok(labels)
 }
 
+pub fn parse_genmer_acceptance_quota_spec(raw: &str) -> Result<Vec<GenmerAcceptanceQuota>> {
+    let normalized = raw.replace([',', ';'], " ");
+    let mut quotas = Vec::new();
+    for item in normalized.split_whitespace() {
+        let (key, limit) = item
+            .split_once('=')
+            .or_else(|| item.rsplit_once(':'))
+            .ok_or_else(|| {
+                SayukiError::new(format!(
+                    "genmer acceptance quota expects KEY=LIMIT entries, got {}",
+                    item
+                ))
+            })?;
+        let limit = limit.parse::<usize>().map_err(|_| {
+            SayukiError::new(format!(
+                "genmer acceptance quota limit expects a positive integer, got {}",
+                limit
+            ))
+        })?;
+        quotas.push(GenmerAcceptanceQuota::new(key, limit)?);
+    }
+    if quotas.is_empty() {
+        return Err(SayukiError::new("genmer acceptance quota spec is empty"));
+    }
+    Ok(quotas)
+}
+
 pub fn parse_genmer_placement_center_spec(raw: &str) -> Result<[f64; 3]> {
     let parts = raw
         .replace([',', ';'], " ")
@@ -1518,10 +1584,12 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let mut records = Vec::new();
     let mut rejected_collisions = 0usize;
     let mut rejected_distance_constraints = 0usize;
+    let mut rejected_quota_constraints = 0usize;
     let mut rejected_pair_distance_constraints = 0usize;
     let mut rejected_pair_centroid_distance_constraints = 0usize;
     let mut rejected_geometry_duplicates = 0usize;
     let mut region_diagnostics = GenmerRegionDiagnostics::default();
+    let mut quota_counts = HashMap::<String, usize>::new();
     let mut attempts = 0usize;
 
     while frames_out.len() < options.count && attempts < max_attempts {
@@ -1570,6 +1638,12 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_pair_centroid_distance_constraints += 1;
             continue;
         }
+        let quota_keys = genmer_acceptance_quota_keys(&candidate, options);
+        if violates_genmer_acceptance_quotas(&quota_keys, &quota_counts, &options.acceptance_quotas)
+        {
+            rejected_quota_constraints += 1;
+            continue;
+        }
         let fingerprint = genmer_distance_fingerprint(&candidate, options);
         if let Some(threshold) = options.dedup_threshold {
             if is_geometry_duplicate(&fingerprint, &accepted_fingerprints, threshold) {
@@ -1581,6 +1655,11 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         let mut frame = candidate.frame;
         frame.comment = genmer_comment(output_index, options, &loaded, &frame);
         accepted_fingerprints.push(fingerprint);
+        record_genmer_acceptance_quota_keys(
+            &quota_keys,
+            &mut quota_counts,
+            &options.acceptance_quotas,
+        );
         records.push(GenmerFrameRecord {
             output_index,
             attempt: attempts,
@@ -1591,12 +1670,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
 
     if frames_out.len() != options.count {
         return Err(SayukiError::new(format!(
-            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; region_diagnostics={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, loosen pair/host-guest distance bounds, or loosen/disable --dedup-thresh",
+            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_quota_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; region_diagnostics={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, loosen pair/host-guest distance bounds, loosen acceptance quotas, or loosen/disable --dedup-thresh",
             frames_out.len(),
             options.count,
             max_attempts,
             rejected_collisions,
             rejected_distance_constraints,
+            rejected_quota_constraints,
             rejected_pair_distance_constraints,
             rejected_pair_centroid_distance_constraints,
             rejected_geometry_duplicates,
@@ -1617,6 +1697,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         attempts,
         rejected_collisions,
         rejected_distance_constraints,
+        rejected_quota_constraints,
         rejected_pair_distance_constraints,
         rejected_pair_centroid_distance_constraints,
         rejected_geometry_duplicates,
@@ -1627,6 +1708,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         dedup_threshold: options.dedup_threshold,
         dedup_mode: options.dedup_mode,
         fragment_labels: options.fragment_labels.clone(),
+        acceptance_quotas: options.acceptance_quotas.clone(),
         fixed_fragment: genmer_fixed_fragment_primary(&fixed_fragments),
         fixed_fragments,
         placement_center: options.placement_center,
@@ -1687,6 +1769,10 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!(
             "rejected_distance_constraint: {}",
             result.rejected_distance_constraints
+        ),
+        format!(
+            "rejected_quota_constraint: {}",
+            result.rejected_quota_constraints
         ),
         format!(
             "rejected_pair_distance_constraint: {}",
@@ -1959,6 +2045,10 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!(
             "fragment_labels: {}",
             genmer_fragment_label_list_label(&result.fragment_labels)
+        ),
+        format!(
+            "acceptance_quotas: {}",
+            genmer_acceptance_quota_list_label(&result.acceptance_quotas)
         ),
         "fragments:".to_string(),
     ];
@@ -2245,6 +2335,21 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
                     label.label
                 )));
             }
+        }
+    }
+    let mut seen_quota_keys = HashSet::<&str>::new();
+    for quota in &options.acceptance_quotas {
+        if !seen_quota_keys.insert(&quota.key) {
+            return Err(SayukiError::new(format!(
+                "--acceptance-quota sets duplicate key {}",
+                quota.key
+            )));
+        }
+        if quota.key == "all" && quota.limit < options.count {
+            return Err(SayukiError::new(format!(
+                "--acceptance-quota all={} is smaller than requested --count {}",
+                quota.limit, options.count
+            )));
         }
     }
     if let Some(radius) = options.placement_min_radius {
@@ -3382,6 +3487,18 @@ fn genmer_region_label_list_label(labels: &[GenmerRegionLabel]) -> String {
     }
 }
 
+fn genmer_acceptance_quota_list_label(quotas: &[GenmerAcceptanceQuota]) -> String {
+    if quotas.is_empty() {
+        "off".to_string()
+    } else {
+        quotas
+            .iter()
+            .map(GenmerAcceptanceQuota::label)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
 fn genmer_charge(fragments: &[LoadedGenmerFragment]) -> Option<i32> {
     let mut total = 0i32;
     for fragment in fragments {
@@ -3427,6 +3544,14 @@ fn genmer_comment(
         format!(
             " genmer_fragment_labels='{}'",
             genmer_fragment_label_list_label(&options.fragment_labels)
+        )
+    };
+    let acceptance_quotas_comment = if options.acceptance_quotas.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " genmer_acceptance_quotas='{}'",
+            genmer_acceptance_quota_list_label(&options.acceptance_quotas)
         )
     };
     let fixed_fragments = genmer_fixed_fragments(options);
@@ -3607,7 +3732,7 @@ fn genmer_comment(
         )
     };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -3619,6 +3744,7 @@ fn genmer_comment(
         dedup_comment,
         dedup_mode_comment,
         fragment_labels_comment,
+        acceptance_quotas_comment,
         fixed_comment,
         center_comment,
         min_radius_comment,
@@ -4431,14 +4557,7 @@ fn genmer_labeled_fragment_type_ids(
 }
 
 fn genmer_fragment_label_ids(options: &GenmerOptions, fragment_type_count: usize) -> Vec<usize> {
-    let mut label_by_fragment = (1..=fragment_type_count)
-        .map(|fragment| format!("#{}", fragment))
-        .collect::<Vec<_>>();
-    for label in &options.fragment_labels {
-        if label.fragment < fragment_type_count {
-            label_by_fragment[label.fragment] = label.label.clone();
-        }
-    }
+    let label_by_fragment = genmer_fragment_label_names(options, fragment_type_count);
     let mut label_ids = HashMap::<String, usize>::new();
     let mut next_id = 1usize;
     label_by_fragment
@@ -4454,6 +4573,18 @@ fn genmer_fragment_label_ids(options: &GenmerOptions, fragment_type_count: usize
             }
         })
         .collect()
+}
+
+fn genmer_fragment_label_names(options: &GenmerOptions, fragment_type_count: usize) -> Vec<String> {
+    let mut label_by_fragment = (1..=fragment_type_count)
+        .map(|fragment| format!("#{}", fragment))
+        .collect::<Vec<_>>();
+    for label in &options.fragment_labels {
+        if label.fragment < fragment_type_count {
+            label_by_fragment[label.fragment] = label.label.clone();
+        }
+    }
+    label_by_fragment
 }
 
 fn fragment_type_distance_fingerprint(frame: &Frame, fragment_type_ids: &[usize]) -> Vec<f64> {
@@ -4699,12 +4830,7 @@ fn genmer_binding_site_matches(
 }
 
 fn genmer_region_label_ids(options: &GenmerOptions) -> Vec<Option<usize>> {
-    let mut label_by_region = vec![None::<String>; options.host_guest_regions.len()];
-    for label in &options.host_guest_region_labels {
-        if label.region < label_by_region.len() {
-            label_by_region[label.region] = Some(label.label.clone());
-        }
-    }
+    let label_by_region = genmer_region_label_names(options);
     let mut label_ids = HashMap::<String, usize>::new();
     let mut next_id = 1usize;
     label_by_region
@@ -4722,6 +4848,117 @@ fn genmer_region_label_ids(options: &GenmerOptions) -> Vec<Option<usize>> {
             })
         })
         .collect()
+}
+
+fn genmer_region_label_names(options: &GenmerOptions) -> Vec<Option<String>> {
+    let mut label_by_region = vec![None::<String>; options.host_guest_regions.len()];
+    for label in &options.host_guest_region_labels {
+        if label.region < label_by_region.len() {
+            label_by_region[label.region] = Some(label.label.clone());
+        }
+    }
+    label_by_region
+}
+
+fn genmer_acceptance_quota_keys(
+    candidate: &GenmerCandidate,
+    options: &GenmerOptions,
+) -> Vec<String> {
+    if options.acceptance_quotas.is_empty() {
+        return Vec::new();
+    }
+    let mut keys = HashSet::<String>::new();
+    keys.insert("all".to_string());
+
+    let fragment_type_count = candidate
+        .fragment_type_ids
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(0);
+    let fragment_label_names = genmer_fragment_label_names(options, fragment_type_count);
+    for fragment_type_id in candidate.fragment_type_ids.iter().copied() {
+        if fragment_type_id == 0 {
+            continue;
+        }
+        keys.insert(format!("fragment:{}", fragment_type_id));
+        if let Some(label) = fragment_label_names.get(fragment_type_id - 1) {
+            if !label.starts_with('#') {
+                keys.insert(format!("fragment:{}", label));
+            }
+        }
+    }
+
+    if !options.host_guest_regions.is_empty() {
+        let label_ids = genmer_fragment_label_ids(options, fragment_type_count);
+        let instances = genmer_fragment_instances(candidate, &label_ids);
+        let fixed_fragments = genmer_fixed_fragments(options);
+        let guest_fragments = genmer_host_guest_guest_fragments(options, &fixed_fragments);
+        let region_label_names = genmer_region_label_names(options);
+        for fragment in instances
+            .iter()
+            .filter(|fragment| guest_fragments.contains(&fragment.fragment_type_id))
+        {
+            if let Some(region_index) = genmer_nearest_matching_region(fragment, options) {
+                keys.insert(format!("region:{}", region_index + 1));
+                if let Some(Some(label)) = region_label_names.get(region_index) {
+                    keys.insert(format!("region:{}", label));
+                    keys.insert(format!("site:{}", label));
+                }
+            }
+        }
+    }
+
+    let mut keys = keys.into_iter().collect::<Vec<_>>();
+    keys.sort();
+    keys
+}
+
+fn genmer_nearest_matching_region(
+    fragment: &GenmerFragmentInstance,
+    options: &GenmerOptions,
+) -> Option<usize> {
+    options
+        .host_guest_regions
+        .iter()
+        .enumerate()
+        .filter_map(|(region_index, region)| {
+            region.contains(fragment.centroid).then_some((
+                region_index,
+                point_distance(region.center, fragment.centroid),
+            ))
+        })
+        .min_by(|left, right| left.1.total_cmp(&right.1))
+        .map(|(region_index, _)| region_index)
+}
+
+fn violates_genmer_acceptance_quotas(
+    quota_keys: &[String],
+    quota_counts: &HashMap<String, usize>,
+    quotas: &[GenmerAcceptanceQuota],
+) -> bool {
+    if quotas.is_empty() {
+        return false;
+    }
+    quotas.iter().any(|quota| {
+        quota_keys.contains(&quota.key)
+            && quota_counts.get(&quota.key).copied().unwrap_or(0) >= quota.limit
+    })
+}
+
+fn record_genmer_acceptance_quota_keys(
+    quota_keys: &[String],
+    quota_counts: &mut HashMap<String, usize>,
+    quotas: &[GenmerAcceptanceQuota],
+) {
+    if quotas.is_empty() {
+        return;
+    }
+    for quota in quotas {
+        if quota_keys.contains(&quota.key) {
+            *quota_counts.entry(quota.key.clone()).or_insert(0) += 1;
+        }
+    }
 }
 
 fn atom_indices_centroid(frame: &Frame, atom_indices: &[usize]) -> [f64; 3] {
@@ -5265,6 +5502,19 @@ mod tests {
     }
 
     #[test]
+    fn parses_genmer_acceptance_quota_specs() {
+        let quotas =
+            parse_genmer_acceptance_quota_spec("region:pocket=2; fragment:guest:3 all=10").unwrap();
+        assert_eq!(quotas.len(), 3);
+        assert_eq!(quotas[0].key, "region:pocket");
+        assert_eq!(quotas[0].limit, 2);
+        assert_eq!(quotas[1].label(), "fragment:guest=3");
+        assert!(parse_genmer_acceptance_quota_spec("").is_err());
+        assert!(parse_genmer_acceptance_quota_spec("region:pocket").is_err());
+        assert!(parse_genmer_acceptance_quota_spec("region:pocket=0").is_err());
+    }
+
+    #[test]
     fn parses_genmer_placement_center_lists() {
         let centers = parse_genmer_placement_centers_spec("0,0,0; 10,0,0").unwrap();
         assert_eq!(centers, vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]]);
@@ -5773,6 +6023,7 @@ mod tests {
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
             fragment_labels: Vec::new(),
+            acceptance_quotas: Vec::new(),
             fixed_fragment: None,
             fixed_fragments: Vec::new(),
             placement_center: None,
@@ -6292,6 +6543,34 @@ mod tests {
         let _ = fs::remove_file(guest);
         let _ = fs::remove_file(output);
         let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_acceptance_quota_limits_region_matches() {
+        let guest = temp_path("genmer-quota-guest.xyz");
+        let output = temp_path("genmer-quota-output.xyz");
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![GenmerFragment {
+                path: guest.clone(),
+                copies: 1,
+            }],
+            output_path: output.clone(),
+            count: 2,
+            seed: 33,
+            box_size: 4.0,
+            min_distance: 0.0,
+            host_guest_regions: parse_genmer_centroid_region_spec("0,0,0:0.0-100.0").unwrap(),
+            acceptance_quotas: parse_genmer_acceptance_quota_spec("region:1=1").unwrap(),
+            max_attempts: Some(5),
+            ..GenmerOptions::default()
+        };
+        let error = run_genmer(&options).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("accepted 1 of 2"));
+        assert!(message.contains("rejected_quota_constraint=4"));
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
     }
 
     #[test]
