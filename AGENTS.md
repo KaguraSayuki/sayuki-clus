@@ -201,12 +201,14 @@ debugging aids, or wrapper internals.
   aryl-vinyl aromatic boundary bonds while retaining aryl-alkyl single bonds;
   the aromatic-boundary guard tolerates mildly stretched
   5/6-membered ring geometries.
-  `--auto-include-bonds` / `--auto-exclude-bonds` and
+  `--auto-include-bonds` / `--auto-exclude-bonds`,
+  `--auto-include-patterns` / `--auto-exclude-patterns`, and
   `--auto-include-atoms` / `--auto-exclude-atoms` filter auto-detected central
-  bonds without affecting explicit `--torsion` entries; atom filters match
+  bonds without affecting explicit `--torsion` entries; pattern filters match
+  central-bond element pairs such as `C-N` / `C-*`, and atom filters match
   central bonds that touch selected 1-based atoms/ranges. Complex metal
-  coordination, SMARTS-level aromatic perception, and other rotor edge cases
-  remain deferred.
+  coordination, complete SMARTS-level aromatic perception, and other rotor
+  edge cases remain deferred.
 - `sayukiclus generate genmer`: first standalone Molclus `genmer`-like
   fragment assembler. It reads one or more single-frame fragment XYZ files,
   accepts `--copies` for each fragment, places rigid fragment copies with
@@ -410,7 +412,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   rotor filtering, first-pass metal-ligand/metal-bound donor/aromatic boundary
   guards including mildly stretched 5/6-membered aromatic rings, and
   optional light duplicate filtering, plus include/exclude filters for
-  auto-detected central bonds and central-bond atoms; a first `genmer`
+  auto-detected central bonds, light central-bond element patterns, and
+  central-bond atoms; a first `genmer`
   assembler exists with optional light assembly duplicate filtering, one- or
   multi-fragment fixed-host placement, explicit placement centers, and
   shell-radius placement plus first
@@ -418,7 +421,7 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   distance windows, including first host/guest and pair discrete multi-region
   windows, plus first host/guest selector controls. It also has first
   fragment-type-aware and centroid-topology assembly dedup modes. Complex
-  metal coordination / SMARTS-level rotor edge cases, richer host/guest region
+  metal coordination / complete SMARTS-level rotor edge cases, richer host/guest region
   expressions, and stronger symmetry-aware deduplication should stay in
   generator modules with their own design docs, not additions to `run.rs` or
   `sample.rs`.

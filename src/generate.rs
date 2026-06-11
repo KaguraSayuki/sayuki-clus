@@ -91,6 +91,58 @@ impl BondSpec {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GentorBondPattern {
+    left: Option<String>,
+    right: Option<String>,
+}
+
+impl GentorBondPattern {
+    pub fn new(left: &str, right: &str) -> Result<Self> {
+        let left = normalize_gentor_pattern_element(left)?;
+        let right = normalize_gentor_pattern_element(right)?;
+        Ok(Self { left, right })
+    }
+
+    pub fn label(&self) -> String {
+        format!(
+            "{}-{}",
+            self.left.as_deref().unwrap_or("*"),
+            self.right.as_deref().unwrap_or("*")
+        )
+    }
+
+    fn matches(&self, left: &Atom, right: &Atom) -> bool {
+        gentor_pattern_side_matches(&self.left, left)
+            && gentor_pattern_side_matches(&self.right, right)
+            || gentor_pattern_side_matches(&self.left, right)
+                && gentor_pattern_side_matches(&self.right, left)
+    }
+}
+
+fn normalize_gentor_pattern_element(raw: &str) -> Result<Option<String>> {
+    let normalized = raw.trim().to_ascii_uppercase();
+    if normalized == "*" || normalized == "ANY" {
+        return Ok(None);
+    }
+    if normalized.is_empty()
+        || normalized.len() > 2
+        || !normalized.chars().all(|ch| ch.is_ascii_alphabetic())
+    {
+        return Err(SayukiError::new(format!(
+            "gentor bond pattern expects element symbols or *, got {}",
+            raw
+        )));
+    }
+    Ok(Some(normalized))
+}
+
+fn gentor_pattern_side_matches(pattern: &Option<String>, atom: &Atom) -> bool {
+    pattern
+        .as_deref()
+        .is_none_or(|symbol| atom.symbol.trim().eq_ignore_ascii_case(symbol))
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RotorMode {
     Simple,
@@ -115,6 +167,8 @@ pub struct GentorOptions {
     pub auto_torsions: bool,
     pub auto_include_bonds: Vec<BondSpec>,
     pub auto_exclude_bonds: Vec<BondSpec>,
+    pub auto_include_patterns: Vec<GentorBondPattern>,
+    pub auto_exclude_patterns: Vec<GentorBondPattern>,
     pub auto_include_atoms: Vec<usize>,
     pub auto_exclude_atoms: Vec<usize>,
     pub rotor_mode: RotorMode,
@@ -137,6 +191,8 @@ impl Default for GentorOptions {
             auto_torsions: false,
             auto_include_bonds: Vec::new(),
             auto_exclude_bonds: Vec::new(),
+            auto_include_patterns: Vec::new(),
+            auto_exclude_patterns: Vec::new(),
             auto_include_atoms: Vec::new(),
             auto_exclude_atoms: Vec::new(),
             rotor_mode: RotorMode::Simple,
@@ -177,6 +233,8 @@ pub struct GentorResult {
     pub auto_torsions: bool,
     pub auto_include_bonds: Vec<BondSpec>,
     pub auto_exclude_bonds: Vec<BondSpec>,
+    pub auto_include_patterns: Vec<GentorBondPattern>,
+    pub auto_exclude_patterns: Vec<GentorBondPattern>,
     pub auto_include_atoms: Vec<usize>,
     pub auto_exclude_atoms: Vec<usize>,
     pub rotor_mode: RotorMode,
@@ -560,6 +618,28 @@ pub fn parse_bond_spec(raw: &str) -> Result<Vec<BondSpec>> {
     Ok(bonds)
 }
 
+pub fn parse_gentor_bond_pattern_spec(raw: &str) -> Result<Vec<GentorBondPattern>> {
+    let normalized = raw.replace([',', ';'], " ");
+    let mut patterns = Vec::new();
+    for item in normalized.split_whitespace() {
+        let parts = item
+            .split(['-', '_', ':'])
+            .filter(|part| !part.trim().is_empty())
+            .collect::<Vec<_>>();
+        if parts.len() != 2 {
+            return Err(SayukiError::new(format!(
+                "gentor bond pattern expects C-N or C-* style entries, got {}",
+                item
+            )));
+        }
+        patterns.push(GentorBondPattern::new(parts[0], parts[1])?);
+    }
+    if patterns.is_empty() {
+        return Err(SayukiError::new("gentor bond pattern list is empty"));
+    }
+    Ok(patterns)
+}
+
 pub fn parse_gentor_atom_spec(raw: &str) -> Result<Vec<usize>> {
     let normalized = raw.replace([',', ';'], " ");
     let mut atoms = Vec::new();
@@ -915,6 +995,8 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         auto_torsions: options.auto_torsions,
         auto_include_bonds: options.auto_include_bonds.clone(),
         auto_exclude_bonds: options.auto_exclude_bonds.clone(),
+        auto_include_patterns: options.auto_include_patterns.clone(),
+        auto_exclude_patterns: options.auto_exclude_patterns.clone(),
         auto_include_atoms: options.auto_include_atoms.clone(),
         auto_exclude_atoms: options.auto_exclude_atoms.clone(),
         rotor_mode: options.rotor_mode,
@@ -978,6 +1060,14 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
         format!(
             "auto_exclude_bonds: {}",
             bond_list_label(&result.auto_exclude_bonds)
+        ),
+        format!(
+            "auto_include_patterns: {}",
+            gentor_pattern_list_label(&result.auto_include_patterns)
+        ),
+        format!(
+            "auto_exclude_patterns: {}",
+            gentor_pattern_list_label(&result.auto_exclude_patterns)
         ),
         format!(
             "auto_include_atoms: {}",
@@ -1388,6 +1478,18 @@ fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
         return Err(SayukiError::new("--angle-step produced no angle bins"));
     }
     Ok(())
+}
+
+fn gentor_pattern_list_label(patterns: &[GentorBondPattern]) -> String {
+    if patterns.is_empty() {
+        "off".to_string()
+    } else {
+        patterns
+            .iter()
+            .map(GentorBondPattern::label)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
 }
 
 fn genmer_fixed_fragments(options: &GenmerOptions) -> Vec<usize> {
@@ -2508,7 +2610,7 @@ fn resolve_gentor_torsions(
     if options.auto_torsions {
         let auto_torsions = detect_rotatable_torsions_from_bonds(frame, bonds, options.rotor_mode)?
             .into_iter()
-            .filter(|torsion| auto_torsion_passes_bond_filters(torsion, options))
+            .filter(|torsion| auto_torsion_passes_bond_filters(frame, torsion, options))
             .collect::<Vec<_>>();
         torsions.extend(auto_torsions);
     }
@@ -2517,7 +2619,11 @@ fn resolve_gentor_torsions(
     Ok(torsions)
 }
 
-fn auto_torsion_passes_bond_filters(torsion: &Torsion, options: &GentorOptions) -> bool {
+fn auto_torsion_passes_bond_filters(
+    frame: &Frame,
+    torsion: &Torsion,
+    options: &GentorOptions,
+) -> bool {
     let central_bond = torsion.central_bond();
     if !options.auto_include_bonds.is_empty()
         && !options
@@ -2532,6 +2638,24 @@ fn auto_torsion_passes_bond_filters(torsion: &Torsion, options: &GentorOptions) 
         .iter()
         .any(|bond| bond == &central_bond)
     {
+        return false;
+    }
+    if !options.auto_include_patterns.is_empty()
+        && !options.auto_include_patterns.iter().any(|pattern| {
+            pattern.matches(
+                &frame.atoms[central_bond.atoms[0]],
+                &frame.atoms[central_bond.atoms[1]],
+            )
+        })
+    {
+        return false;
+    }
+    if options.auto_exclude_patterns.iter().any(|pattern| {
+        pattern.matches(
+            &frame.atoms[central_bond.atoms[0]],
+            &frame.atoms[central_bond.atoms[1]],
+        )
+    }) {
         return false;
     }
     if !options.auto_include_atoms.is_empty()
@@ -3027,6 +3151,22 @@ fn gentor_comment(
                 .join(",")
         )
     };
+    let include_pattern_comment = if options.auto_include_patterns.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_include_patterns='{}'",
+            gentor_pattern_list_label(&options.auto_include_patterns)
+        )
+    };
+    let exclude_pattern_comment = if options.auto_exclude_patterns.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_exclude_patterns='{}'",
+            gentor_pattern_list_label(&options.auto_exclude_patterns)
+        )
+    };
     let include_atoms_comment = if options.auto_include_atoms.is_empty() {
         String::new()
     } else {
@@ -3044,7 +3184,7 @@ fn gentor_comment(
         )
     };
     format!(
-        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}{}{}{}{}",
+        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -3056,6 +3196,8 @@ fn gentor_comment(
         dedup_comment,
         include_comment,
         exclude_comment,
+        include_pattern_comment,
+        exclude_pattern_comment,
         include_atoms_comment,
         exclude_atoms_comment,
         original_comment
@@ -3505,6 +3647,10 @@ mod tests {
         "5\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\nC 5.5 1.2 0.5\n"
     }
 
+    fn mixed_cn_chain_xyz() -> &'static str {
+        "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nN 2.92 0.0 0.0\nC 4.25 0.4 0.0\n"
+    }
+
     fn collinear_xyz() -> &'static str {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.5 0.0 0.0\n"
     }
@@ -3573,6 +3719,37 @@ mod tests {
         assert_eq!(torsions[1].one_based_label(), "5-6-7-8");
         assert!(parse_torsion_spec("1-2-3").is_err());
         assert!(parse_torsion_spec("1-2-2-4").is_err());
+    }
+
+    #[test]
+    fn parses_gentor_bond_pattern_specs() {
+        let patterns = parse_gentor_bond_pattern_spec("C-N,*-O").unwrap();
+        assert_eq!(
+            patterns
+                .iter()
+                .map(GentorBondPattern::label)
+                .collect::<Vec<_>>(),
+            ["C-N", "*-O"]
+        );
+        assert!(patterns[0].matches(
+            &Atom {
+                symbol: "N".to_string(),
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+                extra: Vec::new(),
+            },
+            &Atom {
+                symbol: "C".to_string(),
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+                extra: Vec::new(),
+            },
+        ));
+        assert!(parse_gentor_bond_pattern_spec("").is_err());
+        assert!(parse_gentor_bond_pattern_spec("C").is_err());
+        assert!(parse_gentor_bond_pattern_spec("C-12").is_err());
     }
 
     #[test]
@@ -3838,6 +4015,8 @@ mod tests {
             auto_torsions: false,
             auto_include_bonds: Vec::new(),
             auto_exclude_bonds: Vec::new(),
+            auto_include_patterns: Vec::new(),
+            auto_exclude_patterns: Vec::new(),
             auto_include_atoms: Vec::new(),
             auto_exclude_atoms: Vec::new(),
             rotor_mode: RotorMode::Simple,
@@ -3917,6 +4096,8 @@ mod tests {
             auto_torsions: true,
             auto_include_bonds: Vec::new(),
             auto_exclude_bonds: Vec::new(),
+            auto_include_patterns: Vec::new(),
+            auto_exclude_patterns: Vec::new(),
             auto_include_atoms: Vec::new(),
             auto_exclude_atoms: Vec::new(),
             rotor_mode: RotorMode::Simple,
@@ -4026,6 +4207,53 @@ mod tests {
 
         let _ = fs::remove_file(input);
         let _ = fs::remove_file(output);
+    }
+
+    #[test]
+    fn gentor_can_filter_auto_torsion_bond_patterns() {
+        let input = temp_path("auto-pattern-input.xyz");
+        let output = temp_path("auto-pattern-traj.xyz");
+        let report = temp_path("auto-pattern-report.txt");
+        fs::write(&input, mixed_cn_chain_xyz()).unwrap();
+        let include_options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            auto_torsions: true,
+            auto_include_patterns: parse_gentor_bond_pattern_spec("C-N").unwrap(),
+            count: 1,
+            seed: 5,
+            angle_step_deg: 180.0,
+            collision_min_distance: 0.0,
+            max_attempts: Some(10),
+            ..GentorOptions::default()
+        };
+        let include_result = run_gentor(&include_options).unwrap();
+        assert_eq!(include_result.torsions.len(), 1);
+        assert_eq!(include_result.torsions[0].one_based_label(), "1-2-3-4");
+        let include_text = fs::read_to_string(&output).unwrap();
+        assert!(include_text.contains("gentor_auto_include_patterns='C-N'"));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains("auto_include_patterns: C-N"));
+
+        let exclude_options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            auto_torsions: true,
+            auto_exclude_patterns: parse_gentor_bond_pattern_spec("N-C").unwrap(),
+            count: 1,
+            seed: 5,
+            angle_step_deg: 180.0,
+            collision_min_distance: 0.0,
+            max_attempts: Some(10),
+            ..GentorOptions::default()
+        };
+        let error = run_gentor(&exclude_options).unwrap_err();
+        assert!(error.to_string().contains("found no torsions"));
+
+        let _ = fs::remove_file(input);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(report);
     }
 
     #[test]

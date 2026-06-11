@@ -268,7 +268,7 @@ sayukiclus stage collect gaussian-optfreq
     5/6 元芳香环，减少 aryl 边界自动 torsion 漏过滤。
   - [x] 更细金属配位 rotor filter：区分直接 metal-ligand、配位邻近桥键和
     普通有机单键，减少配位结构误转动。
-  - [ ] 轻量 SMARTS-like/元素邻接 pattern rotor controls：不用引入重依赖，
+  - [x] 轻量 SMARTS-like/元素邻接 pattern rotor controls：不用引入重依赖，
     支持按元素、邻接和中心键模式 include/exclude 自动 torsion。
 - [ ] `genmer` 主体/客体、放置区域、片段数量约束。
   - [x] 第一版 `--fixed-fragment` / `host_fragment`：固定一个 1-based

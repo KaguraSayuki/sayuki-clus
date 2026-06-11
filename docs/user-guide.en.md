@@ -725,7 +725,8 @@ the server and do not have input files ready yet.
   direct metal-ligand/metal-bound donor/biaryl/aromatic-boundary guards that
   tolerate mildly stretched aromatic rings, fixed seeds, collision
   filtering, and optional light distance-fingerprint duplicate filtering. It
-  can also include or exclude specific auto-detected central bonds or central
+  can also include or exclude specific auto-detected central bonds, central
+  bonds matching light element patterns such as `C-N` or `C-*`, or central
   bonds touching selected atoms. `generate genmer` now has a first rigid-fragment assembly MVP with
   optional light assembly deduplication, one- or multi-fragment fixed-host
   modes, explicit placement centers, and shell-radius placement plus first
@@ -735,7 +736,7 @@ the server and do not have input files ready yet.
   mode keeps fragment-type pair distances separated for multi-component
   assemblies, and its `centroid` dedup mode compares fragment-centroid topology
   when rigid-fragment orientation should be ignored.
-  Complex coordination / SMARTS-level aromatic and rotor edge cases, richer
+  Complex coordination / complete SMARTS-level aromatic and rotor edge cases, richer
   host/guest region expressions, and internal-symmetry/isomorphism assembly deduplication are
   still deferred.
 - MAPLE now has a first CLI backend for `sp`, `opt`, and `freq`; real MAPLE

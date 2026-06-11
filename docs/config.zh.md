@@ -272,6 +272,8 @@ array 任务生效。
 | `auto_torsions` | `auto_torsion`, `auto`, `detect_torsions` | 自动识别简单非环 torsion。 |
 | `auto_include_bonds` | `include_bonds`, `only_bonds`, `auto_only_bonds` | 从自动识别结果中保留的 1-based 中心键，字符串或数组，例如 `["2-3"]`。 |
 | `auto_exclude_bonds` | `exclude_bonds`, `skip_bonds`, `auto_skip_bonds` | 从自动识别结果中排除的 1-based 中心键，字符串或数组。 |
+| `auto_include_patterns` | `auto_include_pattern`, `include_patterns`, `include_pattern`, `only_patterns`, `only_pattern` | 元素模式，例如 `["C-N", "C-*"]`；只保留匹配的自动 torsion 中心键。 |
+| `auto_exclude_patterns` | `auto_exclude_pattern`, `exclude_patterns`, `exclude_pattern`, `skip_patterns`, `skip_pattern` | 元素模式，例如 `["C-N", "C-*"]`；丢弃匹配的自动 torsion 中心键。 |
 | `auto_include_atoms` | `include_atoms`, `only_atoms` | 1-based 原子列表；只保留中心键触碰任一所列原子的自动 torsion。 |
 | `auto_exclude_atoms` | `exclude_atoms`, `skip_atoms`, `freeze_atoms`, `frozen_atoms` | 1-based 原子列表；丢弃中心键触碰任一所列原子的自动 torsion。 |
 | `rotor_mode` | `auto_torsion_mode`, `rotor_perception` | `simple` 或 `chemical`。 |

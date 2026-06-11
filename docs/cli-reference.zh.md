@@ -252,12 +252,14 @@ sayukiclus generate gentor \
 原子参与的相邻中心键、直接 biaryl 桥键，以及第一版 aryl-hetero / aryl-vinyl
 芳香共轭边界，同时保留 aryl-alkyl 单键；芳香边界 guard
 也会容忍轻微拉长/粗糙几何的 5/6 元芳香环，只要环上仍有足够的短 π-like 键。复杂配位几何、
-SMARTS 级芳香感知和更复杂的 `genmer` 放置/片段内部对称同构控制仍是后续工作；
+完整 SMARTS 级芳香感知和更复杂的 `genmer` 放置/片段内部对称同构控制仍是后续工作；
 自动启发式过宽或过窄时请继续用显式 `--torsion`。`--auto-include-bonds`、
-`--auto-exclude-bonds`、`--auto-include-atoms` 和 `--auto-exclude-atoms`
-可只筛选自动识别得到的中心键，是显式 torsion 和全自动之间的轻量中间层。
-原子过滤会匹配中心键触碰任一所列 1-based 原子的自动 torsion，因此可用于保留
-或冻结某个区域，同时不影响显式 `--torsion`。
+`--auto-exclude-bonds`、`--auto-include-patterns`、`--auto-exclude-patterns`、
+`--auto-include-atoms` 和 `--auto-exclude-atoms` 可只筛选自动识别得到的中心键，
+是显式 torsion 和全自动之间的轻量中间层。Pattern 过滤匹配中心键两端元素，
+例如 `C-N`、`N-C`、`C-*` 或 `*-O`，并且不区分左右顺序。原子过滤会匹配中心键
+触碰任一所列 1-based 原子的自动 torsion，因此可用于保留或冻结某个区域，同时
+不影响显式 `--torsion`。
 `--dedup-thresh` 是可选的轻量预过滤：它按排序的原子间距离指纹比较候选结构，
 适合提前丢掉明显重复的种子，但不能替代最终 `isostat` 的能量/RMSD 聚类。
 
@@ -270,6 +272,8 @@ SMARTS 级芳香感知和更复杂的 `genmer` 放置/片段内部对称同构�
 | `--auto-torsions`, `--auto`, `--detect-torsions` | false | 从输入几何自动识别简单非环 rotatable bond，并追加到显式 torsion 列表后。 | 快速生成种子时使用；正式生产前检查 report。 |
 | `--auto-include-bonds <A-B>`, `--include-bonds` | 关闭 | 只保留匹配的 1-based 自动 torsion 中心键。 | 先让自动识别找候选，再把生产任务限制在关键转子上。 |
 | `--auto-exclude-bonds <A-B>`, `--exclude-bonds` | 关闭 | 从自动 torsion 候选中丢弃匹配的 1-based 中心键。 | 去掉不感兴趣或容易出问题的自动识别转子。 |
+| `--auto-include-patterns <E-F>`, `--include-patterns` | 关闭 | 只保留中心键元素模式匹配的自动 torsion，例如 `C-N` 或 `C-*`。 | 不逐个列原子编号，也能按化学键类型限制自动 torsion。 |
+| `--auto-exclude-patterns <E-F>`, `--exclude-patterns` | 关闭 | 丢弃中心键元素模式匹配的自动 torsion，例如 `C-N` 或 `C-*`。 | 跳过某类自动识别键，同时保留显式 torsion。 |
 | `--auto-include-atoms <LIST>`, `--include-atoms` | 关闭 | 只保留中心键触碰任一所列 1-based 原子/范围的自动 torsion。 | 不逐个列中心键，也能把自动 torsion 限制在柔性区域内。 |
 | `--auto-exclude-atoms <LIST>`, `--exclude-atoms`, `--freeze-atoms` | 关闭 | 丢弃中心键触碰任一所列 1-based 原子/范围的自动 torsion。 | 自动选转子时冻结 scaffold、表面或其他不希望动的区域。 |
 | `--rotor-mode <MODE>`, `--auto-torsion-mode` | `simple` | 自动 torsion 模式：`simple` 保留第一版非环重原子桥键启发式；`chemical` 还会跳过短键、acyl-hetero C(=O)-N/O/S 键和简单共轭中心键。 | 无人值守生成种子时可用 `chemical`；复现早期行为用 `simple`。 |

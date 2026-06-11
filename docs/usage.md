@@ -48,6 +48,7 @@ sayukiclus generate gentor \
 duplicates before expensive optimization. `--rotor-mode chemical` skips short,
 acyl-hetero C(=O)-N/O/S, and simple conjugated central bonds during automatic
 torsion detection. Auto torsion filters can include/exclude central bonds directly, or
+central bonds that match light element patterns such as `C-N` / `C-*`, or
 central bonds that touch selected atoms. `generate genmer` can assemble first
 rigid-fragment cluster seeds:
 
@@ -61,7 +62,7 @@ sayukiclus generate genmer \
   --report genmer-report.txt
 ```
 
-Complex coordination / SMARTS-level aromatic and rotor edge cases, richer
+Complex coordination / complete SMARTS-level aromatic and rotor edge cases, richer
 host/guest region expressions, and internal-symmetry/isomorphism assembly
 deduplication are still separate future work. For host/guest or other selected
 fragment pairs, `genmer` can already keep one or more single-copy fragments

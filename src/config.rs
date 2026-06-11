@@ -1,8 +1,8 @@
 use crate::generate::{
     parse_bond_spec, parse_genmer_distance_window_spec, parse_genmer_fixed_fragment_spec,
     parse_genmer_pair_distance_spec, parse_genmer_pair_distance_window_spec,
-    parse_genmer_placement_center_spec, parse_gentor_atom_spec, parse_torsion_spec,
-    GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
+    parse_genmer_placement_center_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
+    parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
 };
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -840,6 +840,40 @@ impl SayukiConfig {
                 bonds.append(&mut parse_bond_spec(&value)?);
             }
             options.auto_exclude_bonds = bonds;
+        }
+        if let Some(values) = self.string_list(
+            "gentor",
+            &[
+                "auto_include_patterns",
+                "auto_include_pattern",
+                "include_patterns",
+                "include_pattern",
+                "only_patterns",
+                "only_pattern",
+            ],
+        )? {
+            let mut patterns = Vec::new();
+            for value in values {
+                patterns.append(&mut parse_gentor_bond_pattern_spec(&value)?);
+            }
+            options.auto_include_patterns = patterns;
+        }
+        if let Some(values) = self.string_list(
+            "gentor",
+            &[
+                "auto_exclude_patterns",
+                "auto_exclude_pattern",
+                "exclude_patterns",
+                "exclude_pattern",
+                "skip_patterns",
+                "skip_pattern",
+            ],
+        )? {
+            let mut patterns = Vec::new();
+            for value in values {
+                patterns.append(&mut parse_gentor_bond_pattern_spec(&value)?);
+            }
+            options.auto_exclude_patterns = patterns;
         }
         if let Some(values) = self.string_list(
             "gentor",

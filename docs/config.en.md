@@ -292,6 +292,8 @@ downstream stages.
 | `auto_torsions` | `auto_torsion`, `auto`, `detect_torsions` | Detect simple non-ring torsions. |
 | `auto_include_bonds` | `include_bonds`, `only_bonds`, `auto_only_bonds` | String or array of 1-based central bonds kept from auto detection, for example `["2-3"]`. |
 | `auto_exclude_bonds` | `exclude_bonds`, `skip_bonds`, `auto_skip_bonds` | String or array of 1-based central bonds removed from auto detection. |
+| `auto_include_patterns` | `auto_include_pattern`, `include_patterns`, `include_pattern`, `only_patterns`, `only_pattern` | Element patterns such as `["C-N", "C-*"]`; keep matching auto-detected central bonds. |
+| `auto_exclude_patterns` | `auto_exclude_pattern`, `exclude_patterns`, `exclude_pattern`, `skip_patterns`, `skip_pattern` | Element patterns such as `["C-N", "C-*"]`; drop matching auto-detected central bonds. |
 | `auto_include_atoms` | `include_atoms`, `only_atoms` | 1-based atom list; keep auto-detected torsions whose central bond touches any listed atom. |
 | `auto_exclude_atoms` | `exclude_atoms`, `skip_atoms`, `freeze_atoms`, `frozen_atoms` | 1-based atom list; drop auto-detected torsions whose central bond touches any listed atom. |
 | `rotor_mode` | `auto_torsion_mode`, `rotor_perception` | `simple` or `chemical`. |

@@ -32,7 +32,7 @@ scripting, and non-standard jobs.
 | --- | --- | --- | --- |
 | Directory-independent use | Traditional workflows often follow Molclus directory conventions. | Implemented. Work files live under the current `.sayukiclus/` directory. | Keep this behavior. |
 | Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`, and validated on `sayuki` with fake/xTB/ORCA/Gaussian jobs. | Keep this behavior. |
-| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering including direct metal-ligand, biaryl, and aromatic-boundary guards, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, one- or multi-fragment fixed-host placement, explicit-center/shell placement, host/guest nearest-distance and centroid-distance windows, host/guest discrete windows and selectors, fragment-pair nearest/centroid distance windows, first discrete pair multi-region windows, and light distance/fragment/centroid fingerprint assembly deduplication. | Improve complex coordination/SMARTS-level rotor edge cases and add richer host/guest region expressions plus stronger internal-symmetry/isomorphism deduplication. |
+| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering including direct metal-ligand, biaryl, and aromatic-boundary guards, light element-pattern filters, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, one- or multi-fragment fixed-host placement, explicit-center/shell placement, host/guest nearest-distance and centroid-distance windows, host/guest discrete windows and selectors, fragment-pair nearest/centroid distance windows, first discrete pair multi-region windows, and light distance/fragment/centroid fingerprint assembly deduplication. | Improve complex coordination/complete SMARTS-level rotor edge cases and add richer host/guest region expressions plus stronger internal-symmetry/isomorphism deduplication. |
 | Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, MAPLE CLI `sp`/`opt`/`freq`, and generic command exist; xTB/ORCA/Gaussian/ASE CPU smokes have passed on `sayuki`; MAPLE currently has fake-backend tests only. | Add real MAPLE/MLFF calculator validation and GPU setup notes; MAPLE TS/IRC/NEB/scan is not planned. |
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; CREST constraint passthrough plus generated `$fix`/`$constrain`/wall helpers exist; CREST and ASE-MD CPU smokes have passed through dopamine/server validation. | Add real MLFF sampling scripts and richer reports. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, distance PCA, and explicit dihedral PCA/k-means reports exist. | Improve reports and recovery workflow docs. |
@@ -72,8 +72,10 @@ Implemented:
 SayukiClus now has a first `generate gentor` prototype for torsion-scan
 starting conformers. It supports explicit torsions and opt-in simple non-ring
 rotatable-bond detection, plus optional chemical rotor filtering and light
-distance-fingerprint duplicate filtering. The first chemical mode skips short
-central bonds, direct metal-ligand central bonds, direct biaryl bridges,
+distance-fingerprint duplicate filtering. Auto-detected torsions can also be
+included or excluded by central-bond indices, selected central-bond atoms, or
+light element patterns such as `C-N` and `C-*`. The first chemical mode skips
+short central bonds, direct metal-ligand central bonds, direct biaryl bridges,
 metal-bound donor-adjacent central bonds, acyl-hetero C(=O)-N/O/S bonds,
 simple conjugated bridge bonds, and aromatic boundary bonds with mildly
 stretched 5/6-membered ring geometries.
@@ -102,10 +104,10 @@ Planned:
 - [x] Add first direct biaryl bridge guard to chemical rotor mode.
 - [x] Add tolerant aromatic-boundary guards for mildly stretched 5/6-membered
   rings.
-- [x] Add automatic torsion include/exclude filters for central bonds and
-  central-bond atoms.
+- [x] Add automatic torsion include/exclude filters for central bonds,
+  central-bond atoms, and light element patterns.
 - [ ] Improve automatic rotor perception for complex coordination,
-  SMARTS-level aromatic edges, and other chemically sensitive cases.
+  complete SMARTS-level aromatic edges, and other chemically sensitive cases.
 - [x] Implement a first `genmer`-like cluster assembler as an independent
   module.
 - [x] Add first light distance-fingerprint duplicate assembly filtering for

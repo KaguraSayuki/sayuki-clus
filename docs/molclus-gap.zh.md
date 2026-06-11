@@ -26,7 +26,7 @@ SayukiClus 的目标不是把 Molclus 的交互方式逐字重做一遍，而是
 | --- | --- | --- | --- |
 | 任意目录运行 | 传统工作流常要求文件放在 Molclus 工作目录或按其目录约定组织。 | 已实现。工作文件默认在当前目录 `.sayukiclus/`。 | 保持。 |
 | 主循环 | `traj.xyz -> isomers.xyz -> cluster.xyz`。 | 已实现：`run -> isostat` 或 `workflow --source run`，并已在 `sayuki` 服务器 fake/xTB/ORCA/Gaussian 任务中验证。 | 保持。 |
-| 构象生成 | `gentor` 生成构象，`genmer` 生成团簇/多聚体。 | 已有 `generate gentor`，支持显式 torsion、简单自动 torsion detection、含直接 metal-ligand、biaryl 和芳香边界 guard 的第一版 chemical rotor 过滤和轻量去重。`generate genmer` 已有第一版刚体片段装配 MVP、单/多 fragment fixed-host 放置、显式中心/球壳放置、host/guest 最近距离和质心距离窗口、host/guest 离散窗口和选择器、fragment-pair 最近原子/质心距离窗口、第一版 pair 离散多区域窗口，以及轻量 distance/fragment/centroid 指纹装配去重。 | 改进复杂配位/SMARTS 级转子边界，并为 `genmer` 增加更强 host/guest 区域表达和片段内部对称/同构去重。 |
+| 构象生成 | `gentor` 生成构象，`genmer` 生成团簇/多聚体。 | 已有 `generate gentor`，支持显式 torsion、简单自动 torsion detection、含直接 metal-ligand、biaryl 和芳香边界 guard 的第一版 chemical rotor 过滤、轻量元素 pattern 过滤和轻量去重。`generate genmer` 已有第一版刚体片段装配 MVP、单/多 fragment fixed-host 放置、显式中心/球壳放置、host/guest 最近距离和质心距离窗口、host/guest 离散窗口和选择器、fragment-pair 最近原子/质心距离窗口、第一版 pair 离散多区域窗口，以及轻量 distance/fragment/centroid 指纹装配去重。 | 改进复杂配位/完整 SMARTS 级转子边界，并为 `genmer` 增加更强 host/guest 区域表达和片段内部对称/同构去重。 |
 | 逐帧外部程序 | 可调用 Gaussian、ORCA、MOPAC、xTB、Open Babel 等。 | 已有 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE bridge、MAPLE CLI `sp`/`opt`/`freq` 和 generic command；xTB/ORCA/Gaussian/ASE CPU smoke 已在 `sayuki` 验证，MAPLE 目前只有 fake-backend tests。 | 补真实 MAPLE/MLFF calculator 验证和 GPU setup 说明；MAPLE TS/IRC/NEB/scan 不规划。 |
 | 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ；已有 CREST 约束透传和生成 `$fix`/`$constrain`/wall helper；CREST 与 ASE-MD CPU smoke 均已在 dopamine 复测/服务器 smoke 中验证。 | 继续补真实 MLFF 采样脚本和更丰富报告。 |
 | `isostat` / CREGEN-like 后处理 | 按能量和结构差异去重、排序、输出 cluster。 | 已有能量阈值、能量窗口、RMSD、转动常数、Boltzmann、拓扑过滤、距离 PCA，以及显式二面角 PCA/k-means 报告。 | 补更完整的分析报告和回炉文档。 |
@@ -64,10 +64,11 @@ SayukiClus 的目标不是把 Molclus 的交互方式逐字重做一遍，而是
 
 SayukiClus 现在已有第一版 `generate gentor` 原型，可生成 torsion scan 初始
 构象。它支持显式 torsion，也支持 opt-in 的简单非环 rotatable-bond 自动识别，
-并可选用 chemical rotor 过滤和轻量距离指纹过滤明显重复种子。第一版
-chemical 模式会跳过短中心键、直接 metal-ligand 中心键、metal-bound donor
+并可选用 chemical rotor 过滤和轻量距离指纹过滤明显重复种子。自动 torsion
+也能按中心键编号、中心键触碰的原子，或 `C-N` / `C-*` 这类轻量元素 pattern
+include/exclude。第一版 chemical 模式会跳过短中心键、直接 metal-ligand 中心键、metal-bound donor
 相邻中心键、直接 biaryl 桥键、acyl-hetero C(=O)-N/O/S 键、简单共轭桥键，以及轻微拉长/粗糙几何的 5/6 元
-芳香环边界；但复杂配位/SMARTS 级芳香边界仍未深入处理。
+芳香环边界；但复杂配位/完整 SMARTS 级芳香边界仍未深入处理。
 `generate genmer` 现在已有第一版刚体片段装配 MVP，可生成团簇/多聚体初始结构，
 并可用 `--dedup-thresh` 做轻量距离指纹装配去重，也支持单/多 fragment fixed-host
 放置、显式放置中心、球壳放置、host/guest 最近距离窗口、host/guest 离散窗口和选择器、
@@ -85,8 +86,8 @@ fragment-pair 最近原子距离窗口、fragment-pair 质心距离窗口和片�
 - [x] 为 chemical rotor mode 增加第一版 metal-bound donor 相邻中心键 guard。
 - [x] 为 chemical rotor mode 增加第一版直接 biaryl 桥键 guard。
 - [x] 为 chemical rotor mode 增加可容忍轻微拉长 5/6 元环的芳香边界 guard。
-- [x] 为自动 torsion 增加中心键和中心键原子的 include/exclude 过滤。
-- [ ] 改进复杂金属配位、SMARTS 级芳香边界和其他化学敏感情形的自动转子感知。
+- [x] 为自动 torsion 增加中心键、中心键原子和轻量元素 pattern 的 include/exclude 过滤。
+- [ ] 改进复杂金属配位、完整 SMARTS 级芳香边界和其他化学敏感情形的自动转子感知。
 - [x] 第一版 `genmer`-like 团簇装配器作为独立模块。
 - [x] 为 `genmer` 增加第一版轻量距离指纹重复装配过滤。
 - [x] 为 `genmer` 增加第一版 fixed-host、显式中心、球壳半径、host/guest 和

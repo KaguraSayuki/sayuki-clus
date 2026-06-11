@@ -266,14 +266,17 @@ N/O/P/S donor atoms, direct biaryl bridges, plus aryl-hetero / aryl-vinyl
 aromatic boundary bonds while retaining aryl-alkyl single bonds.
 The aromatic-boundary guard also tolerates mildly stretched 5/6-membered
 aromatic-ring geometries when enough short pi-like bonds remain in the ring.
-Complex coordination geometries, SMARTS-level aromatic perception, and other
-edge cases are still future work; use explicit `--torsion` entries when the
+Complex coordination geometries, complete SMARTS-level aromatic perception,
+and other edge cases are still future work; use explicit `--torsion` entries when the
 automatic heuristic is too broad or too conservative. `--auto-include-bonds`,
-`--auto-exclude-bonds`, `--auto-include-atoms`, and `--auto-exclude-atoms`
-provide a lighter middle path by filtering only the auto-detected central
-bonds. The atom filters match central bonds that touch any listed 1-based atom,
-so they are useful for keeping or freezing a region during auto detection
-without affecting explicit `--torsion` entries.
+`--auto-exclude-bonds`, `--auto-include-patterns`,
+`--auto-exclude-patterns`, `--auto-include-atoms`, and
+`--auto-exclude-atoms` provide a lighter middle path by filtering only the
+auto-detected central bonds. Pattern filters match element pairs on the central
+bond, such as `C-N`, `N-C`, `C-*`, or `*-O`; matching is order-insensitive.
+The atom filters match central bonds that touch any listed 1-based atom, so
+they are useful for keeping or freezing a region during auto detection without
+affecting explicit `--torsion` entries.
 `--dedup-thresh` is an optional light prefilter based on sorted interatomic
 distance fingerprints. It is useful for avoiding obvious duplicate seeds, but
 it is not a replacement for the final `isostat` energy/RMSD clustering step.
@@ -287,6 +290,8 @@ it is not a replacement for the final `isostat` energy/RMSD clustering step.
 | `--auto-torsions`, `--auto`, `--detect-torsions` | false | Detect simple non-ring rotatable bonds from the input geometry and append them to any explicit torsions. | Useful for quick seeds; inspect the report before production. |
 | `--auto-include-bonds <A-B>`, `--include-bonds` | off | Keep only matching 1-based central bonds from auto-detected torsions. | Let auto detection find candidates, then restrict production to important rotors. |
 | `--auto-exclude-bonds <A-B>`, `--exclude-bonds` | off | Drop matching 1-based central bonds from auto-detected torsions. | Remove chemically uninteresting or problematic automatically detected rotors. |
+| `--auto-include-patterns <E-F>`, `--include-patterns` | off | Keep auto-detected torsions whose central bond matches an element pattern such as `C-N` or `C-*`. | Restrict automatic torsions by chemistry without listing every atom index. |
+| `--auto-exclude-patterns <E-F>`, `--exclude-patterns` | off | Drop auto-detected torsions whose central bond matches an element pattern such as `C-N` or `C-*`. | Skip broad bond classes while retaining explicit torsions. |
 | `--auto-include-atoms <LIST>`, `--include-atoms` | off | Keep auto-detected torsions whose central bond touches any listed 1-based atom or range. | Restrict automatic torsions to a flexible region without listing every bond. |
 | `--auto-exclude-atoms <LIST>`, `--exclude-atoms`, `--freeze-atoms` | off | Drop auto-detected torsions whose central bond touches any listed 1-based atom or range. | Freeze a scaffold or surface region during automatic torsion selection. |
 | `--rotor-mode <MODE>`, `--auto-torsion-mode` | `simple` | Automatic torsion mode: `simple` keeps the first non-ring heavy-atom bridge heuristic; `chemical` also skips short, acyl-hetero C(=O)-N/O/S, and simple conjugated central bonds. | Use `chemical` for cleaner unattended seeds; use `simple` to reproduce earlier behavior. |

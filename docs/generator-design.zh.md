@@ -5,8 +5,8 @@
 生成器应该是独立模块，不能塞进 `run.rs` 或 backend adapter。第一版显式
 torsion 的 `generate gentor` 已实现，并已有 opt-in 的简单非环 rotatable-bond
 自动识别、第一版 chemical rotor 过滤、直接 metal-ligand/biaryl/芳香共轭边界
-guard 和轻量距离指纹去重；后续仍按本文件边界推进复杂配位/SMARTS 级转子识别
-和更完整的 `genmer`。
+guard、轻量元素 pattern 过滤和轻量距离指纹去重；后续仍按本文件边界推进复杂
+配位/完整 SMARTS 级转子识别和更完整的 `genmer`。
 
 ## 总目标
 
@@ -34,6 +34,8 @@ guard 和轻量距离指纹去重；后续仍按本文件边界推进复杂配�
 - [x] 简单自动 torsion 识别：`--auto-torsions`。
 - [x] 自动 torsion 模式：`--rotor-mode simple|chemical`。
 - [x] 每个 torsion 的角度步长
+- [x] 第一版自动 torsion 元素 pattern include/exclude 列表：按中心键元素模式
+  例如 `C-N`、`C-*` 筛选。
 - [x] 第一版自动 torsion 原子 include/exclude 列表：按中心键触碰的原子筛选。
 - [x] 最大 frame 数
 - [x] 随机 seed
@@ -71,6 +73,9 @@ sayukiclus generate gentor \
   `--auto-exclude-bonds` 可保留或排除指定 `A-B` 中心键。
 - [x] 自动 torsion 原子手动筛选：`--auto-include-atoms` /
   `--auto-exclude-atoms` 可按中心键触碰的 1-based 原子/范围保留或排除。
+- [x] 自动 torsion 元素 pattern 筛选：`--auto-include-patterns` /
+  `--auto-exclude-patterns` 可按 `C-N`、`N-C`、`C-*` 等中心键元素模式保留
+  或排除，左右顺序不敏感。
 - [x] 第一版 chemical 模式跳过短中心键、acyl-hetero C(=O)-N/O/S 键和
   简单共轭桥键。
 - [x] 第一版芳香边界 guard：chemical 模式跳过直接 biaryl 桥键、
@@ -81,7 +86,7 @@ sayukiclus generate gentor \
   金属原子的自动 torsion。
 - [x] 第一版 metal-bound donor 邻近中心键 guard：chemical mode 跳过直接连着
   金属的 N/O/P/S donor 参与的自动 torsion 中心键。
-- [ ] 更精细处理复杂金属配位、SMARTS 级芳香/自动转子规则。
+- [ ] 更精细处理复杂金属配位、完整 SMARTS 级芳香/自动转子规则。
 - [x] 跳过简单环键。
 - [x] 第一版按非键合原子最短距离去掉明显碰撞结构。
 - [x] 生成后按排序距离指纹做可选轻量去重，避免把明显重复结构交给昂贵优化。
