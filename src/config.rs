@@ -2,7 +2,8 @@ use crate::generate::{
     parse_torsion_spec, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
 };
 use crate::isostat::{
-    parse_atom_exclusion, parse_atom_selection, parse_isostat_mode, IsostatOptions, TopologyMode,
+    parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
+    IsostatOptions, TopologyMode,
 };
 use crate::run::{parse_frame_list, parse_run_scheduler, EnergyUnit, RunBackend, RunOptions};
 use crate::sample::{
@@ -940,6 +941,25 @@ impl SayukiConfig {
                 options.pca_exclude_atoms = Some(parse_atom_exclusion(&value.join(","))?);
             }
         }
+        if let Some(value) = self.string_list(
+            "isostat",
+            &[
+                "dihedral_pca",
+                "dihedral_pca_dihedrals",
+                "dihedrals",
+                "torsions",
+            ],
+        )? {
+            if !value.is_empty() {
+                options.dihedral_pca = Some(parse_dihedral_selection(&value.join(","))?);
+            }
+        }
+        if let Some(value) = self.usize(
+            "isostat",
+            &["kmeans", "k_means", "dihedral_kmeans", "dihedral_k_means"],
+        )? {
+            options.dihedral_kmeans = Some(value);
+        }
         if let Some(value) =
             self.string("isostat", &["topology", "topology_check", "topology_mode"])?
         {
@@ -1827,6 +1847,8 @@ mod tests {
             pca = true
             pca_components = 2
             pca_exclude_atoms = "1"
+            dihedral_pca = ["1-2-3-4", "2-3-4-6"]
+            kmeans = 2
             report = "isostat-report.txt"
 
             [thermo]
@@ -1968,6 +1990,11 @@ mod tests {
         assert!(iso.pca);
         assert_eq!(iso.pca_components, 2);
         assert_eq!(iso.pca_exclude_atoms, Some(vec![0]));
+        let dihedrals = iso.dihedral_pca.as_ref().unwrap();
+        assert_eq!(dihedrals.len(), 2);
+        assert_eq!(dihedrals[0].atoms(), [0, 1, 2, 3]);
+        assert_eq!(dihedrals[1].atoms(), [1, 2, 3, 5]);
+        assert_eq!(iso.dihedral_kmeans, Some(2));
         assert_eq!(
             cfg.workflow_output().unwrap(),
             Some(PathBuf::from("cluster.xyz"))

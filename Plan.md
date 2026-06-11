@@ -243,7 +243,7 @@ sayukiclus stage collect gaussian-optfreq
 
 - [ ] 真实 CREST 3 TOML passthrough smoke。
 - [ ] 真实 `--crest-cinp` constraint smoke。
-- [ ] 二面角 PCA + k-Means report helper。
+- [x] 二面角 PCA + k-Means report helper。
 - [ ] 自动 constraint 生成和 wall-potential helper。
 - [ ] 不原生重写 CREST iMTD-GC。
 

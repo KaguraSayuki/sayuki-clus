@@ -195,7 +195,8 @@ Implemented highlights:
 
 - multi-frame XYZ read/write with energy, charge, and spin parsing
 - CREGEN-like filters: energy window, RMSD, rotational constants, topology,
-  Boltzmann weights, atom-subset RMSD, PCA report aids, and text reports
+  Boltzmann weights, atom-subset RMSD, distance/dihedral PCA report aids, and
+  text reports
 - directory-independent frame runner with parallel jobs, resume, manifests,
   inspection, config files, dry runs, and command placeholders
 - failed-frame recovery through `inspect --failed`, `run --frames`, and

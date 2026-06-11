@@ -401,6 +401,11 @@ sayukiclus isostat \
   --rot-thresh 0.01 \
   --topology-check filter \
   --report isostat-report.txt
+
+sayukiclus isostat \
+  --dihedral-pca 1-2-3-4 \
+  --kmeans 3 \
+  --report isostat-torsions.txt
 ```
 
 Default thresholds:
@@ -419,6 +424,8 @@ Recommended choices:
   where only part of the structure should define conformer identity.
 - Write `--report isostat-report.txt` whenever the result will be compared,
   shared, or revisited.
+- Use `--dihedral-pca ... --kmeans N` for report-only torsional family labels;
+  it does not change duplicate filtering.
 
 ## Scenario 2: Run Per-Frame Jobs
 

@@ -348,6 +348,8 @@ for quick threshold comparisons or script overrides.
 | `--pca`, `--cluster-analysis` | false | Add distance-fingerprint PCA coordinates to summary/report. | Use for diagnosing ensemble diversity, not for final thermochemistry. |
 | `--pca-components <N>`, `--pccap`, `--pc-cap` | `2` | Number of PCA components to report. | Use `2` for quick plots, `3` when a third coordinate helps separate families. |
 | `--pca-exclude-atoms <LIST>`, `--pcaex`, `--pca-exclude` | off | Exclude atoms from PCA setup. | Ignore counterions, surface atoms, or a fixed scaffold in diagnostic PCA. |
+| `--dihedral-pca <LIST>`, `--dihedral-pca-dihedrals`, `--dihedrals` | off | Add explicit 1-based dihedrals, such as `1-2-3-4,2-3-4-5`, as sin/cos PCA report features. | Diagnose torsional families without changing duplicate filtering. |
+| `--kmeans <N>`, `--k-means`, `--dihedral-kmeans` | off | Group dihedral PCA coordinates into `N` report-only families. | Use after `--dihedral-pca` when a torsional ensemble needs rough labels. |
 | `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | off | Relative rotational-constant threshold. | Add to reduce false duplicates for compact molecules with similar distance fingerprints. |
 | `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | off | Drop clusters with Boltzmann weight below fraction `F`. | Use only after energies are reliable; e.g. `0.001` for tiny populations. |
 | `--topology-check <MODE>`, `--topology` | `off` | Filter structures whose inferred bond graph differs from the reference. Accepted values: `off`, `filter`. | Use after quantum optimizations that may dissociate or rearrange. |
@@ -363,6 +365,7 @@ Recommended scenarios:
 - First pass after xTB/CREST: `--mode cregen --energy-window 6.0 --rmsd-thresh 0.25 --report isostat.txt`.
 - Fragile reactions or dissociation risk: add `--topology-check filter --topology-reference input.xyz`.
 - Surface or constrained systems: use `--subrmsd-atoms` and possibly `--pca-exclude-atoms` to ignore fixed atoms.
+- Torsional diagnostics: add `--dihedral-pca 1-2-3-4 --kmeans 3 --report isostat.txt`; this is report-only and does not replace CREST's full automatic clustering.
 - High-level single-point ranking: keep thresholds tight and avoid Boltzmann filtering until energies are final.
 
 ## `thermo`

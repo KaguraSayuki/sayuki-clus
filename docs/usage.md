@@ -96,6 +96,7 @@ Lightweight PCA report:
 
 ```bash
 sayukiclus isostat --pca --pccap 2 --pcaex 1-5 --report isostat-report.txt
+sayukiclus isostat --dihedral-pca 1-2-3-4 --kmeans 3 --report isostat-report.txt
 ```
 
 `isostat` reads multi-frame XYZ comments such as `E=-40.0`,

@@ -311,6 +311,55 @@ fn cli_isostat_writes_pca_report() {
     assert!(report_text.contains("  pc1:"));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_isostat_writes_dihedral_pca_report() {
+    let dir = temp_dir("cli-isostat-dihedral-pca");
+    let input = dir.join("isomers.xyz");
+    let output = dir.join("cluster.xyz");
+    let report = dir.join("report.txt");
+    fs::write(
+        &input,
+        "4\nE=-1.000000\nC 0 1 0\nC 0 0 0\nC 1 0 0\nC 1 1 0\n4\nE=-0.999900\nC 0 1 0\nC 0 0 0\nC 1 0 0\nC 1 0 1\n4\nE=-0.999800\nC 0 1 0\nC 0 0 0\nC 1 0 0\nC 1 -1 0\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--report",
+            report.to_str().unwrap(),
+            "--geom-thresh",
+            "0.000001",
+            "--energy-thresh",
+            "100",
+            "--dihedral-pca",
+            "1-2-3-4",
+            "--kmeans",
+            "2",
+            "--pca-components",
+            "2",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(read_xyz(output, None).unwrap().len(), 3);
+    let report_text = fs::read_to_string(report).unwrap();
+    assert!(report_text.contains("[dihedral_pca]"));
+    assert!(report_text.contains("feature: dihedral_sin_cos"));
+    assert!(report_text.contains("dihedrals: 1-2-3-4"));
+    assert!(report_text.contains("kmeans_clusters: 2"));
+    assert!(report_text.contains("  dihedral_1-2-3-4_deg:"));
+    assert!(report_text.contains("  dihedral_pc1:"));
+    assert!(report_text.contains("  dihedral_kmeans_cluster:"));
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_isostat_applies_rotational_threshold() {
     let dir = temp_dir("cli-isostat-rot");

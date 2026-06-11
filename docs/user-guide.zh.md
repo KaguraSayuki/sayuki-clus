@@ -392,6 +392,11 @@ sayukiclus isostat \
   --rot-thresh 0.01 \
   --topology-check filter \
   --report isostat-report.txt
+
+sayukiclus isostat \
+  --dihedral-pca 1-2-3-4 \
+  --kmeans 3 \
+  --report isostat-torsions.txt
 ```
 
 默认阈值：
@@ -406,6 +411,7 @@ sayukiclus isostat \
 - 担心断键、解离或重排：加 `--topology-check filter --topology-reference input.xyz`。
 - 约束/表面/主客体体系：用 `--subrmsd-atoms` 只比较真正关心的原子。
 - 结果需要复查、对比或给别人看：加 `--report isostat-report.txt`。
+- 需要扭转构象族群标签：用 `--dihedral-pca ... --kmeans N`；这只写报告，不改变去重。
 
 ## 场景 2：逐帧运行外部程序
 

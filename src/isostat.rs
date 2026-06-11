@@ -42,6 +42,39 @@ pub fn parse_atom_exclusion(raw: &str) -> Result<Vec<usize>> {
     parse_atom_list(raw, 1, "PCA atom exclusion")
 }
 
+pub fn parse_dihedral_selection(raw: &str) -> Result<Vec<DihedralSpec>> {
+    let normalized = raw.replace([',', ':', ';'], " ");
+    let mut dihedrals = Vec::new();
+    for item in normalized.split_whitespace() {
+        let parts = item
+            .split(['-', '_'])
+            .filter(|part| !part.trim().is_empty())
+            .collect::<Vec<_>>();
+        if parts.len() != 4 {
+            return Err(SayukiError::new(format!(
+                "dihedral spec expects 1-2-3-4 style entries, got {}",
+                item
+            )));
+        }
+        let mut indices = [0usize; 4];
+        for (idx, part) in parts.iter().enumerate() {
+            indices[idx] = part.parse::<usize>().map_err(|_| {
+                SayukiError::new(format!(
+                    "dihedral atom index expects a positive integer, got {}",
+                    part
+                ))
+            })?;
+        }
+        dihedrals.push(DihedralSpec::new_one_based(
+            indices[0], indices[1], indices[2], indices[3],
+        )?);
+    }
+    if dihedrals.is_empty() {
+        return Err(SayukiError::new("dihedral spec is empty"));
+    }
+    Ok(dihedrals)
+}
+
 fn parse_atom_list(raw: &str, min_count: usize, label: &str) -> Result<Vec<usize>> {
     let mut selected = BTreeSet::new();
     for token in raw.replace(',', " ").split_whitespace() {
@@ -96,6 +129,44 @@ fn atom_selection_label(indices: &[usize]) -> String {
         .map(|index| (index + 1).to_string())
         .collect::<Vec<_>>()
         .join(",")
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DihedralSpec {
+    atoms: [usize; 4],
+}
+
+impl DihedralSpec {
+    pub fn new_one_based(a: usize, b: usize, c: usize, d: usize) -> Result<Self> {
+        if a == 0 || b == 0 || c == 0 || d == 0 {
+            return Err(SayukiError::new(
+                "dihedral atom indices are 1-based and must be positive",
+            ));
+        }
+        let atoms = [a - 1, b - 1, c - 1, d - 1];
+        let unique = atoms.iter().copied().collect::<BTreeSet<_>>();
+        if unique.len() != 4 {
+            return Err(SayukiError::new(format!(
+                "dihedral {}-{}-{}-{} must contain four distinct atoms",
+                a, b, c, d
+            )));
+        }
+        Ok(Self { atoms })
+    }
+
+    pub fn atoms(&self) -> [usize; 4] {
+        self.atoms
+    }
+
+    pub fn one_based_label(&self) -> String {
+        format!(
+            "{}-{}-{}-{}",
+            self.atoms[0] + 1,
+            self.atoms[1] + 1,
+            self.atoms[2] + 1,
+            self.atoms[3] + 1
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,6 +232,25 @@ pub struct PcaAnalysis {
     pub coordinates: Vec<PcaClusterCoordinate>,
 }
 
+#[derive(Clone, Debug)]
+pub struct DihedralPcaClusterCoordinate {
+    pub angles_deg: Vec<f64>,
+    pub values: Vec<f64>,
+    pub kmeans_cluster: Option<usize>,
+}
+
+#[derive(Clone, Debug)]
+pub struct DihedralPcaAnalysis {
+    pub component_count: usize,
+    pub dihedral_count: usize,
+    pub feature_count: usize,
+    pub dihedrals: Vec<DihedralSpec>,
+    pub explained_variance: Vec<f64>,
+    pub coordinates: Vec<DihedralPcaClusterCoordinate>,
+    pub kmeans_k: Option<usize>,
+    pub kmeans_iterations: usize,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MetadataSummary {
     pub key: String,
@@ -198,6 +288,7 @@ pub struct IsostatResult {
     pub topology_reference_label: Option<String>,
     pub subrmsd_atoms: Option<Vec<usize>>,
     pub pca: Option<PcaAnalysis>,
+    pub dihedral_pca: Option<DihedralPcaAnalysis>,
     pub provenance: IsostatProvenance,
 }
 
@@ -222,6 +313,8 @@ pub struct IsostatOptions {
     pub pca: bool,
     pub pca_components: usize,
     pub pca_exclude_atoms: Option<Vec<usize>>,
+    pub dihedral_pca: Option<Vec<DihedralSpec>>,
+    pub dihedral_kmeans: Option<usize>,
 }
 
 impl Default for IsostatOptions {
@@ -246,6 +339,8 @@ impl Default for IsostatOptions {
             pca: false,
             pca_components: 2,
             pca_exclude_atoms: None,
+            dihedral_pca: None,
+            dihedral_kmeans: None,
         }
     }
 }
@@ -947,12 +1042,8 @@ fn compute_pca_analysis(
         pca_atom_indices(&clusters[0].representative, subrmsd_atoms, excluded_atoms)?;
     let atom_count = atom_indices.len();
     let feature_count = atom_count.saturating_mul(atom_count.saturating_sub(1)) / 2;
-    let sample_count = clusters.len();
-    let component_count = component_cap
-        .min(sample_count.saturating_sub(1))
-        .min(feature_count);
 
-    let mut features = Vec::with_capacity(sample_count);
+    let mut features = Vec::with_capacity(clusters.len());
     for cluster in clusters {
         let current_indices =
             pca_atom_indices(&cluster.representative, subrmsd_atoms, excluded_atoms)?;
@@ -967,25 +1058,124 @@ fn compute_pca_analysis(
         ));
     }
 
+    let (component_count, explained_variance, coordinates) =
+        compute_pca_from_features(&features, component_cap);
+
+    Ok(PcaAnalysis {
+        component_count,
+        feature_count,
+        atom_count,
+        excluded_atoms: excluded_atoms.map(|atoms| atoms.to_vec()),
+        explained_variance,
+        coordinates,
+    })
+}
+
+fn vector_between(frame: &Frame, from: usize, to: usize) -> [f64; 3] {
+    [
+        frame.atoms[to].x - frame.atoms[from].x,
+        frame.atoms[to].y - frame.atoms[from].y,
+        frame.atoms[to].z - frame.atoms[from].z,
+    ]
+}
+
+fn vector_dot(left: [f64; 3], right: [f64; 3]) -> f64 {
+    left[0] * right[0] + left[1] * right[1] + left[2] * right[2]
+}
+
+fn vector_cross(left: [f64; 3], right: [f64; 3]) -> [f64; 3] {
+    [
+        left[1] * right[2] - left[2] * right[1],
+        left[2] * right[0] - left[0] * right[2],
+        left[0] * right[1] - left[1] * right[0],
+    ]
+}
+
+fn vector_norm(vector: [f64; 3]) -> f64 {
+    vector_dot(vector, vector).sqrt()
+}
+
+fn vector_scale(vector: [f64; 3], scale: f64) -> [f64; 3] {
+    [vector[0] * scale, vector[1] * scale, vector[2] * scale]
+}
+
+fn vector_sub(left: [f64; 3], right: [f64; 3]) -> [f64; 3] {
+    [left[0] - right[0], left[1] - right[1], left[2] - right[2]]
+}
+
+fn validate_dihedral_specs(frames: &[Frame], specs: &[DihedralSpec]) -> Result<()> {
+    if specs.is_empty() {
+        return Err(SayukiError::new(
+            "dihedral PCA requires at least one dihedral",
+        ));
+    }
+    for frame in frames {
+        for spec in specs {
+            for atom_index in spec.atoms() {
+                if atom_index >= frame.atoms.len() {
+                    return Err(SayukiError::new(format!(
+                        "dihedral {} references atom {} outside frame {} atom count {}",
+                        spec.one_based_label(),
+                        atom_index + 1,
+                        frame.source_index,
+                        frame.atoms.len()
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn dihedral_angle_deg(frame: &Frame, spec: &DihedralSpec) -> Result<f64> {
+    let [a, b, c, d] = spec.atoms();
+    let b0 = vector_between(frame, b, a);
+    let b1 = vector_between(frame, b, c);
+    let b2 = vector_between(frame, c, d);
+    let b1_norm = vector_norm(b1);
+    if b1_norm <= 1e-12 {
+        return Err(SayukiError::new(format!(
+            "dihedral {} has a zero-length central bond in frame {}",
+            spec.one_based_label(),
+            frame.source_index
+        )));
+    }
+    let b1_unit = vector_scale(b1, 1.0 / b1_norm);
+    let v = vector_sub(b0, vector_scale(b1_unit, vector_dot(b0, b1_unit)));
+    let w = vector_sub(b2, vector_scale(b1_unit, vector_dot(b2, b1_unit)));
+    if vector_norm(v) <= 1e-12 || vector_norm(w) <= 1e-12 {
+        return Err(SayukiError::new(format!(
+            "dihedral {} is ill-defined in frame {} because one side is collinear with the central bond",
+            spec.one_based_label(),
+            frame.source_index
+        )));
+    }
+    let x = vector_dot(v, w);
+    let y = vector_dot(vector_cross(b1_unit, v), w);
+    Ok(y.atan2(x).to_degrees())
+}
+
+fn compute_pca_from_features(
+    features: &[Vec<f64>],
+    component_cap: usize,
+) -> (usize, Vec<f64>, Vec<PcaClusterCoordinate>) {
+    let sample_count = features.len();
+    let feature_count = features.first().map(Vec::len).unwrap_or(0);
+    let component_count = component_cap
+        .min(sample_count.saturating_sub(1))
+        .min(feature_count);
     let mut coordinates = vec![
         PcaClusterCoordinate {
             values: vec![0.0; component_count],
         };
         sample_count
     ];
-    if component_count == 0 {
-        return Ok(PcaAnalysis {
-            component_count,
-            feature_count,
-            atom_count,
-            excluded_atoms: excluded_atoms.map(|atoms| atoms.to_vec()),
-            explained_variance: Vec::new(),
-            coordinates,
-        });
+    if sample_count == 0 || component_count == 0 {
+        return (component_count, Vec::new(), coordinates);
     }
 
     let mut means = vec![0.0; feature_count];
-    for row in &features {
+    for row in features {
         for (idx, value) in row.iter().enumerate() {
             means[idx] += value;
         }
@@ -994,7 +1184,7 @@ fn compute_pca_analysis(
         *mean /= sample_count as f64;
     }
 
-    let mut centered = features;
+    let mut centered = features.to_vec();
     for row in &mut centered {
         for (value, mean) in row.iter_mut().zip(means.iter()) {
             *value -= mean;
@@ -1011,14 +1201,7 @@ fn compute_pca_analysis(
 
     let mut explained_variance = vec![0.0; component_count];
     if total_variance <= 1e-20 {
-        return Ok(PcaAnalysis {
-            component_count,
-            feature_count,
-            atom_count,
-            excluded_atoms: excluded_atoms.map(|atoms| atoms.to_vec()),
-            explained_variance,
-            coordinates,
-        });
+        return (component_count, explained_variance, coordinates);
     }
 
     let mut gram = vec![vec![0.0; sample_count]; sample_count];
@@ -1066,13 +1249,188 @@ fn compute_pca_analysis(
         }
     }
 
-    Ok(PcaAnalysis {
+    (component_count, explained_variance, coordinates)
+}
+
+fn squared_distance(left: &[f64], right: &[f64]) -> f64 {
+    left.iter()
+        .zip(right.iter())
+        .map(|(a, b)| {
+            let delta = a - b;
+            delta * delta
+        })
+        .sum()
+}
+
+fn nearest_centroid(point: &[f64], centroids: &[Vec<f64>]) -> usize {
+    let mut best_idx = 0usize;
+    let mut best_distance = f64::INFINITY;
+    for (idx, centroid) in centroids.iter().enumerate() {
+        let distance = squared_distance(point, centroid);
+        if distance < best_distance {
+            best_distance = distance;
+            best_idx = idx;
+        }
+    }
+    best_idx
+}
+
+fn kmeans_labels(points: &[Vec<f64>], k: usize) -> Result<(Vec<usize>, usize)> {
+    if k == 0 {
+        return Err(SayukiError::new("k-means cluster count must be positive"));
+    }
+    if k > points.len() {
+        return Err(SayukiError::new(format!(
+            "k-means cluster count {} exceeds dihedral PCA point count {}",
+            k,
+            points.len()
+        )));
+    }
+    if points.is_empty() {
+        return Ok((Vec::new(), 0));
+    }
+    if k == 1 {
+        return Ok((vec![1; points.len()], 0));
+    }
+
+    let mut centroids = Vec::with_capacity(k);
+    centroids.push(points[0].clone());
+    while centroids.len() < k {
+        let mut best_idx = 0usize;
+        let mut best_distance = -1.0f64;
+        for (idx, point) in points.iter().enumerate() {
+            let distance = centroids
+                .iter()
+                .map(|centroid| squared_distance(point, centroid))
+                .fold(f64::INFINITY, f64::min);
+            if distance > best_distance {
+                best_distance = distance;
+                best_idx = idx;
+            }
+        }
+        centroids.push(points[best_idx].clone());
+    }
+
+    let mut labels = vec![0usize; points.len()];
+    let mut iterations = 0usize;
+    for iteration in 1..=50 {
+        let mut changed = false;
+        for (idx, point) in points.iter().enumerate() {
+            let label = nearest_centroid(point, &centroids);
+            if labels[idx] != label {
+                labels[idx] = label;
+                changed = true;
+            }
+        }
+
+        let dimensions = points[0].len();
+        let mut sums = vec![vec![0.0; dimensions]; k];
+        let mut counts = vec![0usize; k];
+        for (point, &label) in points.iter().zip(labels.iter()) {
+            counts[label] += 1;
+            for (dim, value) in point.iter().enumerate() {
+                sums[label][dim] += value;
+            }
+        }
+        for cluster_idx in 0..k {
+            if counts[cluster_idx] == 0 {
+                continue;
+            }
+            for value in &mut sums[cluster_idx] {
+                *value /= counts[cluster_idx] as f64;
+            }
+            centroids[cluster_idx] = sums[cluster_idx].clone();
+        }
+
+        iterations = iteration;
+        if !changed {
+            break;
+        }
+    }
+
+    Ok((
+        labels.into_iter().map(|label| label + 1).collect(),
+        iterations,
+    ))
+}
+
+fn compute_dihedral_pca_analysis(
+    clusters: &[Cluster],
+    specs: &[DihedralSpec],
+    component_cap: usize,
+    kmeans_k: Option<usize>,
+) -> Result<DihedralPcaAnalysis> {
+    if clusters.is_empty() {
+        return Ok(DihedralPcaAnalysis {
+            component_count: 0,
+            dihedral_count: specs.len(),
+            feature_count: specs.len() * 2,
+            dihedrals: specs.to_vec(),
+            explained_variance: Vec::new(),
+            coordinates: Vec::new(),
+            kmeans_k,
+            kmeans_iterations: 0,
+        });
+    }
+    validate_dihedral_specs(
+        &clusters
+            .iter()
+            .map(|cluster| cluster.representative.clone())
+            .collect::<Vec<_>>(),
+        specs,
+    )?;
+
+    let mut angles = Vec::with_capacity(clusters.len());
+    let mut features = Vec::with_capacity(clusters.len());
+    for cluster in clusters {
+        let frame_angles = specs
+            .iter()
+            .map(|spec| dihedral_angle_deg(&cluster.representative, spec))
+            .collect::<Result<Vec<_>>>()?;
+        let mut row = Vec::with_capacity(specs.len() * 2);
+        for angle_deg in &frame_angles {
+            let radians = angle_deg.to_radians();
+            row.push(radians.sin());
+            row.push(radians.cos());
+        }
+        angles.push(frame_angles);
+        features.push(row);
+    }
+
+    let (component_count, explained_variance, pca_coordinates) =
+        compute_pca_from_features(&features, component_cap);
+    let mut coordinates = angles
+        .into_iter()
+        .zip(pca_coordinates)
+        .map(|(angles_deg, coordinate)| DihedralPcaClusterCoordinate {
+            angles_deg,
+            values: coordinate.values,
+            kmeans_cluster: None,
+        })
+        .collect::<Vec<_>>();
+
+    let mut kmeans_iterations = 0usize;
+    if let Some(k) = kmeans_k {
+        let points = coordinates
+            .iter()
+            .map(|coordinate| coordinate.values.clone())
+            .collect::<Vec<_>>();
+        let (labels, iterations) = kmeans_labels(&points, k)?;
+        for (coordinate, label) in coordinates.iter_mut().zip(labels) {
+            coordinate.kmeans_cluster = Some(label);
+        }
+        kmeans_iterations = iterations;
+    }
+
+    Ok(DihedralPcaAnalysis {
         component_count,
-        feature_count,
-        atom_count,
-        excluded_atoms: excluded_atoms.map(|atoms| atoms.to_vec()),
+        dihedral_count: specs.len(),
+        feature_count: specs.len() * 2,
+        dihedrals: specs.to_vec(),
         explained_variance,
         coordinates,
+        kmeans_k,
+        kmeans_iterations,
     })
 }
 
@@ -1260,8 +1618,13 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     if options.topology_scale <= 0.0 {
         return Err(SayukiError::new("topology scale must be positive"));
     }
-    if options.pca && options.pca_components == 0 {
+    if (options.pca || options.dihedral_pca.is_some()) && options.pca_components == 0 {
         return Err(SayukiError::new("PCA component cap must be positive"));
+    }
+    if options.dihedral_kmeans.is_some() && options.dihedral_pca.is_none() {
+        return Err(SayukiError::new(
+            "k-means requires --dihedral-pca so the feature space is explicit",
+        ));
     }
 
     require_energies(frames)?;
@@ -1417,6 +1780,16 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     } else {
         None
     };
+    let dihedral_pca = if let Some(specs) = options.dihedral_pca.as_deref() {
+        Some(compute_dihedral_pca_analysis(
+            &clusters,
+            specs,
+            options.pca_components,
+            options.dihedral_kmeans,
+        )?)
+    } else {
+        None
+    };
     let provenance = collect_isostat_provenance(frames, options);
 
     Ok(IsostatResult {
@@ -1442,6 +1815,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         topology_reference_label,
         subrmsd_atoms,
         pca,
+        dihedral_pca,
         provenance,
     })
 }
@@ -1704,6 +2078,29 @@ pub fn summary_table(result: &IsostatResult) -> String {
         }
         lines.push(format!("PCA:          {}", detail));
     }
+    if let Some(analysis) = &result.dihedral_pca {
+        let explained = if analysis.explained_variance.is_empty() {
+            "n/a".to_string()
+        } else {
+            analysis
+                .explained_variance
+                .iter()
+                .map(|value| format!("{:.4}", value))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let mut detail = format!(
+            "{} PC(s), {} dihedral feature(s), explained {}",
+            analysis.component_count, analysis.feature_count, explained
+        );
+        if let Some(k) = analysis.kmeans_k {
+            detail.push_str(&format!(
+                ", k-means {} group(s) in {} iteration(s)",
+                k, analysis.kmeans_iterations
+            ));
+        }
+        lines.push(format!("Dihedral PCA: {}", detail));
+    }
     if let Some(threshold) = result.rotational_threshold {
         lines.push(format!(
             "Rot thresh:   < {} relative rotational-constant difference",
@@ -1749,6 +2146,22 @@ pub fn summary_table(result: &IsostatResult) -> String {
     for component_idx in 0..pca_columns {
         header.push_str(&format!(" {:>12}", format!("PC{}", component_idx + 1)));
     }
+    let dihedral_pca_columns = result
+        .dihedral_pca
+        .as_ref()
+        .map(|analysis| analysis.component_count.min(2))
+        .unwrap_or(0);
+    for component_idx in 0..dihedral_pca_columns {
+        header.push_str(&format!(" {:>12}", format!("DPC{}", component_idx + 1)));
+    }
+    let include_dihedral_group = result
+        .dihedral_pca
+        .as_ref()
+        .and_then(|analysis| analysis.kmeans_k)
+        .is_some();
+    if include_dihedral_group {
+        header.push_str(&format!(" {:>7}", "DGroup"));
+    }
     lines.push(header.clone());
     lines.push("-".repeat(header.len()));
     for (idx, cluster) in result.clusters.iter().enumerate() {
@@ -1785,6 +2198,19 @@ pub fn summary_table(result: &IsostatResult) -> String {
             for component_idx in 0..pca_columns {
                 let value = pca.coordinates[idx].values[component_idx];
                 row.push_str(&format!(" {:>12.6}", value));
+            }
+        }
+        if let Some(analysis) = &result.dihedral_pca {
+            for component_idx in 0..dihedral_pca_columns {
+                let value = analysis.coordinates[idx].values[component_idx];
+                row.push_str(&format!(" {:>12.6}", value));
+            }
+            if include_dihedral_group {
+                let label = analysis.coordinates[idx]
+                    .kmeans_cluster
+                    .map(|value| value.to_string())
+                    .unwrap_or_default();
+                row.push_str(&format!(" {:>7}", label));
             }
         }
         lines.push(row);
@@ -1943,6 +2369,45 @@ pub fn report_text(
         ));
         lines.push(String::new());
     }
+    if let Some(analysis) = &result.dihedral_pca {
+        lines.push("[dihedral_pca]".to_string());
+        lines.push("enabled: true".to_string());
+        lines.push("feature: dihedral_sin_cos".to_string());
+        lines.push(format!(
+            "dihedrals: {}",
+            analysis
+                .dihedrals
+                .iter()
+                .map(DihedralSpec::one_based_label)
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+        lines.push(format!("components: {}", analysis.component_count));
+        lines.push(format!("feature_count: {}", analysis.feature_count));
+        lines.push(format!("dihedral_count: {}", analysis.dihedral_count));
+        lines.push(format!(
+            "kmeans_clusters: {}",
+            analysis
+                .kmeans_k
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "n/a".to_string())
+        ));
+        lines.push(format!("kmeans_iterations: {}", analysis.kmeans_iterations));
+        lines.push(format!(
+            "explained_variance: {}",
+            if analysis.explained_variance.is_empty() {
+                "n/a".to_string()
+            } else {
+                analysis
+                    .explained_variance
+                    .iter()
+                    .map(|value| format!("{:.8}", value))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            }
+        ));
+        lines.push(String::new());
+    }
     lines.push("[clusters]".to_string());
     for (idx, cluster) in result.clusters.iter().enumerate() {
         let stats = &result.stats[idx];
@@ -1998,6 +2463,25 @@ pub fn report_text(
         if let Some(pca) = &result.pca {
             for (component_idx, value) in pca.coordinates[idx].values.iter().enumerate() {
                 lines.push(format!("  pc{}: {:.8}", component_idx + 1, value));
+            }
+        }
+        if let Some(analysis) = &result.dihedral_pca {
+            for (spec, angle) in analysis
+                .dihedrals
+                .iter()
+                .zip(analysis.coordinates[idx].angles_deg.iter().copied())
+            {
+                lines.push(format!(
+                    "  dihedral_{}_deg: {:.8}",
+                    spec.one_based_label(),
+                    angle
+                ));
+            }
+            for (component_idx, value) in analysis.coordinates[idx].values.iter().enumerate() {
+                lines.push(format!("  dihedral_pc{}: {:.8}", component_idx + 1, value));
+            }
+            if let Some(label) = analysis.coordinates[idx].kmeans_cluster {
+                lines.push(format!("  dihedral_kmeans_cluster: {}", label));
             }
         }
     }

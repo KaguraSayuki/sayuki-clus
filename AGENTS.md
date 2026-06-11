@@ -140,7 +140,9 @@ debugging aids, or wrapper internals.
   energy-key provenance, and thermo metadata when available.
   `--pca` adds distance-fingerprint PCA coordinates and explained variance to
   the summary/report; `--pccap` and `--pcaex` mirror the first CREST-style PCA
-  controls without implementing full dihedral-angle k-Means clustering.
+  controls. `--dihedral-pca` accepts explicit 1-based dihedrals as sin/cos PCA
+  features, and `--kmeans` adds report-only torsional family labels without
+  changing duplicate filtering.
 - `sayukiclus thermo`: currently supports `thermo orca`, `thermo gaussian`,
   `thermo combine`, `thermo import`, and `shermo` aliases as a first independent
   RRHO/qRRHO thermochemistry subset plus high-level single-point combination

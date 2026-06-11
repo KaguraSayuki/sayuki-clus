@@ -333,6 +333,8 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 | `--pca`, `--cluster-analysis` | false | 在 summary/report 中加入距离指纹 PCA 坐标。 | 用于诊断构象多样性，不建议作为最终热化学依据。 |
 | `--pca-components <N>`, `--pccap`, `--pc-cap` | `2` | 输出 PCA 主成分数量。 | 快速画图用 `2`；族群分离不清可用 `3`。 |
 | `--pca-exclude-atoms <LIST>`, `--pcaex`, `--pca-exclude` | 关闭 | PCA 构建时排除指定原子。 | 忽略 counterion、表面原子或固定骨架。 |
+| `--dihedral-pca <LIST>`, `--dihedral-pca-dihedrals`, `--dihedrals` | 关闭 | 用显式 1-based 二面角（如 `1-2-3-4,2-3-4-5`）构建 sin/cos PCA 报告特征。 | 诊断扭转构象族群，不改变去重筛选。 |
+| `--kmeans <N>`, `--k-means`, `--dihedral-kmeans` | 关闭 | 将二面角 PCA 坐标分成 `N` 个仅用于报告的 k-means 组。 | 配合 `--dihedral-pca` 给扭转 ensemble 粗略贴标签。 |
 | `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | 关闭 | 相对转动常数阈值。 | 距离指纹相近但形状不同的小分子可加这一项。 |
 | `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | 关闭 | 删除 Boltzmann 权重小于 `F` 的 cluster。 | 只有能量可靠后再用，例如 `0.001`。 |
 | `--topology-check <MODE>`, `--topology` | `off` | 按推断键连通关系过滤拓扑变化结构；可选值：`off`、`filter`。 | 量化优化可能断键、重排、解离时使用。 |
@@ -348,6 +350,7 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 - xTB/CREST 后第一轮：`--mode cregen --energy-window 6.0 --rmsd-thresh 0.25 --report isostat.txt`。
 - 担心断键或异构化：加 `--topology-check filter --topology-reference input.xyz`。
 - 表面/约束体系：用 `--subrmsd-atoms`，必要时再用 `--pca-exclude-atoms`。
+- 扭转族群诊断：加 `--dihedral-pca 1-2-3-4 --kmeans 3 --report isostat.txt`；这只是报告辅助，不替代 CREST 的完整自动聚类。
 - 高级别单点排序：阈值保持较紧；不要过早用 Boltzmann 权重删结构。
 
 ## `thermo`

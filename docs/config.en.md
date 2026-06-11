@@ -359,6 +359,8 @@ Controls ensemble sorting and clustering.
 | `pca` | `cluster_analysis` | Enable PCA coordinates in summary/report. |
 | `pca_components` | `pccap`, `pc_cap` | Number of PCA components. |
 | `pca_exclude_atoms` | `pcaex`, `pca_exclude` | 1-based atom list excluded from PCA. |
+| `dihedral_pca` | `dihedral_pca_dihedrals`, `dihedrals`, `torsions` | Explicit 1-based dihedrals for sin/cos PCA report features. String or array accepted. |
+| `kmeans` | `k_means`, `dihedral_kmeans`, `dihedral_k_means` | Report-only k-means group count for dihedral PCA coordinates. |
 | `topology` | `topology_check`, `topology_mode` | `off` or `filter`. |
 | `topology_scale` | `bond_scale` | Bond cutoff scale. |
 | `topology_reference` | `reference`, `reference_topology`, `origin` | Reference XYZ for topology filtering. |

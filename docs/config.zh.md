@@ -339,6 +339,8 @@ array 任务生效。
 | `pca` | `cluster_analysis` | 在 summary/report 中启用 PCA 坐标。 |
 | `pca_components` | `pccap`, `pc_cap` | PCA 主成分数量。 |
 | `pca_exclude_atoms` | `pcaex`, `pca_exclude` | PCA 中排除的 1-based 原子列表。 |
+| `dihedral_pca` | `dihedral_pca_dihedrals`, `dihedrals`, `torsions` | 用于 sin/cos PCA 报告特征的显式 1-based 二面角；可用字符串或数组。 |
+| `kmeans` | `k_means`, `dihedral_kmeans`, `dihedral_k_means` | 二面角 PCA 坐标的仅报告 k-means 分组数量。 |
 | `topology` | `topology_check`, `topology_mode` | `off` 或 `filter`。 |
 | `topology_scale` | `bond_scale` | 成键判断 scale。 |
 | `topology_reference` | `reference`, `reference_topology`, `origin` | 拓扑过滤参考 XYZ。 |
