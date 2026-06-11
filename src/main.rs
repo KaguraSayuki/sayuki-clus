@@ -16,7 +16,9 @@ use crate::cli::parse::{
     parse_rotor_mode, parse_topology_mode, parse_u64, parse_usize, parse_value,
     parse_workflow_source, split_energy_keys, WorkflowSource,
 };
-use crate::cli::writers::{parse_init_args, parse_recipe_write_args, parse_script_write_args};
+use crate::cli::writers::{
+    parse_init_args, parse_project_init_args, parse_recipe_write_args, parse_script_write_args,
+};
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{
     doctor_table, run_doctor, strict_result, CheckStatus, DoctorCheck, DoctorOptions,
@@ -37,8 +39,8 @@ use sayuki_clus::isostat::{
     run_isostat, summary_table, write_report, IsostatOptions, TopologyMode,
 };
 use sayuki_clus::project::{
-    init_project_directory, load_project, project_template_text, ProjectDefinition,
-    ProjectInitOptions, ProjectStage, ProjectTemplate,
+    init_project_directory, load_project, project_template_text, ProjectDefinition, ProjectStage,
+    ProjectTemplate,
 };
 use sayuki_clus::recipe::{recipe_list_table, recipe_text, write_recipe};
 use sayuki_clus::run::{
@@ -1590,50 +1592,6 @@ fn parse_run_worker_args(args: &[String]) -> Result<PathBuf> {
         index += 1;
     }
     frame_dir.ok_or_else(|| SayukiError::new("run-worker requires --frame-dir"))
-}
-
-fn parse_project_init_args(args: &[String]) -> Result<ProjectInitOptions> {
-    let mut options = ProjectInitOptions::default();
-    let mut template_was_set = false;
-    let mut output_was_set = false;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                print_project_help();
-                std::process::exit(0);
-            }
-            "--template" => {
-                options.template =
-                    ProjectTemplate::parse(&parse_value(args, &mut index, "--template")?)?;
-                if !output_was_set {
-                    options.output_dir = PathBuf::from(options.template.default_output_dir());
-                }
-                template_was_set = true;
-            }
-            "-o" | "--output" => {
-                options.output_dir = PathBuf::from(parse_value(args, &mut index, "--output")?);
-                output_was_set = true;
-            }
-            "--force" => options.force = true,
-            "--print" | "--stdout" => options.print_stdout = true,
-            other if !other.starts_with('-') && !template_was_set => {
-                options.template = ProjectTemplate::parse(other)?;
-                if !output_was_set {
-                    options.output_dir = PathBuf::from(options.template.default_output_dir());
-                }
-                template_was_set = true;
-            }
-            other => {
-                return Err(SayukiError::new(format!(
-                    "unknown project init option: {}",
-                    other
-                )))
-            }
-        }
-        index += 1;
-    }
-    Ok(options)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,16 +1,18 @@
-use crate::cli::help::{print_init_help, print_recipe_help, print_script_help};
+use crate::cli::help::{print_init_help, print_project_help, print_recipe_help, print_script_help};
 use crate::cli::parse::parse_value;
 use sayuki_clus::init::{InitOptions, InitTemplate};
+use sayuki_clus::project::{ProjectInitOptions, ProjectTemplate};
 use sayuki_clus::recipe::{Recipe, RecipeWriteOptions};
 use sayuki_clus::script::ScriptWriteOptions;
 use sayuki_clus::{Result, SayukiError};
 use std::path::PathBuf;
 
-// Init, recipe, and script write commands share a "write a starter artifact"
-// UX: positional names are accepted for speed, explicit flags are preferred in
-// docs, existing files are protected by default, and --print/--stdout must not
-// create files. Keep those parser conventions together while the command
-// execution paths are still being split out of main.rs.
+// Init, project-init, recipe, and script write commands share a "write a
+// starter artifact" UX: positional names are accepted for speed, explicit flags
+// are preferred in docs, existing files are protected by default, and
+// --print/--stdout must not create files. Keep those parser conventions
+// together while the command execution paths are still being split out of
+// main.rs.
 pub(crate) fn parse_init_args(args: &[String]) -> Result<InitOptions> {
     let mut options = InitOptions::default();
     let mut template_was_set = false;
@@ -37,6 +39,50 @@ pub(crate) fn parse_init_args(args: &[String]) -> Result<InitOptions> {
             }
             other => {
                 return Err(SayukiError::new(format!("unknown init option: {}", other)));
+            }
+        }
+        index += 1;
+    }
+    Ok(options)
+}
+
+pub(crate) fn parse_project_init_args(args: &[String]) -> Result<ProjectInitOptions> {
+    let mut options = ProjectInitOptions::default();
+    let mut template_was_set = false;
+    let mut output_was_set = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_project_help();
+                std::process::exit(0);
+            }
+            "--template" => {
+                options.template =
+                    ProjectTemplate::parse(&parse_value(args, &mut index, "--template")?)?;
+                if !output_was_set {
+                    options.output_dir = PathBuf::from(options.template.default_output_dir());
+                }
+                template_was_set = true;
+            }
+            "-o" | "--output" => {
+                options.output_dir = PathBuf::from(parse_value(args, &mut index, "--output")?);
+                output_was_set = true;
+            }
+            "--force" => options.force = true,
+            "--print" | "--stdout" => options.print_stdout = true,
+            other if !other.starts_with('-') && !template_was_set => {
+                options.template = ProjectTemplate::parse(other)?;
+                if !output_was_set {
+                    options.output_dir = PathBuf::from(options.template.default_output_dir());
+                }
+                template_was_set = true;
+            }
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown project init option: {}",
+                    other
+                )))
             }
         }
         index += 1;
