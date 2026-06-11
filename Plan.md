@@ -66,13 +66,14 @@ into a thin binary entrypoint plus `src/cli/` modules.
 Acceptance checks:
 
 ```bash
-cargo test --test cli_misc
+cargo test --test cli_init --test cli_project --test cli_stage --test cli_recipe --test cli_script --test cli_doctor
 cargo test --test cli_workflow
-cargo test --test cli_generate
+cargo test --test cli_generate_gentor --test cli_generate_genmer
 cargo test --test cli_thermo
 cargo run -- --help
 cargo run -- run --help
 cargo run -- generate gentor --help
+cargo run -- generate genmer --help
 cargo run -- workflow --config examples/sayuki.toml --dry-run
 cargo run -- doctor --config examples/sayuki.toml --crest
 ```
@@ -108,7 +109,7 @@ helpers without changing public entry points.
 Acceptance checks:
 
 ```bash
-cargo test --test cli_generate
+cargo test --test cli_generate_gentor --test cli_generate_genmer
 cargo test generate::
 cargo run -- generate gentor --help
 cargo run -- generate genmer --help
