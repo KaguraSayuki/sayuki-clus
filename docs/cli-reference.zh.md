@@ -314,6 +314,9 @@ fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host
 `--host-guest-plane-normal` / `--host-guest-plane-side` 增加第一版单侧半空间过滤。
 `--host-guest-region-label I:LABEL` 可把显式 `--host-guest-region` 标成等价 binding
 site；`--dedup-mode symmetry` 会对同标签 region 中的 guest 使用 site-local 原子距离签名。
+`--host-guest-region-requirement KEY=N` 要求每个候选结构中至少有 `N` 个
+selected guest 命中某个 region/site key。`KEY` 支持 `all`、`region:1`、
+`region:pocket` 或 `site:pocket`。
 `--acceptance-quota KEY=N` 可限制某类候选最多接受多少帧，例如 `all`、
 `fragment:1`、`fragment:guest`、`region:1` 或 `region:pocket`。
 `--host-guest-hosts` 和
@@ -369,6 +372,7 @@ sayukiclus generate genmer \
 | `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | 关闭 | 增加显式质心区域中心；可重复或传多个三元组。质心规则会同时使用这些中心和 fixed-host 质心，且显式中心可在没有 fixed host 时使用。 | 围绕多个已知 cavity、pocket 或网格点生成 guest。 |
 | `--host-guest-region <X,Y,Z:A-B>` | 关闭 | 增加带独立 guest 质心距离窗口的显式中心；可重复传入多个 pocket 或壳层。 | 让不同 cavity、pocket 或网格中心使用不同允许半径。 |
 | `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | 关闭 | 在 `symmetry` 去重模式中把相同标签的显式 host/guest region 视为等价 binding site。 | 声明多个等价 pocket 后对其进行去重。 |
+| `--host-guest-region-requirement <KEY=N>` | 关闭 | 要求每个候选结构中至少 `N` 个 selected guest 命中 `all`、`region:<I\|LABEL>` 或 `site:<LABEL>`。 | 确保每个种子结构都占据指定 pocket 或等价 site。 |
 | `--host-guest-axis <X,Y,Z>` | 关闭 | 围绕每个 selected region center 做投影和轴半径过滤的轴向向量。 | 让 guest 沿通道、孔道轴或 binding approach 方向分布。 |
 | `--host-guest-axis-min-projection <A>` / `--host-guest-axis-max-projection <A>` | 关闭 | guest 质心沿 `--host-guest-axis` 的有符号投影范围。 | 限定 guest 在轴向前方、后方或某个轴向区段内。 |
 | `--host-guest-axis-min-radius <A>` / `--host-guest-axis-max-radius <A>` | 关闭 | guest 质心到 `--host-guest-axis` 的径向距离范围。 | 限定圆柱区域，或排除轴线附近。 |

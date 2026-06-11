@@ -237,6 +237,8 @@ debugging aids, or wrapper internals.
   `--host-guest-region-label I:LABEL` declares first binding-site equivalence
   labels for explicit host/guest regions; `dedup-mode symmetry` uses site-local
   signatures for same-label regions.
+  `--host-guest-region-requirement KEY=N` adds first per-candidate region
+  occupancy constraints for `all`, `region:<I|LABEL>`, and `site:<LABEL>` keys.
   `--acceptance-quota KEY=N` adds first accepted-frame quotas for `all`,
   `fragment:<I|LABEL>`, `region:<I|LABEL>`, and `site:<LABEL>` keys.
   Genmer reports and failed-attempt errors include first rejection diagnostics
@@ -449,8 +451,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   selector controls. It also has first
   fragment-type-aware, centroid-topology, and symmetry copy-pair assembly dedup
   modes plus first user-declared fragment-type and binding-site region
-  equivalence labels, first accepted-frame quotas, and first rejection
-  diagnostics with adaptive attempt hints. Complex
+  equivalence labels, first region occupancy constraints, first accepted-frame
+  quotas, and first rejection diagnostics with adaptive attempt hints. Complex
   metal coordination / complete SMARTS-level rotor edge cases, richer region
   expressions, and stronger graph-isomorphism deduplication should stay in
   generator modules with their own design docs, not additions to `run.rs` or

@@ -8,9 +8,9 @@ use sayuki_clus::generate::{
     parse_genmer_fixed_fragment_spec, parse_genmer_fragment_label_spec,
     parse_genmer_pair_distance_spec, parse_genmer_pair_distance_window_spec,
     parse_genmer_placement_center_spec, parse_genmer_placement_centers_spec,
-    parse_genmer_region_label_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
-    parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions,
-    GenmerPlaneSide, GentorOptions, RotorMode,
+    parse_genmer_region_label_spec, parse_genmer_region_requirement_spec, parse_gentor_atom_spec,
+    parse_gentor_bond_pattern_spec, parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode,
+    GenmerFragment, GenmerOptions, GenmerPlaneSide, GentorOptions, RotorMode,
 };
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
@@ -198,6 +198,7 @@ fn print_genmer_help() {
             "      --host-guest-center <X,Y,Z> Add an explicit host/guest centroid region center; repeat for multiple centers\n",
             "      --host-guest-region <X,Y,Z:A-B> Add a center-specific guest centroid distance region\n",
             "      --host-guest-region-label <I:LABEL> Treat same-label explicit regions as equivalent in symmetry dedup\n",
+            "      --host-guest-region-requirement <KEY=N> Require at least N selected guests in a region/site key\n",
             "      --host-guest-axis <X,Y,Z> Axis vector for host/guest projection and radial filters\n",
             "      --host-guest-axis-min-projection <A> Minimum signed guest projection along --host-guest-axis\n",
             "      --host-guest-axis-max-projection <A> Maximum signed guest projection along --host-guest-axis\n",
@@ -2431,6 +2432,24 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                         "--host-guest-region-label",
                     )?)?)
             }
+            "--host-guest-region-requirement"
+            | "--host-guest-region-requirements"
+            | "--host-guest-region-require"
+            | "--host-guest-region-requires"
+            | "--region-requirement"
+            | "--region-requirements"
+            | "--site-requirement"
+            | "--site-requirements"
+            | "--binding-site-requirement"
+            | "--binding-site-requirements" => {
+                options
+                    .host_guest_region_requirements
+                    .extend(parse_genmer_region_requirement_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-region-requirement",
+                    )?)?)
+            }
             "--host-guest-axis" | "--host-guest-region-axis" | "--guest-axis" | "--region-axis" => {
                 options.host_guest_axis = Some(parse_genmer_placement_center_spec(&parse_value(
                     args,
@@ -3529,6 +3548,12 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                     println!(
                         "Host-guest region labels: {}",
                         result.host_guest_region_labels.len()
+                    );
+                }
+                if !result.host_guest_region_requirements.is_empty() {
+                    println!(
+                        "Host-guest region requirements: {}",
+                        result.host_guest_region_requirements.len()
                     );
                 }
                 if !result.acceptance_quotas.is_empty() {

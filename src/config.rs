@@ -3,9 +3,10 @@ use crate::generate::{
     parse_genmer_distance_window_spec, parse_genmer_fixed_fragment_spec,
     parse_genmer_fragment_label_spec, parse_genmer_pair_distance_spec,
     parse_genmer_pair_distance_window_spec, parse_genmer_placement_center_spec,
-    parse_genmer_placement_centers_spec, parse_genmer_region_label_spec, parse_gentor_atom_spec,
-    parse_gentor_bond_pattern_spec, parse_torsion_spec, GenmerDedupMode, GenmerFragment,
-    GenmerOptions, GenmerPlaneSide, GentorOptions, RotorMode,
+    parse_genmer_placement_centers_spec, parse_genmer_region_label_spec,
+    parse_genmer_region_requirement_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
+    parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions, GenmerPlaneSide,
+    GentorOptions, RotorMode,
 };
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -1257,6 +1258,29 @@ impl SayukiConfig {
             options.host_guest_region_labels = values
                 .iter()
                 .map(|value| parse_genmer_region_label_spec(value))
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect();
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "host_guest_region_requirements",
+                "host_guest_region_requirement",
+                "host_guest_region_requires",
+                "host_guest_region_require",
+                "region_requirements",
+                "region_requirement",
+                "site_requirements",
+                "site_requirement",
+                "binding_site_requirements",
+                "binding_site_requirement",
+            ],
+        )? {
+            options.host_guest_region_requirements = values
+                .iter()
+                .map(|value| parse_genmer_region_requirement_spec(value))
                 .collect::<Result<Vec<_>>>()?
                 .into_iter()
                 .flatten()

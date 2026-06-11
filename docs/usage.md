@@ -78,6 +78,8 @@ regions, and constrain nearest atom-atom or centroid distances, including
 repeated host/guest atom-contact, host/guest centroid, and pair windows for
 discrete multi-region rules. `--host-guest-region-label I:LABEL` can mark
 explicit regions as equivalent binding sites for `--dedup-mode symmetry`.
+`--host-guest-region-requirement KEY=N` can require per-candidate occupancy of
+a declared region or site key.
 `--acceptance-quota KEY=N` can cap accepted frames for `all`, fragment, or
 region/site keys to keep one easy class from filling the whole output.
 `--fragment-label I:LABEL` can make user-declared

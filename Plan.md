@@ -301,6 +301,8 @@ sayukiclus stage collect gaussian-optfreq
   - [x] region report 诊断：记录每个区域规则命中/拒绝统计，方便调参。
   - [x] center-specific host/guest region windows：允许每个显式区域中心携带自己的
     guest 质心距离窗口，表达多个 cavity/pocket 的不同半径范围。
+  - [x] region occupancy requirements：第一版支持按 all、region index/label 或
+    site label 要求单个候选结构内至少有 N 个 selected guest 命中对应区域。
   - [ ] 更强 host/guest 区域表达。
 - [ ] `genmer` 对称/片段身份感知去重。
   - [x] 第一版 `--dedup-mode fragment`：按 fragment type pair 分组距离指纹，

@@ -343,6 +343,9 @@ filters around each selected center, and `--host-guest-plane-normal` /
 `--host-guest-region-label I:LABEL` can mark explicit `--host-guest-region`
 entries as equivalent binding sites; `--dedup-mode symmetry` then compares
 matching guests with site-local atom-distance signatures for same-label regions.
+`--host-guest-region-requirement KEY=N` requires at least `N` selected guest
+copies in a region/site key within each generated candidate. `KEY` accepts
+`all`, `region:1`, `region:pocket`, or `site:pocket`.
 `--acceptance-quota KEY=N` limits how many accepted frames can match a category
 such as `all`, `fragment:1`, `fragment:guest`, `region:1`, or `region:pocket`.
 `--host-guest-hosts` and `--host-guest-guests` can narrow those
@@ -406,6 +409,7 @@ sayukiclus generate genmer \
 | `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | off | Add an explicit centroid region center; repeat or pass multiple triples. Centroid rules use these plus fixed-host centroids, and explicit centers can be used without fixed hosts. | Seed guest fragments around several known cavity, pocket, or grid points. |
 | `--host-guest-region <X,Y,Z:A-B>` | off | Add a center-specific guest-centroid distance window; repeat for multiple pockets or shells. | Give different cavity, pocket, or grid centers different allowed radial ranges. |
 | `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | off | Treat same-label explicit host/guest regions as equivalent binding sites in `symmetry` dedup mode. | Deduplicate equivalent pockets after declaring several region centers. |
+| `--host-guest-region-requirement <KEY=N>` | off | Require at least `N` selected guest copies in `all`, `region:<I\|LABEL>`, or `site:<LABEL>` for each generated candidate. | Ensure a pocket or equivalent site is occupied inside every seed structure. |
 | `--host-guest-axis <X,Y,Z>` | off | Axis vector used with projection and radial filters around each selected region center. | Keep guests along a channel, pore axis, or binding approach direction. |
 | `--host-guest-axis-min-projection <A>` / `--host-guest-axis-max-projection <A>` | off | Signed guest-centroid projection bounds along `--host-guest-axis`. | Keep guests in front of, behind, or within a segment along an axis. |
 | `--host-guest-axis-min-radius <A>` / `--host-guest-axis-max-radius <A>` | off | Guest-centroid radial distance bounds from `--host-guest-axis`. | Limit guests to a cylinder or exclude the central line. |
