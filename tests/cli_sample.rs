@@ -182,7 +182,7 @@ fn cli_sample_config_dry_run_applies_crest_sections_and_cli_overrides() {
     fs::write(
         &config,
         format!(
-            "[sample]\ninput = \"{}\"\noutput = \"{}\"\nconformers_output = \"{}\"\nrotamers_output = \"{}\"\nworkdir = \"{}\"\nthreads = 2\ncollect = \"both\"\ndry_run = true\n\n[crest]\nbin = \"crest\"\nargs = \"--gfn2\"\ninput = \"{}\"\ncinp = \"{}\"\nruntype = \"v4\"\n",
+            "[sample]\ninput = \"{}\"\noutput = \"{}\"\nconformers_output = \"{}\"\nrotamers_output = \"{}\"\nworkdir = \"{}\"\nthreads = 2\ncollect = \"both\"\ndry_run = true\n\n[crest]\nbin = \"crest\"\nargs = \"--gfn2\"\ninput = \"{}\"\ncinp = \"{}\"\nfix_atoms = \"1\"\nconstrain_atoms = \"2\"\nforce_constant = 0.5\nwall = \"auto\"\ncma = true\nruntype = \"v4\"\n",
             input.display(),
             output.display(),
             conformers.display(),
@@ -209,6 +209,7 @@ fn cli_sample_config_dry_run_applies_crest_sections_and_cli_overrides() {
     assert!(stdout.contains("Dry run: CREST sampling"));
     assert!(stdout.contains("CREST_INPUT"));
     assert!(stdout.contains("CREST_CINP"));
+    assert!(stdout.contains("CREST_CINP_HELPER"));
     assert!(stdout.contains("RUNTYPE v4"));
     assert!(stdout.contains("COLLECT both"));
     assert!(stdout.contains("SPLIT_OUTPUTS"));
@@ -263,6 +264,53 @@ fn cli_sample_copies_crest_input_and_constraints() {
     assert!(workdir.join("crest-constraints.inp").exists());
     let log = fs::read_to_string(workdir.join("sample.log")).unwrap();
     assert_eq!(log, "");
+    assert_eq!(read_xyz(&output, None).unwrap().len(), 1);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_sample_generates_crest_constraint_helper() {
+    let dir = temp_dir("cli-sample-generated-constraints");
+    let input = dir.join("input.xyz");
+    let output = dir.join("sampled.xyz");
+    let workdir = dir.join("sample-work");
+    let constraints = dir.join("base-constraints.inp");
+    fs::write(&input, "4\nE=-1.0\nC 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 1\n").unwrap();
+    fs::write(&constraints, "$comment\n   base=true\n$end\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "sample",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--crest-cinp",
+            constraints.to_str().unwrap(),
+            "--crest-fix-atoms",
+            "1-2",
+            "--crest-constrain-atoms",
+            "3,4",
+            "--crest-force-constant",
+            "0.7",
+            "--crest-wall",
+            "auto",
+            "--crest-cma",
+            "--crest-bin",
+            "sh -c 'test -f crest-constraints.inp && cp input.xyz crest_conformers.xyz'",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let generated = fs::read_to_string(workdir.join("crest-constraints.inp")).unwrap();
+    assert!(generated.contains("$comment"));
+    assert!(generated.contains("$fix\n   atoms: 1-2\n$end"));
+    assert!(generated.contains("$constrain\n   force constant=0.7\n   atoms: 3,4\n$end"));
+    assert!(generated.contains("$wall\n   potential=logfermi\n   sphere: auto, all\n$end"));
+    assert!(generated.contains("$cma\n$end"));
     assert_eq!(read_xyz(&output, None).unwrap().len(), 1);
     let _ = fs::remove_dir_all(dir);
 }

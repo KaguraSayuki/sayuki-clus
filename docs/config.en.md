@@ -492,6 +492,13 @@ are command-line overrides and will take precedence over the CREST TOML.
 | `args` | `crest_args` | Raw CREST args appended last. |
 | `input` | `input_toml`, `toml` | CREST TOML input copied into workdir. |
 | `cinp` | `constraints`, `constraint_input` | CREST constraint input copied into workdir. |
+| `fix_atoms` | `fixed_atoms`, `crest_fix_atoms` | Generate a `$fix` atoms block in the copied/generated `--cinp` file. |
+| `constrain_atoms` | `constraint_atoms`, `constrained_atoms`, `crest_constrain_atoms` | Generate a `$constrain` atoms block. |
+| `force_constant` | `constraint_force_constant`, `constrain_force_constant` | Force constant for generated `$constrain` blocks. |
+| `wall` | `wall_sphere`, `sphere`, `wall_radius` | Generate spherical `$wall`; use `auto` or a numeric radius in Bohr. |
+| `wall_atoms` | `wall_atom_list`, `wall_selection` | Atom selection for generated `$wall`; default is `all`. |
+| `wall_potential` | `potential` | Potential name for generated `$wall`; default is `logfermi`. |
+| `cma` | `center_mass`, `center_of_mass` | Add `$cma` for origin-centered wall setups. |
 | `runtype` | `run_type` | `v3`, `v4`, `nci`, `entropy`, `screen`, or `mdopt`. |
 
 ### `[xtb]`

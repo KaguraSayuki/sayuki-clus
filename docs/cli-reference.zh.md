@@ -676,6 +676,13 @@ sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
 | `--crest-bin <COMMAND>` | `crest` | CREST 可执行程序或命令前缀。 | module wrapper 或绝对路径。 |
 | `--crest-input <PATH>` | 无 | 复制 CREST 3 TOML input 到 sample workdir。 | 使用结构化 CREST v3/v4 input。 |
 | `--crest-cinp <PATH>` | 无 | 复制 CREST xTB constraint input 到 sample workdir。 | 约束要贯穿 CREST 内部 xTB 阶段时使用。 |
+| `--crest-fix-atoms <LIST>` | 关闭 | 在 CREST `--cinp` 文件中生成 `$fix` atoms block。 | 需要 CREST 内部 xTB 阶段精确固定原子时使用。 |
+| `--crest-constrain-atoms <LIST>` | 关闭 | 在 CREST `--cinp` 文件中生成 `$constrain` atoms block。 | 使用较柔和的成对 harmonic 约束。 |
+| `--crest-force-constant <F>` | xTB 默认 | 生成 `$constrain` block 的 force constant。 | 调整约束强弱；需要同时设置 `--crest-constrain-atoms`。 |
+| `--crest-wall <auto|BOHR>` | 关闭 | 生成球形 `$wall` potential；数值半径单位为 Bohr，与 xTB input 一致。 | CREST 动力学中限制弱结合复合物解离。 |
+| `--crest-wall-atoms <LIST|all>` | `all` | 生成 wall 使用的原子选择。 | 只有明确 cavity 目标时才用子集。 |
+| `--crest-wall-potential <NAME>` | `logfermi` | 写入 `$wall` 的 potential 名称。 | `logfermi` 是实用默认值。 |
+| `--crest-cma` | false | 追加 `$cma`，让结构围绕原点移动/取向后再评估 wall。 | xTB wall potential 以原点为中心时很有用。 |
 | `--crest-runtype <TYPE>` | CREST 内部默认 | 可选值：`v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`；不设置时 SayukiClus 不传该 flag。 | 显式选择 CREST workflow。 |
 | `--crest-args <ARGS>` | 空 | 最后追加原始 CREST 参数。 | 当前未建模 CREST 选项。 |
 | `--ase-python <COMMAND>` | `python3` | `--engine ase-md` 使用的 Python/shell 命令。 | virtualenv、Conda 或 MLFF 环境。 |

@@ -540,7 +540,9 @@ sayukiclus workflow \
 - 想用成熟 CREST 采样流程时选 CREST，并收集 `crest_conformers.xyz` /
   `crest_rotamers.xyz`。
 - rotamer 对后续分析有价值时用 `--collect both`。
-- CREST TOML input 用 `--crest-input`，约束文件用 `--crest-cinp`。
+- CREST TOML input 用 `--crest-input`，手写约束文件用 `--crest-cinp`；简单
+  xTB-style helper 可用 `--crest-constrain-atoms`、`--crest-wall auto` 和
+  `--crest-cma` 生成。
 - 想用自定义采样策略、本地 MLFF 或实验性 calculator chain 时用 ASE-MD。
 - MAPLE 专用 CLI 暂缓；现阶段把 ASE 脚本作为稳定桥接点。
 

@@ -155,8 +155,16 @@ concatenate both files and write optional split outputs.
 
 `--crest-input` copies a CREST 3 TOML input file into the sample work directory
 and passes it to CREST. `--crest-cinp` copies a CREST/xTB constraint file and
-passes it with `--cinp`. SayukiClus does not generate constraints
-automatically.
+passes it with `--cinp`. SayukiClus can also append generated xTB-style helper
+blocks:
+
+```bash
+sayukiclus sample --engine crest \
+  --crest-constrain-atoms 1-12 \
+  --crest-force-constant 0.5 \
+  --crest-wall auto \
+  --crest-cma
+```
 
 Run a user-provided ASE/MD sampler instead:
 

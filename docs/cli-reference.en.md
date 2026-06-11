@@ -714,6 +714,13 @@ temporary sampling controls.
 | `--crest-bin <COMMAND>` | `crest` | CREST executable or shell command prefix. | Use module wrappers or full paths. |
 | `--crest-input <PATH>` | none | CREST 3 TOML input copied into the sample workdir. | Use for structured CREST v3/v4 inputs. |
 | `--crest-cinp <PATH>` | none | CREST xTB constraint input copied into the sample workdir. | Use when constraints should apply throughout CREST's internal xTB stages. |
+| `--crest-fix-atoms <LIST>` | off | Generate a `$fix` atoms block in the CREST `--cinp` file. | Use for exact fixed-atom xTB stages inside CREST. |
+| `--crest-constrain-atoms <LIST>` | off | Generate a `$constrain` atoms block in the CREST `--cinp` file. | Use for softer pairwise harmonic constraints. |
+| `--crest-force-constant <F>` | xTB default | Force constant for generated `$constrain` blocks. | Tighten or loosen generated constraints; requires `--crest-constrain-atoms`. |
+| `--crest-wall <auto|BOHR>` | off | Generate a spherical `$wall` potential. Numeric radii are in Bohr, matching xTB input. | Confine weak complexes during CREST dynamics. |
+| `--crest-wall-atoms <LIST|all>` | `all` | Atom selection for the generated wall. | Use a subset only when you know the intended cavity target. |
+| `--crest-wall-potential <NAME>` | `logfermi` | Potential name written in `$wall`. | `logfermi` is the practical default for confinement. |
+| `--crest-cma` | false | Add `$cma` so the structure is shifted/aligned around the origin before wall evaluation. | Helpful because xTB wall potentials are origin-centered. |
 | `--crest-runtype <TYPE>` | CREST internal default | Accepted values: `v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`. SayukiClus omits this flag when unset. | Select the CREST workflow explicitly. |
 | `--crest-args <ARGS>` | empty | Append raw CREST args last. | Use for CREST options not modeled yet. |
 | `--ase-python <COMMAND>` | `python3` | Python/shell command for `--engine ase-md`. | Use a virtualenv or MLFF environment. |

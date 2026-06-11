@@ -468,6 +468,13 @@ CREST 采样选项：
 | `args` | `crest_args` | 最后追加的原始 CREST 参数。 |
 | `input` | `input_toml`, `toml` | 复制到 workdir 的 CREST TOML input。 |
 | `cinp` | `constraints`, `constraint_input` | 复制到 workdir 的 CREST 约束输入。 |
+| `fix_atoms` | `fixed_atoms`, `crest_fix_atoms` | 在复制/生成的 `--cinp` 文件中生成 `$fix` atoms block。 |
+| `constrain_atoms` | `constraint_atoms`, `constrained_atoms`, `crest_constrain_atoms` | 生成 `$constrain` atoms block。 |
+| `force_constant` | `constraint_force_constant`, `constrain_force_constant` | 生成 `$constrain` block 的 force constant。 |
+| `wall` | `wall_sphere`, `sphere`, `wall_radius` | 生成球形 `$wall`；可用 `auto` 或 Bohr 单位数值半径。 |
+| `wall_atoms` | `wall_atom_list`, `wall_selection` | 生成 `$wall` 使用的原子选择；默认 `all`。 |
+| `wall_potential` | `potential` | 生成 `$wall` 使用的 potential 名称；默认 `logfermi`。 |
+| `cma` | `center_mass`, `center_of_mass` | 添加 `$cma`，用于以原点为中心的 wall setup。 |
 | `runtype` | `run_type` | `v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`。 |
 
 ### `[xtb]`

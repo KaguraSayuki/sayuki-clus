@@ -218,6 +218,9 @@ Collection targets:
 - `crest_rotamers.xyz`
 
 `--crest-input` and `--crest-cinp` copy files into the sample work directory.
+Generated `--crest-fix-atoms`, `--crest-constrain-atoms`, `--crest-wall`, and
+`--crest-cma` helpers append xTB-style blocks to the copied `--cinp` file, or
+create `crest-constraints.inp` when no hand-written file is provided.
 
 ## ASE-MD Sampling
 

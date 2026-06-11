@@ -635,6 +635,54 @@ impl SayukiConfig {
         if let Some(value) = self.path("crest", &["cinp", "constraints", "constraint_input"])? {
             options.crest_cinp = Some(value);
         }
+        if let Some(value) =
+            self.string_list("crest", &["fix_atoms", "fixed_atoms", "crest_fix_atoms"])?
+        {
+            if !value.is_empty() {
+                options.crest_fix_atoms = Some(value.join(","));
+            }
+        }
+        if let Some(value) = self.string_list(
+            "crest",
+            &[
+                "constrain_atoms",
+                "constraint_atoms",
+                "constrained_atoms",
+                "crest_constrain_atoms",
+            ],
+        )? {
+            if !value.is_empty() {
+                options.crest_constrain_atoms = Some(value.join(","));
+            }
+        }
+        if let Some(value) = self.f64(
+            "crest",
+            &[
+                "force_constant",
+                "constraint_force_constant",
+                "constrain_force_constant",
+            ],
+        )? {
+            options.crest_constraint_force_constant = Some(value);
+        }
+        if let Some(value) =
+            self.string("crest", &["wall", "wall_sphere", "sphere", "wall_radius"])?
+        {
+            options.crest_wall = Some(value);
+        }
+        if let Some(value) =
+            self.string_list("crest", &["wall_atoms", "wall_atom_list", "wall_selection"])?
+        {
+            if !value.is_empty() {
+                options.crest_wall_atoms = Some(value.join(","));
+            }
+        }
+        if let Some(value) = self.string("crest", &["wall_potential", "potential"])? {
+            options.crest_wall_potential = value;
+        }
+        if let Some(value) = self.bool("crest", &["cma", "center_mass", "center_of_mass"])? {
+            options.crest_cma = value;
+        }
         if let Some(value) = self.string("crest", &["runtype", "run_type"])? {
             options.crest_runtype = Some(parse_crest_runtype(&value)?);
         }
@@ -1914,6 +1962,12 @@ mod tests {
             args = "--gfn2"
             input = "crest.toml"
             cinp = "constraints.inp"
+            fix_atoms = "1-2"
+            constrain_atoms = ["3", "4"]
+            force_constant = 0.7
+            wall = "auto"
+            wall_atoms = "all"
+            cma = true
             runtype = "v4"
             "#,
         )
@@ -2084,6 +2138,12 @@ mod tests {
         assert_eq!(sample.crest_args, "--gfn2");
         assert_eq!(sample.crest_input, Some(PathBuf::from("crest.toml")));
         assert_eq!(sample.crest_cinp, Some(PathBuf::from("constraints.inp")));
+        assert_eq!(sample.crest_fix_atoms.as_deref(), Some("1-2"));
+        assert_eq!(sample.crest_constrain_atoms.as_deref(), Some("3,4"));
+        assert_eq!(sample.crest_constraint_force_constant, Some(0.7));
+        assert_eq!(sample.crest_wall.as_deref(), Some("auto"));
+        assert_eq!(sample.crest_wall_atoms.as_deref(), Some("all"));
+        assert!(sample.crest_cma);
         assert_eq!(sample.crest_runtype.unwrap().as_str(), "v4");
         assert_eq!(sample.collect.as_str(), "both");
         assert_eq!(sample.ase_python, "sh");

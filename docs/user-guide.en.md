@@ -559,7 +559,9 @@ Suggested use:
 - Use CREST when you want the established CREST sampling program and its
   `crest_conformers.xyz` / `crest_rotamers.xyz` outputs.
 - Use `--collect both` when rotamers should be preserved separately.
-- Use `--crest-input` for CREST TOML input and `--crest-cinp` for constraints.
+- Use `--crest-input` for CREST TOML input and `--crest-cinp` for hand-written
+  constraints; use `--crest-constrain-atoms`, `--crest-wall auto`, and
+  `--crest-cma` for generated xTB-style constraint helpers.
 - Use ASE-MD when you want a custom sampling strategy, a local MLFF, or an
   experimental calculator stack.
 - Keep MAPLE-specific CLI support deferred for now; ASE scripts are the stable

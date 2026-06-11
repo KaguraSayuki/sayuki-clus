@@ -182,9 +182,9 @@ debugging aids, or wrapper internals.
   `sampled.conformers.xyz` and `sampled.rotamers.xyz`; explicit
   `--conformers-output` / `--rotamers-output` paths are supported.
   It supports `[sample]` and `[crest]` config, CREST TOML input copying via
-  `--crest-input`, constraint copying via `--crest-cinp`, and structured
-  `--crest-runtype` values `v3`, `v4`, `nci`, `entropy`, `screen`, and
-  `mdopt`.
+  `--crest-input`, constraint copying via `--crest-cinp`, generated xTB-style
+  `$fix`/`$constrain`/spherical `$wall`/`$cma` helper blocks, and structured
+  `--crest-runtype` values `v3`, `v4`, `nci`, `entropy`, `screen`, and `mdopt`.
   It also supports `--engine ase-md`, `[ase_sample]`, and
   `SAYUKICLUS_INPUT` / `SAYUKICLUS_OUTPUT` style script metadata.
 - `sayukiclus generate gentor`: first standalone Molclus `gentor`-like

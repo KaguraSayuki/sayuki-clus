@@ -199,6 +199,9 @@ sayukiclus sample \
 - `crest_rotamers.xyz`
 
 `--crest-input` 和 `--crest-cinp` 会把文件复制到 sample 工作目录。
+`--crest-fix-atoms`、`--crest-constrain-atoms`、`--crest-wall` 和
+`--crest-cma` 生成的 xTB-style block 会追加到复制后的 `--cinp` 文件；没有
+手写文件时会创建 `crest-constraints.inp`。
 
 ## ASE-MD Sampling
 

@@ -203,6 +203,13 @@ pub struct SampleOptions {
     pub crest_args: String,
     pub crest_input: Option<PathBuf>,
     pub crest_cinp: Option<PathBuf>,
+    pub crest_fix_atoms: Option<String>,
+    pub crest_constrain_atoms: Option<String>,
+    pub crest_constraint_force_constant: Option<f64>,
+    pub crest_wall: Option<String>,
+    pub crest_wall_atoms: Option<String>,
+    pub crest_wall_potential: String,
+    pub crest_cma: bool,
     pub crest_runtype: Option<CrestRuntype>,
     pub ase_python: String,
     pub ase_setup: String,
@@ -234,6 +241,13 @@ impl Default for SampleOptions {
             crest_args: String::new(),
             crest_input: None,
             crest_cinp: None,
+            crest_fix_atoms: None,
+            crest_constrain_atoms: None,
+            crest_constraint_force_constant: None,
+            crest_wall: None,
+            crest_wall_atoms: None,
+            crest_wall_potential: "logfermi".to_string(),
+            crest_cma: false,
             crest_runtype: None,
             ase_python: "python3".to_string(),
             ase_setup: String::new(),
@@ -264,6 +278,7 @@ pub struct SamplePlan {
     pub crest_input_copy: Option<PathBuf>,
     pub crest_cinp_path: Option<PathBuf>,
     pub crest_cinp_copy: Option<PathBuf>,
+    pub crest_cinp_generated: Option<String>,
     pub ase_script_path: Option<PathBuf>,
     pub ase_script_copy: Option<PathBuf>,
     pub output_path: PathBuf,
@@ -351,7 +366,165 @@ fn push_value(command: &mut String, flag: &str, value: impl ToString) {
     command.push_str(&value.to_string());
 }
 
-fn build_crest_command(options: &SampleOptions) -> Result<String> {
+fn normalize_crest_atom_list(raw: &str, label: &str) -> Result<String> {
+    let mut tokens = Vec::new();
+    for token in raw.replace(',', " ").split_whitespace() {
+        if let Some((start, end)) = token.split_once('-') {
+            let start = parse_positive_atom_index(start, label)?;
+            let end = parse_positive_atom_index(end, label)?;
+            if end < start {
+                return Err(SayukiError::new(format!(
+                    "{} atom range {} must be ascending",
+                    label, token
+                )));
+            }
+            tokens.push(format!("{}-{}", start, end));
+        } else {
+            tokens.push(parse_positive_atom_index(token, label)?.to_string());
+        }
+    }
+    if tokens.is_empty() {
+        return Err(SayukiError::new(format!("{} atom list is empty", label)));
+    }
+    Ok(tokens.join(","))
+}
+
+fn parse_positive_atom_index(raw: &str, label: &str) -> Result<usize> {
+    let value = raw.trim().parse::<usize>().map_err(|_| {
+        SayukiError::new(format!(
+            "{} atom list expects positive integers or ranges, got {}",
+            label, raw
+        ))
+    })?;
+    if value == 0 {
+        return Err(SayukiError::new(format!(
+            "{} atom indices are 1-based and must be positive",
+            label
+        )));
+    }
+    Ok(value)
+}
+
+fn normalize_crest_wall_atoms(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("all") {
+        Ok("all".to_string())
+    } else {
+        normalize_crest_atom_list(trimmed, "CREST wall atoms")
+    }
+}
+
+fn normalize_crest_wall_radius(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("auto") {
+        return Ok("auto".to_string());
+    }
+    let value = trimmed.parse::<f64>().map_err(|_| {
+        SayukiError::new(format!(
+            "CREST wall radius expects auto or a positive Bohr value, got {}",
+            raw
+        ))
+    })?;
+    if value <= 0.0 {
+        return Err(SayukiError::new(
+            "CREST wall radius must be positive when numeric",
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn normalize_crest_keyword(raw: &str, label: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(SayukiError::new(format!("{} cannot be empty", label)));
+    }
+    if !trimmed
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+    {
+        return Err(SayukiError::new(format!(
+            "{} may only contain letters, digits, '-' or '_'",
+            label
+        )));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn has_generated_crest_cinp_options(options: &SampleOptions) -> bool {
+    options.crest_fix_atoms.is_some()
+        || options.crest_constrain_atoms.is_some()
+        || options.crest_constraint_force_constant.is_some()
+        || options.crest_wall.is_some()
+        || options.crest_wall_atoms.is_some()
+        || options.crest_cma
+}
+
+fn generated_crest_cinp_text(options: &SampleOptions) -> Result<Option<String>> {
+    if !has_generated_crest_cinp_options(options) {
+        return Ok(None);
+    }
+    if options.crest_wall_atoms.is_some() && options.crest_wall.is_none() {
+        return Err(SayukiError::new(
+            "--crest-wall-atoms requires --crest-wall so the wall shape is explicit",
+        ));
+    }
+    if options.crest_constraint_force_constant.is_some() && options.crest_constrain_atoms.is_none()
+    {
+        return Err(SayukiError::new(
+            "--crest-force-constant requires --crest-constrain-atoms",
+        ));
+    }
+
+    let mut blocks = Vec::new();
+    if let Some(atoms) = &options.crest_fix_atoms {
+        blocks.push(format!(
+            "$fix\n   atoms: {}\n$end",
+            normalize_crest_atom_list(atoms, "CREST fixed atoms")?
+        ));
+    }
+    if options.crest_constrain_atoms.is_some() || options.crest_constraint_force_constant.is_some()
+    {
+        let mut lines = vec!["$constrain".to_string()];
+        if let Some(value) = options.crest_constraint_force_constant {
+            if value <= 0.0 {
+                return Err(SayukiError::new(
+                    "CREST constraint force constant must be positive",
+                ));
+            }
+            lines.push(format!("   force constant={}", value));
+        }
+        if let Some(atoms) = &options.crest_constrain_atoms {
+            lines.push(format!(
+                "   atoms: {}",
+                normalize_crest_atom_list(atoms, "CREST constrained atoms")?
+            ));
+        }
+        lines.push("$end".to_string());
+        blocks.push(lines.join("\n"));
+    }
+    if let Some(radius) = &options.crest_wall {
+        let wall = normalize_crest_wall_radius(radius)?;
+        let atoms = options
+            .crest_wall_atoms
+            .as_deref()
+            .map(normalize_crest_wall_atoms)
+            .transpose()?
+            .unwrap_or_else(|| "all".to_string());
+        let potential =
+            normalize_crest_keyword(&options.crest_wall_potential, "CREST wall potential")?;
+        blocks.push(format!(
+            "$wall\n   potential={}\n   sphere: {}, {}\n$end",
+            potential, wall, atoms
+        ));
+    }
+    if options.crest_cma {
+        blocks.push("$cma\n$end".to_string());
+    }
+
+    Ok(Some(blocks.join("\n\n") + "\n"))
+}
+
+fn build_crest_command(options: &SampleOptions, has_generated_cinp: bool) -> Result<String> {
     let bin = options.crest_bin.trim();
     if bin.is_empty() {
         return Err(SayukiError::new("--crest-bin cannot be empty"));
@@ -386,7 +559,7 @@ fn build_crest_command(options: &SampleOptions) -> Result<String> {
     if options.crest_input.is_some() {
         push_value(&mut command, "--input", CREST_INPUT_COPY_NAME);
     }
-    if options.crest_cinp.is_some() {
+    if options.crest_cinp.is_some() || has_generated_cinp {
         push_value(&mut command, "--cinp", CREST_CINP_COPY_NAME);
     }
     let args = options.crest_args.trim();
@@ -495,8 +668,17 @@ fn sample_split_outputs(options: &SampleOptions) -> Result<Vec<SampleSplitOutput
 
 pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
     let workdir = options.work_root.clone().unwrap_or_else(default_work_root);
+    if options.engine != SampleEngine::Crest && has_generated_crest_cinp_options(options) {
+        return Err(SayukiError::new(
+            "generated CREST constraint helpers require --engine crest",
+        ));
+    }
+    let crest_cinp_generated = match options.engine {
+        SampleEngine::Crest => generated_crest_cinp_text(options)?,
+        SampleEngine::AseMd => None,
+    };
     let command = match options.engine {
-        SampleEngine::Crest => build_crest_command(options)?,
+        SampleEngine::Crest => build_crest_command(options, crest_cinp_generated.is_some())?,
         SampleEngine::AseMd => ase::build_command(options)?,
     };
     let setup = combined_sample_setup(options);
@@ -509,10 +691,11 @@ pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
         .crest_input
         .as_ref()
         .map(|_| workdir.join(CREST_INPUT_COPY_NAME));
-    let crest_cinp_copy = options
-        .crest_cinp
-        .as_ref()
-        .map(|_| workdir.join(CREST_CINP_COPY_NAME));
+    let crest_cinp_copy = if options.crest_cinp.is_some() || crest_cinp_generated.is_some() {
+        Some(workdir.join(CREST_CINP_COPY_NAME))
+    } else {
+        None
+    };
     let ase_script_copy = match options.engine {
         SampleEngine::Crest => None,
         SampleEngine::AseMd => Some(workdir.join(ase::script_copy_name(options)?)),
@@ -540,6 +723,7 @@ pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
         crest_input_copy,
         crest_cinp_path: options.crest_cinp.clone(),
         crest_cinp_copy,
+        crest_cinp_generated,
         ase_script_path: options.ase_script.clone(),
         ase_script_copy,
         output_path: options.output_path.clone(),
@@ -571,7 +755,7 @@ pub fn sample_plan_table(plan: &SamplePlan) -> String {
         )
     };
     format!(
-        "Dry run: {} sampling\nINPUT {}\nWORKDIR {}\nINPUT_COPY {}\n{}{}{}OUTPUT {}\n{}RUNTYPE {}\nCOLLECT {} ({})\nCOMMAND {}\n",
+        "Dry run: {} sampling\nINPUT {}\nWORKDIR {}\nINPUT_COPY {}\n{}{}{}{}OUTPUT {}\n{}RUNTYPE {}\nCOLLECT {} ({})\nCOMMAND {}\n",
         plan.engine.display_name(),
         plan.input_path.display(),
         plan.workdir.display(),
@@ -589,6 +773,17 @@ pub fn sample_plan_table(plan: &SamplePlan) -> String {
             .as_ref()
             .zip(plan.crest_cinp_copy.as_ref())
             .map(|(source, copy)| format!("CREST_CINP {} -> {}\n", source.display(), copy.display()))
+            .or_else(|| {
+                plan.crest_cinp_generated.as_ref().zip(plan.crest_cinp_copy.as_ref()).map(
+                    |(_, copy)| format!("CREST_CINP generated -> {}\n", copy.display()),
+                )
+            })
+            .unwrap_or_default(),
+        plan.crest_cinp_generated
+            .as_ref()
+            .zip(plan.crest_cinp_copy.as_ref())
+            .filter(|_| plan.crest_cinp_path.is_some())
+            .map(|(_, copy)| format!("CREST_CINP_HELPER generated -> {}\n", copy.display()))
             .unwrap_or_default(),
         plan.ase_script_path
             .as_ref()
@@ -680,6 +875,51 @@ fn copy_required_file(source: &Path, destination: &Path, label: &str) -> Result<
     Ok(())
 }
 
+fn write_crest_cinp(plan: &SamplePlan) -> Result<()> {
+    let Some(destination) = plan.crest_cinp_copy.as_ref() else {
+        return Ok(());
+    };
+    match (
+        plan.crest_cinp_path.as_ref(),
+        plan.crest_cinp_generated.as_ref(),
+    ) {
+        (Some(source), None) => copy_required_file(source, destination, "CREST constraint input"),
+        (source, generated) => {
+            let mut text = String::new();
+            if let Some(source) = source {
+                if !source.exists() {
+                    return Err(SayukiError::new(format!(
+                        "CREST constraint input not found: {}",
+                        source.display()
+                    )));
+                }
+                text = fs::read_to_string(source).map_err(|err| {
+                    SayukiError::new(format!(
+                        "failed to read CREST constraint input {}: {}",
+                        source.display(),
+                        err
+                    ))
+                })?;
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push('\n');
+            }
+            if let Some(generated) = generated {
+                text.push_str(generated);
+            }
+            fs::write(destination, text).map_err(|err| {
+                SayukiError::new(format!(
+                    "failed to write CREST constraint input {}: {}",
+                    destination.display(),
+                    err
+                ))
+            })?;
+            Ok(())
+        }
+    }
+}
+
 fn create_parent_dir(path: &Path) -> Result<()> {
     if let Some(parent) = path
         .parent()
@@ -712,11 +952,7 @@ pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
         ) {
             copy_required_file(source, destination, "CREST input")?;
         }
-        if let (Some(source), Some(destination)) =
-            (plan.crest_cinp_path.as_ref(), plan.crest_cinp_copy.as_ref())
-        {
-            copy_required_file(source, destination, "CREST constraint input")?;
-        }
+        write_crest_cinp(&plan)?;
         if let (Some(source), Some(destination)) =
             (plan.ase_script_path.as_ref(), plan.ase_script_copy.as_ref())
         {
@@ -813,6 +1049,56 @@ mod tests {
             plan.crest_cinp_copy,
             Some(PathBuf::from("work/crest-constraints.inp"))
         );
+    }
+
+    #[test]
+    fn plans_generated_crest_constraints_and_wall() {
+        let options = SampleOptions {
+            crest_fix_atoms: Some("1-2".to_string()),
+            crest_constrain_atoms: Some("3 4".to_string()),
+            crest_constraint_force_constant: Some(0.7),
+            crest_wall: Some("auto".to_string()),
+            crest_wall_atoms: Some("1-4".to_string()),
+            crest_cma: true,
+            work_root: Some(PathBuf::from("work")),
+            ..SampleOptions::default()
+        };
+        let plan = plan_sample(&options).unwrap();
+        assert_eq!(plan.command, "crest input.xyz --cinp crest-constraints.inp");
+        assert_eq!(
+            plan.crest_cinp_copy,
+            Some(PathBuf::from("work/crest-constraints.inp"))
+        );
+        let generated = plan.crest_cinp_generated.as_ref().unwrap();
+        assert!(generated.contains("$fix\n   atoms: 1-2\n$end"));
+        assert!(generated.contains("$constrain\n   force constant=0.7\n   atoms: 3,4\n$end"));
+        assert!(generated.contains("$wall\n   potential=logfermi\n   sphere: auto, 1-4\n$end"));
+        assert!(generated.contains("$cma\n$end"));
+    }
+
+    #[test]
+    fn rejects_invalid_generated_crest_constraints() {
+        let err = plan_sample(&SampleOptions {
+            crest_fix_atoms: Some("0".to_string()),
+            ..SampleOptions::default()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("1-based"));
+
+        let err = plan_sample(&SampleOptions {
+            crest_wall_atoms: Some("all".to_string()),
+            ..SampleOptions::default()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("--crest-wall"));
+
+        let err = plan_sample(&SampleOptions {
+            crest_constrain_atoms: Some("1".to_string()),
+            crest_constraint_force_constant: Some(0.0),
+            ..SampleOptions::default()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("force constant"));
     }
 
     #[test]
