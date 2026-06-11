@@ -5,10 +5,14 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod chemistry;
 mod geometry;
 mod parse;
 mod rng;
 
+use chemistry::{
+    covalent_radius, is_element, is_hetero_atom, is_hydrogen, is_metal_atom, is_pi_capable_atom,
+};
 use geometry::{
     cross, distance, dot, norm, normalize_vector, point, point_distance, vector_between,
 };
@@ -5041,115 +5045,6 @@ fn fingerprint_rms_delta(left: &[f64], right: &[f64]) -> f64 {
         })
         .sum::<f64>();
     (sum_sq / left.len() as f64).sqrt()
-}
-
-fn covalent_radius(symbol: &str) -> f64 {
-    match symbol.trim().to_ascii_uppercase().as_str() {
-        "H" => 0.31,
-        "B" => 0.84,
-        "C" => 0.76,
-        "N" => 0.71,
-        "O" => 0.66,
-        "F" => 0.57,
-        "P" => 1.07,
-        "S" => 1.05,
-        "CL" => 1.02,
-        "BR" => 1.20,
-        "I" => 1.39,
-        _ => 0.77,
-    }
-}
-
-fn is_hydrogen(atom: &Atom) -> bool {
-    atom.symbol.trim().eq_ignore_ascii_case("H")
-}
-
-fn is_pi_capable_atom(atom: &Atom) -> bool {
-    matches!(
-        atom.symbol.trim().to_ascii_uppercase().as_str(),
-        "B" | "C" | "N" | "O" | "P" | "S"
-    )
-}
-
-fn is_hetero_atom(atom: &Atom) -> bool {
-    !is_hydrogen(atom) && !is_element(atom, "C")
-}
-
-fn is_metal_atom(atom: &Atom) -> bool {
-    matches!(
-        atom.symbol.trim().to_ascii_uppercase().as_str(),
-        "LI" | "BE"
-            | "NA"
-            | "MG"
-            | "AL"
-            | "K"
-            | "CA"
-            | "SC"
-            | "TI"
-            | "V"
-            | "CR"
-            | "MN"
-            | "FE"
-            | "CO"
-            | "NI"
-            | "CU"
-            | "ZN"
-            | "GA"
-            | "RB"
-            | "SR"
-            | "Y"
-            | "ZR"
-            | "NB"
-            | "MO"
-            | "TC"
-            | "RU"
-            | "RH"
-            | "PD"
-            | "AG"
-            | "CD"
-            | "IN"
-            | "SN"
-            | "CS"
-            | "BA"
-            | "LA"
-            | "CE"
-            | "PR"
-            | "ND"
-            | "SM"
-            | "EU"
-            | "GD"
-            | "TB"
-            | "DY"
-            | "HO"
-            | "ER"
-            | "TM"
-            | "YB"
-            | "LU"
-            | "HF"
-            | "TA"
-            | "W"
-            | "RE"
-            | "OS"
-            | "IR"
-            | "PT"
-            | "AU"
-            | "HG"
-            | "TL"
-            | "PB"
-            | "BI"
-            | "FR"
-            | "RA"
-            | "AC"
-            | "TH"
-            | "PA"
-            | "U"
-            | "NP"
-            | "PU"
-    )
-}
-
-fn is_element(atom: &Atom, symbol: &str) -> bool {
-    atom.symbol.trim().eq_ignore_ascii_case(symbol)
 }
 
 #[cfg(test)]
