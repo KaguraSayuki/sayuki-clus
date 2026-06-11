@@ -1506,6 +1506,12 @@ impl SayukiConfig {
         if let Some(value) = self.usize("genmer", &["max_attempts", "attempts"])? {
             options.max_attempts = Some(value);
         }
+        if let Some(value) = self.bool(
+            "genmer",
+            &["allow_partial", "partial", "allow_partial_output"],
+        )? {
+            options.allow_partial = value;
+        }
         if let Some(value) = self.bool("genmer", &["dry_run", "dry-run"])? {
             options.dry_run = value;
         }

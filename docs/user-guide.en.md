@@ -745,6 +745,8 @@ the server and do not have input files ready yet.
   `--host-guest-region-requirement` can require per-candidate occupancy for a
   region or site key before a seed is accepted. `--acceptance-quota` can cap
   accepted frames by all/fragment/region keys for large seed batches.
+  `--allow-partial` can keep a non-empty accepted subset when strict constraints
+  exhaust the attempt budget.
   `--fragment-label` can make user-declared equivalent fragment types share a
   dedup identity in these modes.
   Complex coordination / complete SMARTS-level aromatic and rotor edge cases,

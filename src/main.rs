@@ -218,6 +218,7 @@ fn print_genmer_help() {
             "      --dedup-mode <MODE>         Dedup fingerprint mode: distance, fragment, centroid, or symmetry [default: distance]\n",
             "      --fragment-label <I:LABEL> Treat same-label fragment types as equivalent in fragment/centroid/symmetry dedup\n",
             "      --acceptance-quota <KEY=N> Limit accepted frames for all, fragment:<I|LABEL>, or region:<I|LABEL>\n",
+            "      --allow-partial             Write accepted genmer frames when max attempts are exhausted\n",
             "      --max-attempts <N>          Maximum random attempts [default: count * 100]\n",
             "      --report <PATH>             Write an assembly report\n",
             "      --dry-run                   Validate and plan without writing output\n",
@@ -2626,6 +2627,9 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                     "--max-attempts",
                 )?)
             }
+            "--allow-partial" | "--partial" | "--allow-partial-output" => {
+                options.allow_partial = true
+            }
             "--report" | "--report-output" => {
                 options.report_path =
                     Some(PathBuf::from(parse_value(args, &mut index, "--report")?))
@@ -3694,6 +3698,12 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                     result.rejected_pair_centroid_distance_constraints,
                     result.rejected_geometry_duplicates
                 );
+                if result.partial {
+                    println!(
+                        "Partial output: accepted {} of {} requested frame(s)",
+                        result.frame_count, result.requested_count
+                    );
+                }
                 if result.dry_run {
                     println!(
                         "Dry run only; genmer output would write {}",

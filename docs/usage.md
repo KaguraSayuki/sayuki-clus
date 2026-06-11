@@ -82,6 +82,8 @@ explicit regions as equivalent binding sites for `--dedup-mode symmetry`.
 a declared region or site key.
 `--acceptance-quota KEY=N` can cap accepted frames for `all`, fragment, or
 region/site keys to keep one easy class from filling the whole output.
+`--allow-partial` can keep a non-empty accepted subset when strict constraints
+exhaust the attempt budget.
 `--fragment-label I:LABEL` can make user-declared
 equivalent fragment types share a dedup identity. `--dedup-mode centroid`
 compares fragment-centroid topology when rigid-fragment orientation should not

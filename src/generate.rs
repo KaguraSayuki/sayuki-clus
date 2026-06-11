@@ -606,6 +606,7 @@ pub struct GenmerOptions {
     pub pair_distance_windows: Vec<GenmerPairDistanceWindow>,
     pub pair_centroid_distance_windows: Vec<GenmerPairDistanceWindow>,
     pub max_attempts: Option<usize>,
+    pub allow_partial: bool,
     pub dry_run: bool,
 }
 
@@ -654,6 +655,7 @@ impl Default for GenmerOptions {
             pair_distance_windows: Vec::new(),
             pair_centroid_distance_windows: Vec::new(),
             max_attempts: None,
+            allow_partial: false,
             dry_run: false,
         }
     }
@@ -785,6 +787,8 @@ pub struct GenmerResult {
     pub pair_centroid_max_distances: Vec<GenmerPairDistance>,
     pub pair_distance_windows: Vec<GenmerPairDistanceWindow>,
     pub pair_centroid_distance_windows: Vec<GenmerPairDistanceWindow>,
+    pub partial: bool,
+    pub allow_partial: bool,
     pub fragments: Vec<GenmerFragmentRecord>,
     pub records: Vec<GenmerFrameRecord>,
     pub dry_run: bool,
@@ -1793,7 +1797,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         frames_out.push(frame);
     }
 
-    if frames_out.len() != options.count {
+    let partial = frames_out.len() != options.count;
+    if partial && (!options.allow_partial || frames_out.is_empty()) {
         let adaptive_hints = genmer_adaptive_attempt_hints(GenmerAttemptStats {
             requested_count: options.count,
             accepted_count: frames_out.len(),
@@ -1878,6 +1883,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         pair_centroid_max_distances: options.pair_centroid_max_distances.clone(),
         pair_distance_windows: options.pair_distance_windows.clone(),
         pair_centroid_distance_windows: options.pair_centroid_distance_windows.clone(),
+        partial,
+        allow_partial: options.allow_partial,
         fragments: fragment_records,
         records,
         dry_run: options.dry_run,
@@ -1906,6 +1913,8 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!("requested_frames: {}", result.requested_count),
         format!("accepted_frames: {}", result.frame_count),
         format!("attempts: {}", result.attempts),
+        format!("partial_output: {}", result.partial),
+        format!("allow_partial: {}", result.allow_partial),
         format!("rejected_collision: {}", result.rejected_collisions),
         format!(
             "rejected_distance_constraint: {}",
@@ -6482,6 +6491,7 @@ mod tests {
             pair_distance_windows: Vec::new(),
             pair_centroid_distance_windows: Vec::new(),
             max_attempts: Some(100),
+            allow_partial: false,
             dry_run: false,
         };
         let result = run_genmer(&options).unwrap();
@@ -7001,6 +7011,44 @@ mod tests {
         assert!(message.contains("loosen --acceptance-quota"));
         let _ = fs::remove_file(guest);
         let _ = fs::remove_file(output);
+    }
+
+    #[test]
+    fn genmer_allow_partial_writes_accepted_frames() {
+        let guest = temp_path("genmer-partial-guest.xyz");
+        let output = temp_path("genmer-partial-output.xyz");
+        let report = temp_path("genmer-partial-report.txt");
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![GenmerFragment {
+                path: guest.clone(),
+                copies: 1,
+            }],
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            count: 2,
+            seed: 35,
+            box_size: 4.0,
+            min_distance: 0.0,
+            host_guest_regions: parse_genmer_centroid_region_spec("0,0,0:0.0-100.0").unwrap(),
+            acceptance_quotas: parse_genmer_acceptance_quota_spec("region:1=1").unwrap(),
+            max_attempts: Some(5),
+            allow_partial: true,
+            ..GenmerOptions::default()
+        };
+        let result = run_genmer(&options).unwrap();
+        assert!(result.partial);
+        assert!(result.allow_partial);
+        assert_eq!(result.requested_count, 2);
+        assert_eq!(result.frame_count, 1);
+        assert_eq!(read_xyz(&output, None).unwrap().len(), 1);
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains("partial_output: true"));
+        assert!(report_text.contains("allow_partial: true"));
+
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(report);
     }
 
     #[test]

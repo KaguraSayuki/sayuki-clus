@@ -172,11 +172,13 @@ sayukiclus generate gentor \
   N 个 selected guest 命中对应区域。
 - [x] 第一版 acceptance quotas：`--acceptance-quota KEY=N` 支持按 `all`、
   `fragment:<I|LABEL>`、`region:<I|LABEL>` 或 `site:<LABEL>` 限制 accepted frame。
+- [x] 第一版 partial output mode：`--allow-partial` 支持在 max attempts 用尽但
+  已有 accepted frame 时写出非空部分结果和 report。
 - [x] 第一版 rejection diagnostics：report/error 细分 host/guest region、
   pair nearest/centroid min/max/window、quota 和 duplicate/collision 拒绝。
 - [ ] 更强 host/guest 区域表达。
 - [ ] 更强的片段内部对称、图同构装配和 binding-site 等价去重。
-- [ ] 大体系输出数量控制。
+- [x] 大体系输出数量控制。
 
 ## 模块边界
 

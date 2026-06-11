@@ -319,6 +319,8 @@ selected guest 命中某个 region/site key。`KEY` 支持 `all`、`region:1`、
 `region:pocket` 或 `site:pocket`。
 `--acceptance-quota KEY=N` 可限制某类候选最多接受多少帧，例如 `all`、
 `fragment:1`、`fragment:guest`、`region:1` 或 `region:pocket`。
+`--allow-partial` 会在严格约束耗尽 `--max-attempts` 但还没达到 `--count` 时，
+写出非空的已接受子集。
 `--host-guest-hosts` 和
 `--host-guest-guests` 可把这些 host/guest 规则收窄到指定 fixed-host 或
 non-fixed-guest fragment type。`--pair-min-distance` 和 `--pair-max-distance` 可把同样的最近距离窗口推广到任意
@@ -391,6 +393,7 @@ sayukiclus generate genmer \
 | `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按 fragment type pair 分组，`centroid` 为片段质心拓扑，`symmetry` 为 copy-pair 原子距离签名。 | 多组分团簇中，不希望不同片段类型互换时使用 `fragment`；希望忽略刚体片段取向时使用 `centroid`；希望忽略 atom order/copy 交换但保留取向差异时使用 `symmetry`。 |
 | `--fragment-label <I:LABEL>` | 关闭 | 让相同标签的 fragment type 在 `fragment`、`centroid` 和 `symmetry` 去重模式中按同一身份处理。 | 完整 isomorphism 支持前，用于声明等价 guest、位点或 fragment type。 |
 | `--acceptance-quota <KEY=N>` | 关闭 | 限制匹配 `all`、`fragment:<I|LABEL>`、`region:<I|LABEL>` 或 `site:<LABEL>` 的 accepted frame 数；可重复。 | 平衡多个 fragment/site 类别，避免最容易生成的一类占满所有 frame。 |
+| `--allow-partial` | 关闭 | max attempts 用尽但未达到 `--count` 时，写出非空的已接受子集。 | 大体系严格约束下先保留可用种子，而不是全部丢弃。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 高密度或多复制数装配时增加。 |
 | `--report <PATH>` | 无 | 写入 fragment、copies、尝试次数和 accepted frame。 | 正式可复现输入建议开启。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 fragment 文件和数量。 |
