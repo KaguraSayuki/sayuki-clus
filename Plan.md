@@ -130,6 +130,7 @@ searchable by feature.
   - [x] Move `gentor` and `genmer` section application into
     `src/config/generate.rs`.
   - [x] Move `isostat` section application into `src/config/isostat.rs`.
+  - [x] Move `thermo` section application into `src/config/thermo.rs`.
 - [ ] Keep config aliases and precedence behavior unchanged.
 - [ ] Split `tests/cli_misc.rs` into init/project/stage/recipe/script/doctor
   test files.
