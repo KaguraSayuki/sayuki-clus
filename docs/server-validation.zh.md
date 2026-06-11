@@ -30,7 +30,7 @@ ASE CPU-only conda smoke 也已通过。
 
 ## `sayuki` 验证记录
 
-日期：2026-06-10。
+日期：2026-06-11。
 
 服务器：
 
@@ -46,8 +46,6 @@ Slurm CPUs at validation time: 48 allocated / 48 idle / 96 total
 ```text
 release installed: v0.2.0-alpha.1 -> ~/.local/bin/sayukiclus
 release smoke: passed
-server-validation smoke root:
-  ~/sayukiclus-runs/server-validation-20260610-113526
 server-validation result:
   config-first fake workflow passed
   failed-frame recovery passed
@@ -61,23 +59,14 @@ server-validation result:
 真实后端：
 
 ```text
-xTB: 6.7.1, Slurm job 669, 6/6 frames completed
-ORCA: 6.1.1, Slurm jobs 677 and 679, opt/freq 2/2 frames completed
-Gaussian: 16 C.02, Slurm job 681, SP 2/2 frames completed
-CREST: 3.0.2, Slurm job 683, sample 11 frames -> cluster 8 frames
-CREST TOML+cinp: Slurm job 715, sample 8 frames -> cluster 7 frames
-Standard route: Gaussian optfreq job 705, ORCA final SP job 708, thermo combine
+xTB: 6.7.1，frame 执行和收集通过
+ORCA: 6.1.1，opt/freq 和 final single-point 阶段通过
+Gaussian: 16 C.02，single-point 和 optfreq 阶段通过
+CREST: 3.0.2，sampling 和 CREGEN-style 后处理通过
+CREST TOML+cinp: TOML passthrough 和外部 $fix --cinp smoke 通过
+Standard route: Gaussian optfreq + ORCA final single point + thermo combine 通过
 Open Babel: 3.1.1 executable found, --gen3d hung during dopamine input prep
 ASE: 3.28.0 in conda env sayukiclus-ase-cpu, CPU-only smoke passed
-```
-
-多巴胺生产 smoke 目录：
-
-```bash
-~/sayukiclus-runs/dopamine-prod-20260610-114104
-~/sayukiclus-runs/dopamine-crest-prod-20260610-143915
-~/sayukiclus-runs/ase-cpu-smoke-20260610-181426
-~/Work/sayukiclus-runs/crest-toml-cinp-fix-smoke-20260611-102643
 ```
 
 关键产物：
@@ -118,35 +107,30 @@ Molclus gentor dopamine tutorial reproduction:
 
 CREST sampling:
   command: crest input.xyz --v3 -T 24 --chrg 0 --uhf 0 -quick -ewin 8.0
-  Slurm job 683: COMPLETED, 00:12:08, exit 0:0
   outputs/sampled.crest.xyz: 11 frames
   outputs/cluster.crest.xyz: 8 frames
 
 CREST TOML + --crest-cinp smoke:
-  binary: dev build installed as ~/.local/bin/sayukiclus 0.3.0-alpha.1
-  work root: ~/Work/sayukiclus-runs/crest-toml-cinp-fix-smoke-20260611-102643
   command includes: --crest-input crest-smoke.toml --crest-cinp fix-constraints.inp
   cinp block: $fix atoms: 20,21
-  Slurm job 715: COMPLETED, 00:00:07, exit 0:0, 4 CPUs
   outputs/sampled.toml-cinp-fix.xyz: 8 frames
   outputs/cluster.toml-cinp-fix.xyz: 7 frames
-  note: CREST 3.0.2 on sayuki accepts $fix via --cinp. In dry parse tests,
-        $constrain and $wall blocks passed through --cinp triggered CREST
-        internal allocation errors or segfaults before any SayukiClus
-        collection step.
+  note: sayuki 上的 CREST 3.0.2 可通过 --cinp 接受 $fix。dry parse
+        复测中，$constrain 和 $wall 经 --cinp 传入时会在 CREST 自身解析
+        阶段触发内部分配错误或 segfault，早于 SayukiClus 收集步骤。
 
 CREST-seeded production chain:
-  xTB job 684: 8/8 ok
-  ORCA opt job 692: 6/6 ok
-  ORCA freq job 698: 4/4 ok
+  xTB: passed
+  ORCA opt: passed
+  ORCA freq: passed
   thermo qRRHO: outputs/isomers.free-energy.xyz 4 frames
   final G cluster: outputs/cluster.free-energy.xyz 3 frames
-  Gaussian SP job 702: 3/3 ok
+  Gaussian SP: passed
 
 Standard Gaussian+ORCA route:
-  Gaussian optfreq job 705: 3/3 ok
+  Gaussian optfreq: passed
   thermo gaussian qRRHO: outputs/isomers.gaussian-thermo.xyz 3 frames
-  ORCA final SP job 708: 3/3 ok
+  ORCA final SP: passed
   thermo combine: outputs/isomers.final-free-energy.xyz 3 frames
   final combined G cluster: outputs/cluster.final-free-energy.xyz 3 frames
   failure checks: gaussian-optfreq failed 0, orca-sp-final failed 0
@@ -359,7 +343,7 @@ sayukiclus doctor --source sample --engine ase-md \
 `sayuki` 上的复现实例：
 
 ```bash
-cd ~/sayukiclus-runs/ase-cpu-smoke-20260610-181426
+cd <ase-smoke-workdir>
 ASE_PY=~/Software/anaconda3/envs/sayukiclus-ase-cpu/bin/python
 
 sayukiclus doctor --source run --backend ase --ase --strict \

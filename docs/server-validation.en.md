@@ -31,65 +31,42 @@ reproduction run, and the ASE CPU-only conda smoke has also passed.
 
 ## `sayuki` Validation Record
 
-Date: 2026-06-10.
+Date: 2026-06-11.
 
 ```text
 host: Candle
 OS: Ubuntu 24.04.4 LTS, Linux 6.17.0-22-generic, x86_64
 Slurm partition: candle
-release smoke: v0.2.0-alpha.1 passed
-server-validation smoke root:
-  ~/sayukiclus-runs/server-validation-20260610-113526
-dopamine production smoke root:
-  ~/sayukiclus-runs/dopamine-prod-20260610-114104
-CREST/gentor reproduction smoke root:
-  ~/sayukiclus-runs/dopamine-crest-prod-20260610-143915
-ASE CPU smoke root:
-  ~/sayukiclus-runs/ase-cpu-smoke-20260610-181426
-CREST TOML+cinp smoke root:
-  ~/Work/sayukiclus-runs/crest-toml-cinp-fix-smoke-20260611-102643
 ```
 
-Real backend results:
+Validated backend results:
 
 ```text
-xTB: 6.7.1, Slurm job 669, 6/6 frames completed
-ORCA: 6.1.1, Slurm jobs 677 and 679, opt/freq 2/2 frames completed
-Gaussian: 16 C.02, Slurm job 681, SP 2/2 frames completed
-CREST: 3.0.2, Slurm job 683, sample 11 frames -> cluster 8 frames
-CREST TOML+cinp: Slurm job 715, sample 8 frames -> cluster 7 frames
-Standard route: Gaussian optfreq job 705, ORCA final SP job 708, thermo combine
+xTB: 6.7.1, frame execution and collection passed
+ORCA: 6.1.1, opt/freq and final single-point stages passed
+Gaussian: 16 C.02, single-point and optfreq stages passed
+CREST: 3.0.2, sampling and CREGEN-style post-processing passed
+CREST TOML+cinp: TOML passthrough and external $fix --cinp smoke passed
+Standard route: Gaussian optfreq + ORCA final single point + thermo combine passed
 Open Babel: 3.1.1 executable found, --gen3d hung during dopamine input prep
 ASE: 3.28.0 in conda env sayukiclus-ase-cpu, CPU-only smoke passed
 ```
 
-CREST-seeded dopamine follow-up:
+Production-route checks:
 
 ```text
-Molclus gentor reproduction: 9-frame dopamine traj.xyz, SayukiClus fake-read 9/9 ok
-CREST TOML + --crest-cinp smoke:
-  binary: dev build installed as ~/.local/bin/sayukiclus 0.3.0-alpha.1
-  work root: ~/Work/sayukiclus-runs/crest-toml-cinp-fix-smoke-20260611-102643
-  command includes: --crest-input crest-smoke.toml --crest-cinp fix-constraints.inp
-  cinp block: $fix atoms: 20,21
-  Slurm job 715: COMPLETED, 00:00:07, exit 0:0, 4 CPUs
-  outputs/sampled.toml-cinp-fix.xyz: 8 frames
-  outputs/cluster.toml-cinp-fix.xyz: 7 frames
-  note: CREST 3.0.2 on sayuki accepts $fix via --cinp. In dry parse tests,
-        $constrain and $wall blocks passed through --cinp triggered CREST
-        internal allocation errors or segfaults before any SayukiClus
-        collection step.
-xTB: Slurm job 684, 8/8 frames completed
-ORCA: Slurm jobs 692 and 698, opt 6/6 and freq 4/4 frames completed
+Molclus gentor reproduction: 9-frame dopamine traj.xyz, SayukiClus fake-read ok
+xTB: CREST-seeded cluster optimization passed
+ORCA: opt and freq follow-up stages passed
 thermo qRRHO: outputs/isomers.free-energy.xyz, 4 frames
 final G cluster: outputs/cluster.free-energy.xyz, 3 frames
-Gaussian: Slurm job 702, SP 3/3 frames completed
+Gaussian: CREST-seeded single-point stage passed
 summary: outputs/production-summary-crest.txt
 
 Standard Gaussian+ORCA route:
-  Gaussian optfreq job 705: 3/3 frames completed
+  Gaussian optfreq: passed
   thermo gaussian qRRHO: outputs/isomers.gaussian-thermo.xyz, 3 frames
-  ORCA final SP job 708: 3/3 frames completed
+  ORCA final SP: passed
   thermo combine: outputs/isomers.final-free-energy.xyz, 3 frames
   final combined G cluster: outputs/cluster.final-free-energy.xyz, 3 frames
   failure checks: gaussian-optfreq failed 0, orca-sp-final failed 0
@@ -102,6 +79,12 @@ ASE CPU-only smoke:
   run --backend ase: 1/1 dopamine frame ok, outputs/isomers.ase-lj.xyz
   sample --engine ase-md: 4 sampled frames, outputs/sampled.ase-lj.xyz
   inspect .sayukiclus/ase-run: failed 0
+
+CREST 3.0.2 note:
+  External $fix blocks passed through --cinp are accepted. On this server build,
+  $constrain and $wall blocks passed through --cinp failed inside CREST's own
+  dry parser before SayukiClus collection, so validate those blocks on the
+  target CREST build before production use.
 ```
 
 The full dopamine walkthrough is currently documented in Chinese:
@@ -311,7 +294,7 @@ Acceptance:
 Reproduction command from `sayuki`:
 
 ```bash
-cd ~/sayukiclus-runs/ase-cpu-smoke-20260610-181426
+cd <ase-smoke-workdir>
 ASE_PY=~/Software/anaconda3/envs/sayukiclus-ase-cpu/bin/python
 
 sayukiclus doctor --source run --backend ase --ase --strict \

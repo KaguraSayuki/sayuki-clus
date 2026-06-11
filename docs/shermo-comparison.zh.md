@@ -13,7 +13,7 @@ Gaussian opt/freq 校正加 ORCA 高精度 single-point 的生产路线；它还
 对照使用 `sayuki` 上的 dopamine 标准路线频率日志：
 
 ```text
-run root: ~/sayukiclus-runs/dopamine-crest-prod-20260610-143915
+source: dopamine standard-route frequency logs from the sayuki validation run
 frequency level: Gaussian 16 C.02, B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ Opt Freq
 frames: 3
 Shermo: 2.6, 2024-Feb-11

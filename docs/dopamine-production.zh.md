@@ -4,12 +4,8 @@
 smoke。它的目标是验证 SayukiClus 在真实 Slurm、xTB、ORCA 和 Gaussian 环境下
 能完成阶段化工作流，而不是给出可发表的多巴胺构象结论。
 
-实际运行目录：
-
-```bash
-~/sayukiclus-runs/dopamine-prod-20260610-114104
-~/sayukiclus-runs/dopamine-crest-prod-20260610-143915
-```
+原始运行记录保留在开发者服务器的 Work 归档中；本文只记录可复用的流程、
+配置形状和验证结果，不依赖具体测试目录。
 
 体系设定：
 
@@ -133,7 +129,7 @@ inputs/dopamine.traj.xyz
 ## 目录结构
 
 ```text
-dopamine-prod-20260610-114104/
+dopamine-prod/
   inputs/
     dopamine.seed.xyz
     dopamine.traj.xyz
@@ -510,11 +506,7 @@ logs/environment.txt
 
 ## Molclus gentor 与 CREST 动力学复测
 
-2026-06-10 又在 `sayuki` 上做了一次更贴近 Molclus 教程脉络的复测，目录为：
-
-```bash
-~/sayukiclus-runs/dopamine-crest-prod-20260610-143915
-```
+2026-06-10 又在 `sayuki` 上做了一次更贴近 Molclus 教程脉络的复测。
 
 这轮复测参考了两个计算化学公社教程：
 
