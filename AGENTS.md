@@ -12,8 +12,10 @@ The maintained implementation is the Rust crate at the repository root:
 - Crate/package: `sayuki-clus`
 - Library module: `sayuki_clus`
 
-The old Python implementation is kept only as a reference under
-`reference/python/`. Do not add new features there unless explicitly asked.
+The old Python prototype has been removed. Keep the maintained implementation
+in the Rust crate at the repository root. Python files may exist only as
+external bridge examples, such as ASE scripts, not as a second SayukiClus
+implementation.
 
 The active roadmap is tracked in `Plan.md`. Use it as the decision source for
 sampling, CREST input, CREGEN parity, backend packaging, Molclus parity,

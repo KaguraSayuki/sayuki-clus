@@ -312,4 +312,4 @@ cargo test
 - [x] v0.3 project/stage UX 已在 `dev` 经用户确认，准备作为
   `v0.3.0-alpha.1` 合入 `main` 并发布 prerelease。
 - [ ] 发布包继续面向 Linux/POSIX 服务器；Windows wrapper 暂不做。
-- [ ] `reference/python/` 继续只作参考，不新增功能。
+- [x] 删除旧 `reference/python/` 原型；Python 只保留外部桥接示例，不再作为第二套实现。

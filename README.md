@@ -220,5 +220,6 @@ Planned or deferred:
 - deeper `gentor` rotor perception for metal/edge cases and richer Molclus
   `genmer`-like placement constraints and symmetry-aware duplicate filtering
 
-The previous Python prototype is kept under `reference/python/` for comparison
-only.
+The previous Python prototype has been removed. The maintained implementation
+is the Rust crate at the repository root; Python is only used for external
+bridge examples such as ASE scripts.
