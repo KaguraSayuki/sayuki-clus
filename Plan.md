@@ -131,6 +131,8 @@ searchable by feature.
     `src/config/generate.rs`.
   - [x] Move `isostat` section application into `src/config/isostat.rs`.
   - [x] Move `thermo` section application into `src/config/thermo.rs`.
+  - [x] Move config value coercion and typed error formatting into
+    `src/config/value.rs`.
 - [ ] Keep config aliases and precedence behavior unchanged.
 - [ ] Split `tests/cli_misc.rs` into init/project/stage/recipe/script/doctor
   test files.

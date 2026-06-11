@@ -3,6 +3,7 @@ use parser::{parse_config, ConfigValue};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use value::{config_bool, config_f64, config_i64, config_string, config_string_list, typed_error};
 
 mod generate;
 mod isostat;
@@ -11,6 +12,7 @@ mod resources;
 mod run;
 mod sample;
 mod thermo;
+mod value;
 
 #[derive(Clone, Debug, Default)]
 pub struct SayukiConfig {
@@ -152,60 +154,6 @@ impl SayukiConfig {
             .map(config_f64)
             .transpose()
             .map_err(|err| typed_error(section, keys, "number", err))
-    }
-}
-
-fn typed_error(section: &str, keys: &[&str], expected: &str, message: String) -> SayukiError {
-    SayukiError::new(format!(
-        "[{}].{} expects {}; {}",
-        section,
-        keys.first().unwrap_or(&"<unknown>"),
-        expected,
-        message
-    ))
-}
-
-fn config_string(value: &ConfigValue) -> std::result::Result<String, String> {
-    match value {
-        ConfigValue::String(value) => Ok(value.clone()),
-        ConfigValue::Integer(value) => Ok(value.to_string()),
-        ConfigValue::Float(value) => Ok(value.to_string()),
-        ConfigValue::Bool(value) => Ok(value.to_string()),
-        ConfigValue::Array(_) => Err("got array".to_string()),
-    }
-}
-
-fn config_string_list(value: &ConfigValue) -> std::result::Result<Vec<String>, String> {
-    match value {
-        ConfigValue::Array(items) => items.iter().map(config_string).collect(),
-        ConfigValue::String(value) => Ok(value
-            .replace(',', " ")
-            .split_whitespace()
-            .map(|item| item.to_string())
-            .collect()),
-        _ => Err("got scalar that cannot be used as a string list".to_string()),
-    }
-}
-
-fn config_bool(value: &ConfigValue) -> std::result::Result<bool, String> {
-    match value {
-        ConfigValue::Bool(value) => Ok(*value),
-        _ => Err("got non-boolean value".to_string()),
-    }
-}
-
-fn config_i64(value: &ConfigValue) -> std::result::Result<i64, String> {
-    match value {
-        ConfigValue::Integer(value) => Ok(*value),
-        _ => Err("got non-integer value".to_string()),
-    }
-}
-
-fn config_f64(value: &ConfigValue) -> std::result::Result<f64, String> {
-    match value {
-        ConfigValue::Integer(value) => Ok(*value as f64),
-        ConfigValue::Float(value) => Ok(*value),
-        _ => Err("got non-numeric value".to_string()),
     }
 }
 
