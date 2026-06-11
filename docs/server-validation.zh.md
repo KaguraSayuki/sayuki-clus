@@ -6,7 +6,8 @@
 真实 CREST 和真实 ASE 流程可用。`sayuki` 服务器已经完成 release 安装 smoke、
 无外部依赖 server-validation smoke，以及 dopamine 小体系 Slurm+xTB+Gaussian
 optfreq+ORCA single-point 生产 smoke。真实 CREST 采样已通过 dopamine 复测，
-ASE CPU-only conda smoke 也已通过。
+ASE CPU-only conda smoke 也已通过。真实 MAPLE CLI 验证暂缓到有可用 MAPLE
+环境的机器。
 
 ## 验收状态
 
@@ -27,6 +28,7 @@ ASE CPU-only conda smoke 也已通过。
 - [x] 在服务器运行真实 CREST sampling smoke。
 - [x] 在服务器运行真实 CREST 3 TOML passthrough + `--crest-cinp` smoke。
 - [x] 在服务器运行真实 ASE smoke。
+- [ ] 在装有 MAPLE 的服务器或工作站运行真实 MAPLE CLI smoke。
 
 ## `sayuki` 验证记录
 

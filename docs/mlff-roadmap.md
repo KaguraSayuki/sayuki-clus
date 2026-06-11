@@ -151,12 +151,13 @@ generation separate from per-frame optimization while still feeding the same
 - [ ] Add optional real MAPLE version/help probing after validating the CLI on
   a MAPLE installation.
 - [x] Document CPU-only conda server setup in `docs/server-validation.*`.
-- [ ] Document GPU-specific MLFF setup after a GPU target is available.
+- [ ] Document GPU-specific MLFF setup after a suitable MAPLE target is
+  available.
 - [x] Run fake-backend smoke tests on the no-Rust Linux release binary,
   including a fake MAPLE CLI optimization path.
 - [x] Run real ASE smoke tests on `sayuki`.
 - [ ] Run real MAPLE CLI smoke tests on a server or workstation with MAPLE
-  installed.
+  installed; this is deferred until a suitable MAPLE target is available.
 
 ## Sources
 

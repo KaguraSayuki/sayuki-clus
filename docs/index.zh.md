@@ -27,7 +27,7 @@ test 和小体系生产路线试跑。它已经包含 `project init` / `stage` �
 Slurm/PBS 调度、CREST/xTB 采样、Gaussian optfreq + ORCA single-point +
 `thermo combine` 标准路线、`gentor`/`genmer` 生成器 MVP、ASE CPU bridge，以及
 面向不同账号软件路径的多行 `setup` 环境片段。下一阶段会继续打磨 CREST/CREGEN
-深层分析、更多 Shermo 对照、真实 MAPLE 验证和真实 PBS 验证。
+深层分析、更多 Shermo 对照、等待合适目标环境的真实 MAPLE 验证和真实 PBS 验证。
 
 ## 文件约定
 

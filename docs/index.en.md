@@ -34,8 +34,8 @@ server smoke tests, and small production-route trials. It includes
 the Gaussian optfreq + ORCA single-point + `thermo combine` standard route,
 `gentor`/`genmer` generator MVPs, ASE CPU bridge support, and multiline
 `setup` snippets for account-specific program environments. The next targets
-are deeper CREST/CREGEN analysis, more Shermo comparisons, real MAPLE
-validation, and real PBS validation.
+are deeper CREST/CREGEN analysis, more Shermo comparisons, deferred real
+MAPLE validation on a suitable target, and real PBS validation.
 
 ## File Conventions
 

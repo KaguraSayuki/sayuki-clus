@@ -7,7 +7,9 @@ and real ASE workflows on servers. The `sayuki` server has passed release
 installation smoke, the no-dependency server-validation smoke with the current
 dev binary, and dopamine Slurm+xTB+Gaussian optfreq+ORCA single-point
 production smokes. Real CREST sampling has passed through the dopamine
-reproduction run, and the ASE CPU-only conda smoke has also passed.
+reproduction run, and the ASE CPU-only conda smoke has also passed. Real MAPLE
+CLI validation is deferred until a machine with a usable MAPLE environment is
+available.
 
 ## Acceptance Status
 
@@ -28,6 +30,7 @@ reproduction run, and the ASE CPU-only conda smoke has also passed.
 - [x] Run real CREST sampling smoke on a server.
 - [x] Run real CREST 3 TOML passthrough + `--crest-cinp` smoke on a server.
 - [x] Run real ASE smoke on a server.
+- [ ] Run real MAPLE CLI smoke on a server or workstation with MAPLE installed.
 
 ## `sayuki` Validation Record
 
