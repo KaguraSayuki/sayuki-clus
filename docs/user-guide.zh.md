@@ -697,7 +697,7 @@ SDD/ECP 组只包含
   别、含直接 metal-ligand/biaryl/芳香边界 guard 的第一版 chemical rotor 过滤、固定
   seed、碰撞过滤和可选的轻量距离指纹去重，并可 include/exclude 指定的自动识别中心键，或中心键触碰指定原子的自动 torsion。`generate genmer` 已有第一版刚体片段装配 MVP、可选轻量装配去重、单
   fragment 或多 fragment fixed-host 模式、显式放置中心、球壳半径放置、第一版 host/guest 最近距离窗口、
-  host/guest 离散窗口、fragment-pair 最近原子/质心距离窗口，以及第一版 pair 离散多区域窗口；`fragment` 去重模式会保留 fragment type pair 距离分组。复杂配位/SMARTS 级芳香和转子边界、更强的
-  `genmer` host/guest 选择控制，以及更强对称感知装配去重仍暂缓。
+  host/guest 离散窗口和选择器、fragment-pair 最近原子/质心距离窗口，以及第一版 pair 离散多区域窗口；`fragment` 去重模式会保留 fragment type pair 距离分组。复杂配位/SMARTS 级芳香和转子边界、更强的
+  `genmer` host/guest 区域表达，以及更强对称感知装配去重仍暂缓。
 - MAPLE 已有第一版 CLI backend 支持 `sp`、`opt` 和 `freq`；真实 MAPLE 验证和
   GPU setup 文档仍待补。TS/IRC/NEB/scan 不支持也不规划。

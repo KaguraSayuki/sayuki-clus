@@ -629,7 +629,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     fs::write(dir.join("cl.xyz"), chlorine_xyz()).unwrap();
     fs::write(
         dir.join("genmer.toml"),
-        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 19\n\n[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\ncopies = [2, 1]\nhost_fragment = 2\nmin_radius = 2.0\nmax_radius = 2.0\nhost_guest_min_distance = 1.5\nhost_guest_max_distance = 2.5\nhost_guest_distance_windows = [\"0.5-1.0\", \"1.5-2.5\"]\npair_min_distances = [\"1-2:1.5\"]\npair_max_distances = [\"1-2:2.5\"]\npair_centroid_min_distances = [\"1-2:1.5\"]\npair_centroid_max_distances = [\"1-2:2.5\"]\npair_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\npair_centroid_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\nbox_size = 6.0\nmin_distance = 0.1\ndedup_thresh = 0.001\ndedup_mode = \"fragment\"\nreport = \"genmer-report.txt\"\n",
+        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 19\n\n[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\ncopies = [2, 1]\nhost_fragment = 2\nmin_radius = 2.0\nmax_radius = 2.0\nhost_guest_min_distance = 1.5\nhost_guest_max_distance = 2.5\nhost_guest_distance_windows = [\"0.5-1.0\", \"1.5-2.5\"]\nhost_guest_hosts = [2]\nhost_guest_guests = [1]\npair_min_distances = [\"1-2:1.5\"]\npair_max_distances = [\"1-2:2.5\"]\npair_centroid_min_distances = [\"1-2:1.5\"]\npair_centroid_max_distances = [\"1-2:2.5\"]\npair_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\npair_centroid_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\nbox_size = 6.0\nmin_distance = 0.1\ndedup_thresh = 0.001\ndedup_mode = \"fragment\"\nreport = \"genmer-report.txt\"\n",
     )
     .unwrap();
 
@@ -646,6 +646,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(stdout.contains("Dedup mode: fragment"));
     assert!(stdout.contains("Placement radius: min=2, max=2"));
     assert!(stdout.contains("Host-guest distance: min=1.5, max=2.5, windows=2"));
+    assert!(stdout.contains("Host-guest selector: hosts=2, guests=1"));
     assert!(stdout.contains("Pair distance rules: min=1, max=1"));
     assert!(stdout.contains("Pair centroid distance rules: min=1, max=1"));
     assert!(stdout.contains("Pair distance windows: 2"));
@@ -663,6 +664,8 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(
         traj.contains("genmer_host_guest_distance_windows='0.500000-1.000000, 1.500000-2.500000'")
     );
+    assert!(traj.contains("genmer_host_guest_hosts='2'"));
+    assert!(traj.contains("genmer_host_guest_guests='1'"));
     assert!(traj.contains("genmer_pair_min_distances='1-2:1.500000'"));
     assert!(traj.contains("genmer_pair_max_distances='1-2:2.500000'"));
     assert!(traj.contains("genmer_pair_centroid_min_distances='1-2:1.500000'"));
@@ -681,6 +684,8 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(report.contains("host_guest_min_distance: 1.500000"));
     assert!(report.contains("host_guest_max_distance: 2.500000"));
     assert!(report.contains("host_guest_distance_windows: 0.500000-1.000000, 1.500000-2.500000"));
+    assert!(report.contains("host_guest_hosts: 2"));
+    assert!(report.contains("host_guest_guests: 1"));
     assert!(report.contains("pair_min_distances: 1-2:1.500000"));
     assert!(report.contains("pair_max_distances: 1-2:2.500000"));
     assert!(report.contains("pair_centroid_min_distances: 1-2:1.500000"));
@@ -688,6 +693,59 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(report.contains("pair_distance_windows: 1-2:0.500000-1.000000, 1-2:1.500000-2.500000"));
     assert!(report
         .contains("pair_centroid_distance_windows: 1-2:0.500000-1.000000, 1-2:1.500000-2.500000"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_genmer_accepts_host_guest_selectors() {
+    let dir = temp_dir("cli-generate-genmer-host-guest-selectors");
+    fs::write(dir.join("host-a.xyz"), "1\n0 1\nCl 0.0 0.0 0.0\n").unwrap();
+    fs::write(dir.join("host-b.xyz"), "1\n0 1\nCl 10.0 0.0 0.0\n").unwrap();
+    fs::write(dir.join("guest.xyz"), hydrogen_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "genmer",
+            "--fragment",
+            "host-a.xyz",
+            "--fragment",
+            "host-b.xyz",
+            "--fragment",
+            "guest.xyz",
+            "--fixed-fragments",
+            "1,2",
+            "--placement-center",
+            "0,0,0",
+            "--min-radius",
+            "2.0",
+            "--max-radius",
+            "2.0",
+            "--host-guest-max-distance",
+            "3.0",
+            "--host-guest-hosts",
+            "1",
+            "--host-guest-guests",
+            "3",
+            "--min-distance",
+            "0.0",
+            "--count",
+            "1",
+            "--seed",
+            "23",
+            "-o",
+            "traj.xyz",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Host-guest selector: hosts=1, guests=3"));
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("genmer_host_guest_hosts='1'"));
+    assert!(traj.contains("genmer_host_guest_guests='3'"));
+
     let _ = fs::remove_dir_all(dir);
 }
 

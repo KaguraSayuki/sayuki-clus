@@ -291,7 +291,9 @@ fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host
 随机盒或球壳中心。`--min-radius` 和 `--max-radius` 会把非固定片段质心从整盒随机
 改为围绕当前放置中心的球壳范围。若启用 fixed host，`--host-guest-min-distance`
 和 `--host-guest-max-distance` 还可以按每个 guest copy 到任一 fixed host 的最近原子距离筛选。
-`--host-guest-distance-window` 可重复传入多个允许 host 接触壳层。`--pair-min-distance` 和 `--pair-max-distance` 可把同样的最近距离窗口推广到任意
+`--host-guest-distance-window` 可重复传入多个允许 host 接触壳层。
+`--host-guest-hosts` 和 `--host-guest-guests` 可把这些 host/guest 规则收窄到指定
+fixed-host 或 non-fixed-guest fragment type。`--pair-min-distance` 和 `--pair-max-distance` 可把同样的最近距离窗口推广到任意
 fragment-type pair，例如 `1-2:3.5`。`--pair-centroid-min-distance` 和
 `--pair-centroid-max-distance` 则约束指定 fragment-type pair 的质心-质心距离，适合粗粒度壳层或
 binding-site 区域。`--pair-distance-window` 和 `--pair-centroid-window` 可重复传入
@@ -330,6 +332,8 @@ sayukiclus generate genmer \
 | `--host-guest-min-distance <A>`, `--host-min-distance` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离下限；需要至少一个 fixed fragment。 | 允许全局 `--min-distance` 较松，但避免 guest 插入 host 表面以内。 |
 | `--host-guest-max-distance <A>`, `--host-max-distance` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离上限；需要至少一个 fixed fragment。 | 希望 guest 保持接触范围，而不是只落在质心球壳内。 |
 | `--host-guest-distance-window <A-B>`, `--host-guest-window` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离允许窗口；可重复传入多个允许壳层。 | 不逐个指定 fragment pair，也能让 guest 落在多个 host 接触范围之一。 |
+| `--host-guest-hosts <I,J>` | 全部 fixed fragments | 只让指定 fixed fragment type 参与 host/guest 距离规则。 | 固定了多个 host 组分，但只有其中一部分应定义接触窗口时使用。 |
+| `--host-guest-guests <I,J>` | 全部 non-fixed fragments | 只约束指定非固定 fragment type。 | 让溶剂或旁观片段不参与某个 host/guest 接触规则。 |
 | `--pair-min-distance <I-J:A>`, `--fragment-pair-min-distance` | 关闭 | fragment type `I` 和 `J` 的最近原子距离下限；可重复，也可传逗号分隔列表。 | 只收紧某一类 fragment pair，而不把全局 `--min-distance` 设得过严。 |
 | `--pair-max-distance <I-J:A>`, `--fragment-pair-max-distance` | 关闭 | fragment type `I` 和 `J` 的最近原子距离上限；可重复，也可传逗号分隔列表。 | 要求指定 fragment pair 形成接触，而其他 pair 不受影响。 |
 | `--pair-centroid-min-distance <I-J:A>`, `--fragment-pair-centroid-min-distance` | 关闭 | fragment type `I` 和 `J` 的质心距离下限；可重复，也可传逗号分隔列表。 | 让指定 fragment 中心避开粗粒度排除区域。 |

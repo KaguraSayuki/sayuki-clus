@@ -169,7 +169,7 @@ fn print_gentor_help() {
 
 fn print_genmer_help() {
     println!(
-        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n      --fixed-fragment <N>        Keep one 1-based fragment type fixed in its input coordinates\n      --fixed-fragments <I,J>     Keep multiple 1-based fragment types fixed; each must have one copy\n      --placement-center <X,Y,Z>  Center random cube/shell placement on explicit coordinates\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-radius <A>            Place fragment centroids at least this far from the placement center\n      --max-radius <A>            Place fragment centroids at most this far from the placement center\n      --host-guest-min-distance <A> Require each guest copy to stay at least this far from the fixed host(s)\n      --host-guest-max-distance <A> Require each guest copy to come within this distance of the fixed host(s)\n      --host-guest-distance-window <A-B> Allow each guest copy in any repeated host distance window\n      --pair-min-distance <I-J:A> Require each fragment-type pair instance to stay at least A apart\n      --pair-max-distance <I-J:A> Require each fragment-type pair instance to come within A\n      --pair-centroid-min-distance <I-J:A> Require each fragment-type pair centroid to stay at least A apart\n      --pair-centroid-max-distance <I-J:A> Require each fragment-type pair centroid to come within A\n      --pair-distance-window <I-J:A-B> Allow each pair instance in any repeated nearest-distance window\n      --pair-centroid-window <I-J:A-B> Allow each pair centroid in any repeated centroid-distance window\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --dedup-mode <MODE>         Dedup fingerprint mode: distance or fragment [default: distance]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n      --fixed-fragment <N>        Keep one 1-based fragment type fixed in its input coordinates\n      --fixed-fragments <I,J>     Keep multiple 1-based fragment types fixed; each must have one copy\n      --placement-center <X,Y,Z>  Center random cube/shell placement on explicit coordinates\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-radius <A>            Place fragment centroids at least this far from the placement center\n      --max-radius <A>            Place fragment centroids at most this far from the placement center\n      --host-guest-min-distance <A> Require each guest copy to stay at least this far from the fixed host(s)\n      --host-guest-max-distance <A> Require each guest copy to come within this distance of the fixed host(s)\n      --host-guest-distance-window <A-B> Allow each guest copy in any repeated host distance window\n      --host-guest-hosts <I,J>    Only selected fixed fragment types count as host(s)\n      --host-guest-guests <I,J>   Only selected non-fixed fragment types are constrained as guests\n      --pair-min-distance <I-J:A> Require each fragment-type pair instance to stay at least A apart\n      --pair-max-distance <I-J:A> Require each fragment-type pair instance to come within A\n      --pair-centroid-min-distance <I-J:A> Require each fragment-type pair centroid to stay at least A apart\n      --pair-centroid-max-distance <I-J:A> Require each fragment-type pair centroid to come within A\n      --pair-distance-window <I-J:A-B> Allow each pair instance in any repeated nearest-distance window\n      --pair-centroid-window <I-J:A-B> Allow each pair centroid in any repeated centroid-distance window\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --dedup-mode <MODE>         Dedup fingerprint mode: distance or fragment [default: distance]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -1999,8 +1999,8 @@ fn parse_script_write_args(args: &[String]) -> Result<ScriptWriteOptions> {
 }
 
 enum GenerateCommand {
-    Gentor(GentorOptions),
-    Genmer(GenmerOptions),
+    Gentor(Box<GentorOptions>),
+    Genmer(Box<GenmerOptions>),
 }
 
 fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> {
@@ -2244,6 +2244,30 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                         "--host-guest-distance-window",
                     )?)?)
             }
+            "--host-guest-hosts"
+            | "--host-guest-host"
+            | "--host-guest-host-fragments"
+            | "--host-guest-host-fragment" => {
+                options
+                    .host_guest_host_fragments
+                    .extend(parse_genmer_fixed_fragment_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-hosts",
+                    )?)?)
+            }
+            "--host-guest-guests"
+            | "--host-guest-guest"
+            | "--host-guest-guest-fragments"
+            | "--host-guest-guest-fragment" => {
+                options
+                    .host_guest_guest_fragments
+                    .extend(parse_genmer_fixed_fragment_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-guests",
+                    )?)?)
+            }
             "--pair-min-distance"
             | "--pair-min-dist"
             | "--fragment-pair-min-distance"
@@ -2360,11 +2384,11 @@ fn parse_generate_args(args: &[String]) -> Result<(GenerateCommand, bool)> {
     match args[0].as_str() {
         "gentor" | "torsion" | "torsions" => {
             let (options, quiet) = parse_generate_gentor_args(&args[1..])?;
-            Ok((GenerateCommand::Gentor(options), quiet))
+            Ok((GenerateCommand::Gentor(Box::new(options)), quiet))
         }
         "genmer" | "cluster" | "assemble" => {
             let (options, quiet) = parse_generate_genmer_args(&args[1..])?;
-            Ok((GenerateCommand::Genmer(options), quiet))
+            Ok((GenerateCommand::Genmer(Box::new(options)), quiet))
         }
         other => Err(SayukiError::new(format!(
             "unknown generate subcommand: {}",
@@ -3256,6 +3280,31 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                             .unwrap_or_else(|| "off".to_string()),
                         result.host_guest_distance_windows.len()
                     );
+                }
+                if !result.host_guest_host_fragments.is_empty()
+                    || !result.host_guest_guest_fragments.is_empty()
+                {
+                    let hosts = if result.host_guest_host_fragments.is_empty() {
+                        "all".to_string()
+                    } else {
+                        result
+                            .host_guest_host_fragments
+                            .iter()
+                            .map(usize::to_string)
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    };
+                    let guests = if result.host_guest_guest_fragments.is_empty() {
+                        "all".to_string()
+                    } else {
+                        result
+                            .host_guest_guest_fragments
+                            .iter()
+                            .map(usize::to_string)
+                            .collect::<Vec<_>>()
+                            .join(",")
+                    };
+                    println!("Host-guest selector: hosts={}, guests={}", hosts, guests);
                 }
                 if !result.pair_min_distances.is_empty() || !result.pair_max_distances.is_empty() {
                     println!(

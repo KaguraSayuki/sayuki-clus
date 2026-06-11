@@ -353,6 +353,8 @@ pub struct GenmerOptions {
     pub host_guest_min_distance: Option<f64>,
     pub host_guest_max_distance: Option<f64>,
     pub host_guest_distance_windows: Vec<GenmerDistanceWindow>,
+    pub host_guest_host_fragments: Vec<usize>,
+    pub host_guest_guest_fragments: Vec<usize>,
     pub pair_min_distances: Vec<GenmerPairDistance>,
     pub pair_max_distances: Vec<GenmerPairDistance>,
     pub pair_centroid_min_distances: Vec<GenmerPairDistance>,
@@ -383,6 +385,8 @@ impl Default for GenmerOptions {
             host_guest_min_distance: None,
             host_guest_max_distance: None,
             host_guest_distance_windows: Vec::new(),
+            host_guest_host_fragments: Vec::new(),
+            host_guest_guest_fragments: Vec::new(),
             pair_min_distances: Vec::new(),
             pair_max_distances: Vec::new(),
             pair_centroid_min_distances: Vec::new(),
@@ -462,6 +466,8 @@ pub struct GenmerResult {
     pub host_guest_min_distance: Option<f64>,
     pub host_guest_max_distance: Option<f64>,
     pub host_guest_distance_windows: Vec<GenmerDistanceWindow>,
+    pub host_guest_host_fragments: Vec<usize>,
+    pub host_guest_guest_fragments: Vec<usize>,
     pub pair_min_distances: Vec<GenmerPairDistance>,
     pub pair_max_distances: Vec<GenmerPairDistance>,
     pub pair_centroid_min_distances: Vec<GenmerPairDistance>,
@@ -1091,6 +1097,10 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     }
 
     let fixed_fragments = genmer_fixed_fragments(options);
+    let host_guest_host_fragments =
+        normalize_genmer_fragment_selector(&options.host_guest_host_fragments);
+    let host_guest_guest_fragments =
+        normalize_genmer_fragment_selector(&options.host_guest_guest_fragments);
     let result = GenmerResult {
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
@@ -1115,6 +1125,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         host_guest_min_distance: options.host_guest_min_distance,
         host_guest_max_distance: options.host_guest_max_distance,
         host_guest_distance_windows: options.host_guest_distance_windows.clone(),
+        host_guest_host_fragments,
+        host_guest_guest_fragments,
         pair_min_distances: options.pair_min_distances.clone(),
         pair_max_distances: options.pair_max_distances.clone(),
         pair_centroid_min_distances: options.pair_centroid_min_distances.clone(),
@@ -1198,6 +1210,14 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!(
             "host_guest_distance_windows: {}",
             genmer_distance_window_list_label(&result.host_guest_distance_windows)
+        ),
+        format!(
+            "host_guest_hosts: {}",
+            genmer_fixed_fragment_label(&result.host_guest_host_fragments)
+        ),
+        format!(
+            "host_guest_guests: {}",
+            genmer_fixed_fragment_label(&result.host_guest_guest_fragments)
         ),
         format!(
             "pair_min_distances: {}",
@@ -1354,8 +1374,47 @@ fn genmer_fixed_fragment_label(fixed_fragments: &[usize]) -> String {
     }
 }
 
+fn normalize_genmer_fragment_selector(values: &[usize]) -> Vec<usize> {
+    let mut normalized = values.to_vec();
+    normalized.sort_unstable();
+    normalized.dedup();
+    normalized
+}
+
 fn genmer_fixed_fragment_primary(fixed_fragments: &[usize]) -> Option<usize> {
     (fixed_fragments.len() == 1).then(|| fixed_fragments[0])
+}
+
+fn genmer_host_guest_constraints_active(options: &GenmerOptions) -> bool {
+    options.host_guest_min_distance.is_some()
+        || options.host_guest_max_distance.is_some()
+        || !options.host_guest_distance_windows.is_empty()
+}
+
+fn genmer_host_guest_host_fragments(
+    options: &GenmerOptions,
+    fixed_fragments: &[usize],
+) -> Vec<usize> {
+    let selected = normalize_genmer_fragment_selector(&options.host_guest_host_fragments);
+    if selected.is_empty() {
+        fixed_fragments.to_vec()
+    } else {
+        selected
+    }
+}
+
+fn genmer_host_guest_guest_fragments(
+    options: &GenmerOptions,
+    fixed_fragments: &[usize],
+) -> Vec<usize> {
+    let selected = normalize_genmer_fragment_selector(&options.host_guest_guest_fragments);
+    if selected.is_empty() {
+        (1..=options.fragments.len())
+            .filter(|index| !fixed_fragments.contains(index))
+            .collect()
+    } else {
+        selected
+    }
 }
 
 fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
@@ -1429,21 +1488,58 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
         }
     }
     let fixed_fragments = genmer_fixed_fragments(options);
-    if options.host_guest_min_distance.is_some()
-        || options.host_guest_max_distance.is_some()
-        || !options.host_guest_distance_windows.is_empty()
-    {
+    for fixed_fragment in &fixed_fragments {
+        if *fixed_fragment == 0 || *fixed_fragment > options.fragments.len() {
+            return Err(SayukiError::new(format!(
+                "--fixed-fragment values must be 1-based fragment indices between 1 and {}",
+                options.fragments.len()
+            )));
+        }
+        let fragment = &options.fragments[*fixed_fragment - 1];
+        if fragment.copies != 1 {
+            return Err(SayukiError::new(format!(
+                "--fixed-fragment {} requires that fragment to have exactly one copy, got {}",
+                fixed_fragment, fragment.copies
+            )));
+        }
+    }
+    validate_genmer_fragment_selector(
+        &options.host_guest_host_fragments,
+        &options.fragments,
+        "--host-guest-hosts",
+    )?;
+    validate_genmer_fragment_selector(
+        &options.host_guest_guest_fragments,
+        &options.fragments,
+        "--host-guest-guests",
+    )?;
+    for host_fragment in normalize_genmer_fragment_selector(&options.host_guest_host_fragments) {
+        if !fixed_fragments.contains(&host_fragment) {
+            return Err(SayukiError::new(format!(
+                "--host-guest-hosts value {} must also be listed as a fixed fragment",
+                host_fragment
+            )));
+        }
+    }
+    for guest_fragment in normalize_genmer_fragment_selector(&options.host_guest_guest_fragments) {
+        if fixed_fragments.contains(&guest_fragment) {
+            return Err(SayukiError::new(format!(
+                "--host-guest-guests value {} must be a non-fixed fragment type",
+                guest_fragment
+            )));
+        }
+    }
+    if genmer_host_guest_constraints_active(options) {
         if fixed_fragments.is_empty() {
             return Err(SayukiError::new(
                 "--host-guest distance bounds require --fixed-fragment or --fixed-fragments",
             ));
         }
-        let total_copies = options
-            .fragments
+        let guest_fragments = genmer_host_guest_guest_fragments(options, &fixed_fragments);
+        let has_guest_copy = guest_fragments
             .iter()
-            .map(|fragment| fragment.copies)
-            .sum::<usize>();
-        if total_copies <= fixed_fragments.len() {
+            .any(|fragment| options.fragments[*fragment - 1].copies > 0);
+        if !has_guest_copy {
             return Err(SayukiError::new(
                 "--host-guest distance bounds require at least one non-fixed fragment copy",
             ));
@@ -1524,21 +1620,6 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             ));
         }
     }
-    for fixed_fragment in &fixed_fragments {
-        if *fixed_fragment == 0 || *fixed_fragment > options.fragments.len() {
-            return Err(SayukiError::new(format!(
-                "--fixed-fragment values must be 1-based fragment indices between 1 and {}",
-                options.fragments.len()
-            )));
-        }
-        let fragment = &options.fragments[*fixed_fragment - 1];
-        if fragment.copies != 1 {
-            return Err(SayukiError::new(format!(
-                "--fixed-fragment {} requires that fragment to have exactly one copy, got {}",
-                fixed_fragment, fragment.copies
-            )));
-        }
-    }
     for fragment in &options.fragments {
         if fragment.copies == 0 {
             return Err(SayukiError::new(format!(
@@ -1574,6 +1655,23 @@ fn validate_genmer_pair_distances(
                 label,
                 rule.one_based_label(),
                 left + 1
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_genmer_fragment_selector(
+    fragments: &[usize],
+    available_fragments: &[GenmerFragment],
+    label: &str,
+) -> Result<()> {
+    let fragment_count = available_fragments.len();
+    for fragment in fragments {
+        if *fragment == 0 || *fragment > fragment_count {
+            return Err(SayukiError::new(format!(
+                "{} values must be 1-based fragment indices between 1 and {}",
+                label, fragment_count
             )));
         }
     }
@@ -1839,20 +1937,19 @@ fn violates_genmer_host_guest_distance(
     if fixed_fragments.is_empty() {
         return false;
     }
-    if options.host_guest_min_distance.is_none()
-        && options.host_guest_max_distance.is_none()
-        && options.host_guest_distance_windows.is_empty()
-    {
+    if !genmer_host_guest_constraints_active(options) {
         return false;
     }
+    let host_fragments = genmer_host_guest_host_fragments(options, &fixed_fragments);
+    let guest_fragments = genmer_host_guest_guest_fragments(options, &fixed_fragments);
 
     let mut nearest_by_guest = HashMap::<usize, f64>::new();
     for host_idx in 0..candidate.frame.atoms.len() {
-        if !fixed_fragments.contains(&candidate.fragment_type_ids[host_idx]) {
+        if !host_fragments.contains(&candidate.fragment_type_ids[host_idx]) {
             continue;
         }
         for guest_idx in 0..candidate.frame.atoms.len() {
-            if fixed_fragments.contains(&candidate.fragment_type_ids[guest_idx]) {
+            if !guest_fragments.contains(&candidate.fragment_type_ids[guest_idx]) {
                 continue;
             }
             let guest_fragment = candidate.fragment_ids[guest_idx];
@@ -2141,6 +2238,24 @@ fn genmer_comment(
             genmer_distance_window_list_label(&options.host_guest_distance_windows)
         )
     };
+    let host_guest_hosts = normalize_genmer_fragment_selector(&options.host_guest_host_fragments);
+    let host_guest_hosts_comment = if host_guest_hosts.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " genmer_host_guest_hosts='{}'",
+            genmer_fixed_fragment_label(&host_guest_hosts)
+        )
+    };
+    let host_guest_guests = normalize_genmer_fragment_selector(&options.host_guest_guest_fragments);
+    let host_guest_guests_comment = if host_guest_guests.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " genmer_host_guest_guests='{}'",
+            genmer_fixed_fragment_label(&host_guest_guests)
+        )
+    };
     let pair_min_comment = if options.pair_min_distances.is_empty() {
         String::new()
     } else {
@@ -2190,7 +2305,7 @@ fn genmer_comment(
         )
     };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -2208,6 +2323,8 @@ fn genmer_comment(
         host_guest_min_comment,
         host_guest_max_comment,
         host_guest_windows_comment,
+        host_guest_hosts_comment,
+        host_guest_guests_comment,
         pair_min_comment,
         pair_max_comment,
         pair_centroid_min_comment,
@@ -3644,6 +3761,8 @@ mod tests {
             host_guest_min_distance: None,
             host_guest_max_distance: None,
             host_guest_distance_windows: Vec::new(),
+            host_guest_host_fragments: Vec::new(),
+            host_guest_guest_fragments: Vec::new(),
             pair_min_distances: Vec::new(),
             pair_max_distances: Vec::new(),
             pair_centroid_min_distances: Vec::new(),
@@ -3959,6 +4078,156 @@ mod tests {
         assert!(message.contains("accepted 0 of 1"));
         assert!(message.contains("rejected_distance_constraint=5"));
         assert!(!output.exists());
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+    }
+
+    #[test]
+    fn genmer_can_select_host_guest_fragments() {
+        let host_a = temp_path("genmer-host-guest-selector-host-a.xyz");
+        let host_b = temp_path("genmer-host-guest-selector-host-b.xyz");
+        let guest = temp_path("genmer-host-guest-selector-guest.xyz");
+        let output = temp_path("genmer-host-guest-selector-traj.xyz");
+        let report = temp_path("genmer-host-guest-selector-report.txt");
+        fs::write(&host_a, "1\n0 1\nCl 0.0 0.0 0.0\n").unwrap();
+        fs::write(&host_b, "1\n0 1\nCl 10.0 0.0 0.0\n").unwrap();
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host_a.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: host_b.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            count: 1,
+            seed: 23,
+            box_size: 12.0,
+            min_distance: 0.0,
+            fixed_fragments: vec![1, 2],
+            placement_center: Some([0.0, 0.0, 0.0]),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            host_guest_max_distance: Some(3.0),
+            host_guest_host_fragments: vec![1],
+            host_guest_guest_fragments: vec![3],
+            max_attempts: Some(10),
+            ..GenmerOptions::default()
+        };
+        let result = run_genmer(&options).unwrap();
+        assert_eq!(result.host_guest_host_fragments, vec![1]);
+        assert_eq!(result.host_guest_guest_fragments, vec![3]);
+        assert_eq!(result.rejected_distance_constraints, 0);
+        let frames = read_xyz(&output, None).unwrap();
+        assert!(frames[0].comment.contains("genmer_host_guest_hosts='1'"));
+        assert!(frames[0].comment.contains("genmer_host_guest_guests='3'"));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains("host_guest_hosts: 1"));
+        assert!(report_text.contains("host_guest_guests: 3"));
+
+        let _ = fs::remove_file(host_a);
+        let _ = fs::remove_file(host_b);
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_rejects_selected_host_guest_distance_misses() {
+        let host_a = temp_path("genmer-host-guest-selector-reject-host-a.xyz");
+        let host_b = temp_path("genmer-host-guest-selector-reject-host-b.xyz");
+        let guest = temp_path("genmer-host-guest-selector-reject-guest.xyz");
+        let output = temp_path("genmer-host-guest-selector-reject-traj.xyz");
+        fs::write(&host_a, "1\n0 1\nCl 0.0 0.0 0.0\n").unwrap();
+        fs::write(&host_b, "1\n0 1\nCl 10.0 0.0 0.0\n").unwrap();
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host_a.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: host_b.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            count: 1,
+            seed: 23,
+            box_size: 12.0,
+            min_distance: 0.0,
+            fixed_fragments: vec![1, 2],
+            placement_center: Some([0.0, 0.0, 0.0]),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            host_guest_max_distance: Some(3.0),
+            host_guest_host_fragments: vec![2],
+            host_guest_guest_fragments: vec![3],
+            max_attempts: Some(5),
+            ..GenmerOptions::default()
+        };
+        let error = run_genmer(&options).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("accepted 0 of 1"));
+        assert!(message.contains("rejected_distance_constraint=5"));
+        assert!(!output.exists());
+
+        let _ = fs::remove_file(host_a);
+        let _ = fs::remove_file(host_b);
+        let _ = fs::remove_file(guest);
+    }
+
+    #[test]
+    fn genmer_rejects_invalid_host_guest_selectors() {
+        let host = temp_path("genmer-host-guest-invalid-host.xyz");
+        let guest = temp_path("genmer-host-guest-invalid-guest.xyz");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let base = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            fixed_fragment: Some(1),
+            host_guest_max_distance: Some(3.0),
+            ..GenmerOptions::default()
+        };
+        let host_error = run_genmer(&GenmerOptions {
+            host_guest_host_fragments: vec![2],
+            ..base.clone()
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(host_error.contains("must also be listed as a fixed fragment"));
+
+        let guest_error = run_genmer(&GenmerOptions {
+            host_guest_guest_fragments: vec![1],
+            ..base
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(guest_error.contains("must be a non-fixed fragment type"));
 
         let _ = fs::remove_file(host);
         let _ = fs::remove_file(guest);

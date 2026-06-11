@@ -224,12 +224,15 @@ debugging aids, or wrapper internals.
   `--host-guest-min-distance` / `--host-guest-max-distance` constrain each
   guest copy's nearest atom-atom distance to any fixed host, and
   `--host-guest-distance-window` allows discrete host-contact shells.
+  `--host-guest-hosts` and `--host-guest-guests` can restrict those
+  host/guest distance windows to selected fixed-host or non-fixed-guest
+  fragment types.
   `--pair-min-distance I-J:A` / `--pair-max-distance I-J:A` add first
   fragment-type-pair nearest-distance windows; `--pair-centroid-min-distance
   I-J:A` / `--pair-centroid-max-distance I-J:A` add first fragment-type-pair
   centroid-distance windows. `--pair-distance-window I-J:A-B` and
   `--pair-centroid-window I-J:A-B` add first discrete multi-region pair
-  windows. Stronger host/guest selection controls, symmetry-aware
+  windows. Stronger host/guest region expressions, symmetry-aware
   deduplication, and assembly controls remain deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
@@ -403,10 +406,11 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   shell-radius placement plus first
   host/guest nearest-distance windows and fragment-pair nearest/centroid
   distance windows, including first host/guest and pair discrete multi-region
-  windows. It also has a first fragment-type-aware assembly dedup mode. Complex
-  metal coordination / SMARTS-level rotor edge cases, richer host/guest
-  selection controls, and symmetry-aware deduplication should stay in generator
-  modules with their own design docs, not additions to `run.rs` or `sample.rs`.
+  windows, plus first host/guest selector controls. It also has a first
+  fragment-type-aware assembly dedup mode. Complex metal coordination /
+  SMARTS-level rotor edge cases, richer host/guest region expressions, and
+  symmetry-aware deduplication should stay in generator modules with their own
+  design docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
   constants, energy windows, and constrained-search warnings from the official
   CREST docs.

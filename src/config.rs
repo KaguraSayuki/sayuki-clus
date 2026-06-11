@@ -1088,6 +1088,30 @@ impl SayukiConfig {
         if let Some(values) = self.string_list(
             "genmer",
             &[
+                "host_guest_hosts",
+                "host_guest_host",
+                "host_guest_host_fragments",
+                "host_guest_host_fragment",
+            ],
+        )? {
+            options.host_guest_host_fragments =
+                parse_genmer_fixed_fragment_spec(&values.join(","))?;
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "host_guest_guests",
+                "host_guest_guest",
+                "host_guest_guest_fragments",
+                "host_guest_guest_fragment",
+            ],
+        )? {
+            options.host_guest_guest_fragments =
+                parse_genmer_fixed_fragment_spec(&values.join(","))?;
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
                 "pair_min_distances",
                 "pair_min_distance",
                 "fragment_pair_min_distances",

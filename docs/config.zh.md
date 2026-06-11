@@ -301,6 +301,8 @@ array 任务生效。
 | `host_guest_min_distance` | `host_guest_min_dist`, `host_guest_min`, `host_min_distance`, `guest_min_distance` | 任一 fixed host 与每个非固定 guest copy 的最近原子距离下限；需要至少一个 fixed fragment。 |
 | `host_guest_max_distance` | `host_guest_max_dist`, `host_guest_max`, `host_max_distance`, `guest_max_distance` | 任一 fixed host 与每个非固定 guest copy 的最近原子距离上限；需要至少一个 fixed fragment。 |
 | `host_guest_distance_windows` | `host_guest_distance_window`, `host_guest_windows`, `host_guest_window`, `host_windows`, `host_window`, `guest_windows`, `guest_window` | 任一 fixed host 与每个非固定 guest copy 的最近距离允许窗口，例如 `["1.8-2.2", "3.8-4.2"]`；需要至少一个 fixed fragment。 |
+| `host_guest_hosts` | `host_guest_host`, `host_guest_host_fragments`, `host_guest_host_fragment` | 只让指定 fixed fragment type 参与 host/guest 距离规则，例如 `[1, 2]`；不设置时使用全部 fixed fragments。 |
+| `host_guest_guests` | `host_guest_guest`, `host_guest_guest_fragments`, `host_guest_guest_fragment` | 只约束指定非固定 fragment type，例如 `[3]`；不设置时约束全部 non-fixed fragments。 |
 | `pair_min_distances` | `pair_min_distance`, `fragment_pair_min_distances`, `fragment_pair_min_distance` | fragment-type pair 下限，例如 `["1-2:1.5"]`；每个 pair instance 的最近原子距离必须不小于该值。 |
 | `pair_max_distances` | `pair_max_distance`, `fragment_pair_max_distances`, `fragment_pair_max_distance` | fragment-type pair 上限，例如 `["1-2:4.0"]`；每个 pair instance 的最近原子距离必须不大于该值。 |
 | `pair_centroid_min_distances` | `pair_centroid_min_distance`, `pair_center_min_distances`, `pair_center_min_distance`, `fragment_pair_centroid_min_distances`, `fragment_pair_centroid_min_distance` | fragment-type pair 质心距离下限，例如 `["1-2:2.0"]`；每个 pair instance 的两个片段质心必须至少相隔该距离。 |

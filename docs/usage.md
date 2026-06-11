@@ -62,10 +62,11 @@ sayukiclus generate genmer \
 ```
 
 Complex coordination / SMARTS-level aromatic and rotor edge cases, richer
-host/guest selection controls, and symmetry-aware assembly deduplication are
+host/guest region expressions, and symmetry-aware assembly deduplication are
 still separate future work. For host/guest or other selected fragment pairs,
 `genmer` can already keep one or more single-copy fragments fixed, use an
-explicit placement center, place guests in a centroid shell, and constrain
+explicit placement center, place guests in a centroid shell, select which
+fixed hosts and non-fixed guests participate in host/guest rules, and constrain
 nearest atom-atom or centroid distances, including repeated host/guest and
 pair windows for discrete multi-region rules.
 
