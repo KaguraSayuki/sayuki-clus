@@ -737,7 +737,9 @@ the server and do not have input files ready yet.
   discrete multi-region windows and first host/guest selector controls. Its `fragment` dedup
   mode keeps fragment-type pair distances separated for multi-component
   assemblies, and its `centroid` dedup mode compares fragment-centroid topology
-  when rigid-fragment orientation should be ignored.
+  when rigid-fragment orientation should be ignored. `--fragment-label` can
+  make user-declared equivalent fragment types share a dedup identity in both
+  modes.
   Complex coordination / complete SMARTS-level aromatic and rotor edge cases,
   and internal-symmetry/isomorphism assembly deduplication are still deferred.
   Genmer reports include first host/guest region diagnostics for tuning

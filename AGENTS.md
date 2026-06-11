@@ -228,6 +228,8 @@ debugging aids, or wrapper internals.
   choose the random cube or shell center; `--min-radius` / `--max-radius`
   constrain non-fixed fragment centroids to a shell around the active placement
   center.
+  `--fragment-label I:LABEL` declares first fragment-type equivalence labels
+  used by `dedup-mode fragment` and `dedup-mode centroid`.
   `--host-guest-min-distance` / `--host-guest-max-distance` constrain each
   guest copy's nearest atom-atom distance to any fixed host, and
   `--host-guest-distance-window` allows discrete host-contact shells.
@@ -433,7 +435,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   reports, and fragment-pair nearest/centroid distance windows, including first
   host/guest and pair discrete multi-region windows, plus first host/guest
   selector controls. It also has first
-  fragment-type-aware and centroid-topology assembly dedup modes. Complex
+  fragment-type-aware and centroid-topology assembly dedup modes plus first
+  user-declared fragment-type equivalence labels. Complex
   metal coordination / complete SMARTS-level rotor edge cases, richer region
   expressions, and stronger symmetry-aware deduplication should stay in
   generator modules with their own design docs, not additions to `run.rs` or

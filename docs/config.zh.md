@@ -326,6 +326,7 @@ array 任务生效。
 | `min_distance` | `min_dist`, `collision_min_distance`, `collision` | 片段间最小距离。 |
 | `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | 距离指纹轻量去重阈值。 |
 | `dedup_mode` | `dedup`, `dedup_perception` | `distance`、`fragment` 或 `centroid` 距离指纹模式。 |
+| `fragment_labels` | `fragment_label`, `fragment_symmetry_labels`, `fragment_symmetry_label`, `symmetry_labels`, `symmetry_label` | fragment type 等价标签，例如 `["1:guest", "2:guest"]`；相同标签的类型会在 `fragment` 和 `centroid` 去重模式中共享同一身份。 |
 | `max_attempts` | `attempts` | 最大尝试次数。 |
 
 ### `[run]`

@@ -425,6 +425,39 @@ impl GenmerCentroidRegion {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GenmerFragmentLabel {
+    pub fragment: usize,
+    pub label: String,
+}
+
+impl GenmerFragmentLabel {
+    pub fn new_one_based(fragment: usize, label: &str) -> Result<Self> {
+        if fragment == 0 {
+            return Err(SayukiError::new(
+                "genmer fragment label indices are 1-based and must be positive",
+            ));
+        }
+        let label = label.trim();
+        if label.is_empty() {
+            return Err(SayukiError::new("genmer fragment label cannot be empty"));
+        }
+        if label.chars().any(char::is_whitespace) {
+            return Err(SayukiError::new(
+                "genmer fragment label cannot contain whitespace",
+            ));
+        }
+        Ok(Self {
+            fragment: fragment - 1,
+            label: label.to_string(),
+        })
+    }
+
+    pub fn one_based_label(&self) -> String {
+        format!("{}:{}", self.fragment + 1, self.label)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GenmerOptions {
     pub fragments: Vec<GenmerFragment>,
@@ -436,6 +469,7 @@ pub struct GenmerOptions {
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
+    pub fragment_labels: Vec<GenmerFragmentLabel>,
     pub fixed_fragment: Option<usize>,
     pub fixed_fragments: Vec<usize>,
     pub placement_center: Option<[f64; 3]>,
@@ -480,6 +514,7 @@ impl Default for GenmerOptions {
             min_distance: 1.2,
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
+            fragment_labels: Vec::new(),
             fixed_fragment: None,
             fixed_fragments: Vec::new(),
             placement_center: None,
@@ -604,6 +639,7 @@ pub struct GenmerResult {
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
+    pub fragment_labels: Vec<GenmerFragmentLabel>,
     pub fixed_fragment: Option<usize>,
     pub fixed_fragments: Vec<usize>,
     pub placement_center: Option<[f64; 3]>,
@@ -1078,6 +1114,30 @@ pub fn parse_genmer_fixed_fragment_spec(raw: &str) -> Result<Vec<usize>> {
     Ok(fragments)
 }
 
+pub fn parse_genmer_fragment_label_spec(raw: &str) -> Result<Vec<GenmerFragmentLabel>> {
+    let normalized = raw.replace([',', ';'], " ");
+    let mut labels = Vec::new();
+    for item in normalized.split_whitespace() {
+        let (fragment, label) = item.split_once([':', '=']).ok_or_else(|| {
+            SayukiError::new(format!(
+                "genmer fragment label expects I:LABEL entries, got {}",
+                item
+            ))
+        })?;
+        let fragment = fragment.parse::<usize>().map_err(|_| {
+            SayukiError::new(format!(
+                "genmer fragment label index expects a positive integer, got {}",
+                fragment
+            ))
+        })?;
+        labels.push(GenmerFragmentLabel::new_one_based(fragment, label)?);
+    }
+    if labels.is_empty() {
+        return Err(SayukiError::new("genmer fragment label spec is empty"));
+    }
+    Ok(labels)
+}
+
 pub fn parse_genmer_placement_center_spec(raw: &str) -> Result<[f64; 3]> {
     let parts = raw
         .replace([',', ';'], " ")
@@ -1447,7 +1507,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_pair_centroid_distance_constraints += 1;
             continue;
         }
-        let fingerprint = genmer_distance_fingerprint(&candidate, options.dedup_mode);
+        let fingerprint = genmer_distance_fingerprint(&candidate, options);
         if let Some(threshold) = options.dedup_threshold {
             if is_geometry_duplicate(&fingerprint, &accepted_fingerprints, threshold) {
                 rejected_geometry_duplicates += 1;
@@ -1503,6 +1563,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         min_distance: options.min_distance,
         dedup_threshold: options.dedup_threshold,
         dedup_mode: options.dedup_mode,
+        fragment_labels: options.fragment_labels.clone(),
         fixed_fragment: genmer_fixed_fragment_primary(&fixed_fragments),
         fixed_fragments,
         placement_center: options.placement_center,
@@ -1827,6 +1888,10 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
                 .unwrap_or_else(|| "off".to_string())
         ),
         format!("dedup_mode: {}", result.dedup_mode.as_str()),
+        format!(
+            "fragment_labels: {}",
+            genmer_fragment_label_list_label(&result.fragment_labels)
+        ),
         "fragments:".to_string(),
     ];
     for (idx, fragment) in result.fragments.iter().enumerate() {
@@ -2059,6 +2124,25 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             return Err(SayukiError::new(
                 "--dedup-thresh must be a non-negative number",
             ));
+        }
+    }
+    let mut seen_fragment_labels = HashMap::<usize, &str>::new();
+    for label in &options.fragment_labels {
+        if label.fragment >= options.fragments.len() {
+            return Err(SayukiError::new(format!(
+                "--fragment-label index {} is outside the fragment list",
+                label.fragment + 1
+            )));
+        }
+        if let Some(existing) = seen_fragment_labels.insert(label.fragment, &label.label) {
+            if existing != label.label {
+                return Err(SayukiError::new(format!(
+                    "--fragment-label sets fragment {} to both {} and {}",
+                    label.fragment + 1,
+                    existing,
+                    label.label
+                )));
+            }
         }
     }
     if let Some(radius) = options.placement_min_radius {
@@ -3172,6 +3256,18 @@ fn genmer_centroid_region_list_label(regions: &[GenmerCentroidRegion]) -> String
     }
 }
 
+fn genmer_fragment_label_list_label(labels: &[GenmerFragmentLabel]) -> String {
+    if labels.is_empty() {
+        "off".to_string()
+    } else {
+        labels
+            .iter()
+            .map(GenmerFragmentLabel::one_based_label)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
 fn genmer_charge(fragments: &[LoadedGenmerFragment]) -> Option<i32> {
     let mut total = 0i32;
     for fragment in fragments {
@@ -3211,6 +3307,14 @@ fn genmer_comment(
         .map(|threshold| format!(" genmer_dedup_thresh={:.6}", threshold))
         .unwrap_or_default();
     let dedup_mode_comment = format!(" genmer_dedup_mode={}", options.dedup_mode.as_str());
+    let fragment_labels_comment = if options.fragment_labels.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " genmer_fragment_labels='{}'",
+            genmer_fragment_label_list_label(&options.fragment_labels)
+        )
+    };
     let fixed_fragments = genmer_fixed_fragments(options);
     let fixed_comment = match fixed_fragments.as_slice() {
         [] => String::new(),
@@ -3381,7 +3485,7 @@ fn genmer_comment(
         )
     };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -3392,6 +3496,7 @@ fn genmer_comment(
         options.min_distance,
         dedup_comment,
         dedup_mode_comment,
+        fragment_labels_comment,
         fixed_comment,
         center_comment,
         min_radius_comment,
@@ -4167,14 +4272,64 @@ fn distance_fingerprint(frame: &Frame) -> Vec<f64> {
     distances
 }
 
-fn genmer_distance_fingerprint(candidate: &GenmerCandidate, mode: GenmerDedupMode) -> Vec<f64> {
-    match mode {
+fn genmer_distance_fingerprint(candidate: &GenmerCandidate, options: &GenmerOptions) -> Vec<f64> {
+    match options.dedup_mode {
         GenmerDedupMode::Distance => distance_fingerprint(&candidate.frame),
-        GenmerDedupMode::Fragment => {
-            fragment_type_distance_fingerprint(&candidate.frame, &candidate.fragment_type_ids)
-        }
-        GenmerDedupMode::Centroid => fragment_centroid_distance_fingerprint(candidate),
+        GenmerDedupMode::Fragment => fragment_type_distance_fingerprint(
+            &candidate.frame,
+            &genmer_labeled_fragment_type_ids(candidate, options),
+        ),
+        GenmerDedupMode::Centroid => fragment_centroid_distance_fingerprint(candidate, options),
     }
+}
+
+fn genmer_labeled_fragment_type_ids(
+    candidate: &GenmerCandidate,
+    options: &GenmerOptions,
+) -> Vec<usize> {
+    let fragment_type_count = candidate
+        .fragment_type_ids
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(0);
+    let label_ids = genmer_fragment_label_ids(options, fragment_type_count);
+    candidate
+        .fragment_type_ids
+        .iter()
+        .map(|fragment_type_id| {
+            label_ids
+                .get(fragment_type_id.saturating_sub(1))
+                .copied()
+                .unwrap_or(*fragment_type_id)
+        })
+        .collect()
+}
+
+fn genmer_fragment_label_ids(options: &GenmerOptions, fragment_type_count: usize) -> Vec<usize> {
+    let mut label_by_fragment = (1..=fragment_type_count)
+        .map(|fragment| format!("#{}", fragment))
+        .collect::<Vec<_>>();
+    for label in &options.fragment_labels {
+        if label.fragment < fragment_type_count {
+            label_by_fragment[label.fragment] = label.label.clone();
+        }
+    }
+    let mut label_ids = HashMap::<String, usize>::new();
+    let mut next_id = 1usize;
+    label_by_fragment
+        .into_iter()
+        .map(|label| {
+            if let Some(id) = label_ids.get(&label) {
+                *id
+            } else {
+                let id = next_id;
+                next_id += 1;
+                label_ids.insert(label, id);
+                id
+            }
+        })
+        .collect()
 }
 
 fn fragment_type_distance_fingerprint(frame: &Frame, fragment_type_ids: &[usize]) -> Vec<f64> {
@@ -4205,11 +4360,26 @@ fn fragment_type_distance_fingerprint(frame: &Frame, fragment_type_ids: &[usize]
         .collect()
 }
 
-fn fragment_centroid_distance_fingerprint(candidate: &GenmerCandidate) -> Vec<f64> {
+fn fragment_centroid_distance_fingerprint(
+    candidate: &GenmerCandidate,
+    options: &GenmerOptions,
+) -> Vec<f64> {
+    let label_ids = genmer_fragment_label_ids(
+        options,
+        candidate
+            .fragment_type_ids
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(0),
+    );
     let mut sums = HashMap::<usize, (usize, [f64; 3], usize)>::new();
     for (idx, atom) in candidate.frame.atoms.iter().enumerate() {
         let fragment_id = candidate.fragment_ids[idx];
-        let fragment_type_id = candidate.fragment_type_ids[idx];
+        let fragment_type_id = label_ids
+            .get(candidate.fragment_type_ids[idx].saturating_sub(1))
+            .copied()
+            .unwrap_or(candidate.fragment_type_ids[idx]);
         sums.entry(fragment_id)
             .and_modify(|(_, sum, count)| {
                 sum[0] += atom.x;
@@ -4674,6 +4844,18 @@ mod tests {
         assert!(parse_genmer_fixed_fragment_spec("").is_err());
         assert!(parse_genmer_fixed_fragment_spec("0").is_err());
         assert!(parse_genmer_fixed_fragment_spec("host").is_err());
+    }
+
+    #[test]
+    fn parses_genmer_fragment_label_specs() {
+        let labels = parse_genmer_fragment_label_spec("1:A, 2:A;3=site_b").unwrap();
+        assert_eq!(labels.len(), 3);
+        assert_eq!(labels[0].fragment, 0);
+        assert_eq!(labels[0].label, "A");
+        assert_eq!(labels[2].one_based_label(), "3:site_b");
+        assert!(parse_genmer_fragment_label_spec("").is_err());
+        assert!(parse_genmer_fragment_label_spec("1").is_err());
+        assert!(parse_genmer_fragment_label_spec("0:A").is_err());
     }
 
     #[test]
@@ -5184,6 +5366,7 @@ mod tests {
             min_distance: 0.1,
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
+            fragment_labels: Vec::new(),
             fixed_fragment: None,
             fixed_fragments: Vec::new(),
             placement_center: None,
@@ -6424,6 +6607,84 @@ mod tests {
     }
 
     #[test]
+    fn genmer_fragment_labels_make_dedup_types_equivalent() {
+        let left = GenmerCandidate {
+            frame: Frame {
+                atoms: vec![
+                    Atom {
+                        symbol: "H".to_string(),
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "H".to_string(),
+                        x: 1.0,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "Cl".to_string(),
+                        x: 10.0,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "Cl".to_string(),
+                        x: 12.0,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                ],
+                comment: String::new(),
+                source_index: 0,
+                energy_hartree: None,
+                charge: None,
+                multiplicity: None,
+                metadata: HashMap::new(),
+            },
+            fragment_ids: vec![1, 1, 2, 2],
+            fragment_type_ids: vec![1, 1, 2, 2],
+        };
+        let mut right = left.clone();
+        right.frame.atoms[0].x = 10.0;
+        right.frame.atoms[1].x = 12.0;
+        right.frame.atoms[2].x = 0.0;
+        right.frame.atoms[3].x = 1.0;
+        let fragment_options = GenmerOptions {
+            dedup_mode: GenmerDedupMode::Fragment,
+            ..GenmerOptions::default()
+        };
+        let labeled_fragment_options = GenmerOptions {
+            dedup_mode: GenmerDedupMode::Fragment,
+            fragment_labels: parse_genmer_fragment_label_spec("1:eq,2:eq").unwrap(),
+            ..GenmerOptions::default()
+        };
+        let labeled_centroid_options = GenmerOptions {
+            dedup_mode: GenmerDedupMode::Centroid,
+            fragment_labels: parse_genmer_fragment_label_spec("1:eq,2:eq").unwrap(),
+            ..GenmerOptions::default()
+        };
+
+        assert_ne!(
+            genmer_distance_fingerprint(&left, &fragment_options),
+            genmer_distance_fingerprint(&right, &fragment_options)
+        );
+        assert_eq!(
+            genmer_distance_fingerprint(&left, &labeled_fragment_options),
+            genmer_distance_fingerprint(&right, &labeled_fragment_options)
+        );
+        assert_eq!(
+            genmer_distance_fingerprint(&left, &labeled_centroid_options),
+            genmer_distance_fingerprint(&right, &labeled_centroid_options)
+        );
+    }
+
+    #[test]
     fn genmer_centroid_dedup_mode_ignores_rigid_fragment_orientation() {
         let left = GenmerCandidate {
             frame: Frame {
@@ -6472,14 +6733,22 @@ mod tests {
         right.frame.atoms[2].y = 0.0;
         right.frame.atoms[3].x = 3.5;
         right.frame.atoms[3].y = 0.0;
+        let fragment_options = GenmerOptions {
+            dedup_mode: GenmerDedupMode::Fragment,
+            ..GenmerOptions::default()
+        };
+        let centroid_options = GenmerOptions {
+            dedup_mode: GenmerDedupMode::Centroid,
+            ..GenmerOptions::default()
+        };
 
         assert_ne!(
-            genmer_distance_fingerprint(&left, GenmerDedupMode::Fragment),
-            genmer_distance_fingerprint(&right, GenmerDedupMode::Fragment)
+            genmer_distance_fingerprint(&left, &fragment_options),
+            genmer_distance_fingerprint(&right, &fragment_options)
         );
         assert_eq!(
-            genmer_distance_fingerprint(&left, GenmerDedupMode::Centroid),
-            genmer_distance_fingerprint(&right, GenmerDedupMode::Centroid)
+            genmer_distance_fingerprint(&left, &centroid_options),
+            genmer_distance_fingerprint(&right, &centroid_options)
         );
         assert_eq!(
             GenmerDedupMode::parse("symmetry").unwrap(),

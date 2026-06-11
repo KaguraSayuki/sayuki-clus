@@ -698,6 +698,6 @@ SDD/ECP 组只包含
   seed、碰撞过滤和可选的轻量距离指纹去重，并可 include/exclude 指定的自动识别中心键、`C-N` / `C-*` 这类中心键元素 pattern，或中心键触碰指定原子的自动 torsion。`generate genmer` 已有第一版刚体片段装配 MVP、可选轻量装配去重、单
   fragment 或多 fragment fixed-host 模式、显式放置中心、球壳半径放置、第一版 host/guest 最近距离和质心距离窗口、
   host/guest 离散窗口和选择器、host/guest 多显式质心区域中心、center-specific host/guest 质心区域窗口、第一版 host/guest axis/plane 区域过滤、第一版 host/guest region report 诊断、fragment-pair 最近原子/质心距离窗口，以及第一版 pair 离散多区域窗口；`fragment` 去重模式会保留 fragment type pair 距离分组，`centroid`
-  去重模式会比较片段质心拓扑并忽略刚体片段自身取向。复杂配位/完整 SMARTS 级芳香和转子边界，以及片段内部对称/同构装配去重仍暂缓。
+  去重模式会比较片段质心拓扑并忽略刚体片段自身取向，`--fragment-label` 可让用户声明的等价 fragment type 在两种模式中共享去重身份。复杂配位/完整 SMARTS 级芳香和转子边界，以及片段内部对称/同构装配去重仍暂缓。
 - MAPLE 已有第一版 CLI backend 支持 `sp`、`opt` 和 `freq`；真实 MAPLE 验证和
   GPU setup 文档仍待补。TS/IRC/NEB/scan 不支持也不规划。

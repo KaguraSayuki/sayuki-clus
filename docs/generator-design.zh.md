@@ -159,6 +159,8 @@ sayukiclus generate gentor \
   pair 分组距离，避免不同片段类型完全混在全局排序中。
 - [x] 第一版片段质心拓扑去重：`--dedup-mode centroid` 按 fragment type
   pair 分组片段质心距离，忽略刚体片段自身取向和同种 copy 编号交换。
+- [x] 第一版 fragment symmetry labels：`--fragment-label I:LABEL` 允许用户声明
+  fragment type 等价标签，供 `fragment` / `centroid` 去重模式共享身份。
 - [ ] 更强 host/guest 区域表达。
 - [ ] 更强的对称感知、片段内部对称和同构装配去重。
 - [ ] 大体系输出数量控制。

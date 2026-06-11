@@ -346,6 +346,7 @@ downstream stages.
 | `min_distance` | `min_dist`, `collision_min_distance`, `collision` | Minimum inter-fragment distance. |
 | `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | Light distance-fingerprint deduplication threshold. |
 | `dedup_mode` | `dedup`, `dedup_perception` | `distance`, `fragment`, or `centroid` distance-fingerprint mode. |
+| `fragment_labels` | `fragment_label`, `fragment_symmetry_labels`, `fragment_symmetry_label`, `symmetry_labels`, `symmetry_label` | Fragment-type equivalence labels such as `["1:guest", "2:guest"]`; same-label types share an identity in `fragment` and `centroid` dedup modes. |
 | `max_attempts` | `attempts` | Maximum random attempts. |
 
 ### `[run]`

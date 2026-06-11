@@ -348,6 +348,9 @@ for discrete multi-region rules such as `1-2:1.8-2.2` plus `1-2:3.8-4.2`;
 each pair instance must fall in one allowed window for that fragment pair. It
 is a seed generator, not a force-field optimizer; run xTB/DFT cleanup
 afterwards.
+`--fragment-label I:LABEL` can declare fragment-type equivalence labels for
+`--dedup-mode fragment` and `--dedup-mode centroid`; same-label types share the
+same dedup identity without changing atom order or generation.
 
 When `--report` is set, `genmer` also writes first host/guest region
 diagnostics: checked/passed counts plus separate rejection counters for
@@ -406,6 +409,7 @@ sayukiclus generate genmer \
 | `--min-distance <A>`, `--collision` | `1.2` | Reject inter-fragment atom pairs closer than this distance. Intra-fragment contacts are ignored. | Tighten for cleaner starts; loosen for compact clusters. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Remove equivalent or near-duplicate random assemblies quickly; disable it when you want more raw random seeds. |
 | `--dedup-mode <MODE>` | `distance` | Distance-fingerprint mode: `distance` for global sorting, `fragment` for fragment-type-pair grouping, or `centroid` for fragment-centroid topology. | Use `fragment` for multi-component clusters where different fragment types should not be interchangeable; use `centroid` when rigid-fragment orientation should not create a distinct seed. |
+| `--fragment-label <I:LABEL>` | off | Treat same-label fragment types as equivalent in `fragment` and `centroid` dedup modes. | Use for user-declared equivalent guests, sites, or fragment types before full symmetry/isomorphism support. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase for dense or many-copy assemblies. |
 | `--report <PATH>` | none | Write an assembly report with fragments, copies, attempts, and accepted frames. | Recommended for reproducible production inputs. |
 | `--dry-run` | false | Validate and plan without writing output. | Check fragment files and counts. |
