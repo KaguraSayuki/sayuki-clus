@@ -37,6 +37,8 @@ into a thin binary entrypoint plus `src/cli/` modules.
 
 - [x] Move shared CLI parsing helpers and value parsers into `src/cli/parse.rs`.
 - [x] Move help text into `src/cli/help.rs`, preserving current output text.
+- [x] Move CLI output helpers into `src/cli/output.rs`.
+- [x] Move writer command parsers into `src/cli/writers.rs`.
 - [ ] Move command execution wrappers into `src/cli/commands/`.
 - [ ] Move workflow/stage/project command handling out of `main.rs`.
 - [ ] Move project doctor checks out of `main.rs` into a focused module.
