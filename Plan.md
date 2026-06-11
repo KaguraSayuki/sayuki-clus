@@ -122,6 +122,8 @@ searchable by feature.
 - [ ] Split `src/config.rs` into parser, section application, resource mapping,
   and compatibility validation modules.
   - [x] Move lightweight config syntax parsing into `src/config/parser.rs`.
+  - [x] Move `[resources]` resolution and compatibility checks into
+    `src/config/resources.rs`.
 - [ ] Keep config aliases and precedence behavior unchanged.
 - [ ] Split `tests/cli_misc.rs` into init/project/stage/recipe/script/doctor
   test files.

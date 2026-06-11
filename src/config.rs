@@ -14,7 +14,7 @@ use crate::isostat::{
 };
 use crate::run::{parse_frame_list, parse_run_scheduler, EnergyUnit, RunBackend, RunOptions};
 use crate::sample::{
-    parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleEngine, SampleOptions,
+    parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
 };
 use crate::thermo::{
     parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state_setting,
@@ -27,45 +27,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 mod parser;
+mod resources;
 
 #[derive(Clone, Debug, Default)]
 pub struct SayukiConfig {
     sections: HashMap<String, HashMap<String, ConfigValue>>,
-}
-
-#[derive(Clone, Debug, Default)]
-struct ResourceDefaults {
-    jobs: Option<ResourceValue<usize>>,
-    cores_per_job: Option<ResourceValue<usize>>,
-    max_queue_jobs: Option<ResourceValue<usize>>,
-    memory_per_job: Option<ResourceValue<String>>,
-    walltime: Option<ResourceValue<String>>,
-}
-
-#[derive(Clone, Debug)]
-struct ResourceValue<T> {
-    value: T,
-    source: String,
-}
-
-impl ResourceDefaults {
-    fn overlay(&mut self, other: Self) {
-        if other.jobs.is_some() {
-            self.jobs = other.jobs;
-        }
-        if other.cores_per_job.is_some() {
-            self.cores_per_job = other.cores_per_job;
-        }
-        if other.max_queue_jobs.is_some() {
-            self.max_queue_jobs = other.max_queue_jobs;
-        }
-        if other.memory_per_job.is_some() {
-            self.memory_per_job = other.memory_per_job;
-        }
-        if other.walltime.is_some() {
-            self.walltime = other.walltime;
-        }
-    }
 }
 
 impl SayukiConfig {
@@ -152,7 +118,7 @@ impl SayukiConfig {
             options.uhf = Some(value);
         }
 
-        self.apply_resources_to_run(options)?;
+        resources::apply_to_run(self, options)?;
         self.apply_scheduler(options)?;
         self.apply_xtb(options)?;
         self.apply_orca(options)?;
@@ -161,95 +127,6 @@ impl SayukiConfig {
         self.apply_ase(options)?;
         self.apply_maple(options)?;
         self.apply_openbabel(options)?;
-        Ok(())
-    }
-
-    fn apply_resources_to_run(&self, options: &mut RunOptions) -> Result<()> {
-        let resources = self.resource_defaults(run_resource_sections(&options.backend))?;
-        if let Some(value) = resources.jobs {
-            ensure_positive_resource(&value.source, value.value)?;
-            ensure_usize_compatible(self, "run", &["jobs"], &value.source, value.value)?;
-            options.jobs = value.value;
-        }
-        if let Some(value) = resources.cores_per_job {
-            ensure_positive_resource(&value.source, value.value)?;
-            match &options.backend {
-                RunBackend::Xtb => {
-                    ensure_usize_compatible(
-                        self,
-                        "xtb",
-                        &["parallel"],
-                        &value.source,
-                        value.value,
-                    )?;
-                    options.xtb_parallel = Some(value.value);
-                }
-                RunBackend::Orca => {
-                    ensure_usize_compatible(
-                        self,
-                        "orca",
-                        &["pal", "nprocs", "parallel"],
-                        &value.source,
-                        value.value,
-                    )?;
-                    options.orca_pal = Some(value.value);
-                }
-                RunBackend::Gaussian => {
-                    ensure_usize_compatible(
-                        self,
-                        "gaussian",
-                        &["nprocshared", "nproc", "parallel", "threads"],
-                        &value.source,
-                        value.value,
-                    )?;
-                    options.gaussian_nprocshared = Some(value.value);
-                }
-                RunBackend::Generic
-                | RunBackend::Mopac
-                | RunBackend::Ase
-                | RunBackend::Maple
-                | RunBackend::OpenBabel => {}
-            }
-            ensure_usize_compatible(
-                self,
-                "scheduler",
-                &["cpus_per_task", "ncpus", "cores_per_task"],
-                &value.source,
-                value.value,
-            )?;
-            options.scheduler_cpus_per_task = Some(value.value);
-        }
-        if let Some(value) = resources.max_queue_jobs {
-            ensure_positive_resource(&value.source, value.value)?;
-            ensure_usize_compatible(
-                self,
-                "scheduler",
-                &["array_throttle", "throttle", "max_running"],
-                &value.source,
-                value.value,
-            )?;
-            options.scheduler_array_throttle = Some(value.value);
-        }
-        if let Some(value) = resources.memory_per_job {
-            ensure_string_compatible(
-                self,
-                "scheduler",
-                &["mem", "memory"],
-                &value.source,
-                &value.value,
-            )?;
-            options.scheduler_mem = Some(value.value);
-        }
-        if let Some(value) = resources.walltime {
-            ensure_string_compatible(
-                self,
-                "scheduler",
-                &["time", "walltime"],
-                &value.source,
-                &value.value,
-            )?;
-            options.scheduler_time = Some(value.value);
-        }
         Ok(())
     }
 
@@ -573,7 +450,7 @@ impl SayukiConfig {
         if let Some(value) = self.string("sample", &["setup", "before_run"])? {
             options.sample_setup = value;
         }
-        self.apply_resources_to_sample(options)?;
+        resources::apply_to_sample(self, options)?;
         if let Some(value) =
             self.usize("sample", &["sample_stride", "trajectory_stride", "stride"])?
         {
@@ -664,22 +541,6 @@ impl SayukiConfig {
 
         self.apply_crest(options)?;
         self.apply_ase_sample(options)?;
-        Ok(())
-    }
-
-    fn apply_resources_to_sample(&self, options: &mut SampleOptions) -> Result<()> {
-        let resources = self.resource_defaults(sample_resource_sections(options.engine))?;
-        if let Some(value) = resources.cores_per_job {
-            ensure_positive_resource(&value.source, value.value)?;
-            ensure_usize_compatible(
-                self,
-                "sample",
-                &["threads", "t"],
-                &value.source,
-                value.value,
-            )?;
-            options.threads = Some(value.value);
-        }
         Ok(())
     }
 
@@ -1952,81 +1813,6 @@ impl SayukiConfig {
         self.string("workflow", &["source", "pipeline"])
     }
 
-    fn resource_defaults(&self, sections: &[&str]) -> Result<ResourceDefaults> {
-        let mut resources = ResourceDefaults::default();
-        for section in sections {
-            resources.overlay(self.resource_section(section)?);
-        }
-        Ok(resources)
-    }
-
-    fn resource_section(&self, section: &str) -> Result<ResourceDefaults> {
-        Ok(ResourceDefaults {
-            jobs: self.resource_usize(
-                section,
-                &["jobs", "local_jobs", "frame_jobs", "workers"],
-                "jobs",
-            )?,
-            cores_per_job: self.resource_usize(
-                section,
-                &[
-                    "cores_per_job",
-                    "cores",
-                    "cpus_per_job",
-                    "threads_per_job",
-                    "threads",
-                    "nprocs",
-                    "parallel",
-                ],
-                "cores_per_job",
-            )?,
-            max_queue_jobs: self.resource_usize(
-                section,
-                &[
-                    "max_queue_jobs",
-                    "array_throttle",
-                    "throttle",
-                    "max_running",
-                ],
-                "max_queue_jobs",
-            )?,
-            memory_per_job: self.resource_string(
-                section,
-                &["memory_per_job", "mem_per_job", "mem", "memory"],
-                "memory_per_job",
-            )?,
-            walltime: self.resource_string(
-                section,
-                &["walltime", "time", "time_per_job", "job_time"],
-                "walltime",
-            )?,
-        })
-    }
-
-    fn resource_usize(
-        &self,
-        section: &str,
-        keys: &[&str],
-        canonical: &str,
-    ) -> Result<Option<ResourceValue<usize>>> {
-        Ok(self.usize(section, keys)?.map(|value| ResourceValue {
-            value,
-            source: format!("[{}].{}", section, canonical),
-        }))
-    }
-
-    fn resource_string(
-        &self,
-        section: &str,
-        keys: &[&str],
-        canonical: &str,
-    ) -> Result<Option<ResourceValue<String>>> {
-        Ok(self.string(section, keys)?.map(|value| ResourceValue {
-            value,
-            source: format!("[{}].{}", section, canonical),
-        }))
-    }
-
     fn get(&self, section: &str, keys: &[&str]) -> Option<&ConfigValue> {
         let items = self.sections.get(section)?;
         keys.iter().find_map(|key| items.get(*key))
@@ -2168,96 +1954,6 @@ fn typed_error(section: &str, keys: &[&str], expected: &str, message: String) ->
         expected,
         message
     ))
-}
-
-fn run_resource_sections(backend: &RunBackend) -> &'static [&'static str] {
-    match backend {
-        RunBackend::Generic => &["resources", "resources.run"],
-        RunBackend::Xtb => &["resources", "resources.run", "resources.xtb"],
-        RunBackend::Orca => &["resources", "resources.run", "resources.orca"],
-        RunBackend::Gaussian => &[
-            "resources",
-            "resources.run",
-            "resources.gaussian",
-            "resources.g16",
-        ],
-        RunBackend::Mopac => &["resources", "resources.run", "resources.mopac"],
-        RunBackend::Ase => &["resources", "resources.run", "resources.ase"],
-        RunBackend::Maple => &["resources", "resources.run", "resources.maple"],
-        RunBackend::OpenBabel => &[
-            "resources",
-            "resources.run",
-            "resources.openbabel",
-            "resources.obabel",
-        ],
-    }
-}
-
-fn sample_resource_sections(engine: SampleEngine) -> &'static [&'static str] {
-    match engine {
-        SampleEngine::Crest => &["resources", "resources.sample", "resources.crest"],
-        SampleEngine::AseMd => &[
-            "resources",
-            "resources.sample",
-            "resources.ase",
-            "resources.ase-md",
-            "resources.ase_sample",
-        ],
-    }
-}
-
-fn ensure_positive_resource(resource_name: &str, value: usize) -> Result<()> {
-    if value == 0 {
-        return Err(SayukiError::new(format!(
-            "{} must be greater than zero",
-            resource_name
-        )));
-    }
-    Ok(())
-}
-
-fn ensure_usize_compatible(
-    config: &SayukiConfig,
-    section: &str,
-    keys: &[&str],
-    resource_name: &str,
-    resource_value: usize,
-) -> Result<()> {
-    if let Some(existing) = config.usize(section, keys)? {
-        if existing != resource_value {
-            return Err(SayukiError::new(format!(
-                "conflicting resource settings: {} = {} but [{}].{} = {}; remove one setting or make the values equal",
-                resource_name,
-                resource_value,
-                section,
-                keys.join("|"),
-                existing
-            )));
-        }
-    }
-    Ok(())
-}
-
-fn ensure_string_compatible(
-    config: &SayukiConfig,
-    section: &str,
-    keys: &[&str],
-    resource_name: &str,
-    resource_value: &str,
-) -> Result<()> {
-    if let Some(existing) = config.string(section, keys)? {
-        if existing != resource_value {
-            return Err(SayukiError::new(format!(
-                "conflicting resource settings: {} = {:?} but [{}].{} = {:?}; remove one setting or make the values equal",
-                resource_name,
-                resource_value,
-                section,
-                keys.join("|"),
-                existing
-            )));
-        }
-    }
-    Ok(())
 }
 
 fn config_string(value: &ConfigValue) -> std::result::Result<String, String> {
