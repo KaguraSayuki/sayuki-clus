@@ -18,8 +18,9 @@ external bridge examples, such as ASE scripts, not as a second SayukiClus
 implementation.
 
 The active roadmap is tracked in `Plan.md`. Use it as the decision source for
-sampling, CREST input, CREGEN parity, backend packaging, Molclus parity,
-production validation, and the planned MLFF adapter track.
+post-release refactoring and new work. Completed historical roadmap snapshots
+live under `docs/archive/`; the v0.4 alpha roadmap was archived as
+`docs/archive/roadmap-v0.4-alpha.md`.
 
 The current user-facing UX direction is config-first: present `sayuki.toml` as
 the durable task file, use `workflow --config sayuki.toml --dry-run` as the
