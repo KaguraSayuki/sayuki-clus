@@ -258,6 +258,8 @@ sayukiclus stage collect gaussian-optfreq
     自动 torsion。
   - [x] 第一版芳香边界 guard：chemical mode 跳过直接 biaryl 桥键、
     aryl-hetero 和 aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。
+  - [x] 第一版 acyl-hetero guard：chemical mode 跳过 C(=O)-N/O/S 类
+    amide/ester/thioester 边界。
   - [x] 自动 torsion 中心键 include/exclude 过滤：`--auto-include-bonds` /
     `--auto-exclude-bonds` 和 `[gentor]` 对应配置。
   - [x] 第一版自动 torsion 原子 include/exclude 过滤：`--auto-include-atoms` /

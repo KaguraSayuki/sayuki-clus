@@ -195,7 +195,7 @@ debugging aids, or wrapper internals.
   via `--dedup-thresh`, writes multi-frame `traj.xyz`, preserves atom order,
   and can write a generator report. `--auto-torsions` detects simple non-ring
   rotatable bonds from the input geometry; `--rotor-mode chemical` skips short
-  central bonds, amide-like C-N bonds, simple conjugated bridge bonds, and
+  central bonds, acyl-hetero C(=O)-N/O/S bonds, simple conjugated bridge bonds, and
   direct metal-ligand central bonds, direct biaryl bridges, and first-pass
   aryl-hetero / aryl-vinyl aromatic boundary bonds while retaining aryl-alkyl
   single bonds.

@@ -1979,7 +1979,7 @@ fn is_chemically_restricted_rotor(
 ) -> bool {
     is_short_bond(frame, left, right)
         || is_metal_coordination_bond(frame, left, right)
-        || is_amide_like_bond(frame, bonds, left, right)
+        || is_acyl_hetero_bond(frame, bonds, left, right)
         || is_conjugated_bridge(frame, bonds, left, right)
         || is_biaryl_bond(frame, bonds, left, right)
         || is_aromatic_boundary_bond(frame, bonds, left, right)
@@ -1995,25 +1995,29 @@ fn is_metal_coordination_bond(frame: &Frame, left: usize, right: usize) -> bool 
     is_metal_atom(&frame.atoms[left]) || is_metal_atom(&frame.atoms[right])
 }
 
-fn is_amide_like_bond(frame: &Frame, bonds: &[HashSet<usize>], left: usize, right: usize) -> bool {
-    is_carbonyl_carbon_to_nitrogen(frame, bonds, left, right)
-        || is_carbonyl_carbon_to_nitrogen(frame, bonds, right, left)
+fn is_acyl_hetero_bond(frame: &Frame, bonds: &[HashSet<usize>], left: usize, right: usize) -> bool {
+    is_carbonyl_carbon_to_hetero(frame, bonds, left, right)
+        || is_carbonyl_carbon_to_hetero(frame, bonds, right, left)
 }
 
-fn is_carbonyl_carbon_to_nitrogen(
+fn is_carbonyl_carbon_to_hetero(
     frame: &Frame,
     bonds: &[HashSet<usize>],
     carbon: usize,
-    nitrogen: usize,
+    hetero: usize,
 ) -> bool {
-    if !is_element(&frame.atoms[carbon], "C") || !is_element(&frame.atoms[nitrogen], "N") {
+    if !is_element(&frame.atoms[carbon], "C") || !is_acyl_hetero_atom(&frame.atoms[hetero]) {
         return false;
     }
     bonds[carbon].iter().copied().any(|neighbor| {
-        neighbor != nitrogen
+        neighbor != hetero
             && is_element(&frame.atoms[neighbor], "O")
             && distance(&frame.atoms[carbon], &frame.atoms[neighbor]) <= CARBONYL_CO_MAX
     })
+}
+
+fn is_acyl_hetero_atom(atom: &Atom) -> bool {
+    is_element(atom, "N") || is_element(atom, "O") || is_element(atom, "S")
 }
 
 fn is_conjugated_bridge(
@@ -2738,6 +2742,10 @@ mod tests {
         "4\n0 1\nO 0.0 0.0 0.0\nC 1.23 0.0 0.0\nN 2.56 0.0 0.0\nC 3.98 0.3 0.0\n"
     }
 
+    fn ester_xyz() -> &'static str {
+        "4\n0 1\nO 0.0 0.0 0.0\nC 1.24 0.0 0.0\nO 2.58 0.0 0.0\nC 3.98 0.3 0.0\n"
+    }
+
     fn diene_xyz() -> &'static str {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.34 0.0 0.0\nC 2.82 0.0 0.0\nC 4.16 0.0 0.0\n"
     }
@@ -2842,7 +2850,7 @@ mod tests {
     }
 
     #[test]
-    fn chemical_rotor_mode_skips_amides_and_conjugated_bridges() {
+    fn chemical_rotor_mode_skips_acyl_hetero_and_conjugated_bridges() {
         let chain = temp_path("chemical-chain.xyz");
         fs::write(&chain, chain_xyz()).unwrap();
         let chain_frame = read_xyz(&chain, None).unwrap().remove(0);
@@ -2865,6 +2873,16 @@ mod tests {
                 .is_empty()
         );
 
+        let ester = temp_path("chemical-ester.xyz");
+        fs::write(&ester, ester_xyz()).unwrap();
+        let ester_frame = read_xyz(&ester, None).unwrap().remove(0);
+        assert_eq!(detect_rotatable_torsions(&ester_frame).unwrap().len(), 1);
+        assert!(
+            detect_rotatable_torsions_with_mode(&ester_frame, RotorMode::Chemical)
+                .unwrap()
+                .is_empty()
+        );
+
         let diene = temp_path("chemical-diene.xyz");
         fs::write(&diene, diene_xyz()).unwrap();
         let diene_frame = read_xyz(&diene, None).unwrap().remove(0);
@@ -2877,6 +2895,7 @@ mod tests {
 
         let _ = fs::remove_file(chain);
         let _ = fs::remove_file(amide);
+        let _ = fs::remove_file(ester);
         let _ = fs::remove_file(diene);
     }
 

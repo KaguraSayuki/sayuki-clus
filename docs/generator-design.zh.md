@@ -71,7 +71,8 @@ sayukiclus generate gentor \
   `--auto-exclude-bonds` 可保留或排除指定 `A-B` 中心键。
 - [x] 自动 torsion 原子手动筛选：`--auto-include-atoms` /
   `--auto-exclude-atoms` 可按中心键触碰的 1-based 原子/范围保留或排除。
-- [x] 第一版 chemical 模式跳过短中心键、酰胺样 C-N 键和简单共轭桥键。
+- [x] 第一版 chemical 模式跳过短中心键、acyl-hetero C(=O)-N/O/S 键和
+  简单共轭桥键。
 - [x] 第一版芳香边界 guard：chemical 模式跳过直接 biaryl 桥键、
   aryl-hetero 和 aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。
 - [x] 第一版直接 metal-ligand 中心键 guard：chemical mode 跳过中心键包含

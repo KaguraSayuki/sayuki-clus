@@ -46,8 +46,8 @@ sayukiclus generate gentor \
 `--torsion 1-2-3-4`. It writes `traj.xyz` for `run` or
 `workflow --source run`; `--dedup-thresh` can reject obvious distance-fingerprint
 duplicates before expensive optimization. `--rotor-mode chemical` skips short,
-amide-like, and simple conjugated central bonds during automatic torsion
-detection. Auto torsion filters can include/exclude central bonds directly, or
+acyl-hetero C(=O)-N/O/S, and simple conjugated central bonds during automatic
+torsion detection. Auto torsion filters can include/exclude central bonds directly, or
 central bonds that touch selected atoms. `generate genmer` can assemble first
 rigid-fragment cluster seeds:
 

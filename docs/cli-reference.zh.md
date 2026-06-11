@@ -247,7 +247,7 @@ sayukiclus generate gentor \
 第三个原子是中心键，SayukiClus 会旋转包含第四个原子的那一侧。使用
 `--auto-torsions` 时，SayukiClus 会从输入几何推断简单共价图，跳过环键，为每
 条非环重原子桥键选择一个 torsion，并优先用重原子作为 torsion 端点。
-`--rotor-mode chemical` 会进一步跳过短中心键、酰胺样 C-N 键、简单共轭桥
+`--rotor-mode chemical` 会进一步跳过短中心键、acyl-hetero C(=O)-N/O/S 键、简单共轭桥
 键、中心键包含金属原子的直接 metal-ligand 边界、直接 biaryl 桥键，以及第一版
 aryl-hetero / aryl-vinyl 芳香共轭边界，同时保留 aryl-alkyl 单键。复杂配位几何、
 SMARTS 级芳香感知和更复杂的 `genmer` 放置/对称感知去重控制仍是后续工作；
@@ -270,7 +270,7 @@ SMARTS 级芳香感知和更复杂的 `genmer` 放置/对称感知去重控制�
 | `--auto-exclude-bonds <A-B>`, `--exclude-bonds` | 关闭 | 从自动 torsion 候选中丢弃匹配的 1-based 中心键。 | 去掉不感兴趣或容易出问题的自动识别转子。 |
 | `--auto-include-atoms <LIST>`, `--include-atoms` | 关闭 | 只保留中心键触碰任一所列 1-based 原子/范围的自动 torsion。 | 不逐个列中心键，也能把自动 torsion 限制在柔性区域内。 |
 | `--auto-exclude-atoms <LIST>`, `--exclude-atoms`, `--freeze-atoms` | 关闭 | 丢弃中心键触碰任一所列 1-based 原子/范围的自动 torsion。 | 自动选转子时冻结 scaffold、表面或其他不希望动的区域。 |
-| `--rotor-mode <MODE>`, `--auto-torsion-mode` | `simple` | 自动 torsion 模式：`simple` 保留第一版非环重原子桥键启发式；`chemical` 还会跳过短键、酰胺样键和简单共轭中心键。 | 无人值守生成种子时可用 `chemical`；复现早期行为用 `simple`。 |
+| `--rotor-mode <MODE>`, `--auto-torsion-mode` | `simple` | 自动 torsion 模式：`simple` 保留第一版非环重原子桥键启发式；`chemical` 还会跳过短键、acyl-hetero C(=O)-N/O/S 键和简单共轭中心键。 | 无人值守生成种子时可用 `chemical`；复现早期行为用 `simple`。 |
 | `--count <N>`, `-n`, `--frames` | `24` | 要写出的 accepted frame 数。 | 服务器 smoke 用小值；正式预筛前再增加。 |
 | `--seed <N>` | `1` | 确定性随机种子。 | 报告中记录，方便 replay。 |
 | `--angle-step <DEG>` | `60` | 扭转角网格步长，必须能整除 360。 | 粗到细可用 `120`、`90` 或 `60`。 |
