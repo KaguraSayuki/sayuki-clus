@@ -124,6 +124,7 @@ searchable by feature.
   - [x] Move lightweight config syntax parsing into `src/config/parser.rs`.
   - [x] Move `[resources]` resolution and compatibility checks into
     `src/config/resources.rs`.
+  - [x] Move `run` and backend section application into `src/config/run.rs`.
 - [ ] Keep config aliases and precedence behavior unchanged.
 - [ ] Split `tests/cli_misc.rs` into init/project/stage/recipe/script/doctor
   test files.
