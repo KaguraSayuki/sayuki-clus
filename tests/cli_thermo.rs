@@ -153,9 +153,7 @@ fn cli_thermo_qrrho_writes_model_parameters() {
             "--qrrho-alpha",
             "4",
             "--standard-state",
-            "molar",
-            "--concentration",
-            "1.5",
+            "1.5M",
             "-o",
             "outputs/isomers.qrrho.xyz",
             "-q",
@@ -189,6 +187,39 @@ fn cli_thermo_qrrho_writes_model_parameters() {
             .map(String::as_str),
         Some("1.500000")
     );
+    assert_eq!(
+        frames[0]
+            .metadata
+            .get("standard_concentration_m")
+            .map(String::as_str),
+        Some("1.500000")
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
+            .get("standard_pressure_atm")
+            .map(String::as_str),
+        Some("1.000000")
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
+            .get("standard_state_reference")
+            .map(String::as_str),
+        Some("ideal-gas")
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
+            .get("standard_state_correction_model")
+            .map(String::as_str),
+        Some("ideal-gas-pressure-to-concentration")
+    );
+    assert!(frames[0]
+        .metadata
+        .get("standard_state_correction_kcal_mol")
+        .and_then(|value| value.parse::<f64>().ok())
+        .is_some_and(|value| value > 0.0));
     assert!(frames[0]
         .metadata
         .get("Gstdcorr")

@@ -150,10 +150,13 @@ debugging aids, or wrapper internals.
   report helpers. It reads staged
   ORCA/Gaussian frequency `run.log` files, computes
   `ZPE=`, `Ucorr=`, `Hcorr=`, `Gcorr=`, `U=`, `H=`, `G=`, `Gstdcorr=`,
-  `S=`, `T=`, `P=`, `standard_state=...`, frequency count diagnostics,
-  `freq_scale=`, `zpe_scale=`, `heat_scale=`, `entropy_scale=`, `cv_scale=`,
-  `thermo_engine=...`, and `thermo_model=...` labels, plus qRRHO parameters
-  when that model is selected. `thermo combine` combines a
+  `S=`, `T=`, `P=`, `standard_state=...`, concentration standard-state
+  provenance such as `standard_concentration_m=...`,
+  `standard_pressure_atm=...`, and `standard_state_correction_kcal_mol=...`,
+  frequency count diagnostics, `freq_scale=`, `zpe_scale=`, `heat_scale=`,
+  `entropy_scale=`, `cv_scale=`, `thermo_engine=...`, and
+  `thermo_model=...` labels, plus qRRHO parameters when that model is selected.
+  `thermo combine` combines a
   high-level single-point `E` with a lower-level frequency correction such as
   `Gcorr`, writing final labels like `G = E_ORCA + Gcorr_Gaussian` with
   provenance for `isostat --energy-key G`; it can align by frame order,

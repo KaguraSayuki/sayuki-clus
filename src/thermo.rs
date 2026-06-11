@@ -14,6 +14,7 @@ const BOLTZMANN: f64 = 1.380_649e-23;
 const PLANCK: f64 = 6.626_070_15e-34;
 const GAS_CONSTANT: f64 = 8.314_462_618_153_24;
 const HARTREE_J_MOL: f64 = 2_625_499.639_479_9;
+const HARTREE_KCAL_MOL: f64 = 627.509_474_063_1;
 const WAVENUMBER_TO_KELVIN: f64 = 1.438_776_877_503_933_8;
 const SPEED_OF_LIGHT: f64 = 299_792_458.0;
 
@@ -101,18 +102,55 @@ impl ThermoStandardState {
 }
 
 pub fn parse_thermo_standard_state(raw: &str) -> Result<ThermoStandardState> {
-    match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+    parse_thermo_standard_state_setting(raw).map(|(state, _)| state)
+}
+
+pub fn parse_thermo_standard_state_setting(
+    raw: &str,
+) -> Result<(ThermoStandardState, Option<f64>)> {
+    let normalized = raw
+        .trim()
+        .to_ascii_lowercase()
+        .replace('_', "-")
+        .replace(char::is_whitespace, "");
+    match normalized.as_str() {
         "gas" | "atm" | "1atm" | "1-atm" | "pressure" | "pressure-standard" => {
-            Ok(ThermoStandardState::Gas)
+            Ok((ThermoStandardState::Gas, None))
         }
         "molar" | "solution" | "concentration" | "1m" | "1-m" | "1mol/l" | "1mol-l" => {
-            Ok(ThermoStandardState::Molar)
+            Ok((ThermoStandardState::Molar, None))
         }
-        _ => Err(SayukiError::new(format!(
-            "unknown thermo standard state {}; supported states: gas, molar",
-            raw
-        ))),
+        value => {
+            if let Some(concentration) = parse_concentration_standard_state(value)? {
+                return Ok((ThermoStandardState::Molar, Some(concentration)));
+            }
+            Err(SayukiError::new(format!(
+                "unknown thermo standard state {}; supported states: gas, molar, or a concentration such as 1M or 0.1mol/L",
+                raw
+            )))
+        }
     }
+}
+
+fn parse_concentration_standard_state(raw: &str) -> Result<Option<f64>> {
+    let suffixes = ["mol/l", "mol-l", "m"];
+    for suffix in suffixes {
+        let Some(number) = raw.strip_suffix(suffix) else {
+            continue;
+        };
+        let number = number.trim_end_matches('-');
+        if number.is_empty() {
+            return Ok(None);
+        }
+        let concentration = parse_float(number).map_err(|_| {
+            SayukiError::new(format!(
+                "invalid thermo concentration standard state {}; expected a number before {}",
+                raw, suffix
+            ))
+        })?;
+        return Ok(Some(concentration));
+    }
+    Ok(None)
 }
 
 #[derive(Clone, Debug)]
@@ -1088,6 +1126,12 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         "P=",
         "standard_state=",
         "concentration_m=",
+        "standard_state_reference=",
+        "standard_state_correction_model=",
+        "standard_pressure_atm=",
+        "standard_concentration_m=",
+        "standard_state_correction_hartree=",
+        "standard_state_correction_kcal_mol=",
         "freq_scale=",
         "zpe_scale=",
         "heat_scale=",
@@ -1127,6 +1171,24 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         format!("P={:.6}", options.pressure_atm),
         format!("standard_state={}", options.standard_state.as_str()),
         format!("concentration_m={:.6}", options.concentration_molar),
+        "standard_state_reference=ideal-gas".to_string(),
+        format!(
+            "standard_state_correction_model={}",
+            standard_state_correction_model(options.standard_state)
+        ),
+        format!("standard_pressure_atm={:.6}", options.pressure_atm),
+        format!(
+            "standard_concentration_m={:.6}",
+            options.concentration_molar
+        ),
+        format!(
+            "standard_state_correction_hartree={:.12}",
+            properties.standard_state_correction_hartree
+        ),
+        format!(
+            "standard_state_correction_kcal_mol={:.6}",
+            properties.standard_state_correction_hartree * HARTREE_KCAL_MOL
+        ),
         format!("freq_scale={}", frequency_scale_label(options)),
         format!("zpe_scale={:.6}", options.zpe_scale),
         format!("heat_scale={:.6}", options.heat_scale),
@@ -1149,6 +1211,13 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         format!("thermo_model={}", options.model.as_str()),
     ]);
     tokens.join(" ")
+}
+
+fn standard_state_correction_model(state: ThermoStandardState) -> &'static str {
+    match state {
+        ThermoStandardState::Gas => "none",
+        ThermoStandardState::Molar => "ideal-gas-pressure-to-concentration",
+    }
 }
 
 fn frequency_scale_label(options: &ThermoOptions) -> String {
@@ -1588,8 +1657,15 @@ fn thermo_combine_comment(
     for key in [
         "T",
         "P",
+        "Gstdcorr",
         "standard_state",
         "concentration_m",
+        "standard_state_reference",
+        "standard_state_correction_model",
+        "standard_pressure_atm",
+        "standard_concentration_m",
+        "standard_state_correction_hartree",
+        "standard_state_correction_kcal_mol",
         "freq_scale",
         "zpe_scale",
         "heat_scale",
@@ -2156,6 +2232,17 @@ NORMAL MODES
         assert!((molar.standard_state_correction_hartree - expected).abs() < 1.0e-12);
         assert!((molar.g_hartree - gas.g_hartree - expected).abs() < 1.0e-12);
         assert!(molar.g_hartree > gas.g_hartree);
+    }
+
+    #[test]
+    fn parses_concentration_standard_state_labels() {
+        let (state, concentration) = parse_thermo_standard_state_setting("0.25 mol/L").unwrap();
+        assert_eq!(state, ThermoStandardState::Molar);
+        assert_eq!(concentration, Some(0.25));
+
+        let (state, concentration) = parse_thermo_standard_state_setting("gas").unwrap();
+        assert_eq!(state, ThermoStandardState::Gas);
+        assert_eq!(concentration, None);
     }
 
     #[test]

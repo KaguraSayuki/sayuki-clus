@@ -36,9 +36,9 @@ use sayuki_clus::sample::{
 use sayuki_clus::script::{script_text, write_script, ScriptWriteOptions};
 use sayuki_clus::thermo::{
     combine_sp_thermo, import_thermo_table, parse_thermo_engine, parse_thermo_model,
-    parse_thermo_standard_state, run_thermo, run_thermo_ensemble, thermo_ensemble_report_text,
-    ThermoCombineOptions, ThermoEnsembleOptions, ThermoImportOptions, ThermoOptions,
-    ThermoStandardState,
+    parse_thermo_standard_state_setting, run_thermo, run_thermo_ensemble,
+    thermo_ensemble_report_text, ThermoCombineOptions, ThermoEnsembleOptions, ThermoImportOptions,
+    ThermoOptions, ThermoStandardState,
 };
 use sayuki_clus::{Result, SayukiError};
 use std::collections::BTreeSet;
@@ -1140,11 +1140,13 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                     parse_thermo_model(&parse_value(args, &mut index, "--thermo-model")?)?
             }
             "--standard-state" | "--thermo-standard-state" => {
-                thermo_options.standard_state = parse_thermo_standard_state(&parse_value(
-                    args,
-                    &mut index,
-                    "--standard-state",
-                )?)?
+                let (standard_state, concentration) = parse_thermo_standard_state_setting(
+                    &parse_value(args, &mut index, "--standard-state")?,
+                )?;
+                thermo_options.standard_state = standard_state;
+                if let Some(concentration) = concentration {
+                    thermo_options.concentration_molar = concentration;
+                }
             }
             "--concentration" | "--concentration-molar" | "--standard-concentration" => {
                 thermo_options.concentration_molar = parse_f64(
@@ -2964,11 +2966,13 @@ fn parse_thermo_args(args: &[String]) -> Result<(ThermoCommand, bool)> {
                     parse_thermo_model(&parse_value(args, &mut index, "--thermo-model")?)?
             }
             "--standard-state" | "--thermo-standard-state" => {
-                options.standard_state = parse_thermo_standard_state(&parse_value(
-                    args,
-                    &mut index,
-                    "--standard-state",
-                )?)?
+                let (standard_state, concentration) = parse_thermo_standard_state_setting(
+                    &parse_value(args, &mut index, "--standard-state")?,
+                )?;
+                options.standard_state = standard_state;
+                if let Some(concentration) = concentration {
+                    options.concentration_molar = concentration;
+                }
             }
             "--concentration" | "--concentration-molar" | "--standard-concentration" => {
                 options.concentration_molar = parse_f64(

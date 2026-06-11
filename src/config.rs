@@ -17,8 +17,8 @@ use crate::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleEngine, SampleOptions,
 };
 use crate::thermo::{
-    parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state, ThermoCombineOptions,
-    ThermoEnsembleOptions, ThermoOptions, ThermoStandardState,
+    parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state_setting,
+    ThermoCombineOptions, ThermoEnsembleOptions, ThermoOptions, ThermoStandardState,
 };
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
@@ -1758,7 +1758,11 @@ impl SayukiConfig {
             "thermo",
             &["standard_state", "state", "thermo_standard_state"],
         )? {
-            options.standard_state = parse_thermo_standard_state(&value)?;
+            let (standard_state, concentration) = parse_thermo_standard_state_setting(&value)?;
+            options.standard_state = standard_state;
+            if let Some(concentration) = concentration {
+                options.concentration_molar = concentration;
+            }
         }
         if let Some(value) = self.path("thermo", &["input", "input_path"])? {
             options.input_path = value;

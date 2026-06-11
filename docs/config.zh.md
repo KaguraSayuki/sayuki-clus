@@ -390,8 +390,8 @@ array 任务生效。
 控制 `sayukiclus thermo <engine>`、`thermo combine`、`thermo ensemble` 和
 `workflow --source thermo`。当前实现是第一版 ORCA/Gaussian RRHO/qRRHO
 热化学子集：读取频率任务的 `run.log`，把 `ZPE=`、`H=`、`G=` 以及校正/频率
-诊断 metadata 写入 XYZ comment，也可以对 `G` 应用 gas-to-molar 标准态修正；
-完整 Shermo parity 仍留给后续验证。
+诊断 metadata 写入 XYZ comment，也可以对 `G` 应用 gas-to-concentration
+标准态修正；完整 Shermo parity 仍留给后续验证。
 
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
@@ -403,7 +403,7 @@ array 任务生效。
 | `log_pattern` | 无 | 显式频率日志路径模板，支持 `{index}`、`{index:06}`、`{frame}` 或 `{source_index}`。 |
 | `temperature` | `t` | 热化学温度，K。 |
 | `pressure` | `pressure_atm`, `p` | 理想气体压力，atm。 |
-| `standard_state` | `state`, `thermo_standard_state` | 最终 Gibbs 标准态：`gas` 或 `molar`。 |
+| `standard_state` | `state`, `thermo_standard_state` | 最终 Gibbs 标准态：`gas`、`molar`，或 `0.1M` / `0.1mol/L` 这样的浓度标签。 |
 | `concentration` | `concentration_molar`, `standard_concentration` | `standard_state = "molar"` 使用的摩尔浓度；设置后也会选择 `molar`。 |
 | `freq_scale` | `frequency_scale`, `scale` | 同时设置 ZPE、heat、entropy 和 CV scale。 |
 | `zpe_scale` | `scl_zpe`, `sclZPE`, `zpve_scale` | ZPE 频率缩放因子。 |

@@ -490,18 +490,21 @@ Recommended scenarios:
 are `orca` and `gaussian`: it reads frequency `run.log` files, applies
 ideal-gas RRHO or qRRHO terms, writes `ZPE=`, `Ucorr=`, `Hcorr=`, `Gcorr=`,
 `U=`, `H=`, `G=`, `S=`, `T=`, `P=`, `Gstdcorr=`, `standard_state=...`,
-frequency count diagnostics, `freq_scale=`, `zpe_scale=`, `heat_scale=`,
-`entropy_scale=`, `cv_scale=`, `thermo_engine=...`, and `thermo_model=...`
-labels into XYZ comments. When `--thermo-model qrrho` is selected, qRRHO
-parameters are written as well. `G` is then available for
+`standard_concentration_m=...`, `standard_pressure_atm=...`,
+`standard_state_correction_kcal_mol=...`, frequency count diagnostics,
+`freq_scale=`, `zpe_scale=`, `heat_scale=`, `entropy_scale=`, `cv_scale=`,
+`thermo_engine=...`, and `thermo_model=...` labels into XYZ comments. When
+`--thermo-model qrrho` is selected, qRRHO parameters are written as well. `G`
+is then available for
 `isostat --energy-key G`.
 
 This is an independent subset for workflow integration, not full Shermo
 parity. Parser scope is intentionally limited to ORCA/Gaussian for this
 project. qRRHO currently implements Grimme-style entropy interpolation for
-low-frequency modes, and `--standard-state molar` adds a concentration
-standard-state correction to `G`. Broader Shermo parity still needs external
-standard-state variants.
+low-frequency modes, and `--standard-state molar`, `--concentration <M>`, or a
+compact state like `--standard-state 0.1M` adds a concentration standard-state
+correction to `G`. Broader Shermo parity still needs external standard-state
+variants.
 `thermo import` is the separate table-import helper for Shermo, GoodVibes, or
 user-script outputs that already contain corrected values. It reads a CSV/TSV
 column by header name, aligns rows to XYZ frames in order by default, and can

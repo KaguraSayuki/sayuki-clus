@@ -411,8 +411,9 @@ Controls `sayukiclus thermo <engine>`, `thermo combine`, `thermo ensemble`, and
 `workflow --source thermo`. The current implementation is a first
 ORCA/Gaussian RRHO/qRRHO thermochemistry subset: it reads frequency `run.log`
 files, writes `ZPE=`, `H=`, and `G=` labels plus correction/frequency
-diagnostic metadata into XYZ comments, can apply a gas-to-molar standard-state
-correction to `G`, and leaves complete Shermo parity for later validation.
+diagnostic metadata into XYZ comments, can apply a gas-to-concentration
+standard-state correction to `G`, and leaves complete Shermo parity for later
+validation.
 
 | Key | Aliases | Meaning |
 | --- | --- | --- |
@@ -424,7 +425,7 @@ correction to `G`, and leaves complete Shermo parity for later validation.
 | `log_pattern` | none | Explicit frequency log path pattern with `{index}`, `{index:06}`, `{frame}`, or `{source_index}` placeholders. |
 | `temperature` | `t` | Thermochemistry temperature in K. |
 | `pressure` | `pressure_atm`, `p` | Ideal-gas pressure in atm. |
-| `standard_state` | `state`, `thermo_standard_state` | Final Gibbs standard state: `gas` or `molar`. |
+| `standard_state` | `state`, `thermo_standard_state` | Final Gibbs standard state: `gas`, `molar`, or a concentration label such as `0.1M` / `0.1mol/L`. |
 | `concentration` | `concentration_molar`, `standard_concentration` | Molar concentration for `standard_state = "molar"`; setting it also selects `molar`. |
 | `freq_scale` | `frequency_scale`, `scale` | Set ZPE, heat, entropy, and CV scale factors together. |
 | `zpe_scale` | `scl_zpe`, `sclZPE`, `zpve_scale` | ZPE frequency scale factor. |

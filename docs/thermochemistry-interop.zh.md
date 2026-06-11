@@ -67,6 +67,12 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 | `P` | 压力，atm。 |
 | `standard_state` | `gas` 或 `molar`。 |
 | `concentration_m` | mol/L 浓度。 |
+| `standard_state_reference` | 当前为 `ideal-gas`，说明标准态修正来源。 |
+| `standard_state_correction_model` | `none` 或 `ideal-gas-pressure-to-concentration`。 |
+| `standard_pressure_atm` | 标准态修正使用的压力，atm。 |
+| `standard_concentration_m` | 标准态修正使用的浓度，mol/L。 |
+| `standard_state_correction_hartree` | 标准态修正，Hartree；与 `Gstdcorr` 同值。 |
+| `standard_state_correction_kcal_mol` | 标准态修正，kcal/mol。 |
 | `freq_scale` | 频率缩放因子；四个 scale 相同时为数值，不同时为 `mixed`。 |
 | `zpe_scale` | ZPE 频率缩放因子，对应 Shermo `sclZPE`。 |
 | `heat_scale` | `U(T)-U(0)` / `H(T)-H(0)` 振动热贡献缩放因子，对应 Shermo `sclheat`。 |
