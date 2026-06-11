@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 mod bonding;
 mod chemistry;
+mod fingerprint;
 mod gentor;
 mod geometry;
 mod parse;
@@ -21,6 +22,9 @@ use bonding::{
 use chemistry::{
     covalent_radius, is_element, is_hetero_atom, is_hydrogen, is_metal_atom, is_pi_capable_atom,
 };
+#[cfg(test)]
+use fingerprint::fingerprint_rms_delta;
+use fingerprint::{distance_fingerprint, is_geometry_duplicate};
 pub use gentor::{
     detect_rotatable_torsions, detect_rotatable_torsions_with_mode, gentor_report_text, run_gentor,
 };
@@ -3404,17 +3408,6 @@ fn genmer_center_label(center: [f64; 3]) -> String {
     format!("{:.6},{:.6},{:.6}", center[0], center[1], center[2])
 }
 
-fn distance_fingerprint(frame: &Frame) -> Vec<f64> {
-    let mut distances = Vec::new();
-    for left in 0..frame.atoms.len() {
-        for right in (left + 1)..frame.atoms.len() {
-            distances.push(distance(&frame.atoms[left], &frame.atoms[right]));
-        }
-    }
-    distances.sort_by(|left, right| left.total_cmp(right));
-    distances
-}
-
 fn genmer_distance_fingerprint(candidate: &GenmerCandidate, options: &GenmerOptions) -> Vec<f64> {
     match options.dedup_mode {
         GenmerDedupMode::Distance => distance_fingerprint(&candidate.frame),
@@ -4000,34 +3993,6 @@ fn fragment_centroid_distance_fingerprint(
         .into_iter()
         .map(|(_, distance)| distance)
         .collect()
-}
-
-fn is_geometry_duplicate(
-    candidate: &[f64],
-    accepted_fingerprints: &[Vec<f64>],
-    threshold: f64,
-) -> bool {
-    accepted_fingerprints
-        .iter()
-        .any(|accepted| fingerprint_rms_delta(candidate, accepted) <= threshold)
-}
-
-fn fingerprint_rms_delta(left: &[f64], right: &[f64]) -> f64 {
-    if left.len() != right.len() {
-        return f64::INFINITY;
-    }
-    if left.is_empty() {
-        return 0.0;
-    }
-    let sum_sq = left
-        .iter()
-        .zip(right.iter())
-        .map(|(left, right)| {
-            let delta = left - right;
-            delta * delta
-        })
-        .sum::<f64>();
-    (sum_sq / left.len() as f64).sqrt()
 }
 
 #[cfg(test)]

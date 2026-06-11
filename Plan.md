@@ -95,6 +95,8 @@ helpers without changing public entry points.
   `src/generate/bonding.rs`.
 - [x] Move shared generator report file writing into
   `src/generate/report_io.rs`.
+- [x] Move shared distance fingerprint dedup helpers into
+  `src/generate/fingerprint.rs`.
 - [x] Move gentor parsing, validation, rotor detection, frame generation, and
   reporting into `src/generate/gentor.rs` plus small helper modules.
 - [ ] Move genmer parsing, validation, placement, region checks, dedup, quotas,

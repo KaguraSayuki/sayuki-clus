@@ -1,0 +1,46 @@
+use crate::xyz::Frame;
+
+use super::geometry::distance;
+
+// Distance fingerprints are the lightweight geometry-dedup contract shared by
+// gentor and genmer. They intentionally ignore atom labels and orientation by
+// sorting all pair distances; richer fragment/site-aware fingerprints live in
+// the genmer module where fragment metadata is available.
+pub(super) fn distance_fingerprint(frame: &Frame) -> Vec<f64> {
+    let mut distances = Vec::new();
+    for left in 0..frame.atoms.len() {
+        for right in (left + 1)..frame.atoms.len() {
+            distances.push(distance(&frame.atoms[left], &frame.atoms[right]));
+        }
+    }
+    distances.sort_by(|left, right| left.total_cmp(right));
+    distances
+}
+
+pub(super) fn is_geometry_duplicate(
+    candidate: &[f64],
+    accepted_fingerprints: &[Vec<f64>],
+    threshold: f64,
+) -> bool {
+    accepted_fingerprints
+        .iter()
+        .any(|accepted| fingerprint_rms_delta(candidate, accepted) <= threshold)
+}
+
+pub(super) fn fingerprint_rms_delta(left: &[f64], right: &[f64]) -> f64 {
+    if left.len() != right.len() {
+        return f64::INFINITY;
+    }
+    if left.is_empty() {
+        return 0.0;
+    }
+    let sum_sq = left
+        .iter()
+        .zip(right.iter())
+        .map(|(left, right)| {
+            let delta = left - right;
+            delta * delta
+        })
+        .sum::<f64>();
+    (sum_sq / left.len() as f64).sqrt()
+}
