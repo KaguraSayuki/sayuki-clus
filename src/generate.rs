@@ -1372,6 +1372,7 @@ fn is_chemically_restricted_rotor(
     right: usize,
 ) -> bool {
     is_short_bond(frame, left, right)
+        || is_metal_coordination_bond(frame, left, right)
         || is_amide_like_bond(frame, bonds, left, right)
         || is_conjugated_bridge(frame, bonds, left, right)
         || is_aromatic_boundary_bond(frame, bonds, left, right)
@@ -1381,6 +1382,10 @@ fn is_short_bond(frame: &Frame, left: usize, right: usize) -> bool {
     let reference =
         covalent_radius(&frame.atoms[left].symbol) + covalent_radius(&frame.atoms[right].symbol);
     distance(&frame.atoms[left], &frame.atoms[right]) < reference * SHORT_BOND_RATIO
+}
+
+fn is_metal_coordination_bond(frame: &Frame, left: usize, right: usize) -> bool {
+    is_metal_atom(&frame.atoms[left]) || is_metal_atom(&frame.atoms[right])
 }
 
 fn is_amide_like_bond(frame: &Frame, bonds: &[HashSet<usize>], left: usize, right: usize) -> bool {
@@ -1907,6 +1912,79 @@ fn is_hetero_atom(atom: &Atom) -> bool {
     !is_hydrogen(atom) && !is_element(atom, "C")
 }
 
+fn is_metal_atom(atom: &Atom) -> bool {
+    matches!(
+        atom.symbol.trim().to_ascii_uppercase().as_str(),
+        "LI" | "BE"
+            | "NA"
+            | "MG"
+            | "AL"
+            | "K"
+            | "CA"
+            | "SC"
+            | "TI"
+            | "V"
+            | "CR"
+            | "MN"
+            | "FE"
+            | "CO"
+            | "NI"
+            | "CU"
+            | "ZN"
+            | "GA"
+            | "RB"
+            | "SR"
+            | "Y"
+            | "ZR"
+            | "NB"
+            | "MO"
+            | "TC"
+            | "RU"
+            | "RH"
+            | "PD"
+            | "AG"
+            | "CD"
+            | "IN"
+            | "SN"
+            | "CS"
+            | "BA"
+            | "LA"
+            | "CE"
+            | "PR"
+            | "ND"
+            | "SM"
+            | "EU"
+            | "GD"
+            | "TB"
+            | "DY"
+            | "HO"
+            | "ER"
+            | "TM"
+            | "YB"
+            | "LU"
+            | "HF"
+            | "TA"
+            | "W"
+            | "RE"
+            | "OS"
+            | "IR"
+            | "PT"
+            | "AU"
+            | "HG"
+            | "TL"
+            | "PB"
+            | "BI"
+            | "FR"
+            | "RA"
+            | "AC"
+            | "TH"
+            | "PA"
+            | "U"
+            | "NP"
+            | "PU"
+    )
+}
+
 fn is_element(atom: &Atom, symbol: &str) -> bool {
     atom.symbol.trim().eq_ignore_ascii_case(symbol)
 }
@@ -2017,6 +2095,10 @@ mod tests {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.34 0.0 0.0\nC 2.82 0.0 0.0\nC 4.16 0.0 0.0\n"
     }
 
+    fn metal_ligand_xyz() -> &'static str {
+        "4\n0 1\nC 0.0 0.0 0.0\nFe 1.6 0.0 0.0\nN 3.2 0.0 0.0\nC 4.4 0.4 0.0\n"
+    }
+
     fn anisole_minimal_xyz() -> &'static str {
         "8\n0 1\nC 1.400 0.000 0.000\nC 0.700 1.212 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nO 2.760 0.000 0.000\nC 4.180 0.000 0.000\n"
     }
@@ -2110,6 +2192,28 @@ mod tests {
         let _ = fs::remove_file(chain);
         let _ = fs::remove_file(amide);
         let _ = fs::remove_file(diene);
+    }
+
+    #[test]
+    fn chemical_rotor_mode_skips_metal_coordination_bonds() {
+        let complex = temp_path("chemical-metal-complex.xyz");
+        fs::write(&complex, metal_ligand_xyz()).unwrap();
+        let frame = read_xyz(&complex, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&frame, RotorMode::Simple)
+                .unwrap()
+                .iter()
+                .map(Torsion::one_based_label)
+                .collect::<Vec<_>>(),
+            ["1-2-3-4"]
+        );
+        assert!(
+            detect_rotatable_torsions_with_mode(&frame, RotorMode::Chemical)
+                .unwrap()
+                .is_empty()
+        );
+
+        let _ = fs::remove_file(complex);
     }
 
     #[test]

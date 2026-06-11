@@ -196,11 +196,11 @@ debugging aids, or wrapper internals.
   and can write a generator report. `--auto-torsions` detects simple non-ring
   rotatable bonds from the input geometry; `--rotor-mode chemical` skips short
   central bonds, amide-like C-N bonds, simple conjugated bridge bonds, and
-  first-pass aryl-hetero / aryl-vinyl aromatic boundary bonds while retaining
-  aryl-alkyl single bonds. `--auto-include-bonds` and `--auto-exclude-bonds`
-  filter auto-detected central bonds without affecting explicit `--torsion`
-  entries. Metal coordination, biaryl, and SMARTS-level rotor edge cases remain
-  deferred.
+  direct metal-ligand central bonds, plus first-pass aryl-hetero / aryl-vinyl
+  aromatic boundary bonds while retaining aryl-alkyl single bonds.
+  `--auto-include-bonds` and `--auto-exclude-bonds` filter auto-detected
+  central bonds without affecting explicit `--torsion` entries. Complex metal
+  coordination, biaryl, and SMARTS-level rotor edge cases remain deferred.
 - `sayukiclus generate genmer`: first standalone Molclus `genmer`-like
   fragment assembler. It reads one or more single-frame fragment XYZ files,
   accepts `--copies` for each fragment, places rigid fragment copies with
@@ -374,15 +374,15 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   provenance.
 - Keep remaining Molclus `gentor`/`genmer` parity as standalone generator work.
   The explicit/auto simple `generate gentor` path exists with optional chemical
-  rotor filtering, first-pass aromatic boundary guards, and optional light
-  duplicate filtering, plus include/exclude filters for auto-detected central
-  bonds; a first `genmer` assembler exists with optional light
-  assembly duplicate filtering, one-fragment fixed-host placement, and
+  rotor filtering, first-pass metal-ligand/aromatic boundary guards, and
+  optional light duplicate filtering, plus include/exclude filters for
+  auto-detected central bonds; a first `genmer` assembler exists with optional
+  light assembly duplicate filtering, one-fragment fixed-host placement, and
   shell-radius placement plus a first host/guest nearest-distance window. It
   also has a first fragment-type-aware assembly dedup mode.
-  Metal coordination / SMARTS-level rotor edge cases, richer genmer placement
-  controls, and symmetry-aware deduplication should stay in generator modules
-  with their own design docs, not additions to `run.rs` or `sample.rs`.
+  Complex metal coordination / SMARTS-level rotor edge cases, richer genmer
+  placement controls, and symmetry-aware deduplication should stay in generator
+  modules with their own design docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
   constants, energy windows, and constrained-search warnings from the official
   CREST docs.

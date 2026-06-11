@@ -50,7 +50,7 @@ sayuki.project.toml -> stage list/plan/run/submit/collect -> final report
 - [x] ORCA/Gaussian RRHO/qRRHO 子集已实现，包含 `thermo gaussian/orca`、
   `thermo import`、`thermo combine` 和 `workflow --source thermo`。
 - [x] `generate gentor` 已有显式 torsion、简单自动 torsion、chemical rotor mode、
-  碰撞过滤、距离指纹去重、固定 seed 和 report。
+  直接 metal-ligand 中心键 guard、碰撞过滤、距离指纹去重、固定 seed 和 report。
 - [x] `generate genmer` 已有多片段/copies/随机刚体放置/碰撞过滤/固定 seed/report
   MVP，并有轻量重复装配去重、单 fragment fixed-host 放置和球壳半径放置。
 - [x] ASE bridge 和 ASE-MD sample bridge 已实现，并在 `sayuki` 上完成 CPU-only
@@ -254,6 +254,8 @@ sayukiclus stage collect gaussian-optfreq
 ### Molclus Generator
 
 - [ ] `gentor` 金属配位、芳香体系、SMARTS 级转子规则。
+  - [x] 第一版 metal-ligand guard：chemical mode 跳过中心键包含金属原子的
+    自动 torsion。
   - [x] 第一版芳香边界 guard：chemical mode 跳过 aryl-hetero 和
     aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。
   - [x] 自动 torsion 中心键 include/exclude 过滤：`--auto-include-bonds` /

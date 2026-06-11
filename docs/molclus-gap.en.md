@@ -32,7 +32,7 @@ scripting, and non-standard jobs.
 | --- | --- | --- | --- |
 | Directory-independent use | Traditional workflows often follow Molclus directory conventions. | Implemented. Work files live under the current `.sayukiclus/` directory. | Keep this behavior. |
 | Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`, and validated on `sayuki` with fake/xTB/ORCA/Gaussian jobs. | Keep this behavior. |
-| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, fixed-host/shell placement, host/guest distance bounds, and light distance-fingerprint assembly deduplication. | Improve metal/aromatic rotor edge cases and add richer pair-specific `genmer` placement plus symmetry-aware deduplication. |
+| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering including direct metal-ligand and aromatic-boundary guards, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, fixed-host/shell placement, host/guest distance bounds, and light distance-fingerprint assembly deduplication. | Improve complex coordination/biaryl rotor edge cases and add richer pair-specific `genmer` placement plus symmetry-aware deduplication. |
 | Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, and generic command exist; xTB/ORCA/Gaussian/ASE CPU smokes have passed on `sayuki`. | Add real MLFF calculator or MAPLE adapter validation. |
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; CREST constraint passthrough plus generated `$fix`/`$constrain`/wall helpers exist; CREST and ASE-MD CPU smokes have passed through dopamine/server validation. | Add real MLFF sampling scripts and richer reports. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, distance PCA, and explicit dihedral PCA/k-means reports exist. | Improve reports and recovery workflow docs. |
@@ -73,7 +73,8 @@ SayukiClus now has a first `generate gentor` prototype for torsion-scan
 starting conformers. It supports explicit torsions and opt-in simple non-ring
 rotatable-bond detection, plus optional chemical rotor filtering and light
 distance-fingerprint duplicate filtering. The first chemical mode skips short
-central bonds, amide-like C-N bonds, and simple conjugated bridge bonds.
+central bonds, direct metal-ligand central bonds, amide-like C-N bonds, and
+simple conjugated bridge bonds.
 `generate genmer` now has a first rigid-fragment assembly MVP for
 cluster/multimer starting structures, with optional `--dedup-thresh` light
 distance-fingerprint assembly deduplication, fixed-host placement, shell
@@ -90,8 +91,9 @@ Planned:
   generated seeds.
 - [x] Add first chemical rotor mode for short, amide-like, and simple
   conjugated central bonds.
-- [ ] Improve automatic rotor perception for metals, aromatic edge cases, and
-  other chemically sensitive cases.
+- [x] Add first direct metal-ligand central-bond guard to chemical rotor mode.
+- [ ] Improve automatic rotor perception for complex coordination, biaryl
+  edges, and other chemically sensitive cases.
 - [x] Implement a first `genmer`-like cluster assembler as an independent
   module.
 - [x] Add first light distance-fingerprint duplicate assembly filtering for

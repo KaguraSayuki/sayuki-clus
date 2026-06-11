@@ -20,6 +20,10 @@ fn amide_xyz() -> &'static str {
     "4\n0 1\nO 0.0 0.0 0.0\nC 1.23 0.0 0.0\nN 2.56 0.0 0.0\nC 3.98 0.3 0.0\n"
 }
 
+fn metal_ligand_xyz() -> &'static str {
+    "4\n0 1\nC 0.0 0.0 0.0\nFe 1.6 0.0 0.0\nN 3.2 0.0 0.0\nC 4.4 0.4 0.0\n"
+}
+
 fn anisole_xyz() -> &'static str {
     "8\n0 1\nC 1.400 0.000 0.000\nC 0.700 1.212 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nO 2.760 0.000 0.000\nC 4.180 0.000 0.000\n"
 }
@@ -318,6 +322,62 @@ fn cli_generate_gentor_chemical_rotor_mode_skips_amide_bonds() {
     let stdout = String::from_utf8_lossy(&simple.stdout);
     assert!(stdout.contains("Rotor mode: simple"));
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("gentor_rotor_mode=simple"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_gentor_chemical_rotor_mode_skips_metal_coordination_bonds() {
+    let dir = temp_dir("cli-generate-gentor-metal-rotors");
+    fs::write(dir.join("input.xyz"), metal_ligand_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--auto-torsions",
+            "--rotor-mode",
+            "chemical",
+            "--count",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("found no torsions"));
+
+    let simple = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--auto-torsions",
+            "--rotor-mode",
+            "simple",
+            "--count",
+            "1",
+            "--angle-step",
+            "180",
+            "--collision-min-distance",
+            "0.0",
+        ])
+        .output()
+        .unwrap();
+    assert!(simple.status.success());
+    let stdout = String::from_utf8_lossy(&simple.stdout);
+    assert!(stdout.contains("Rotor mode: simple"));
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("gentor_torsions='1-2-3-4'"));
     assert!(traj.contains("gentor_rotor_mode=simple"));
     let _ = fs::remove_dir_all(dir);
 }
