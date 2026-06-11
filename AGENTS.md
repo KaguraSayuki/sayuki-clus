@@ -77,6 +77,57 @@ debugging aids, or wrapper internals.
 - `docs/thermochemistry-interop.zh.md`: current ORCA/Gaussian RRHO/qRRHO write-back
   path and remaining Shermo/free-energy boundaries.
 
+## Commenting Expectations
+
+Write enough maintenance comments that another collaborator can preserve the
+intended behavior without reconstructing the whole design from commit history.
+Comments should explain ownership, invariants, compatibility constraints,
+algorithmic choices, and external-program assumptions. They should not merely
+repeat what a single assignment or obvious branch already says.
+
+Required comments for future code changes:
+
+- Module boundaries: explain what each new module owns, what it must not own,
+  and why the boundary exists. This matters especially for `src/cli/`,
+  `src/generate/`, `src/config/`, `src/run/backend/`, and scheduler modules.
+- CLI compatibility: document hand-written parser invariants, accepted legacy
+  aliases, config-before-CLI precedence, stable stdout text, and help/output
+  behavior that shell wrappers or tests may depend on. If a parser migration is
+  attempted later, these comments should make the old behavior visible.
+- External backend lifecycle: document how adapters create input files, choose
+  fallback geometries, parse energies, handle missing result files, decide
+  success/failure, and map units. Add explicit comments for unsupported backend
+  tasks such as MAPLE TS/IRC/scan/NEB so they are not reintroduced by accident.
+- Scheduler and resume semantics: document asynchronous Slurm/PBS behavior,
+  why array jobs call `sayukiclus run-worker`, how collect/resume/append are
+  expected to interact, and why backend chemistry should stay out of generated
+  scheduler scripts.
+- Config and resources: document conflict checks, resource precedence, and any
+  non-obvious mapping from `[resources]` or backend-specific config into local,
+  Slurm/PBS, xTB, ORCA, Gaussian, CREST, or ASE options.
+- Generator principles: comment important `gentor`/`genmer` implementation
+  logic, including 0-based internal vs 1-based CLI labels, deterministic RNG
+  expectations, rotatable-bond heuristics, chemical rotor exclusions, collision
+  rejection, distance fingerprints, dedup modes, symmetry/label equivalence,
+  host/guest region tests, pair windows, quotas, and partial-output behavior.
+- Geometry and graph algorithms: document assumptions behind bonding cutoffs,
+  topology comparisons, RMSD/fingerprint construction, PCA/dihedral features,
+  and any approximation that is intentionally lighter than SMARTS/RDKit or full
+  graph isomorphism.
+- Thermochemistry principles: document RRHO/qRRHO formulas, low-frequency
+  damping, scale factors, standard-state corrections, frame alignment rules,
+  energy-key provenance, and limitations relative to full Shermo parity.
+- File format and provenance rules: document XYZ comment metadata conventions,
+  energy-key fallback order, `source_frame` alignment, manifest/status fields,
+  and any user-visible default filename that downstream stages rely on.
+- Test infrastructure: document shared fixtures, fake backend scripts, temp-dir
+  conventions, and any tests that must run serially or avoid shared paths.
+
+When adding comments, prefer a short paragraph before the relevant block or
+function. For dense algorithms, add comments at the decision points where a
+future maintainer would otherwise need to infer chemical, numerical, scheduler,
+or compatibility intent.
+
 ## Branch Workflow
 
 - Keep `main` as the stable release branch.

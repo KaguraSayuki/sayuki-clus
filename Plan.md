@@ -107,7 +107,9 @@ cargo test
 
 - [ ] Update `AGENTS.md` after the new module layout stabilizes.
 - [ ] Update `docs/cli-reference.*.md` only if user-facing command help changes.
-- [ ] Add short module-level comments where ownership boundaries are not obvious.
+- [ ] Add maintenance comments for module boundaries, compatibility constraints,
+  important algorithms, chemistry/thermo assumptions, scheduler lifecycle, and
+  test fixtures.
 - [ ] Keep archived roadmaps under `docs/archive/`; do not let historical
   completed checklists grow back into the active `Plan.md`.
 
