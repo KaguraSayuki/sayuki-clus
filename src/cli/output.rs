@@ -1,6 +1,7 @@
-use sayuki_clus::isostat::{IsostatOptions, TopologyMode};
+use sayuki_clus::isostat::{write_report, IsostatOptions, IsostatResult, TopologyMode};
 use sayuki_clus::run::{RunBatchMode, RunBatchResult, RunOptions};
 use sayuki_clus::sample::SampleSplitOutput;
+use sayuki_clus::Result;
 use std::path::Path;
 
 // This module owns text that is printed after an already-planned CLI action.
@@ -156,4 +157,24 @@ pub(crate) fn print_isostat_plan(
     if let Some(path) = report_output {
         println!("Dry run: report would write {}", path.display());
     }
+}
+
+// Report writing is a CLI-side companion to stdout formatting. The isostat
+// library produces the structured result; this helper preserves the command
+// contract that `--report` writes provenance and `--quiet` suppresses only the
+// confirmation line, not the report file itself.
+pub(crate) fn write_optional_report(
+    report_output: &Option<std::path::PathBuf>,
+    result: &IsostatResult,
+    input: &Path,
+    output: &Path,
+    quiet: bool,
+) -> Result<()> {
+    if let Some(path) = report_output {
+        write_report(path, result, Some(input), Some(output))?;
+        if !quiet {
+            println!("Wrote report {}", path.display());
+        }
+    }
+    Ok(())
 }

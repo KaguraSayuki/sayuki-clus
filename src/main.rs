@@ -10,7 +10,7 @@ use crate::cli::help::{
 };
 use crate::cli::output::{
     format_frame_indices, format_one_based_atoms, print_isostat_plan, print_run_batch_result,
-    print_sample_split_outputs,
+    print_sample_split_outputs, write_optional_report,
 };
 use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_f64, parse_i32,
@@ -33,7 +33,7 @@ use sayuki_clus::generate::{
 };
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
-    run_isostat, summary_table, write_report, IsostatOptions, TopologyMode,
+    run_isostat, summary_table, IsostatOptions, TopologyMode,
 };
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{
@@ -3380,22 +3380,6 @@ fn cmd_isostat(args: &[String]) -> Result<()> {
     if !quiet {
         print!("{}", summary_table(&result));
         println!("\nWrote {}", output.display());
-    }
-    Ok(())
-}
-
-fn write_optional_report(
-    report_output: &Option<PathBuf>,
-    result: &sayuki_clus::isostat::IsostatResult,
-    input: &std::path::Path,
-    output: &std::path::Path,
-    quiet: bool,
-) -> Result<()> {
-    if let Some(path) = report_output {
-        write_report(path, result, Some(input), Some(output))?;
-        if !quiet {
-            println!("Wrote report {}", path.display());
-        }
     }
     Ok(())
 }
