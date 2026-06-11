@@ -207,8 +207,8 @@ debugging aids, or wrapper internals.
   bonds without affecting explicit `--torsion` entries; pattern filters match
   central-bond element pairs such as `C-N` / `C-*`, and atom filters match
   central bonds that touch selected 1-based atoms/ranges. Complex metal
-  coordination, complete SMARTS-level aromatic perception, and other rotor
-  edge cases remain deferred.
+  coordination, complete SMARTS- or RDKit-level aromatic perception, and other
+  rotor edge cases are future/optional rather than current release blockers.
 - `sayukiclus generate genmer`: first standalone Molclus `genmer`-like
   fragment assembler. It reads one or more single-frame fragment XYZ files,
   accepts `--copies` for each fragment, places rigid fragment copies with
@@ -436,6 +436,9 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   program parsers for this project; pending work is more specialized
   standard-state variants, ensemble weighting, and richer report provenance.
 - Keep remaining Molclus `gentor`/`genmer` parity as standalone generator work.
+  Current release scope for `generate` is frozen at reproducible initial-seed
+  generation; do not keep expanding it into a full conformer search, packing,
+  SMARTS/RDKit perception, or graph-isomorphism engine for this release.
   The explicit/auto simple `generate gentor` path exists with optional chemical
   rotor filtering, first-pass metal-ligand/metal-bound donor/aromatic boundary
   guards including mildly stretched 5/6-membered aromatic rings, and
@@ -456,10 +459,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   equivalence labels, first region occupancy constraints, first accepted-frame
   quotas, first partial output mode, and first rejection diagnostics with
   adaptive attempt hints. Complex
-  metal coordination / complete SMARTS-level rotor edge cases, richer region
-  expressions, and stronger graph-isomorphism deduplication should stay in
-  generator modules with their own design docs, not additions to `run.rs` or
-  `sample.rs`.
+  metal coordination / complete SMARTS- or RDKit-level rotor edge cases, richer
+  region expressions, and stronger graph-isomorphism deduplication are
+  future/optional generator work. If revisited, keep them in generator modules
+  with their own design docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
   constants, energy windows, and constrained-search warnings from the official
   CREST docs.

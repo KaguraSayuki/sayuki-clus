@@ -32,7 +32,7 @@ scripting, and non-standard jobs.
 | --- | --- | --- | --- |
 | Directory-independent use | Traditional workflows often follow Molclus directory conventions. | Implemented. Work files live under the current `.sayukiclus/` directory. | Keep this behavior. |
 | Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`, and validated on `sayuki` with fake/xTB/ORCA/Gaussian jobs. | Keep this behavior. |
-| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering including direct metal-ligand, biaryl, and aromatic-boundary guards, light element-pattern filters, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, one- or multi-fragment fixed-host placement, explicit-center/shell placement, host/guest nearest-distance and centroid-distance windows, host/guest discrete windows and selectors, host/guest centroid region centers, center-specific host/guest centroid region windows, first axis/plane region filters, first host/guest region occupancy requirements and rejection diagnostics with adaptive attempt hints, first partial output mode, fragment-pair nearest/centroid distance windows, first discrete pair multi-region windows, first fragment-type equivalence labels, first binding-site region labels, first acceptance quotas, and light distance/fragment/centroid/symmetry fingerprint assembly deduplication. | Improve complex coordination/complete SMARTS-level rotor edge cases and add stronger graph-isomorphism deduplication. |
+| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering including direct metal-ligand, biaryl, and aromatic-boundary guards, light element-pattern filters, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, one- or multi-fragment fixed-host placement, explicit-center/shell placement, host/guest nearest-distance and centroid-distance windows, host/guest discrete windows and selectors, host/guest centroid region centers, center-specific host/guest centroid region windows, first axis/plane region filters, first host/guest region occupancy requirements and rejection diagnostics with adaptive attempt hints, first partial output mode, fragment-pair nearest/centroid distance windows, first discrete pair multi-region windows, first fragment-type equivalence labels, first binding-site region labels, first acceptance quotas, and light distance/fragment/centroid/symmetry fingerprint assembly deduplication. Current release scope is frozen at reproducible initial-seed generation. | Revisit SMARTS/RDKit-level rotor perception and stronger graph-isomorphism deduplication only as future/optional work. |
 | Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, MAPLE CLI `sp`/`opt`/`freq`, and generic command exist; xTB/ORCA/Gaussian/ASE CPU smokes have passed on `sayuki`; MAPLE currently has fake-backend tests only. | Add real MAPLE/MLFF calculator validation and GPU setup notes; MAPLE TS/IRC/NEB/scan is not planned. |
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; CREST constraint passthrough plus generated `$fix`/`$constrain`/wall helpers exist; CREST and ASE-MD CPU smokes have passed through dopamine/server validation. | Add real MLFF sampling scripts and richer reports. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, distance PCA, and explicit dihedral PCA/k-means reports exist. | Improve reports and recovery workflow docs. |
@@ -110,8 +110,9 @@ Planned:
   rings.
 - [x] Add automatic torsion include/exclude filters for central bonds,
   central-bond atoms, and light element patterns.
-- [ ] Improve automatic rotor perception for complex coordination,
-  complete SMARTS-level aromatic edges, and other chemically sensitive cases.
+- [ ] Future/optional: improve automatic rotor perception with complete
+  SMARTS/RDKit-level aromatic edges, complex coordination semantics, and other
+  chemically sensitive cases.
 - [x] Implement a first `genmer`-like cluster assembler as an independent
   module.
 - [x] Add first light distance-fingerprint duplicate assembly filtering for
@@ -139,7 +140,14 @@ Planned:
 - [x] Add first per-candidate region occupancy requirements for `genmer`.
 - [x] Add first acceptance quotas for `genmer` accepted-frame balancing.
 - [x] Add first partial output mode for strict `genmer` jobs.
-- [ ] Add stronger graph-isomorphism filtering.
+- [ ] Future/optional: add stronger graph-isomorphism filtering, richer
+  binding-site equivalence, and advanced host/guest region expressions.
+
+Current release scope is complete for `generate`: `gentor` and `genmer` are
+reproducible initial-seed generators, not full conformer/packing engines.
+Future SMARTS/RDKit and graph-isomorphism support may be revisited after the
+main workflow, thermochemistry, backend, and release-validation tracks are
+stable.
 
 ### 3. Shermo And Free Energy
 

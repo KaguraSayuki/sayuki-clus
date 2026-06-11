@@ -253,7 +253,11 @@ sayukiclus stage collect gaussian-optfreq
 
 ### Molclus Generator
 
-- [ ] `gentor` 金属配位、芳香体系、SMARTS 级转子规则。
+- [x] 当前 release scope：`generate gentor` / `generate genmer` 已达到“可复现初始
+  种子生成器”定位；后续只做 bugfix、文档和明显入口补齐，不继续把 generator
+  扩成完整构象/装配引擎。
+- [x] `gentor` release scope：显式 torsion、简单 auto torsion、轻量 chemical
+  guard、include/exclude 和可复现输出已完成。
   - [x] 第一版 metal-ligand guard：chemical mode 跳过中心键包含金属原子的
     自动 torsion。
   - [x] 第一版芳香边界 guard：chemical mode 跳过直接 biaryl 桥键、
@@ -270,7 +274,8 @@ sayukiclus stage collect gaussian-optfreq
     普通有机单键，减少配位结构误转动。
   - [x] 轻量 SMARTS-like/元素邻接 pattern rotor controls：不用引入重依赖，
     支持按元素、邻接和中心键模式 include/exclude 自动 torsion。
-- [ ] `genmer` 主体/客体、放置区域、片段数量约束。
+- [x] `genmer` release scope：刚体片段装配、fixed host、shell/region/distance
+  约束、quota、partial output、基础 dedup/report 和可复现输出已完成。
   - [x] 第一版 `--fixed-fragment` / `host_fragment`：固定一个 1-based
     fragment type 的单个 copy，其余片段围绕该主体质心随机放置。
   - [x] 第一版 `--fixed-fragments` / `[genmer].fixed_fragments`：固定多个
@@ -303,8 +308,7 @@ sayukiclus stage collect gaussian-optfreq
     guest 质心距离窗口，表达多个 cavity/pocket 的不同半径范围。
   - [x] region occupancy requirements：第一版支持按 all、region index/label 或
     site label 要求单个候选结构内至少有 N 个 selected guest 命中对应区域。
-  - [ ] 更强 host/guest 区域表达。
-- [ ] `genmer` 对称/片段身份感知去重。
+- [x] `genmer` 对称/片段身份感知去重 release scope。
   - [x] 第一版 `--dedup-mode fragment`：按 fragment type pair 分组距离指纹，
     减少不同片段类型被全局距离排序误混的情况。
   - [x] 第一版 `--dedup-mode centroid`：按 fragment type pair 分组片段质心距离，
@@ -315,7 +319,6 @@ sayukiclus stage collect gaussian-optfreq
     fragment copy 的原子距离签名，处理同种 copy 交换和简单 atom order 对称。
   - [x] binding-site equivalence dedup：第一版支持显式 host/guest region 的
     等价标签，并在 `dedup-mode symmetry` 中使用 site-local 指纹。
-  - [ ] 更强片段内部对称、同构装配和 binding-site 等价性处理。
 - [x] `genmer` 大体系输出数量控制和诊断。
   - [x] acceptance quotas：第一版支持按 all、fragment type/label 和
     host/guest region index/label 限制 accepted frame 配额。
@@ -327,6 +330,9 @@ sayukiclus stage collect gaussian-optfreq
     attempts。
 - [x] generator 支持 `--config` 和项目 stage，`doctor --project` 可检查
   `generate -> run/isostat` 的产物连线。
+- [ ] Future/optional：完整 SMARTS 或 RDKit 级 rotor perception、复杂金属配位
+  语义、SMARTS 级芳香/共轭边界、片段内部图同构、完整 binding-site 等价和更强
+  host/guest 区域表达；这些不作为当前 release blocker。
 
 ### 热化学 / Shermo
 

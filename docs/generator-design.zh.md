@@ -2,11 +2,13 @@
 
 更新日期：2026-06-11。
 
-生成器应该是独立模块，不能塞进 `run.rs` 或 backend adapter。第一版显式
-torsion 的 `generate gentor` 已实现，并已有 opt-in 的简单非环 rotatable-bond
-自动识别、第一版 chemical rotor 过滤、直接 metal-ligand/biaryl/芳香共轭边界
-guard、轻量元素 pattern 过滤和轻量距离指纹去重；后续仍按本文件边界推进复杂
-配位/完整 SMARTS 级转子识别和更完整的 `genmer`。
+生成器应该是独立模块，不能塞进 `run.rs` 或 backend adapter。当前 release
+scope 已冻结为“可复现初始种子生成器”：`gentor` 负责生成 torsion seed，
+`genmer` 负责刚体片段装配 seed；后续 cleanup、优化和采样交给 xTB/CREST/DFT/MLFF
+等外部 backend。
+
+复杂配位、完整 SMARTS/RDKit 级转子识别、完整芳香/共轭边界、片段图同构和更强
+binding-site 等价性是 future/optional 方向，不作为当前 release blocker。
 
 ## 总目标
 
@@ -24,6 +26,7 @@ guard、轻量元素 pattern 过滤和轻量距离指纹去重；后续仍按本
 - [x] 本阶段不把力场或 MLFF 优化逻辑放进生成器。
 - [x] 本阶段不让生成器直接调用 Gaussian/ORCA/xTB；优化仍走 `run`。
 - [x] 本阶段不把 Shermo/热化学逻辑和生成器混在一起。
+- [x] 当前 release 不实现完整 SMARTS/RDKit 化学感知或完整图同构装配去重。
 
 ## `gentor`-like 扭转构象生成
 
@@ -86,7 +89,7 @@ sayukiclus generate gentor \
   金属原子的自动 torsion。
 - [x] 第一版 metal-bound donor 邻近中心键 guard：chemical mode 跳过直接连着
   金属的 N/O/P/S donor 参与的自动 torsion 中心键。
-- [ ] 更精细处理复杂金属配位、完整 SMARTS 级芳香/自动转子规则。
+- [ ] Future：更精细处理复杂金属配位、完整 SMARTS/RDKit 级芳香/自动转子规则。
 - [x] 跳过简单环键。
 - [x] 第一版按非键合原子最短距离去掉明显碰撞结构。
 - [x] 生成后按排序距离指纹做可选轻量去重，避免把明显重复结构交给昂贵优化。
@@ -176,8 +179,8 @@ sayukiclus generate gentor \
   已有 accepted frame 时写出非空部分结果和 report。
 - [x] 第一版 rejection diagnostics：report/error 细分 host/guest region、
   pair nearest/centroid min/max/window、quota 和 duplicate/collision 拒绝。
-- [ ] 更强 host/guest 区域表达。
-- [ ] 更强的片段内部对称、图同构装配和 binding-site 等价去重。
+- [ ] Future：更强 host/guest 区域表达。
+- [ ] Future：更强的片段内部对称、图同构装配和 binding-site 等价去重。
 - [x] 大体系输出数量控制。
 
 ## 模块边界
@@ -205,11 +208,13 @@ sayukiclus generate genmer --fragment a.xyz --copies 2 --fragment b.xyz --copies
 - [x] Phase G2：加入简单非环 rotatable bond detection。
 - [x] Phase G3a：加入可选 chemical rotor mode 和轻量距离指纹去重。
 - [x] Phase G3b：加入第一版 direct metal-ligand 中心键 guard。
-- [ ] Phase G3c：继续改进复杂金属配位、SMARTS 级芳香/转子规则和更细的化学规则。
+- [ ] Future Phase G3c：复杂金属配位、SMARTS/RDKit 级芳香/转子规则和
+  更细化学规则；不作为当前 release blocker。
 - [x] Phase G4：实现多片段 `genmer` prototype。
 - [x] Phase G5a：加入多片段数量约束、seed replay 和 assembly report。
 - [x] Phase G5b：加入轻量距离指纹重复装配去重。
 - [x] Phase G5c-1：加入第一版多主体 fixed host/guest。
-- [ ] Phase G5c-2：继续加入复杂区域、对称感知去重和大体系控制。
+- [ ] Future Phase G5c-2：复杂区域、强图同构/对称感知去重和大体系控制；
+  不作为当前 release blocker。
 - [x] Phase G6：支持 `--config` 和项目 stage 连接，让 `generate -> run/isostat`
   可以被 `doctor --project` 检查。

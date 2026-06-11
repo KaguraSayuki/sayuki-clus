@@ -749,8 +749,10 @@ the server and do not have input files ready yet.
   exhaust the attempt budget.
   `--fragment-label` can make user-declared equivalent fragment types share a
   dedup identity in these modes.
-  Complex coordination / complete SMARTS-level aromatic and rotor edge cases,
-  and stronger graph-isomorphism assembly deduplication are still deferred.
+  Current release scope treats `generate` as a reproducible initial-seed layer.
+  Complex coordination / complete SMARTS- or RDKit-level aromatic and rotor
+  edge cases, and stronger graph-isomorphism assembly deduplication are
+  future/optional rather than release blockers.
   Genmer reports include first rejection diagnostics for tuning host/guest,
   pair, quota, collision, and dedup filters, plus adaptive attempt hints when a
   dominant rejection source is limiting output.
