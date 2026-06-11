@@ -298,7 +298,7 @@ sayukiclus stage collect gaussian-optfreq
     host-derived center 的任一区域。
   - [x] host/guest axis/plane regions：支持围绕 host 轴向、平面一侧或投影距离的
     第一版区域筛选。
-  - [ ] region report 诊断：记录每个区域规则命中/拒绝统计，方便调参。
+  - [x] region report 诊断：记录每个区域规则命中/拒绝统计，方便调参。
   - [ ] 更强 host/guest 区域表达。
 - [ ] `genmer` 对称/片段身份感知去重。
   - [x] 第一版 `--dedup-mode fragment`：按 fragment type pair 分组距离指纹，

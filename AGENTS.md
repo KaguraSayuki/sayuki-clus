@@ -242,14 +242,17 @@ debugging aids, or wrapper internals.
   centroid may match any selected host-derived or explicit center.
   `--host-guest-axis` adds first signed projection / axis-radius filters around
   each selected center, and `--host-guest-plane-normal` /
-  `--host-guest-plane-side` add first one-sided plane filtering.
+  `--host-guest-plane-side` add first one-sided plane filtering. Genmer reports
+  now include first host/guest region diagnostics with checked/passed counts
+  and nearest-distance, centroid-distance, axis, and plane-side rejection
+  counters.
   `--pair-min-distance I-J:A` / `--pair-max-distance I-J:A` add first
   fragment-type-pair nearest-distance windows; `--pair-centroid-min-distance
   I-J:A` / `--pair-centroid-max-distance I-J:A` add first fragment-type-pair
   centroid-distance windows. `--pair-distance-window I-J:A-B` and
   `--pair-centroid-window I-J:A-B` add first discrete multi-region pair
-  windows. Richer region diagnostics, stronger symmetry-aware
-  deduplication, and assembly controls remain deferred.
+  windows. Stronger symmetry-aware deduplication and assembly controls remain
+  deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
@@ -423,9 +426,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   multi-fragment fixed-host placement, explicit placement centers, and
   shell-radius placement plus first
   host/guest nearest-distance windows, host/guest centroid region centers,
-  first host/guest axis/plane region filters, and fragment-pair nearest/centroid
-  distance windows, including first host/guest and pair discrete multi-region windows, plus first host/guest
-  selector controls. It also has first
+  first host/guest axis/plane region filters, first host/guest region
+  diagnostics in generator reports, and fragment-pair nearest/centroid distance
+  windows, including first host/guest and pair discrete multi-region windows,
+  plus first host/guest selector controls. It also has first
   fragment-type-aware and centroid-topology assembly dedup modes. Complex
   metal coordination / complete SMARTS-level rotor edge cases, richer region
   expressions, and stronger symmetry-aware deduplication should stay in

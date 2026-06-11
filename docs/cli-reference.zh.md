@@ -316,6 +316,9 @@ binding-site 区域。`--pair-distance-window` 和 `--pair-centroid-window` 可�
 instance 必须落在该 fragment pair 的任一允许窗口内。它只是种子生成器，不做力场优化；
 后续仍应交给 xTB/DFT cleanup。
 
+设置 `--report` 时，`genmer` 还会写出第一版 host/guest region 诊断：包括
+checked/passed 计数，以及最近距离、质心距离、axis 投影/半径和 plane side 的细分拒绝计数。
+
 ```bash
 sayukiclus generate genmer \
   --fragment water.xyz --copies 6 \

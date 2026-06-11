@@ -814,6 +814,9 @@ report = "genmer-report.txt"
     assert!(report.contains("host_guest_axis: 0.000000,0.000000,1.000000"));
     assert!(report.contains("host_guest_axis_min_projection: 1.900000"));
     assert!(report.contains("host_guest_plane_side: positive"));
+    assert!(report.contains("host_guest_region_checked: 1"));
+    assert!(report.contains("host_guest_region_passed: 1"));
+    assert!(report.contains("host_guest_region_plane_side_rejected: 0"));
     let _ = fs::remove_dir_all(dir);
 }
 

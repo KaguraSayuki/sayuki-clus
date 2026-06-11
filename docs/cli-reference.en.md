@@ -347,6 +347,11 @@ each pair instance must fall in one allowed window for that fragment pair. It
 is a seed generator, not a force-field optimizer; run xTB/DFT cleanup
 afterwards.
 
+When `--report` is set, `genmer` also writes first host/guest region
+diagnostics: checked/passed counts plus separate rejection counters for
+nearest-distance, centroid-distance, axis projection/radius, and plane-side
+rules.
+
 ```bash
 sayukiclus generate genmer \
   --fragment water.xyz --copies 6 \
