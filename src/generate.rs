@@ -1,5 +1,6 @@
 use crate::xyz::{read_xyz, write_xyz, Atom, Frame};
 use crate::{Result, SayukiError};
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -568,6 +569,7 @@ pub enum GenmerDedupMode {
     Distance,
     Fragment,
     Centroid,
+    Symmetry,
 }
 
 impl GenmerDedupMode {
@@ -577,10 +579,10 @@ impl GenmerDedupMode {
             "fragment" | "fragments" | "fragment-type" | "fragment_type" | "typed" => {
                 Ok(Self::Fragment)
             }
-            "centroid" | "centroids" | "assembly" | "symmetry" | "symmetric" | "symmetry-aware"
-            | "symmetry_aware" => Ok(Self::Centroid),
+            "centroid" | "centroids" | "assembly" => Ok(Self::Centroid),
+            "symmetry" | "symmetric" | "symmetry-aware" | "symmetry_aware" => Ok(Self::Symmetry),
             other => Err(SayukiError::new(format!(
-                "genmer dedup mode expects distance, fragment, or centroid, got {}",
+                "genmer dedup mode expects distance, fragment, centroid, or symmetry, got {}",
                 other
             ))),
         }
@@ -591,6 +593,7 @@ impl GenmerDedupMode {
             Self::Distance => "distance",
             Self::Fragment => "fragment",
             Self::Centroid => "centroid",
+            Self::Symmetry => "symmetry",
         }
     }
 }
@@ -1964,6 +1967,12 @@ struct GenmerCandidate {
     frame: Frame,
     fragment_ids: Vec<usize>,
     fragment_type_ids: Vec<usize>,
+}
+
+#[derive(Clone, Debug)]
+struct GenmerFragmentInstance {
+    label_id: usize,
+    atom_indices: Vec<usize>,
 }
 
 fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
@@ -4280,6 +4289,7 @@ fn genmer_distance_fingerprint(candidate: &GenmerCandidate, options: &GenmerOpti
             &genmer_labeled_fragment_type_ids(candidate, options),
         ),
         GenmerDedupMode::Centroid => fragment_centroid_distance_fingerprint(candidate, options),
+        GenmerDedupMode::Symmetry => fragment_symmetry_distance_fingerprint(candidate, options),
     }
 }
 
@@ -4358,6 +4368,124 @@ fn fragment_type_distance_fingerprint(frame: &Frame, fragment_type_ids: &[usize]
         .into_iter()
         .map(|(_, distance)| distance)
         .collect()
+}
+
+fn fragment_symmetry_distance_fingerprint(
+    candidate: &GenmerCandidate,
+    options: &GenmerOptions,
+) -> Vec<f64> {
+    let label_ids = genmer_fragment_label_ids(
+        options,
+        candidate
+            .fragment_type_ids
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(0),
+    );
+    let instances = genmer_fragment_instances(candidate, &label_ids);
+    let mut fingerprint = Vec::new();
+
+    let mut internal_records = instances
+        .iter()
+        .map(|fragment| {
+            let mut distances = Vec::new();
+            for left in 0..fragment.atom_indices.len() {
+                for right in (left + 1)..fragment.atom_indices.len() {
+                    distances.push(distance(
+                        &candidate.frame.atoms[fragment.atom_indices[left]],
+                        &candidate.frame.atoms[fragment.atom_indices[right]],
+                    ));
+                }
+            }
+            distances.sort_by(f64::total_cmp);
+            (fragment.label_id, distances)
+        })
+        .collect::<Vec<_>>();
+    internal_records.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| cmp_f64_slice(&left.1, &right.1))
+    });
+    for (_, distances) in internal_records {
+        fingerprint.extend(distances);
+    }
+
+    let mut pair_records = Vec::new();
+    for left in 0..instances.len() {
+        for right in (left + 1)..instances.len() {
+            let left_label = instances[left].label_id;
+            let right_label = instances[right].label_id;
+            let label_pair = if left_label <= right_label {
+                (left_label, right_label)
+            } else {
+                (right_label, left_label)
+            };
+            let mut distances = Vec::new();
+            for left_atom in &instances[left].atom_indices {
+                for right_atom in &instances[right].atom_indices {
+                    distances.push(distance(
+                        &candidate.frame.atoms[*left_atom],
+                        &candidate.frame.atoms[*right_atom],
+                    ));
+                }
+            }
+            distances.sort_by(f64::total_cmp);
+            pair_records.push((label_pair, distances));
+        }
+    }
+    pair_records.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| cmp_f64_slice(&left.1, &right.1))
+    });
+    for (_, distances) in pair_records {
+        fingerprint.extend(distances);
+    }
+
+    fingerprint
+}
+
+fn genmer_fragment_instances(
+    candidate: &GenmerCandidate,
+    label_ids: &[usize],
+) -> Vec<GenmerFragmentInstance> {
+    let mut positions = HashMap::<usize, usize>::new();
+    let mut instances = Vec::<GenmerFragmentInstance>::new();
+    for (atom_index, fragment_id) in candidate.fragment_ids.iter().copied().enumerate() {
+        let position = if let Some(position) = positions.get(&fragment_id) {
+            *position
+        } else {
+            let fragment_type_id = candidate
+                .fragment_type_ids
+                .get(atom_index)
+                .copied()
+                .unwrap_or(0);
+            let label_id = label_ids
+                .get(fragment_type_id.saturating_sub(1))
+                .copied()
+                .unwrap_or(fragment_type_id);
+            let position = instances.len();
+            positions.insert(fragment_id, position);
+            instances.push(GenmerFragmentInstance {
+                label_id,
+                atom_indices: Vec::new(),
+            });
+            position
+        };
+        instances[position].atom_indices.push(atom_index);
+    }
+    instances
+}
+
+fn cmp_f64_slice(left: &[f64], right: &[f64]) -> Ordering {
+    for (left, right) in left.iter().zip(right.iter()) {
+        let ordering = left.total_cmp(right);
+        if ordering != Ordering::Equal {
+            return ordering;
+        }
+    }
+    left.len().cmp(&right.len())
 }
 
 fn fragment_centroid_distance_fingerprint(
@@ -6685,6 +6813,80 @@ mod tests {
     }
 
     #[test]
+    fn genmer_symmetry_dedup_uses_copy_pair_signatures() {
+        let vertical = GenmerCandidate {
+            frame: Frame {
+                atoms: vec![
+                    Atom {
+                        symbol: "H".to_string(),
+                        x: -0.5,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "H".to_string(),
+                        x: 0.5,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "Cl".to_string(),
+                        x: 5.0,
+                        y: -0.5,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "Cl".to_string(),
+                        x: 5.0,
+                        y: 0.5,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                ],
+                comment: String::new(),
+                source_index: 0,
+                energy_hartree: None,
+                charge: None,
+                multiplicity: None,
+                metadata: HashMap::new(),
+            },
+            fragment_ids: vec![1, 1, 2, 2],
+            fragment_type_ids: vec![1, 1, 2, 2],
+        };
+        let mut atom_order_swapped = vertical.clone();
+        atom_order_swapped.frame.atoms.swap(2, 3);
+        let mut horizontal = vertical.clone();
+        horizontal.frame.atoms[2].x = 4.5;
+        horizontal.frame.atoms[2].y = 0.0;
+        horizontal.frame.atoms[3].x = 5.5;
+        horizontal.frame.atoms[3].y = 0.0;
+        let centroid_options = GenmerOptions {
+            dedup_mode: GenmerDedupMode::Centroid,
+            ..GenmerOptions::default()
+        };
+        let symmetry_options = GenmerOptions {
+            dedup_mode: GenmerDedupMode::Symmetry,
+            ..GenmerOptions::default()
+        };
+
+        assert_eq!(
+            genmer_distance_fingerprint(&vertical, &centroid_options),
+            genmer_distance_fingerprint(&horizontal, &centroid_options)
+        );
+        assert_eq!(
+            genmer_distance_fingerprint(&vertical, &symmetry_options),
+            genmer_distance_fingerprint(&atom_order_swapped, &symmetry_options)
+        );
+        assert_ne!(
+            genmer_distance_fingerprint(&vertical, &symmetry_options),
+            genmer_distance_fingerprint(&horizontal, &symmetry_options)
+        );
+    }
+
+    #[test]
     fn genmer_centroid_dedup_mode_ignores_rigid_fragment_orientation() {
         let left = GenmerCandidate {
             frame: Frame {
@@ -6752,7 +6954,7 @@ mod tests {
         );
         assert_eq!(
             GenmerDedupMode::parse("symmetry").unwrap(),
-            GenmerDedupMode::Centroid
+            GenmerDedupMode::Symmetry
         );
     }
 }

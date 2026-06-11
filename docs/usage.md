@@ -63,7 +63,7 @@ sayukiclus generate genmer \
 ```
 
 Complex coordination / complete SMARTS-level aromatic and rotor edge cases, and
-internal-symmetry/isomorphism assembly deduplication are still separate future
+stronger graph-isomorphism assembly deduplication are still separate future
 work. Genmer reports now include first host/guest region diagnostics for
 nearest-distance, centroid-distance, axis, and plane-side rules. For host/guest
 or other selected fragment pairs, `genmer` can already keep one or more single-copy fragments
@@ -75,9 +75,11 @@ windows, add first axis/plane filters for coarse half-space or channel-like
 regions, and constrain nearest atom-atom or centroid distances, including
 repeated host/guest atom-contact, host/guest centroid, and pair windows for
 discrete multi-region rules. `--fragment-label I:LABEL` can make user-declared
-equivalent fragment types share a dedup identity. `--dedup-mode
-centroid` compares fragment-centroid topology when rigid-fragment orientation
-should not create a distinct seed.
+equivalent fragment types share a dedup identity. `--dedup-mode centroid`
+compares fragment-centroid topology when rigid-fragment orientation should not
+create a distinct seed, while `--dedup-mode symmetry` compares per-copy
+atom-distance signatures when atom order and copy exchange should be ignored
+but orientation should still matter.
 
 ## isostat
 

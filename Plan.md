@@ -309,8 +309,8 @@ sayukiclus stage collect gaussian-optfreq
     忽略刚体片段自身取向和同种 copy 编号交换，用于装配拓扑去重。
   - [x] fragment symmetry labels：第一版支持 fragment type 等价标签，让
     `dedup-mode fragment/centroid` 可把用户声明为同一标签的片段类型按同一身份处理。
-  - [ ] `--dedup-mode symmetry`：第一版对称感知装配去重，处理同种 copy 交换和
-    简单片段内部对称。
+  - [x] `--dedup-mode symmetry`：第一版按 fragment type/label 分组每对
+    fragment copy 的原子距离签名，处理同种 copy 交换和简单 atom order 对称。
   - [ ] binding-site equivalence dedup：对 host region / binding site 的等价标签
     做第一版去重。
   - [ ] 更强片段内部对称、同构装配和 binding-site 等价性处理。

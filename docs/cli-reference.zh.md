@@ -293,9 +293,11 @@ sayukiclus generate gentor \
 `generator=genmer` provenance。`--dedup-mode fragment` 会按 fragment type
 pair 分组距离，让不同片段类型不再完全混入全局距离排序。`--dedup-mode centroid`
 会按 fragment type pair 比较片段质心距离，忽略刚体片段自身取向和同种 copy
-编号交换，适合只关心装配拓扑的去重。`--fragment-label I:LABEL` 可声明
-fragment type 等价标签；相同标签在 `fragment` 和 `centroid` 去重模式中共享同一身份，
-但不改变生成和 atom order。`--fixed-fragment` 可固定一个
+编号交换，适合只关心装配拓扑的去重。`--dedup-mode symmetry` 会按 fragment type
+或 label 分组每对 fragment copy 的原子距离签名，忽略同种 copy 交换和简单 atom order
+对称，但仍保留刚体片段取向差异。`--fragment-label I:LABEL` 可声明
+fragment type 等价标签；相同标签在 `fragment`、`centroid` 和 `symmetry`
+去重模式中共享同一身份，但不改变生成和 atom order。`--fixed-fragment` 可固定一个
 fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host fragment type；
 默认放置中心为 fixed host 原子质心，多 host 时使用所有 fixed host 原子的合并质心。`--placement-center` 可显式指定
 随机盒或球壳中心。`--min-radius` 和 `--max-radius` 会把非固定片段质心从整盒随机
@@ -374,8 +376,8 @@ sayukiclus generate genmer \
 | `--pair-centroid-window <I-J:A-B>`, `--pair-centroid-distance-window`, `--pair-center-window` | 关闭 | fragment type `I` 和 `J` 的质心距离允许窗口；可重复传入多个允许质心区域。 | 在 backend cleanup 前粗略限定多个空间区域。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
-| `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按 fragment type pair 分组，`centroid` 为片段质心拓扑。 | 多组分团簇中，不希望不同片段类型互换时使用 `fragment`；希望忽略刚体片段取向时使用 `centroid`。 |
-| `--fragment-label <I:LABEL>` | 关闭 | 让相同标签的 fragment type 在 `fragment` 和 `centroid` 去重模式中按同一身份处理。 | 完整 symmetry/isomorphism 支持前，用于声明等价 guest、位点或 fragment type。 |
+| `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按 fragment type pair 分组，`centroid` 为片段质心拓扑，`symmetry` 为 copy-pair 原子距离签名。 | 多组分团簇中，不希望不同片段类型互换时使用 `fragment`；希望忽略刚体片段取向时使用 `centroid`；希望忽略 atom order/copy 交换但保留取向差异时使用 `symmetry`。 |
+| `--fragment-label <I:LABEL>` | 关闭 | 让相同标签的 fragment type 在 `fragment`、`centroid` 和 `symmetry` 去重模式中按同一身份处理。 | 完整 isomorphism 支持前，用于声明等价 guest、位点或 fragment type。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 高密度或多复制数装配时增加。 |
 | `--report <PATH>` | 无 | 写入 fragment、copies、尝试次数和 accepted frame。 | 正式可复现输入建议开启。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 fragment 文件和数量。 |

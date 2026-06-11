@@ -220,7 +220,10 @@ debugging aids, or wrapper internals.
   fingerprints by fragment-type pairs for multi-component deduplication, and
   `--dedup-mode centroid` compares fragment-centroid distances grouped by
   fragment-type pairs for orientation-insensitive assembly-topology
-  deduplication.
+  deduplication. `--dedup-mode symmetry` compares per-fragment-copy atom-distance
+  signatures grouped by fragment type or label for first atom-order/copy-exchange
+  symmetry-aware deduplication while preserving rigid-fragment orientation
+  differences.
   `--fixed-fragment` keeps one 1-based fragment type fixed in its input
   coordinates, and `--fixed-fragments` keeps multiple single-copy fragment
   types fixed while placing the remaining fragments around the combined
@@ -229,7 +232,8 @@ debugging aids, or wrapper internals.
   constrain non-fixed fragment centroids to a shell around the active placement
   center.
   `--fragment-label I:LABEL` declares first fragment-type equivalence labels
-  used by `dedup-mode fragment` and `dedup-mode centroid`.
+  used by `dedup-mode fragment`, `dedup-mode centroid`, and
+  `dedup-mode symmetry`.
   `--host-guest-min-distance` / `--host-guest-max-distance` constrain each
   guest copy's nearest atom-atom distance to any fixed host, and
   `--host-guest-distance-window` allows discrete host-contact shells.
@@ -435,10 +439,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   reports, and fragment-pair nearest/centroid distance windows, including first
   host/guest and pair discrete multi-region windows, plus first host/guest
   selector controls. It also has first
-  fragment-type-aware and centroid-topology assembly dedup modes plus first
-  user-declared fragment-type equivalence labels. Complex
+  fragment-type-aware, centroid-topology, and symmetry copy-pair assembly dedup
+  modes plus first user-declared fragment-type equivalence labels. Complex
   metal coordination / complete SMARTS-level rotor edge cases, richer region
-  expressions, and stronger symmetry-aware deduplication should stay in
+  expressions, and stronger graph-isomorphism deduplication should stay in
   generator modules with their own design docs, not additions to `run.rs` or
   `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational

@@ -737,11 +737,13 @@ the server and do not have input files ready yet.
   discrete multi-region windows and first host/guest selector controls. Its `fragment` dedup
   mode keeps fragment-type pair distances separated for multi-component
   assemblies, and its `centroid` dedup mode compares fragment-centroid topology
-  when rigid-fragment orientation should be ignored. `--fragment-label` can
-  make user-declared equivalent fragment types share a dedup identity in both
-  modes.
+  when rigid-fragment orientation should be ignored. Its `symmetry` dedup mode
+  compares per-copy atom-distance signatures to ignore simple atom-order and
+  copy-exchange symmetry while still keeping rigid-fragment orientation
+  distinct. `--fragment-label` can make user-declared equivalent fragment types
+  share a dedup identity in these modes.
   Complex coordination / complete SMARTS-level aromatic and rotor edge cases,
-  and internal-symmetry/isomorphism assembly deduplication are still deferred.
+  and stronger graph-isomorphism assembly deduplication are still deferred.
   Genmer reports include first host/guest region diagnostics for tuning
   nearest-distance, centroid-distance, axis, and plane-side rules.
 - MAPLE now has a first CLI backend for `sp`, `opt`, and `freq`; real MAPLE

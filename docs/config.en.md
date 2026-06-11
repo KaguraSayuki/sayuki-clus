@@ -345,8 +345,8 @@ downstream stages.
 | `pair_centroid_distance_windows` | `pair_centroid_distance_window`, `pair_centroid_windows`, `pair_centroid_window`, `pair_center_distance_windows`, `pair_center_distance_window`, `pair_center_windows`, `pair_center_window`, `fragment_pair_centroid_distance_windows`, `fragment_pair_centroid_distance_window` | Fragment-type pair centroid-distance allowed windows such as `["1-2:2.0-3.0", "1-2:5.0-6.0"]`; each pair instance must fall in one allowed centroid window for that fragment pair. |
 | `min_distance` | `min_dist`, `collision_min_distance`, `collision` | Minimum inter-fragment distance. |
 | `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | Light distance-fingerprint deduplication threshold. |
-| `dedup_mode` | `dedup`, `dedup_perception` | `distance`, `fragment`, or `centroid` distance-fingerprint mode. |
-| `fragment_labels` | `fragment_label`, `fragment_symmetry_labels`, `fragment_symmetry_label`, `symmetry_labels`, `symmetry_label` | Fragment-type equivalence labels such as `["1:guest", "2:guest"]`; same-label types share an identity in `fragment` and `centroid` dedup modes. |
+| `dedup_mode` | `dedup`, `dedup_perception` | `distance`, `fragment`, `centroid`, or `symmetry` distance-fingerprint mode. |
+| `fragment_labels` | `fragment_label`, `fragment_symmetry_labels`, `fragment_symmetry_label`, `symmetry_labels`, `symmetry_label` | Fragment-type equivalence labels such as `["1:guest", "2:guest"]`; same-label types share an identity in `fragment`, `centroid`, and `symmetry` dedup modes. |
 | `max_attempts` | `attempts` | Maximum random attempts. |
 
 ### `[run]`

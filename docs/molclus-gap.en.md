@@ -87,7 +87,7 @@ nearest-distance bounds, host/guest discrete windows, host/guest selectors,
 host/guest centroid region centers, center-specific host/guest centroid region
 windows, first axis/plane region filters, first host/guest region report diagnostics,
 fragment-pair nearest-distance windows, fragment-pair centroid-distance
-windows, first fragment-type equivalence labels, and centroid-topology
+windows, first fragment-type equivalence labels, first symmetry-aware copy-pair signatures, and centroid-topology
 assembly deduplication. Generator logic stays outside `run.rs`.
 
 Planned:
@@ -130,7 +130,8 @@ Planned:
 - [x] Add first host/guest region diagnostics to `genmer` reports.
 - [x] Add first centroid-topology dedup mode for `genmer`.
 - [x] Add first fragment-type equivalence labels for `genmer` dedup modes.
-- [ ] Add stronger internal-symmetry / isomorphism filtering.
+- [x] Add first symmetry-aware copy-pair signature dedup mode for `genmer`.
+- [ ] Add stronger graph-isomorphism filtering.
 
 ### 3. Shermo And Free Energy
 
