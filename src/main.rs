@@ -8,7 +8,8 @@ use crate::cli::help::{
     print_thermo_import_help, print_version, print_workflow_help,
 };
 use crate::cli::parse::{
-    config_path_arg, load_config_arg, parse_f64, parse_i32, parse_u64, parse_usize, parse_value,
+    config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_f64, parse_i32,
+    parse_rotor_mode, parse_topology_mode, parse_u64, parse_usize, parse_value,
 };
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{
@@ -38,8 +39,8 @@ use sayuki_clus::recipe::{
 };
 use sayuki_clus::run::{
     inspect_run, inspect_table, parse_frame_list, parse_run_scheduler, plan_batch, plan_table,
-    run_batch_detailed, run_worker, scheduler_plan_table, EnergyUnit, RunBackend, RunBatchMode,
-    RunOptions, RunScheduler,
+    run_batch_detailed, run_worker, scheduler_plan_table, RunBackend, RunBatchMode, RunOptions,
+    RunScheduler,
 };
 use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
@@ -58,46 +59,6 @@ use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
-
-fn parse_backend(raw: &str) -> Result<RunBackend> {
-    RunBackend::parse_name(raw).map_err(|_| {
-        SayukiError::new(format!(
-            "--backend expects generic, xtb, orca, gaussian, mopac, ase, maple, or openbabel, got {}",
-            raw
-        ))
-    })
-}
-
-fn parse_rotor_mode(raw: &str) -> Result<RotorMode> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "simple" | "legacy" | "loose" => Ok(RotorMode::Simple),
-        "chemical" | "chem" | "strict" => Ok(RotorMode::Chemical),
-        other => Err(SayukiError::new(format!(
-            "--rotor-mode expects simple or chemical, got {}",
-            other
-        ))),
-    }
-}
-
-fn parse_energy_unit(raw: &str) -> Result<EnergyUnit> {
-    EnergyUnit::parse_label(raw).map_err(|_| {
-        SayukiError::new(format!(
-            "--energy-unit expects hartree, kcal/mol, kj/mol, or ev, got {}",
-            raw
-        ))
-    })
-}
-
-fn parse_topology_mode(raw: &str) -> Result<TopologyMode> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "off" | "none" | "false" | "no" => Ok(TopologyMode::Off),
-        "filter" | "on" | "true" | "yes" => Ok(TopologyMode::Filter),
-        other => Err(SayukiError::new(format!(
-            "--topology-check expects off or filter, got {}",
-            other
-        ))),
-    }
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum WorkflowSource {
