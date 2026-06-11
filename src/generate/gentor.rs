@@ -1,0 +1,863 @@
+// Gentor owns torsion-based initial-structure generation: explicit
+// torsion grids, auto-rotor perception, collision rejection, and report
+// rendering. The option/result/spec types stay in the parent module for now so
+// the public sayuki_clus::generate API remains stable while the implementation
+// is split underneath it.
+use super::*;
+
+pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
+    validate_gentor_scalar_options(options)?;
+    let frames = read_xyz(&options.input_path, None)?;
+    if frames.len() != 1 {
+        return Err(SayukiError::new(format!(
+            "generate gentor expects exactly one input frame, got {}",
+            frames.len()
+        )));
+    }
+    let base = &frames[0];
+    validate_bond_specs(base, &options.auto_include_bonds, "--auto-include-bonds")?;
+    validate_bond_specs(base, &options.auto_exclude_bonds, "--auto-exclude-bonds")?;
+    validate_atom_indices(base, &options.auto_include_atoms, "--auto-include-atoms")?;
+    validate_atom_indices(base, &options.auto_exclude_atoms, "--auto-exclude-atoms")?;
+    let bonds = infer_bonds(base);
+    let torsions = resolve_gentor_torsions(base, &bonds, options)?;
+    validate_torsions(base, &torsions)?;
+    validate_torsion_combinations(options, torsions.len())?;
+
+    let bins = angle_bins(options.angle_step_deg)?;
+    let max_attempts = options.max_attempts.unwrap_or_else(|| options.count * 100);
+    let rotation_sets = torsions
+        .iter()
+        .map(|torsion| rotating_side(base, &bonds, torsion))
+        .collect::<Result<Vec<_>>>()?;
+
+    let mut rng = DeterministicRng::new(options.seed);
+    let mut signatures = HashSet::new();
+    let mut accepted_fingerprints = Vec::<Vec<f64>>::new();
+    let mut frames_out = Vec::new();
+    let mut records = Vec::new();
+    let mut rejected_collisions = 0usize;
+    let mut rejected_duplicates = 0usize;
+    let mut rejected_geometry_duplicates = 0usize;
+    let mut attempts = 0usize;
+
+    while frames_out.len() < options.count && attempts < max_attempts {
+        attempts += 1;
+        let bins_for_frame = (0..torsions.len())
+            .map(|_| rng.next_usize(bins))
+            .collect::<Vec<_>>();
+        let signature = bins_for_frame
+            .iter()
+            .map(|bin| bin.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        if !signatures.insert(signature.clone()) {
+            rejected_duplicates += 1;
+            continue;
+        }
+
+        let angles_deg = bins_for_frame
+            .iter()
+            .map(|bin| *bin as f64 * options.angle_step_deg)
+            .collect::<Vec<_>>();
+        let mut candidate = base.clone();
+        for ((torsion, moving_atoms), angle) in torsions
+            .iter()
+            .zip(rotation_sets.iter())
+            .zip(angles_deg.iter())
+        {
+            rotate_torsion(&mut candidate, torsion, moving_atoms, *angle)?;
+        }
+        if has_collision(&candidate, &bonds, options.collision_min_distance) {
+            rejected_collisions += 1;
+            continue;
+        }
+        let fingerprint = distance_fingerprint(&candidate);
+        if let Some(threshold) = options.dedup_threshold {
+            if is_geometry_duplicate(&fingerprint, &accepted_fingerprints, threshold) {
+                rejected_geometry_duplicates += 1;
+                continue;
+            }
+        }
+
+        let output_index = frames_out.len() + 1;
+        candidate.comment = gentor_comment(output_index, options, &torsions, &angles_deg, base);
+        accepted_fingerprints.push(fingerprint);
+        records.push(GentorFrameRecord {
+            output_index,
+            attempt: attempts,
+            angles_deg,
+            signature,
+        });
+        frames_out.push(candidate);
+    }
+
+    if frames_out.len() != options.count {
+        return Err(SayukiError::new(format!(
+            "generate gentor accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_duplicate={}, rejected_geometry_duplicate={}; increase --max-attempts, reduce --count, loosen --collision-min-distance, or loosen/disable --dedup-thresh",
+            frames_out.len(),
+            options.count,
+            max_attempts,
+            rejected_collisions,
+            rejected_duplicates,
+            rejected_geometry_duplicates
+        )));
+    }
+
+    let result = GentorResult {
+        input_path: options.input_path.clone(),
+        output_path: options.output_path.clone(),
+        report_path: options.report_path.clone(),
+        requested_count: options.count,
+        frame_count: frames_out.len(),
+        attempts,
+        rejected_collisions,
+        rejected_duplicates,
+        rejected_geometry_duplicates,
+        seed: options.seed,
+        angle_step_deg: options.angle_step_deg,
+        collision_min_distance: options.collision_min_distance,
+        dedup_threshold: options.dedup_threshold,
+        auto_torsions: options.auto_torsions,
+        auto_include_bonds: options.auto_include_bonds.clone(),
+        auto_exclude_bonds: options.auto_exclude_bonds.clone(),
+        auto_include_patterns: options.auto_include_patterns.clone(),
+        auto_exclude_patterns: options.auto_exclude_patterns.clone(),
+        auto_include_atoms: options.auto_include_atoms.clone(),
+        auto_exclude_atoms: options.auto_exclude_atoms.clone(),
+        rotor_mode: options.rotor_mode,
+        torsions,
+        records,
+        dry_run: options.dry_run,
+    };
+
+    if !options.dry_run {
+        let output_items = frames_out
+            .into_iter()
+            .map(|frame| (frame, None))
+            .collect::<Vec<_>>();
+        write_xyz(&options.output_path, &output_items)?;
+        if let Some(path) = &options.report_path {
+            write_report(path, &gentor_report_text(&result))?;
+        }
+    }
+
+    Ok(result)
+}
+
+pub fn gentor_report_text(result: &GentorResult) -> String {
+    let torsions = result
+        .torsions
+        .iter()
+        .map(Torsion::one_based_label)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut lines = vec![
+        "SayukiClus gentor report".to_string(),
+        format!("input: {}", result.input_path.display()),
+        format!("output: {}", result.output_path.display()),
+        format!("requested_frames: {}", result.requested_count),
+        format!("accepted_frames: {}", result.frame_count),
+        format!("attempts: {}", result.attempts),
+        format!("rejected_collision: {}", result.rejected_collisions),
+        format!("rejected_duplicate: {}", result.rejected_duplicates),
+        format!(
+            "rejected_geometry_duplicate: {}",
+            result.rejected_geometry_duplicates
+        ),
+        format!("seed: {}", result.seed),
+        format!("angle_step_deg: {:.6}", result.angle_step_deg),
+        format!(
+            "collision_min_distance: {:.6}",
+            result.collision_min_distance
+        ),
+        format!(
+            "dedup_threshold: {}",
+            result
+                .dedup_threshold
+                .map(|threshold| format!("{:.6}", threshold))
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!("auto_torsions: {}", result.auto_torsions),
+        format!(
+            "auto_include_bonds: {}",
+            bond_list_label(&result.auto_include_bonds)
+        ),
+        format!(
+            "auto_exclude_bonds: {}",
+            bond_list_label(&result.auto_exclude_bonds)
+        ),
+        format!(
+            "auto_include_patterns: {}",
+            gentor_pattern_list_label(&result.auto_include_patterns)
+        ),
+        format!(
+            "auto_exclude_patterns: {}",
+            gentor_pattern_list_label(&result.auto_exclude_patterns)
+        ),
+        format!(
+            "auto_include_atoms: {}",
+            atom_list_label(&result.auto_include_atoms)
+        ),
+        format!(
+            "auto_exclude_atoms: {}",
+            atom_list_label(&result.auto_exclude_atoms)
+        ),
+        format!("rotor_mode: {}", result.rotor_mode.as_str()),
+        format!("torsions: {}", torsions),
+        "frames:".to_string(),
+    ];
+    for record in &result.records {
+        let angles = record
+            .angles_deg
+            .iter()
+            .map(|angle| format!("{:.6}", angle))
+            .collect::<Vec<_>>()
+            .join(",");
+        lines.push(format!(
+            "  frame={} attempt={} signature={} angles_deg={}",
+            record.output_index, record.attempt, record.signature, angles
+        ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn bond_list_label(bonds: &[BondSpec]) -> String {
+    if bonds.is_empty() {
+        "off".to_string()
+    } else {
+        bonds
+            .iter()
+            .map(BondSpec::one_based_label)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+fn atom_list_label(atoms: &[usize]) -> String {
+    if atoms.is_empty() {
+        "off".to_string()
+    } else {
+        atoms
+            .iter()
+            .map(|atom| (atom + 1).to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
+    if options.torsions.is_empty() && !options.auto_torsions {
+        return Err(SayukiError::new(
+            "generate gentor requires at least one --torsion 1-2-3-4 or --auto-torsions",
+        ));
+    }
+    if options.count == 0 {
+        return Err(SayukiError::new("--count must be greater than zero"));
+    }
+    if !options.collision_min_distance.is_finite() || options.collision_min_distance < 0.0 {
+        return Err(SayukiError::new(
+            "--collision-min-distance must be a non-negative number",
+        ));
+    }
+    if let Some(threshold) = options.dedup_threshold {
+        if !threshold.is_finite() || threshold < 0.0 {
+            return Err(SayukiError::new(
+                "--dedup-thresh must be a non-negative number",
+            ));
+        }
+    }
+    let bins = angle_bins(options.angle_step_deg)?;
+    if let Some(max_attempts) = options.max_attempts {
+        if max_attempts < options.count {
+            return Err(SayukiError::new(
+                "--max-attempts must be at least as large as --count",
+            ));
+        }
+    }
+    if bins == 0 {
+        return Err(SayukiError::new("--angle-step produced no angle bins"));
+    }
+    Ok(())
+}
+
+fn gentor_pattern_list_label(patterns: &[GentorBondPattern]) -> String {
+    if patterns.is_empty() {
+        "off".to_string()
+    } else {
+        patterns
+            .iter()
+            .map(GentorBondPattern::label)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+fn validate_torsion_combinations(options: &GentorOptions, torsion_count: usize) -> Result<()> {
+    if torsion_count == 0 {
+        return Err(SayukiError::new(
+            "generate gentor found no torsions; add explicit --torsion entries or check the input geometry",
+        ));
+    }
+    let bins = angle_bins(options.angle_step_deg)?;
+    let mut combinations = 1usize;
+    for _ in 0..torsion_count {
+        combinations = combinations.saturating_mul(bins);
+    }
+    if options.count > combinations {
+        return Err(SayukiError::new(format!(
+            "--count {} exceeds {} unique torsion angle combination(s) from --angle-step {}",
+            options.count, combinations, options.angle_step_deg
+        )));
+    }
+    Ok(())
+}
+
+fn resolve_gentor_torsions(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    options: &GentorOptions,
+) -> Result<Vec<Torsion>> {
+    let mut torsions = options.torsions.clone();
+    if options.auto_torsions {
+        let auto_torsions = detect_rotatable_torsions_from_bonds(frame, bonds, options.rotor_mode)?
+            .into_iter()
+            .filter(|torsion| auto_torsion_passes_bond_filters(frame, torsion, options))
+            .collect::<Vec<_>>();
+        torsions.extend(auto_torsions);
+    }
+    let mut seen = HashSet::new();
+    torsions.retain(|torsion| seen.insert(torsion.atoms()));
+    Ok(torsions)
+}
+
+fn auto_torsion_passes_bond_filters(
+    frame: &Frame,
+    torsion: &Torsion,
+    options: &GentorOptions,
+) -> bool {
+    let central_bond = torsion.central_bond();
+    if !options.auto_include_bonds.is_empty()
+        && !options
+            .auto_include_bonds
+            .iter()
+            .any(|bond| bond == &central_bond)
+    {
+        return false;
+    }
+    if options
+        .auto_exclude_bonds
+        .iter()
+        .any(|bond| bond == &central_bond)
+    {
+        return false;
+    }
+    if !options.auto_include_patterns.is_empty()
+        && !options.auto_include_patterns.iter().any(|pattern| {
+            pattern.matches(
+                &frame.atoms[central_bond.atoms[0]],
+                &frame.atoms[central_bond.atoms[1]],
+            )
+        })
+    {
+        return false;
+    }
+    if options.auto_exclude_patterns.iter().any(|pattern| {
+        pattern.matches(
+            &frame.atoms[central_bond.atoms[0]],
+            &frame.atoms[central_bond.atoms[1]],
+        )
+    }) {
+        return false;
+    }
+    if !options.auto_include_atoms.is_empty()
+        && !central_bond
+            .atoms
+            .iter()
+            .any(|atom| options.auto_include_atoms.contains(atom))
+    {
+        return false;
+    }
+    !central_bond
+        .atoms
+        .iter()
+        .any(|atom| options.auto_exclude_atoms.contains(atom))
+}
+
+pub fn detect_rotatable_torsions(frame: &Frame) -> Result<Vec<Torsion>> {
+    detect_rotatable_torsions_with_mode(frame, RotorMode::Simple)
+}
+
+pub fn detect_rotatable_torsions_with_mode(
+    frame: &Frame,
+    rotor_mode: RotorMode,
+) -> Result<Vec<Torsion>> {
+    let bonds = infer_bonds(frame);
+    detect_rotatable_torsions_from_bonds(frame, &bonds, rotor_mode)
+}
+
+fn detect_rotatable_torsions_from_bonds(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    rotor_mode: RotorMode,
+) -> Result<Vec<Torsion>> {
+    let mut torsions = Vec::new();
+    for b in 0..frame.atoms.len() {
+        if is_hydrogen(&frame.atoms[b]) {
+            continue;
+        }
+        let mut neighbors = bonds[b].iter().copied().collect::<Vec<_>>();
+        neighbors.sort_unstable();
+        for c in neighbors {
+            if b >= c || is_hydrogen(&frame.atoms[c]) {
+                continue;
+            }
+            if connected_without_edge(bonds, b, c, (b, c)) {
+                continue;
+            }
+            if rotor_mode == RotorMode::Chemical
+                && is_chemically_restricted_rotor(frame, bonds, b, c)
+            {
+                continue;
+            }
+            let left = preferred_torsion_endpoint(frame, bonds, b, c);
+            let right = preferred_torsion_endpoint(frame, bonds, c, b);
+            if let (Some(a), Some(d)) = (left, right) {
+                torsions.push(Torsion {
+                    atoms: [a, b, c, d],
+                });
+            }
+        }
+    }
+    Ok(torsions)
+}
+
+fn is_chemically_restricted_rotor(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    left: usize,
+    right: usize,
+) -> bool {
+    is_short_bond(frame, left, right)
+        || is_metal_coordination_bond(frame, left, right)
+        || is_metal_adjacent_coordination_bond(frame, bonds, left, right)
+        || is_acyl_hetero_bond(frame, bonds, left, right)
+        || is_conjugated_bridge(frame, bonds, left, right)
+        || is_biaryl_bond(frame, bonds, left, right)
+        || is_aromatic_boundary_bond(frame, bonds, left, right)
+}
+
+fn is_short_bond(frame: &Frame, left: usize, right: usize) -> bool {
+    let reference =
+        covalent_radius(&frame.atoms[left].symbol) + covalent_radius(&frame.atoms[right].symbol);
+    distance(&frame.atoms[left], &frame.atoms[right]) < reference * SHORT_BOND_RATIO
+}
+
+fn is_metal_coordination_bond(frame: &Frame, left: usize, right: usize) -> bool {
+    is_metal_atom(&frame.atoms[left]) || is_metal_atom(&frame.atoms[right])
+}
+
+fn is_metal_adjacent_coordination_bond(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    left: usize,
+    right: usize,
+) -> bool {
+    is_metal_bound_donor_atom(frame, bonds, left) || is_metal_bound_donor_atom(frame, bonds, right)
+}
+
+fn is_metal_bound_donor_atom(frame: &Frame, bonds: &[HashSet<usize>], atom: usize) -> bool {
+    is_coordination_donor_atom(&frame.atoms[atom])
+        && bonds[atom]
+            .iter()
+            .copied()
+            .any(|neighbor| is_metal_atom(&frame.atoms[neighbor]))
+}
+
+fn is_coordination_donor_atom(atom: &Atom) -> bool {
+    matches!(
+        atom.symbol.trim().to_ascii_uppercase().as_str(),
+        "N" | "O" | "P" | "S"
+    )
+}
+
+fn is_acyl_hetero_bond(frame: &Frame, bonds: &[HashSet<usize>], left: usize, right: usize) -> bool {
+    is_carbonyl_carbon_to_hetero(frame, bonds, left, right)
+        || is_carbonyl_carbon_to_hetero(frame, bonds, right, left)
+}
+
+fn is_carbonyl_carbon_to_hetero(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    carbon: usize,
+    hetero: usize,
+) -> bool {
+    if !is_element(&frame.atoms[carbon], "C") || !is_acyl_hetero_atom(&frame.atoms[hetero]) {
+        return false;
+    }
+    bonds[carbon].iter().copied().any(|neighbor| {
+        neighbor != hetero
+            && is_element(&frame.atoms[neighbor], "O")
+            && distance(&frame.atoms[carbon], &frame.atoms[neighbor]) <= CARBONYL_CO_MAX
+    })
+}
+
+fn is_acyl_hetero_atom(atom: &Atom) -> bool {
+    is_element(atom, "N") || is_element(atom, "O") || is_element(atom, "S")
+}
+
+fn is_conjugated_bridge(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    left: usize,
+    right: usize,
+) -> bool {
+    has_pi_neighbor(frame, bonds, left, right) && has_pi_neighbor(frame, bonds, right, left)
+}
+
+fn is_biaryl_bond(frame: &Frame, bonds: &[HashSet<usize>], left: usize, right: usize) -> bool {
+    is_aromatic_ring_atom(frame, bonds, left) && is_aromatic_ring_atom(frame, bonds, right)
+}
+
+fn is_aromatic_boundary_bond(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    left: usize,
+    right: usize,
+) -> bool {
+    is_aromatic_boundary_direction(frame, bonds, left, right)
+        || is_aromatic_boundary_direction(frame, bonds, right, left)
+}
+
+fn is_aromatic_boundary_direction(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    aromatic: usize,
+    partner: usize,
+) -> bool {
+    if !is_aromatic_ring_atom(frame, bonds, aromatic)
+        || is_aromatic_ring_atom(frame, bonds, partner)
+    {
+        return false;
+    }
+    is_hetero_atom(&frame.atoms[partner]) || has_pi_neighbor(frame, bonds, partner, aromatic)
+}
+
+fn is_aromatic_ring_atom(frame: &Frame, bonds: &[HashSet<usize>], atom: usize) -> bool {
+    if !is_pi_capable_atom(&frame.atoms[atom]) {
+        return false;
+    }
+    let mut neighbors = bonds[atom]
+        .iter()
+        .copied()
+        .filter(|neighbor| {
+            is_pi_capable_atom(&frame.atoms[*neighbor]) && is_pi_like_bond(frame, atom, *neighbor)
+        })
+        .collect::<Vec<_>>();
+    neighbors.sort_unstable();
+
+    for (left_idx, &left) in neighbors.iter().enumerate() {
+        for &right in &neighbors[(left_idx + 1)..] {
+            if let Some(path_len) = shortest_path_without_atom(bonds, left, right, atom) {
+                let ring_size = path_len + 2;
+                if (5..=6).contains(&ring_size) {
+                    return true;
+                }
+            }
+        }
+    }
+    is_loose_aromatic_ring_atom(frame, bonds, atom)
+}
+
+fn is_loose_aromatic_ring_atom(frame: &Frame, bonds: &[HashSet<usize>], atom: usize) -> bool {
+    let mut neighbors = bonds[atom]
+        .iter()
+        .copied()
+        .filter(|neighbor| {
+            is_pi_capable_atom(&frame.atoms[*neighbor])
+                && is_loose_aromatic_candidate_bond(frame, atom, *neighbor)
+        })
+        .collect::<Vec<_>>();
+    neighbors.sort_unstable();
+
+    for (left_idx, &left) in neighbors.iter().enumerate() {
+        for &right in &neighbors[(left_idx + 1)..] {
+            if !is_pi_like_bond(frame, atom, left) && !is_pi_like_bond(frame, atom, right) {
+                continue;
+            }
+            if path_supports_loose_aromatic_ring(frame, bonds, left, right, atom) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_loose_aromatic_candidate_bond(frame: &Frame, left: usize, right: usize) -> bool {
+    let reference =
+        covalent_radius(&frame.atoms[left].symbol) + covalent_radius(&frame.atoms[right].symbol);
+    distance(&frame.atoms[left], &frame.atoms[right]) < reference * AROMATIC_LOOSE_BOND_RATIO
+}
+
+fn path_supports_loose_aromatic_ring(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    start: usize,
+    target: usize,
+    excluded_atom: usize,
+) -> bool {
+    let mut visited = vec![[false; 2]; bonds.len()];
+    let mut queue = VecDeque::new();
+    visited[excluded_atom] = [true; 2];
+    visited[start][0] = true;
+    queue.push_back((start, 0usize, false));
+    while let Some((atom, depth, has_strict_pi_bond)) = queue.pop_front() {
+        if atom == target {
+            let ring_size = depth + 2;
+            if (5..=6).contains(&ring_size) && has_strict_pi_bond {
+                return true;
+            }
+            continue;
+        }
+        for &next in &bonds[atom] {
+            if !is_pi_capable_atom(&frame.atoms[next])
+                || !is_loose_aromatic_candidate_bond(frame, atom, next)
+            {
+                continue;
+            }
+            let next_has_strict = has_strict_pi_bond || is_pi_like_bond(frame, atom, next);
+            let state = usize::from(next_has_strict);
+            if visited[next][state] {
+                continue;
+            }
+            visited[next][state] = true;
+            queue.push_back((next, depth + 1, next_has_strict));
+        }
+    }
+    false
+}
+
+fn is_pi_like_bond(frame: &Frame, left: usize, right: usize) -> bool {
+    let reference =
+        covalent_radius(&frame.atoms[left].symbol) + covalent_radius(&frame.atoms[right].symbol);
+    distance(&frame.atoms[left], &frame.atoms[right]) < reference * AROMATIC_BOND_RATIO
+}
+
+fn has_pi_neighbor(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    center: usize,
+    excluded: usize,
+) -> bool {
+    bonds[center].iter().copied().any(|neighbor| {
+        neighbor != excluded
+            && !is_hydrogen(&frame.atoms[neighbor])
+            && is_short_bond(frame, center, neighbor)
+    })
+}
+
+fn preferred_torsion_endpoint(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    center: usize,
+    excluded: usize,
+) -> Option<usize> {
+    let mut candidates = bonds[center]
+        .iter()
+        .copied()
+        .filter(|idx| *idx != excluded)
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|idx| {
+        (
+            is_hydrogen(&frame.atoms[*idx]),
+            usize::MAX - bonds[*idx].len(),
+            *idx,
+        )
+    });
+    candidates.first().copied()
+}
+
+fn validate_torsions(frame: &Frame, torsions: &[Torsion]) -> Result<()> {
+    for torsion in torsions {
+        for index in torsion.atoms {
+            if index >= frame.atoms.len() {
+                return Err(SayukiError::new(format!(
+                    "torsion {} references atom {}, but input has only {} atom(s)",
+                    torsion.one_based_label(),
+                    index + 1,
+                    frame.atoms.len()
+                )));
+            }
+        }
+        let axis = vector_between(
+            &frame.atoms[torsion.atoms[1]],
+            &frame.atoms[torsion.atoms[2]],
+        );
+        if norm(axis) < AXIS_EPSILON {
+            return Err(SayukiError::new(format!(
+                "torsion {} has a zero-length central axis",
+                torsion.one_based_label()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_bond_specs(frame: &Frame, bonds: &[BondSpec], label: &str) -> Result<()> {
+    for bond in bonds {
+        for index in bond.atoms {
+            if index >= frame.atoms.len() {
+                return Err(SayukiError::new(format!(
+                    "{} references atom {}, but input has only {} atom(s)",
+                    label,
+                    index + 1,
+                    frame.atoms.len()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_atom_indices(frame: &Frame, atoms: &[usize], label: &str) -> Result<()> {
+    for index in atoms {
+        if *index >= frame.atoms.len() {
+            return Err(SayukiError::new(format!(
+                "{} references atom {}, but input has only {} atom(s)",
+                label,
+                index + 1,
+                frame.atoms.len()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn angle_bins(angle_step_deg: f64) -> Result<usize> {
+    if !angle_step_deg.is_finite() || angle_step_deg <= 0.0 || angle_step_deg > 360.0 {
+        return Err(SayukiError::new(
+            "--angle-step must be a number in the range (0, 360]",
+        ));
+    }
+    let bins = (360.0 / angle_step_deg).round();
+    if bins < 1.0 || (bins * angle_step_deg - 360.0).abs() > 1.0e-6 {
+        return Err(SayukiError::new(
+            "--angle-step must divide 360 degrees exactly, e.g. 60, 90, 120, or 180",
+        ));
+    }
+    Ok(bins as usize)
+}
+
+fn gentor_comment(
+    index: usize,
+    options: &GentorOptions,
+    torsions: &[Torsion],
+    angles_deg: &[f64],
+    base: &Frame,
+) -> String {
+    let torsions = torsions
+        .iter()
+        .map(Torsion::one_based_label)
+        .collect::<Vec<_>>()
+        .join(",");
+    let angles = angles_deg
+        .iter()
+        .map(|angle| format!("{:.6}", angle))
+        .collect::<Vec<_>>()
+        .join(",");
+    let spin_prefix = base
+        .charge
+        .zip(base.multiplicity)
+        .map(|(charge, multiplicity)| format!("{} {} ", charge, multiplicity))
+        .unwrap_or_default();
+    let original_comment = if base.comment.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            " original_comment='{}'",
+            base.comment.trim().replace('\'', "\\'")
+        )
+    };
+    let dedup_comment = options
+        .dedup_threshold
+        .map(|threshold| format!(" gentor_dedup_thresh={:.6}", threshold))
+        .unwrap_or_default();
+    let include_comment = if options.auto_include_bonds.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_include_bonds='{}'",
+            options
+                .auto_include_bonds
+                .iter()
+                .map(BondSpec::one_based_label)
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    let exclude_comment = if options.auto_exclude_bonds.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_exclude_bonds='{}'",
+            options
+                .auto_exclude_bonds
+                .iter()
+                .map(BondSpec::one_based_label)
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    let include_pattern_comment = if options.auto_include_patterns.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_include_patterns='{}'",
+            gentor_pattern_list_label(&options.auto_include_patterns)
+        )
+    };
+    let exclude_pattern_comment = if options.auto_exclude_patterns.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_exclude_patterns='{}'",
+            gentor_pattern_list_label(&options.auto_exclude_patterns)
+        )
+    };
+    let include_atoms_comment = if options.auto_include_atoms.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_include_atoms='{}'",
+            atom_list_label(&options.auto_include_atoms)
+        )
+    };
+    let exclude_atoms_comment = if options.auto_exclude_atoms.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_exclude_atoms='{}'",
+            atom_list_label(&options.auto_exclude_atoms)
+        )
+    };
+    format!(
+        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}{}{}{}{}{}{}",
+        spin_prefix,
+        index,
+        options.seed,
+        options.angle_step_deg,
+        options.collision_min_distance,
+        options.rotor_mode.as_str(),
+        torsions,
+        angles,
+        dedup_comment,
+        include_comment,
+        exclude_comment,
+        include_pattern_comment,
+        exclude_pattern_comment,
+        include_atoms_comment,
+        exclude_atoms_comment,
+        original_comment
+    )
+}
