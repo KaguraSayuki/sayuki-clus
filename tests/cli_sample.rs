@@ -307,7 +307,7 @@ fn cli_sample_generates_crest_constraint_helper() {
     assert!(status.success());
     let generated = fs::read_to_string(workdir.join("crest-constraints.inp")).unwrap();
     assert!(generated.contains("$comment"));
-    assert!(generated.contains("$fix\n   atoms: 1-2\n$end"));
+    assert!(generated.contains("$fix\n   atoms: 1,2\n$end"));
     assert!(generated.contains("$constrain\n   force constant=0.7\n   atoms: 3,4\n$end"));
     assert!(generated.contains("$wall\n   potential=logfermi\n   sphere: auto, all\n$end"));
     assert!(generated.contains("$cma\n$end"));

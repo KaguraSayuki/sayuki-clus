@@ -378,7 +378,9 @@ fn normalize_crest_atom_list(raw: &str, label: &str) -> Result<String> {
                     label, token
                 )));
             }
-            tokens.push(format!("{}-{}", start, end));
+            for index in start..=end {
+                tokens.push(index.to_string());
+            }
         } else {
             tokens.push(parse_positive_atom_index(token, label)?.to_string());
         }
@@ -1070,9 +1072,9 @@ mod tests {
             Some(PathBuf::from("work/crest-constraints.inp"))
         );
         let generated = plan.crest_cinp_generated.as_ref().unwrap();
-        assert!(generated.contains("$fix\n   atoms: 1-2\n$end"));
+        assert!(generated.contains("$fix\n   atoms: 1,2\n$end"));
         assert!(generated.contains("$constrain\n   force constant=0.7\n   atoms: 3,4\n$end"));
-        assert!(generated.contains("$wall\n   potential=logfermi\n   sphere: auto, 1-4\n$end"));
+        assert!(generated.contains("$wall\n   potential=logfermi\n   sphere: auto, 1,2,3,4\n$end"));
         assert!(generated.contains("$cma\n$end"));
     }
 

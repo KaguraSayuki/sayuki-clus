@@ -1,6 +1,6 @@
 # 服务器验证手册
 
-更新日期：2026-06-10。
+更新日期：2026-06-11。
 
 目标是在没有 Rust 环境的服务器上确认 release binary、fake backend、真实 xTB、
 真实 CREST 和真实 ASE 流程可用。`sayuki` 服务器已经完成 release 安装 smoke、
@@ -25,6 +25,7 @@ ASE CPU-only conda smoke 也已通过。
 - [x] 在服务器运行真实 Gaussian optfreq + ORCA single-point + `thermo combine`
   标准路线 smoke。
 - [x] 在服务器运行真实 CREST sampling smoke。
+- [x] 在服务器运行真实 CREST 3 TOML passthrough + `--crest-cinp` smoke。
 - [x] 在服务器运行真实 ASE smoke。
 
 ## `sayuki` 验证记录
@@ -64,6 +65,7 @@ xTB: 6.7.1, Slurm job 669, 6/6 frames completed
 ORCA: 6.1.1, Slurm jobs 677 and 679, opt/freq 2/2 frames completed
 Gaussian: 16 C.02, Slurm job 681, SP 2/2 frames completed
 CREST: 3.0.2, Slurm job 683, sample 11 frames -> cluster 8 frames
+CREST TOML+cinp: Slurm job 715, sample 8 frames -> cluster 7 frames
 Standard route: Gaussian optfreq job 705, ORCA final SP job 708, thermo combine
 Open Babel: 3.1.1 executable found, --gen3d hung during dopamine input prep
 ASE: 3.28.0 in conda env sayukiclus-ase-cpu, CPU-only smoke passed
@@ -75,6 +77,7 @@ ASE: 3.28.0 in conda env sayukiclus-ase-cpu, CPU-only smoke passed
 ~/sayukiclus-runs/dopamine-prod-20260610-114104
 ~/sayukiclus-runs/dopamine-crest-prod-20260610-143915
 ~/sayukiclus-runs/ase-cpu-smoke-20260610-181426
+~/Work/sayukiclus-runs/crest-toml-cinp-fix-smoke-20260611-102643
 ```
 
 关键产物：
@@ -118,6 +121,19 @@ CREST sampling:
   Slurm job 683: COMPLETED, 00:12:08, exit 0:0
   outputs/sampled.crest.xyz: 11 frames
   outputs/cluster.crest.xyz: 8 frames
+
+CREST TOML + --crest-cinp smoke:
+  binary: dev build installed as ~/.local/bin/sayukiclus 0.3.0-alpha.1
+  work root: ~/Work/sayukiclus-runs/crest-toml-cinp-fix-smoke-20260611-102643
+  command includes: --crest-input crest-smoke.toml --crest-cinp fix-constraints.inp
+  cinp block: $fix atoms: 20,21
+  Slurm job 715: COMPLETED, 00:00:07, exit 0:0, 4 CPUs
+  outputs/sampled.toml-cinp-fix.xyz: 8 frames
+  outputs/cluster.toml-cinp-fix.xyz: 7 frames
+  note: CREST 3.0.2 on sayuki accepts $fix via --cinp. In dry parse tests,
+        $constrain and $wall blocks passed through --cinp triggered CREST
+        internal allocation errors or segfaults before any SayukiClus
+        collection step.
 
 CREST-seeded production chain:
   xTB job 684: 8/8 ok

@@ -1,6 +1,6 @@
 # Server Validation Guide
 
-Updated: 2026-06-10.
+Updated: 2026-06-11.
 
 The goal is to validate release binaries, fake backends, real xTB, real CREST,
 and real ASE workflows on servers. The `sayuki` server has passed release
@@ -26,6 +26,7 @@ reproduction run, and the ASE CPU-only conda smoke has also passed.
 - [x] Run real Gaussian optfreq + ORCA single-point + `thermo combine`
   standard-route smoke on a server.
 - [x] Run real CREST sampling smoke on a server.
+- [x] Run real CREST 3 TOML passthrough + `--crest-cinp` smoke on a server.
 - [x] Run real ASE smoke on a server.
 
 ## `sayuki` Validation Record
@@ -45,6 +46,8 @@ CREST/gentor reproduction smoke root:
   ~/sayukiclus-runs/dopamine-crest-prod-20260610-143915
 ASE CPU smoke root:
   ~/sayukiclus-runs/ase-cpu-smoke-20260610-181426
+CREST TOML+cinp smoke root:
+  ~/Work/sayukiclus-runs/crest-toml-cinp-fix-smoke-20260611-102643
 ```
 
 Real backend results:
@@ -54,6 +57,7 @@ xTB: 6.7.1, Slurm job 669, 6/6 frames completed
 ORCA: 6.1.1, Slurm jobs 677 and 679, opt/freq 2/2 frames completed
 Gaussian: 16 C.02, Slurm job 681, SP 2/2 frames completed
 CREST: 3.0.2, Slurm job 683, sample 11 frames -> cluster 8 frames
+CREST TOML+cinp: Slurm job 715, sample 8 frames -> cluster 7 frames
 Standard route: Gaussian optfreq job 705, ORCA final SP job 708, thermo combine
 Open Babel: 3.1.1 executable found, --gen3d hung during dopamine input prep
 ASE: 3.28.0 in conda env sayukiclus-ase-cpu, CPU-only smoke passed
@@ -63,6 +67,18 @@ CREST-seeded dopamine follow-up:
 
 ```text
 Molclus gentor reproduction: 9-frame dopamine traj.xyz, SayukiClus fake-read 9/9 ok
+CREST TOML + --crest-cinp smoke:
+  binary: dev build installed as ~/.local/bin/sayukiclus 0.3.0-alpha.1
+  work root: ~/Work/sayukiclus-runs/crest-toml-cinp-fix-smoke-20260611-102643
+  command includes: --crest-input crest-smoke.toml --crest-cinp fix-constraints.inp
+  cinp block: $fix atoms: 20,21
+  Slurm job 715: COMPLETED, 00:00:07, exit 0:0, 4 CPUs
+  outputs/sampled.toml-cinp-fix.xyz: 8 frames
+  outputs/cluster.toml-cinp-fix.xyz: 7 frames
+  note: CREST 3.0.2 on sayuki accepts $fix via --cinp. In dry parse tests,
+        $constrain and $wall blocks passed through --cinp triggered CREST
+        internal allocation errors or segfaults before any SayukiClus
+        collection step.
 xTB: Slurm job 684, 8/8 frames completed
 ORCA: Slurm jobs 692 and 698, opt 6/6 and freq 4/4 frames completed
 thermo qRRHO: outputs/isomers.free-energy.xyz, 4 frames

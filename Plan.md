@@ -241,10 +241,14 @@ sayukiclus stage collect gaussian-optfreq
 
 ### CREST / CREGEN
 
-- [ ] 真实 CREST 3 TOML passthrough smoke。
-- [ ] 真实 `--crest-cinp` constraint smoke。
+- [x] 真实 CREST 3 TOML passthrough smoke。
+- [x] 真实 `--crest-cinp` constraint smoke。
 - [x] 二面角 PCA + k-Means report helper。
 - [x] 自动 constraint 生成和 wall-potential helper。
+  - 2026-06-11 `sayuki` / CREST 3.0.2 实测：TOML passthrough +
+    外部 `$fix` `--crest-cinp` smoke 通过；`$constrain`/`$wall` 经
+    CREST `--cinp` 在 `-dry` parse 阶段触发 CREST 3.0.2 内部分配错误或
+    segfault，暂按站点兼容性风险记录。
 - [ ] 不原生重写 CREST iMTD-GC。
 
 ### Molclus Generator

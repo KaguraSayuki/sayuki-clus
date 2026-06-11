@@ -201,7 +201,10 @@ sayukiclus sample \
 `--crest-input` 和 `--crest-cinp` 会把文件复制到 sample 工作目录。
 `--crest-fix-atoms`、`--crest-constrain-atoms`、`--crest-wall` 和
 `--crest-cma` 生成的 xTB-style block 会追加到复制后的 `--cinp` 文件；没有
-手写文件时会创建 `crest-constraints.inp`。
+手写文件时会创建 `crest-constraints.inp`。SayukiClus 接受 `1-4` 这样的 atom
+range，但写入 CREST constraint 文件前会展开成逗号列表，以避开 `sayuki` 上
+CREST 3.0.2 的 parser 兼容性问题。`$constrain` 和 `$wall` helper 在正式生产前
+建议先用目标 CREST 版本做小体系 `--dry-run` 或服务器 smoke。
 
 ## ASE-MD Sampling
 

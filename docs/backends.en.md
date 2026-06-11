@@ -220,7 +220,12 @@ Collection targets:
 `--crest-input` and `--crest-cinp` copy files into the sample work directory.
 Generated `--crest-fix-atoms`, `--crest-constrain-atoms`, `--crest-wall`, and
 `--crest-cma` helpers append xTB-style blocks to the copied `--cinp` file, or
-create `crest-constraints.inp` when no hand-written file is provided.
+create `crest-constraints.inp` when no hand-written file is provided. Atom
+ranges such as `1-4` are accepted at the SayukiClus layer and expanded to comma
+lists before writing the CREST constraint file, which avoids a CREST 3.0.2
+parser issue seen on `sayuki`. Validate `$constrain` and `$wall` helper blocks
+with a small `--dry-run` or server smoke on the target CREST build before
+production use.
 
 ## ASE-MD Sampling
 
