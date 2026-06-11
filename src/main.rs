@@ -4,6 +4,7 @@ use crate::cli::commands::generate::cmd_generate;
 use crate::cli::commands::isostat::cmd_isostat;
 use crate::cli::commands::run::cmd_run;
 use crate::cli::commands::sample::cmd_sample;
+use crate::cli::commands::thermo::cmd_thermo;
 use crate::cli::commands::utility::{cmd_inspect, cmd_run_worker};
 use crate::cli::commands::workflow::cmd_workflow;
 use crate::cli::commands::writers::{cmd_init, cmd_project, cmd_recipe, cmd_script};
@@ -45,10 +46,9 @@ use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleEngine, SampleOptions,
 };
 use sayuki_clus::thermo::{
-    combine_sp_thermo, import_thermo_table, parse_thermo_engine, parse_thermo_model,
-    parse_thermo_standard_state_setting, run_thermo, run_thermo_ensemble,
-    thermo_ensemble_report_text, ThermoCombineOptions, ThermoEnsembleOptions, ThermoImportOptions,
-    ThermoOptions, ThermoStandardState,
+    parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state_setting,
+    ThermoCombineOptions, ThermoEnsembleOptions, ThermoImportOptions, ThermoOptions,
+    ThermoStandardState,
 };
 use sayuki_clus::{Result, SayukiError};
 use std::collections::BTreeSet;
@@ -1572,7 +1572,7 @@ pub(crate) fn parse_generate_args(args: &[String]) -> Result<(GenerateCommand, b
     }
 }
 
-enum ThermoCommand {
+pub(crate) enum ThermoCommand {
     Compute(ThermoOptions),
     Import(ThermoImportOptions),
     Combine(ThermoCombineOptions),
@@ -1730,7 +1730,7 @@ fn parse_thermo_ensemble_args(args: &[String]) -> Result<(ThermoEnsembleOptions,
     Ok((options, quiet))
 }
 
-fn parse_thermo_args(args: &[String]) -> Result<(ThermoCommand, bool)> {
+pub(crate) fn parse_thermo_args(args: &[String]) -> Result<(ThermoCommand, bool)> {
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
         print_thermo_help();
         std::process::exit(0);
@@ -2200,184 +2200,6 @@ fn stage_retry(stage: &ProjectStage, config: &str, retry_failed: bool) -> Result
         args.push("--scheduler-submit".to_string());
     }
     cmd_workflow(&args)
-}
-
-fn cmd_thermo(args: &[String]) -> Result<()> {
-    let (command, quiet) = parse_thermo_args(args)?;
-    match command {
-        ThermoCommand::Compute(options) => {
-            let result = run_thermo(&options)?;
-            if !quiet {
-                let standard_state = match options.standard_state {
-                    ThermoStandardState::Gas => "gas".to_string(),
-                    ThermoStandardState::Molar => {
-                        format!("{:.6} M", options.concentration_molar)
-                    }
-                };
-                println!(
-                    "Thermo source: {} {}, frames={}, T={} K, P={} atm, standard_state={}",
-                    options.engine.label(),
-                    options.model.label(),
-                    result.frame_count,
-                    options.temperature,
-                    options.pressure_atm,
-                    standard_state
-                );
-                for frame in &result.frames {
-                    println!(
-                        "Frame {}: G={:.12} H={:.12} Gcorr={:.12} ZPE={:.12} S={:.6} imag_freqs={} from {}",
-                        frame.index,
-                        frame.properties.g_hartree,
-                        frame.properties.h_hartree,
-                        frame.properties.g_correction_hartree,
-                        frame.properties.zpe_hartree,
-                        frame.properties.entropy_j_mol_k,
-                        frame.properties.imaginary_frequency_count,
-                        frame.log_path.display()
-                    );
-                }
-                if result.dry_run {
-                    println!(
-                        "Dry run only; thermo output would write {}",
-                        result.output_path.display()
-                    );
-                } else {
-                    println!("Wrote {}", result.output_path.display());
-                }
-            }
-        }
-        ThermoCommand::Import(options) => {
-            let result = import_thermo_table(&options)?;
-            if !quiet {
-                println!(
-                    "Thermo import: table={}, frames={}, energy_key={}",
-                    result.table_path.display(),
-                    result.frame_count,
-                    result.energy_key
-                );
-                if let Some(key) = &result.align_by {
-                    println!("Alignment: {key}");
-                }
-                for frame in &result.frames {
-                    if let Some(id) = &frame.alignment_id {
-                        println!(
-                            "Frame {} [{}]: {}={:.12}",
-                            frame.index, id, result.energy_key, frame.value_hartree
-                        );
-                    } else {
-                        println!(
-                            "Frame {}: {}={:.12}",
-                            frame.index, result.energy_key, frame.value_hartree
-                        );
-                    }
-                }
-                if result.dry_run {
-                    println!(
-                        "Dry run only; thermo import output would write {}",
-                        result.output_path.display()
-                    );
-                } else {
-                    println!("Wrote {}", result.output_path.display());
-                }
-            }
-        }
-        ThermoCommand::Combine(options) => {
-            let result = combine_sp_thermo(&options)?;
-            if !quiet {
-                println!(
-                    "Thermo combine: input={}, corrections={}, frames={}, {}={}+{}",
-                    result.input_path.display(),
-                    result.correction_path.display(),
-                    result.frame_count,
-                    result.output_key,
-                    result.sp_energy_key,
-                    result.correction_key
-                );
-                if let Some(key) = &result.align_by {
-                    println!("Alignment: {key}");
-                }
-                for frame in &result.frames {
-                    if let Some(id) = &frame.alignment_id {
-                        println!(
-                            "Frame {} [{} <- {}]: {}={:.12} {}={:.12} {}={:.12}",
-                            frame.index,
-                            id,
-                            frame.correction_index,
-                            result.sp_energy_key,
-                            frame.sp_energy_hartree,
-                            result.correction_key,
-                            frame.correction_hartree,
-                            result.output_key,
-                            frame.value_hartree
-                        );
-                    } else {
-                        println!(
-                            "Frame {}: {}={:.12} {}={:.12} {}={:.12}",
-                            frame.index,
-                            result.sp_energy_key,
-                            frame.sp_energy_hartree,
-                            result.correction_key,
-                            frame.correction_hartree,
-                            result.output_key,
-                            frame.value_hartree
-                        );
-                    }
-                }
-                if result.dry_run {
-                    println!(
-                        "Dry run only; thermo combine output would write {}",
-                        result.output_path.display()
-                    );
-                } else {
-                    println!("Wrote {}", result.output_path.display());
-                }
-            }
-        }
-        ThermoCommand::Ensemble(options) => {
-            let result = run_thermo_ensemble(&options)?;
-            if !quiet {
-                if result.dry_run {
-                    println!(
-                        "Thermo ensemble: input={}, energy_key={}, T={} K",
-                        result.input_path.display(),
-                        result.energy_key,
-                        result.temperature
-                    );
-                    if let Some(report_path) = &result.report_path {
-                        println!(
-                            "Dry run only; ensemble report would write {}",
-                            report_path.display()
-                        );
-                    } else {
-                        println!("Dry run only; ensemble report would print to stdout");
-                    }
-                } else if let Some(report_path) = &result.report_path {
-                    println!(
-                        "Thermo ensemble: input={}, frames={}, energy_key={}, T={} K",
-                        result.input_path.display(),
-                        result.frame_count,
-                        result.energy_key,
-                        result.temperature
-                    );
-                    if let (Some(index), Some(energy)) =
-                        (result.min_frame_index, result.min_energy_hartree)
-                    {
-                        println!(
-                            "Minimum: frame {} {}={:.12}",
-                            index, result.energy_key, energy
-                        );
-                    }
-                    if let Some(value) = result.ensemble_free_energy_hartree {
-                        println!("Ensemble free energy: {:.12}", value);
-                    }
-                    println!("Wrote {}", report_path.display());
-                } else {
-                    println!("{}", thermo_ensemble_report_text(&result));
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 fn doctor_check(

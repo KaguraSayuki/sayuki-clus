@@ -49,7 +49,7 @@ into a thin binary entrypoint plus `src/cli/` modules.
   - [x] `run`.
   - [x] `workflow`.
   - [x] `generate`.
-  - [ ] `thermo`.
+  - [x] `thermo`.
   - [ ] `doctor`.
 - [ ] Move workflow/stage/project command handling out of `main.rs`.
 - [ ] Move project doctor checks out of `main.rs` into a focused module.
