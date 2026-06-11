@@ -6,8 +6,9 @@ use sayuki_clus::generate::{
     genmer_report_text, gentor_report_text, parse_bond_spec, parse_genmer_distance_window_spec,
     parse_genmer_fixed_fragment_spec, parse_genmer_pair_distance_spec,
     parse_genmer_pair_distance_window_spec, parse_genmer_placement_center_spec,
-    parse_gentor_atom_spec, parse_gentor_bond_pattern_spec, parse_torsion_spec, run_genmer,
-    run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
+    parse_genmer_placement_centers_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
+    parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions,
+    GentorOptions, RotorMode,
 };
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
@@ -192,6 +193,7 @@ fn print_genmer_help() {
             "      --host-guest-centroid-min-distance <A> Require each guest centroid to stay at least this far from the fixed host centroid(s)\n",
             "      --host-guest-centroid-max-distance <A> Require each guest centroid to come within this distance of the fixed host centroid(s)\n",
             "      --host-guest-centroid-window <A-B> Allow each guest centroid in any repeated host centroid window\n",
+            "      --host-guest-center <X,Y,Z> Add an explicit host/guest centroid region center; repeat for multiple centers\n",
             "      --host-guest-hosts <I,J>    Only selected fixed fragment types count as host(s)\n",
             "      --host-guest-guests <I,J>   Only selected non-fixed fragment types are constrained as guests\n",
             "      --pair-min-distance <I-J:A> Require each fragment-type pair instance to stay at least A apart\n",
@@ -2343,6 +2345,22 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                     "--host-guest-centroid-window",
                 )?)?,
             ),
+            "--host-guest-center"
+            | "--host-guest-centers"
+            | "--host-guest-region-center"
+            | "--host-guest-region-centers"
+            | "--guest-center"
+            | "--guest-centers"
+            | "--region-center"
+            | "--region-centers" => {
+                options
+                    .host_guest_centers
+                    .extend(parse_genmer_placement_centers_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-center",
+                    )?)?)
+            }
             "--host-guest-hosts"
             | "--host-guest-host"
             | "--host-guest-host-fragments"
@@ -3405,9 +3423,10 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                 if result.host_guest_centroid_min_distance.is_some()
                     || result.host_guest_centroid_max_distance.is_some()
                     || !result.host_guest_centroid_distance_windows.is_empty()
+                    || !result.host_guest_centers.is_empty()
                 {
                     println!(
-                        "Host-guest centroid distance: min={}, max={}, windows={}",
+                        "Host-guest centroid distance: min={}, max={}, windows={}, centers={}",
                         result
                             .host_guest_centroid_min_distance
                             .map(|distance| distance.to_string())
@@ -3416,7 +3435,8 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                             .host_guest_centroid_max_distance
                             .map(|distance| distance.to_string())
                             .unwrap_or_else(|| "off".to_string()),
-                        result.host_guest_centroid_distance_windows.len()
+                        result.host_guest_centroid_distance_windows.len(),
+                        result.host_guest_centers.len()
                     );
                 }
                 if !result.host_guest_host_fragments.is_empty()

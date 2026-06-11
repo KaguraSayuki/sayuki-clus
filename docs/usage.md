@@ -63,14 +63,15 @@ sayukiclus generate genmer \
 ```
 
 Complex coordination / complete SMARTS-level aromatic and rotor edge cases, richer
-host/guest region expressions, and internal-symmetry/isomorphism assembly
+host/guest axis/plane regions, and internal-symmetry/isomorphism assembly
 deduplication are still separate future work. For host/guest or other selected
 fragment pairs, `genmer` can already keep one or more single-copy fragments
 fixed, use an explicit placement center, place guests in a centroid shell,
 select which fixed hosts and non-fixed guests participate in host/guest rules,
-and constrain nearest atom-atom or centroid distances, including repeated
-host/guest atom-contact, host/guest centroid, and pair windows for discrete
-multi-region rules. `--dedup-mode
+add repeated `--host-guest-center X,Y,Z` points for multi-center centroid
+regions, and constrain nearest atom-atom or centroid distances, including
+repeated host/guest atom-contact, host/guest centroid, and pair windows for
+discrete multi-region rules. `--dedup-mode
 centroid` compares fragment-centroid topology when rigid-fragment orientation
 should not create a distinct seed.
 

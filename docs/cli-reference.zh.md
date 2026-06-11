@@ -301,8 +301,10 @@ fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host
 和 `--host-guest-max-distance` 还可以按每个 guest copy 到任一 fixed host 的最近原子距离筛选。
 `--host-guest-distance-window` 可重复传入多个允许 host 接触壳层。
 `--host-guest-centroid-min-distance`、`--host-guest-centroid-max-distance` 和
-`--host-guest-centroid-window` 则按 guest 片段质心到指定 fixed-host 质心的距离筛选，
-适合粗粒度 host 壳层、cavity 或 binding-site 区域。`--host-guest-hosts` 和
+`--host-guest-centroid-window` 则按 guest 片段质心到指定 fixed-host 质心或显式
+`--host-guest-center` 点的距离筛选，适合粗粒度 host 壳层、cavity 或 binding-site
+区域。`--host-guest-center` 可重复；每个 guest 质心只需命中任一 host-derived 或
+显式中心。`--host-guest-hosts` 和
 `--host-guest-guests` 可把这些 host/guest 规则收窄到指定 fixed-host 或
 non-fixed-guest fragment type。`--pair-min-distance` 和 `--pair-max-distance` 可把同样的最近距离窗口推广到任意
 fragment-type pair，例如 `1-2:3.5`。`--pair-centroid-min-distance` 和
@@ -343,9 +345,10 @@ sayukiclus generate genmer \
 | `--host-guest-min-distance <A>`, `--host-min-distance` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离下限；需要至少一个 fixed fragment。 | 允许全局 `--min-distance` 较松，但避免 guest 插入 host 表面以内。 |
 | `--host-guest-max-distance <A>`, `--host-max-distance` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离上限；需要至少一个 fixed fragment。 | 希望 guest 保持接触范围，而不是只落在质心球壳内。 |
 | `--host-guest-distance-window <A-B>`, `--host-guest-window` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离允许窗口；可重复传入多个允许壳层。 | 不逐个指定 fragment pair，也能让 guest 落在多个 host 接触范围之一。 |
-| `--host-guest-centroid-min-distance <A>`, `--host-centroid-min-distance` | 关闭 | guest 片段质心到任一指定 fixed-host 质心的距离下限；需要至少一个 fixed fragment。 | 避免 guest 中心进入 host 核心或排除区域。 |
-| `--host-guest-centroid-max-distance <A>`, `--host-centroid-max-distance` | 关闭 | guest 片段质心到任一指定 fixed-host 质心的距离上限；需要至少一个 fixed fragment。 | 让 guest 中心保持在粗粒度壳层、cavity 或 binding region 内。 |
+| `--host-guest-centroid-min-distance <A>`, `--host-centroid-min-distance` | 关闭 | guest 片段质心到任一指定 fixed-host 质心或显式 host/guest center 的距离下限。 | 避免 guest 中心进入 host 核心或排除区域。 |
+| `--host-guest-centroid-max-distance <A>`, `--host-centroid-max-distance` | 关闭 | guest 片段质心到任一指定 fixed-host 质心或显式 host/guest center 的距离上限。 | 让 guest 中心保持在粗粒度壳层、cavity 或 binding region 内。 |
 | `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | 关闭 | host/guest 质心距离允许窗口；可重复传入多个粗粒度允许区域。 | 后端 cleanup 前先把 guest 种子限制在多个 host 区域之一。 |
+| `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | 关闭 | 增加显式质心区域中心；可重复或传多个三元组。质心规则会同时使用这些中心和 fixed-host 质心，且显式中心可在没有 fixed host 时使用。 | 围绕多个已知 cavity、pocket 或网格点生成 guest。 |
 | `--host-guest-hosts <I,J>` | 全部 fixed fragments | 只让指定 fixed fragment type 参与 host/guest 距离规则。 | 固定了多个 host 组分，但只有其中一部分应定义接触窗口时使用。 |
 | `--host-guest-guests <I,J>` | 全部 non-fixed fragments | 只约束指定非固定 fragment type。 | 让溶剂或旁观片段不参与某个 host/guest 接触规则。 |
 | `--pair-min-distance <I-J:A>`, `--fragment-pair-min-distance` | 关闭 | fragment type `I` 和 `J` 的最近原子距离下限；可重复，也可传逗号分隔列表。 | 只收紧某一类 fragment pair，而不把全局 `--min-distance` 设得过严。 |

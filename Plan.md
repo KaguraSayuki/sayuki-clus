@@ -294,7 +294,7 @@ sayukiclus stage collect gaussian-optfreq
     `--pair-centroid-max-distance` 约束任意两类 fragment copy 之间的质心距离。
   - [x] 第一版显式 pair 多区域窗口：`--pair-distance-window` /
     `--pair-centroid-window` 允许同一 fragment-type pair 有多个离散距离区域。
-  - [ ] 多中心 host/guest region centers：允许 guest 片段落入多个显式中心或
+  - [x] 多中心 host/guest region centers：允许 guest 片段落入多个显式中心或
     host-derived center 的任一区域。
   - [ ] host/guest axis/plane regions：支持围绕 host 轴向、平面一侧或投影距离的
     第一版区域筛选。

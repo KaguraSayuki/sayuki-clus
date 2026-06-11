@@ -1,8 +1,9 @@
 use crate::generate::{
     parse_bond_spec, parse_genmer_distance_window_spec, parse_genmer_fixed_fragment_spec,
     parse_genmer_pair_distance_spec, parse_genmer_pair_distance_window_spec,
-    parse_genmer_placement_center_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
-    parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
+    parse_genmer_placement_center_spec, parse_genmer_placement_centers_spec,
+    parse_gentor_atom_spec, parse_gentor_bond_pattern_spec, parse_torsion_spec, GenmerDedupMode,
+    GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
 };
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -1163,6 +1164,21 @@ impl SayukiConfig {
                 .into_iter()
                 .flatten()
                 .collect();
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "host_guest_centers",
+                "host_guest_center",
+                "host_guest_region_centers",
+                "host_guest_region_center",
+                "guest_centers",
+                "guest_center",
+                "region_centers",
+                "region_center",
+            ],
+        )? {
+            options.host_guest_centers = parse_genmer_placement_centers_spec(&values.join(","))?;
         }
         if let Some(values) = self.string_list(
             "genmer",
