@@ -52,6 +52,9 @@ into a thin binary entrypoint plus `src/cli/` modules.
   - [x] `thermo`.
   - [x] `doctor`.
 - [ ] Move workflow/stage/project command handling out of `main.rs`.
+  - [x] Workflow parser and executor live in `src/cli/commands/workflow.rs`.
+  - [ ] Stage command parser and executor.
+  - [ ] Project-stage helper planning.
 - [ ] Move project doctor checks out of `main.rs` into a focused module.
 - [ ] Leave `src/main.rs` responsible only for argument dispatch, error
   printing, and process exit.
