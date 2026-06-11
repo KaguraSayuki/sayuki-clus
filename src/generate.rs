@@ -459,6 +459,39 @@ impl GenmerFragmentLabel {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GenmerRegionLabel {
+    pub region: usize,
+    pub label: String,
+}
+
+impl GenmerRegionLabel {
+    pub fn new_one_based(region: usize, label: &str) -> Result<Self> {
+        if region == 0 {
+            return Err(SayukiError::new(
+                "genmer region label indices are 1-based and must be positive",
+            ));
+        }
+        let label = label.trim();
+        if label.is_empty() {
+            return Err(SayukiError::new("genmer region label cannot be empty"));
+        }
+        if label.chars().any(char::is_whitespace) {
+            return Err(SayukiError::new(
+                "genmer region label cannot contain whitespace",
+            ));
+        }
+        Ok(Self {
+            region: region - 1,
+            label: label.to_string(),
+        })
+    }
+
+    pub fn one_based_label(&self) -> String {
+        format!("{}:{}", self.region + 1, self.label)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GenmerOptions {
     pub fragments: Vec<GenmerFragment>,
@@ -484,6 +517,7 @@ pub struct GenmerOptions {
     pub host_guest_centroid_distance_windows: Vec<GenmerDistanceWindow>,
     pub host_guest_centers: Vec<[f64; 3]>,
     pub host_guest_regions: Vec<GenmerCentroidRegion>,
+    pub host_guest_region_labels: Vec<GenmerRegionLabel>,
     pub host_guest_axis: Option<[f64; 3]>,
     pub host_guest_axis_min_projection: Option<f64>,
     pub host_guest_axis_max_projection: Option<f64>,
@@ -529,6 +563,7 @@ impl Default for GenmerOptions {
             host_guest_centroid_distance_windows: Vec::new(),
             host_guest_centers: Vec::new(),
             host_guest_regions: Vec::new(),
+            host_guest_region_labels: Vec::new(),
             host_guest_axis: None,
             host_guest_axis_min_projection: None,
             host_guest_axis_max_projection: None,
@@ -656,6 +691,7 @@ pub struct GenmerResult {
     pub host_guest_centroid_distance_windows: Vec<GenmerDistanceWindow>,
     pub host_guest_centers: Vec<[f64; 3]>,
     pub host_guest_regions: Vec<GenmerCentroidRegion>,
+    pub host_guest_region_labels: Vec<GenmerRegionLabel>,
     pub host_guest_axis: Option<[f64; 3]>,
     pub host_guest_axis_min_projection: Option<f64>,
     pub host_guest_axis_max_projection: Option<f64>,
@@ -1141,6 +1177,30 @@ pub fn parse_genmer_fragment_label_spec(raw: &str) -> Result<Vec<GenmerFragmentL
     Ok(labels)
 }
 
+pub fn parse_genmer_region_label_spec(raw: &str) -> Result<Vec<GenmerRegionLabel>> {
+    let normalized = raw.replace([',', ';'], " ");
+    let mut labels = Vec::new();
+    for item in normalized.split_whitespace() {
+        let (region, label) = item.split_once([':', '=']).ok_or_else(|| {
+            SayukiError::new(format!(
+                "genmer region label expects I:LABEL entries, got {}",
+                item
+            ))
+        })?;
+        let region = region.parse::<usize>().map_err(|_| {
+            SayukiError::new(format!(
+                "genmer region label index expects a positive integer, got {}",
+                region
+            ))
+        })?;
+        labels.push(GenmerRegionLabel::new_one_based(region, label)?);
+    }
+    if labels.is_empty() {
+        return Err(SayukiError::new("genmer region label spec is empty"));
+    }
+    Ok(labels)
+}
+
 pub fn parse_genmer_placement_center_spec(raw: &str) -> Result<[f64; 3]> {
     let parts = raw
         .replace([',', ';'], " ")
@@ -1580,6 +1640,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         host_guest_centroid_distance_windows: options.host_guest_centroid_distance_windows.clone(),
         host_guest_centers: options.host_guest_centers.clone(),
         host_guest_regions: options.host_guest_regions.clone(),
+        host_guest_region_labels: options.host_guest_region_labels.clone(),
         host_guest_axis: options.host_guest_axis,
         host_guest_axis_min_projection: options.host_guest_axis_min_projection,
         host_guest_axis_max_projection: options.host_guest_axis_max_projection,
@@ -1785,6 +1846,10 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
             genmer_centroid_region_list_label(&result.host_guest_regions)
         ),
         format!(
+            "host_guest_region_labels: {}",
+            genmer_region_label_list_label(&result.host_guest_region_labels)
+        ),
+        format!(
             "host_guest_axis: {}",
             result
                 .host_guest_axis
@@ -1971,8 +2036,17 @@ struct GenmerCandidate {
 
 #[derive(Clone, Debug)]
 struct GenmerFragmentInstance {
+    fragment_id: usize,
+    fragment_type_id: usize,
     label_id: usize,
+    centroid: [f64; 3],
     atom_indices: Vec<usize>,
+}
+
+#[derive(Clone, Debug)]
+struct GenmerSiteMatch {
+    label_id: usize,
+    center: [f64; 3],
 }
 
 fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
@@ -2148,6 +2222,25 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
                 return Err(SayukiError::new(format!(
                     "--fragment-label sets fragment {} to both {} and {}",
                     label.fragment + 1,
+                    existing,
+                    label.label
+                )));
+            }
+        }
+    }
+    let mut seen_region_labels = HashMap::<usize, &str>::new();
+    for label in &options.host_guest_region_labels {
+        if label.region >= options.host_guest_regions.len() {
+            return Err(SayukiError::new(format!(
+                "--host-guest-region-label index {} is outside the host/guest region list",
+                label.region + 1
+            )));
+        }
+        if let Some(existing) = seen_region_labels.insert(label.region, &label.label) {
+            if existing != label.label {
+                return Err(SayukiError::new(format!(
+                    "--host-guest-region-label sets region {} to both {} and {}",
+                    label.region + 1,
                     existing,
                     label.label
                 )));
@@ -3277,6 +3370,18 @@ fn genmer_fragment_label_list_label(labels: &[GenmerFragmentLabel]) -> String {
     }
 }
 
+fn genmer_region_label_list_label(labels: &[GenmerRegionLabel]) -> String {
+    if labels.is_empty() {
+        "off".to_string()
+    } else {
+        labels
+            .iter()
+            .map(GenmerRegionLabel::one_based_label)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
 fn genmer_charge(fragments: &[LoadedGenmerFragment]) -> Option<i32> {
     let mut total = 0i32;
     for fragment in fragments {
@@ -3394,6 +3499,14 @@ fn genmer_comment(
             genmer_centroid_region_list_label(&options.host_guest_regions)
         )
     };
+    let host_guest_region_labels_comment = if options.host_guest_region_labels.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " genmer_host_guest_region_labels='{}'",
+            genmer_region_label_list_label(&options.host_guest_region_labels)
+        )
+    };
     let host_guest_axis_comment = options
         .host_guest_axis
         .map(|axis| format!(" genmer_host_guest_axis='{}'", genmer_center_label(axis)))
@@ -3494,7 +3607,7 @@ fn genmer_comment(
         )
     };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -3518,6 +3631,7 @@ fn genmer_comment(
         host_guest_centroid_windows_comment,
         host_guest_centers_comment,
         host_guest_regions_comment,
+        host_guest_region_labels_comment,
         host_guest_axis_comment,
         host_guest_axis_min_projection_comment,
         host_guest_axis_max_projection_comment,
@@ -4384,6 +4498,7 @@ fn fragment_symmetry_distance_fingerprint(
             .unwrap_or(0),
     );
     let instances = genmer_fragment_instances(candidate, &label_ids);
+    let site_matches = genmer_binding_site_matches(&instances, options);
     let mut fingerprint = Vec::new();
 
     let mut internal_records = instances
@@ -4411,23 +4526,63 @@ fn fragment_symmetry_distance_fingerprint(
         fingerprint.extend(distances);
     }
 
+    if !site_matches.is_empty() {
+        let mut site_records = Vec::new();
+        for fragment in &instances {
+            if let Some(site) = site_matches.get(&fragment.fragment_id) {
+                let mut distances = fragment
+                    .atom_indices
+                    .iter()
+                    .map(|atom_index| {
+                        point_distance(
+                            site.center,
+                            atom_position(&candidate.frame.atoms[*atom_index]),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                distances.sort_by(f64::total_cmp);
+                site_records.push(((site.label_id, fragment.label_id), distances));
+            }
+        }
+        site_records.sort_by(|left, right| {
+            left.0
+                .cmp(&right.0)
+                .then_with(|| cmp_f64_slice(&left.1, &right.1))
+        });
+        for (_, distances) in site_records {
+            fingerprint.extend(distances);
+        }
+    }
+
     let mut pair_records = Vec::new();
     for left in 0..instances.len() {
         for right in (left + 1)..instances.len() {
+            let left_site = site_matches.get(&instances[left].fragment_id);
+            let right_site = site_matches.get(&instances[right].fragment_id);
             let left_label = instances[left].label_id;
             let right_label = instances[right].label_id;
-            let label_pair = if left_label <= right_label {
-                (left_label, right_label)
-            } else {
-                (right_label, left_label)
-            };
+            let label_pair =
+                genmer_symmetry_pair_key(left_label, left_site, right_label, right_site);
             let mut distances = Vec::new();
             for left_atom in &instances[left].atom_indices {
                 for right_atom in &instances[right].atom_indices {
-                    distances.push(distance(
-                        &candidate.frame.atoms[*left_atom],
-                        &candidate.frame.atoms[*right_atom],
-                    ));
+                    distances.push(match (left_site, right_site) {
+                        (Some(left_site), Some(right_site)) => point_distance(
+                            local_atom_position(
+                                &candidate.frame.atoms[*left_atom],
+                                left_site.center,
+                            ),
+                            local_atom_position(
+                                &candidate.frame.atoms[*right_atom],
+                                right_site.center,
+                            ),
+                        ),
+                        (None, None) => distance(
+                            &candidate.frame.atoms[*left_atom],
+                            &candidate.frame.atoms[*right_atom],
+                        ),
+                        _ => continue,
+                    });
                 }
             }
             distances.sort_by(f64::total_cmp);
@@ -4468,14 +4623,125 @@ fn genmer_fragment_instances(
             let position = instances.len();
             positions.insert(fragment_id, position);
             instances.push(GenmerFragmentInstance {
+                fragment_id,
+                fragment_type_id,
                 label_id,
+                centroid: [0.0, 0.0, 0.0],
                 atom_indices: Vec::new(),
             });
             position
         };
         instances[position].atom_indices.push(atom_index);
     }
+    for instance in &mut instances {
+        instance.centroid = atom_indices_centroid(&candidate.frame, &instance.atom_indices);
+    }
     instances
+}
+
+fn genmer_symmetry_pair_key(
+    left_label: usize,
+    left_site: Option<&GenmerSiteMatch>,
+    right_label: usize,
+    right_site: Option<&GenmerSiteMatch>,
+) -> ((usize, usize), (usize, usize)) {
+    let left = (left_site.map(|site| site.label_id).unwrap_or(0), left_label);
+    let right = (
+        right_site.map(|site| site.label_id).unwrap_or(0),
+        right_label,
+    );
+    if left <= right {
+        (left, right)
+    } else {
+        (right, left)
+    }
+}
+
+fn genmer_binding_site_matches(
+    instances: &[GenmerFragmentInstance],
+    options: &GenmerOptions,
+) -> HashMap<usize, GenmerSiteMatch> {
+    if options.host_guest_region_labels.is_empty() || options.host_guest_regions.is_empty() {
+        return HashMap::new();
+    }
+    let fixed_fragments = genmer_fixed_fragments(options);
+    let guest_fragments = genmer_host_guest_guest_fragments(options, &fixed_fragments);
+    let region_label_ids = genmer_region_label_ids(options);
+    let mut matches = HashMap::new();
+    for fragment in instances {
+        if !guest_fragments.contains(&fragment.fragment_type_id) {
+            continue;
+        }
+        let best = options
+            .host_guest_regions
+            .iter()
+            .enumerate()
+            .filter_map(|(region_index, region)| {
+                let label_id = region_label_ids.get(region_index).and_then(|id| *id)?;
+                if !region.contains(fragment.centroid) {
+                    return None;
+                }
+                Some((
+                    point_distance(region.center, fragment.centroid),
+                    GenmerSiteMatch {
+                        label_id,
+                        center: region.center,
+                    },
+                ))
+            })
+            .min_by(|left, right| left.0.total_cmp(&right.0))
+            .map(|(_, site)| site);
+        if let Some(site) = best {
+            matches.insert(fragment.fragment_id, site);
+        }
+    }
+    matches
+}
+
+fn genmer_region_label_ids(options: &GenmerOptions) -> Vec<Option<usize>> {
+    let mut label_by_region = vec![None::<String>; options.host_guest_regions.len()];
+    for label in &options.host_guest_region_labels {
+        if label.region < label_by_region.len() {
+            label_by_region[label.region] = Some(label.label.clone());
+        }
+    }
+    let mut label_ids = HashMap::<String, usize>::new();
+    let mut next_id = 1usize;
+    label_by_region
+        .into_iter()
+        .map(|label| {
+            label.map(|label| {
+                if let Some(id) = label_ids.get(&label) {
+                    *id
+                } else {
+                    let id = next_id;
+                    next_id += 1;
+                    label_ids.insert(label, id);
+                    id
+                }
+            })
+        })
+        .collect()
+}
+
+fn atom_indices_centroid(frame: &Frame, atom_indices: &[usize]) -> [f64; 3] {
+    let mut sum = [0.0, 0.0, 0.0];
+    for atom_index in atom_indices {
+        let position = atom_position(&frame.atoms[*atom_index]);
+        sum[0] += position[0];
+        sum[1] += position[1];
+        sum[2] += position[2];
+    }
+    let count = atom_indices.len().max(1) as f64;
+    [sum[0] / count, sum[1] / count, sum[2] / count]
+}
+
+fn atom_position(atom: &Atom) -> [f64; 3] {
+    [atom.x, atom.y, atom.z]
+}
+
+fn local_atom_position(atom: &Atom, center: [f64; 3]) -> [f64; 3] {
+    [atom.x - center[0], atom.y - center[1], atom.z - center[2]]
 }
 
 fn cmp_f64_slice(left: &[f64], right: &[f64]) -> Ordering {
@@ -4984,6 +5250,18 @@ mod tests {
         assert!(parse_genmer_fragment_label_spec("").is_err());
         assert!(parse_genmer_fragment_label_spec("1").is_err());
         assert!(parse_genmer_fragment_label_spec("0:A").is_err());
+    }
+
+    #[test]
+    fn parses_genmer_region_label_specs() {
+        let labels = parse_genmer_region_label_spec("1:pocket, 2:pocket;3=site_b").unwrap();
+        assert_eq!(labels.len(), 3);
+        assert_eq!(labels[0].region, 0);
+        assert_eq!(labels[0].label, "pocket");
+        assert_eq!(labels[2].one_based_label(), "3:site_b");
+        assert!(parse_genmer_region_label_spec("").is_err());
+        assert!(parse_genmer_region_label_spec("1").is_err());
+        assert!(parse_genmer_region_label_spec("0:pocket").is_err());
     }
 
     #[test]
@@ -5508,6 +5786,7 @@ mod tests {
             host_guest_centroid_distance_windows: Vec::new(),
             host_guest_centers: Vec::new(),
             host_guest_regions: Vec::new(),
+            host_guest_region_labels: Vec::new(),
             host_guest_axis: None,
             host_guest_axis_min_projection: None,
             host_guest_axis_max_projection: None,
@@ -6883,6 +7162,80 @@ mod tests {
         assert_ne!(
             genmer_distance_fingerprint(&vertical, &symmetry_options),
             genmer_distance_fingerprint(&horizontal, &symmetry_options)
+        );
+    }
+
+    #[test]
+    fn genmer_region_labels_make_symmetry_dedup_site_local() {
+        let left = GenmerCandidate {
+            frame: Frame {
+                atoms: vec![
+                    Atom {
+                        symbol: "O".to_string(),
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "H".to_string(),
+                        x: 10.9,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "H".to_string(),
+                        x: 11.1,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                ],
+                comment: String::new(),
+                source_index: 0,
+                energy_hartree: None,
+                charge: None,
+                multiplicity: None,
+                metadata: HashMap::new(),
+            },
+            fragment_ids: vec![1, 2, 2],
+            fragment_type_ids: vec![1, 2, 2],
+        };
+        let mut right = left.clone();
+        right.frame.atoms[1].x = 25.9;
+        right.frame.atoms[2].x = 26.1;
+        let symmetry_options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: PathBuf::from("host.xyz"),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: PathBuf::from("guest.xyz"),
+                    copies: 1,
+                },
+            ],
+            fixed_fragments: vec![1],
+            dedup_mode: GenmerDedupMode::Symmetry,
+            host_guest_regions: parse_genmer_centroid_region_spec("10,0,0:0.5-1.5; 25,0,0:0.5-1.5")
+                .unwrap(),
+            ..GenmerOptions::default()
+        };
+        let labeled_options = GenmerOptions {
+            host_guest_region_labels: parse_genmer_region_label_spec("1:pocket,2:pocket").unwrap(),
+            ..symmetry_options.clone()
+        };
+
+        assert_ne!(
+            genmer_distance_fingerprint(&left, &symmetry_options),
+            genmer_distance_fingerprint(&right, &symmetry_options)
+        );
+        assert!(
+            fingerprint_rms_delta(
+                &genmer_distance_fingerprint(&left, &labeled_options),
+                &genmer_distance_fingerprint(&right, &labeled_options),
+            ) < 1.0e-12
         );
     }
 

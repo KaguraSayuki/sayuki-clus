@@ -312,6 +312,8 @@ fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host
 `0,0,0:1.8-2.2`，方便不同 pocket 使用不同半径范围。`--host-guest-axis`
 增加第一版围绕每个 selected center 的有符号投影和径向过滤；
 `--host-guest-plane-normal` / `--host-guest-plane-side` 增加第一版单侧半空间过滤。
+`--host-guest-region-label I:LABEL` 可把显式 `--host-guest-region` 标成等价 binding
+site；`--dedup-mode symmetry` 会对同标签 region 中的 guest 使用 site-local 原子距离签名。
 `--host-guest-hosts` 和
 `--host-guest-guests` 可把这些 host/guest 规则收窄到指定 fixed-host 或
 non-fixed-guest fragment type。`--pair-min-distance` 和 `--pair-max-distance` 可把同样的最近距离窗口推广到任意
@@ -361,6 +363,7 @@ sayukiclus generate genmer \
 | `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | 关闭 | host/guest 质心距离允许窗口；可重复传入多个粗粒度允许区域。 | 后端 cleanup 前先把 guest 种子限制在多个 host 区域之一。 |
 | `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | 关闭 | 增加显式质心区域中心；可重复或传多个三元组。质心规则会同时使用这些中心和 fixed-host 质心，且显式中心可在没有 fixed host 时使用。 | 围绕多个已知 cavity、pocket 或网格点生成 guest。 |
 | `--host-guest-region <X,Y,Z:A-B>` | 关闭 | 增加带独立 guest 质心距离窗口的显式中心；可重复传入多个 pocket 或壳层。 | 让不同 cavity、pocket 或网格中心使用不同允许半径。 |
+| `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | 关闭 | 在 `symmetry` 去重模式中把相同标签的显式 host/guest region 视为等价 binding site。 | 声明多个等价 pocket 后对其进行去重。 |
 | `--host-guest-axis <X,Y,Z>` | 关闭 | 围绕每个 selected region center 做投影和轴半径过滤的轴向向量。 | 让 guest 沿通道、孔道轴或 binding approach 方向分布。 |
 | `--host-guest-axis-min-projection <A>` / `--host-guest-axis-max-projection <A>` | 关闭 | guest 质心沿 `--host-guest-axis` 的有符号投影范围。 | 限定 guest 在轴向前方、后方或某个轴向区段内。 |
 | `--host-guest-axis-min-radius <A>` / `--host-guest-axis-max-radius <A>` | 关闭 | guest 质心到 `--host-guest-axis` 的径向距离范围。 | 限定圆柱区域，或排除轴线附近。 |

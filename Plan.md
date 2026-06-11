@@ -311,8 +311,8 @@ sayukiclus stage collect gaussian-optfreq
     `dedup-mode fragment/centroid` 可把用户声明为同一标签的片段类型按同一身份处理。
   - [x] `--dedup-mode symmetry`：第一版按 fragment type/label 分组每对
     fragment copy 的原子距离签名，处理同种 copy 交换和简单 atom order 对称。
-  - [ ] binding-site equivalence dedup：对 host region / binding site 的等价标签
-    做第一版去重。
+  - [x] binding-site equivalence dedup：第一版支持显式 host/guest region 的
+    等价标签，并在 `dedup-mode symmetry` 中使用 site-local 指纹。
   - [ ] 更强片段内部对称、同构装配和 binding-site 等价性处理。
 - [ ] `genmer` 大体系输出数量控制和诊断。
   - [ ] acceptance quotas：按 fragment type、region 或距离窗口限制 accepted frame

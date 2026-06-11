@@ -632,7 +632,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     fs::write(dir.join("cl.xyz"), chlorine_xyz()).unwrap();
     fs::write(
         dir.join("genmer.toml"),
-        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 19\n\n[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\ncopies = [2, 1]\nhost_fragment = 2\nmin_radius = 2.0\nmax_radius = 2.0\nhost_guest_min_distance = 1.5\nhost_guest_max_distance = 2.5\nhost_guest_distance_windows = [\"0.5-1.0\", \"1.5-2.5\"]\nhost_guest_hosts = [2]\nhost_guest_guests = [1]\npair_min_distances = [\"1-2:1.5\"]\npair_max_distances = [\"1-2:2.5\"]\npair_centroid_min_distances = [\"1-2:1.5\"]\npair_centroid_max_distances = [\"1-2:2.5\"]\npair_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\npair_centroid_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\nbox_size = 6.0\nmin_distance = 0.1\ndedup_thresh = 0.001\ndedup_mode = \"fragment\"\nfragment_labels = [\"1:guest\", \"2:host\"]\nreport = \"genmer-report.txt\"\n",
+        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 19\n\n[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\ncopies = [2, 1]\nhost_fragment = 2\nmin_radius = 2.0\nmax_radius = 2.0\nhost_guest_min_distance = 1.5\nhost_guest_max_distance = 2.5\nhost_guest_distance_windows = [\"0.5-1.0\", \"1.5-2.5\"]\nhost_guest_hosts = [2]\nhost_guest_guests = [1]\npair_min_distances = [\"1-2:1.5\"]\npair_max_distances = [\"1-2:2.5\"]\npair_centroid_min_distances = [\"1-2:1.5\"]\npair_centroid_max_distances = [\"1-2:2.5\"]\npair_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\npair_centroid_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\nbox_size = 6.0\nmin_distance = 0.1\ndedup_thresh = 0.001\ndedup_mode = \"fragment\"\nfragment_labels = [\"1:guest\", \"2:host\"]\nhost_guest_regions = [\"0,0,0:0.0-10.0\"]\nhost_guest_region_labels = [\"1:pocket\"]\nreport = \"genmer-report.txt\"\n",
     )
     .unwrap();
 
@@ -648,6 +648,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(stdout.contains("Fixed fragment: 2"));
     assert!(stdout.contains("Dedup mode: fragment"));
     assert!(stdout.contains("Fragment labels: 2"));
+    assert!(stdout.contains("Host-guest region labels: 1"));
     assert!(stdout.contains("Placement radius: min=2, max=2"));
     assert!(stdout.contains("Host-guest distance: min=1.5, max=2.5, windows=2"));
     assert!(stdout.contains("Host-guest selector: hosts=2, guests=1"));
@@ -661,6 +662,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(traj.contains("genmer_total_copies=3"));
     assert!(traj.contains("genmer_dedup_mode=fragment"));
     assert!(traj.contains("genmer_fragment_labels='1:guest,2:host'"));
+    assert!(traj.contains("genmer_host_guest_region_labels='1:pocket'"));
     assert!(traj.contains("genmer_fixed_fragment=2"));
     assert!(traj.contains("genmer_min_radius=2.000000"));
     assert!(traj.contains("genmer_max_radius=2.000000"));
@@ -684,6 +686,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(report.contains("copies=2 atoms=1"));
     assert!(report.contains("dedup_mode: fragment"));
     assert!(report.contains("fragment_labels: 1:guest,2:host"));
+    assert!(report.contains("host_guest_region_labels: 1:pocket"));
     assert!(report.contains("fixed_fragment: 2"));
     assert!(report.contains("placement_min_radius: 2.000000"));
     assert!(report.contains("placement_max_radius: 2.000000"));
@@ -952,6 +955,10 @@ fn cli_generate_genmer_accepts_symmetry_dedup_mode() {
             "0.001",
             "--fragment-label",
             "1:guest,2:guest",
+            "--host-guest-region",
+            "0,0,0:0.0-100.0",
+            "--host-guest-region-label",
+            "1:pocket",
             "--min-distance",
             "0.0",
             "--count",
@@ -967,9 +974,11 @@ fn cli_generate_genmer_accepts_symmetry_dedup_mode() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Dedup mode: symmetry"));
     assert!(stdout.contains("Fragment labels: 2"));
+    assert!(stdout.contains("Host-guest region labels: 1"));
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert!(traj.contains("genmer_dedup_mode=symmetry"));
     assert!(traj.contains("genmer_fragment_labels='1:guest,2:guest'"));
+    assert!(traj.contains("genmer_host_guest_region_labels='1:pocket'"));
 
     let _ = fs::remove_dir_all(dir);
 }

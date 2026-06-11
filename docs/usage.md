@@ -74,7 +74,9 @@ regions, add `--host-guest-region X,Y,Z:A-B` for center-specific pocket
 windows, add first axis/plane filters for coarse half-space or channel-like
 regions, and constrain nearest atom-atom or centroid distances, including
 repeated host/guest atom-contact, host/guest centroid, and pair windows for
-discrete multi-region rules. `--fragment-label I:LABEL` can make user-declared
+discrete multi-region rules. `--host-guest-region-label I:LABEL` can mark
+explicit regions as equivalent binding sites for `--dedup-mode symmetry`.
+`--fragment-label I:LABEL` can make user-declared
 equivalent fragment types share a dedup identity. `--dedup-mode centroid`
 compares fragment-centroid topology when rigid-fragment orientation should not
 create a distinct seed, while `--dedup-mode symmetry` compares per-copy

@@ -234,6 +234,9 @@ debugging aids, or wrapper internals.
   `--fragment-label I:LABEL` declares first fragment-type equivalence labels
   used by `dedup-mode fragment`, `dedup-mode centroid`, and
   `dedup-mode symmetry`.
+  `--host-guest-region-label I:LABEL` declares first binding-site equivalence
+  labels for explicit host/guest regions; `dedup-mode symmetry` uses site-local
+  signatures for same-label regions.
   `--host-guest-min-distance` / `--host-guest-max-distance` constrain each
   guest copy's nearest atom-atom distance to any fixed host, and
   `--host-guest-distance-window` allows discrete host-contact shells.
@@ -440,7 +443,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   host/guest and pair discrete multi-region windows, plus first host/guest
   selector controls. It also has first
   fragment-type-aware, centroid-topology, and symmetry copy-pair assembly dedup
-  modes plus first user-declared fragment-type equivalence labels. Complex
+  modes plus first user-declared fragment-type and binding-site region
+  equivalence labels. Complex
   metal coordination / complete SMARTS-level rotor edge cases, richer region
   expressions, and stronger graph-isomorphism deduplication should stay in
   generator modules with their own design docs, not additions to `run.rs` or

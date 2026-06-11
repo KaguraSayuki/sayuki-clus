@@ -740,8 +740,10 @@ the server and do not have input files ready yet.
   when rigid-fragment orientation should be ignored. Its `symmetry` dedup mode
   compares per-copy atom-distance signatures to ignore simple atom-order and
   copy-exchange symmetry while still keeping rigid-fragment orientation
-  distinct. `--fragment-label` can make user-declared equivalent fragment types
-  share a dedup identity in these modes.
+  distinct. `--host-guest-region-label` can mark explicit region centers as
+  equivalent binding sites for site-local `symmetry` dedup. `--fragment-label`
+  can make user-declared equivalent fragment types share a dedup identity in
+  these modes.
   Complex coordination / complete SMARTS-level aromatic and rotor edge cases,
   and stronger graph-isomorphism assembly deduplication are still deferred.
   Genmer reports include first host/guest region diagnostics for tuning

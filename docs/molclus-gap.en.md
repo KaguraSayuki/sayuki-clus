@@ -32,7 +32,7 @@ scripting, and non-standard jobs.
 | --- | --- | --- | --- |
 | Directory-independent use | Traditional workflows often follow Molclus directory conventions. | Implemented. Work files live under the current `.sayukiclus/` directory. | Keep this behavior. |
 | Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`, and validated on `sayuki` with fake/xTB/ORCA/Gaussian jobs. | Keep this behavior. |
-| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering including direct metal-ligand, biaryl, and aromatic-boundary guards, light element-pattern filters, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, one- or multi-fragment fixed-host placement, explicit-center/shell placement, host/guest nearest-distance and centroid-distance windows, host/guest discrete windows and selectors, host/guest centroid region centers, center-specific host/guest centroid region windows, first axis/plane region filters, first host/guest region report diagnostics, fragment-pair nearest/centroid distance windows, first discrete pair multi-region windows, first fragment-type equivalence labels, and light distance/fragment/centroid fingerprint assembly deduplication. | Improve complex coordination/complete SMARTS-level rotor edge cases and add stronger internal-symmetry/isomorphism deduplication. |
+| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering including direct metal-ligand, biaryl, and aromatic-boundary guards, light element-pattern filters, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, one- or multi-fragment fixed-host placement, explicit-center/shell placement, host/guest nearest-distance and centroid-distance windows, host/guest discrete windows and selectors, host/guest centroid region centers, center-specific host/guest centroid region windows, first axis/plane region filters, first host/guest region report diagnostics, fragment-pair nearest/centroid distance windows, first discrete pair multi-region windows, first fragment-type equivalence labels, first binding-site region labels, and light distance/fragment/centroid/symmetry fingerprint assembly deduplication. | Improve complex coordination/complete SMARTS-level rotor edge cases and add stronger graph-isomorphism deduplication. |
 | Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, MAPLE CLI `sp`/`opt`/`freq`, and generic command exist; xTB/ORCA/Gaussian/ASE CPU smokes have passed on `sayuki`; MAPLE currently has fake-backend tests only. | Add real MAPLE/MLFF calculator validation and GPU setup notes; MAPLE TS/IRC/NEB/scan is not planned. |
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; CREST constraint passthrough plus generated `$fix`/`$constrain`/wall helpers exist; CREST and ASE-MD CPU smokes have passed through dopamine/server validation. | Add real MLFF sampling scripts and richer reports. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, distance PCA, and explicit dihedral PCA/k-means reports exist. | Improve reports and recovery workflow docs. |
@@ -87,7 +87,8 @@ nearest-distance bounds, host/guest discrete windows, host/guest selectors,
 host/guest centroid region centers, center-specific host/guest centroid region
 windows, first axis/plane region filters, first host/guest region report diagnostics,
 fragment-pair nearest-distance windows, fragment-pair centroid-distance
-windows, first fragment-type equivalence labels, first symmetry-aware copy-pair signatures, and centroid-topology
+windows, first fragment-type equivalence labels, first symmetry-aware copy-pair signatures,
+first binding-site region labels, and centroid-topology
 assembly deduplication. Generator logic stays outside `run.rs`.
 
 Planned:
@@ -131,6 +132,7 @@ Planned:
 - [x] Add first centroid-topology dedup mode for `genmer`.
 - [x] Add first fragment-type equivalence labels for `genmer` dedup modes.
 - [x] Add first symmetry-aware copy-pair signature dedup mode for `genmer`.
+- [x] Add first binding-site region labels for `genmer` symmetry dedup.
 - [ ] Add stronger graph-isomorphism filtering.
 
 ### 3. Shermo And Free Energy

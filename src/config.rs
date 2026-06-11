@@ -3,8 +3,9 @@ use crate::generate::{
     parse_genmer_fixed_fragment_spec, parse_genmer_fragment_label_spec,
     parse_genmer_pair_distance_spec, parse_genmer_pair_distance_window_spec,
     parse_genmer_placement_center_spec, parse_genmer_placement_centers_spec,
-    parse_gentor_atom_spec, parse_gentor_bond_pattern_spec, parse_torsion_spec, GenmerDedupMode,
-    GenmerFragment, GenmerOptions, GenmerPlaneSide, GentorOptions, RotorMode,
+    parse_genmer_region_label_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
+    parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions, GenmerPlaneSide,
+    GentorOptions, RotorMode,
 };
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -1216,6 +1217,27 @@ impl SayukiConfig {
             options.host_guest_regions = values
                 .iter()
                 .map(|value| parse_genmer_centroid_region_spec(value))
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect();
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "host_guest_region_labels",
+                "host_guest_region_label",
+                "binding_site_labels",
+                "binding_site_label",
+                "site_labels",
+                "site_label",
+                "region_labels",
+                "region_label",
+            ],
+        )? {
+            options.host_guest_region_labels = values
+                .iter()
+                .map(|value| parse_genmer_region_label_spec(value))
                 .collect::<Result<Vec<_>>>()?
                 .into_iter()
                 .flatten()
