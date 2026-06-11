@@ -1,3 +1,4 @@
+pub(crate) mod generate;
 pub(crate) mod isostat;
 pub(crate) mod run;
 pub(crate) mod sample;

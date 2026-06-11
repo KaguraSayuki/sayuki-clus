@@ -48,7 +48,7 @@ into a thin binary entrypoint plus `src/cli/` modules.
   - [x] Standalone `sample`.
   - [x] `run`.
   - [x] `workflow`.
-  - [ ] `generate`.
+  - [x] `generate`.
   - [ ] `thermo`.
   - [ ] `doctor`.
 - [ ] Move workflow/stage/project command handling out of `main.rs`.
