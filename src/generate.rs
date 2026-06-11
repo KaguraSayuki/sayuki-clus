@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 const BOND_SCALE: f64 = 1.25;
 const AXIS_EPSILON: f64 = 1.0e-10;
 const SHORT_BOND_RATIO: f64 = 0.92;
+const AROMATIC_BOND_RATIO: f64 = 0.98;
 const CARBONYL_CO_MAX: f64 = 1.30;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -946,6 +947,7 @@ fn is_chemically_restricted_rotor(
     is_short_bond(frame, left, right)
         || is_amide_like_bond(frame, bonds, left, right)
         || is_conjugated_bridge(frame, bonds, left, right)
+        || is_aromatic_boundary_bond(frame, bonds, left, right)
 }
 
 fn is_short_bond(frame: &Frame, left: usize, right: usize) -> bool {
@@ -982,6 +984,88 @@ fn is_conjugated_bridge(
     right: usize,
 ) -> bool {
     has_pi_neighbor(frame, bonds, left, right) && has_pi_neighbor(frame, bonds, right, left)
+}
+
+fn is_aromatic_boundary_bond(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    left: usize,
+    right: usize,
+) -> bool {
+    is_aromatic_boundary_direction(frame, bonds, left, right)
+        || is_aromatic_boundary_direction(frame, bonds, right, left)
+}
+
+fn is_aromatic_boundary_direction(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    aromatic: usize,
+    partner: usize,
+) -> bool {
+    if !is_aromatic_ring_atom(frame, bonds, aromatic)
+        || is_aromatic_ring_atom(frame, bonds, partner)
+    {
+        return false;
+    }
+    is_hetero_atom(&frame.atoms[partner]) || has_pi_neighbor(frame, bonds, partner, aromatic)
+}
+
+fn is_aromatic_ring_atom(frame: &Frame, bonds: &[HashSet<usize>], atom: usize) -> bool {
+    if !is_pi_capable_atom(&frame.atoms[atom]) {
+        return false;
+    }
+    let mut neighbors = bonds[atom]
+        .iter()
+        .copied()
+        .filter(|neighbor| {
+            is_pi_capable_atom(&frame.atoms[*neighbor]) && is_pi_like_bond(frame, atom, *neighbor)
+        })
+        .collect::<Vec<_>>();
+    neighbors.sort_unstable();
+
+    for (left_idx, &left) in neighbors.iter().enumerate() {
+        for &right in &neighbors[(left_idx + 1)..] {
+            if let Some(path_len) = shortest_path_without_atom(bonds, left, right, atom) {
+                let ring_size = path_len + 2;
+                if (5..=6).contains(&ring_size) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn shortest_path_without_atom(
+    bonds: &[HashSet<usize>],
+    start: usize,
+    target: usize,
+    excluded_atom: usize,
+) -> Option<usize> {
+    let mut visited = vec![false; bonds.len()];
+    let mut queue = VecDeque::new();
+    visited[excluded_atom] = true;
+    visited[start] = true;
+    queue.push_back((start, 0usize));
+    while let Some((atom, depth)) = queue.pop_front() {
+        if atom == target {
+            return Some(depth);
+        }
+        for &next in &bonds[atom] {
+            if visited[next] {
+                continue;
+            }
+            visited[next] = true;
+            queue.push_back((next, depth + 1));
+        }
+    }
+    None
+}
+
+fn is_pi_like_bond(frame: &Frame, left: usize, right: usize) -> bool {
+    let reference =
+        covalent_radius(&frame.atoms[left].symbol) + covalent_radius(&frame.atoms[right].symbol);
+    distance(&frame.atoms[left], &frame.atoms[right]) < reference * AROMATIC_BOND_RATIO
 }
 
 fn has_pi_neighbor(
@@ -1304,6 +1388,17 @@ fn is_hydrogen(atom: &Atom) -> bool {
     atom.symbol.trim().eq_ignore_ascii_case("H")
 }
 
+fn is_pi_capable_atom(atom: &Atom) -> bool {
+    matches!(
+        atom.symbol.trim().to_ascii_uppercase().as_str(),
+        "B" | "C" | "N" | "O" | "P" | "S"
+    )
+}
+
+fn is_hetero_atom(atom: &Atom) -> bool {
+    !is_hydrogen(atom) && !is_element(atom, "C")
+}
+
 fn is_element(atom: &Atom, symbol: &str) -> bool {
     atom.symbol.trim().eq_ignore_ascii_case(symbol)
 }
@@ -1410,6 +1505,18 @@ mod tests {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.34 0.0 0.0\nC 2.82 0.0 0.0\nC 4.16 0.0 0.0\n"
     }
 
+    fn anisole_minimal_xyz() -> &'static str {
+        "8\n0 1\nC 1.400 0.000 0.000\nC 0.700 1.212 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nO 2.760 0.000 0.000\nC 4.180 0.000 0.000\n"
+    }
+
+    fn styrene_minimal_xyz() -> &'static str {
+        "8\n0 1\nC 1.400 0.000 0.000\nC 0.700 1.212 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nC 2.860 0.000 0.000\nC 4.200 0.000 0.000\n"
+    }
+
+    fn phenethyl_minimal_xyz() -> &'static str {
+        "8\n0 1\nC 1.400 0.000 0.000\nC 0.700 1.212 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nC 2.900 0.000 0.000\nC 4.420 0.000 0.000\n"
+    }
+
     fn ring_xyz() -> &'static str {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.4 0.0 0.0\nC 1.4 1.4 0.0\nC 0.0 1.4 0.0\n"
     }
@@ -1491,6 +1598,52 @@ mod tests {
         let _ = fs::remove_file(chain);
         let _ = fs::remove_file(amide);
         let _ = fs::remove_file(diene);
+    }
+
+    #[test]
+    fn chemical_rotor_mode_skips_aromatic_conjugated_boundaries() {
+        let anisole = temp_path("chemical-anisole.xyz");
+        fs::write(&anisole, anisole_minimal_xyz()).unwrap();
+        let anisole_frame = read_xyz(&anisole, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&anisole_frame, RotorMode::Simple)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            detect_rotatable_torsions_with_mode(&anisole_frame, RotorMode::Chemical)
+                .unwrap()
+                .is_empty()
+        );
+
+        let styrene = temp_path("chemical-styrene.xyz");
+        fs::write(&styrene, styrene_minimal_xyz()).unwrap();
+        let styrene_frame = read_xyz(&styrene, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&styrene_frame, RotorMode::Simple)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            detect_rotatable_torsions_with_mode(&styrene_frame, RotorMode::Chemical)
+                .unwrap()
+                .is_empty()
+        );
+
+        let phenethyl = temp_path("chemical-phenethyl.xyz");
+        fs::write(&phenethyl, phenethyl_minimal_xyz()).unwrap();
+        let phenethyl_frame = read_xyz(&phenethyl, None).unwrap().remove(0);
+        let phenethyl_torsions =
+            detect_rotatable_torsions_with_mode(&phenethyl_frame, RotorMode::Chemical).unwrap();
+        assert_eq!(phenethyl_torsions.len(), 1);
+        let torsion = phenethyl_torsions[0].atoms();
+        assert_eq!([torsion[1], torsion[2]], [0, 6]);
+
+        let _ = fs::remove_file(anisole);
+        let _ = fs::remove_file(styrene);
+        let _ = fs::remove_file(phenethyl);
     }
 
     #[test]

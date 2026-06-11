@@ -254,6 +254,8 @@ sayukiclus stage collect gaussian-optfreq
 ### Molclus Generator
 
 - [ ] `gentor` 金属配位、芳香体系、SMARTS 级转子规则。
+  - [x] 第一版芳香边界 guard：chemical mode 跳过 aryl-hetero 和
+    aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。
 - [ ] `genmer` 主体/客体、放置区域、片段数量约束。
 - [ ] `genmer` 对称/片段身份感知去重。
 - [x] generator 支持 `--config` 和项目 stage，`doctor --project` 可检查

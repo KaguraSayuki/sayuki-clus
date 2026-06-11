@@ -195,8 +195,10 @@ debugging aids, or wrapper internals.
   via `--dedup-thresh`, writes multi-frame `traj.xyz`, preserves atom order,
   and can write a generator report. `--auto-torsions` detects simple non-ring
   rotatable bonds from the input geometry; `--rotor-mode chemical` skips short
-  central bonds, amide-like C-N bonds, and simple conjugated bridge bonds.
-  Metal/aromatic rotor edge cases remain deferred.
+  central bonds, amide-like C-N bonds, simple conjugated bridge bonds, and
+  first-pass aryl-hetero / aryl-vinyl aromatic boundary bonds while retaining
+  aryl-alkyl single bonds. Metal coordination, biaryl, and SMARTS-level rotor
+  edge cases remain deferred.
 - `sayukiclus generate genmer`: first standalone Molclus `genmer`-like
   fragment assembler. It reads one or more single-frame fragment XYZ files,
   accepts `--copies` for each fragment, places rigid fragment copies with
@@ -363,9 +365,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   provenance.
 - Keep remaining Molclus `gentor`/`genmer` parity as standalone generator work.
   The explicit/auto simple `generate gentor` path exists with optional chemical
-  rotor filtering and optional light duplicate filtering; a first `genmer`
-  assembler exists with optional light assembly duplicate filtering.
-  Metal/aromatic rotor edge cases, richer genmer placement controls, and
+  rotor filtering, first-pass aromatic boundary guards, and optional light
+  duplicate filtering; a first `genmer` assembler exists with optional light
+  assembly duplicate filtering.
+  Metal coordination / SMARTS-level rotor edge cases, richer genmer placement controls, and
   symmetry-aware deduplication should stay in generator modules with their own
   design docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
