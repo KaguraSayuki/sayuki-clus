@@ -91,6 +91,8 @@ sayukiclus generate gentor \
 - [x] 第一版显式放置中心：`--placement-center` / `[genmer].placement_center`。
 - [x] 第一版主体固定规则：`--fixed-fragment` / `host_fragment` 固定一个
   1-based fragment type 的单个 copy。
+- [x] 第一版多主体固定规则：`--fixed-fragments` / `[genmer].fixed_fragments`
+  固定多个单 copy fragment type，并将默认放置中心设为 fixed hosts 的合并原子质心。
 - [x] 第一版立方盒边长：`--box-size`。
 - [x] 片段间最小距离：`--min-distance`。
 - [x] 可选轻量距离指纹去重：`--dedup-thresh`。
@@ -108,19 +110,20 @@ sayukiclus generate gentor \
 - [x] 片段刚体随机平移和旋转。
 - [x] 碰撞检查和最小距离检查。
 - [x] 可选中心片段固定，其余片段围绕 fixed fragment 质心随机放置。
+- [x] 可选多中心片段固定，其余片段围绕 fixed hosts 的合并原子质心随机放置。
 - [x] 可选球壳放置：非固定片段质心可限制在 origin/fixed host 周围的
   `min_radius..max_radius`。
 - [x] 可选显式放置中心：随机盒和球壳可围绕用户给出的 `x,y,z` 中心，
   而不是只能围绕 origin 或 fixed host 质心。
 - [x] 第一版 host/guest 最近原子距离窗口：`--host-guest-min-distance` /
-  `--host-guest-max-distance` 约束每个 guest copy 与 fixed host 的最近接触范围。
+  `--host-guest-max-distance` 约束每个 guest copy 与任一 fixed host 的最近接触范围。
 - [x] 第一版 fragment-type pair 最近原子距离窗口：`--pair-min-distance` /
   `--pair-max-distance` 支持 `1-2:3.5` 这样的 pair-specific 接触范围。
 - [x] 多组分数量约束的第一版：每个 `--fragment` 后用 `--copies`。
 - [x] 第一版近似重复装配去重：排序原子间距离指纹 RMS。
 - [x] 第一版片段身份感知去重：`--dedup-mode fragment` 按 fragment type
   pair 分组距离，避免不同片段类型完全混在全局排序中。
-- [ ] 多主体固定、显式 pair 空间区域/多区域和更细粒度 host/guest 规则。
+- [ ] 显式 pair 空间区域/多区域和更细粒度 host/guest 规则。
 - [ ] 更强的对称感知、片段内部对称和同构装配去重。
 - [ ] 大体系输出数量控制。
 
@@ -153,6 +156,7 @@ sayukiclus generate genmer --fragment a.xyz --copies 2 --fragment b.xyz --copies
 - [x] Phase G4：实现多片段 `genmer` prototype。
 - [x] Phase G5a：加入多片段数量约束、seed replay 和 assembly report。
 - [x] Phase G5b：加入轻量距离指纹重复装配去重。
-- [ ] Phase G5c：继续加入多主体 fixed host/guest、复杂区域、对称感知去重和大体系控制。
+- [x] Phase G5c-1：加入第一版多主体 fixed host/guest。
+- [ ] Phase G5c-2：继续加入复杂区域、对称感知去重和大体系控制。
 - [x] Phase G6：支持 `--config` 和项目 stage 连接，让 `generate -> run/isostat`
   可以被 `doctor --project` 检查。

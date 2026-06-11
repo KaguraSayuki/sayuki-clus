@@ -309,12 +309,13 @@ downstream stages.
 | `count` | `frames`, `n` | Accepted assembly count. |
 | `seed` | none | Random seed. |
 | `box_size` | `box` | Random placement cube side length. |
-| `fixed_fragment` | `fixed_fragment_index`, `host_fragment`, `host` | 1-based fragment type to keep fixed in its input coordinates. |
-| `placement_center` | `center`, `origin`, `placement_origin`, `shell_center` | Explicit `x,y,z` center for random cube or shell placement; string or three-value array accepted. |
+| `fixed_fragment` | `fixed_fragment_index`, `host_fragment`, `host` | One 1-based fragment type to keep fixed in its input coordinates. |
+| `fixed_fragments` | `fixed_fragment_list`, `host_fragments`, `hosts`, `fixed_hosts` | Multiple 1-based fragment types to keep fixed; string/list accepted and each fixed type must have one copy. |
+| `placement_center` | `center`, `origin`, `placement_origin`, `shell_center` | Explicit `x,y,z` center for random cube or shell placement; string or three-value array accepted. Without this, fixed fragments use their combined atom centroid as the placement center. |
 | `min_radius` | `placement_min_radius`, `shell_min_radius` | Minimum centroid distance from the placement center for non-fixed fragments. |
 | `max_radius` | `placement_max_radius`, `shell_max_radius` | Maximum centroid distance from the placement center for non-fixed fragments. |
-| `host_guest_min_distance` | `host_guest_min_dist`, `host_guest_min`, `host_min_distance`, `guest_min_distance` | Minimum nearest atom-atom distance between the fixed host and each non-fixed guest copy. Requires `fixed_fragment`. |
-| `host_guest_max_distance` | `host_guest_max_dist`, `host_guest_max`, `host_max_distance`, `guest_max_distance` | Maximum nearest atom-atom distance between the fixed host and each non-fixed guest copy. Requires `fixed_fragment`. |
+| `host_guest_min_distance` | `host_guest_min_dist`, `host_guest_min`, `host_min_distance`, `guest_min_distance` | Minimum nearest atom-atom distance between any fixed host and each non-fixed guest copy. Requires at least one fixed fragment. |
+| `host_guest_max_distance` | `host_guest_max_dist`, `host_guest_max`, `host_max_distance`, `guest_max_distance` | Maximum nearest atom-atom distance between any fixed host and each non-fixed guest copy. Requires at least one fixed fragment. |
 | `pair_min_distances` | `pair_min_distance`, `fragment_pair_min_distances`, `fragment_pair_min_distance` | Fragment-type pair lower bounds such as `["1-2:1.5"]`; each pair instance must have nearest atom distance at least this value. |
 | `pair_max_distances` | `pair_max_distance`, `fragment_pair_max_distances`, `fragment_pair_max_distance` | Fragment-type pair upper bounds such as `["1-2:4.0"]`; each pair instance must have nearest atom distance at most this value. |
 | `min_distance` | `min_dist`, `collision_min_distance`, `collision` | Minimum inter-fragment distance. |

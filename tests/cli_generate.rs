@@ -699,6 +699,38 @@ fn cli_generate_genmer_keeps_fixed_fragment_in_place() {
 }
 
 #[test]
+fn cli_generate_genmer_keeps_multiple_fixed_fragments_in_place() {
+    let dir = temp_dir("cli-generate-genmer-multi-fixed-host");
+    fs::write(dir.join("host-a.xyz"), "1\n0 1\nCl 0.0 0.0 0.0\n").unwrap();
+    fs::write(dir.join("host-b.xyz"), "1\n0 1\nF 4.0 0.0 0.0\n").unwrap();
+    fs::write(dir.join("guest.xyz"), hydrogen_xyz()).unwrap();
+    fs::write(
+        dir.join("genmer.toml"),
+        "[genmer]\nfragments = [\"host-a.xyz\", \"host-b.xyz\", \"guest.xyz\"]\nfixed_fragments = [1, 2]\nmin_radius = 0.0\nmax_radius = 0.0\nbox_size = 4.0\nmin_distance = 0.0\ncount = 1\nseed = 37\noutput = \"traj.xyz\"\nreport = \"genmer-report.txt\"\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["generate", "genmer", "--config", "genmer.toml"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Fixed fragments: 1,2"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("genmer_fixed_fragments='1,2'"));
+    assert!(traj.contains("Cl     0.0000000000     0.0000000000     0.0000000000"));
+    assert!(traj.contains("F      4.0000000000     0.0000000000     0.0000000000"));
+    assert!(traj.contains("H      2.0000000000     0.0000000000     0.0000000000"));
+    let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("fixed_fragment: off"));
+    assert!(report.contains("fixed_fragments: 1,2"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_genmer_uses_explicit_placement_center() {
     let dir = temp_dir("cli-generate-genmer-placement-center");
     fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();

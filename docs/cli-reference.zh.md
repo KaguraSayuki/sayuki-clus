@@ -281,11 +281,12 @@ SMARTS 级芳香感知和更复杂的 `genmer` 放置/对称感知去重控制�
 盒中随机旋转和平移，拒绝低于 `--min-distance` 的片段间接触，可用
 `--dedup-thresh` 做轻量距离指纹去重，按 fragment 顺序保持原子顺序，并写入
 `generator=genmer` provenance。`--dedup-mode fragment` 会按 fragment type
-pair 分组距离，让不同片段类型不再完全混入全局距离排序。`--fixed-fragment` 可固定一个 fragment type
-的输入坐标，并默认让其余片段围绕该主体质心放置。`--placement-center` 可显式指定
+pair 分组距离，让不同片段类型不再完全混入全局距离排序。`--fixed-fragment` 可固定一个
+fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host fragment type；
+默认放置中心为 fixed host 原子质心，多 host 时使用所有 fixed host 原子的合并质心。`--placement-center` 可显式指定
 随机盒或球壳中心。`--min-radius` 和 `--max-radius` 会把非固定片段质心从整盒随机
 改为围绕当前放置中心的球壳范围。若启用 fixed host，`--host-guest-min-distance`
-和 `--host-guest-max-distance` 还可以按每个 guest copy 到 host 的最近原子距离筛选。
+和 `--host-guest-max-distance` 还可以按每个 guest copy 到任一 fixed host 的最近原子距离筛选。
 `--pair-min-distance` 和 `--pair-max-distance` 可把同样的最近距离窗口推广到任意
 fragment-type pair，例如 `1-2:3.5`。它只是种子生成器，不做力场优化；后续仍应交给 xTB/DFT cleanup。
 
@@ -308,16 +309,17 @@ sayukiclus generate genmer \
 | `--config <PATH>` | 无 | 先加载 `[generate]` 和 `[genmer]` 配置，再用 CLI 覆盖。 | 把片段装配作为项目 stage 或可复现任务文件。 |
 | `--fragment <PATH>`, `--frag` | 必填 | 单帧 fragment XYZ；可重复传入多个片段类型。 | 用已经整理好原子顺序的片段。 |
 | `--copies <N>`, `--fragment-count` | 最近一个 fragment 默认为 `1` | 前一个 `--fragment` 的复制数量。 | 多组分体系中紧跟在对应 fragment 后使用，避免歧义。 |
-| `--fixed-fragment <N>`, `--host-fragment` | 关闭 | 固定 1-based fragment type `N` 的输入坐标；该 fragment 必须只有一个 copy。 | 主体/客体种子中希望 host 位置和取向保持清楚时使用。 |
-| `--placement-center <X,Y,Z>`, `--center` | origin；设置 `--fixed-fragment` 时默认 fixed host 质心 | 显式指定随机盒或球壳放置中心。 | 不固定 host，但希望围绕某个 binding-site 或 cavity 坐标生成片段时使用。 |
+| `--fixed-fragment <N>`, `--host-fragment` | 关闭 | 固定一个 1-based fragment type 的输入坐标；该 fragment 必须只有一个 copy。 | 简单 host/guest 种子中希望 host 位置和取向保持清楚时使用。 |
+| `--fixed-fragments <I,J>`, `--host-fragments` | 关闭 | 固定多个 1-based fragment type；每个 fixed fragment type 必须只有一个 copy。 | 多主体、表面或由多个固定组分定义 binding-site 的体系。 |
+| `--placement-center <X,Y,Z>`, `--center` | origin；设置 fixed fragments 时默认 fixed-host 原子质心 | 显式指定随机盒或球壳放置中心。 | 不固定 host，但希望围绕某个 binding-site 或 cavity 坐标生成片段时使用。 |
 | `-o`, `--output <PATH>` | `traj.xyz` | 生成的 multi-frame assembly XYZ。 | 交给 xTB 预筛或其他 cleanup 阶段。 |
 | `--count <N>`, `-n`, `--frames` | `24` | 要写出的 accepted assembly 数。 | smoke 先用小值。 |
 | `--seed <N>` | `1` | 确定性随机种子。 | 报告中记录，方便 replay。 |
 | `--box-size <A>`, `--box` | `8.0` | 随机放置立方盒边长，单位 Angstrom。 | 碰撞拒绝太多时调大。 |
 | `--min-radius <A>`, `--placement-min-radius` | 关闭 | 非固定片段质心到放置中心的最小距离。 | 避免 guest 进入 host 核心或 cavity 中心。 |
 | `--max-radius <A>`, `--placement-max-radius` | 启用任一半径控制时为 `box_size / 2` | 非固定片段质心到放置中心的最大距离。 | 想围绕指定中心生成壳层而不是填满整个盒子时使用。 |
-| `--host-guest-min-distance <A>`, `--host-min-distance` | 关闭 | fixed host 到每个非固定 guest copy 的最近原子距离下限；需要 `--fixed-fragment`。 | 允许全局 `--min-distance` 较松，但避免 guest 插入 host 表面以内。 |
-| `--host-guest-max-distance <A>`, `--host-max-distance` | 关闭 | fixed host 到每个非固定 guest copy 的最近原子距离上限；需要 `--fixed-fragment`。 | 希望 guest 保持接触范围，而不是只落在质心球壳内。 |
+| `--host-guest-min-distance <A>`, `--host-min-distance` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离下限；需要至少一个 fixed fragment。 | 允许全局 `--min-distance` 较松，但避免 guest 插入 host 表面以内。 |
+| `--host-guest-max-distance <A>`, `--host-max-distance` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离上限；需要至少一个 fixed fragment。 | 希望 guest 保持接触范围，而不是只落在质心球壳内。 |
 | `--pair-min-distance <I-J:A>`, `--fragment-pair-min-distance` | 关闭 | fragment type `I` 和 `J` 的最近原子距离下限；可重复，也可传逗号分隔列表。 | 只收紧某一类 fragment pair，而不把全局 `--min-distance` 设得过严。 |
 | `--pair-max-distance <I-J:A>`, `--fragment-pair-max-distance` | 关闭 | fragment type `I` 和 `J` 的最近原子距离上限；可重复，也可传逗号分隔列表。 | 要求指定 fragment pair 形成接触，而其他 pair 不受影响。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |

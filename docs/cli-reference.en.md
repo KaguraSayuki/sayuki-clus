@@ -299,14 +299,17 @@ rejects inter-fragment contacts below `--min-distance`, can use
 order by fragment order, and writes `generator=genmer` provenance.
 `--dedup-mode fragment` keeps distances grouped by fragment-type pairs so
 different fragment types are not fully mixed by global distance sorting.
-`--fixed-fragment` can keep one fragment type fixed in its input coordinates
-and place the remaining fragments around that host centroid by default.
+`--fixed-fragment` can keep one fragment type fixed in its input coordinates,
+while `--fixed-fragments` can keep several single-copy host fragment types
+fixed. Remaining fragments are placed around the fixed host centroid by
+default, using the combined fixed-host atom centroid when more than one host is
+fixed.
 `--placement-center` can explicitly choose the random cube or shell center.
 `--min-radius` and `--max-radius` switch non-fixed fragment-centroid placement
 from the full cube to a spherical shell around the active placement center.
-With a fixed host, `--host-guest-min-distance` and
+With fixed hosts, `--host-guest-min-distance` and
 `--host-guest-max-distance` further constrain each guest copy by its nearest
-atom-atom distance to the host. `--pair-min-distance` and
+atom-atom distance to any fixed host. `--pair-min-distance` and
 `--pair-max-distance` generalize that idea to any fragment-type pair such as
 `1-2:3.5`. It is a seed generator, not a force-field optimizer; run xTB/DFT
 cleanup afterwards.
@@ -330,16 +333,17 @@ sayukiclus generate genmer \
 | `--config <PATH>` | none | Load `[generate]` and `[genmer]` before CLI overrides. | Use fragment assembly as a project stage or reproducible task file. |
 | `--fragment <PATH>`, `--frag` | required | Single-frame fragment XYZ. Repeat for multiple fragment types. | Put fragments in the atom order you want preserved in each generated frame. |
 | `--copies <N>`, `--fragment-count` | `1` for the most recent fragment | Number of copies for the preceding `--fragment`. | Use immediately after each fragment for clear multi-component setups. |
-| `--fixed-fragment <N>`, `--host-fragment` | off | Keep 1-based fragment type `N` fixed in its input coordinates; that fragment must have exactly one copy. | Use for host/guest seeds where the host geometry should stay centered and recognizable. |
-| `--placement-center <X,Y,Z>`, `--center` | origin, or fixed host centroid when `--fixed-fragment` is set | Explicit center for random cube or shell placement. | Place fragments around a known binding-site or cavity point without fixing a host fragment. |
+| `--fixed-fragment <N>`, `--host-fragment` | off | Keep one 1-based fragment type fixed in its input coordinates; that fragment must have exactly one copy. | Use for simple host/guest seeds where the host geometry should stay centered and recognizable. |
+| `--fixed-fragments <I,J>`, `--host-fragments` | off | Keep multiple 1-based fragment types fixed; each fixed fragment type must have exactly one copy. | Use for multi-host, surface, or binding-site models assembled from several fixed components. |
+| `--placement-center <X,Y,Z>`, `--center` | origin, or fixed-host atom centroid when fixed fragments are set | Explicit center for random cube or shell placement. | Place fragments around a known binding-site or cavity point without fixing a host fragment. |
 | `-o`, `--output <PATH>` | `traj.xyz` | Generated multi-frame assembly XYZ. | Feed into xTB prescreening or another cleanup stage. |
 | `--count <N>`, `-n`, `--frames` | `24` | Number of accepted assemblies to write. | Start small for smoke tests. |
 | `--seed <N>` | `1` | Deterministic random seed. | Record it for replay. |
 | `--box-size <A>`, `--box` | `8.0` | Side length of the random placement cube in Angstrom. | Increase when collision rejection is too high. |
 | `--min-radius <A>`, `--placement-min-radius` | off | Minimum centroid distance from the placement center for non-fixed fragments. | Keep guests outside the host core or cavity center. |
 | `--max-radius <A>`, `--placement-max-radius` | `box_size / 2` when any radius control is enabled | Maximum centroid distance from the placement center for non-fixed fragments. | Build a shell around a selected center instead of filling the full cube. |
-| `--host-guest-min-distance <A>`, `--host-min-distance` | off | Minimum nearest atom-atom distance from the fixed host to each non-fixed guest copy. Requires `--fixed-fragment`. | Reject guests that penetrate the host surface while leaving global `--min-distance` looser. |
-| `--host-guest-max-distance <A>`, `--host-max-distance` | off | Maximum nearest atom-atom distance from the fixed host to each non-fixed guest copy. Requires `--fixed-fragment`. | Keep generated guests in contact range instead of merely inside a centroid shell. |
+| `--host-guest-min-distance <A>`, `--host-min-distance` | off | Minimum nearest atom-atom distance from any fixed host to each non-fixed guest copy. Requires at least one fixed fragment. | Reject guests that penetrate the host surface while leaving global `--min-distance` looser. |
+| `--host-guest-max-distance <A>`, `--host-max-distance` | off | Maximum nearest atom-atom distance from any fixed host to each non-fixed guest copy. Requires at least one fixed fragment. | Keep generated guests in contact range instead of merely inside a centroid shell. |
 | `--pair-min-distance <I-J:A>`, `--fragment-pair-min-distance` | off | Pair-specific nearest atom-atom lower bound for fragment types `I` and `J`; repeat or pass comma-separated entries. | Tighten one fragment pair without making global `--min-distance` too strict. |
 | `--pair-max-distance <I-J:A>`, `--fragment-pair-max-distance` | off | Pair-specific nearest atom-atom upper bound for fragment types `I` and `J`; repeat or pass comma-separated entries. | Require selected fragment pairs to form a contact while other pairs remain unconstrained. |
 | `--min-distance <A>`, `--collision` | `1.2` | Reject inter-fragment atom pairs closer than this distance. Intra-fragment contacts are ignored. | Tighten for cleaner starts; loosen for compact clusters. |

@@ -1,6 +1,7 @@
 use crate::generate::{
-    parse_bond_spec, parse_genmer_pair_distance_spec, parse_genmer_placement_center_spec,
-    parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
+    parse_bond_spec, parse_genmer_fixed_fragment_spec, parse_genmer_pair_distance_spec,
+    parse_genmer_placement_center_spec, parse_torsion_spec, GenmerDedupMode, GenmerFragment,
+    GenmerOptions, GentorOptions, RotorMode,
 };
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -947,6 +948,18 @@ impl SayukiConfig {
             ],
         )? {
             options.fixed_fragment = Some(value);
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "fixed_fragments",
+                "fixed_fragment_list",
+                "host_fragments",
+                "hosts",
+                "fixed_hosts",
+            ],
+        )? {
+            options.fixed_fragments = parse_genmer_fixed_fragment_spec(&values.join(","))?;
         }
         if let Some(values) = self.string_list(
             "genmer",

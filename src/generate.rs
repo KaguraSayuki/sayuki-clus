@@ -239,6 +239,7 @@ pub struct GenmerOptions {
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
     pub fixed_fragment: Option<usize>,
+    pub fixed_fragments: Vec<usize>,
     pub placement_center: Option<[f64; 3]>,
     pub placement_min_radius: Option<f64>,
     pub placement_max_radius: Option<f64>,
@@ -263,6 +264,7 @@ impl Default for GenmerOptions {
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
             fixed_fragment: None,
+            fixed_fragments: Vec::new(),
             placement_center: None,
             placement_min_radius: None,
             placement_max_radius: None,
@@ -335,6 +337,7 @@ pub struct GenmerResult {
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
     pub fixed_fragment: Option<usize>,
+    pub fixed_fragments: Vec<usize>,
     pub placement_center: Option<[f64; 3]>,
     pub placement_min_radius: Option<f64>,
     pub placement_max_radius: Option<f64>,
@@ -458,6 +461,29 @@ pub fn parse_genmer_pair_distance_spec(raw: &str) -> Result<Vec<GenmerPairDistan
         return Err(SayukiError::new("genmer pair distance spec is empty"));
     }
     Ok(rules)
+}
+
+pub fn parse_genmer_fixed_fragment_spec(raw: &str) -> Result<Vec<usize>> {
+    let normalized = raw.replace([',', ';'], " ");
+    let mut fragments = Vec::new();
+    for item in normalized.split_whitespace() {
+        let index = item.parse::<usize>().map_err(|_| {
+            SayukiError::new(format!(
+                "genmer fixed fragments expect positive integer indices, got {}",
+                item
+            ))
+        })?;
+        if index == 0 {
+            return Err(SayukiError::new(
+                "genmer fixed fragment indices are 1-based and must be positive",
+            ));
+        }
+        fragments.push(index);
+    }
+    if fragments.is_empty() {
+        return Err(SayukiError::new("genmer fixed fragment spec is empty"));
+    }
+    Ok(fragments)
 }
 
 pub fn parse_genmer_placement_center_spec(raw: &str) -> Result<[f64; 3]> {
@@ -768,6 +794,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         )));
     }
 
+    let fixed_fragments = genmer_fixed_fragments(options);
     let result = GenmerResult {
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
@@ -783,7 +810,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         min_distance: options.min_distance,
         dedup_threshold: options.dedup_threshold,
         dedup_mode: options.dedup_mode,
-        fixed_fragment: options.fixed_fragment,
+        fixed_fragment: genmer_fixed_fragment_primary(&fixed_fragments),
+        fixed_fragments,
         placement_center: options.placement_center,
         placement_min_radius: options.placement_min_radius,
         placement_max_radius: options.placement_max_radius,
@@ -875,6 +903,10 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
                 .fixed_fragment
                 .map(|index| index.to_string())
                 .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "fixed_fragments: {}",
+            genmer_fixed_fragment_label(&result.fixed_fragments)
         ),
         format!(
             "placement_center: {}",
@@ -973,6 +1005,33 @@ fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
     Ok(())
 }
 
+fn genmer_fixed_fragments(options: &GenmerOptions) -> Vec<usize> {
+    let mut fixed = Vec::new();
+    if let Some(index) = options.fixed_fragment {
+        fixed.push(index);
+    }
+    fixed.extend(options.fixed_fragments.iter().copied());
+    fixed.sort_unstable();
+    fixed.dedup();
+    fixed
+}
+
+fn genmer_fixed_fragment_label(fixed_fragments: &[usize]) -> String {
+    if fixed_fragments.is_empty() {
+        "off".to_string()
+    } else {
+        fixed_fragments
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+fn genmer_fixed_fragment_primary(fixed_fragments: &[usize]) -> Option<usize> {
+    (fixed_fragments.len() == 1).then(|| fixed_fragments[0])
+}
+
 fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
     if options.fragments.is_empty() {
         return Err(SayukiError::new(
@@ -1043,19 +1102,19 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             ));
         }
     }
+    let fixed_fragments = genmer_fixed_fragments(options);
     if options.host_guest_min_distance.is_some() || options.host_guest_max_distance.is_some() {
-        if options.fixed_fragment.is_none() {
+        if fixed_fragments.is_empty() {
             return Err(SayukiError::new(
-                "--host-guest distance bounds require --fixed-fragment",
+                "--host-guest distance bounds require --fixed-fragment or --fixed-fragments",
             ));
         }
-        if options
+        let total_copies = options
             .fragments
             .iter()
             .map(|fragment| fragment.copies)
-            .sum::<usize>()
-            <= 1
-        {
+            .sum::<usize>();
+        if total_copies <= fixed_fragments.len() {
             return Err(SayukiError::new(
                 "--host-guest distance bounds require at least one non-fixed fragment copy",
             ));
@@ -1102,14 +1161,14 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             ));
         }
     }
-    if let Some(fixed_fragment) = options.fixed_fragment {
-        if fixed_fragment == 0 || fixed_fragment > options.fragments.len() {
+    for fixed_fragment in &fixed_fragments {
+        if *fixed_fragment == 0 || *fixed_fragment > options.fragments.len() {
             return Err(SayukiError::new(format!(
-                "--fixed-fragment must be a 1-based fragment index between 1 and {}",
+                "--fixed-fragment values must be 1-based fragment indices between 1 and {}",
                 options.fragments.len()
             )));
         }
-        let fragment = &options.fragments[fixed_fragment - 1];
+        let fragment = &options.fragments[*fixed_fragment - 1];
         if fragment.copies != 1 {
             return Err(SayukiError::new(format!(
                 "--fixed-fragment {} requires that fragment to have exactly one copy, got {}",
@@ -1196,16 +1255,14 @@ fn assemble_genmer_frame(
     let mut fragment_type_ids = Vec::new();
     let mut fragment_instance = 0usize;
     let half_box = options.box_size / 2.0;
+    let fixed_fragments = genmer_fixed_fragments(options);
     let placement_origin = options.placement_center.unwrap_or_else(|| {
-        options
-            .fixed_fragment
-            .map(|index| fragments[index - 1].centroid)
-            .unwrap_or([0.0, 0.0, 0.0])
+        genmer_fixed_fragments_centroid(fragments, &fixed_fragments).unwrap_or([0.0, 0.0, 0.0])
     });
     for (fragment_type_index, fragment) in fragments.iter().enumerate() {
         for _ in 0..fragment.copies {
             fragment_instance += 1;
-            if options.fixed_fragment == Some(fragment_type_index + 1) {
+            if fixed_fragments.contains(&(fragment_type_index + 1)) {
                 for atom in &fragment.frame.atoms {
                     atoms.push(atom.clone());
                     fragment_ids.push(fragment_instance);
@@ -1244,6 +1301,27 @@ fn assemble_genmer_frame(
         fragment_ids,
         fragment_type_ids,
     }
+}
+
+fn genmer_fixed_fragments_centroid(
+    fragments: &[LoadedGenmerFragment],
+    fixed_fragments: &[usize],
+) -> Option<[f64; 3]> {
+    let mut sum = [0.0, 0.0, 0.0];
+    let mut count = 0usize;
+    for fixed_fragment in fixed_fragments {
+        let fragment = fragments.get(*fixed_fragment - 1)?;
+        for atom in &fragment.frame.atoms {
+            sum[0] += atom.x;
+            sum[1] += atom.y;
+            sum[2] += atom.z;
+            count += 1;
+        }
+    }
+    (count > 0).then(|| {
+        let count = count as f64;
+        [sum[0] / count, sum[1] / count, sum[2] / count]
+    })
 }
 
 fn transform_fragment_atom(
@@ -1364,20 +1442,21 @@ fn violates_genmer_host_guest_distance(
     candidate: &GenmerCandidate,
     options: &GenmerOptions,
 ) -> bool {
-    let Some(fixed_fragment) = options.fixed_fragment else {
+    let fixed_fragments = genmer_fixed_fragments(options);
+    if fixed_fragments.is_empty() {
         return false;
-    };
+    }
     if options.host_guest_min_distance.is_none() && options.host_guest_max_distance.is_none() {
         return false;
     }
 
     let mut nearest_by_guest = HashMap::<usize, f64>::new();
     for host_idx in 0..candidate.frame.atoms.len() {
-        if candidate.fragment_type_ids[host_idx] != fixed_fragment {
+        if !fixed_fragments.contains(&candidate.fragment_type_ids[host_idx]) {
             continue;
         }
         for guest_idx in 0..candidate.frame.atoms.len() {
-            if candidate.fragment_type_ids[guest_idx] == fixed_fragment {
+            if fixed_fragments.contains(&candidate.fragment_type_ids[guest_idx]) {
                 continue;
             }
             let guest_fragment = candidate.fragment_ids[guest_idx];
@@ -1503,10 +1582,15 @@ fn genmer_comment(
         .map(|threshold| format!(" genmer_dedup_thresh={:.6}", threshold))
         .unwrap_or_default();
     let dedup_mode_comment = format!(" genmer_dedup_mode={}", options.dedup_mode.as_str());
-    let fixed_comment = options
-        .fixed_fragment
-        .map(|index| format!(" genmer_fixed_fragment={}", index))
-        .unwrap_or_default();
+    let fixed_fragments = genmer_fixed_fragments(options);
+    let fixed_comment = match fixed_fragments.as_slice() {
+        [] => String::new(),
+        [index] => format!(" genmer_fixed_fragment={}", index),
+        _ => format!(
+            " genmer_fixed_fragments='{}'",
+            genmer_fixed_fragment_label(&fixed_fragments)
+        ),
+    };
     let center_comment = options
         .placement_center
         .map(|center| format!(" genmer_placement_center='{}'", genmer_center_label(center)))
@@ -2462,6 +2546,17 @@ mod tests {
     }
 
     #[test]
+    fn parses_genmer_fixed_fragment_specs() {
+        assert_eq!(
+            parse_genmer_fixed_fragment_spec("2, 1;3").unwrap(),
+            [2, 1, 3]
+        );
+        assert!(parse_genmer_fixed_fragment_spec("").is_err());
+        assert!(parse_genmer_fixed_fragment_spec("0").is_err());
+        assert!(parse_genmer_fixed_fragment_spec("host").is_err());
+    }
+
+    #[test]
     fn detects_simple_rotatable_torsions_and_skips_ring_bonds() {
         let chain = temp_path("chain.xyz");
         fs::write(&chain, chain_xyz()).unwrap();
@@ -2825,6 +2920,7 @@ mod tests {
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
             fixed_fragment: None,
+            fixed_fragments: Vec::new(),
             placement_center: None,
             placement_min_radius: None,
             placement_max_radius: None,
