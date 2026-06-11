@@ -125,6 +125,9 @@ sayukiclus generate gentor \
 - [x] 第一版 host/guest 选择器：`--host-guest-hosts` /
   `--host-guest-guests` 可只让指定 fixed host / non-fixed guest fragment type
   参与 host/guest 距离窗口。
+- [x] 第一版 host/guest 质心距离窗口：`--host-guest-centroid-min-distance` /
+  `--host-guest-centroid-max-distance` 和 `--host-guest-centroid-window`
+  支持按每个 guest copy 的片段质心到 selected fixed host 质心的距离控制粗粒度区域。
 - [x] 第一版 fragment-type pair 最近原子距离窗口：`--pair-min-distance` /
   `--pair-max-distance` 支持 `1-2:3.5` 这样的 pair-specific 接触范围。
 - [x] 第一版 fragment-type pair 质心距离窗口：`--pair-centroid-min-distance` /

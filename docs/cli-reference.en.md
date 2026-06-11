@@ -318,9 +318,12 @@ from the full cube to a spherical shell around the active placement center.
 With fixed hosts, `--host-guest-min-distance` and
 `--host-guest-max-distance` further constrain each guest copy by its nearest
 atom-atom distance to any fixed host. `--host-guest-distance-window` can be
-repeated for multiple allowed host-contact shells. `--host-guest-hosts` and
-`--host-guest-guests` can narrow those host/guest rules to selected fixed-host
-or non-fixed-guest fragment types. `--pair-min-distance` and
+repeated for multiple allowed host-contact shells. `--host-guest-centroid-min-distance`,
+`--host-guest-centroid-max-distance`, and `--host-guest-centroid-window` apply
+the same idea to guest fragment centroids against selected fixed-host
+centroids, which is useful for coarse host shells, cavities, or binding-site
+regions. `--host-guest-hosts` and `--host-guest-guests` can narrow those
+host/guest rules to selected fixed-host or non-fixed-guest fragment types. `--pair-min-distance` and
 `--pair-max-distance` generalize that idea to any fragment-type pair such as
 `1-2:3.5`. `--pair-centroid-min-distance` and
 `--pair-centroid-max-distance` constrain the centroid-to-centroid distance for
@@ -362,6 +365,9 @@ sayukiclus generate genmer \
 | `--host-guest-min-distance <A>`, `--host-min-distance` | off | Minimum nearest atom-atom distance from any fixed host to each non-fixed guest copy. Requires at least one fixed fragment. | Reject guests that penetrate the host surface while leaving global `--min-distance` looser. |
 | `--host-guest-max-distance <A>`, `--host-max-distance` | off | Maximum nearest atom-atom distance from any fixed host to each non-fixed guest copy. Requires at least one fixed fragment. | Keep generated guests in contact range instead of merely inside a centroid shell. |
 | `--host-guest-distance-window <A-B>`, `--host-guest-window` | off | Allowed nearest atom-atom window from any fixed host to each non-fixed guest copy; repeat for multiple allowed shells. | Let guests occupy one of several host-contact ranges without naming each fragment pair. |
+| `--host-guest-centroid-min-distance <A>`, `--host-centroid-min-distance` | off | Minimum guest fragment-centroid distance to any selected fixed-host centroid. Requires at least one fixed fragment. | Keep guest centers outside a host core or exclusion zone. |
+| `--host-guest-centroid-max-distance <A>`, `--host-centroid-max-distance` | off | Maximum guest fragment-centroid distance to any selected fixed-host centroid. Requires at least one fixed fragment. | Keep guest centers inside a coarse shell, cavity, or binding region. |
+| `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | off | Allowed host/guest centroid-distance window; repeat for multiple coarse allowed regions. | Seed guests into several coarse host regions while leaving atom-contact cleanup to later stages. |
 | `--host-guest-hosts <I,J>` | all fixed fragments | Limit host/guest distance rules to selected fixed fragment types. | Use when several fragments are fixed but only part of the host should define the contact window. |
 | `--host-guest-guests <I,J>` | all non-fixed fragments | Limit host/guest distance rules to selected non-fixed fragment types. | Keep solvent or spectator fragments out of a host/guest contact rule. |
 | `--pair-min-distance <I-J:A>`, `--fragment-pair-min-distance` | off | Pair-specific nearest atom-atom lower bound for fragment types `I` and `J`; repeat or pass comma-separated entries. | Tighten one fragment pair without making global `--min-distance` too strict. |

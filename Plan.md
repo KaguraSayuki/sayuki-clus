@@ -279,6 +279,9 @@ sayukiclus stage collect gaussian-optfreq
     允许每个 guest copy 与 fixed host 的最近原子距离落在多个离散窗口之一。
   - [x] 第一版 host/guest 选择器：`--host-guest-hosts` /
     `--host-guest-guests` 可将 host/guest 距离窗口限制到指定 fragment type。
+  - [x] 第一版 host/guest 质心距离窗口：`--host-guest-centroid-min-distance` /
+    `--host-guest-centroid-max-distance` 和 `--host-guest-centroid-window`
+    约束每个 guest copy 的质心到指定 fixed host 质心的粗粒度区域。
   - [x] 第一版 fragment-type pair 最近距离窗口：`--pair-min-distance` /
     `--pair-max-distance` 约束任意两类 fragment copy 之间的最近原子距离。
   - [x] 第一版 fragment-type pair 质心距离窗口：`--pair-centroid-min-distance` /

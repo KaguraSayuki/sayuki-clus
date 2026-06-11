@@ -230,6 +230,10 @@ debugging aids, or wrapper internals.
   `--host-guest-hosts` and `--host-guest-guests` can restrict those
   host/guest distance windows to selected fixed-host or non-fixed-guest
   fragment types.
+  `--host-guest-centroid-min-distance` /
+  `--host-guest-centroid-max-distance` and `--host-guest-centroid-window`
+  constrain each guest copy's fragment centroid against selected fixed-host
+  centroids for coarse host/cavity regions.
   `--pair-min-distance I-J:A` / `--pair-max-distance I-J:A` add first
   fragment-type-pair nearest-distance windows; `--pair-centroid-min-distance
   I-J:A` / `--pair-centroid-max-distance I-J:A` add first fragment-type-pair

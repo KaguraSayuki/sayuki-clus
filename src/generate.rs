@@ -353,6 +353,9 @@ pub struct GenmerOptions {
     pub host_guest_min_distance: Option<f64>,
     pub host_guest_max_distance: Option<f64>,
     pub host_guest_distance_windows: Vec<GenmerDistanceWindow>,
+    pub host_guest_centroid_min_distance: Option<f64>,
+    pub host_guest_centroid_max_distance: Option<f64>,
+    pub host_guest_centroid_distance_windows: Vec<GenmerDistanceWindow>,
     pub host_guest_host_fragments: Vec<usize>,
     pub host_guest_guest_fragments: Vec<usize>,
     pub pair_min_distances: Vec<GenmerPairDistance>,
@@ -385,6 +388,9 @@ impl Default for GenmerOptions {
             host_guest_min_distance: None,
             host_guest_max_distance: None,
             host_guest_distance_windows: Vec::new(),
+            host_guest_centroid_min_distance: None,
+            host_guest_centroid_max_distance: None,
+            host_guest_centroid_distance_windows: Vec::new(),
             host_guest_host_fragments: Vec::new(),
             host_guest_guest_fragments: Vec::new(),
             pair_min_distances: Vec::new(),
@@ -470,6 +476,9 @@ pub struct GenmerResult {
     pub host_guest_min_distance: Option<f64>,
     pub host_guest_max_distance: Option<f64>,
     pub host_guest_distance_windows: Vec<GenmerDistanceWindow>,
+    pub host_guest_centroid_min_distance: Option<f64>,
+    pub host_guest_centroid_max_distance: Option<f64>,
+    pub host_guest_centroid_distance_windows: Vec<GenmerDistanceWindow>,
     pub host_guest_host_fragments: Vec<usize>,
     pub host_guest_guest_fragments: Vec<usize>,
     pub pair_min_distances: Vec<GenmerPairDistance>,
@@ -1059,6 +1068,10 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_distance_constraints += 1;
             continue;
         }
+        if violates_genmer_host_guest_centroid_distance(&candidate, options) {
+            rejected_distance_constraints += 1;
+            continue;
+        }
         if violates_genmer_pair_distances(&candidate, options) {
             rejected_pair_distance_constraints += 1;
             continue;
@@ -1129,6 +1142,9 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         host_guest_min_distance: options.host_guest_min_distance,
         host_guest_max_distance: options.host_guest_max_distance,
         host_guest_distance_windows: options.host_guest_distance_windows.clone(),
+        host_guest_centroid_min_distance: options.host_guest_centroid_min_distance,
+        host_guest_centroid_max_distance: options.host_guest_centroid_max_distance,
+        host_guest_centroid_distance_windows: options.host_guest_centroid_distance_windows.clone(),
         host_guest_host_fragments,
         host_guest_guest_fragments,
         pair_min_distances: options.pair_min_distances.clone(),
@@ -1214,6 +1230,24 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!(
             "host_guest_distance_windows: {}",
             genmer_distance_window_list_label(&result.host_guest_distance_windows)
+        ),
+        format!(
+            "host_guest_centroid_min_distance: {}",
+            result
+                .host_guest_centroid_min_distance
+                .map(|distance| format!("{:.6}", distance))
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "host_guest_centroid_max_distance: {}",
+            result
+                .host_guest_centroid_max_distance
+                .map(|distance| format!("{:.6}", distance))
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "host_guest_centroid_distance_windows: {}",
+            genmer_distance_window_list_label(&result.host_guest_centroid_distance_windows)
         ),
         format!(
             "host_guest_hosts: {}",
@@ -1395,6 +1429,17 @@ fn genmer_host_guest_constraints_active(options: &GenmerOptions) -> bool {
         || !options.host_guest_distance_windows.is_empty()
 }
 
+fn genmer_host_guest_centroid_constraints_active(options: &GenmerOptions) -> bool {
+    options.host_guest_centroid_min_distance.is_some()
+        || options.host_guest_centroid_max_distance.is_some()
+        || !options.host_guest_centroid_distance_windows.is_empty()
+}
+
+fn genmer_host_guest_any_constraints_active(options: &GenmerOptions) -> bool {
+    genmer_host_guest_constraints_active(options)
+        || genmer_host_guest_centroid_constraints_active(options)
+}
+
 fn genmer_host_guest_host_fragments(
     options: &GenmerOptions,
     fixed_fragments: &[usize],
@@ -1491,6 +1536,20 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             ));
         }
     }
+    if let Some(distance) = options.host_guest_centroid_min_distance {
+        if !distance.is_finite() || distance < 0.0 {
+            return Err(SayukiError::new(
+                "--host-guest-centroid-min-distance must be a non-negative number",
+            ));
+        }
+    }
+    if let Some(distance) = options.host_guest_centroid_max_distance {
+        if !distance.is_finite() || distance < 0.0 {
+            return Err(SayukiError::new(
+                "--host-guest-centroid-max-distance must be a non-negative number",
+            ));
+        }
+    }
     let fixed_fragments = genmer_fixed_fragments(options);
     for fixed_fragment in &fixed_fragments {
         if *fixed_fragment == 0 || *fixed_fragment > options.fragments.len() {
@@ -1533,7 +1592,7 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             )));
         }
     }
-    if genmer_host_guest_constraints_active(options) {
+    if genmer_host_guest_any_constraints_active(options) {
         if fixed_fragments.is_empty() {
             return Err(SayukiError::new(
                 "--host-guest distance bounds require --fixed-fragment or --fixed-fragments",
@@ -1556,6 +1615,16 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
         if min_distance > max_distance {
             return Err(SayukiError::new(
                 "--host-guest-min-distance must be less than or equal to --host-guest-max-distance",
+            ));
+        }
+    }
+    if let (Some(min_distance), Some(max_distance)) = (
+        options.host_guest_centroid_min_distance,
+        options.host_guest_centroid_max_distance,
+    ) {
+        if min_distance > max_distance {
+            return Err(SayukiError::new(
+                "--host-guest-centroid-min-distance must be less than or equal to --host-guest-centroid-max-distance",
             ));
         }
     }
@@ -1983,6 +2052,51 @@ fn violates_genmer_host_guest_distance(
     })
 }
 
+fn violates_genmer_host_guest_centroid_distance(
+    candidate: &GenmerCandidate,
+    options: &GenmerOptions,
+) -> bool {
+    let fixed_fragments = genmer_fixed_fragments(options);
+    if fixed_fragments.is_empty() {
+        return false;
+    }
+    if !genmer_host_guest_centroid_constraints_active(options) {
+        return false;
+    }
+    let host_fragments = genmer_host_guest_host_fragments(options, &fixed_fragments);
+    let guest_fragments = genmer_host_guest_guest_fragments(options, &fixed_fragments);
+    let centroids = genmer_fragment_centroids(candidate);
+    let host_centroids = centroids
+        .iter()
+        .filter(|(_, fragment_type_id, _)| host_fragments.contains(fragment_type_id))
+        .map(|(_, _, centroid)| *centroid)
+        .collect::<Vec<_>>();
+    if host_centroids.is_empty() {
+        return false;
+    }
+
+    centroids
+        .iter()
+        .filter(|(_, fragment_type_id, _)| guest_fragments.contains(fragment_type_id))
+        .any(|(_, _, guest_centroid)| {
+            let nearest = host_centroids
+                .iter()
+                .map(|host_centroid| point_distance(*host_centroid, *guest_centroid))
+                .fold(f64::INFINITY, f64::min);
+            options
+                .host_guest_centroid_min_distance
+                .is_some_and(|minimum| nearest < minimum)
+                || options
+                    .host_guest_centroid_max_distance
+                    .is_some_and(|maximum| nearest > maximum)
+                || (!options.host_guest_centroid_distance_windows.is_empty()
+                    && !options
+                        .host_guest_centroid_distance_windows
+                        .iter()
+                        .any(|window| window.contains(nearest)))
+        })
+}
+
 fn violates_genmer_pair_distances(candidate: &GenmerCandidate, options: &GenmerOptions) -> bool {
     options.pair_min_distances.iter().any(|rule| {
         genmer_pair_nearest_distances(candidate, rule.fragment_pair())
@@ -2083,6 +2197,21 @@ fn genmer_pair_centroid_distances(
     fragment_pair: [usize; 2],
 ) -> Vec<f64> {
     let requested_pair = (fragment_pair[0], fragment_pair[1]);
+    let centroids = genmer_fragment_centroids(candidate);
+    let mut distances = Vec::new();
+    for left in 0..centroids.len() {
+        for right in (left + 1)..centroids.len() {
+            let type_pair = sorted_pair(centroids[left].1 - 1, centroids[right].1 - 1);
+            if type_pair != requested_pair {
+                continue;
+            }
+            distances.push(point_distance(centroids[left].2, centroids[right].2));
+        }
+    }
+    distances
+}
+
+fn genmer_fragment_centroids(candidate: &GenmerCandidate) -> Vec<(usize, usize, [f64; 3])> {
     let mut sums = HashMap::<usize, (usize, [f64; 3], usize)>::new();
     for (idx, atom) in candidate.frame.atoms.iter().enumerate() {
         let fragment_id = candidate.fragment_ids[idx];
@@ -2097,8 +2226,7 @@ fn genmer_pair_centroid_distances(
             .or_insert((fragment_type_id, [atom.x, atom.y, atom.z], 1));
     }
 
-    let centroids = sums
-        .into_iter()
+    sums.into_iter()
         .map(|(fragment_id, (fragment_type_id, sum, count))| {
             let count = count as f64;
             (
@@ -2107,19 +2235,7 @@ fn genmer_pair_centroid_distances(
                 [sum[0] / count, sum[1] / count, sum[2] / count],
             )
         })
-        .collect::<Vec<_>>();
-
-    let mut distances = Vec::new();
-    for left in 0..centroids.len() {
-        for right in (left + 1)..centroids.len() {
-            let type_pair = sorted_pair(centroids[left].1 - 1, centroids[right].1 - 1);
-            if type_pair != requested_pair {
-                continue;
-            }
-            distances.push(point_distance(centroids[left].2, centroids[right].2));
-        }
-    }
-    distances
+        .collect()
 }
 
 fn sorted_pair(left: usize, right: usize) -> (usize, usize) {
@@ -2242,6 +2358,23 @@ fn genmer_comment(
             genmer_distance_window_list_label(&options.host_guest_distance_windows)
         )
     };
+    let host_guest_centroid_min_comment = options
+        .host_guest_centroid_min_distance
+        .map(|distance| format!(" genmer_host_guest_centroid_min_distance={:.6}", distance))
+        .unwrap_or_default();
+    let host_guest_centroid_max_comment = options
+        .host_guest_centroid_max_distance
+        .map(|distance| format!(" genmer_host_guest_centroid_max_distance={:.6}", distance))
+        .unwrap_or_default();
+    let host_guest_centroid_windows_comment =
+        if options.host_guest_centroid_distance_windows.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " genmer_host_guest_centroid_distance_windows='{}'",
+                genmer_distance_window_list_label(&options.host_guest_centroid_distance_windows)
+            )
+        };
     let host_guest_hosts = normalize_genmer_fragment_selector(&options.host_guest_host_fragments);
     let host_guest_hosts_comment = if host_guest_hosts.is_empty() {
         String::new()
@@ -2309,7 +2442,7 @@ fn genmer_comment(
         )
     };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -2327,6 +2460,9 @@ fn genmer_comment(
         host_guest_min_comment,
         host_guest_max_comment,
         host_guest_windows_comment,
+        host_guest_centroid_min_comment,
+        host_guest_centroid_max_comment,
+        host_guest_centroid_windows_comment,
         host_guest_hosts_comment,
         host_guest_guests_comment,
         pair_min_comment,
@@ -3818,6 +3954,9 @@ mod tests {
             host_guest_min_distance: None,
             host_guest_max_distance: None,
             host_guest_distance_windows: Vec::new(),
+            host_guest_centroid_min_distance: None,
+            host_guest_centroid_max_distance: None,
+            host_guest_centroid_distance_windows: Vec::new(),
             host_guest_host_fragments: Vec::new(),
             host_guest_guest_fragments: Vec::new(),
             pair_min_distances: Vec::new(),
@@ -4127,6 +4266,117 @@ mod tests {
             placement_min_radius: Some(2.0),
             placement_max_radius: Some(2.0),
             host_guest_distance_windows: parse_genmer_distance_window_spec("0.5-1.0").unwrap(),
+            max_attempts: Some(5),
+            ..GenmerOptions::default()
+        };
+        let error = run_genmer(&options).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("accepted 0 of 1"));
+        assert!(message.contains("rejected_distance_constraint=5"));
+        assert!(!output.exists());
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+    }
+
+    #[test]
+    fn genmer_can_filter_host_guest_centroid_distance_window() {
+        let host = temp_path("genmer-host-guest-centroid-host.xyz");
+        let guest = temp_path("genmer-host-guest-centroid-guest.xyz");
+        let output = temp_path("genmer-host-guest-centroid-traj.xyz");
+        let report = temp_path("genmer-host-guest-centroid-report.txt");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_pair_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            count: 1,
+            seed: 41,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            host_guest_centroid_min_distance: Some(1.9),
+            host_guest_centroid_max_distance: Some(2.1),
+            host_guest_centroid_distance_windows: parse_genmer_distance_window_spec(
+                "0.5-1.0,1.9-2.1",
+            )
+            .unwrap(),
+            max_attempts: Some(10),
+            ..GenmerOptions::default()
+        };
+        let result = run_genmer(&options).unwrap();
+        assert_eq!(result.host_guest_centroid_min_distance, Some(1.9));
+        assert_eq!(result.host_guest_centroid_max_distance, Some(2.1));
+        assert_eq!(result.host_guest_centroid_distance_windows.len(), 2);
+        assert_eq!(result.rejected_distance_constraints, 0);
+        let frames = read_xyz(&output, None).unwrap();
+        let guest_centroid = [
+            (frames[0].atoms[1].x + frames[0].atoms[2].x) / 2.0,
+            (frames[0].atoms[1].y + frames[0].atoms[2].y) / 2.0,
+            (frames[0].atoms[1].z + frames[0].atoms[2].z) / 2.0,
+        ];
+        assert!((point_distance(point(&frames[0].atoms[0]), guest_centroid) - 2.0).abs() < 1.0e-10);
+        assert!(frames[0]
+            .comment
+            .contains("genmer_host_guest_centroid_min_distance=1.900000"));
+        assert!(frames[0]
+            .comment
+            .contains("genmer_host_guest_centroid_max_distance=2.100000"));
+        assert!(frames[0].comment.contains(
+            "genmer_host_guest_centroid_distance_windows='0.500000-1.000000, 1.900000-2.100000'"
+        ));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains("host_guest_centroid_min_distance: 1.900000"));
+        assert!(report_text.contains("host_guest_centroid_max_distance: 2.100000"));
+        assert!(report_text.contains(
+            "host_guest_centroid_distance_windows: 0.500000-1.000000, 1.900000-2.100000"
+        ));
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_rejects_host_guest_centroid_distance_window_misses() {
+        let host = temp_path("genmer-host-guest-centroid-reject-host.xyz");
+        let guest = temp_path("genmer-host-guest-centroid-reject-guest.xyz");
+        let output = temp_path("genmer-host-guest-centroid-reject-traj.xyz");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_pair_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            count: 1,
+            seed: 41,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            host_guest_centroid_max_distance: Some(1.0),
             max_attempts: Some(5),
             ..GenmerOptions::default()
         };

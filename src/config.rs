@@ -1085,6 +1085,51 @@ impl SayukiConfig {
                 .flatten()
                 .collect();
         }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "host_guest_centroid_min_distance",
+                "host_guest_centroid_min_dist",
+                "host_guest_centroid_min",
+                "host_centroid_min_distance",
+                "guest_centroid_min_distance",
+            ],
+        )? {
+            options.host_guest_centroid_min_distance = Some(value);
+        }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "host_guest_centroid_max_distance",
+                "host_guest_centroid_max_dist",
+                "host_guest_centroid_max",
+                "host_centroid_max_distance",
+                "guest_centroid_max_distance",
+            ],
+        )? {
+            options.host_guest_centroid_max_distance = Some(value);
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "host_guest_centroid_distance_windows",
+                "host_guest_centroid_distance_window",
+                "host_guest_centroid_windows",
+                "host_guest_centroid_window",
+                "host_centroid_windows",
+                "host_centroid_window",
+                "guest_centroid_windows",
+                "guest_centroid_window",
+            ],
+        )? {
+            options.host_guest_centroid_distance_windows = values
+                .iter()
+                .map(|value| parse_genmer_distance_window_spec(value))
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect();
+        }
         if let Some(values) = self.string_list(
             "genmer",
             &[

@@ -697,6 +697,62 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
 }
 
 #[test]
+fn cli_generate_genmer_loads_host_guest_centroid_config() {
+    let dir = temp_dir("cli-generate-genmer-host-guest-centroid-config");
+    fs::write(dir.join("host.xyz"), chlorine_xyz()).unwrap();
+    fs::write(
+        dir.join("guest.xyz"),
+        "2\n0 1\nH -0.5 0.0 0.0\nH 0.5 0.0 0.0\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("genmer.toml"),
+        r#"[generate]
+output = "traj.xyz"
+count = 1
+seed = 41
+
+[genmer]
+fragments = ["host.xyz", "guest.xyz"]
+host_fragment = 1
+min_radius = 2.0
+max_radius = 2.0
+host_guest_centroid_min_distance = 1.9
+host_guest_centroid_max_distance = 2.1
+host_guest_centroid_distance_windows = ["0.5-1.0", "1.9-2.1"]
+box_size = 6.0
+min_distance = 0.0
+report = "genmer-report.txt"
+"#,
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["generate", "genmer", "--config", "genmer.toml"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Host-guest centroid distance: min=1.9, max=2.1, windows=2"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("genmer_host_guest_centroid_min_distance=1.900000"));
+    assert!(traj.contains("genmer_host_guest_centroid_max_distance=2.100000"));
+    assert!(traj.contains(
+        "genmer_host_guest_centroid_distance_windows='0.500000-1.000000, 1.900000-2.100000'"
+    ));
+
+    let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("host_guest_centroid_min_distance: 1.900000"));
+    assert!(report.contains("host_guest_centroid_max_distance: 2.100000"));
+    assert!(report
+        .contains("host_guest_centroid_distance_windows: 0.500000-1.000000, 1.900000-2.100000"));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_genmer_accepts_host_guest_selectors() {
     let dir = temp_dir("cli-generate-genmer-host-guest-selectors");
     fs::write(dir.join("host-a.xyz"), "1\n0 1\nCl 0.0 0.0 0.0\n").unwrap();
