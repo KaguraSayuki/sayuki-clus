@@ -41,7 +41,7 @@ into a thin binary entrypoint plus `src/cli/` modules.
 - [x] Move help text into `src/cli/help.rs`, preserving current output text.
 - [x] Move CLI output helpers into `src/cli/output.rs`.
 - [x] Move writer command parsers into `src/cli/writers.rs`.
-- [ ] Move command execution wrappers into `src/cli/commands/`.
+- [x] Move command execution wrappers into `src/cli/commands/`.
   - [x] Writer commands: `init`, `project`, `recipe`, `script`.
   - [x] Utility commands: `inspect`, `run-worker`.
   - [x] Standalone `isostat`.
