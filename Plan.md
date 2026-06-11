@@ -354,6 +354,8 @@ sayukiclus stage collect gaussian-optfreq
   `doctor --maple`、fake-MAPLE tests。
 - [x] MAPLE `freq` 默认写出 fallback 几何；TS/IRC/NEB/scan 明确不支持、
   不规划。
+- [x] `doctor --ase` 可对直接 Python 可执行文件做 `import ase` / version
+  preflight；自定义命令或非 Python wrapper 会给出 warning 并跳过 import 探测。
 - [ ] 真实 MAPLE CLI/server smoke 暂缓：当前目标机器没有可用 MAPLE 环境；
   等有合适目标环境后再补真实验证和 GPU setup 文档。
 - [x] 不在 Rust core 内嵌 Python/模型/GPU 推理环境。

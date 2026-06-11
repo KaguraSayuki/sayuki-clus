@@ -5,6 +5,9 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const ASE_IMPORT_PROBE: &str =
+    "import ase, sys\nsys.stdout.write(str(getattr(ase, '__version__', 'unknown')))\n";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckStatus {
     Ok,
@@ -334,6 +337,9 @@ fn check_ase_environment(
     script_label: &'static str,
 ) -> Vec<DoctorCheck> {
     let mut checks = check_program(python, required);
+    if let Some(check) = check_ase_import(python) {
+        checks.push(check);
+    }
     match script {
         Some(path) if path.is_file() => checks.push(check(
             CheckStatus::Ok,
@@ -356,6 +362,68 @@ fn check_ase_environment(
         )),
     }
     checks
+}
+
+fn check_ase_import(python: &str) -> Option<DoctorCheck> {
+    match resolve_program(python) {
+        ProgramResolution::Path(path) => {
+            if !looks_like_python_command(python, &path) {
+                return Some(check(
+                    CheckStatus::Warn,
+                    "ase-import",
+                    format!(
+                        "skipped ASE import probe for non-Python command {}",
+                        program_name(python)
+                    ),
+                ));
+            }
+            Some(run_ase_import_probe(&path))
+        }
+        ProgramResolution::CustomCommand => Some(check(
+            CheckStatus::Warn,
+            "ase-import",
+            "custom Python command; doctor skipped ASE import probing",
+        )),
+        ProgramResolution::Missing => None,
+    }
+}
+
+fn looks_like_python_command(raw: &str, path: &Path) -> bool {
+    let raw_name = program_name(raw).to_ascii_lowercase();
+    let path_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    [raw_name, path_name]
+        .iter()
+        .any(|name| name.contains("python") || name.contains("pypy"))
+}
+
+fn run_ase_import_probe(path: &Path) -> DoctorCheck {
+    match Command::new(path).arg("-c").arg(ASE_IMPORT_PROBE).output() {
+        Ok(output) => {
+            let first = first_nonempty_output(&output.stdout, &output.stderr);
+            if output.status.success() {
+                check(
+                    CheckStatus::Ok,
+                    "ase-import",
+                    format!("ASE import ok, version {}", first),
+                )
+            } else {
+                check(
+                    CheckStatus::Warn,
+                    "ase-import",
+                    format!("ASE import failed with {}; {}", output.status, first),
+                )
+            }
+        }
+        Err(err) => check(
+            CheckStatus::Warn,
+            "ase-import",
+            format!("could not run ASE import probe: {}", err),
+        ),
+    }
 }
 
 fn check_optional_file(path: Option<&Path>, label: &'static str) -> Vec<DoctorCheck> {
@@ -446,15 +514,7 @@ fn resolve_program(raw: &str) -> ProgramResolution {
 fn version_check(program: &str, path: &Path) -> DoctorCheck {
     match Command::new(path).arg("--version").output() {
         Ok(output) => {
-            let mut text = String::new();
-            text.push_str(&String::from_utf8_lossy(&output.stdout));
-            text.push_str(&String::from_utf8_lossy(&output.stderr));
-            let first = text
-                .lines()
-                .find(|line| !line.trim().is_empty())
-                .unwrap_or("<no version output>")
-                .trim()
-                .to_string();
+            let first = first_nonempty_output(&output.stdout, &output.stderr);
             if output.status.success() {
                 check(
                     CheckStatus::Ok,
@@ -475,6 +535,17 @@ fn version_check(program: &str, path: &Path) -> DoctorCheck {
             format!("could not run --version: {}", err),
         ),
     }
+}
+
+fn first_nonempty_output(stdout: &[u8], stderr: &[u8]) -> String {
+    let mut text = String::new();
+    text.push_str(&String::from_utf8_lossy(stdout));
+    text.push_str(&String::from_utf8_lossy(stderr));
+    text.lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("<no output>")
+        .trim()
+        .to_string()
 }
 
 pub fn doctor_table(report: &DoctorReport) -> String {
@@ -504,5 +575,70 @@ pub fn strict_result(report: &DoctorReport) -> Result<()> {
         Err(SayukiError::new("doctor found failing checks"))
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[cfg(unix)]
+    #[test]
+    fn ase_import_probe_reports_version_for_python_like_executable() {
+        let dir = temp_dir("doctor-ase-import");
+        let fake_python = dir.join("python-fake");
+        fs::write(
+            &fake_python,
+            "#!/bin/sh\nif [ \"$1\" = \"-c\" ]; then\n  echo 9.9.9\n  exit 0\nfi\nif [ \"$1\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
+        )
+        .unwrap();
+        let mut permissions = fs::metadata(&fake_python).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&fake_python, permissions).unwrap();
+
+        let checks =
+            check_ase_environment(fake_python.to_str().unwrap(), None, false, "ase-script");
+        let import = checks
+            .iter()
+            .find(|check| check.name == "ase-import")
+            .unwrap();
+        assert_eq!(import.status, CheckStatus::Ok);
+        assert!(import.detail.contains("9.9.9"));
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ase_import_probe_skips_custom_command() {
+        let import = check_ase_import("python3 -u").unwrap();
+        assert_eq!(import.status, CheckStatus::Warn);
+        assert!(import.detail.contains("skipped ASE import probing"));
+    }
+
+    #[test]
+    fn ase_import_probe_skips_non_python_commands() {
+        if let Some(import) = check_ase_import("sh") {
+            assert_eq!(import.status, CheckStatus::Warn);
+            assert!(import.detail.contains("non-Python command"));
+        }
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = env::temp_dir().join(format!(
+            "sayuki-clus-{}-{}-{}",
+            std::process::id(),
+            stamp,
+            name
+        ));
+        fs::create_dir_all(&path).unwrap();
+        path
     }
 }

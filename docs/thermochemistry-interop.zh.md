@@ -103,7 +103,7 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 示例：
 
 ```text
-E=-400.123456 G=-400.100001 Gcorr=0.023455 Gstdcorr=0.003030 imag_freqs=0 freq_total=42 T=298.15 P=1.0 standard_state=molar concentration_m=1.000000 thermo_source=sayukiclus-thermo thermo_engine=orca thermo_model=qrrho
+E=-400.123456 G=-400.100001 Gcorr=0.023455 Gstdcorr=0.003030 imag_freqs=0 freq_total=42 T=298.15 P=1.0 standard_state=molar concentration_m=1.000000 standard_state_reference=ideal-gas standard_state_correction_model=ideal-gas-pressure-to-concentration standard_concentration_m=1.000000 standard_state_correction_kcal_mol=1.902921 thermo_source=sayukiclus-thermo thermo_engine=orca thermo_model=qrrho
 ```
 
 ## 已实现命令形状

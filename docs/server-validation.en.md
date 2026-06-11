@@ -271,7 +271,7 @@ $ASE_PY -c "import ase, numpy; print(ase.__version__); print(numpy.__version__)"
 ```
 
 ```bash
-sayukiclus doctor --ase --backend ase --ase-python python3 --ase-script my_ase_bridge.py --input traj.xyz --strict
+sayukiclus doctor --ase --backend ase --ase-python "$ASE_PY" --ase-script my_ase_bridge.py --input traj.xyz --strict
 sayukiclus run \
   -i traj.xyz \
   -o ase-isomers.xyz \
@@ -336,7 +336,8 @@ sayukiclus sample \
 - [x] `doctor --config sayuki.toml --strict` is for real pre-run config/input
   checks.
 - [x] `doctor --crest --no-plan --strict` checks that CREST can be called.
-- [x] `doctor --ase` checks ASE Python/script visibility and ASE run or
+- [x] `doctor --ase` checks ASE Python/script visibility, optional
+  `import ase` version probing for direct Python executables, and ASE run or
   ASE-MD sample planning.
 - [ ] `doctor` cannot prove a real chemistry job will converge; small smoke
   jobs are still required.

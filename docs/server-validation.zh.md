@@ -319,7 +319,7 @@ $ASE_PY -c "import ase, numpy; print(ase.__version__); print(numpy.__version__)"
 ```
 
 ```bash
-sayukiclus doctor --ase --backend ase --ase-python python3 --ase-script my_ase_bridge.py --input traj.xyz --strict
+sayukiclus doctor --ase --backend ase --ase-python "$ASE_PY" --ase-script my_ase_bridge.py --input traj.xyz --strict
 sayukiclus run \
   -i traj.xyz \
   -o ase-isomers.xyz \
@@ -383,6 +383,6 @@ sayukiclus sample \
 - [x] `doctor --no-plan` 适合只检查可执行程序，不要求输入 XYZ 存在。
 - [x] `doctor --config sayuki.toml --strict` 适合真实任务前检查配置和输入。
 - [x] `doctor --crest --no-plan --strict` 适合先确认 CREST 是否可调用。
-- [x] `doctor --ase` 检查 ASE Python/脚本可见性，以及 ASE run 或 ASE-MD
-  sample 规划。
+- [x] `doctor --ase` 检查 ASE Python/脚本可见性、直接 Python 可执行文件的
+  `import ase` version 探测，以及 ASE run 或 ASE-MD sample 规划。
 - [ ] `doctor` 不能证明真实化学任务会收敛；仍需小体系 smoke。

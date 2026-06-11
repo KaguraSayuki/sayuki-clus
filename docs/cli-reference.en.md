@@ -543,7 +543,7 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--log-pattern <TEXT>` | derived from `--workdir` | Log path pattern with `{index}`, `{index:06}`, `{frame}`, or `{source_index}` placeholders. | Use if logs live outside SayukiClus frame directories. |
 | `-T`, `--temperature <K>` | `298.15` | Thermochemistry temperature. | Match the intended standard-state correction. |
 | `--pressure <ATM>` | `1.0` | Ideal-gas pressure. | Use the same pressure across all frames. |
-| `--standard-state <NAME>` | `gas` | Standard state for final `G`: `gas` or `molar`. | Use `molar` for 1 atm to concentration correction. |
+| `--standard-state <NAME>` | `gas` | Standard state for final `G`: `gas`, `molar`, or a concentration label such as `0.1M` / `0.1mol/L`. | Use `molar` or a compact concentration label for 1 atm to concentration correction. |
 | `--concentration <M>` | `1.0` | Molar concentration used by `--standard-state molar`; setting this option also selects `molar`. | Use `1.0` for 1 M. |
 | `--thermo-model <NAME>` | `rrho` | Thermochemistry model: `rrho` or `qrrho`. | Use `qrrho` for low-frequency entropy interpolation. |
 | `--freq-scale <VALUE>` | `1.0` | Set ZPE, heat, entropy, and CV scale factors together. | Use when one method/basis scale should apply to all vibrational terms. |
@@ -980,8 +980,9 @@ ensemble before clustering.
 ## `doctor`
 
 `doctor` checks platform, config loading, input planning, sample planning, and
-backend binary availability. With `--strict`, any failed check returns a
-nonzero exit status.
+backend binary availability. ASE checks also try `import ase` for direct Python
+executables and report the imported ASE version when available. With
+`--strict`, any failed check returns a nonzero exit status.
 
 Most users should use `doctor --config sayuki.toml --strict` for one real task,
 `doctor --project --strict` for project-level stage links, and
@@ -992,7 +993,7 @@ Most users should use `doctor --config sayuki.toml --strict` for one real task,
 | `--config <PATH>` | none | Load config for planning checks. | Validate `sayuki.toml` before a run. |
 | `--project [PATH]` | `sayuki.project.toml` | Load a project index and check stage configs, inputs, templates, workdirs, links to earlier stage outputs, and Gaussian/ORCA core-memory controls in templates. | Use before running a `project init` production chain. |
 | `--crest` | false | Also check CREST availability. | Use before `sample --engine crest`. |
-| `--ase` | false | Also check ASE Python/script availability. | Use before `run --backend ase` or `sample --engine ase-md`. |
+| `--ase` | false | Also check ASE Python/script/import availability. | Use before `run --backend ase` or `sample --engine ase-md`. |
 | `--strict` | false | Exit nonzero if any check fails. | Use in CI or server preflight scripts. |
 | `--no-plan` | false | Skip config/input planning checks. | Check binary availability without requiring input files. |
 | `--source <NAME>` | `run` or config | Workflow source for planning checks: `run`, `sample`, `thermo`, or `isostat`. | Check run/sample workflows; `thermo` and `isostat` have no external source binary plan. |
@@ -1002,7 +1003,7 @@ Most users should use `doctor --config sayuki.toml --strict` for one real task,
 | `--orca-bin <COMMAND>` | `orca` | ORCA executable for checks. | Verify ORCA path/version. |
 | `--gaussian-bin <COMMAND>` | `g16` | Gaussian executable for checks. | Verify `g16`, `g09`, or wrapper availability. |
 | `--mopac-bin <COMMAND>` | `mopac` | MOPAC executable for checks. | Verify MOPAC path. |
-| `--ase-python <COMMAND>` | `python3` | Python command for ASE bridge checks. | Verify virtualenv or Conda environment. |
+| `--ase-python <COMMAND>` | `python3` | Python command for ASE bridge checks. Direct Python executables get an `ase-import` probe; custom command strings or non-Python wrappers warn and skip that probe. | Verify virtualenv or Conda environment. |
 | `--ase-script <PATH>` | none | ASE script used for planning checks. | Required when checking `--backend ase`. |
 | `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel executable for checks. | Verify Open Babel path. |
 | `--input <PATH>` | `traj.xyz` or config | Input used for planning checks. | Point at a small test trajectory. |

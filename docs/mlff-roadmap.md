@@ -147,9 +147,9 @@ generation separate from per-frame optimization while still feeding the same
 
 - [x] Add `doctor --ase` checks for Python command visibility, user script
   readability, and ASE run/ASE-MD sample planning.
-- [ ] Add optional real ASE importability probing to `doctor --ase`; the
-  current server smoke validates importability through an explicit Python
-  command and real script execution.
+- [x] Add optional real ASE importability probing to `doctor --ase`; direct
+  Python executables report `ase-import` with the ASE version, while custom
+  command strings or non-Python wrappers warn and skip the import probe.
 - [x] Add `doctor --maple` checks for the MAPLE executable.
 - [ ] Add optional real MAPLE version/help probing after validating the CLI on
   a MAPLE installation.

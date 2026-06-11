@@ -37,7 +37,7 @@ scripting, and non-standard jobs.
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; CREST constraint passthrough plus generated `$fix`/`$constrain`/wall helpers exist; CREST and ASE-MD CPU smokes have passed through dopamine/server validation. | Add real MLFF sampling scripts and richer reports. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, distance PCA, and explicit dihedral PCA/k-means reports exist. | Improve reports and recovery workflow docs. |
 | Multi-stage refinement | Commonly semiempirical prescreening, DFT optimization/frequency/single point, then free-energy sorting. | Building blocks exist; the recommended standard chain is xTB/CREST prescreening -> Gaussian optfreq -> ORCA high-level SP -> `thermo combine` -> `isostat --energy-key G`, validated in the dopamine smoke. ORCA opt/freq is validated as a fallback; `project init` plus `stage run final` now make the standard cleanup chain a first-class entry point. | Keep improving real long-run documentation. |
-| Free energy and thermochemistry | Often paired with Shermo or similar tools. | First ORCA/Gaussian RRHO/qRRHO write-back, Shermo-style independent scale controls, `thermo import`, `thermo combine`, `thermo ensemble`, and `source_frame` alignment exist; dopamine Gaussian frequency logs were compared against Shermo 2.6 and reduced to a lightweight regression test. Full Shermo parity, specialized standard states, and richer ensemble behavior are not replaced yet. | Improve specialized standard-state handling and keep the standard-route recipe smooth. |
+| Free energy and thermochemistry | Often paired with Shermo or similar tools. | First ORCA/Gaussian RRHO/qRRHO write-back, concentration standard-state correction, Shermo-style independent scale controls, `thermo import`, `thermo combine`, `thermo ensemble`, and `source_frame` alignment exist; dopamine Gaussian frequency logs were compared against Shermo 2.6 and reduced to a lightweight regression test. Full Shermo parity and broader external validation are not replaced yet. | Keep the standard-route recipe smooth and expand validation cases. |
 | Failure recovery | Users inspect failed jobs and rerun them. | `inspect --failed`, `run --frames`, `run --append`, and workflow passthrough exist. | Validate on real long runs. |
 | Task records | Molclus has its own directory and intermediate-file conventions. | Each frame has `status.json`; run roots have `manifest.json`. | Validate records on long runs. |
 | Installation | Molclus is distributed as a standalone program. | Linux prerelease binary and installer exist, and the no-Rust release smoke passed on `sayuki`. | Fold dev fixes into the next release. |
@@ -194,8 +194,8 @@ Planned:
 ### 5. Real Server Validation
 
 Fake-backend tests cover the command loop. `sayuki` has passed release/fake/
-xTB/CREST/ORCA/Gaussian/Shermo comparison smokes; ASE remains the real-server
-gap.
+xTB/CREST/ORCA/Gaussian/Shermo comparison smokes and an ASE CPU smoke; MAPLE
+remains deferred until a suitable environment is available.
 
 Planned:
 
@@ -203,7 +203,7 @@ Planned:
 - [x] Fake backend smoke.
 - [x] xTB smoke.
 - [x] CREST smoke.
-- [ ] ASE smoke.
+- [x] ASE smoke.
 
 ## Sources
 

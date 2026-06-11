@@ -1357,6 +1357,7 @@ fn cli_doctor_checks_ase_backend_script() {
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("ase-script"));
+    assert!(stdout.contains("ase-import"));
     assert!(stdout.contains("plan"));
     assert!(!stdout.contains("no ASE script configured"));
     let _ = fs::remove_dir_all(dir);
@@ -1391,6 +1392,7 @@ fn cli_doctor_checks_ase_md_sample_workflow() {
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("sample-input"));
+    assert!(stdout.contains("ase-import"));
     assert!(stdout.contains("ase-sample-script"));
     assert!(stdout.contains("sample-plan"));
     assert!(!stdout.contains("generic backend needs --command"));

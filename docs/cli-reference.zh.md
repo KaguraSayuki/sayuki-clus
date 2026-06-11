@@ -458,9 +458,10 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 时还会写入 qRRHO 参数。后续 `isostat --energy-key G` 就可以按自由能排序。
 
 这是为了打通工作流的独立子集，不是完整 Shermo parity。解析范围在本项目中固
-定为 ORCA/Gaussian；qRRHO 当前实现 Grimme-style 低频熵插值，完整 Shermo
-parity 还需要更特殊的标准态变体补齐。`--standard-state molar`
-已经可以把 1 atm 理想气体标准态修正到指定摩尔浓度的 `G`。
+定为 ORCA/Gaussian；qRRHO 当前实现 Grimme-style 低频熵插值。
+`--standard-state molar` 或 `--standard-state 0.1M` 这样的浓度标签可以把
+1 atm 理想气体标准态修正到指定摩尔浓度的 `G`。完整 Shermo parity 和更广泛
+外部验证仍留作后续工作。
 `thermo combine` 是推荐生产路线里的组合 helper：Gaussian opt+freq 产生热校正
 `Gcorr`，ORCA 高等级 single-point 产生电子能 `E`，然后组合写出最终
 `G = E_ORCA + Gcorr_Gaussian`。`thermo import` 是单独的外部表格导入 helper，
@@ -492,7 +493,7 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--log-pattern <TEXT>` | 由 `--workdir` 派生 | 日志路径模板，支持 `{index}`、`{index:06}`、`{frame}` 或 `{source_index}`。 | 日志不在 SayukiClus frame 目录中时使用。 |
 | `-T`, `--temperature <K>` | `298.15` | 热化学温度。 | 与目标标准态校正一致。 |
 | `--pressure <ATM>` | `1.0` | 理想气体压力。 | 所有 frame 保持同一压力。 |
-| `--standard-state <NAME>` | `gas` | 最终 `G` 的标准态：`gas` 或 `molar`。 | 从 1 atm 修正到指定浓度时使用 `molar`。 |
+| `--standard-state <NAME>` | `gas` | 最终 `G` 的标准态：`gas`、`molar`，或 `0.1M` / `0.1mol/L` 这样的浓度标签。 | 从 1 atm 修正到指定浓度时使用 `molar` 或紧凑浓度写法。 |
 | `--concentration <M>` | `1.0` | `--standard-state molar` 使用的摩尔浓度；设置该选项会自动选择 `molar`。 | 1 M 使用 `1.0`。 |
 | `--thermo-model <NAME>` | `rrho` | 热化学模型：`rrho` 或 `qrrho`。 | 低频熵插值使用 `qrrho`。 |
 | `--freq-scale <VALUE>` | `1.0` | 同时设置 ZPE、heat、entropy 和 CV scale。 | 方法/基组只需一个统一缩放因子时使用。 |
@@ -912,7 +913,8 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 ## `doctor`
 
 `doctor` 检查平台、配置读取、run/input 规划、sample 规划和 backend 可执行程序。
-`--strict` 会让任何失败检查返回非零退出码。
+ASE 检查会对直接 Python 可执行文件尝试 `import ase`，并在可用时报告 ASE
+版本。`--strict` 会让任何失败检查返回非零退出码。
 
 多数用户应通过 `doctor --config sayuki.toml --strict` 检查单个真实任务，通过
 `doctor --project --strict` 检查项目级 stage 连线，通过 `doctor --no-plan`
@@ -923,7 +925,7 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 | `--config <PATH>` | 无 | 加载配置做规划检查。 | 上服务器前验证 `sayuki.toml`。 |
 | `--project [PATH]` | `sayuki.project.toml` | 读取项目索引，按 stage 顺序检查配置、输入、模板、workdir、前序 stage 产物连线，以及 Gaussian/ORCA 模板中的核心和内存控制。 | 跑 `project init` 生成的生产链前使用。 |
 | `--crest` | false | 额外检查 CREST。 | 跑 `sample --engine crest` 前使用。 |
-| `--ase` | false | 额外检查 ASE Python/脚本可用性。 | 跑 `run --backend ase` 或 `sample --engine ase-md` 前使用。 |
+| `--ase` | false | 额外检查 ASE Python/脚本/import 可用性。 | 跑 `run --backend ase` 或 `sample --engine ase-md` 前使用。 |
 | `--strict` | false | 有失败检查就非零退出。 | CI 或服务器 preflight。 |
 | `--no-plan` | false | 跳过 config/input planning。 | 只检查可执行程序是否存在。 |
 | `--source <NAME>` | `run` 或 config | planning check 使用的 workflow source：`run`、`sample`、`thermo` 或 `isostat`。 | 检查 run/sample workflow；`thermo` 和 `isostat` 不需要外部 source binary plan。 |
@@ -933,7 +935,7 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 | `--orca-bin <COMMAND>` | `orca` | ORCA 可执行程序。 | 检查 ORCA 路径/版本。 |
 | `--gaussian-bin <COMMAND>` | `g16` | Gaussian 可执行程序。 | 检查 `g16`、`g09` 或 wrapper。 |
 | `--mopac-bin <COMMAND>` | `mopac` | MOPAC 可执行程序。 | 检查 MOPAC 路径。 |
-| `--ase-python <COMMAND>` | `python3` | ASE bridge 使用的 Python。 | 检查 virtualenv/Conda。 |
+| `--ase-python <COMMAND>` | `python3` | ASE bridge 使用的 Python；直接 Python 可执行文件会有 `ase-import` 探测，自定义命令或非 Python wrapper 会 warning 并跳过 import 探测。 | 检查 virtualenv/Conda。 |
 | `--ase-script <PATH>` | 无 | planning check 使用的 ASE 脚本。 | 检查 `--backend ase` 时需要。 |
 | `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel 可执行程序。 | 检查 Open Babel 路径。 |
 | `--input <PATH>` | `traj.xyz` 或 config | planning check 使用的输入。 | 指向小型测试 trajectory。 |

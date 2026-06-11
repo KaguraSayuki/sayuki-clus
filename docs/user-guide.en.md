@@ -301,10 +301,10 @@ workdir = ".sayukiclus/gaussian-freq"
 This is not full Shermo parity. Parser scope is intentionally limited to
 ORCA/Gaussian for this project. The current qRRHO model implements
 Grimme-style low-frequency entropy interpolation, and `standard_state =
-"molar"` applies a concentration correction to final `G`. External comparison
-validation, more specialized standard-state variants, and ensemble weighting
-are still future work; first Boltzmann ensemble reports are available through
-`thermo ensemble`.
+"molar"` or a compact label such as `"0.1M"` applies a concentration correction
+to final `G`. First Boltzmann ensemble reports are available through
+`thermo ensemble`; full Shermo parity and broader external validation remain
+future work.
 
 CREST sampling:
 
@@ -721,15 +721,14 @@ the server and do not have input files ready yet.
 
 ## Alpha Limitations
 
-- Real server validation for xTB, CREST, ASE, and quantum-chemistry programs is
-  still pending.
+- Real server validation has covered xTB, CREST, ORCA, Gaussian, and ASE CPU
+  smoke paths; MAPLE and real PBS site validation remain pending.
 - CREST sampling is invoked externally; SayukiClus does not reimplement
   iMTD-GC.
 - The first ORCA/Gaussian RRHO/qRRHO thermochemistry write-back exists through
-  `thermo`; full Shermo parity, external validation, more specialized
-  standard-state variants, and richer ensemble thermochemistry behavior are
-  still deferred. First Boltzmann ensemble reports are available through
-  `thermo ensemble`.
+  `thermo`; full Shermo parity and broader external validation are still
+  deferred, while concentration standard states and first Boltzmann ensemble
+  reports are available.
 - `generate gentor` now covers explicit torsion-list generation, simple
   non-ring rotatable-bond detection, first-pass chemical rotor filtering with
   direct metal-ligand/metal-bound donor/biaryl/aromatic-boundary guards that

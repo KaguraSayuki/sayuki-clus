@@ -285,7 +285,7 @@ debugging aids, or wrapper internals.
   availability/version, ORCA availability/version, Gaussian
   availability/version, MOPAC availability/version, Open Babel
   availability/version, optional CREST availability, and optional ASE
-  Python/script checks for ASE run or ASE-MD sample workflows.
+  Python/script/import checks for ASE run or ASE-MD sample workflows.
 - `--config sayuki.toml`: preloads `[run]`, `[xtb]`, `[sample]`, `[crest]`,
   `[orca]`, `[gaussian]`, `[mopac]`, `[ase]`, `[openbabel]`, `[isostat]`, and
   `[thermo]`, and `[workflow]` settings before CLI options are applied.
@@ -443,8 +443,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   selected XYZ energy key. ORCA opt/freq is a fallback when Gaussian is
   unavailable; pure Gaussian is the simplest route, not the preferred
   high-accuracy production path. Do not plan GAMESS/CP2K or other unsupported
-  program parsers for this project; pending work is more specialized
-  standard-state variants and richer report provenance.
+  program parsers for this project; pending work is broader external
+  validation and richer report provenance.
 - Keep remaining Molclus `gentor`/`genmer` parity as standalone generator work.
   Current release scope for `generate` is frozen at reproducible initial-seed
   generation; do not keep expanding it into a full conformer search, packing,
