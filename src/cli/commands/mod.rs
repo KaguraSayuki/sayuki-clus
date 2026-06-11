@@ -1,4 +1,5 @@
 pub(crate) mod isostat;
+pub(crate) mod run;
 pub(crate) mod sample;
 pub(crate) mod utility;
 pub(crate) mod writers;

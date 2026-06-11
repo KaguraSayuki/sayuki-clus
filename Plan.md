@@ -46,7 +46,7 @@ into a thin binary entrypoint plus `src/cli/` modules.
   - [x] Utility commands: `inspect`, `run-worker`.
   - [x] Standalone `isostat`.
   - [x] Standalone `sample`.
-  - [ ] `run`.
+  - [x] `run`.
   - [ ] `workflow`.
   - [ ] `generate`.
   - [ ] `thermo`.
