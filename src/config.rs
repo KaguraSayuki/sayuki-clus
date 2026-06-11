@@ -1,7 +1,3 @@
-use crate::isostat::{
-    parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
-    IsostatOptions, TopologyMode,
-};
 use crate::thermo::{
     parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state_setting,
     ThermoCombineOptions, ThermoEnsembleOptions, ThermoOptions, ThermoStandardState,
@@ -13,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 mod generate;
+mod isostat;
 mod parser;
 mod resources;
 mod run;
@@ -46,127 +43,6 @@ impl SayukiConfig {
 
     pub fn get_usize_value(&self, section: &str, keys: &[&str]) -> Result<Option<usize>> {
         self.usize(section, keys)
-    }
-
-    pub fn apply_isostat(&self, options: &mut IsostatOptions) -> Result<()> {
-        if let Some(value) = self.string("isostat", &["mode"])? {
-            options.mode = parse_isostat_mode(&value)?;
-        }
-        if let Some(value) = self.f64("isostat", &["geom_thresh", "geom_threshold"])? {
-            options.geom_threshold = value;
-        }
-        if let Some(value) = self.f64(
-            "isostat",
-            &["energy_thresh", "energy_threshold", "energy_threshold_kcal"],
-        )? {
-            options.energy_threshold_kcal = value;
-        }
-        if let Some(value) =
-            self.f64("isostat", &["energy_window", "energy_window_kcal", "ewin"])?
-        {
-            options.energy_window_kcal = Some(value);
-        }
-        if let Some(value) = self.f64(
-            "isostat",
-            &["rmsd_thresh", "rmsd_threshold", "rmsd_threshold_angstrom"],
-        )? {
-            options.rmsd_threshold_angstrom = Some(value);
-        }
-        if let Some(value) = self.f64(
-            "isostat",
-            &[
-                "rot_thresh",
-                "rot_threshold",
-                "rotational_threshold",
-                "bthr",
-            ],
-        )? {
-            options.rotational_threshold = Some(value);
-        }
-        if let Some(value) = self.f64(
-            "isostat",
-            &[
-                "boltzmann_thresh",
-                "boltzmann_threshold",
-                "min_boltzmann_weight",
-            ],
-        )? {
-            options.boltzmann_threshold = Some(value);
-        }
-        if let Some(value) = self.f64("isostat", &["temperature", "t"])? {
-            options.temperature = value;
-        }
-        if let Some(value) = self.usize("isostat", &["top"])? {
-            options.top = Some(value);
-        }
-        if let Some(value) = self.string_list("isostat", &["energy_key", "energy_keys"])? {
-            if !value.is_empty() {
-                options.energy_keys = Some(value);
-            }
-        }
-        if let Some(value) = self.string_list(
-            "isostat",
-            &["subrmsd_atoms", "subrmsd", "rmsd_atoms", "compare_atoms"],
-        )? {
-            if !value.is_empty() {
-                options.subrmsd_atoms = Some(parse_atom_selection(&value.join(","))?);
-            }
-        }
-        if let Some(value) = self.bool("isostat", &["pca", "cluster_analysis"])? {
-            options.pca = value;
-        }
-        if let Some(value) = self.usize("isostat", &["pca_components", "pccap", "pc_cap"])? {
-            options.pca_components = value;
-        }
-        if let Some(value) =
-            self.string_list("isostat", &["pca_exclude_atoms", "pcaex", "pca_exclude"])?
-        {
-            if !value.is_empty() {
-                options.pca_exclude_atoms = Some(parse_atom_exclusion(&value.join(","))?);
-            }
-        }
-        if let Some(value) = self.string_list(
-            "isostat",
-            &[
-                "dihedral_pca",
-                "dihedral_pca_dihedrals",
-                "dihedrals",
-                "torsions",
-            ],
-        )? {
-            if !value.is_empty() {
-                options.dihedral_pca = Some(parse_dihedral_selection(&value.join(","))?);
-            }
-        }
-        if let Some(value) = self.usize(
-            "isostat",
-            &["kmeans", "k_means", "dihedral_kmeans", "dihedral_k_means"],
-        )? {
-            options.dihedral_kmeans = Some(value);
-        }
-        if let Some(value) =
-            self.string("isostat", &["topology", "topology_check", "topology_mode"])?
-        {
-            options.topology_mode = parse_topology_mode(&value)?;
-        }
-        if let Some(value) = self.f64("isostat", &["topology_scale", "bond_scale"])? {
-            options.topology_scale = value;
-        }
-        if let Some(value) = self.path(
-            "isostat",
-            &[
-                "topology_reference",
-                "reference",
-                "reference_topology",
-                "origin",
-            ],
-        )? {
-            options.topology_reference_path = Some(value);
-            if options.topology_mode == TopologyMode::Off {
-                options.topology_mode = TopologyMode::Filter;
-            }
-        }
-        Ok(())
     }
 
     pub fn apply_thermo(&self, options: &mut ThermoOptions) -> Result<()> {
@@ -461,17 +337,6 @@ impl SayukiConfig {
     }
 }
 
-fn parse_topology_mode(raw: &str) -> Result<TopologyMode> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "off" | "none" | "false" | "no" => Ok(TopologyMode::Off),
-        "filter" | "on" | "true" | "yes" => Ok(TopologyMode::Filter),
-        other => Err(SayukiError::new(format!(
-            "topology mode expects off or filter, got {}",
-            other
-        ))),
-    }
-}
-
 fn typed_error(section: &str, keys: &[&str], expected: &str, message: String) -> SayukiError {
     SayukiError::new(format!(
         "[{}].{} expects {}; {}",
@@ -529,6 +394,7 @@ fn config_f64(value: &ConfigValue) -> std::result::Result<f64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::isostat::{IsostatOptions, TopologyMode};
     use crate::run::{EnergyUnit, RunBackend, RunOptions};
     use crate::sample::SampleOptions;
 
