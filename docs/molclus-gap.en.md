@@ -32,7 +32,7 @@ scripting, and non-standard jobs.
 | --- | --- | --- | --- |
 | Directory-independent use | Traditional workflows often follow Molclus directory conventions. | Implemented. Work files live under the current `.sayukiclus/` directory. | Keep this behavior. |
 | Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`, and validated on `sayuki` with fake/xTB/ORCA/Gaussian jobs. | Keep this behavior. |
-| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering including direct metal-ligand, biaryl, and aromatic-boundary guards, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, one- or multi-fragment fixed-host placement, explicit-center/shell placement, host/guest nearest-distance windows, host/guest discrete windows and selectors, fragment-pair nearest/centroid distance windows, first discrete pair multi-region windows, and light distance-fingerprint assembly deduplication. | Improve complex coordination/SMARTS-level rotor edge cases and add richer host/guest region expressions plus symmetry-aware deduplication. |
+| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering including direct metal-ligand, biaryl, and aromatic-boundary guards, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, one- or multi-fragment fixed-host placement, explicit-center/shell placement, host/guest nearest-distance windows, host/guest discrete windows and selectors, fragment-pair nearest/centroid distance windows, first discrete pair multi-region windows, and light distance/fragment/centroid fingerprint assembly deduplication. | Improve complex coordination/SMARTS-level rotor edge cases and add richer host/guest region expressions plus stronger internal-symmetry/isomorphism deduplication. |
 | Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, MAPLE CLI `sp`/`opt`/`freq`, and generic command exist; xTB/ORCA/Gaussian/ASE CPU smokes have passed on `sayuki`; MAPLE currently has fake-backend tests only. | Add real MAPLE/MLFF calculator validation and GPU setup notes; MAPLE TS/IRC/NEB/scan is not planned. |
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; CREST constraint passthrough plus generated `$fix`/`$constrain`/wall helpers exist; CREST and ASE-MD CPU smokes have passed through dopamine/server validation. | Add real MLFF sampling scripts and richer reports. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, distance PCA, and explicit dihedral PCA/k-means reports exist. | Improve reports and recovery workflow docs. |
@@ -80,7 +80,8 @@ cluster/multimer starting structures, with optional `--dedup-thresh` light
 distance-fingerprint assembly deduplication, one- or multi-fragment fixed-host
 placement, explicit placement centers, shell placement, host/guest
 nearest-distance bounds, host/guest discrete windows, host/guest selectors,
-fragment-pair nearest-distance windows, and fragment-pair centroid-distance windows. Generator logic stays outside
+fragment-pair nearest-distance windows, fragment-pair centroid-distance
+windows, and centroid-topology assembly deduplication. Generator logic stays outside
 `run.rs`.
 
 Planned:
@@ -109,7 +110,9 @@ Planned:
 - [x] Add first host/guest discrete distance windows for `genmer`.
 - [x] Add first discrete pair multi-region windows for `genmer`.
 - [x] Add first host/guest selector controls for `genmer`.
-- [ ] Add richer host/guest region expressions and symmetry-aware filtering.
+- [x] Add first centroid-topology dedup mode for `genmer`.
+- [ ] Add richer host/guest region expressions and stronger internal-symmetry /
+  isomorphism filtering.
 
 ### 3. Shermo And Free Energy
 

@@ -750,6 +750,49 @@ fn cli_generate_genmer_accepts_host_guest_selectors() {
 }
 
 #[test]
+fn cli_generate_genmer_accepts_centroid_dedup_mode() {
+    let dir = temp_dir("cli-generate-genmer-centroid-dedup");
+    fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();
+    fs::write(dir.join("cl.xyz"), chlorine_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "genmer",
+            "--fragment",
+            "h.xyz",
+            "--copies",
+            "2",
+            "--fragment",
+            "cl.xyz",
+            "--copies",
+            "1",
+            "--dedup-mode",
+            "centroid",
+            "--dedup-thresh",
+            "0.001",
+            "--min-distance",
+            "0.0",
+            "--count",
+            "1",
+            "--seed",
+            "29",
+            "-o",
+            "traj.xyz",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dedup mode: centroid"));
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("genmer_dedup_mode=centroid"));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_genmer_keeps_fixed_fragment_in_place() {
     let dir = temp_dir("cli-generate-genmer-fixed-host");
     fs::write(dir.join("host.xyz"), fixed_host_xyz()).unwrap();

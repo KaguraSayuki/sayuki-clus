@@ -135,6 +135,8 @@ sayukiclus generate gentor \
 - [x] 第一版近似重复装配去重：排序原子间距离指纹 RMS。
 - [x] 第一版片段身份感知去重：`--dedup-mode fragment` 按 fragment type
   pair 分组距离，避免不同片段类型完全混在全局排序中。
+- [x] 第一版片段质心拓扑去重：`--dedup-mode centroid` 按 fragment type
+  pair 分组片段质心距离，忽略刚体片段自身取向和同种 copy 编号交换。
 - [ ] 更强 host/guest 区域表达。
 - [ ] 更强的对称感知、片段内部对称和同构装配去重。
 - [ ] 大体系输出数量控制。

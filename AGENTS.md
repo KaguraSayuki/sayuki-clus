@@ -213,7 +213,10 @@ debugging aids, or wrapper internals.
   sorted-distance-fingerprint duplicate assemblies via `--dedup-thresh`,
   preserves atom order by fragment order, writes multi-frame `traj.xyz`, and
   can write a generator report. `--dedup-mode fragment` groups distance
-  fingerprints by fragment-type pairs for multi-component deduplication.
+  fingerprints by fragment-type pairs for multi-component deduplication, and
+  `--dedup-mode centroid` compares fragment-centroid distances grouped by
+  fragment-type pairs for orientation-insensitive assembly-topology
+  deduplication.
   `--fixed-fragment` keeps one 1-based fragment type fixed in its input
   coordinates, and `--fixed-fragments` keeps multiple single-copy fragment
   types fixed while placing the remaining fragments around the combined
@@ -232,7 +235,7 @@ debugging aids, or wrapper internals.
   I-J:A` / `--pair-centroid-max-distance I-J:A` add first fragment-type-pair
   centroid-distance windows. `--pair-distance-window I-J:A-B` and
   `--pair-centroid-window I-J:A-B` add first discrete multi-region pair
-  windows. Stronger host/guest region expressions, symmetry-aware
+  windows. Stronger host/guest region expressions, stronger symmetry-aware
   deduplication, and assembly controls remain deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
@@ -406,11 +409,12 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   shell-radius placement plus first
   host/guest nearest-distance windows and fragment-pair nearest/centroid
   distance windows, including first host/guest and pair discrete multi-region
-  windows, plus first host/guest selector controls. It also has a first
-  fragment-type-aware assembly dedup mode. Complex metal coordination /
-  SMARTS-level rotor edge cases, richer host/guest region expressions, and
-  symmetry-aware deduplication should stay in generator modules with their own
-  design docs, not additions to `run.rs` or `sample.rs`.
+  windows, plus first host/guest selector controls. It also has first
+  fragment-type-aware and centroid-topology assembly dedup modes. Complex
+  metal coordination / SMARTS-level rotor edge cases, richer host/guest region
+  expressions, and stronger symmetry-aware deduplication should stay in
+  generator modules with their own design docs, not additions to `run.rs` or
+  `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
   constants, energy windows, and constrained-search warnings from the official
   CREST docs.

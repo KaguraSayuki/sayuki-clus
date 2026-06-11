@@ -250,7 +250,7 @@ sayukiclus generate gentor \
 `--rotor-mode chemical` 会进一步跳过短中心键、acyl-hetero C(=O)-N/O/S 键、简单共轭桥
 键、中心键包含金属原子的直接 metal-ligand 边界、直接 biaryl 桥键，以及第一版
 aryl-hetero / aryl-vinyl 芳香共轭边界，同时保留 aryl-alkyl 单键。复杂配位几何、
-SMARTS 级芳香感知和更复杂的 `genmer` 放置/对称感知去重控制仍是后续工作；
+SMARTS 级芳香感知和更复杂的 `genmer` 放置/片段内部对称同构控制仍是后续工作；
 自动启发式过宽或过窄时请继续用显式 `--torsion`。`--auto-include-bonds`、
 `--auto-exclude-bonds`、`--auto-include-atoms` 和 `--auto-exclude-atoms`
 可只筛选自动识别得到的中心键，是显式 torsion 和全自动之间的轻量中间层。
@@ -285,7 +285,9 @@ SMARTS 级芳香感知和更复杂的 `genmer` 放置/对称感知去重控制�
 盒中随机旋转和平移，拒绝低于 `--min-distance` 的片段间接触，可用
 `--dedup-thresh` 做轻量距离指纹去重，按 fragment 顺序保持原子顺序，并写入
 `generator=genmer` provenance。`--dedup-mode fragment` 会按 fragment type
-pair 分组距离，让不同片段类型不再完全混入全局距离排序。`--fixed-fragment` 可固定一个
+pair 分组距离，让不同片段类型不再完全混入全局距离排序。`--dedup-mode centroid`
+会按 fragment type pair 比较片段质心距离，忽略刚体片段自身取向和同种 copy
+编号交换，适合只关心装配拓扑的去重。`--fixed-fragment` 可固定一个
 fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host fragment type；
 默认放置中心为 fixed host 原子质心，多 host 时使用所有 fixed host 原子的合并质心。`--placement-center` 可显式指定
 随机盒或球壳中心。`--min-radius` 和 `--max-radius` 会把非固定片段质心从整盒随机
@@ -342,7 +344,7 @@ sayukiclus generate genmer \
 | `--pair-centroid-window <I-J:A-B>`, `--pair-centroid-distance-window`, `--pair-center-window` | 关闭 | fragment type `I` 和 `J` 的质心距离允许窗口；可重复传入多个允许质心区域。 | 在 backend cleanup 前粗略限定多个空间区域。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
-| `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按 fragment type pair 分组。 | 多组分团簇中，不希望不同片段类型在去重时互相交换时使用 `fragment`。 |
+| `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按 fragment type pair 分组，`centroid` 为片段质心拓扑。 | 多组分团簇中，不希望不同片段类型互换时使用 `fragment`；希望忽略刚体片段取向时使用 `centroid`。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 高密度或多复制数装配时增加。 |
 | `--report <PATH>` | 无 | 写入 fragment、copies、尝试次数和 accepted frame。 | 正式可复现输入建议开启。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 fragment 文件和数量。 |

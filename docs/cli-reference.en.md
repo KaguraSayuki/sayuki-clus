@@ -304,6 +304,9 @@ rejects inter-fragment contacts below `--min-distance`, can use
 order by fragment order, and writes `generator=genmer` provenance.
 `--dedup-mode fragment` keeps distances grouped by fragment-type pairs so
 different fragment types are not fully mixed by global distance sorting.
+`--dedup-mode centroid` compares fragment-centroid distances grouped by
+fragment-type pairs, which ignores rigid-fragment orientation and interchangeable
+copy labels when only the assembly topology matters.
 `--fixed-fragment` can keep one fragment type fixed in its input coordinates,
 while `--fixed-fragments` can keep several single-copy host fragment types
 fixed. Remaining fragments are placed around the fixed host centroid by
@@ -369,7 +372,7 @@ sayukiclus generate genmer \
 | `--pair-centroid-window <I-J:A-B>`, `--pair-centroid-distance-window`, `--pair-center-window` | off | Pair-specific fragment-centroid allowed window for fragment types `I` and `J`; repeat for multiple allowed centroid regions. | Approximate several coarse spatial regions before backend cleanup. |
 | `--min-distance <A>`, `--collision` | `1.2` | Reject inter-fragment atom pairs closer than this distance. Intra-fragment contacts are ignored. | Tighten for cleaner starts; loosen for compact clusters. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Remove equivalent or near-duplicate random assemblies quickly; disable it when you want more raw random seeds. |
-| `--dedup-mode <MODE>` | `distance` | Distance-fingerprint mode: `distance` for global sorting, `fragment` for fragment-type-pair grouping. | Use `fragment` for multi-component clusters where different fragment types should not be interchangeable during deduplication. |
+| `--dedup-mode <MODE>` | `distance` | Distance-fingerprint mode: `distance` for global sorting, `fragment` for fragment-type-pair grouping, or `centroid` for fragment-centroid topology. | Use `fragment` for multi-component clusters where different fragment types should not be interchangeable; use `centroid` when rigid-fragment orientation should not create a distinct seed. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase for dense or many-copy assemblies. |
 | `--report <PATH>` | none | Write an assembly report with fragments, copies, attempts, and accepted frames. | Recommended for reproducible production inputs. |
 | `--dry-run` | false | Validate and plan without writing output. | Check fragment files and counts. |

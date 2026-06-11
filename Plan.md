@@ -289,6 +289,9 @@ sayukiclus stage collect gaussian-optfreq
 - [ ] `genmer` 对称/片段身份感知去重。
   - [x] 第一版 `--dedup-mode fragment`：按 fragment type pair 分组距离指纹，
     减少不同片段类型被全局距离排序误混的情况。
+  - [x] 第一版 `--dedup-mode centroid`：按 fragment type pair 分组片段质心距离，
+    忽略刚体片段自身取向和同种 copy 编号交换，用于装配拓扑去重。
+  - [ ] 更强片段内部对称、同构装配和 binding-site 等价性处理。
 - [x] generator 支持 `--config` 和项目 stage，`doctor --project` 可检查
   `generate -> run/isostat` 的产物连线。
 
