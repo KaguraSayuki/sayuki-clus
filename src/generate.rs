@@ -8,6 +8,7 @@ const BOND_SCALE: f64 = 1.25;
 const AXIS_EPSILON: f64 = 1.0e-10;
 const SHORT_BOND_RATIO: f64 = 0.92;
 const AROMATIC_BOND_RATIO: f64 = 0.98;
+const AROMATIC_LOOSE_BOND_RATIO: f64 = 1.02;
 const CARBONYL_CO_MAX: f64 = 1.30;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -2704,6 +2705,74 @@ fn is_aromatic_ring_atom(frame: &Frame, bonds: &[HashSet<usize>], atom: usize) -
             }
         }
     }
+    is_loose_aromatic_ring_atom(frame, bonds, atom)
+}
+
+fn is_loose_aromatic_ring_atom(frame: &Frame, bonds: &[HashSet<usize>], atom: usize) -> bool {
+    let mut neighbors = bonds[atom]
+        .iter()
+        .copied()
+        .filter(|neighbor| {
+            is_pi_capable_atom(&frame.atoms[*neighbor])
+                && is_loose_aromatic_candidate_bond(frame, atom, *neighbor)
+        })
+        .collect::<Vec<_>>();
+    neighbors.sort_unstable();
+
+    for (left_idx, &left) in neighbors.iter().enumerate() {
+        for &right in &neighbors[(left_idx + 1)..] {
+            if !is_pi_like_bond(frame, atom, left) && !is_pi_like_bond(frame, atom, right) {
+                continue;
+            }
+            if path_supports_loose_aromatic_ring(frame, bonds, left, right, atom) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_loose_aromatic_candidate_bond(frame: &Frame, left: usize, right: usize) -> bool {
+    let reference =
+        covalent_radius(&frame.atoms[left].symbol) + covalent_radius(&frame.atoms[right].symbol);
+    distance(&frame.atoms[left], &frame.atoms[right]) < reference * AROMATIC_LOOSE_BOND_RATIO
+}
+
+fn path_supports_loose_aromatic_ring(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    start: usize,
+    target: usize,
+    excluded_atom: usize,
+) -> bool {
+    let mut visited = vec![[false; 2]; bonds.len()];
+    let mut queue = VecDeque::new();
+    visited[excluded_atom] = [true; 2];
+    visited[start][0] = true;
+    queue.push_back((start, 0usize, false));
+    while let Some((atom, depth, has_strict_pi_bond)) = queue.pop_front() {
+        if atom == target {
+            let ring_size = depth + 2;
+            if (5..=6).contains(&ring_size) && has_strict_pi_bond {
+                return true;
+            }
+            continue;
+        }
+        for &next in &bonds[atom] {
+            if !is_pi_capable_atom(&frame.atoms[next])
+                || !is_loose_aromatic_candidate_bond(frame, atom, next)
+            {
+                continue;
+            }
+            let next_has_strict = has_strict_pi_bond || is_pi_like_bond(frame, atom, next);
+            let state = usize::from(next_has_strict);
+            if visited[next][state] {
+                continue;
+            }
+            visited[next][state] = true;
+            queue.push_back((next, depth + 1, next_has_strict));
+        }
+    }
     false
 }
 
@@ -3435,6 +3504,10 @@ mod tests {
         "8\n0 1\nC 1.400 0.000 0.000\nC 0.700 1.212 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nO 2.760 0.000 0.000\nC 4.180 0.000 0.000\n"
     }
 
+    fn noisy_anisole_minimal_xyz() -> &'static str {
+        "8\n0 1\nC 1.400 0.000 0.000\nC 0.650 1.299 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nO 2.760 0.000 0.000\nC 4.180 0.000 0.000\n"
+    }
+
     fn styrene_minimal_xyz() -> &'static str {
         "8\n0 1\nC 1.400 0.000 0.000\nC 0.700 1.212 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nC 2.860 0.000 0.000\nC 4.200 0.000 0.000\n"
     }
@@ -3643,6 +3716,21 @@ mod tests {
                 .is_empty()
         );
 
+        let noisy_anisole = temp_path("chemical-noisy-anisole.xyz");
+        fs::write(&noisy_anisole, noisy_anisole_minimal_xyz()).unwrap();
+        let noisy_anisole_frame = read_xyz(&noisy_anisole, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&noisy_anisole_frame, RotorMode::Simple)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            detect_rotatable_torsions_with_mode(&noisy_anisole_frame, RotorMode::Chemical)
+                .unwrap()
+                .is_empty()
+        );
+
         let styrene = temp_path("chemical-styrene.xyz");
         fs::write(&styrene, styrene_minimal_xyz()).unwrap();
         let styrene_frame = read_xyz(&styrene, None).unwrap().remove(0);
@@ -3683,6 +3771,7 @@ mod tests {
         assert_eq!([torsion[1], torsion[2]], [0, 6]);
 
         let _ = fs::remove_file(anisole);
+        let _ = fs::remove_file(noisy_anisole);
         let _ = fs::remove_file(styrene);
         let _ = fs::remove_file(biphenyl);
         let _ = fs::remove_file(phenethyl);

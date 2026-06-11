@@ -198,7 +198,8 @@ debugging aids, or wrapper internals.
   central bonds, acyl-hetero C(=O)-N/O/S bonds, simple conjugated bridge bonds, and
   direct metal-ligand central bonds, direct biaryl bridges, and first-pass
   aryl-hetero / aryl-vinyl aromatic boundary bonds while retaining aryl-alkyl
-  single bonds.
+  single bonds; the aromatic-boundary guard tolerates mildly stretched
+  5/6-membered ring geometries.
   `--auto-include-bonds` / `--auto-exclude-bonds` and
   `--auto-include-atoms` / `--auto-exclude-atoms` filter auto-detected central
   bonds without affecting explicit `--torsion` entries; atom filters match
@@ -405,7 +406,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   standard-state variants, ensemble weighting, and richer report provenance.
 - Keep remaining Molclus `gentor`/`genmer` parity as standalone generator work.
   The explicit/auto simple `generate gentor` path exists with optional chemical
-  rotor filtering, first-pass metal-ligand/aromatic boundary guards, and
+  rotor filtering, first-pass metal-ligand/aromatic boundary guards including
+  mildly stretched 5/6-membered aromatic rings, and
   optional light duplicate filtering, plus include/exclude filters for
   auto-detected central bonds and central-bond atoms; a first `genmer`
   assembler exists with optional light assembly duplicate filtering, one- or

@@ -264,6 +264,12 @@ sayukiclus stage collect gaussian-optfreq
     `--auto-exclude-bonds` 和 `[gentor]` 对应配置。
   - [x] 第一版自动 torsion 原子 include/exclude 过滤：`--auto-include-atoms` /
     `--auto-exclude-atoms` 和 `[gentor]` 对应配置，按中心键触碰的原子筛选。
+  - [x] 宽容芳香环边界 guard：chemical mode 能识别轻微拉长/粗糙几何的
+    5/6 元芳香环，减少 aryl 边界自动 torsion 漏过滤。
+  - [ ] 更细金属配位 rotor filter：区分直接 metal-ligand、配位邻近桥键和
+    普通有机单键，减少配位结构误转动。
+  - [ ] 轻量 SMARTS-like/元素邻接 pattern rotor controls：不用引入重依赖，
+    支持按元素、邻接和中心键模式 include/exclude 自动 torsion。
 - [ ] `genmer` 主体/客体、放置区域、片段数量约束。
   - [x] 第一版 `--fixed-fragment` / `host_fragment`：固定一个 1-based
     fragment type 的单个 copy，其余片段围绕该主体质心随机放置。
@@ -288,13 +294,29 @@ sayukiclus stage collect gaussian-optfreq
     `--pair-centroid-max-distance` 约束任意两类 fragment copy 之间的质心距离。
   - [x] 第一版显式 pair 多区域窗口：`--pair-distance-window` /
     `--pair-centroid-window` 允许同一 fragment-type pair 有多个离散距离区域。
+  - [ ] 多中心 host/guest region centers：允许 guest 片段落入多个显式中心或
+    host-derived center 的任一区域。
+  - [ ] host/guest axis/plane regions：支持围绕 host 轴向、平面一侧或投影距离的
+    第一版区域筛选。
+  - [ ] region report 诊断：记录每个区域规则命中/拒绝统计，方便调参。
   - [ ] 更强 host/guest 区域表达。
 - [ ] `genmer` 对称/片段身份感知去重。
   - [x] 第一版 `--dedup-mode fragment`：按 fragment type pair 分组距离指纹，
     减少不同片段类型被全局距离排序误混的情况。
   - [x] 第一版 `--dedup-mode centroid`：按 fragment type pair 分组片段质心距离，
     忽略刚体片段自身取向和同种 copy 编号交换，用于装配拓扑去重。
+  - [ ] fragment symmetry labels：为同种 fragment copy 和可声明等价位点建立
+    更稳定的身份/等价标签。
+  - [ ] `--dedup-mode symmetry`：第一版对称感知装配去重，处理同种 copy 交换和
+    简单片段内部对称。
+  - [ ] binding-site equivalence dedup：对 host region / binding site 的等价标签
+    做第一版去重。
   - [ ] 更强片段内部对称、同构装配和 binding-site 等价性处理。
+- [ ] `genmer` 大体系输出数量控制和诊断。
+  - [ ] acceptance quotas：按 fragment type、region 或距离窗口限制 accepted frame
+    配额/上限。
+  - [ ] rejection diagnostics：细分碰撞、host/guest、pair、region、dedup 等拒绝原因。
+  - [ ] adaptive attempt hints：根据拒绝比例提示应放宽的参数或增加 attempts。
 - [x] generator 支持 `--config` 和项目 stage，`doctor --project` 可检查
   `generate -> run/isostat` 的产物连线。
 
@@ -302,6 +324,9 @@ sayukiclus stage collect gaussian-optfreq
 
 - [x] dopamine Gaussian qRRHO 已用 Shermo 2.6 fixture 做回归对照。
 - [ ] 更特殊标准态、浓度和 ensemble weighting 行为。
+  - [ ] concentration standard states：显式浓度/标准态输入、metadata 写回和文档。
+  - [ ] ensemble weighting：按 `G` 或指定 energy key 做第一版 Boltzmann ensemble
+    汇总输出。
 - [x] 不规划 GAMESS/CP2K 等额外热化学 parser；主线保持 ORCA/Gaussian + 外部表格导入。
 
 ### MLFF / MAPLE

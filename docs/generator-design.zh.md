@@ -75,6 +75,8 @@ sayukiclus generate gentor \
   简单共轭桥键。
 - [x] 第一版芳香边界 guard：chemical 模式跳过直接 biaryl 桥键、
   aryl-hetero 和 aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。
+- [x] 宽容芳香环边界 guard：chemical 模式可识别轻微拉长/粗糙几何的
+  5/6 元芳香环，降低 aryl 边界自动 torsion 漏过滤。
 - [x] 第一版直接 metal-ligand 中心键 guard：chemical mode 跳过中心键包含
   金属原子的自动 torsion。
 - [ ] 更精细处理复杂金属配位、SMARTS 级芳香/自动转子规则。

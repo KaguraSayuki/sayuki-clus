@@ -263,6 +263,8 @@ endpoints. `--rotor-mode chemical` additionally skips short central bonds,
 acyl-hetero C(=O)-N/O/S bonds, simple conjugated bridge bonds, and first-pass
 direct metal-ligand central bonds, direct biaryl bridges, plus aryl-hetero /
 aryl-vinyl aromatic boundary bonds while retaining aryl-alkyl single bonds.
+The aromatic-boundary guard also tolerates mildly stretched 5/6-membered
+aromatic-ring geometries when enough short pi-like bonds remain in the ring.
 Complex coordination geometries, SMARTS-level aromatic perception, and other
 edge cases are still future work; use explicit `--torsion` entries when the
 automatic heuristic is too broad or too conservative. `--auto-include-bonds`,
