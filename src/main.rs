@@ -8,7 +8,7 @@ use sayuki_clus::generate::{
     parse_genmer_pair_distance_window_spec, parse_genmer_placement_center_spec,
     parse_genmer_placement_centers_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
     parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions,
-    GentorOptions, RotorMode,
+    GenmerPlaneSide, GentorOptions, RotorMode,
 };
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
@@ -194,6 +194,12 @@ fn print_genmer_help() {
             "      --host-guest-centroid-max-distance <A> Require each guest centroid to come within this distance of the fixed host centroid(s)\n",
             "      --host-guest-centroid-window <A-B> Allow each guest centroid in any repeated host centroid window\n",
             "      --host-guest-center <X,Y,Z> Add an explicit host/guest centroid region center; repeat for multiple centers\n",
+            "      --host-guest-axis <X,Y,Z> Axis vector for host/guest projection and radial filters\n",
+            "      --host-guest-axis-min-projection <A> Minimum signed guest projection along --host-guest-axis\n",
+            "      --host-guest-axis-max-projection <A> Maximum signed guest projection along --host-guest-axis\n",
+            "      --host-guest-axis-max-radius <A> Maximum guest centroid distance from --host-guest-axis\n",
+            "      --host-guest-plane-normal <X,Y,Z> Plane normal for host/guest side filtering\n",
+            "      --host-guest-plane-side <SIDE> Keep positive or negative side of --host-guest-plane-normal\n",
             "      --host-guest-hosts <I,J>    Only selected fixed fragment types count as host(s)\n",
             "      --host-guest-guests <I,J>   Only selected non-fixed fragment types are constrained as guests\n",
             "      --pair-min-distance <I-J:A> Require each fragment-type pair instance to stay at least A apart\n",
@@ -2361,6 +2367,68 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                         "--host-guest-center",
                     )?)?)
             }
+            "--host-guest-axis" | "--host-guest-region-axis" | "--guest-axis" | "--region-axis" => {
+                options.host_guest_axis = Some(parse_genmer_placement_center_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--host-guest-axis",
+                )?)?)
+            }
+            "--host-guest-axis-min-projection"
+            | "--host-guest-axis-projection-min"
+            | "--guest-axis-min-projection"
+            | "--axis-min-projection" => {
+                options.host_guest_axis_min_projection = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-axis-min-projection")?,
+                    "--host-guest-axis-min-projection",
+                )?)
+            }
+            "--host-guest-axis-max-projection"
+            | "--host-guest-axis-projection-max"
+            | "--guest-axis-max-projection"
+            | "--axis-max-projection" => {
+                options.host_guest_axis_max_projection = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-axis-max-projection")?,
+                    "--host-guest-axis-max-projection",
+                )?)
+            }
+            "--host-guest-axis-min-radius"
+            | "--host-guest-axis-radius-min"
+            | "--guest-axis-min-radius"
+            | "--axis-min-radius" => {
+                options.host_guest_axis_min_radius = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-axis-min-radius")?,
+                    "--host-guest-axis-min-radius",
+                )?)
+            }
+            "--host-guest-axis-max-radius"
+            | "--host-guest-axis-radius-max"
+            | "--guest-axis-max-radius"
+            | "--axis-max-radius" => {
+                options.host_guest_axis_max_radius = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-axis-max-radius")?,
+                    "--host-guest-axis-max-radius",
+                )?)
+            }
+            "--host-guest-plane-normal"
+            | "--host-guest-plane"
+            | "--guest-plane-normal"
+            | "--region-plane-normal"
+            | "--plane-normal" => {
+                options.host_guest_plane_normal = Some(parse_genmer_placement_center_spec(
+                    &parse_value(args, &mut index, "--host-guest-plane-normal")?,
+                )?)
+            }
+            "--host-guest-plane-side"
+            | "--guest-plane-side"
+            | "--region-plane-side"
+            | "--plane-side" => {
+                options.host_guest_plane_side = Some(GenmerPlaneSide::parse(&parse_value(
+                    args,
+                    &mut index,
+                    "--host-guest-plane-side",
+                )?)?)
+            }
             "--host-guest-hosts"
             | "--host-guest-host"
             | "--host-guest-host-fragments"
@@ -3437,6 +3505,27 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                             .unwrap_or_else(|| "off".to_string()),
                         result.host_guest_centroid_distance_windows.len(),
                         result.host_guest_centers.len()
+                    );
+                }
+                if result.host_guest_axis.is_some() || result.host_guest_plane_normal.is_some() {
+                    println!(
+                        "Host-guest region: centers={}, axis={}, plane={}",
+                        result.host_guest_centers.len(),
+                        if result.host_guest_axis.is_some() {
+                            "on"
+                        } else {
+                            "off"
+                        },
+                        result
+                            .host_guest_plane_side
+                            .map(|side| side.as_str().to_string())
+                            .unwrap_or_else(|| {
+                                if result.host_guest_plane_normal.is_some() {
+                                    "positive".to_string()
+                                } else {
+                                    "off".to_string()
+                                }
+                            })
                     );
                 }
                 if !result.host_guest_host_fragments.is_empty()

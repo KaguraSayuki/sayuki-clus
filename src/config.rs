@@ -3,7 +3,7 @@ use crate::generate::{
     parse_genmer_pair_distance_spec, parse_genmer_pair_distance_window_spec,
     parse_genmer_placement_center_spec, parse_genmer_placement_centers_spec,
     parse_gentor_atom_spec, parse_gentor_bond_pattern_spec, parse_torsion_spec, GenmerDedupMode,
-    GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
+    GenmerFragment, GenmerOptions, GenmerPlaneSide, GentorOptions, RotorMode,
 };
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -1179,6 +1179,85 @@ impl SayukiConfig {
             ],
         )? {
             options.host_guest_centers = parse_genmer_placement_centers_spec(&values.join(","))?;
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "host_guest_axis",
+                "host_guest_region_axis",
+                "guest_axis",
+                "region_axis",
+            ],
+        )? {
+            options.host_guest_axis = Some(parse_genmer_placement_center_spec(&values.join(","))?);
+        }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "host_guest_axis_min_projection",
+                "host_guest_axis_projection_min",
+                "guest_axis_min_projection",
+                "axis_min_projection",
+            ],
+        )? {
+            options.host_guest_axis_min_projection = Some(value);
+        }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "host_guest_axis_max_projection",
+                "host_guest_axis_projection_max",
+                "guest_axis_max_projection",
+                "axis_max_projection",
+            ],
+        )? {
+            options.host_guest_axis_max_projection = Some(value);
+        }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "host_guest_axis_min_radius",
+                "host_guest_axis_radius_min",
+                "guest_axis_min_radius",
+                "axis_min_radius",
+            ],
+        )? {
+            options.host_guest_axis_min_radius = Some(value);
+        }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "host_guest_axis_max_radius",
+                "host_guest_axis_radius_max",
+                "guest_axis_max_radius",
+                "axis_max_radius",
+            ],
+        )? {
+            options.host_guest_axis_max_radius = Some(value);
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "host_guest_plane_normal",
+                "host_guest_plane",
+                "guest_plane_normal",
+                "region_plane_normal",
+                "plane_normal",
+            ],
+        )? {
+            options.host_guest_plane_normal =
+                Some(parse_genmer_placement_center_spec(&values.join(","))?);
+        }
+        if let Some(value) = self.string(
+            "genmer",
+            &[
+                "host_guest_plane_side",
+                "guest_plane_side",
+                "region_plane_side",
+                "plane_side",
+            ],
+        )? {
+            options.host_guest_plane_side = Some(GenmerPlaneSide::parse(&value)?);
         }
         if let Some(values) = self.string_list(
             "genmer",

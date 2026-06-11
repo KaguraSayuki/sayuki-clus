@@ -140,6 +140,9 @@ sayukiclus generate gentor \
 - [x] 第一版多中心 host/guest region centers：`--host-guest-center` /
   `[genmer].host_guest_centers` 可给质心窗口增加多个显式区域中心，并可与
   fixed-host 质心一起作为“命中任一中心”的粗粒度区域。
+- [x] 第一版 host/guest axis/plane regions：`--host-guest-axis` 支持轴向投影
+  和轴半径过滤，`--host-guest-plane-normal` / `--host-guest-plane-side` 支持
+  通过每个区域中心的单侧平面过滤。
 - [x] 第一版 fragment-type pair 最近原子距离窗口：`--pair-min-distance` /
   `--pair-max-distance` 支持 `1-2:3.5` 这样的 pair-specific 接触范围。
 - [x] 第一版 fragment-type pair 质心距离窗口：`--pair-centroid-min-distance` /
@@ -152,7 +155,7 @@ sayukiclus generate gentor \
   pair 分组距离，避免不同片段类型完全混在全局排序中。
 - [x] 第一版片段质心拓扑去重：`--dedup-mode centroid` 按 fragment type
   pair 分组片段质心距离，忽略刚体片段自身取向和同种 copy 编号交换。
-- [ ] host/guest axis/plane regions 和更强 host/guest 区域表达。
+- [ ] 更强 host/guest 区域表达。
 - [ ] 更强的对称感知、片段内部对称和同构装配去重。
 - [ ] 大体系输出数量控制。
 

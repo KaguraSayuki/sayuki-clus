@@ -332,7 +332,10 @@ the same idea to guest fragment centroids against selected fixed-host
 centroids or explicit `--host-guest-center` points, which is useful for coarse
 host shells, cavities, or binding-site regions. `--host-guest-center` can be
 repeated; each guest centroid only has to match one selected host-derived or
-explicit center. `--host-guest-hosts` and `--host-guest-guests` can narrow those
+explicit center. `--host-guest-axis` adds first signed projection and radial
+filters around each selected center, and `--host-guest-plane-normal` /
+`--host-guest-plane-side` add a first one-sided half-space filter.
+`--host-guest-hosts` and `--host-guest-guests` can narrow those
 host/guest rules to selected fixed-host or non-fixed-guest fragment types. `--pair-min-distance` and
 `--pair-max-distance` generalize that idea to any fragment-type pair such as
 `1-2:3.5`. `--pair-centroid-min-distance` and
@@ -379,6 +382,11 @@ sayukiclus generate genmer \
 | `--host-guest-centroid-max-distance <A>`, `--host-centroid-max-distance` | off | Maximum guest fragment-centroid distance to any selected fixed-host centroid or explicit host/guest center. | Keep guest centers inside a coarse shell, cavity, or binding region. |
 | `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | off | Allowed host/guest centroid-distance window; repeat for multiple coarse allowed regions. | Seed guests into several coarse host regions while leaving atom-contact cleanup to later stages. |
 | `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | off | Add an explicit centroid region center; repeat or pass multiple triples. Centroid rules use these plus fixed-host centroids, and explicit centers can be used without fixed hosts. | Seed guest fragments around several known cavity, pocket, or grid points. |
+| `--host-guest-axis <X,Y,Z>` | off | Axis vector used with projection and radial filters around each selected region center. | Keep guests along a channel, pore axis, or binding approach direction. |
+| `--host-guest-axis-min-projection <A>` / `--host-guest-axis-max-projection <A>` | off | Signed guest-centroid projection bounds along `--host-guest-axis`. | Keep guests in front of, behind, or within a segment along an axis. |
+| `--host-guest-axis-min-radius <A>` / `--host-guest-axis-max-radius <A>` | off | Guest-centroid radial distance bounds from `--host-guest-axis`. | Limit guests to a cylinder or exclude the central line. |
+| `--host-guest-plane-normal <X,Y,Z>` | off | Plane normal through each selected region center; the default side is `positive`. | Keep guests on one side of a surface or binding-plane approximation. |
+| `--host-guest-plane-side <SIDE>` | `positive` when a plane normal is set | Side to keep: `positive` or `negative`. | Flip the allowed half-space without changing the normal vector. |
 | `--host-guest-hosts <I,J>` | all fixed fragments | Limit host/guest distance rules to selected fixed fragment types. | Use when several fragments are fixed but only part of the host should define the contact window. |
 | `--host-guest-guests <I,J>` | all non-fixed fragments | Limit host/guest distance rules to selected non-fixed fragment types. | Keep solvent or spectator fragments out of a host/guest contact rule. |
 | `--pair-min-distance <I-J:A>`, `--fragment-pair-min-distance` | off | Pair-specific nearest atom-atom lower bound for fragment types `I` and `J`; repeat or pass comma-separated entries. | Tighten one fragment pair without making global `--min-distance` too strict. |

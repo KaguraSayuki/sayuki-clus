@@ -307,6 +307,13 @@ array 任务生效。
 | `host_guest_centroid_max_distance` | `host_guest_centroid_max_dist`, `host_guest_centroid_max`, `host_centroid_max_distance`, `guest_centroid_max_distance` | 每个指定 guest copy 到任一 selected fixed-host 质心或显式 `host_guest_centers` 点的片段质心距离上限。 |
 | `host_guest_centroid_distance_windows` | `host_guest_centroid_distance_window`, `host_guest_centroid_windows`, `host_guest_centroid_window`, `host_centroid_windows`, `host_centroid_window`, `guest_centroid_windows`, `guest_centroid_window` | host/guest 片段质心距离允许窗口，例如 `["2.0-3.0", "5.0-6.0"]`；使用 fixed-host 质心、显式 `host_guest_centers` 和 selector。 |
 | `host_guest_centers` | `host_guest_center`, `host_guest_region_centers`, `host_guest_region_center`, `guest_centers`, `guest_center`, `region_centers`, `region_center` | 额外显式质心区域中心，例如 `["0,0,0", "10,0,0"]` 或扁平数字数组；可在没有 fixed host 时使用质心窗口。 |
+| `host_guest_axis` | `host_guest_region_axis`, `guest_axis`, `region_axis` | 轴向向量，用于围绕每个 fixed-host 质心或显式 host/guest center 做有符号投影和轴半径过滤。 |
+| `host_guest_axis_min_projection` | `host_guest_axis_projection_min`, `guest_axis_min_projection`, `axis_min_projection` | guest 质心沿 `host_guest_axis` 的最小有符号投影。 |
+| `host_guest_axis_max_projection` | `host_guest_axis_projection_max`, `guest_axis_max_projection`, `axis_max_projection` | guest 质心沿 `host_guest_axis` 的最大有符号投影。 |
+| `host_guest_axis_min_radius` | `host_guest_axis_radius_min`, `guest_axis_min_radius`, `axis_min_radius` | guest 质心到 host/guest axis 的最小距离。 |
+| `host_guest_axis_max_radius` | `host_guest_axis_radius_max`, `guest_axis_max_radius`, `axis_max_radius` | guest 质心到 host/guest axis 的最大距离。 |
+| `host_guest_plane_normal` | `host_guest_plane`, `guest_plane_normal`, `region_plane_normal`, `plane_normal` | 平面法向量，用于保留每个 region center 某一侧的 guest 质心。 |
+| `host_guest_plane_side` | `guest_plane_side`, `region_plane_side`, `plane_side` | `positive` 或 `negative`；设置 plane normal 但不设置 side 时默认为 `positive`。 |
 | `host_guest_hosts` | `host_guest_host`, `host_guest_host_fragments`, `host_guest_host_fragment` | 只让指定 fixed fragment type 参与 host/guest 距离规则，例如 `[1, 2]`；不设置时使用全部 fixed fragments。 |
 | `host_guest_guests` | `host_guest_guest`, `host_guest_guest_fragments`, `host_guest_guest_fragment` | 只约束指定非固定 fragment type，例如 `[3]`；不设置时约束全部 non-fixed fragments。 |
 | `pair_min_distances` | `pair_min_distance`, `fragment_pair_min_distances`, `fragment_pair_min_distance` | fragment-type pair 下限，例如 `["1-2:1.5"]`；每个 pair instance 的最近原子距离必须不小于该值。 |

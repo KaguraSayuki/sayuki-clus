@@ -240,12 +240,15 @@ debugging aids, or wrapper internals.
   centroids or explicit `--host-guest-center` points for coarse host/cavity
   regions; repeated centers define a first multi-center region where a guest
   centroid may match any selected host-derived or explicit center.
+  `--host-guest-axis` adds first signed projection / axis-radius filters around
+  each selected center, and `--host-guest-plane-normal` /
+  `--host-guest-plane-side` add first one-sided plane filtering.
   `--pair-min-distance I-J:A` / `--pair-max-distance I-J:A` add first
   fragment-type-pair nearest-distance windows; `--pair-centroid-min-distance
   I-J:A` / `--pair-centroid-max-distance I-J:A` add first fragment-type-pair
   centroid-distance windows. `--pair-distance-window I-J:A-B` and
   `--pair-centroid-window I-J:A-B` add first discrete multi-region pair
-  windows. Host/guest axis/plane regions, stronger symmetry-aware
+  windows. Richer region diagnostics, stronger symmetry-aware
   deduplication, and assembly controls remain deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
@@ -420,11 +423,11 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   multi-fragment fixed-host placement, explicit placement centers, and
   shell-radius placement plus first
   host/guest nearest-distance windows, host/guest centroid region centers,
-  and fragment-pair nearest/centroid distance windows, including first
-  host/guest and pair discrete multi-region windows, plus first host/guest
+  first host/guest axis/plane region filters, and fragment-pair nearest/centroid
+  distance windows, including first host/guest and pair discrete multi-region windows, plus first host/guest
   selector controls. It also has first
   fragment-type-aware and centroid-topology assembly dedup modes. Complex
-  metal coordination / complete SMARTS-level rotor edge cases, host/guest axis/plane region
+  metal coordination / complete SMARTS-level rotor edge cases, richer region
   expressions, and stronger symmetry-aware deduplication should stay in
   generator modules with their own design docs, not additions to `run.rs` or
   `sample.rs`.

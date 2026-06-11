@@ -731,14 +731,14 @@ the server and do not have input files ready yet.
   optional light assembly deduplication, one- or multi-fragment fixed-host
   modes, explicit placement centers, and shell-radius placement plus first
   host/guest nearest-distance and centroid-distance windows, explicit
-  host/guest centroid region centers, plus fragment-pair nearest/centroid
-  distance windows, including first host/guest and pair
+  host/guest centroid region centers, first host/guest axis/plane region
+  filters, plus fragment-pair nearest/centroid distance windows, including first host/guest and pair
   discrete multi-region windows and first host/guest selector controls. Its `fragment` dedup
   mode keeps fragment-type pair distances separated for multi-component
   assemblies, and its `centroid` dedup mode compares fragment-centroid topology
   when rigid-fragment orientation should be ignored.
   Complex coordination / complete SMARTS-level aromatic and rotor edge cases,
-  host/guest axis/plane regions, and internal-symmetry/isomorphism assembly deduplication are
+  richer region diagnostics, and internal-symmetry/isomorphism assembly deduplication are
   still deferred.
 - MAPLE now has a first CLI backend for `sp`, `opt`, and `freq`; real MAPLE
   validation and GPU setup documentation remain pending. TS/IRC/NEB/scan is

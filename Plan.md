@@ -296,7 +296,7 @@ sayukiclus stage collect gaussian-optfreq
     `--pair-centroid-window` 允许同一 fragment-type pair 有多个离散距离区域。
   - [x] 多中心 host/guest region centers：允许 guest 片段落入多个显式中心或
     host-derived center 的任一区域。
-  - [ ] host/guest axis/plane regions：支持围绕 host 轴向、平面一侧或投影距离的
+  - [x] host/guest axis/plane regions：支持围绕 host 轴向、平面一侧或投影距离的
     第一版区域筛选。
   - [ ] region report 诊断：记录每个区域规则命中/拒绝统计，方便调参。
   - [ ] 更强 host/guest 区域表达。

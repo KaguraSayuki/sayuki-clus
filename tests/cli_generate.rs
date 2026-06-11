@@ -762,6 +762,62 @@ report = "genmer-report.txt"
 }
 
 #[test]
+fn cli_generate_genmer_loads_host_guest_axis_plane_config() {
+    let dir = temp_dir("cli-generate-genmer-axis-plane");
+    fs::write(
+        dir.join("guest.xyz"),
+        "2\n0 1\nH -0.5 0.0 0.0\nH 0.5 0.0 0.0\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("genmer.toml"),
+        r#"[genmer]
+fragments = ["guest.xyz"]
+placement_center = [0.0, 0.0, 2.0]
+min_radius = 0.0
+max_radius = 0.0
+host_guest_centers = ["0,0,0"]
+host_guest_axis = [0.0, 0.0, 1.0]
+host_guest_axis_min_projection = 1.9
+host_guest_axis_max_projection = 2.1
+host_guest_axis_max_radius = 0.01
+host_guest_plane_normal = [0.0, 0.0, 1.0]
+host_guest_plane_side = "positive"
+box_size = 6.0
+min_distance = 0.0
+count = 1
+seed = 47
+output = "traj.xyz"
+report = "genmer-report.txt"
+"#,
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["generate", "genmer", "--config", "genmer.toml"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Host-guest region: centers=1, axis=on, plane=positive"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("genmer_host_guest_axis='0.000000,0.000000,1.000000'"));
+    assert!(traj.contains("genmer_host_guest_axis_min_projection=1.900000"));
+    assert!(traj.contains("genmer_host_guest_axis_max_projection=2.100000"));
+    assert!(traj.contains("genmer_host_guest_axis_max_radius=0.010000"));
+    assert!(traj.contains("genmer_host_guest_plane_normal='0.000000,0.000000,1.000000'"));
+    assert!(traj.contains("genmer_host_guest_plane_side=positive"));
+
+    let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("host_guest_axis: 0.000000,0.000000,1.000000"));
+    assert!(report.contains("host_guest_axis_min_projection: 1.900000"));
+    assert!(report.contains("host_guest_plane_side: positive"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_genmer_accepts_host_guest_selectors() {
     let dir = temp_dir("cli-generate-genmer-host-guest-selectors");
     fs::write(dir.join("host-a.xyz"), "1\n0 1\nCl 0.0 0.0 0.0\n").unwrap();

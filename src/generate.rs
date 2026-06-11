@@ -416,6 +416,13 @@ pub struct GenmerOptions {
     pub host_guest_centroid_max_distance: Option<f64>,
     pub host_guest_centroid_distance_windows: Vec<GenmerDistanceWindow>,
     pub host_guest_centers: Vec<[f64; 3]>,
+    pub host_guest_axis: Option<[f64; 3]>,
+    pub host_guest_axis_min_projection: Option<f64>,
+    pub host_guest_axis_max_projection: Option<f64>,
+    pub host_guest_axis_min_radius: Option<f64>,
+    pub host_guest_axis_max_radius: Option<f64>,
+    pub host_guest_plane_normal: Option<[f64; 3]>,
+    pub host_guest_plane_side: Option<GenmerPlaneSide>,
     pub host_guest_host_fragments: Vec<usize>,
     pub host_guest_guest_fragments: Vec<usize>,
     pub pair_min_distances: Vec<GenmerPairDistance>,
@@ -452,6 +459,13 @@ impl Default for GenmerOptions {
             host_guest_centroid_max_distance: None,
             host_guest_centroid_distance_windows: Vec::new(),
             host_guest_centers: Vec::new(),
+            host_guest_axis: None,
+            host_guest_axis_min_projection: None,
+            host_guest_axis_max_projection: None,
+            host_guest_axis_min_radius: None,
+            host_guest_axis_max_radius: None,
+            host_guest_plane_normal: None,
+            host_guest_plane_side: None,
             host_guest_host_fragments: Vec::new(),
             host_guest_guest_fragments: Vec::new(),
             pair_min_distances: Vec::new(),
@@ -512,6 +526,32 @@ impl GenmerDedupMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GenmerPlaneSide {
+    Positive,
+    Negative,
+}
+
+impl GenmerPlaneSide {
+    pub fn parse(raw: &str) -> Result<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "positive" | "pos" | "plus" | "+" | "above" | "front" => Ok(Self::Positive),
+            "negative" | "neg" | "minus" | "-" | "below" | "back" => Ok(Self::Negative),
+            other => Err(SayukiError::new(format!(
+                "genmer plane side expects positive or negative, got {}",
+                other
+            ))),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Positive => "positive",
+            Self::Negative => "negative",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GenmerResult {
     pub output_path: PathBuf,
@@ -541,6 +581,13 @@ pub struct GenmerResult {
     pub host_guest_centroid_max_distance: Option<f64>,
     pub host_guest_centroid_distance_windows: Vec<GenmerDistanceWindow>,
     pub host_guest_centers: Vec<[f64; 3]>,
+    pub host_guest_axis: Option<[f64; 3]>,
+    pub host_guest_axis_min_projection: Option<f64>,
+    pub host_guest_axis_max_projection: Option<f64>,
+    pub host_guest_axis_min_radius: Option<f64>,
+    pub host_guest_axis_max_radius: Option<f64>,
+    pub host_guest_plane_normal: Option<[f64; 3]>,
+    pub host_guest_plane_side: Option<GenmerPlaneSide>,
     pub host_guest_host_fragments: Vec<usize>,
     pub host_guest_guest_fragments: Vec<usize>,
     pub pair_min_distances: Vec<GenmerPairDistance>,
@@ -1196,6 +1243,10 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_distance_constraints += 1;
             continue;
         }
+        if violates_genmer_host_guest_regions(&candidate, options) {
+            rejected_distance_constraints += 1;
+            continue;
+        }
         if violates_genmer_pair_distances(&candidate, options) {
             rejected_pair_distance_constraints += 1;
             continue;
@@ -1270,6 +1321,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         host_guest_centroid_max_distance: options.host_guest_centroid_max_distance,
         host_guest_centroid_distance_windows: options.host_guest_centroid_distance_windows.clone(),
         host_guest_centers: options.host_guest_centers.clone(),
+        host_guest_axis: options.host_guest_axis,
+        host_guest_axis_min_projection: options.host_guest_axis_min_projection,
+        host_guest_axis_max_projection: options.host_guest_axis_max_projection,
+        host_guest_axis_min_radius: options.host_guest_axis_min_radius,
+        host_guest_axis_max_radius: options.host_guest_axis_max_radius,
+        host_guest_plane_normal: options.host_guest_plane_normal,
+        host_guest_plane_side: options.host_guest_plane_side,
         host_guest_host_fragments,
         host_guest_guest_fragments,
         pair_min_distances: options.pair_min_distances.clone(),
@@ -1377,6 +1435,55 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!(
             "host_guest_centers: {}",
             genmer_center_list_label(&result.host_guest_centers)
+        ),
+        format!(
+            "host_guest_axis: {}",
+            result
+                .host_guest_axis
+                .map(genmer_center_label)
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "host_guest_axis_min_projection: {}",
+            result
+                .host_guest_axis_min_projection
+                .map(|distance| format!("{:.6}", distance))
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "host_guest_axis_max_projection: {}",
+            result
+                .host_guest_axis_max_projection
+                .map(|distance| format!("{:.6}", distance))
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "host_guest_axis_min_radius: {}",
+            result
+                .host_guest_axis_min_radius
+                .map(|distance| format!("{:.6}", distance))
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "host_guest_axis_max_radius: {}",
+            result
+                .host_guest_axis_max_radius
+                .map(|distance| format!("{:.6}", distance))
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "host_guest_plane_normal: {}",
+            result
+                .host_guest_plane_normal
+                .map(genmer_center_label)
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "host_guest_plane_side: {}",
+            result
+                .host_guest_plane_side
+                .map(GenmerPlaneSide::as_str)
+                .unwrap_or("off")
         ),
         format!(
             "host_guest_hosts: {}",
@@ -1576,9 +1683,20 @@ fn genmer_host_guest_centroid_constraints_active(options: &GenmerOptions) -> boo
         || !options.host_guest_centroid_distance_windows.is_empty()
 }
 
+fn genmer_host_guest_region_constraints_active(options: &GenmerOptions) -> bool {
+    options.host_guest_axis.is_some()
+        || options.host_guest_axis_min_projection.is_some()
+        || options.host_guest_axis_max_projection.is_some()
+        || options.host_guest_axis_min_radius.is_some()
+        || options.host_guest_axis_max_radius.is_some()
+        || options.host_guest_plane_normal.is_some()
+        || options.host_guest_plane_side.is_some()
+}
+
 fn genmer_host_guest_any_constraints_active(options: &GenmerOptions) -> bool {
     genmer_host_guest_constraints_active(options)
         || genmer_host_guest_centroid_constraints_active(options)
+        || genmer_host_guest_region_constraints_active(options)
 }
 
 fn genmer_host_guest_host_fragments(
@@ -1670,6 +1788,63 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             ));
         }
     }
+    if let Some(axis) = options.host_guest_axis {
+        validate_nonzero_vector(axis, "--host-guest-axis")?;
+    }
+    if let Some(normal) = options.host_guest_plane_normal {
+        validate_nonzero_vector(normal, "--host-guest-plane-normal")?;
+    }
+    if options.host_guest_axis.is_none()
+        && (options.host_guest_axis_min_projection.is_some()
+            || options.host_guest_axis_max_projection.is_some()
+            || options.host_guest_axis_min_radius.is_some()
+            || options.host_guest_axis_max_radius.is_some())
+    {
+        return Err(SayukiError::new(
+            "--host-guest-axis projection/radius bounds require --host-guest-axis",
+        ));
+    }
+    if options.host_guest_plane_side.is_some() && options.host_guest_plane_normal.is_none() {
+        return Err(SayukiError::new(
+            "--host-guest-plane-side requires --host-guest-plane-normal",
+        ));
+    }
+    validate_optional_finite(
+        options.host_guest_axis_min_projection,
+        "--host-guest-axis-min-projection",
+    )?;
+    validate_optional_finite(
+        options.host_guest_axis_max_projection,
+        "--host-guest-axis-max-projection",
+    )?;
+    validate_optional_nonnegative(
+        options.host_guest_axis_min_radius,
+        "--host-guest-axis-min-radius",
+    )?;
+    validate_optional_nonnegative(
+        options.host_guest_axis_max_radius,
+        "--host-guest-axis-max-radius",
+    )?;
+    if let (Some(minimum), Some(maximum)) = (
+        options.host_guest_axis_min_projection,
+        options.host_guest_axis_max_projection,
+    ) {
+        if minimum > maximum {
+            return Err(SayukiError::new(
+                "--host-guest-axis-min-projection must be less than or equal to --host-guest-axis-max-projection",
+            ));
+        }
+    }
+    if let (Some(minimum), Some(maximum)) = (
+        options.host_guest_axis_min_radius,
+        options.host_guest_axis_max_radius,
+    ) {
+        if minimum > maximum {
+            return Err(SayukiError::new(
+                "--host-guest-axis-min-radius must be less than or equal to --host-guest-axis-max-radius",
+            ));
+        }
+    }
     if let Some(distance) = options.host_guest_min_distance {
         if !distance.is_finite() || distance < 0.0 {
             return Err(SayukiError::new(
@@ -1751,6 +1926,14 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
     {
         return Err(SayukiError::new(
             "--host-guest centroid distance bounds require fixed host fragments or --host-guest-center",
+        ));
+    }
+    if genmer_host_guest_region_constraints_active(options)
+        && fixed_fragments.is_empty()
+        && options.host_guest_centers.is_empty()
+    {
+        return Err(SayukiError::new(
+            "--host-guest axis/plane region bounds require fixed host fragments or --host-guest-center",
         ));
     }
     if genmer_host_guest_any_constraints_active(options) {
@@ -1886,6 +2069,42 @@ fn validate_genmer_pair_distances(
                 left + 1
             )));
         }
+    }
+    Ok(())
+}
+
+fn validate_nonzero_vector(vector: [f64; 3], label: &str) -> Result<()> {
+    if vector.iter().any(|value| !value.is_finite()) {
+        return Err(SayukiError::new(format!(
+            "{} coordinates must be finite numbers",
+            label
+        )));
+    }
+    if norm(vector) <= f64::EPSILON {
+        return Err(SayukiError::new(format!(
+            "{} must be a non-zero vector",
+            label
+        )));
+    }
+    Ok(())
+}
+
+fn validate_optional_finite(value: Option<f64>, label: &str) -> Result<()> {
+    if value.is_some_and(|item| !item.is_finite()) {
+        return Err(SayukiError::new(format!(
+            "{} must be a finite number",
+            label
+        )));
+    }
+    Ok(())
+}
+
+fn validate_optional_nonnegative(value: Option<f64>, label: &str) -> Result<()> {
+    if value.is_some_and(|item| !item.is_finite() || item < 0.0) {
+        return Err(SayukiError::new(format!(
+            "{} must be a non-negative number",
+            label
+        )));
     }
     Ok(())
 }
@@ -2222,13 +2441,7 @@ fn violates_genmer_host_guest_centroid_distance(
     let host_fragments = genmer_host_guest_host_fragments(options, &fixed_fragments);
     let guest_fragments = genmer_host_guest_guest_fragments(options, &fixed_fragments);
     let centroids = genmer_fragment_centroids(candidate);
-    let host_centroids = centroids
-        .iter()
-        .filter(|(_, fragment_type_id, _)| host_fragments.contains(fragment_type_id))
-        .map(|(_, _, centroid)| *centroid)
-        .collect::<Vec<_>>();
-    let mut centers = host_centroids;
-    centers.extend(options.host_guest_centers.iter().copied());
+    let centers = genmer_host_guest_region_centers(&centroids, &host_fragments, options);
     if centers.is_empty() {
         return false;
     }
@@ -2253,6 +2466,99 @@ fn violates_genmer_host_guest_centroid_distance(
                         .iter()
                         .any(|window| window.contains(nearest)))
         })
+}
+
+fn violates_genmer_host_guest_regions(
+    candidate: &GenmerCandidate,
+    options: &GenmerOptions,
+) -> bool {
+    if !genmer_host_guest_region_constraints_active(options) {
+        return false;
+    }
+    let fixed_fragments = genmer_fixed_fragments(options);
+    if fixed_fragments.is_empty() && options.host_guest_centers.is_empty() {
+        return false;
+    }
+    let host_fragments = genmer_host_guest_host_fragments(options, &fixed_fragments);
+    let guest_fragments = genmer_host_guest_guest_fragments(options, &fixed_fragments);
+    let centroids = genmer_fragment_centroids(candidate);
+    let centers = genmer_host_guest_region_centers(&centroids, &host_fragments, options);
+    if centers.is_empty() {
+        return false;
+    }
+
+    centroids
+        .iter()
+        .filter(|(_, fragment_type_id, _)| guest_fragments.contains(fragment_type_id))
+        .any(|(_, _, guest_centroid)| {
+            !centers.iter().any(|center| {
+                genmer_guest_centroid_matches_axis_plane_region(*center, *guest_centroid, options)
+            })
+        })
+}
+
+fn genmer_host_guest_region_centers(
+    centroids: &[(usize, usize, [f64; 3])],
+    host_fragments: &[usize],
+    options: &GenmerOptions,
+) -> Vec<[f64; 3]> {
+    let mut centers = centroids
+        .iter()
+        .filter(|(_, fragment_type_id, _)| host_fragments.contains(fragment_type_id))
+        .map(|(_, _, centroid)| *centroid)
+        .collect::<Vec<_>>();
+    centers.extend(options.host_guest_centers.iter().copied());
+    centers
+}
+
+fn genmer_guest_centroid_matches_axis_plane_region(
+    center: [f64; 3],
+    guest_centroid: [f64; 3],
+    options: &GenmerOptions,
+) -> bool {
+    let delta = [
+        guest_centroid[0] - center[0],
+        guest_centroid[1] - center[1],
+        guest_centroid[2] - center[2],
+    ];
+    if let Some(axis) = options.host_guest_axis {
+        let axis = normalize_vector(axis);
+        let projection = dot(delta, axis);
+        let radial_vector = [
+            delta[0] - projection * axis[0],
+            delta[1] - projection * axis[1],
+            delta[2] - projection * axis[2],
+        ];
+        let radius = norm(radial_vector);
+        if options
+            .host_guest_axis_min_projection
+            .is_some_and(|minimum| projection < minimum)
+            || options
+                .host_guest_axis_max_projection
+                .is_some_and(|maximum| projection > maximum)
+            || options
+                .host_guest_axis_min_radius
+                .is_some_and(|minimum| radius < minimum)
+            || options
+                .host_guest_axis_max_radius
+                .is_some_and(|maximum| radius > maximum)
+        {
+            return false;
+        }
+    }
+    if let Some(normal) = options.host_guest_plane_normal {
+        let normal = normalize_vector(normal);
+        let projection = dot(delta, normal);
+        let side = options
+            .host_guest_plane_side
+            .unwrap_or(GenmerPlaneSide::Positive);
+        match side {
+            GenmerPlaneSide::Positive if projection < 0.0 => return false,
+            GenmerPlaneSide::Negative if projection > 0.0 => return false,
+            _ => {}
+        }
+    }
+    true
 }
 
 fn violates_genmer_pair_distances(candidate: &GenmerCandidate, options: &GenmerOptions) -> bool {
@@ -2553,6 +2859,39 @@ fn genmer_comment(
             genmer_center_list_label(&options.host_guest_centers)
         )
     };
+    let host_guest_axis_comment = options
+        .host_guest_axis
+        .map(|axis| format!(" genmer_host_guest_axis='{}'", genmer_center_label(axis)))
+        .unwrap_or_default();
+    let host_guest_axis_min_projection_comment = options
+        .host_guest_axis_min_projection
+        .map(|projection| format!(" genmer_host_guest_axis_min_projection={:.6}", projection))
+        .unwrap_or_default();
+    let host_guest_axis_max_projection_comment = options
+        .host_guest_axis_max_projection
+        .map(|projection| format!(" genmer_host_guest_axis_max_projection={:.6}", projection))
+        .unwrap_or_default();
+    let host_guest_axis_min_radius_comment = options
+        .host_guest_axis_min_radius
+        .map(|radius| format!(" genmer_host_guest_axis_min_radius={:.6}", radius))
+        .unwrap_or_default();
+    let host_guest_axis_max_radius_comment = options
+        .host_guest_axis_max_radius
+        .map(|radius| format!(" genmer_host_guest_axis_max_radius={:.6}", radius))
+        .unwrap_or_default();
+    let host_guest_plane_normal_comment = options
+        .host_guest_plane_normal
+        .map(|normal| {
+            format!(
+                " genmer_host_guest_plane_normal='{}'",
+                genmer_center_label(normal)
+            )
+        })
+        .unwrap_or_default();
+    let host_guest_plane_side_comment = options
+        .host_guest_plane_side
+        .map(|side| format!(" genmer_host_guest_plane_side={}", side.as_str()))
+        .unwrap_or_default();
     let host_guest_hosts = normalize_genmer_fragment_selector(&options.host_guest_host_fragments);
     let host_guest_hosts_comment = if host_guest_hosts.is_empty() {
         String::new()
@@ -2620,7 +2959,7 @@ fn genmer_comment(
         )
     };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -2642,6 +2981,13 @@ fn genmer_comment(
         host_guest_centroid_max_comment,
         host_guest_centroid_windows_comment,
         host_guest_centers_comment,
+        host_guest_axis_comment,
+        host_guest_axis_min_projection_comment,
+        host_guest_axis_max_projection_comment,
+        host_guest_axis_min_radius_comment,
+        host_guest_axis_max_radius_comment,
+        host_guest_plane_normal_comment,
+        host_guest_plane_side_comment,
         host_guest_hosts_comment,
         host_guest_guests_comment,
         pair_min_comment,
@@ -3660,6 +4006,11 @@ fn norm(vector: [f64; 3]) -> f64 {
     dot(vector, vector).sqrt()
 }
 
+fn normalize_vector(vector: [f64; 3]) -> [f64; 3] {
+    let length = norm(vector);
+    [vector[0] / length, vector[1] / length, vector[2] / length]
+}
+
 struct DeterministicRng {
     state: u64,
 }
@@ -4407,6 +4758,13 @@ mod tests {
             host_guest_centroid_max_distance: None,
             host_guest_centroid_distance_windows: Vec::new(),
             host_guest_centers: Vec::new(),
+            host_guest_axis: None,
+            host_guest_axis_min_projection: None,
+            host_guest_axis_max_projection: None,
+            host_guest_axis_min_radius: None,
+            host_guest_axis_max_radius: None,
+            host_guest_plane_normal: None,
+            host_guest_plane_side: None,
             host_guest_host_fragments: Vec::new(),
             host_guest_guest_fragments: Vec::new(),
             pair_min_distances: Vec::new(),
@@ -4841,6 +5199,73 @@ mod tests {
             host_guest_centers: parse_genmer_placement_centers_spec("0,0,0").unwrap(),
             report_path: None,
             output_path: temp_path("genmer-host-guest-center-reject.xyz"),
+            ..options
+        };
+        let error = run_genmer(&reject_options).unwrap_err();
+        assert!(error.to_string().contains("rejected_distance_constraint=5"));
+
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_can_filter_host_guest_axis_and_plane_regions() {
+        let guest = temp_path("genmer-host-guest-axis-guest.xyz");
+        let output = temp_path("genmer-host-guest-axis-traj.xyz");
+        let report = temp_path("genmer-host-guest-axis-report.txt");
+        fs::write(&guest, hydrogen_pair_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![GenmerFragment {
+                path: guest.clone(),
+                copies: 1,
+            }],
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            count: 1,
+            seed: 31,
+            box_size: 12.0,
+            min_distance: 0.0,
+            placement_center: Some([0.0, 0.0, 2.0]),
+            placement_min_radius: Some(0.0),
+            placement_max_radius: Some(0.0),
+            host_guest_centers: parse_genmer_placement_centers_spec("0,0,0").unwrap(),
+            host_guest_axis: Some([0.0, 0.0, 1.0]),
+            host_guest_axis_min_projection: Some(1.9),
+            host_guest_axis_max_projection: Some(2.1),
+            host_guest_axis_max_radius: Some(0.01),
+            host_guest_plane_normal: Some([0.0, 0.0, 1.0]),
+            host_guest_plane_side: Some(GenmerPlaneSide::Positive),
+            max_attempts: Some(5),
+            ..GenmerOptions::default()
+        };
+        let result = run_genmer(&options).unwrap();
+        assert_eq!(result.host_guest_axis, Some([0.0, 0.0, 1.0]));
+        assert_eq!(
+            result.host_guest_plane_side,
+            Some(GenmerPlaneSide::Positive)
+        );
+        let frames = read_xyz(&output, None).unwrap();
+        assert!(frames[0]
+            .comment
+            .contains("genmer_host_guest_axis='0.000000,0.000000,1.000000'"));
+        assert!(frames[0]
+            .comment
+            .contains("genmer_host_guest_axis_min_projection=1.900000"));
+        assert!(frames[0]
+            .comment
+            .contains("genmer_host_guest_axis_max_radius=0.010000"));
+        assert!(frames[0]
+            .comment
+            .contains("genmer_host_guest_plane_side=positive"));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains("host_guest_axis: 0.000000,0.000000,1.000000"));
+        assert!(report_text.contains("host_guest_plane_side: positive"));
+
+        let reject_options = GenmerOptions {
+            host_guest_plane_side: Some(GenmerPlaneSide::Negative),
+            report_path: None,
+            output_path: temp_path("genmer-host-guest-axis-reject.xyz"),
             ..options
         };
         let error = run_genmer(&reject_options).unwrap_err();
