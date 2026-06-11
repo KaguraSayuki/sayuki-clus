@@ -1,11 +1,12 @@
 mod cli;
 
+use crate::cli::commands::utility::{cmd_inspect, cmd_run_worker};
 use crate::cli::commands::writers::{cmd_init, cmd_project, cmd_recipe, cmd_script};
 use crate::cli::help::{
     print_doctor_help, print_generate_help, print_genmer_help, print_gentor_help, print_help,
-    print_inspect_help, print_isostat_help, print_run_help, print_run_worker_help,
-    print_sample_help, print_stage_help, print_thermo_combine_help, print_thermo_ensemble_help,
-    print_thermo_help, print_thermo_import_help, print_version, print_workflow_help,
+    print_isostat_help, print_run_help, print_sample_help, print_stage_help,
+    print_thermo_combine_help, print_thermo_ensemble_help, print_thermo_help,
+    print_thermo_import_help, print_version, print_workflow_help,
 };
 use crate::cli::output::{
     format_frame_indices, format_one_based_atoms, print_isostat_plan, print_run_batch_result,
@@ -37,8 +38,7 @@ use sayuki_clus::isostat::{
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{
     inspect_run, inspect_table, parse_frame_list, parse_run_scheduler, plan_batch, plan_table,
-    run_batch_detailed, run_worker, scheduler_plan_table, RunBackend, RunBatchMode, RunOptions,
-    RunScheduler,
+    run_batch_detailed, scheduler_plan_table, RunBackend, RunBatchMode, RunOptions, RunScheduler,
 };
 use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
@@ -1527,62 +1527,6 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
         dry_run,
         quiet,
     })
-}
-
-fn parse_inspect_args(args: &[String]) -> Result<(PathBuf, bool)> {
-    let mut path = PathBuf::from(".sayukiclus");
-    let mut path_was_set = false;
-    let mut failed_only = false;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                print_inspect_help();
-                std::process::exit(0);
-            }
-            "-w" | "--workdir" => {
-                path = PathBuf::from(parse_value(args, &mut index, "--workdir")?);
-                path_was_set = true;
-            }
-            "--failed" => failed_only = true,
-            other if !other.starts_with('-') && !path_was_set => {
-                path = PathBuf::from(other);
-                path_was_set = true;
-            }
-            other => {
-                return Err(SayukiError::new(format!(
-                    "unknown inspect option: {}",
-                    other
-                )))
-            }
-        }
-        index += 1;
-    }
-    Ok((path, failed_only))
-}
-
-fn parse_run_worker_args(args: &[String]) -> Result<PathBuf> {
-    let mut frame_dir = None;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                print_run_worker_help();
-                std::process::exit(0);
-            }
-            "--frame-dir" => {
-                frame_dir = Some(PathBuf::from(parse_value(args, &mut index, "--frame-dir")?))
-            }
-            other => {
-                return Err(SayukiError::new(format!(
-                    "unknown run-worker option: {}",
-                    other
-                )))
-            }
-        }
-        index += 1;
-    }
-    frame_dir.ok_or_else(|| SayukiError::new("run-worker requires --frame-dir"))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3669,13 +3613,6 @@ fn cmd_workflow(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn cmd_inspect(args: &[String]) -> Result<()> {
-    let (path, failed_only) = parse_inspect_args(args)?;
-    let summary = inspect_run(path)?;
-    print!("{}", inspect_table(&summary, failed_only));
-    Ok(())
-}
-
 fn doctor_check(
     status: CheckStatus,
     name: impl Into<String>,
@@ -5416,12 +5353,6 @@ fn cmd_doctor(args: &[String]) -> Result<()> {
     if options.strict {
         strict_result(&report)?;
     }
-    Ok(())
-}
-
-fn cmd_run_worker(args: &[String]) -> Result<()> {
-    let frame_dir = parse_run_worker_args(args)?;
-    run_worker(frame_dir)?;
     Ok(())
 }
 
