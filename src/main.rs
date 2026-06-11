@@ -1,11 +1,11 @@
 mod cli;
 
+use crate::cli::commands::writers::{cmd_init, cmd_project, cmd_recipe, cmd_script};
 use crate::cli::help::{
     print_doctor_help, print_generate_help, print_genmer_help, print_gentor_help, print_help,
-    print_inspect_help, print_isostat_help, print_project_help, print_recipe_help, print_run_help,
-    print_run_worker_help, print_sample_help, print_script_help, print_stage_help,
-    print_thermo_combine_help, print_thermo_ensemble_help, print_thermo_help,
-    print_thermo_import_help, print_version, print_workflow_help,
+    print_inspect_help, print_isostat_help, print_run_help, print_run_worker_help,
+    print_sample_help, print_stage_help, print_thermo_combine_help, print_thermo_ensemble_help,
+    print_thermo_help, print_thermo_import_help, print_version, print_workflow_help,
 };
 use crate::cli::output::{
     format_frame_indices, format_one_based_atoms, print_isostat_plan, print_run_batch_result,
@@ -15,9 +15,6 @@ use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_f64, parse_i32,
     parse_rotor_mode, parse_topology_mode, parse_u64, parse_usize, parse_value,
     parse_workflow_source, split_energy_keys, WorkflowSource,
-};
-use crate::cli::writers::{
-    parse_init_args, parse_project_init_args, parse_recipe_write_args, parse_script_write_args,
 };
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{
@@ -33,16 +30,11 @@ use sayuki_clus::generate::{
     parse_gentor_bond_pattern_spec, parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode,
     GenmerFragment, GenmerOptions, GenmerPlaneSide, GentorOptions, RotorMode,
 };
-use sayuki_clus::init::{init_project, template_text};
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
     run_isostat, summary_table, write_report, IsostatOptions, TopologyMode,
 };
-use sayuki_clus::project::{
-    init_project_directory, load_project, project_template_text, ProjectDefinition, ProjectStage,
-    ProjectTemplate,
-};
-use sayuki_clus::recipe::{recipe_list_table, recipe_text, write_recipe};
+use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{
     inspect_run, inspect_table, parse_frame_list, parse_run_scheduler, plan_batch, plan_table,
     run_batch_detailed, run_worker, scheduler_plan_table, RunBackend, RunBatchMode, RunOptions,
@@ -52,7 +44,6 @@ use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
     sample_plan_table, SampleEngine, SampleOptions,
 };
-use sayuki_clus::script::{script_text, write_script};
 use sayuki_clus::thermo::{
     combine_sp_thermo, import_thermo_table, parse_thermo_engine, parse_thermo_model,
     parse_thermo_standard_state_setting, run_thermo, run_thermo_ensemble,
@@ -2665,67 +2656,6 @@ fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
     Ok(options)
 }
 
-fn cmd_init(args: &[String]) -> Result<()> {
-    let options = parse_init_args(args)?;
-    if options.print_stdout {
-        print!("{}", template_text(options.template));
-        return Ok(());
-    }
-    let result = init_project(&options)?;
-    if result.written {
-        println!(
-            "Wrote {} template to {}",
-            result.template.as_str(),
-            result.output_path.display()
-        );
-        println!(
-            "Review with: sayukiclus workflow --config {} --dry-run",
-            result.output_path.display()
-        );
-    }
-    Ok(())
-}
-
-fn cmd_project(args: &[String]) -> Result<()> {
-    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
-        print_project_help();
-        return Ok(());
-    }
-
-    match args[0].as_str() {
-        "init" | "new" => {
-            let options = parse_project_init_args(&args[1..])?;
-            if options.print_stdout {
-                print!("{}", project_template_text(options.template));
-                return Ok(());
-            }
-            let result = init_project_directory(&options)?;
-            if result.written {
-                println!(
-                    "Wrote {} project to {}",
-                    result.template.name(),
-                    result.output_dir.display()
-                );
-                println!("Wrote {} file(s)", result.files.len());
-                let first_config = match result.template {
-                    ProjectTemplate::LabGaussianOrca => "00-crest-100c.toml",
-                    ProjectTemplate::LabQuick => "00-crest-xtb.toml",
-                };
-                println!(
-                    "Next: cd {} && sayukiclus workflow --config {} --dry-run",
-                    result.output_dir.display(),
-                    first_config
-                );
-            }
-            Ok(())
-        }
-        other => Err(SayukiError::new(format!(
-            "unknown project subcommand: {}",
-            other
-        ))),
-    }
-}
-
 fn cmd_stage(args: &[String]) -> Result<()> {
     let options = parse_stage_args(args)?;
     let project = load_project(&options.project_path)?;
@@ -2984,77 +2914,6 @@ fn stage_retry(stage: &ProjectStage, config: &str, retry_failed: bool) -> Result
         args.push("--scheduler-submit".to_string());
     }
     cmd_workflow(&args)
-}
-
-fn cmd_recipe(args: &[String]) -> Result<()> {
-    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
-        print_recipe_help();
-        return Ok(());
-    }
-
-    match args[0].as_str() {
-        "list" => {
-            if args.len() > 1 {
-                return Err(SayukiError::new(format!(
-                    "unknown recipe list option: {}",
-                    args[1]
-                )));
-            }
-            print!("{}", recipe_list_table());
-            Ok(())
-        }
-        "write" => {
-            let options = parse_recipe_write_args(&args[1..])?;
-            if options.print_stdout {
-                print!("{}", recipe_text(options.recipe));
-                return Ok(());
-            }
-            let result = write_recipe(&options)?;
-            if result.written {
-                println!(
-                    "Wrote {} recipe to {}",
-                    result.recipe.name(),
-                    result.output_path.display()
-                );
-                println!(
-                    "Review with: sayukiclus workflow --config {} --dry-run",
-                    result.output_path.display()
-                );
-            }
-            Ok(())
-        }
-        other => Err(SayukiError::new(format!(
-            "unknown recipe subcommand: {}",
-            other
-        ))),
-    }
-}
-
-fn cmd_script(args: &[String]) -> Result<()> {
-    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
-        print_script_help();
-        return Ok(());
-    }
-
-    match args[0].as_str() {
-        "write" => {
-            let options = parse_script_write_args(&args[1..])?;
-            if options.print_stdout {
-                print!("{}", script_text(&options));
-                return Ok(());
-            }
-            let result = write_script(&options)?;
-            if result.written {
-                println!("Wrote script {}", result.output_path.display());
-                println!("Run with: {} --dry-run", result.output_path.display());
-            }
-            Ok(())
-        }
-        other => Err(SayukiError::new(format!(
-            "unknown script subcommand: {}",
-            other
-        ))),
-    }
 }
 
 fn cmd_generate(args: &[String]) -> Result<()> {
