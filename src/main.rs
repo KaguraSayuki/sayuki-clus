@@ -2,8 +2,8 @@ mod cli;
 
 use crate::cli::help::{
     print_doctor_help, print_generate_help, print_genmer_help, print_gentor_help, print_help,
-    print_init_help, print_inspect_help, print_isostat_help, print_project_help, print_recipe_help,
-    print_run_help, print_run_worker_help, print_sample_help, print_script_help, print_stage_help,
+    print_inspect_help, print_isostat_help, print_project_help, print_recipe_help, print_run_help,
+    print_run_worker_help, print_sample_help, print_script_help, print_stage_help,
     print_thermo_combine_help, print_thermo_ensemble_help, print_thermo_help,
     print_thermo_import_help, print_version, print_workflow_help,
 };
@@ -16,6 +16,7 @@ use crate::cli::parse::{
     parse_rotor_mode, parse_topology_mode, parse_u64, parse_usize, parse_value,
     parse_workflow_source, split_energy_keys, WorkflowSource,
 };
+use crate::cli::writers::{parse_init_args, parse_recipe_write_args, parse_script_write_args};
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{
     doctor_table, run_doctor, strict_result, CheckStatus, DoctorCheck, DoctorOptions,
@@ -30,7 +31,7 @@ use sayuki_clus::generate::{
     parse_gentor_bond_pattern_spec, parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode,
     GenmerFragment, GenmerOptions, GenmerPlaneSide, GentorOptions, RotorMode,
 };
-use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
+use sayuki_clus::init::{init_project, template_text};
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
     run_isostat, summary_table, write_report, IsostatOptions, TopologyMode,
@@ -39,9 +40,7 @@ use sayuki_clus::project::{
     init_project_directory, load_project, project_template_text, ProjectDefinition,
     ProjectInitOptions, ProjectStage, ProjectTemplate,
 };
-use sayuki_clus::recipe::{
-    recipe_list_table, recipe_text, write_recipe, Recipe, RecipeWriteOptions,
-};
+use sayuki_clus::recipe::{recipe_list_table, recipe_text, write_recipe};
 use sayuki_clus::run::{
     inspect_run, inspect_table, parse_frame_list, parse_run_scheduler, plan_batch, plan_table,
     run_batch_detailed, run_worker, scheduler_plan_table, RunBackend, RunBatchMode, RunOptions,
@@ -51,7 +50,7 @@ use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
     sample_plan_table, SampleEngine, SampleOptions,
 };
-use sayuki_clus::script::{script_text, write_script, ScriptWriteOptions};
+use sayuki_clus::script::{script_text, write_script};
 use sayuki_clus::thermo::{
     combine_sp_thermo, import_thermo_table, parse_thermo_engine, parse_thermo_model,
     parse_thermo_standard_state_setting, run_thermo, run_thermo_ensemble,
@@ -1593,39 +1592,6 @@ fn parse_run_worker_args(args: &[String]) -> Result<PathBuf> {
     frame_dir.ok_or_else(|| SayukiError::new("run-worker requires --frame-dir"))
 }
 
-fn parse_init_args(args: &[String]) -> Result<InitOptions> {
-    let mut options = InitOptions::default();
-    let mut template_was_set = false;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                print_init_help();
-                std::process::exit(0);
-            }
-            "--template" => {
-                options.template =
-                    InitTemplate::parse(&parse_value(args, &mut index, "--template")?)?;
-                template_was_set = true;
-            }
-            "-o" | "--output" => {
-                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
-            }
-            "--force" => options.force = true,
-            "--print" | "--stdout" => options.print_stdout = true,
-            other if !other.starts_with('-') && !template_was_set => {
-                options.template = InitTemplate::parse(other)?;
-                template_was_set = true;
-            }
-            other => {
-                return Err(SayukiError::new(format!("unknown init option: {}", other)));
-            }
-        }
-        index += 1;
-    }
-    Ok(options)
-}
-
 fn parse_project_init_args(args: &[String]) -> Result<ProjectInitOptions> {
     let mut options = ProjectInitOptions::default();
     let mut template_was_set = false;
@@ -1753,81 +1719,6 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
         project_path,
         retry_failed,
     })
-}
-
-fn parse_recipe_write_args(args: &[String]) -> Result<RecipeWriteOptions> {
-    let mut recipe = None;
-    let mut output_path = None;
-    let mut force = false;
-    let mut print_stdout = false;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                print_recipe_help();
-                std::process::exit(0);
-            }
-            "--recipe" => {
-                recipe = Some(Recipe::parse(&parse_value(args, &mut index, "--recipe")?)?)
-            }
-            "-o" | "--output" => {
-                output_path = Some(PathBuf::from(parse_value(args, &mut index, "--output")?))
-            }
-            "--force" => force = true,
-            "--print" | "--stdout" => print_stdout = true,
-            other if !other.starts_with('-') && recipe.is_none() => {
-                recipe = Some(Recipe::parse(other)?)
-            }
-            other => {
-                return Err(SayukiError::new(format!(
-                    "unknown recipe write option: {}",
-                    other
-                )));
-            }
-        }
-        index += 1;
-    }
-
-    let recipe = recipe.ok_or_else(|| {
-        SayukiError::new("recipe write requires a recipe name; run 'sayukiclus recipe list'")
-    })?;
-    let output_path = output_path.unwrap_or_else(|| PathBuf::from(recipe.default_output()));
-    Ok(RecipeWriteOptions {
-        recipe,
-        output_path,
-        force,
-        print_stdout,
-    })
-}
-
-fn parse_script_write_args(args: &[String]) -> Result<ScriptWriteOptions> {
-    let mut options = ScriptWriteOptions::default();
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                print_script_help();
-                std::process::exit(0);
-            }
-            "--config" => {
-                options.config_path = PathBuf::from(parse_value(args, &mut index, "--config")?)
-            }
-            "-o" | "--output" => {
-                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
-            }
-            "--force" => options.force = true,
-            "--print" | "--stdout" => options.print_stdout = true,
-            "--no-doctor" => options.doctor = false,
-            other => {
-                return Err(SayukiError::new(format!(
-                    "unknown script write option: {}",
-                    other
-                )));
-            }
-        }
-        index += 1;
-    }
-    Ok(options)
 }
 
 enum GenerateCommand {
