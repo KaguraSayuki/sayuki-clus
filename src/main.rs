@@ -714,7 +714,10 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                     "--uhf",
                 )?)
             }
-            "--result-xyz" => options.result_xyz = parse_value(args, &mut index, "--result-xyz")?,
+            "--result-xyz" => {
+                options.result_xyz = parse_value(args, &mut index, "--result-xyz")?;
+                options.result_xyz_explicit = true;
+            }
             "--workdir" => {
                 options.work_root = Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))
             }
@@ -1283,7 +1286,8 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 )?)
             }
             "--result-xyz" => {
-                run_options.result_xyz = parse_value(args, &mut index, "--result-xyz")?
+                run_options.result_xyz = parse_value(args, &mut index, "--result-xyz")?;
+                run_options.result_xyz_explicit = true;
             }
             "--workdir" => {
                 workdir_override = Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))

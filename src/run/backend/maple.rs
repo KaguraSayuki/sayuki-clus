@@ -102,8 +102,9 @@ pub(super) fn validate_options(options: &RunOptions) -> Result<()> {
     }
     match task_label(options)?.as_str() {
         "sp" | "opt" => Ok(()),
+        _ if options.result_xyz_explicit => Ok(()),
         task => Err(SayukiError::new(format!(
-            "--backend maple currently supports result collection for --maple-task sp or opt; got {}",
+            "--backend maple needs explicit --result-xyz or [run].result_xyz for --maple-task {}; default collection supports sp and opt",
             task
         ))),
     }

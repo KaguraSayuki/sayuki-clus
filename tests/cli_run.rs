@@ -825,6 +825,76 @@ fn cli_run_maple_single_point_falls_back_to_input_geometry() {
 }
 
 #[test]
+fn cli_run_maple_advanced_task_requires_explicit_result() {
+    let dir = temp_dir("cli-run-maple-freq-needs-result");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "maple",
+            "--maple-bin",
+            "sh -c 'echo Energy: -0.5' sh",
+            "--maple-task",
+            "freq",
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("needs explicit --result-xyz"));
+    assert!(!isomers.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_maple_advanced_task_collects_explicit_config_result() {
+    let dir = temp_dir("cli-run-maple-freq-explicit-result");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let config = dir.join("maple.toml");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0.2\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[run]\ninput = \"{}\"\noutput = \"{}\"\nbackend = \"maple\"\nresult_xyz = \"maple_freq.xyz\"\nworkdir = \"{}\"\n\n[maple]\nbin = \"sh -c 'cp input.xyz maple_freq.xyz && echo Energy: -0.75' sh\"\ntask = \"freq\"\nmodel = \"ani2x\"\n",
+            traj.display(),
+            isomers.display(),
+            workdir.display()
+        ),
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args(["run", "--config", config.to_str().unwrap(), "-q"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-0.75));
+    assert_eq!(frames[0].atoms[0].z, 0.2);
+    let input = fs::read_to_string(workdir.join("frame_000001").join("maple.inp")).unwrap();
+    assert!(input.contains("#freq"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("maple_freq.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_run_maple_backend_rejects_missing_energy_line() {
     let dir = temp_dir("cli-run-maple-missing-energy");
     let traj = dir.join("traj.xyz");

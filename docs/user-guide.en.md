@@ -735,6 +735,6 @@ the server and do not have input files ready yet.
   Complex coordination / SMARTS-level aromatic and rotor edge cases, richer
   multi-region `genmer` spatial rules, and symmetry-aware assembly
   deduplication are still deferred.
-- MAPLE now has a first CLI backend for `sp` and `opt`; real MAPLE validation,
-  non-`sp`/`opt` result collection, and GPU setup documentation remain
-  deferred.
+- MAPLE now has a first CLI backend for `sp`, `opt`, and explicit-result
+  advanced tasks; real MAPLE validation, default non-`sp`/`opt` output rules,
+  and GPU setup documentation remain deferred.

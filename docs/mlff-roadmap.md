@@ -105,12 +105,15 @@ generation separate from per-frame optimization while still feeding the same
 - [x] Generate `maple.inp` with `#model`, optional `#device`, task header, and
   an `XYZ input.xyz` coordinate reference.
 - [x] Support `--maple-task` values `sp`, `opt`, `freq`, `ts`, `irc`, and
-  `scan`, initially validating only `sp` and `opt` for collection.
+  `scan`.
 - [x] Support optimization controls: method, level, and max iterations.
 - [ ] Collect MAPLE optimization trajectories when they become useful to the
   normal SayukiClus pipeline.
 - [x] Collect `*_opt.xyz` for optimization and fall back to input geometry for
   single points.
+- [x] Allow non-`sp`/`opt` tasks when the user explicitly provides
+  `--result-xyz` or `[run].result_xyz`; default output naming remains pending
+  real MAPLE validation.
 - [x] Parse MAPLE `Energy:` lines from `run.log` as Hartree.
 - [x] Treat missing `*_opt.xyz`, missing energy, or MAPLE traceback/error lines
   as failed frames.

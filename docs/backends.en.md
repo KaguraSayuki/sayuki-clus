@@ -21,7 +21,7 @@ are mainly adapter mechanics, temporary overrides, and debugging examples.
 | High-level DFT, post-HF, TDDFT, or production single points | ORCA or Gaussian | Use `--energy-regex` when the desired energy is not the SayukiClus adapter's parsed total energy. |
 | Semiempirical legacy workflows | MOPAC | The SayukiClus MOPAC adapter treats heat of formation as kcal/mol before conversion to Hartree. |
 | Format conversion, hydrogen handling, and force-field preoptimization | Open Babel | Good preparation step, not final electronic ranking. |
-| MAPLE-native MLFF single points or optimizations | MAPLE | First CLI preset for `sp` and `opt`; real-server validation remains pending. |
+| MAPLE-native MLFF single points or optimizations | MAPLE | First CLI preset for `sp`, `opt`, and explicit-result advanced tasks; real-server validation remains pending. |
 | Custom calculators, MLFF sampling, or experimental optimization scripts | ASE bridge or ASE-MD | User script owns the chemistry; SayukiClus owns scheduling and collection. |
 
 ## Generic Command
@@ -221,10 +221,10 @@ sayukiclus run \
 For `--maple-task opt`, SayukiClus collects `maple_opt.xyz`. For
 `--maple-task sp`, MAPLE normally reports an energy without writing optimized
 coordinates, so SayukiClus writes the input geometry as `maple.xyz` and keeps
-the parsed Hartree energy. The CLI accepts `freq`, `ts`, `irc`, and `scan` task
-names for validation parity with MAPLE, but result collection is intentionally
-limited to `sp` and `opt` until real MAPLE smoke tests define stable output
-handling for those task types.
+the parsed Hartree energy. The CLI also accepts `freq`, `ts`, `irc`, and
+`scan`. Those advanced tasks require an explicit `--result-xyz` or
+`[run].result_xyz` because SayukiClus does not yet define default output naming
+for them; real MAPLE smoke tests will decide richer task-specific collection.
 
 Use `[maple].setup` for module loads, virtual environments, or GPU environment
 variables. SayukiClus does not own MAPLE installation, model downloads, Python
@@ -283,6 +283,6 @@ existing frames. The sampler script should write a multi-frame XYZ to
 
 ## Remaining Backend Gaps
 
-MAPLE real-server validation, MAPLE non-`sp`/`opt` collection, richer Shermo
+MAPLE real-server validation, MAPLE non-`sp`/`opt` default collection, richer Shermo
 parity, and Molclus `gentor`/`genmer` parity are tracked separately in
 `Plan.md`.

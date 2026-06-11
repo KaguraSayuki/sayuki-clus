@@ -300,7 +300,9 @@ sayukiclus stage collect gaussian-optfreq
 - [x] 真实 ASE CPU-only smoke 已完成。
 - [x] 第一版 MAPLE CLI run backend：`RunBackend::Maple`、`[maple]`、
   `doctor --maple`、fake-MAPLE tests。
-- [ ] 真实 MAPLE CLI/server smoke、非 `sp`/`opt` 任务结果收集、GPU setup 文档。
+- [x] 非 `sp`/`opt` MAPLE 任务在显式 `result_xyz` 时可运行和收集，已有 fake
+  MAPLE test。
+- [ ] 真实 MAPLE CLI/server smoke、非 `sp`/`opt` 默认输出规则、GPU setup 文档。
 - [x] 不在 Rust core 内嵌 Python/模型/GPU 推理环境。
 
 ### Scheduler / Server

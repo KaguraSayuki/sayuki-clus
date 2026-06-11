@@ -700,5 +700,5 @@ SDD/ECP 组只包含
   fragment 或多 fragment fixed-host 模式、显式放置中心、球壳半径放置、第一版 host/guest 最近距离窗口，以及
   fragment-pair 最近原子/质心距离窗口；`fragment` 去重模式会保留 fragment type pair 距离分组。复杂配位/SMARTS 级芳香和转子边界、更复杂的
   `genmer` 多区域空间规则，以及更强对称感知装配去重仍暂缓。
-- MAPLE 已有第一版 CLI backend 支持 `sp` 和 `opt`；真实 MAPLE 验证、非
-  `sp`/`opt` 结果收集和 GPU setup 文档仍暂缓。
+- MAPLE 已有第一版 CLI backend 支持 `sp`、`opt` 和显式结果文件的高级任务；
+  真实 MAPLE 验证、非 `sp`/`opt` 默认输出规则和 GPU setup 文档仍暂缓。
