@@ -91,6 +91,8 @@ helpers without changing public entry points.
 - [x] Move shared point/vector/distance primitives into
   `src/generate/geometry.rs`.
 - [x] Move shared element/radius heuristics into `src/generate/chemistry.rs`.
+- [x] Move bond graph, torsion rotation, and collision helpers into
+  `src/generate/bonding.rs`.
 - [ ] Move gentor parsing, validation, rotor detection, frame generation, and
   reporting into `src/generate/gentor.rs` plus small helper modules.
 - [ ] Move genmer parsing, validation, placement, region checks, dedup, quotas,
