@@ -1,6 +1,6 @@
 use crate::generate::{
-    parse_bond_spec, parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions,
-    GentorOptions, RotorMode,
+    parse_bond_spec, parse_genmer_pair_distance_spec, parse_torsion_spec, GenmerDedupMode,
+    GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
 };
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -983,6 +983,40 @@ impl SayukiConfig {
             ],
         )? {
             options.host_guest_max_distance = Some(value);
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "pair_min_distances",
+                "pair_min_distance",
+                "fragment_pair_min_distances",
+                "fragment_pair_min_distance",
+            ],
+        )? {
+            options.pair_min_distances = values
+                .iter()
+                .map(|value| parse_genmer_pair_distance_spec(value))
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect();
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "pair_max_distances",
+                "pair_max_distance",
+                "fragment_pair_max_distances",
+                "fragment_pair_max_distance",
+            ],
+        )? {
+            options.pair_max_distances = values
+                .iter()
+                .map(|value| parse_genmer_pair_distance_spec(value))
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect();
         }
         if let Some(value) = self.usize("genmer", &["max_attempts", "attempts"])? {
             options.max_attempts = Some(value);

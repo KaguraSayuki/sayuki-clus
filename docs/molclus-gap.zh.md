@@ -26,7 +26,7 @@ SayukiClus 的目标不是把 Molclus 的交互方式逐字重做一遍，而是
 | --- | --- | --- | --- |
 | 任意目录运行 | 传统工作流常要求文件放在 Molclus 工作目录或按其目录约定组织。 | 已实现。工作文件默认在当前目录 `.sayukiclus/`。 | 保持。 |
 | 主循环 | `traj.xyz -> isomers.xyz -> cluster.xyz`。 | 已实现：`run -> isostat` 或 `workflow --source run`，并已在 `sayuki` 服务器 fake/xTB/ORCA/Gaussian 任务中验证。 | 保持。 |
-| 构象生成 | `gentor` 生成构象，`genmer` 生成团簇/多聚体。 | 已有 `generate gentor`，支持显式 torsion、简单自动 torsion detection、含直接 metal-ligand、biaryl 和芳香边界 guard 的第一版 chemical rotor 过滤和轻量去重。`generate genmer` 已有第一版刚体片段装配 MVP、fixed-host/球壳放置、host/guest 距离窗口和轻量距离指纹装配去重。 | 改进复杂配位/SMARTS 级转子边界，并为 `genmer` 增加更丰富的 pair-specific 放置控制和对称感知去重。 |
+| 构象生成 | `gentor` 生成构象，`genmer` 生成团簇/多聚体。 | 已有 `generate gentor`，支持显式 torsion、简单自动 torsion detection、含直接 metal-ligand、biaryl 和芳香边界 guard 的第一版 chemical rotor 过滤和轻量去重。`generate genmer` 已有第一版刚体片段装配 MVP、fixed-host/球壳放置、host/guest 与 fragment-pair 距离窗口和轻量距离指纹装配去重。 | 改进复杂配位/SMARTS 级转子边界，并为 `genmer` 增加更丰富的 pair-specific 空间放置控制和对称感知去重。 |
 | 逐帧外部程序 | 可调用 Gaussian、ORCA、MOPAC、xTB、Open Babel 等。 | 已有 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE bridge 和 generic command；xTB/ORCA/Gaussian/ASE CPU smoke 已在 `sayuki` 验证。 | 补真实 MLFF calculator 或 MAPLE adapter。 |
 | 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ；已有 CREST 约束透传和生成 `$fix`/`$constrain`/wall helper；CREST 与 ASE-MD CPU smoke 均已在 dopamine 复测/服务器 smoke 中验证。 | 继续补真实 MLFF 采样脚本和更丰富报告。 |
 | `isostat` / CREGEN-like 后处理 | 按能量和结构差异去重、排序、输出 cluster。 | 已有能量阈值、能量窗口、RMSD、转动常数、Boltzmann、拓扑过滤、距离 PCA，以及显式二面角 PCA/k-means 报告。 | 补更完整的分析报告和回炉文档。 |
@@ -66,9 +66,10 @@ SayukiClus 现在已有第一版 `generate gentor` 原型，可生成 torsion sc
 构象。它支持显式 torsion，也支持 opt-in 的简单非环 rotatable-bond 自动识别，
 并可选用 chemical rotor 过滤和轻量距离指纹过滤明显重复种子。第一版
 chemical 模式会跳过短中心键、直接 metal-ligand 中心键、直接 biaryl 桥键、
-酰胺样 C-N 键和简单共轭桥键；但复杂配位/SMARTS 级芳香边界仍未深入处理。`generate genmer` 现在已有第一版刚体片段装配 MVP，可生成团簇/
-多聚体初始结构，并可用 `--dedup-thresh` 做轻量距离指纹装配去重，也支持
-fixed-host 放置、球壳放置和 host/guest 最近距离窗口。生成器逻辑仍不进入
+酰胺样 C-N 键和简单共轭桥键；但复杂配位/SMARTS 级芳香边界仍未深入处理。
+`generate genmer` 现在已有第一版刚体片段装配 MVP，可生成团簇/多聚体初始结构，
+并可用 `--dedup-thresh` 做轻量距离指纹装配去重，也支持 fixed-host 放置、球壳
+放置、host/guest 最近距离窗口和 fragment-pair 距离窗口。生成器逻辑仍不进入
 `run.rs`。
 
 计划：
@@ -83,8 +84,9 @@ fixed-host 放置、球壳放置和 host/guest 最近距离窗口。生成器逻
 - [ ] 改进复杂金属配位、SMARTS 级芳香边界和其他化学敏感情形的自动转子感知。
 - [x] 第一版 `genmer`-like 团簇装配器作为独立模块。
 - [x] 为 `genmer` 增加第一版轻量距离指纹重复装配过滤。
-- [x] 为 `genmer` 增加第一版 fixed-host、球壳半径和 host/guest 距离窗口规则。
-- [ ] 为 `genmer` 增加更丰富的多主体区域、pair-specific 放置和对称感知过滤。
+- [x] 为 `genmer` 增加第一版 fixed-host、球壳半径、host/guest 和 fragment-pair
+  距离窗口规则。
+- [ ] 为 `genmer` 增加更丰富的多主体区域、pair-specific 空间放置和对称感知过滤。
 
 ### 3. Shermo 与自由能
 

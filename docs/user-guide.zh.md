@@ -695,7 +695,7 @@ SDD/ECP 组只包含
 - `generate gentor` 已支持显式 torsion 列表、简单非环 rotatable-bond 自动识
   别、含直接 metal-ligand/biaryl/芳香边界 guard 的第一版 chemical rotor 过滤、固定
   seed、碰撞过滤和可选的轻量距离指纹去重，并可 include/exclude 指定的自动识别中心键。`generate genmer` 已有第一版刚体片段装配 MVP、可选轻量装配去重、单
-  fragment fixed-host 模式、球壳半径放置和第一版 host/guest 最近距离窗口；
-  `fragment` 去重模式会保留 fragment type pair 距离分组。复杂配位/SMARTS 级芳香和转子边界、多主体或
+  fragment fixed-host 模式、球壳半径放置和第一版 host/guest、fragment-pair
+  最近距离窗口；`fragment` 去重模式会保留 fragment type pair 距离分组。复杂配位/SMARTS 级芳香和转子边界、多主体或
   pair-specific `genmer` 放置控制，以及更强对称感知装配去重仍暂缓。
 - MAPLE 因仍在早期快速变化中，暂缓实现。

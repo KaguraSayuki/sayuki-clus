@@ -184,6 +184,49 @@ pub struct GenmerFragment {
     pub copies: usize,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct GenmerPairDistance {
+    fragments: [usize; 2],
+    pub distance: f64,
+}
+
+impl GenmerPairDistance {
+    pub fn new_one_based(left: usize, right: usize, distance: f64) -> Result<Self> {
+        if left == 0 || right == 0 {
+            return Err(SayukiError::new(
+                "genmer pair distance fragment indices are 1-based and must be positive",
+            ));
+        }
+        if !distance.is_finite() || distance < 0.0 {
+            return Err(SayukiError::new(
+                "genmer pair distance must be a non-negative number",
+            ));
+        }
+        let fragments = if left <= right {
+            [left, right]
+        } else {
+            [right, left]
+        };
+        Ok(Self {
+            fragments: [fragments[0] - 1, fragments[1] - 1],
+            distance,
+        })
+    }
+
+    fn fragment_pair(&self) -> [usize; 2] {
+        self.fragments
+    }
+
+    pub fn one_based_label(&self) -> String {
+        format!(
+            "{}-{}:{:.6}",
+            self.fragments[0] + 1,
+            self.fragments[1] + 1,
+            self.distance
+        )
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GenmerOptions {
     pub fragments: Vec<GenmerFragment>,
@@ -200,6 +243,8 @@ pub struct GenmerOptions {
     pub placement_max_radius: Option<f64>,
     pub host_guest_min_distance: Option<f64>,
     pub host_guest_max_distance: Option<f64>,
+    pub pair_min_distances: Vec<GenmerPairDistance>,
+    pub pair_max_distances: Vec<GenmerPairDistance>,
     pub max_attempts: Option<usize>,
     pub dry_run: bool,
 }
@@ -221,6 +266,8 @@ impl Default for GenmerOptions {
             placement_max_radius: None,
             host_guest_min_distance: None,
             host_guest_max_distance: None,
+            pair_min_distances: Vec::new(),
+            pair_max_distances: Vec::new(),
             max_attempts: None,
             dry_run: false,
         }
@@ -278,6 +325,7 @@ pub struct GenmerResult {
     pub attempts: usize,
     pub rejected_collisions: usize,
     pub rejected_distance_constraints: usize,
+    pub rejected_pair_distance_constraints: usize,
     pub rejected_geometry_duplicates: usize,
     pub seed: u64,
     pub box_size: f64,
@@ -289,6 +337,8 @@ pub struct GenmerResult {
     pub placement_max_radius: Option<f64>,
     pub host_guest_min_distance: Option<f64>,
     pub host_guest_max_distance: Option<f64>,
+    pub pair_min_distances: Vec<GenmerPairDistance>,
+    pub pair_max_distances: Vec<GenmerPairDistance>,
     pub fragments: Vec<GenmerFragmentRecord>,
     pub records: Vec<GenmerFrameRecord>,
     pub dry_run: bool,
@@ -359,6 +409,52 @@ pub fn parse_bond_spec(raw: &str) -> Result<Vec<BondSpec>> {
         return Err(SayukiError::new("bond spec is empty"));
     }
     Ok(bonds)
+}
+
+pub fn parse_genmer_pair_distance_spec(raw: &str) -> Result<Vec<GenmerPairDistance>> {
+    let normalized = raw.replace([',', ';'], " ");
+    let mut rules = Vec::new();
+    for item in normalized.split_whitespace() {
+        let (pair, distance) = item.split_once([':', '=']).ok_or_else(|| {
+            SayukiError::new(format!(
+                "genmer pair distance expects 1-2:3.4 style entries, got {}",
+                item
+            ))
+        })?;
+        let parts = pair
+            .split(['-', '_'])
+            .filter(|part| !part.trim().is_empty())
+            .collect::<Vec<_>>();
+        if parts.len() != 2 {
+            return Err(SayukiError::new(format!(
+                "genmer pair distance expects a 1-2 fragment pair, got {}",
+                pair
+            )));
+        }
+        let left = parts[0].parse::<usize>().map_err(|_| {
+            SayukiError::new(format!(
+                "genmer pair distance fragment index expects a positive integer, got {}",
+                parts[0]
+            ))
+        })?;
+        let right = parts[1].parse::<usize>().map_err(|_| {
+            SayukiError::new(format!(
+                "genmer pair distance fragment index expects a positive integer, got {}",
+                parts[1]
+            ))
+        })?;
+        let distance = distance.parse::<f64>().map_err(|_| {
+            SayukiError::new(format!(
+                "genmer pair distance expects a number after ':', got {}",
+                distance
+            ))
+        })?;
+        rules.push(GenmerPairDistance::new_one_based(left, right, distance)?);
+    }
+    if rules.is_empty() {
+        return Err(SayukiError::new("genmer pair distance spec is empty"));
+    }
+    Ok(rules)
 }
 
 pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
@@ -587,6 +683,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let mut records = Vec::new();
     let mut rejected_collisions = 0usize;
     let mut rejected_distance_constraints = 0usize;
+    let mut rejected_pair_distance_constraints = 0usize;
     let mut rejected_geometry_duplicates = 0usize;
     let mut attempts = 0usize;
 
@@ -603,6 +700,10 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         }
         if violates_genmer_host_guest_distance(&candidate, options) {
             rejected_distance_constraints += 1;
+            continue;
+        }
+        if violates_genmer_pair_distances(&candidate, options) {
+            rejected_pair_distance_constraints += 1;
             continue;
         }
         let fingerprint = genmer_distance_fingerprint(&candidate, options.dedup_mode);
@@ -626,12 +727,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
 
     if frames_out.len() != options.count {
         return Err(SayukiError::new(format!(
-            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_geometry_duplicate={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, loosen --host-guest distance bounds, or loosen/disable --dedup-thresh",
+            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_pair_distance_constraint={}, rejected_geometry_duplicate={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, loosen pair/host-guest distance bounds, or loosen/disable --dedup-thresh",
             frames_out.len(),
             options.count,
             max_attempts,
             rejected_collisions,
             rejected_distance_constraints,
+            rejected_pair_distance_constraints,
             rejected_geometry_duplicates
         )));
     }
@@ -644,6 +746,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         attempts,
         rejected_collisions,
         rejected_distance_constraints,
+        rejected_pair_distance_constraints,
         rejected_geometry_duplicates,
         seed: options.seed,
         box_size: options.box_size,
@@ -655,6 +758,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         placement_max_radius: options.placement_max_radius,
         host_guest_min_distance: options.host_guest_min_distance,
         host_guest_max_distance: options.host_guest_max_distance,
+        pair_min_distances: options.pair_min_distances.clone(),
+        pair_max_distances: options.pair_max_distances.clone(),
         fragments: fragment_records,
         records,
         dry_run: options.dry_run,
@@ -685,6 +790,10 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!(
             "rejected_distance_constraint: {}",
             result.rejected_distance_constraints
+        ),
+        format!(
+            "rejected_pair_distance_constraint: {}",
+            result.rejected_pair_distance_constraints
         ),
         format!(
             "rejected_geometry_duplicate: {}",
@@ -720,6 +829,14 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
                 .host_guest_max_distance
                 .map(|distance| format!("{:.6}", distance))
                 .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "pair_min_distances: {}",
+            genmer_pair_distance_list_label(&result.pair_min_distances)
+        ),
+        format!(
+            "pair_max_distances: {}",
+            genmer_pair_distance_list_label(&result.pair_max_distances)
         ),
         format!(
             "fixed_fragment: {}",
@@ -909,6 +1026,30 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             ));
         }
     }
+    validate_genmer_pair_distances(
+        &options.pair_min_distances,
+        &options.fragments,
+        "--pair-min-distance",
+    )?;
+    validate_genmer_pair_distances(
+        &options.pair_max_distances,
+        &options.fragments,
+        "--pair-max-distance",
+    )?;
+    for min_rule in &options.pair_min_distances {
+        for max_rule in &options.pair_max_distances {
+            if min_rule.fragment_pair() == max_rule.fragment_pair()
+                && min_rule.distance > max_rule.distance
+            {
+                return Err(SayukiError::new(format!(
+                    "{} minimum distance {:.6} exceeds maximum distance {:.6}",
+                    min_rule.one_based_label(),
+                    min_rule.distance,
+                    max_rule.distance
+                )));
+            }
+        }
+    }
     if let Some(max_attempts) = options.max_attempts {
         if max_attempts < options.count {
             return Err(SayukiError::new(
@@ -936,6 +1077,36 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             return Err(SayukiError::new(format!(
                 "fragment {} has zero copies",
                 fragment.path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_genmer_pair_distances(
+    rules: &[GenmerPairDistance],
+    fragments: &[GenmerFragment],
+    label: &str,
+) -> Result<()> {
+    for rule in rules {
+        let fragment_count = fragments.len();
+        for index in rule.fragment_pair() {
+            if index >= fragment_count {
+                return Err(SayukiError::new(format!(
+                    "{} references fragment {}, but only {} fragment type(s) were provided",
+                    label,
+                    index + 1,
+                    fragment_count
+                )));
+            }
+        }
+        let [left, right] = rule.fragment_pair();
+        if left == right && fragments[left].copies < 2 {
+            return Err(SayukiError::new(format!(
+                "{} {} requires fragment {} to have at least two copies",
+                label,
+                rule.one_based_label(),
+                left + 1
             )));
         }
     }
@@ -1184,6 +1355,68 @@ fn violates_genmer_host_guest_distance(
     })
 }
 
+fn violates_genmer_pair_distances(candidate: &GenmerCandidate, options: &GenmerOptions) -> bool {
+    options.pair_min_distances.iter().any(|rule| {
+        genmer_pair_nearest_distances(candidate, rule.fragment_pair())
+            .into_iter()
+            .any(|nearest| nearest < rule.distance)
+    }) || options.pair_max_distances.iter().any(|rule| {
+        genmer_pair_nearest_distances(candidate, rule.fragment_pair())
+            .into_iter()
+            .any(|nearest| nearest > rule.distance)
+    })
+}
+
+fn genmer_pair_nearest_distances(
+    candidate: &GenmerCandidate,
+    fragment_pair: [usize; 2],
+) -> Vec<f64> {
+    let requested_pair = (fragment_pair[0], fragment_pair[1]);
+    let mut nearest_by_pair = HashMap::<(usize, usize), f64>::new();
+    for left in 0..candidate.frame.atoms.len() {
+        for right in (left + 1)..candidate.frame.atoms.len() {
+            if candidate.fragment_ids[left] == candidate.fragment_ids[right] {
+                continue;
+            }
+            let type_pair = sorted_pair(
+                candidate.fragment_type_ids[left] - 1,
+                candidate.fragment_type_ids[right] - 1,
+            );
+            if type_pair != requested_pair {
+                continue;
+            }
+            let instance_pair =
+                sorted_pair(candidate.fragment_ids[left], candidate.fragment_ids[right]);
+            let distance = distance(&candidate.frame.atoms[left], &candidate.frame.atoms[right]);
+            nearest_by_pair
+                .entry(instance_pair)
+                .and_modify(|nearest| *nearest = nearest.min(distance))
+                .or_insert(distance);
+        }
+    }
+    nearest_by_pair.into_values().collect()
+}
+
+fn sorted_pair(left: usize, right: usize) -> (usize, usize) {
+    if left <= right {
+        (left, right)
+    } else {
+        (right, left)
+    }
+}
+
+fn genmer_pair_distance_list_label(rules: &[GenmerPairDistance]) -> String {
+    if rules.is_empty() {
+        "off".to_string()
+    } else {
+        rules
+            .iter()
+            .map(GenmerPairDistance::one_based_label)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
 fn genmer_charge(fragments: &[LoadedGenmerFragment]) -> Option<i32> {
     let mut total = 0i32;
     for fragment in fragments {
@@ -1243,8 +1476,24 @@ fn genmer_comment(
         .host_guest_max_distance
         .map(|distance| format!(" genmer_host_guest_max_distance={:.6}", distance))
         .unwrap_or_default();
+    let pair_min_comment = if options.pair_min_distances.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " genmer_pair_min_distances='{}'",
+            genmer_pair_distance_list_label(&options.pair_min_distances)
+        )
+    };
+    let pair_max_comment = if options.pair_max_distances.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " genmer_pair_max_distances='{}'",
+            genmer_pair_distance_list_label(&options.pair_max_distances)
+        )
+    };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -1259,7 +1508,9 @@ fn genmer_comment(
         min_radius_comment,
         max_radius_comment,
         host_guest_min_comment,
-        host_guest_max_comment
+        host_guest_max_comment,
+        pair_min_comment,
+        pair_max_comment
     )
 }
 
@@ -2143,6 +2394,18 @@ mod tests {
     }
 
     #[test]
+    fn parses_genmer_pair_distance_specs() {
+        let rules = parse_genmer_pair_distance_spec("2-1:3.5, 3_3=1.2").unwrap();
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0].fragment_pair(), [0, 1]);
+        assert_eq!(rules[0].distance, 3.5);
+        assert_eq!(rules[0].one_based_label(), "1-2:3.500000");
+        assert_eq!(rules[1].fragment_pair(), [2, 2]);
+        assert!(parse_genmer_pair_distance_spec("1-2").is_err());
+        assert!(parse_genmer_pair_distance_spec("1-2:-1").is_err());
+    }
+
+    #[test]
     fn detects_simple_rotatable_torsions_and_skips_ring_bonds() {
         let chain = temp_path("chain.xyz");
         fs::write(&chain, chain_xyz()).unwrap();
@@ -2510,6 +2773,8 @@ mod tests {
             placement_max_radius: None,
             host_guest_min_distance: None,
             host_guest_max_distance: None,
+            pair_min_distances: Vec::new(),
+            pair_max_distances: Vec::new(),
             max_attempts: Some(100),
             dry_run: false,
         };
@@ -2735,6 +3000,98 @@ mod tests {
     }
 
     #[test]
+    fn genmer_can_filter_pair_distance_windows() {
+        let host = temp_path("genmer-pair-window-host.xyz");
+        let guest = temp_path("genmer-pair-window-guest.xyz");
+        let output = temp_path("genmer-pair-window-traj.xyz");
+        let report = temp_path("genmer-pair-window-report.txt");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            count: 1,
+            seed: 29,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            pair_min_distances: parse_genmer_pair_distance_spec("1-2:1.9").unwrap(),
+            pair_max_distances: parse_genmer_pair_distance_spec("1-2:2.1").unwrap(),
+            max_attempts: Some(10),
+            ..GenmerOptions::default()
+        };
+        let result = run_genmer(&options).unwrap();
+        assert_eq!(result.rejected_pair_distance_constraints, 0);
+        let frames = read_xyz(&output, None).unwrap();
+        assert!(frames[0]
+            .comment
+            .contains("genmer_pair_min_distances='1-2:1.900000'"));
+        assert!(frames[0]
+            .comment
+            .contains("genmer_pair_max_distances='1-2:2.100000'"));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains("pair_min_distances: 1-2:1.900000"));
+        assert!(report_text.contains("pair_max_distances: 1-2:2.100000"));
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_rejects_pair_distance_window_misses() {
+        let host = temp_path("genmer-pair-window-reject-host.xyz");
+        let guest = temp_path("genmer-pair-window-reject-guest.xyz");
+        let output = temp_path("genmer-pair-window-reject-traj.xyz");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            count: 1,
+            seed: 29,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            pair_max_distances: parse_genmer_pair_distance_spec("1-2:1.0").unwrap(),
+            max_attempts: Some(5),
+            ..GenmerOptions::default()
+        };
+        let error = run_genmer(&options).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("accepted 0 of 1"));
+        assert!(message.contains("rejected_pair_distance_constraint=5"));
+        assert!(!output.exists());
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+    }
+
+    #[test]
     fn genmer_rejects_missing_fragments() {
         let error = run_genmer(&GenmerOptions::default()).unwrap_err();
         assert!(error
@@ -2759,6 +3116,25 @@ mod tests {
             .to_string()
             .contains("requires that fragment to have exactly one copy"));
         let _ = fs::remove_file(host);
+    }
+
+    #[test]
+    fn genmer_rejects_same_type_pair_distance_without_two_copies() {
+        let hydrogen = temp_path("genmer-pair-same-type-h.xyz");
+        fs::write(&hydrogen, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![GenmerFragment {
+                path: hydrogen.clone(),
+                copies: 1,
+            }],
+            pair_max_distances: parse_genmer_pair_distance_spec("1-1:2.0").unwrap(),
+            ..GenmerOptions::default()
+        };
+        let error = run_genmer(&options).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("requires fragment 1 to have at least two copies"));
+        let _ = fs::remove_file(hydrogen);
     }
 
     #[test]

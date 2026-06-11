@@ -725,9 +725,9 @@ the server and do not have input files ready yet.
   filtering, and optional light distance-fingerprint duplicate filtering. It
   can also include or exclude specific auto-detected central bonds. `generate genmer` now has a first rigid-fragment assembly MVP with
   optional light assembly deduplication, a one-fragment fixed-host mode, and
-  shell-radius placement plus a first host/guest nearest-distance window. Its
-  `fragment` dedup mode keeps fragment-type pair distances separated for
-  multi-component assemblies.
+  shell-radius placement plus first host/guest and fragment-pair
+  nearest-distance windows. Its `fragment` dedup mode keeps fragment-type pair
+  distances separated for multi-component assemblies.
   Complex coordination / SMARTS-level aromatic and rotor edge cases, richer
   multi-host or pair-specific `genmer` placement controls, and symmetry-aware
   assembly deduplication are still deferred.

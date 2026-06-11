@@ -3,8 +3,9 @@ use sayuki_clus::doctor::{
     doctor_table, run_doctor, strict_result, CheckStatus, DoctorCheck, DoctorOptions,
 };
 use sayuki_clus::generate::{
-    genmer_report_text, gentor_report_text, parse_bond_spec, parse_torsion_spec, run_genmer,
-    run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
+    genmer_report_text, gentor_report_text, parse_bond_spec, parse_genmer_pair_distance_spec,
+    parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions,
+    GentorOptions, RotorMode,
 };
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
@@ -163,7 +164,7 @@ fn print_gentor_help() {
 
 fn print_genmer_help() {
     println!(
-        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n      --fixed-fragment <N>        Keep 1-based fragment type N fixed in its input coordinates\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-radius <A>            Place fragment centroids at least this far from the origin/fixed host\n      --max-radius <A>            Place fragment centroids at most this far from the origin/fixed host\n      --host-guest-min-distance <A> Require each guest copy to stay at least this far from the fixed host\n      --host-guest-max-distance <A> Require each guest copy to come within this distance of the fixed host\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --dedup-mode <MODE>         Dedup fingerprint mode: distance or fragment [default: distance]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n      --fixed-fragment <N>        Keep 1-based fragment type N fixed in its input coordinates\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-radius <A>            Place fragment centroids at least this far from the origin/fixed host\n      --max-radius <A>            Place fragment centroids at most this far from the origin/fixed host\n      --host-guest-min-distance <A> Require each guest copy to stay at least this far from the fixed host\n      --host-guest-max-distance <A> Require each guest copy to come within this distance of the fixed host\n      --pair-min-distance <I-J:A> Require each fragment-type pair instance to stay at least A apart\n      --pair-max-distance <I-J:A> Require each fragment-type pair instance to come within A\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --dedup-mode <MODE>         Dedup fingerprint mode: distance or fragment [default: distance]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -2131,6 +2132,30 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                     "--host-guest-max-distance",
                 )?)
             }
+            "--pair-min-distance"
+            | "--pair-min-dist"
+            | "--fragment-pair-min-distance"
+            | "--fragment-pair-min-dist" => {
+                options
+                    .pair_min_distances
+                    .extend(parse_genmer_pair_distance_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--pair-min-distance",
+                    )?)?)
+            }
+            "--pair-max-distance"
+            | "--pair-max-dist"
+            | "--fragment-pair-max-distance"
+            | "--fragment-pair-max-dist" => {
+                options
+                    .pair_max_distances
+                    .extend(parse_genmer_pair_distance_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--pair-max-distance",
+                    )?)?)
+            }
             "--max-attempts" | "--attempts" => {
                 options.max_attempts = Some(parse_usize(
                     &parse_value(args, &mut index, "--max-attempts")?,
@@ -3021,11 +3046,19 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                             .unwrap_or_else(|| "off".to_string())
                     );
                 }
+                if !result.pair_min_distances.is_empty() || !result.pair_max_distances.is_empty() {
+                    println!(
+                        "Pair distance rules: min={}, max={}",
+                        result.pair_min_distances.len(),
+                        result.pair_max_distances.len()
+                    );
+                }
                 println!(
-                    "Attempts: {}, rejected_collision={}, rejected_distance_constraint={}, rejected_geometry_duplicate={}",
+                    "Attempts: {}, rejected_collision={}, rejected_distance_constraint={}, rejected_pair_distance_constraint={}, rejected_geometry_duplicate={}",
                     result.attempts,
                     result.rejected_collisions,
                     result.rejected_distance_constraints,
+                    result.rejected_pair_distance_constraints,
                     result.rejected_geometry_duplicates
                 );
                 if result.dry_run {

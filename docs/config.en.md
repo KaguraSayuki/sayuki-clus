@@ -314,6 +314,8 @@ downstream stages.
 | `max_radius` | `placement_max_radius`, `shell_max_radius` | Maximum centroid distance from the origin or fixed fragment for non-fixed fragments. |
 | `host_guest_min_distance` | `host_guest_min_dist`, `host_guest_min`, `host_min_distance`, `guest_min_distance` | Minimum nearest atom-atom distance between the fixed host and each non-fixed guest copy. Requires `fixed_fragment`. |
 | `host_guest_max_distance` | `host_guest_max_dist`, `host_guest_max`, `host_max_distance`, `guest_max_distance` | Maximum nearest atom-atom distance between the fixed host and each non-fixed guest copy. Requires `fixed_fragment`. |
+| `pair_min_distances` | `pair_min_distance`, `fragment_pair_min_distances`, `fragment_pair_min_distance` | Fragment-type pair lower bounds such as `["1-2:1.5"]`; each pair instance must have nearest atom distance at least this value. |
+| `pair_max_distances` | `pair_max_distance`, `fragment_pair_max_distances`, `fragment_pair_max_distance` | Fragment-type pair upper bounds such as `["1-2:4.0"]`; each pair instance must have nearest atom distance at most this value. |
 | `min_distance` | `min_dist`, `collision_min_distance`, `collision` | Minimum inter-fragment distance. |
 | `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | Light distance-fingerprint deduplication threshold. |
 | `dedup_mode` | `dedup`, `dedup_perception` | `distance` or `fragment` distance-fingerprint mode. |

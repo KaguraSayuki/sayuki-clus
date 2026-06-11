@@ -267,6 +267,8 @@ sayukiclus stage collect gaussian-optfreq
     origin 或 fixed host 周围的球壳范围内。
   - [x] 第一版 host/guest 最近距离窗口：`--host-guest-min-distance` /
     `--host-guest-max-distance` 约束每个 guest copy 与 fixed host 的最近原子距离。
+  - [x] 第一版 fragment-type pair 最近距离窗口：`--pair-min-distance` /
+    `--pair-max-distance` 约束任意两类 fragment copy 之间的最近原子距离。
 - [ ] `genmer` 对称/片段身份感知去重。
   - [x] 第一版 `--dedup-mode fragment`：按 fragment type pair 分组距离指纹，
     减少不同片段类型被全局距离排序误混的情况。
