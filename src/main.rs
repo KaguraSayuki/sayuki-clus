@@ -1,5 +1,6 @@
 mod cli;
 
+use crate::cli::commands::doctor::cmd_doctor;
 use crate::cli::commands::generate::cmd_generate;
 use crate::cli::commands::isostat::cmd_isostat;
 use crate::cli::commands::run::cmd_run;
@@ -20,9 +21,7 @@ use crate::cli::parse::{
     parse_workflow_source, split_energy_keys, WorkflowSource,
 };
 use sayuki_clus::config::SayukiConfig;
-use sayuki_clus::doctor::{
-    doctor_table, run_doctor, strict_result, CheckStatus, DoctorCheck, DoctorOptions,
-};
+use sayuki_clus::doctor::{CheckStatus, DoctorCheck, DoctorOptions};
 use sayuki_clus::generate::{
     parse_bond_spec, parse_genmer_acceptance_quota_spec, parse_genmer_centroid_region_spec,
     parse_genmer_distance_window_spec, parse_genmer_fixed_fragment_spec,
@@ -54,7 +53,6 @@ use sayuki_clus::{Result, SayukiError};
 use std::collections::BTreeSet;
 use std::env;
 use std::fs;
-use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
 pub(crate) struct WorkflowArgs {
@@ -1876,7 +1874,7 @@ pub(crate) fn parse_thermo_args(args: &[String]) -> Result<(ThermoCommand, bool)
     Ok((ThermoCommand::Compute(options), quiet))
 }
 
-fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
+pub(crate) fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
     let mut options = DoctorOptions {
         config_path: config_path_arg(args)?,
         ..DoctorOptions::default()
@@ -2278,7 +2276,7 @@ struct ProjectOutputContext {
     optfreq_backend: Option<String>,
 }
 
-fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
+pub(crate) fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
     let mut checks = Vec::new();
     let project = match load_project(project_path) {
         Ok(project) => {
@@ -3929,20 +3927,6 @@ fn parse_memory_mb(raw: &str) -> Option<f64> {
         _ => return None,
     };
     Some(value * factor)
-}
-
-fn cmd_doctor(args: &[String]) -> Result<()> {
-    let options = parse_doctor_args(args)?;
-    let mut report = run_doctor(&options);
-    if let Some(project_path) = &options.project_path {
-        report.checks.extend(project_doctor_checks(project_path));
-    }
-    print!("{}", doctor_table(&report));
-    io::stdout().flush()?;
-    if options.strict {
-        strict_result(&report)?;
-    }
-    Ok(())
 }
 
 fn run() -> Result<()> {
