@@ -2604,6 +2604,7 @@ fn is_chemically_restricted_rotor(
 ) -> bool {
     is_short_bond(frame, left, right)
         || is_metal_coordination_bond(frame, left, right)
+        || is_metal_adjacent_coordination_bond(frame, bonds, left, right)
         || is_acyl_hetero_bond(frame, bonds, left, right)
         || is_conjugated_bridge(frame, bonds, left, right)
         || is_biaryl_bond(frame, bonds, left, right)
@@ -2618,6 +2619,30 @@ fn is_short_bond(frame: &Frame, left: usize, right: usize) -> bool {
 
 fn is_metal_coordination_bond(frame: &Frame, left: usize, right: usize) -> bool {
     is_metal_atom(&frame.atoms[left]) || is_metal_atom(&frame.atoms[right])
+}
+
+fn is_metal_adjacent_coordination_bond(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    left: usize,
+    right: usize,
+) -> bool {
+    is_metal_bound_donor_atom(frame, bonds, left) || is_metal_bound_donor_atom(frame, bonds, right)
+}
+
+fn is_metal_bound_donor_atom(frame: &Frame, bonds: &[HashSet<usize>], atom: usize) -> bool {
+    is_coordination_donor_atom(&frame.atoms[atom])
+        && bonds[atom]
+            .iter()
+            .copied()
+            .any(|neighbor| is_metal_atom(&frame.atoms[neighbor]))
+}
+
+fn is_coordination_donor_atom(atom: &Atom) -> bool {
+    matches!(
+        atom.symbol.trim().to_ascii_uppercase().as_str(),
+        "N" | "O" | "P" | "S"
+    )
 }
 
 fn is_acyl_hetero_bond(frame: &Frame, bonds: &[HashSet<usize>], left: usize, right: usize) -> bool {
@@ -3500,6 +3525,10 @@ mod tests {
         "4\n0 1\nC 0.0 0.0 0.0\nFe 1.6 0.0 0.0\nN 3.2 0.0 0.0\nC 4.4 0.4 0.0\n"
     }
 
+    fn metal_bound_amine_xyz() -> &'static str {
+        "4\n0 1\nFe 0.0 0.0 0.0\nN 1.75 0.0 0.0\nC 3.17 0.0 0.0\nC 4.57 0.4 0.0\n"
+    }
+
     fn anisole_minimal_xyz() -> &'static str {
         "8\n0 1\nC 1.400 0.000 0.000\nC 0.700 1.212 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nO 2.760 0.000 0.000\nC 4.180 0.000 0.000\n"
     }
@@ -3696,7 +3725,25 @@ mod tests {
                 .is_empty()
         );
 
+        let metal_bound_amine = temp_path("chemical-metal-bound-amine.xyz");
+        fs::write(&metal_bound_amine, metal_bound_amine_xyz()).unwrap();
+        let metal_bound_amine_frame = read_xyz(&metal_bound_amine, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&metal_bound_amine_frame, RotorMode::Simple)
+                .unwrap()
+                .iter()
+                .map(Torsion::one_based_label)
+                .collect::<Vec<_>>(),
+            ["1-2-3-4"]
+        );
+        assert!(
+            detect_rotatable_torsions_with_mode(&metal_bound_amine_frame, RotorMode::Chemical)
+                .unwrap()
+                .is_empty()
+        );
+
         let _ = fs::remove_file(complex);
+        let _ = fs::remove_file(metal_bound_amine);
     }
 
     #[test]

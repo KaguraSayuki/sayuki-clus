@@ -722,8 +722,8 @@ the server and do not have input files ready yet.
   deferred.
 - `generate gentor` now covers explicit torsion-list generation, simple
   non-ring rotatable-bond detection, first-pass chemical rotor filtering with
-  direct metal-ligand/biaryl/aromatic-boundary guards that tolerate mildly
-  stretched aromatic rings, fixed seeds, collision
+  direct metal-ligand/metal-bound donor/biaryl/aromatic-boundary guards that
+  tolerate mildly stretched aromatic rings, fixed seeds, collision
   filtering, and optional light distance-fingerprint duplicate filtering. It
   can also include or exclude specific auto-detected central bonds or central
   bonds touching selected atoms. `generate genmer` now has a first rigid-fragment assembly MVP with

@@ -266,7 +266,7 @@ sayukiclus stage collect gaussian-optfreq
     `--auto-exclude-atoms` 和 `[gentor]` 对应配置，按中心键触碰的原子筛选。
   - [x] 宽容芳香环边界 guard：chemical mode 能识别轻微拉长/粗糙几何的
     5/6 元芳香环，减少 aryl 边界自动 torsion 漏过滤。
-  - [ ] 更细金属配位 rotor filter：区分直接 metal-ligand、配位邻近桥键和
+  - [x] 更细金属配位 rotor filter：区分直接 metal-ligand、配位邻近桥键和
     普通有机单键，减少配位结构误转动。
   - [ ] 轻量 SMARTS-like/元素邻接 pattern rotor controls：不用引入重依赖，
     支持按元素、邻接和中心键模式 include/exclude 自动 torsion。

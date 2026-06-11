@@ -261,8 +261,9 @@ SayukiClus infers a simple covalent graph, skips ring bonds, picks one torsion
 per non-ring heavy-atom bridge bond, and prefers heavy atoms as torsion
 endpoints. `--rotor-mode chemical` additionally skips short central bonds,
 acyl-hetero C(=O)-N/O/S bonds, simple conjugated bridge bonds, and first-pass
-direct metal-ligand central bonds, direct biaryl bridges, plus aryl-hetero /
-aryl-vinyl aromatic boundary bonds while retaining aryl-alkyl single bonds.
+direct metal-ligand central bonds, central bonds involving metal-bound
+N/O/P/S donor atoms, direct biaryl bridges, plus aryl-hetero / aryl-vinyl
+aromatic boundary bonds while retaining aryl-alkyl single bonds.
 The aromatic-boundary guard also tolerates mildly stretched 5/6-membered
 aromatic-ring geometries when enough short pi-like bonds remain in the ring.
 Complex coordination geometries, SMARTS-level aromatic perception, and other

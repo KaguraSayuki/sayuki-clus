@@ -79,6 +79,8 @@ sayukiclus generate gentor \
   5/6 元芳香环，降低 aryl 边界自动 torsion 漏过滤。
 - [x] 第一版直接 metal-ligand 中心键 guard：chemical mode 跳过中心键包含
   金属原子的自动 torsion。
+- [x] 第一版 metal-bound donor 邻近中心键 guard：chemical mode 跳过直接连着
+  金属的 N/O/P/S donor 参与的自动 torsion 中心键。
 - [ ] 更精细处理复杂金属配位、SMARTS 级芳香/自动转子规则。
 - [x] 跳过简单环键。
 - [x] 第一版按非键合原子最短距离去掉明显碰撞结构。

@@ -65,8 +65,8 @@ SayukiClus 的目标不是把 Molclus 的交互方式逐字重做一遍，而是
 SayukiClus 现在已有第一版 `generate gentor` 原型，可生成 torsion scan 初始
 构象。它支持显式 torsion，也支持 opt-in 的简单非环 rotatable-bond 自动识别，
 并可选用 chemical rotor 过滤和轻量距离指纹过滤明显重复种子。第一版
-chemical 模式会跳过短中心键、直接 metal-ligand 中心键、直接 biaryl 桥键、
-acyl-hetero C(=O)-N/O/S 键、简单共轭桥键，以及轻微拉长/粗糙几何的 5/6 元
+chemical 模式会跳过短中心键、直接 metal-ligand 中心键、metal-bound donor
+相邻中心键、直接 biaryl 桥键、acyl-hetero C(=O)-N/O/S 键、简单共轭桥键，以及轻微拉长/粗糙几何的 5/6 元
 芳香环边界；但复杂配位/SMARTS 级芳香边界仍未深入处理。
 `generate genmer` 现在已有第一版刚体片段装配 MVP，可生成团簇/多聚体初始结构，
 并可用 `--dedup-thresh` 做轻量距离指纹装配去重，也支持单/多 fragment fixed-host
@@ -82,6 +82,7 @@ fragment-pair 最近原子距离窗口、fragment-pair 质心距离窗口和片�
 - [x] 为生成种子增加可选轻量距离指纹去重。
 - [x] 增加第一版 chemical rotor mode，处理短键、acyl-hetero 键和简单共轭中心键。
 - [x] 为 chemical rotor mode 增加第一版直接 metal-ligand 中心键 guard。
+- [x] 为 chemical rotor mode 增加第一版 metal-bound donor 相邻中心键 guard。
 - [x] 为 chemical rotor mode 增加第一版直接 biaryl 桥键 guard。
 - [x] 为 chemical rotor mode 增加可容忍轻微拉长 5/6 元环的芳香边界 guard。
 - [x] 为自动 torsion 增加中心键和中心键原子的 include/exclude 过滤。

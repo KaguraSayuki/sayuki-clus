@@ -74,8 +74,9 @@ starting conformers. It supports explicit torsions and opt-in simple non-ring
 rotatable-bond detection, plus optional chemical rotor filtering and light
 distance-fingerprint duplicate filtering. The first chemical mode skips short
 central bonds, direct metal-ligand central bonds, direct biaryl bridges,
-acyl-hetero C(=O)-N/O/S bonds, simple conjugated bridge bonds, and aromatic
-boundary bonds with mildly stretched 5/6-membered ring geometries.
+metal-bound donor-adjacent central bonds, acyl-hetero C(=O)-N/O/S bonds,
+simple conjugated bridge bonds, and aromatic boundary bonds with mildly
+stretched 5/6-membered ring geometries.
 `generate genmer` now has a first rigid-fragment assembly MVP for
 cluster/multimer starting structures, with optional `--dedup-thresh` light
 distance-fingerprint assembly deduplication, one- or multi-fragment fixed-host
@@ -96,6 +97,8 @@ Planned:
 - [x] Add first chemical rotor mode for short, acyl-hetero, and simple
   conjugated central bonds.
 - [x] Add first direct metal-ligand central-bond guard to chemical rotor mode.
+- [x] Add first metal-bound donor-adjacent central-bond guard to chemical rotor
+  mode.
 - [x] Add first direct biaryl bridge guard to chemical rotor mode.
 - [x] Add tolerant aromatic-boundary guards for mildly stretched 5/6-membered
   rings.
