@@ -694,7 +694,7 @@ SDD/ECP 组只包含
   Shermo parity、外部验证、更特殊的标准态变体和 ensemble 热化学行为仍暂缓。
 - `generate gentor` 已支持显式 torsion 列表、简单非环 rotatable-bond 自动识
   别、第一版 chemical rotor 过滤、固定 seed、碰撞过滤和可选的轻量距离指纹去
-  重。`generate genmer` 已有第一版刚体片段装配 MVP、可选轻量装配去重和单
+  重，并可 include/exclude 指定的自动识别中心键。`generate genmer` 已有第一版刚体片段装配 MVP、可选轻量装配去重和单
   fragment fixed-host 模式、球壳半径放置；`fragment` 去重模式会保留
   fragment type pair 距离分组。金属配位/SMARTS 级转子边界、多主体或
   pair-specific `genmer` 放置控制，以及更强对称感知装配去重仍暂缓。

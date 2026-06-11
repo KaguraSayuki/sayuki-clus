@@ -1,5 +1,6 @@
 use crate::generate::{
-    parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
+    parse_bond_spec, parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions,
+    GentorOptions, RotorMode,
 };
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -771,6 +772,36 @@ impl SayukiConfig {
             &["auto_torsions", "auto_torsion", "auto", "detect_torsions"],
         )? {
             options.auto_torsions = value;
+        }
+        if let Some(values) = self.string_list(
+            "gentor",
+            &[
+                "auto_include_bonds",
+                "include_bonds",
+                "only_bonds",
+                "auto_only_bonds",
+            ],
+        )? {
+            let mut bonds = Vec::new();
+            for value in values {
+                bonds.append(&mut parse_bond_spec(&value)?);
+            }
+            options.auto_include_bonds = bonds;
+        }
+        if let Some(values) = self.string_list(
+            "gentor",
+            &[
+                "auto_exclude_bonds",
+                "exclude_bonds",
+                "skip_bonds",
+                "auto_skip_bonds",
+            ],
+        )? {
+            let mut bonds = Vec::new();
+            for value in values {
+                bonds.append(&mut parse_bond_spec(&value)?);
+            }
+            options.auto_exclude_bonds = bonds;
         }
         if let Some(value) = self.string(
             "gentor",

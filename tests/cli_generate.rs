@@ -8,6 +8,10 @@ fn chain_xyz() -> &'static str {
     "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\n"
 }
 
+fn five_atom_chain_xyz() -> &'static str {
+    "5\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\nC 5.5 1.2 0.5\n"
+}
+
 fn collinear_xyz() -> &'static str {
     "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.5 0.0 0.0\n"
 }
@@ -216,6 +220,50 @@ fn cli_generate_gentor_can_auto_detect_torsions() {
     assert!(traj.contains("gentor_torsions='1-2-3-4'"));
     let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
     assert!(report.contains("auto_torsions: true"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_gentor_filters_auto_detected_bonds() {
+    let dir = temp_dir("cli-generate-gentor-auto-filter");
+    fs::write(dir.join("input.xyz"), five_atom_chain_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--auto-torsions",
+            "--auto-include-bonds",
+            "3-4",
+            "--count",
+            "1",
+            "--seed",
+            "12",
+            "--angle-step",
+            "180",
+            "--collision-min-distance",
+            "0.0",
+            "--report",
+            "gentor-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Torsions: 2-3-4-5"));
+    assert!(stdout.contains("Auto include bonds: 3-4"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("gentor_torsions='2-3-4-5'"));
+    assert!(traj.contains("gentor_auto_include_bonds='3-4'"));
+    let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
+    assert!(report.contains("auto_include_bonds: 3-4"));
+    assert!(report.contains("torsions: 2-3-4-5"));
     let _ = fs::remove_dir_all(dir);
 }
 

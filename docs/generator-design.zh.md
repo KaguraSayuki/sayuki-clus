@@ -66,10 +66,12 @@ sayukiclus generate gentor \
 需要解决的问题：
 
 - [x] 自动识别简单非环可旋转键。
+- [x] 自动 torsion 中心键手动筛选：`--auto-include-bonds` /
+  `--auto-exclude-bonds` 可保留或排除指定 `A-B` 中心键。
 - [x] 第一版 chemical 模式跳过短中心键、酰胺样 C-N 键和简单共轭桥键。
 - [x] 第一版芳香边界 guard：chemical 模式跳过 aryl-hetero 和
   aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。
-- [ ] 更精细处理金属配位、双芳基/SMARTS 级转子规则。
+- [ ] 更精细处理金属配位、双芳基/SMARTS 级自动转子规则。
 - [x] 跳过简单环键。
 - [x] 第一版按非键合原子最短距离去掉明显碰撞结构。
 - [x] 生成后按排序距离指纹做可选轻量去重，避免把明显重复结构交给昂贵优化。

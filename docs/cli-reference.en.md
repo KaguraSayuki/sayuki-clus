@@ -264,7 +264,9 @@ amide-like C-N bonds, simple conjugated bridge bonds, and first-pass
 aryl-hetero / aryl-vinyl aromatic boundary bonds while retaining aryl-alkyl
 single bonds. Metal coordination, biaryl, and SMARTS-level edge cases are
 still future work; use explicit `--torsion` entries when the automatic
-heuristic is too broad or too conservative.
+heuristic is too broad or too conservative. `--auto-include-bonds` and
+`--auto-exclude-bonds` provide a lighter middle path by filtering only the
+auto-detected central bonds.
 `--dedup-thresh` is an optional light prefilter based on sorted interatomic
 distance fingerprints. It is useful for avoiding obvious duplicate seeds, but
 it is not a replacement for the final `isostat` energy/RMSD clustering step.
@@ -276,6 +278,8 @@ it is not a replacement for the final `isostat` energy/RMSD clustering step.
 | `-o`, `--output <PATH>` | `traj.xyz` | Generated multi-frame XYZ. | Feed this into `run`, xTB prescreening, or another workflow stage. |
 | `--torsion <A-B-C-D>`, `--torsions` | required unless `--auto-torsions` is set | Explicit 1-based torsion. Repeat the flag or pass comma-separated entries. | Start with known rotors from a Molclus/gentor tutorial or your own chemical judgment. |
 | `--auto-torsions`, `--auto`, `--detect-torsions` | false | Detect simple non-ring rotatable bonds from the input geometry and append them to any explicit torsions. | Useful for quick seeds; inspect the report before production. |
+| `--auto-include-bonds <A-B>`, `--include-bonds` | off | Keep only matching 1-based central bonds from auto-detected torsions. | Let auto detection find candidates, then restrict production to important rotors. |
+| `--auto-exclude-bonds <A-B>`, `--exclude-bonds` | off | Drop matching 1-based central bonds from auto-detected torsions. | Remove chemically uninteresting or problematic automatically detected rotors. |
 | `--rotor-mode <MODE>`, `--auto-torsion-mode` | `simple` | Automatic torsion mode: `simple` keeps the first non-ring heavy-atom bridge heuristic; `chemical` also skips short, amide-like, and simple conjugated central bonds. | Use `chemical` for cleaner unattended seeds; use `simple` to reproduce earlier behavior. |
 | `--count <N>`, `-n`, `--frames` | `24` | Number of accepted frames to write. | Keep small for server smoke tests; increase before production prescreening. |
 | `--seed <N>` | `1` | Deterministic random seed. | Record it for replay. |

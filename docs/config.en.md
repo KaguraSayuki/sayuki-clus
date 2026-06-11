@@ -288,6 +288,8 @@ downstream stages.
 | `report` | `report_output`, `report_path` | gentor report. |
 | `torsions` | `torsion` | String or array, for example `["1-2-3-4"]`. |
 | `auto_torsions` | `auto_torsion`, `auto`, `detect_torsions` | Detect simple non-ring torsions. |
+| `auto_include_bonds` | `include_bonds`, `only_bonds`, `auto_only_bonds` | String or array of 1-based central bonds kept from auto detection, for example `["2-3"]`. |
+| `auto_exclude_bonds` | `exclude_bonds`, `skip_bonds`, `auto_skip_bonds` | String or array of 1-based central bonds removed from auto detection. |
 | `rotor_mode` | `auto_torsion_mode`, `rotor_perception` | `simple` or `chemical`. |
 | `count` | `frames`, `n` | Accepted frame count. |
 | `seed` | none | Random seed. |

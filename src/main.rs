@@ -3,8 +3,8 @@ use sayuki_clus::doctor::{
     doctor_table, run_doctor, strict_result, CheckStatus, DoctorCheck, DoctorOptions,
 };
 use sayuki_clus::generate::{
-    genmer_report_text, gentor_report_text, parse_torsion_spec, run_genmer, run_gentor,
-    GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
+    genmer_report_text, gentor_report_text, parse_bond_spec, parse_torsion_spec, run_genmer,
+    run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
 };
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
@@ -157,7 +157,7 @@ fn print_generate_help() {
 
 fn print_gentor_help() {
     println!(
-        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[gentor] config before CLI overrides\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --rotor-mode <MODE>         Auto torsion mode: simple or chemical [default: simple]\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicates within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[gentor] config before CLI overrides\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --auto-include-bonds <A-B>  Keep only these 1-based central bonds from auto torsion detection\n      --auto-exclude-bonds <A-B>  Drop these 1-based central bonds from auto torsion detection\n      --rotor-mode <MODE>         Auto torsion mode: simple or chemical [default: simple]\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicates within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -1965,6 +1965,16 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
             "--auto-torsions" | "--auto-torsion" | "--auto" | "--detect-torsions" => {
                 options.auto_torsions = true
             }
+            "--auto-include-bonds" | "--include-bonds" | "--auto-only-bonds" => {
+                let mut bonds =
+                    parse_bond_spec(&parse_value(args, &mut index, "--auto-include-bonds")?)?;
+                options.auto_include_bonds.append(&mut bonds);
+            }
+            "--auto-exclude-bonds" | "--exclude-bonds" | "--auto-skip-bonds" => {
+                let mut bonds =
+                    parse_bond_spec(&parse_value(args, &mut index, "--auto-exclude-bonds")?)?;
+                options.auto_exclude_bonds.append(&mut bonds);
+            }
             "--rotor-mode" | "--auto-torsion-mode" | "--rotor-perception" => {
                 options.rotor_mode =
                     parse_rotor_mode(&parse_value(args, &mut index, "--rotor-mode")?)?
@@ -2884,6 +2894,28 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                 println!("Torsions: {}", torsions);
                 if result.auto_torsions {
                     println!("Auto torsions: enabled");
+                }
+                if !result.auto_include_bonds.is_empty() {
+                    println!(
+                        "Auto include bonds: {}",
+                        result
+                            .auto_include_bonds
+                            .iter()
+                            .map(|bond| bond.one_based_label())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
+                if !result.auto_exclude_bonds.is_empty() {
+                    println!(
+                        "Auto exclude bonds: {}",
+                        result
+                            .auto_exclude_bonds
+                            .iter()
+                            .map(|bond| bond.one_based_label())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
                 }
                 println!("Rotor mode: {}", result.rotor_mode.as_str());
                 println!(

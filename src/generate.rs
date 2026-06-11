@@ -46,6 +46,48 @@ impl Torsion {
             self.atoms[3] + 1
         )
     }
+
+    fn central_bond(&self) -> BondSpec {
+        BondSpec::new_zero_based(self.atoms[1], self.atoms[2])
+    }
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct BondSpec {
+    atoms: [usize; 2],
+}
+
+impl BondSpec {
+    fn new_zero_based(left: usize, right: usize) -> Self {
+        if left <= right {
+            Self {
+                atoms: [left, right],
+            }
+        } else {
+            Self {
+                atoms: [right, left],
+            }
+        }
+    }
+
+    pub fn new_one_based(left: usize, right: usize) -> Result<Self> {
+        if left == 0 || right == 0 {
+            return Err(SayukiError::new(
+                "bond atom indices are 1-based and must be positive",
+            ));
+        }
+        if left == right {
+            return Err(SayukiError::new(format!(
+                "bond {}-{} must contain two distinct atoms",
+                left, right
+            )));
+        }
+        Ok(Self::new_zero_based(left - 1, right - 1))
+    }
+
+    pub fn one_based_label(&self) -> String {
+        format!("{}-{}", self.atoms[0] + 1, self.atoms[1] + 1)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -70,6 +112,8 @@ pub struct GentorOptions {
     pub report_path: Option<PathBuf>,
     pub torsions: Vec<Torsion>,
     pub auto_torsions: bool,
+    pub auto_include_bonds: Vec<BondSpec>,
+    pub auto_exclude_bonds: Vec<BondSpec>,
     pub rotor_mode: RotorMode,
     pub count: usize,
     pub seed: u64,
@@ -88,6 +132,8 @@ impl Default for GentorOptions {
             report_path: None,
             torsions: Vec::new(),
             auto_torsions: false,
+            auto_include_bonds: Vec::new(),
+            auto_exclude_bonds: Vec::new(),
             rotor_mode: RotorMode::Simple,
             count: 24,
             seed: 1,
@@ -124,6 +170,8 @@ pub struct GentorResult {
     pub collision_min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub auto_torsions: bool,
+    pub auto_include_bonds: Vec<BondSpec>,
+    pub auto_exclude_bonds: Vec<BondSpec>,
     pub rotor_mode: RotorMode,
     pub torsions: Vec<Torsion>,
     pub records: Vec<GentorFrameRecord>,
@@ -272,6 +320,40 @@ pub fn parse_torsion_spec(raw: &str) -> Result<Vec<Torsion>> {
     Ok(torsions)
 }
 
+pub fn parse_bond_spec(raw: &str) -> Result<Vec<BondSpec>> {
+    let normalized = raw.replace([',', ':', ';'], " ");
+    let mut bonds = Vec::new();
+    for item in normalized.split_whitespace() {
+        let parts = item
+            .split(['-', '_'])
+            .filter(|part| !part.trim().is_empty())
+            .collect::<Vec<_>>();
+        if parts.len() != 2 {
+            return Err(SayukiError::new(format!(
+                "bond spec expects 1-2 style entries, got {}",
+                item
+            )));
+        }
+        let left = parts[0].parse::<usize>().map_err(|_| {
+            SayukiError::new(format!(
+                "bond atom index expects a positive integer, got {}",
+                parts[0]
+            ))
+        })?;
+        let right = parts[1].parse::<usize>().map_err(|_| {
+            SayukiError::new(format!(
+                "bond atom index expects a positive integer, got {}",
+                parts[1]
+            ))
+        })?;
+        bonds.push(BondSpec::new_one_based(left, right)?);
+    }
+    if bonds.is_empty() {
+        return Err(SayukiError::new("bond spec is empty"));
+    }
+    Ok(bonds)
+}
+
 pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     validate_gentor_scalar_options(options)?;
     let frames = read_xyz(&options.input_path, None)?;
@@ -282,6 +364,8 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         )));
     }
     let base = &frames[0];
+    validate_bond_specs(base, &options.auto_include_bonds, "--auto-include-bonds")?;
+    validate_bond_specs(base, &options.auto_exclude_bonds, "--auto-exclude-bonds")?;
     let bonds = infer_bonds(base);
     let torsions = resolve_gentor_torsions(base, &bonds, options)?;
     validate_torsions(base, &torsions)?;
@@ -382,6 +466,8 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         collision_min_distance: options.collision_min_distance,
         dedup_threshold: options.dedup_threshold,
         auto_torsions: options.auto_torsions,
+        auto_include_bonds: options.auto_include_bonds.clone(),
+        auto_exclude_bonds: options.auto_exclude_bonds.clone(),
         rotor_mode: options.rotor_mode,
         torsions,
         records,
@@ -436,6 +522,14 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
                 .unwrap_or_else(|| "off".to_string())
         ),
         format!("auto_torsions: {}", result.auto_torsions),
+        format!(
+            "auto_include_bonds: {}",
+            bond_list_label(&result.auto_include_bonds)
+        ),
+        format!(
+            "auto_exclude_bonds: {}",
+            bond_list_label(&result.auto_exclude_bonds)
+        ),
         format!("rotor_mode: {}", result.rotor_mode.as_str()),
         format!("torsions: {}", torsions),
         "frames:".to_string(),
@@ -454,6 +548,18 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
     }
     lines.push(String::new());
     lines.join("\n")
+}
+
+fn bond_list_label(bonds: &[BondSpec]) -> String {
+    if bonds.is_empty() {
+        "off".to_string()
+    } else {
+        bonds
+            .iter()
+            .map(BondSpec::one_based_label)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
 }
 
 pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
@@ -1056,15 +1162,31 @@ fn resolve_gentor_torsions(
 ) -> Result<Vec<Torsion>> {
     let mut torsions = options.torsions.clone();
     if options.auto_torsions {
-        torsions.extend(detect_rotatable_torsions_from_bonds(
-            frame,
-            bonds,
-            options.rotor_mode,
-        )?);
+        let auto_torsions = detect_rotatable_torsions_from_bonds(frame, bonds, options.rotor_mode)?
+            .into_iter()
+            .filter(|torsion| auto_torsion_passes_bond_filters(torsion, options))
+            .collect::<Vec<_>>();
+        torsions.extend(auto_torsions);
     }
     let mut seen = HashSet::new();
     torsions.retain(|torsion| seen.insert(torsion.atoms()));
     Ok(torsions)
+}
+
+fn auto_torsion_passes_bond_filters(torsion: &Torsion, options: &GentorOptions) -> bool {
+    let central_bond = torsion.central_bond();
+    if !options.auto_include_bonds.is_empty()
+        && !options
+            .auto_include_bonds
+            .iter()
+            .any(|bond| bond == &central_bond)
+    {
+        return false;
+    }
+    !options
+        .auto_exclude_bonds
+        .iter()
+        .any(|bond| bond == &central_bond)
 }
 
 pub fn detect_rotatable_torsions(frame: &Frame) -> Result<Vec<Torsion>> {
@@ -1334,6 +1456,22 @@ fn validate_torsions(frame: &Frame, torsions: &[Torsion]) -> Result<()> {
     Ok(())
 }
 
+fn validate_bond_specs(frame: &Frame, bonds: &[BondSpec], label: &str) -> Result<()> {
+    for bond in bonds {
+        for index in bond.atoms {
+            if index >= frame.atoms.len() {
+                return Err(SayukiError::new(format!(
+                    "{} references atom {}, but input has only {} atom(s)",
+                    label,
+                    index + 1,
+                    frame.atoms.len()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn angle_bins(angle_step_deg: f64) -> Result<usize> {
     if !angle_step_deg.is_finite() || angle_step_deg <= 0.0 || angle_step_deg > 360.0 {
         return Err(SayukiError::new(
@@ -1383,8 +1521,34 @@ fn gentor_comment(
         .dedup_threshold
         .map(|threshold| format!(" gentor_dedup_thresh={:.6}", threshold))
         .unwrap_or_default();
+    let include_comment = if options.auto_include_bonds.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_include_bonds='{}'",
+            options
+                .auto_include_bonds
+                .iter()
+                .map(BondSpec::one_based_label)
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    let exclude_comment = if options.auto_exclude_bonds.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_exclude_bonds='{}'",
+            options
+                .auto_exclude_bonds
+                .iter()
+                .map(BondSpec::one_based_label)
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
     format!(
-        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}",
+        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -1394,6 +1558,8 @@ fn gentor_comment(
         torsions,
         angles,
         dedup_comment,
+        include_comment,
+        exclude_comment,
         original_comment
     )
 }
@@ -1707,6 +1873,10 @@ mod tests {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\n"
     }
 
+    fn five_atom_chain_xyz() -> &'static str {
+        "5\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\nC 5.5 1.2 0.5\n"
+    }
+
     fn collinear_xyz() -> &'static str {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.5 0.0 0.0\n"
     }
@@ -1872,6 +2042,8 @@ mod tests {
             report_path: Some(report.clone()),
             torsions: parse_torsion_spec("1-2-3-4").unwrap(),
             auto_torsions: false,
+            auto_include_bonds: Vec::new(),
+            auto_exclude_bonds: Vec::new(),
             rotor_mode: RotorMode::Simple,
             count: 3,
             seed: 42,
@@ -1947,6 +2119,8 @@ mod tests {
             output_path: output.clone(),
             torsions: Vec::new(),
             auto_torsions: true,
+            auto_include_bonds: Vec::new(),
+            auto_exclude_bonds: Vec::new(),
             rotor_mode: RotorMode::Simple,
             count: 2,
             seed: 11,
@@ -1963,6 +2137,59 @@ mod tests {
         assert_eq!(result.torsions[0].one_based_label(), "1-2-3-4");
         let text = fs::read_to_string(&output).unwrap();
         assert!(text.contains("gentor_torsions='1-2-3-4'"));
+        let _ = fs::remove_file(input);
+        let _ = fs::remove_file(output);
+    }
+
+    #[test]
+    fn gentor_can_filter_auto_torsion_bonds() {
+        let input = temp_path("auto-filter-input.xyz");
+        let output = temp_path("auto-filter-traj.xyz");
+        fs::write(&input, five_atom_chain_xyz()).unwrap();
+        let include_options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            auto_torsions: true,
+            auto_include_bonds: parse_bond_spec("3-4").unwrap(),
+            count: 1,
+            seed: 3,
+            angle_step_deg: 180.0,
+            collision_min_distance: 0.0,
+            max_attempts: Some(10),
+            ..GentorOptions::default()
+        };
+        let include_result = run_gentor(&include_options).unwrap();
+        assert_eq!(include_result.torsions.len(), 1);
+        assert_eq!(include_result.torsions[0].one_based_label(), "2-3-4-5");
+        assert_eq!(
+            include_result.auto_include_bonds[0].one_based_label(),
+            "3-4"
+        );
+        let include_text = fs::read_to_string(&output).unwrap();
+        assert!(include_text.contains("gentor_auto_include_bonds='3-4'"));
+
+        let exclude_options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            auto_torsions: true,
+            auto_exclude_bonds: parse_bond_spec("2-3").unwrap(),
+            count: 1,
+            seed: 4,
+            angle_step_deg: 180.0,
+            collision_min_distance: 0.0,
+            max_attempts: Some(10),
+            ..GentorOptions::default()
+        };
+        let exclude_result = run_gentor(&exclude_options).unwrap();
+        assert_eq!(exclude_result.torsions.len(), 1);
+        assert_eq!(exclude_result.torsions[0].one_based_label(), "2-3-4-5");
+        assert_eq!(
+            exclude_result.auto_exclude_bonds[0].one_based_label(),
+            "2-3"
+        );
+        let exclude_text = fs::read_to_string(&output).unwrap();
+        assert!(exclude_text.contains("gentor_auto_exclude_bonds='2-3'"));
+
         let _ = fs::remove_file(input);
         let _ = fs::remove_file(output);
     }

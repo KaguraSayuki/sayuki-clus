@@ -722,7 +722,8 @@ the server and do not have input files ready yet.
 - `generate gentor` now covers explicit torsion-list generation, simple
   non-ring rotatable-bond detection, first-pass chemical rotor filtering, fixed
   seeds, collision filtering, and optional light distance-fingerprint duplicate
-  filtering. `generate genmer` now has a first rigid-fragment assembly MVP with
+  filtering. It can also include or exclude specific auto-detected central
+  bonds. `generate genmer` now has a first rigid-fragment assembly MVP with
   optional light assembly deduplication, a one-fragment fixed-host mode, and
   shell-radius placement. Its `fragment` dedup mode keeps fragment-type pair
   distances separated for multi-component assemblies.
