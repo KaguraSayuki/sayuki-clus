@@ -319,7 +319,8 @@ sayukiclus stage collect gaussian-optfreq
     host/guest region index/label 限制 accepted frame 配额。
   - [x] rejection diagnostics：细分碰撞、host/guest、pair、region、quota、dedup
     等拒绝原因。
-  - [ ] adaptive attempt hints：根据拒绝比例提示应放宽的参数或增加 attempts。
+  - [x] adaptive attempt hints：根据拒绝比例提示应放宽的参数或增加
+    attempts。
 - [x] generator 支持 `--config` 和项目 stage，`doctor --project` 可检查
   `generate -> run/isostat` 的产物连线。
 

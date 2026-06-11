@@ -1720,11 +1720,22 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     }
 
     if frames_out.len() != options.count {
+        let adaptive_hints = genmer_adaptive_attempt_hints(GenmerAttemptStats {
+            requested_count: options.count,
+            accepted_count: frames_out.len(),
+            attempts,
+            rejected_collisions,
+            rejected_distance_constraints,
+            rejected_quota_constraints,
+            rejected_pair_distance_constraints,
+            rejected_pair_centroid_distance_constraints,
+            rejected_geometry_duplicates,
+        });
         return Err(SayukiError::new(format!(
-            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_quota_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; region_diagnostics={}; rejection_diagnostics={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, loosen pair/host-guest distance bounds, loosen acceptance quotas, or loosen/disable --dedup-thresh",
+            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_quota_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; region_diagnostics={}; rejection_diagnostics={}; adaptive_hints={}",
             frames_out.len(),
             options.count,
-            max_attempts,
+            attempts,
             rejected_collisions,
             rejected_distance_constraints,
             rejected_quota_constraints,
@@ -1732,7 +1743,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_pair_centroid_distance_constraints,
             rejected_geometry_duplicates,
             genmer_region_diagnostics_label(&region_diagnostics),
-            genmer_rejection_diagnostics_label(&rejection_diagnostics)
+            genmer_rejection_diagnostics_label(&rejection_diagnostics),
+            genmer_adaptive_attempt_hints_label(&adaptive_hints)
         )));
     }
 
@@ -1812,6 +1824,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
 
 pub fn genmer_report_text(result: &GenmerResult) -> String {
     let diagnostics = &result.region_diagnostics;
+    let adaptive_hints = genmer_adaptive_attempt_hints(genmer_attempt_stats_from_result(result));
     let mut lines = vec![
         "SayukiClus genmer report".to_string(),
         format!("output: {}", result.output_path.display()),
@@ -1838,6 +1851,10 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!(
             "rejected_geometry_duplicate: {}",
             result.rejected_geometry_duplicates
+        ),
+        format!(
+            "adaptive_attempt_hints: {}",
+            genmer_adaptive_attempt_hints_label(&adaptive_hints)
         ),
         format!(
             "host_guest_distance_checked: {}",
@@ -2198,6 +2215,56 @@ fn genmer_rejection_diagnostics_label(diagnostics: &GenmerRejectionDiagnostics) 
     )
 }
 
+fn genmer_attempt_stats_from_result(result: &GenmerResult) -> GenmerAttemptStats {
+    GenmerAttemptStats {
+        requested_count: result.requested_count,
+        accepted_count: result.frame_count,
+        attempts: result.attempts,
+        rejected_collisions: result.rejected_collisions,
+        rejected_distance_constraints: result.rejected_distance_constraints,
+        rejected_quota_constraints: result.rejected_quota_constraints,
+        rejected_pair_distance_constraints: result.rejected_pair_distance_constraints,
+        rejected_pair_centroid_distance_constraints: result
+            .rejected_pair_centroid_distance_constraints,
+        rejected_geometry_duplicates: result.rejected_geometry_duplicates,
+    }
+}
+
+fn genmer_adaptive_attempt_hints(stats: GenmerAttemptStats) -> Vec<&'static str> {
+    let mut hints = Vec::new();
+    if stats.accepted_count < stats.requested_count {
+        hints.push("increase --max-attempts or reduce --count");
+    }
+
+    let dominant = |count: usize| stats.attempts > 0 && count > 0 && count * 2 >= stats.attempts;
+    if dominant(stats.rejected_collisions) {
+        hints.push("increase --box-size or loosen --min-distance");
+    }
+    if dominant(stats.rejected_distance_constraints) {
+        hints.push("loosen host/guest distance, centroid, axis, plane, or region constraints");
+    }
+    if dominant(stats.rejected_pair_distance_constraints) {
+        hints.push("loosen pair nearest-distance min/max/window constraints");
+    }
+    if dominant(stats.rejected_pair_centroid_distance_constraints) {
+        hints.push("loosen pair centroid min/max/window constraints");
+    }
+    if dominant(stats.rejected_quota_constraints) {
+        hints.push("loosen --acceptance-quota or split quotas across more keys");
+    }
+    if dominant(stats.rejected_geometry_duplicates) {
+        hints.push("loosen --dedup-thresh, change --dedup-mode, or use a different seed");
+    }
+    if hints.is_empty() {
+        hints.push("no dominant rejection source detected");
+    }
+    hints
+}
+
+fn genmer_adaptive_attempt_hints_label(hints: &[&str]) -> String {
+    hints.join("; ")
+}
+
 fn write_report(path: &Path, text: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -2236,6 +2303,19 @@ struct GenmerFragmentInstance {
 struct GenmerSiteMatch {
     label_id: usize,
     center: [f64; 3],
+}
+
+#[derive(Clone, Copy, Debug)]
+struct GenmerAttemptStats {
+    requested_count: usize,
+    accepted_count: usize,
+    attempts: usize,
+    rejected_collisions: usize,
+    rejected_distance_constraints: usize,
+    rejected_quota_constraints: usize,
+    rejected_pair_distance_constraints: usize,
+    rejected_pair_centroid_distance_constraints: usize,
+    rejected_geometry_duplicates: usize,
 }
 
 fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
@@ -6689,8 +6769,29 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("accepted 1 of 2"));
         assert!(message.contains("rejected_quota_constraint=4"));
+        assert!(message.contains("adaptive_hints="));
+        assert!(message.contains("loosen --acceptance-quota"));
         let _ = fs::remove_file(guest);
         let _ = fs::remove_file(output);
+    }
+
+    #[test]
+    fn genmer_adaptive_attempt_hints_report_dominant_rejections() {
+        let hints = genmer_adaptive_attempt_hints(GenmerAttemptStats {
+            requested_count: 3,
+            accepted_count: 1,
+            attempts: 10,
+            rejected_collisions: 6,
+            rejected_distance_constraints: 0,
+            rejected_quota_constraints: 0,
+            rejected_pair_distance_constraints: 0,
+            rejected_pair_centroid_distance_constraints: 0,
+            rejected_geometry_duplicates: 0,
+        });
+        assert!(hints
+            .iter()
+            .any(|hint| hint.contains("increase --max-attempts")));
+        assert!(hints.iter().any(|hint| hint.contains("--box-size")));
     }
 
     #[test]

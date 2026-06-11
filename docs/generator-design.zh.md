@@ -147,6 +147,8 @@ sayukiclus generate gentor \
   通过每个区域中心的单侧平面过滤。
 - [x] 第一版 region report 诊断：`genmer` report 写出 host/guest
   最近距离、质心距离、axis/plane region 的 checked/passed 和细分拒绝计数。
+- [x] 第一版 adaptive attempt hints：`genmer` report 和失败错误会根据主导拒绝
+  来源提示增加 attempts、放宽距离/区域/quota，或调整去重设置。
 - [x] 第一版 fragment-type pair 最近原子距离窗口：`--pair-min-distance` /
   `--pair-max-distance` 支持 `1-2:3.5` 这样的 pair-specific 接触范围。
 - [x] 第一版 fragment-type pair 质心距离窗口：`--pair-centroid-min-distance` /

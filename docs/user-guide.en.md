@@ -748,7 +748,8 @@ the server and do not have input files ready yet.
   Complex coordination / complete SMARTS-level aromatic and rotor edge cases,
   and stronger graph-isomorphism assembly deduplication are still deferred.
   Genmer reports include first rejection diagnostics for tuning host/guest,
-  pair min/max/window, quota, duplicate, and collision filters.
+  pair, quota, collision, and dedup filters, plus adaptive attempt hints when a
+  dominant rejection source is limiting output.
 - MAPLE now has a first CLI backend for `sp`, `opt`, and `freq`; real MAPLE
   validation and GPU setup documentation remain pending. TS/IRC/NEB/scan is
   not supported or planned.

@@ -328,7 +328,9 @@ instance 必须落在该 fragment pair 的任一允许窗口内。它只是种�
 
 设置 `--report` 时，`genmer` 还会写出第一版 host/guest region 诊断：包括
 checked/passed 计数，以及最近距离、质心距离、axis 投影/半径、plane side、
-pair 最近/质心 min/max/window 的细分拒绝计数。
+pair 最近/质心 min/max/window 的细分拒绝计数。report 和失败错误也会写出
+adaptive attempt hints：当某类拒绝占主导时，提示增加 attempts、放宽距离窗口、
+放宽 quota，或调整去重设置。
 
 ```bash
 sayukiclus generate genmer \

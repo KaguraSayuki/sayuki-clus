@@ -66,7 +66,9 @@ Complex coordination / complete SMARTS-level aromatic and rotor edge cases, and
 stronger graph-isomorphism assembly deduplication are still separate future
 work. Genmer reports now include first host/guest region diagnostics for
 nearest-distance, centroid-distance, axis, and plane-side rules. For host/guest
-or other selected fragment pairs, `genmer` can already keep one or more single-copy fragments
+or pair/quota/dedup bottlenecks, failed attempts and reports include adaptive
+attempt hints that point at likely controls to loosen. For host/guest or other
+selected fragment pairs, `genmer` can already keep one or more single-copy fragments
 fixed, use an explicit placement center, place guests in a centroid shell,
 select which fixed hosts and non-fixed guests participate in host/guest rules,
 add repeated `--host-guest-center X,Y,Z` points for multi-center centroid

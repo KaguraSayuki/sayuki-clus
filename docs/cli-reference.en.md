@@ -364,7 +364,10 @@ generation.
 When `--report` is set, `genmer` also writes first host/guest region
 diagnostics: checked/passed counts plus separate rejection counters for
 nearest-distance, centroid-distance, axis projection/radius, plane-side rules,
-and pair nearest/centroid min/max/window rejection reasons.
+and pair nearest/centroid min/max/window rejection reasons. Reports and failed
+attempt errors also include adaptive attempt hints such as increasing attempts,
+loosening distance windows, relaxing quotas, or changing deduplication settings
+when one rejection source dominates.
 
 ```bash
 sayukiclus generate genmer \
