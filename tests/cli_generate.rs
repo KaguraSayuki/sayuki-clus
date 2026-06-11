@@ -629,7 +629,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     fs::write(dir.join("cl.xyz"), chlorine_xyz()).unwrap();
     fs::write(
         dir.join("genmer.toml"),
-        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 19\n\n[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\ncopies = [2, 1]\nhost_fragment = 2\nmin_radius = 2.0\nmax_radius = 2.0\nhost_guest_min_distance = 1.5\nhost_guest_max_distance = 2.5\npair_min_distances = [\"1-2:1.5\"]\npair_max_distances = [\"1-2:2.5\"]\nbox_size = 6.0\nmin_distance = 0.1\ndedup_thresh = 0.001\ndedup_mode = \"fragment\"\nreport = \"genmer-report.txt\"\n",
+        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 19\n\n[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\ncopies = [2, 1]\nhost_fragment = 2\nmin_radius = 2.0\nmax_radius = 2.0\nhost_guest_min_distance = 1.5\nhost_guest_max_distance = 2.5\npair_min_distances = [\"1-2:1.5\"]\npair_max_distances = [\"1-2:2.5\"]\npair_centroid_min_distances = [\"1-2:1.5\"]\npair_centroid_max_distances = [\"1-2:2.5\"]\nbox_size = 6.0\nmin_distance = 0.1\ndedup_thresh = 0.001\ndedup_mode = \"fragment\"\nreport = \"genmer-report.txt\"\n",
     )
     .unwrap();
 
@@ -647,6 +647,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(stdout.contains("Placement radius: min=2, max=2"));
     assert!(stdout.contains("Host-guest distance: min=1.5, max=2.5"));
     assert!(stdout.contains("Pair distance rules: min=1, max=1"));
+    assert!(stdout.contains("Pair centroid distance rules: min=1, max=1"));
 
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert_eq!(traj.matches("generator=genmer").count(), 2);
@@ -659,6 +660,8 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(traj.contains("genmer_host_guest_max_distance=2.500000"));
     assert!(traj.contains("genmer_pair_min_distances='1-2:1.500000'"));
     assert!(traj.contains("genmer_pair_max_distances='1-2:2.500000'"));
+    assert!(traj.contains("genmer_pair_centroid_min_distances='1-2:1.500000'"));
+    assert!(traj.contains("genmer_pair_centroid_max_distances='1-2:2.500000'"));
     let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
     assert!(report.contains("copies=2 atoms=1"));
     assert!(report.contains("dedup_mode: fragment"));
@@ -669,6 +672,8 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(report.contains("host_guest_max_distance: 2.500000"));
     assert!(report.contains("pair_min_distances: 1-2:1.500000"));
     assert!(report.contains("pair_max_distances: 1-2:2.500000"));
+    assert!(report.contains("pair_centroid_min_distances: 1-2:1.500000"));
+    assert!(report.contains("pair_centroid_max_distances: 1-2:2.500000"));
     let _ = fs::remove_dir_all(dir);
 }
 

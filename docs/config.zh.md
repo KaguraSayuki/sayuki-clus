@@ -300,6 +300,8 @@ array 任务生效。
 | `host_guest_max_distance` | `host_guest_max_dist`, `host_guest_max`, `host_max_distance`, `guest_max_distance` | 任一 fixed host 与每个非固定 guest copy 的最近原子距离上限；需要至少一个 fixed fragment。 |
 | `pair_min_distances` | `pair_min_distance`, `fragment_pair_min_distances`, `fragment_pair_min_distance` | fragment-type pair 下限，例如 `["1-2:1.5"]`；每个 pair instance 的最近原子距离必须不小于该值。 |
 | `pair_max_distances` | `pair_max_distance`, `fragment_pair_max_distances`, `fragment_pair_max_distance` | fragment-type pair 上限，例如 `["1-2:4.0"]`；每个 pair instance 的最近原子距离必须不大于该值。 |
+| `pair_centroid_min_distances` | `pair_centroid_min_distance`, `pair_center_min_distances`, `pair_center_min_distance`, `fragment_pair_centroid_min_distances`, `fragment_pair_centroid_min_distance` | fragment-type pair 质心距离下限，例如 `["1-2:2.0"]`；每个 pair instance 的两个片段质心必须至少相隔该距离。 |
+| `pair_centroid_max_distances` | `pair_centroid_max_distance`, `pair_center_max_distances`, `pair_center_max_distance`, `fragment_pair_centroid_max_distances`, `fragment_pair_centroid_max_distance` | fragment-type pair 质心距离上限，例如 `["1-2:4.0"]`；每个 pair instance 的两个片段质心必须不超过该距离。 |
 | `min_distance` | `min_dist`, `collision_min_distance`, `collision` | 片段间最小距离。 |
 | `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | 距离指纹轻量去重阈值。 |
 | `dedup_mode` | `dedup`, `dedup_perception` | `distance` 或 `fragment` 距离指纹模式。 |

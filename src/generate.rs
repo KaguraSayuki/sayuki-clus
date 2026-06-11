@@ -253,6 +253,8 @@ pub struct GenmerOptions {
     pub host_guest_max_distance: Option<f64>,
     pub pair_min_distances: Vec<GenmerPairDistance>,
     pub pair_max_distances: Vec<GenmerPairDistance>,
+    pub pair_centroid_min_distances: Vec<GenmerPairDistance>,
+    pub pair_centroid_max_distances: Vec<GenmerPairDistance>,
     pub max_attempts: Option<usize>,
     pub dry_run: bool,
 }
@@ -278,6 +280,8 @@ impl Default for GenmerOptions {
             host_guest_max_distance: None,
             pair_min_distances: Vec::new(),
             pair_max_distances: Vec::new(),
+            pair_centroid_min_distances: Vec::new(),
+            pair_centroid_max_distances: Vec::new(),
             max_attempts: None,
             dry_run: false,
         }
@@ -336,6 +340,7 @@ pub struct GenmerResult {
     pub rejected_collisions: usize,
     pub rejected_distance_constraints: usize,
     pub rejected_pair_distance_constraints: usize,
+    pub rejected_pair_centroid_distance_constraints: usize,
     pub rejected_geometry_duplicates: usize,
     pub seed: u64,
     pub box_size: f64,
@@ -351,6 +356,8 @@ pub struct GenmerResult {
     pub host_guest_max_distance: Option<f64>,
     pub pair_min_distances: Vec<GenmerPairDistance>,
     pub pair_max_distances: Vec<GenmerPairDistance>,
+    pub pair_centroid_min_distances: Vec<GenmerPairDistance>,
+    pub pair_centroid_max_distances: Vec<GenmerPairDistance>,
     pub fragments: Vec<GenmerFragmentRecord>,
     pub records: Vec<GenmerFrameRecord>,
     pub dry_run: bool,
@@ -811,6 +818,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let mut rejected_collisions = 0usize;
     let mut rejected_distance_constraints = 0usize;
     let mut rejected_pair_distance_constraints = 0usize;
+    let mut rejected_pair_centroid_distance_constraints = 0usize;
     let mut rejected_geometry_duplicates = 0usize;
     let mut attempts = 0usize;
 
@@ -831,6 +839,10 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         }
         if violates_genmer_pair_distances(&candidate, options) {
             rejected_pair_distance_constraints += 1;
+            continue;
+        }
+        if violates_genmer_pair_centroid_distances(&candidate, options) {
+            rejected_pair_centroid_distance_constraints += 1;
             continue;
         }
         let fingerprint = genmer_distance_fingerprint(&candidate, options.dedup_mode);
@@ -854,13 +866,14 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
 
     if frames_out.len() != options.count {
         return Err(SayukiError::new(format!(
-            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_pair_distance_constraint={}, rejected_geometry_duplicate={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, loosen pair/host-guest distance bounds, or loosen/disable --dedup-thresh",
+            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, loosen pair/host-guest distance bounds, or loosen/disable --dedup-thresh",
             frames_out.len(),
             options.count,
             max_attempts,
             rejected_collisions,
             rejected_distance_constraints,
             rejected_pair_distance_constraints,
+            rejected_pair_centroid_distance_constraints,
             rejected_geometry_duplicates
         )));
     }
@@ -875,6 +888,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         rejected_collisions,
         rejected_distance_constraints,
         rejected_pair_distance_constraints,
+        rejected_pair_centroid_distance_constraints,
         rejected_geometry_duplicates,
         seed: options.seed,
         box_size: options.box_size,
@@ -890,6 +904,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         host_guest_max_distance: options.host_guest_max_distance,
         pair_min_distances: options.pair_min_distances.clone(),
         pair_max_distances: options.pair_max_distances.clone(),
+        pair_centroid_min_distances: options.pair_centroid_min_distances.clone(),
+        pair_centroid_max_distances: options.pair_centroid_max_distances.clone(),
         fragments: fragment_records,
         records,
         dry_run: options.dry_run,
@@ -924,6 +940,10 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!(
             "rejected_pair_distance_constraint: {}",
             result.rejected_pair_distance_constraints
+        ),
+        format!(
+            "rejected_pair_centroid_distance_constraint: {}",
+            result.rejected_pair_centroid_distance_constraints
         ),
         format!(
             "rejected_geometry_duplicate: {}",
@@ -967,6 +987,14 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!(
             "pair_max_distances: {}",
             genmer_pair_distance_list_label(&result.pair_max_distances)
+        ),
+        format!(
+            "pair_centroid_min_distances: {}",
+            genmer_pair_distance_list_label(&result.pair_centroid_min_distances)
+        ),
+        format!(
+            "pair_centroid_max_distances: {}",
+            genmer_pair_distance_list_label(&result.pair_centroid_max_distances)
         ),
         format!(
             "fixed_fragment: {}",
@@ -1211,6 +1239,16 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
         &options.fragments,
         "--pair-max-distance",
     )?;
+    validate_genmer_pair_distances(
+        &options.pair_centroid_min_distances,
+        &options.fragments,
+        "--pair-centroid-min-distance",
+    )?;
+    validate_genmer_pair_distances(
+        &options.pair_centroid_max_distances,
+        &options.fragments,
+        "--pair-centroid-max-distance",
+    )?;
     for min_rule in &options.pair_min_distances {
         for max_rule in &options.pair_max_distances {
             if min_rule.fragment_pair() == max_rule.fragment_pair()
@@ -1218,6 +1256,20 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             {
                 return Err(SayukiError::new(format!(
                     "{} minimum distance {:.6} exceeds maximum distance {:.6}",
+                    min_rule.one_based_label(),
+                    min_rule.distance,
+                    max_rule.distance
+                )));
+            }
+        }
+    }
+    for min_rule in &options.pair_centroid_min_distances {
+        for max_rule in &options.pair_centroid_max_distances {
+            if min_rule.fragment_pair() == max_rule.fragment_pair()
+                && min_rule.distance > max_rule.distance
+            {
+                return Err(SayukiError::new(format!(
+                    "{} centroid minimum distance {:.6} exceeds maximum distance {:.6}",
                     min_rule.one_based_label(),
                     min_rule.distance,
                     max_rule.distance
@@ -1564,6 +1616,21 @@ fn violates_genmer_pair_distances(candidate: &GenmerCandidate, options: &GenmerO
     })
 }
 
+fn violates_genmer_pair_centroid_distances(
+    candidate: &GenmerCandidate,
+    options: &GenmerOptions,
+) -> bool {
+    options.pair_centroid_min_distances.iter().any(|rule| {
+        genmer_pair_centroid_distances(candidate, rule.fragment_pair())
+            .into_iter()
+            .any(|distance| distance < rule.distance)
+    }) || options.pair_centroid_max_distances.iter().any(|rule| {
+        genmer_pair_centroid_distances(candidate, rule.fragment_pair())
+            .into_iter()
+            .any(|distance| distance > rule.distance)
+    })
+}
+
 fn genmer_pair_nearest_distances(
     candidate: &GenmerCandidate,
     fragment_pair: [usize; 2],
@@ -1592,6 +1659,50 @@ fn genmer_pair_nearest_distances(
         }
     }
     nearest_by_pair.into_values().collect()
+}
+
+fn genmer_pair_centroid_distances(
+    candidate: &GenmerCandidate,
+    fragment_pair: [usize; 2],
+) -> Vec<f64> {
+    let requested_pair = (fragment_pair[0], fragment_pair[1]);
+    let mut sums = HashMap::<usize, (usize, [f64; 3], usize)>::new();
+    for (idx, atom) in candidate.frame.atoms.iter().enumerate() {
+        let fragment_id = candidate.fragment_ids[idx];
+        let fragment_type_id = candidate.fragment_type_ids[idx];
+        sums.entry(fragment_id)
+            .and_modify(|(_, sum, count)| {
+                sum[0] += atom.x;
+                sum[1] += atom.y;
+                sum[2] += atom.z;
+                *count += 1;
+            })
+            .or_insert((fragment_type_id, [atom.x, atom.y, atom.z], 1));
+    }
+
+    let centroids = sums
+        .into_iter()
+        .map(|(fragment_id, (fragment_type_id, sum, count))| {
+            let count = count as f64;
+            (
+                fragment_id,
+                fragment_type_id,
+                [sum[0] / count, sum[1] / count, sum[2] / count],
+            )
+        })
+        .collect::<Vec<_>>();
+
+    let mut distances = Vec::new();
+    for left in 0..centroids.len() {
+        for right in (left + 1)..centroids.len() {
+            let type_pair = sorted_pair(centroids[left].1 - 1, centroids[right].1 - 1);
+            if type_pair != requested_pair {
+                continue;
+            }
+            distances.push(point_distance(centroids[left].2, centroids[right].2));
+        }
+    }
+    distances
 }
 
 fn sorted_pair(left: usize, right: usize) -> (usize, usize) {
@@ -1698,8 +1809,24 @@ fn genmer_comment(
             genmer_pair_distance_list_label(&options.pair_max_distances)
         )
     };
+    let pair_centroid_min_comment = if options.pair_centroid_min_distances.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " genmer_pair_centroid_min_distances='{}'",
+            genmer_pair_distance_list_label(&options.pair_centroid_min_distances)
+        )
+    };
+    let pair_centroid_max_comment = if options.pair_centroid_max_distances.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " genmer_pair_centroid_max_distances='{}'",
+            genmer_pair_distance_list_label(&options.pair_centroid_max_distances)
+        )
+    };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -1717,7 +1844,9 @@ fn genmer_comment(
         host_guest_min_comment,
         host_guest_max_comment,
         pair_min_comment,
-        pair_max_comment
+        pair_max_comment,
+        pair_centroid_min_comment,
+        pair_centroid_max_comment
     )
 }
 
@@ -2510,6 +2639,10 @@ fn distance(left: &Atom, right: &Atom) -> f64 {
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
+fn point_distance(left: [f64; 3], right: [f64; 3]) -> f64 {
+    norm([left[0] - right[0], left[1] - right[1], left[2] - right[2]])
+}
+
 fn point(atom: &Atom) -> [f64; 3] {
     [atom.x, atom.y, atom.z]
 }
@@ -2635,6 +2768,10 @@ mod tests {
 
     fn hydrogen_xyz() -> &'static str {
         "1\n0 1\nH 0.0 0.0 0.0\n"
+    }
+
+    fn hydrogen_pair_xyz() -> &'static str {
+        "2\n0 1\nH -0.5 0.0 0.0\nH 0.5 0.0 0.0\n"
     }
 
     fn chlorine_xyz() -> &'static str {
@@ -3094,6 +3231,8 @@ mod tests {
             host_guest_max_distance: None,
             pair_min_distances: Vec::new(),
             pair_max_distances: Vec::new(),
+            pair_centroid_min_distances: Vec::new(),
+            pair_centroid_max_distances: Vec::new(),
             max_attempts: Some(100),
             dry_run: false,
         };
@@ -3404,6 +3543,104 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("accepted 0 of 1"));
         assert!(message.contains("rejected_pair_distance_constraint=5"));
+        assert!(!output.exists());
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+    }
+
+    #[test]
+    fn genmer_can_filter_pair_centroid_distance_windows() {
+        let host = temp_path("genmer-pair-centroid-host.xyz");
+        let guest = temp_path("genmer-pair-centroid-guest.xyz");
+        let output = temp_path("genmer-pair-centroid-traj.xyz");
+        let report = temp_path("genmer-pair-centroid-report.txt");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_pair_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            count: 1,
+            seed: 41,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            pair_centroid_min_distances: parse_genmer_pair_distance_spec("1-2:1.9").unwrap(),
+            pair_centroid_max_distances: parse_genmer_pair_distance_spec("1-2:2.1").unwrap(),
+            max_attempts: Some(10),
+            ..GenmerOptions::default()
+        };
+        let result = run_genmer(&options).unwrap();
+        assert_eq!(result.rejected_pair_centroid_distance_constraints, 0);
+        let frames = read_xyz(&output, None).unwrap();
+        let guest_centroid = [
+            (frames[0].atoms[1].x + frames[0].atoms[2].x) / 2.0,
+            (frames[0].atoms[1].y + frames[0].atoms[2].y) / 2.0,
+            (frames[0].atoms[1].z + frames[0].atoms[2].z) / 2.0,
+        ];
+        assert!((point_distance(point(&frames[0].atoms[0]), guest_centroid) - 2.0).abs() < 1.0e-10);
+        assert!(frames[0]
+            .comment
+            .contains("genmer_pair_centroid_min_distances='1-2:1.900000'"));
+        assert!(frames[0]
+            .comment
+            .contains("genmer_pair_centroid_max_distances='1-2:2.100000'"));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains("pair_centroid_min_distances: 1-2:1.900000"));
+        assert!(report_text.contains("pair_centroid_max_distances: 1-2:2.100000"));
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_rejects_pair_centroid_distance_window_misses() {
+        let host = temp_path("genmer-pair-centroid-reject-host.xyz");
+        let guest = temp_path("genmer-pair-centroid-reject-guest.xyz");
+        let output = temp_path("genmer-pair-centroid-reject-traj.xyz");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_pair_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            count: 1,
+            seed: 41,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            pair_centroid_max_distances: parse_genmer_pair_distance_spec("1-2:1.0").unwrap(),
+            max_attempts: Some(5),
+            ..GenmerOptions::default()
+        };
+        let error = run_genmer(&options).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("accepted 0 of 1"));
+        assert!(message.contains("rejected_pair_centroid_distance_constraint=5"));
         assert!(!output.exists());
 
         let _ = fs::remove_file(host);

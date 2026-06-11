@@ -727,10 +727,11 @@ the server and do not have input files ready yet.
   bonds touching selected atoms. `generate genmer` now has a first rigid-fragment assembly MVP with
   optional light assembly deduplication, one- or multi-fragment fixed-host
   modes, explicit placement centers, and shell-radius placement plus first
-  host/guest and fragment-pair nearest-distance windows. Its `fragment` dedup
+  host/guest nearest-distance windows and fragment-pair nearest/centroid
+  distance windows. Its `fragment` dedup
   mode keeps fragment-type pair distances separated for multi-component
   assemblies.
   Complex coordination / SMARTS-level aromatic and rotor edge cases, richer
-  pair-specific `genmer` spatial regions, and symmetry-aware assembly
+  multi-region `genmer` spatial rules, and symmetry-aware assembly
   deduplication are still deferred.
 - MAPLE support is deferred while MAPLE is still changing quickly.

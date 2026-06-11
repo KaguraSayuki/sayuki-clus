@@ -224,8 +224,10 @@ debugging aids, or wrapper internals.
   `--host-guest-min-distance` / `--host-guest-max-distance` constrain each
   guest copy's nearest atom-atom distance to any fixed host.
   `--pair-min-distance I-J:A` / `--pair-max-distance I-J:A` add first
-  fragment-type-pair nearest-distance windows. Richer pair-specific spatial
-  regions, stronger symmetry-aware deduplication, and assembly controls remain
+  fragment-type-pair nearest-distance windows; `--pair-centroid-min-distance
+  I-J:A` / `--pair-centroid-max-distance I-J:A` add first fragment-type-pair
+  centroid-distance windows. Richer multi-region spatial rules, stronger
+  symmetry-aware deduplication, and assembly controls remain
   deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
@@ -389,10 +391,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   assembler exists with optional light assembly duplicate filtering, one- or
   multi-fragment fixed-host placement, explicit placement centers, and
   shell-radius placement plus first
-  host/guest and fragment-pair nearest-distance windows. It also has a first
-  fragment-type-aware assembly dedup mode.
+  host/guest nearest-distance windows and fragment-pair nearest/centroid
+  distance windows. It also has a first fragment-type-aware assembly dedup mode.
   Complex metal coordination / SMARTS-level rotor edge cases, richer genmer
-  pair-specific spatial regions, and symmetry-aware deduplication should stay
+  multi-region spatial rules, and symmetry-aware deduplication should stay
   in generator modules with their own design docs, not additions to `run.rs` or
   `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational

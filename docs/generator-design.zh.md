@@ -121,11 +121,13 @@ sayukiclus generate gentor \
   `--host-guest-max-distance` 约束每个 guest copy 与任一 fixed host 的最近接触范围。
 - [x] 第一版 fragment-type pair 最近原子距离窗口：`--pair-min-distance` /
   `--pair-max-distance` 支持 `1-2:3.5` 这样的 pair-specific 接触范围。
+- [x] 第一版 fragment-type pair 质心距离窗口：`--pair-centroid-min-distance` /
+  `--pair-centroid-max-distance` 支持按片段质心控制粗粒度壳层/区域。
 - [x] 多组分数量约束的第一版：每个 `--fragment` 后用 `--copies`。
 - [x] 第一版近似重复装配去重：排序原子间距离指纹 RMS。
 - [x] 第一版片段身份感知去重：`--dedup-mode fragment` 按 fragment type
   pair 分组距离，避免不同片段类型完全混在全局排序中。
-- [ ] 显式 pair 空间区域/多区域和更细粒度 host/guest 规则。
+- [ ] 显式 pair 多区域和更细粒度 host/guest 规则。
 - [ ] 更强的对称感知、片段内部对称和同构装配去重。
 - [ ] 大体系输出数量控制。
 

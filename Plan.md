@@ -275,6 +275,8 @@ sayukiclus stage collect gaussian-optfreq
     `--host-guest-max-distance` 约束每个 guest copy 与任一 fixed host 的最近原子距离。
   - [x] 第一版 fragment-type pair 最近距离窗口：`--pair-min-distance` /
     `--pair-max-distance` 约束任意两类 fragment copy 之间的最近原子距离。
+  - [x] 第一版 fragment-type pair 质心距离窗口：`--pair-centroid-min-distance` /
+    `--pair-centroid-max-distance` 约束任意两类 fragment copy 之间的质心距离。
   - [ ] 显式 pair 空间区域/多区域和更细粒度 host/guest 规则。
 - [ ] `genmer` 对称/片段身份感知去重。
   - [x] 第一版 `--dedup-mode fragment`：按 fragment type pair 分组距离指纹，

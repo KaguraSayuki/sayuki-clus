@@ -292,7 +292,9 @@ fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host
 改为围绕当前放置中心的球壳范围。若启用 fixed host，`--host-guest-min-distance`
 和 `--host-guest-max-distance` 还可以按每个 guest copy 到任一 fixed host 的最近原子距离筛选。
 `--pair-min-distance` 和 `--pair-max-distance` 可把同样的最近距离窗口推广到任意
-fragment-type pair，例如 `1-2:3.5`。它只是种子生成器，不做力场优化；后续仍应交给 xTB/DFT cleanup。
+fragment-type pair，例如 `1-2:3.5`。`--pair-centroid-min-distance` 和
+`--pair-centroid-max-distance` 则约束指定 fragment-type pair 的质心-质心距离，适合粗粒度壳层或
+binding-site 区域。它只是种子生成器，不做力场优化；后续仍应交给 xTB/DFT cleanup。
 
 ```bash
 sayukiclus generate genmer \
@@ -326,6 +328,8 @@ sayukiclus generate genmer \
 | `--host-guest-max-distance <A>`, `--host-max-distance` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离上限；需要至少一个 fixed fragment。 | 希望 guest 保持接触范围，而不是只落在质心球壳内。 |
 | `--pair-min-distance <I-J:A>`, `--fragment-pair-min-distance` | 关闭 | fragment type `I` 和 `J` 的最近原子距离下限；可重复，也可传逗号分隔列表。 | 只收紧某一类 fragment pair，而不把全局 `--min-distance` 设得过严。 |
 | `--pair-max-distance <I-J:A>`, `--fragment-pair-max-distance` | 关闭 | fragment type `I` 和 `J` 的最近原子距离上限；可重复，也可传逗号分隔列表。 | 要求指定 fragment pair 形成接触，而其他 pair 不受影响。 |
+| `--pair-centroid-min-distance <I-J:A>`, `--fragment-pair-centroid-min-distance` | 关闭 | fragment type `I` 和 `J` 的质心距离下限；可重复，也可传逗号分隔列表。 | 让指定 fragment 中心避开粗粒度排除区域。 |
+| `--pair-centroid-max-distance <I-J:A>`, `--fragment-pair-centroid-max-distance` | 关闭 | fragment type `I` 和 `J` 的质心距离上限；可重复，也可传逗号分隔列表。 | 让指定 fragment 中心落在粗粒度壳层或 binding region 内。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
 | `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按 fragment type pair 分组。 | 多组分团簇中，不希望不同片段类型在去重时互相交换时使用 `fragment`。 |

@@ -62,11 +62,11 @@ sayukiclus generate genmer \
 ```
 
 Complex coordination / SMARTS-level aromatic and rotor edge cases, richer
-pair-specific `genmer` spatial regions, and symmetry-aware assembly
+multi-region `genmer` spatial rules, and symmetry-aware assembly
 deduplication are still separate future work. For host/guest or other selected
 fragment pairs, `genmer` can already keep one or more single-copy fragments
 fixed, use an explicit placement center, place guests in a centroid shell, and
-constrain nearest fragment-pair distances.
+constrain nearest atom-atom or centroid fragment-pair distances.
 
 ## isostat
 
