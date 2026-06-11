@@ -7,6 +7,10 @@ use crate::cli::help::{
     print_thermo_combine_help, print_thermo_ensemble_help, print_thermo_help,
     print_thermo_import_help, print_version, print_workflow_help,
 };
+use crate::cli::output::{
+    format_frame_indices, format_one_based_atoms, print_isostat_plan, print_run_batch_result,
+    print_sample_split_outputs,
+};
 use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_f64, parse_i32,
     parse_rotor_mode, parse_topology_mode, parse_u64, parse_usize, parse_value,
@@ -3115,14 +3119,6 @@ fn failed_frame_indices(summary: &sayuki_clus::run::RunInspectSummary) -> Vec<us
         .collect()
 }
 
-fn format_frame_indices(indices: &[usize]) -> String {
-    indices
-        .iter()
-        .map(|index| index.to_string())
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
 fn stage_failed(stage: &ProjectStage, config: &str) -> Result<()> {
     let workflow = workflow_run_args_for_stage(stage, config)?;
     let work_root = workflow
@@ -3250,14 +3246,6 @@ fn cmd_script(args: &[String]) -> Result<()> {
             other
         ))),
     }
-}
-
-fn format_one_based_atoms(atoms: &[usize]) -> String {
-    atoms
-        .iter()
-        .map(|atom| (atom + 1).to_string())
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 fn cmd_generate(args: &[String]) -> Result<()> {
@@ -3816,47 +3804,6 @@ fn cmd_run(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn print_run_batch_result(result: &sayuki_clus::run::RunBatchResult, options: &RunOptions) {
-    match result.mode {
-        RunBatchMode::LocalCompleted | RunBatchMode::SchedulerCollected => {
-            let reused = result.runs.iter().filter(|run| run.reused).count();
-            println!("Completed {} frame job(s)", result.runs.len());
-            if reused > 0 {
-                println!("Reused {} completed frame job(s)", reused);
-            }
-            println!("Workdir {}", result.work_root.display());
-            println!("Wrote {}", options.output_path.display());
-        }
-        RunBatchMode::SchedulerPrepared | RunBatchMode::SchedulerSubmitted => {
-            println!(
-                "Prepared {} {} frame task(s)",
-                result.runs.len(),
-                options.scheduler.as_str()
-            );
-            println!("Workdir {}", result.work_root.display());
-            if let Some(path) = &result.submit_script {
-                println!("Wrote submit script {}", path.display());
-            }
-            if let Some(command) = &result.submit_command {
-                println!("Submit command: {}", command);
-            }
-            if let Some(output) = &result.submit_output {
-                let trimmed = output.trim();
-                if !trimmed.is_empty() {
-                    println!("Submit output: {}", trimmed);
-                }
-            }
-            println!(
-                "After the array finishes, collect with: sayukiclus run --scheduler {} --scheduler-collect --workdir {} -i {} -o {}",
-                options.scheduler.as_str(),
-                result.work_root.display(),
-                options.input_path.display(),
-                options.output_path.display()
-            );
-        }
-    }
-}
-
 fn cmd_sample(args: &[String]) -> Result<()> {
     let (options, quiet) = parse_sample_args(args)?;
     if options.dry_run {
@@ -3879,91 +3826,6 @@ fn cmd_sample(args: &[String]) -> Result<()> {
         print_sample_split_outputs(&result.split_outputs);
     }
     Ok(())
-}
-
-fn print_sample_split_outputs(outputs: &[sayuki_clus::sample::SampleSplitOutput]) {
-    for output in outputs {
-        println!("Wrote {} {}", output.kind.as_str(), output.path.display());
-    }
-}
-
-fn print_isostat_plan(
-    input: &std::path::Path,
-    output: &std::path::Path,
-    report_output: Option<&std::path::Path>,
-    options: &IsostatOptions,
-) {
-    println!(
-        "Dry run: isostat would read {} and write {}",
-        input.display(),
-        output.display()
-    );
-    println!(
-        "Isostat thresholds: geometry={} Angstrom, energy={} kcal/mol, T={} K",
-        options.geom_threshold, options.energy_threshold_kcal, options.temperature
-    );
-    println!("Isostat mode: {}", options.mode.as_str());
-    if let Some(window) = options.energy_window_kcal {
-        println!("Isostat energy window: {} kcal/mol", window);
-    }
-    if let Some(threshold) = options.rmsd_threshold_angstrom {
-        println!("Isostat RMSD threshold: {} Angstrom", threshold);
-    }
-    if let Some(atoms) = &options.subrmsd_atoms {
-        let atom_list = atoms
-            .iter()
-            .map(|index| (index + 1).to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        println!("Isostat subrmsd atoms: {}", atom_list);
-    }
-    if options.pca {
-        println!(
-            "Isostat PCA: enabled, components={}",
-            options.pca_components
-        );
-        if let Some(atoms) = &options.pca_exclude_atoms {
-            let atom_list = atoms
-                .iter()
-                .map(|index| (index + 1).to_string())
-                .collect::<Vec<_>>()
-                .join(",");
-            println!("Isostat PCA excluded atoms: {}", atom_list);
-        }
-    }
-    if let Some(dihedrals) = &options.dihedral_pca {
-        let labels = dihedrals
-            .iter()
-            .map(|spec| spec.one_based_label())
-            .collect::<Vec<_>>()
-            .join(",");
-        println!(
-            "Isostat dihedral PCA: {}, components={}",
-            labels, options.pca_components
-        );
-        if let Some(k) = options.dihedral_kmeans {
-            println!("Isostat dihedral k-means groups: {}", k);
-        }
-    }
-    if let Some(threshold) = options.rotational_threshold {
-        println!("Isostat rotational threshold: {}", threshold);
-    }
-    if let Some(threshold) = options.boltzmann_threshold {
-        println!("Isostat Boltzmann threshold: {}", threshold);
-    }
-    if options.topology_mode != TopologyMode::Off {
-        println!(
-            "Isostat topology: {} (scale {})",
-            options.topology_mode.as_str(),
-            options.topology_scale
-        );
-        if let Some(reference) = &options.topology_reference_path {
-            println!("Isostat topology reference: {}", reference.display());
-        }
-    }
-    if let Some(path) = report_output {
-        println!("Dry run: report would write {}", path.display());
-    }
 }
 
 fn cmd_workflow(args: &[String]) -> Result<()> {

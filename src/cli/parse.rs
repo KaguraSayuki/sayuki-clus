@@ -5,8 +5,14 @@ use sayuki_clus::run::{EnergyUnit, RunBackend};
 use sayuki_clus::{Result, SayukiError};
 use std::path::PathBuf;
 
+// Helpers in this module are intentionally small and dependency-free. They are
+// the temporary spine for the hand-written CLI parser while command families
+// move out of main.rs; replacing them with clap or another parser should be a
+// separate behavior-tested change, not part of the module split.
+
 // The hand-written parser advances before reading option values; keep that
-// convention stable while command parsers are split into smaller modules.
+// convention stable because every command loop increments the same index after
+// each match arm. Changing that contract can silently skip the next option.
 pub(crate) fn parse_value(args: &[String], index: &mut usize, name: &str) -> Result<String> {
     *index += 1;
     args.get(*index)
@@ -31,7 +37,9 @@ pub(crate) fn config_path_arg(args: &[String]) -> Result<Option<PathBuf>> {
 }
 
 // Config is loaded before command-specific loops so later CLI flags keep
-// overriding task-file defaults exactly as they did before the refactor.
+// overriding task-file defaults exactly as they did before the refactor. This
+// is the main config-first precedence rule for workflow, run, sample, thermo,
+// and generator commands.
 pub(crate) fn load_config_arg(args: &[String]) -> Result<Option<SayukiConfig>> {
     config_path_arg(args)?.map(SayukiConfig::load).transpose()
 }
@@ -56,6 +64,9 @@ pub(crate) fn parse_i32(raw: &str, name: &str) -> Result<i32> {
         .map_err(|_| SayukiError::new(format!("{} expects an integer, got {}", name, raw)))
 }
 
+// Backend names ultimately belong to the run module, but the user-facing error
+// wording lives here with the CLI parser. Keep this list aligned with help text
+// whenever a backend preset is added or removed.
 pub(crate) fn parse_backend(raw: &str) -> Result<RunBackend> {
     RunBackend::parse_name(raw).map_err(|_| {
         SayukiError::new(format!(
@@ -65,7 +76,9 @@ pub(crate) fn parse_backend(raw: &str) -> Result<RunBackend> {
     })
 }
 
-// These rotor aliases are kept for CLI compatibility with early gentor builds.
+// These rotor aliases are CLI compatibility shims for early gentor builds. The
+// public documentation should prefer "simple" and "chemical"; the extra names
+// remain accepted so older wrapper scripts keep working.
 pub(crate) fn parse_rotor_mode(raw: &str) -> Result<RotorMode> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "simple" | "legacy" | "loose" => Ok(RotorMode::Simple),
@@ -77,6 +90,8 @@ pub(crate) fn parse_rotor_mode(raw: &str) -> Result<RotorMode> {
     }
 }
 
+// EnergyUnit::parse_label is shared by backend logic, while this wrapper keeps
+// the diagnostic phrasing stable for CLI users.
 pub(crate) fn parse_energy_unit(raw: &str) -> Result<EnergyUnit> {
     EnergyUnit::parse_label(raw).map_err(|_| {
         SayukiError::new(format!(
@@ -86,7 +101,9 @@ pub(crate) fn parse_energy_unit(raw: &str) -> Result<EnergyUnit> {
     })
 }
 
-// Boolean-like words stay CLI-only aliases for --topology-check.
+// Boolean-like words stay CLI-only aliases for --topology-check. Config files
+// should continue using the explicit topology mode names so task files remain
+// clear when read later.
 pub(crate) fn parse_topology_mode(raw: &str) -> Result<TopologyMode> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "off" | "none" | "false" | "no" => Ok(TopologyMode::Off),
