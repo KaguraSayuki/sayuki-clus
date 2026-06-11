@@ -314,7 +314,8 @@ fixed.
 from the full cube to a spherical shell around the active placement center.
 With fixed hosts, `--host-guest-min-distance` and
 `--host-guest-max-distance` further constrain each guest copy by its nearest
-atom-atom distance to any fixed host. `--pair-min-distance` and
+atom-atom distance to any fixed host. `--host-guest-distance-window` can be
+repeated for multiple allowed host-contact shells. `--pair-min-distance` and
 `--pair-max-distance` generalize that idea to any fragment-type pair such as
 `1-2:3.5`. `--pair-centroid-min-distance` and
 `--pair-centroid-max-distance` constrain the centroid-to-centroid distance for
@@ -355,6 +356,7 @@ sayukiclus generate genmer \
 | `--max-radius <A>`, `--placement-max-radius` | `box_size / 2` when any radius control is enabled | Maximum centroid distance from the placement center for non-fixed fragments. | Build a shell around a selected center instead of filling the full cube. |
 | `--host-guest-min-distance <A>`, `--host-min-distance` | off | Minimum nearest atom-atom distance from any fixed host to each non-fixed guest copy. Requires at least one fixed fragment. | Reject guests that penetrate the host surface while leaving global `--min-distance` looser. |
 | `--host-guest-max-distance <A>`, `--host-max-distance` | off | Maximum nearest atom-atom distance from any fixed host to each non-fixed guest copy. Requires at least one fixed fragment. | Keep generated guests in contact range instead of merely inside a centroid shell. |
+| `--host-guest-distance-window <A-B>`, `--host-guest-window` | off | Allowed nearest atom-atom window from any fixed host to each non-fixed guest copy; repeat for multiple allowed shells. | Let guests occupy one of several host-contact ranges without naming each fragment pair. |
 | `--pair-min-distance <I-J:A>`, `--fragment-pair-min-distance` | off | Pair-specific nearest atom-atom lower bound for fragment types `I` and `J`; repeat or pass comma-separated entries. | Tighten one fragment pair without making global `--min-distance` too strict. |
 | `--pair-max-distance <I-J:A>`, `--fragment-pair-max-distance` | off | Pair-specific nearest atom-atom upper bound for fragment types `I` and `J`; repeat or pass comma-separated entries. | Require selected fragment pairs to form a contact while other pairs remain unconstrained. |
 | `--pair-centroid-min-distance <I-J:A>`, `--fragment-pair-centroid-min-distance` | off | Pair-specific fragment-centroid lower bound for fragment types `I` and `J`; repeat or pass comma-separated entries. | Keep selected fragment centers outside a coarse exclusion region. |

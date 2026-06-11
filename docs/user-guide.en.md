@@ -729,11 +729,12 @@ the server and do not have input files ready yet.
   optional light assembly deduplication, one- or multi-fragment fixed-host
   modes, explicit placement centers, and shell-radius placement plus first
   host/guest nearest-distance windows and fragment-pair nearest/centroid
-  distance windows, including first discrete pair multi-region windows. Its `fragment` dedup
+  distance windows, including first host/guest and pair discrete multi-region
+  windows. Its `fragment` dedup
   mode keeps fragment-type pair distances separated for multi-component
   assemblies.
   Complex coordination / SMARTS-level aromatic and rotor edge cases, richer
-  host/guest `genmer` controls, and symmetry-aware assembly deduplication are
+  host/guest selection controls, and symmetry-aware assembly deduplication are
   still deferred.
 - MAPLE now has a first CLI backend for `sp`, `opt`, and `freq`; real MAPLE
   validation and GPU setup documentation remain pending. TS/IRC/NEB/scan is

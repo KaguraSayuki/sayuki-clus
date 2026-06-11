@@ -1,8 +1,8 @@
 use crate::generate::{
-    parse_bond_spec, parse_genmer_fixed_fragment_spec, parse_genmer_pair_distance_spec,
-    parse_genmer_pair_distance_window_spec, parse_genmer_placement_center_spec,
-    parse_gentor_atom_spec, parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions,
-    GentorOptions, RotorMode,
+    parse_bond_spec, parse_genmer_distance_window_spec, parse_genmer_fixed_fragment_spec,
+    parse_genmer_pair_distance_spec, parse_genmer_pair_distance_window_spec,
+    parse_genmer_placement_center_spec, parse_gentor_atom_spec, parse_torsion_spec,
+    GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
 };
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -1063,6 +1063,27 @@ impl SayukiConfig {
             ],
         )? {
             options.host_guest_max_distance = Some(value);
+        }
+        if let Some(values) = self.string_list(
+            "genmer",
+            &[
+                "host_guest_distance_windows",
+                "host_guest_distance_window",
+                "host_guest_windows",
+                "host_guest_window",
+                "host_windows",
+                "host_window",
+                "guest_windows",
+                "guest_window",
+            ],
+        )? {
+            options.host_guest_distance_windows = values
+                .iter()
+                .map(|value| parse_genmer_distance_window_spec(value))
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .flatten()
+                .collect();
         }
         if let Some(values) = self.string_list(
             "genmer",

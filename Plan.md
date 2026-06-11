@@ -275,13 +275,15 @@ sayukiclus stage collect gaussian-optfreq
     随机盒/球壳放置中心，不必依赖 origin 或 fixed host 质心。
   - [x] 第一版 host/guest 最近距离窗口：`--host-guest-min-distance` /
     `--host-guest-max-distance` 约束每个 guest copy 与任一 fixed host 的最近原子距离。
+  - [x] 第一版 host/guest 离散多区域窗口：`--host-guest-distance-window`
+    允许每个 guest copy 与 fixed host 的最近原子距离落在多个离散窗口之一。
   - [x] 第一版 fragment-type pair 最近距离窗口：`--pair-min-distance` /
     `--pair-max-distance` 约束任意两类 fragment copy 之间的最近原子距离。
   - [x] 第一版 fragment-type pair 质心距离窗口：`--pair-centroid-min-distance` /
     `--pair-centroid-max-distance` 约束任意两类 fragment copy 之间的质心距离。
   - [x] 第一版显式 pair 多区域窗口：`--pair-distance-window` /
     `--pair-centroid-window` 允许同一 fragment-type pair 有多个离散距离区域。
-  - [ ] 更细粒度 host/guest 规则。
+  - [ ] 更强 host/guest 选择规则和区域表达。
 - [ ] `genmer` 对称/片段身份感知去重。
   - [x] 第一版 `--dedup-mode fragment`：按 fragment type pair 分组距离指纹，
     减少不同片段类型被全局距离排序误混的情况。
