@@ -260,9 +260,11 @@ SayukiClus rotates the side containing the fourth atom. With `--auto-torsions`,
 SayukiClus infers a simple covalent graph, skips ring bonds, picks one torsion
 per non-ring heavy-atom bridge bond, and prefers heavy atoms as torsion
 endpoints. `--rotor-mode chemical` additionally skips short central bonds,
-amide-like C-N bonds, and simple conjugated bridge bonds. Metal coordination
-and aromatic edge cases are still future work; use explicit `--torsion` entries
-when the automatic heuristic is too broad or too conservative.
+amide-like C-N bonds, simple conjugated bridge bonds, and first-pass
+aryl-hetero / aryl-vinyl aromatic boundary bonds while retaining aryl-alkyl
+single bonds. Metal coordination, biaryl, and SMARTS-level edge cases are
+still future work; use explicit `--torsion` entries when the automatic
+heuristic is too broad or too conservative.
 `--dedup-thresh` is an optional light prefilter based on sorted interatomic
 distance fingerprints. It is useful for avoiding obvious duplicate seeds, but
 it is not a replacement for the final `isostat` energy/RMSD clustering step.
@@ -289,8 +291,10 @@ it is not a replacement for the final `isostat` energy/RMSD clustering step.
 places rigid fragment copies in a cubic box with random rotations/translations,
 rejects inter-fragment contacts below `--min-distance`, can use
 `--dedup-thresh` for light distance-fingerprint deduplication, preserves atom
-order by fragment order, and writes `generator=genmer` provenance. It is a
-seed generator, not a force-field optimizer; run xTB/DFT cleanup afterwards.
+order by fragment order, and writes `generator=genmer` provenance.
+`--fixed-fragment` can keep one fragment type fixed in its input coordinates
+and place the remaining fragments around that host centroid. It is a seed
+generator, not a force-field optimizer; run xTB/DFT cleanup afterwards.
 
 ```bash
 sayukiclus generate genmer \
@@ -309,6 +313,7 @@ sayukiclus generate genmer \
 | `--config <PATH>` | none | Load `[generate]` and `[genmer]` before CLI overrides. | Use fragment assembly as a project stage or reproducible task file. |
 | `--fragment <PATH>`, `--frag` | required | Single-frame fragment XYZ. Repeat for multiple fragment types. | Put fragments in the atom order you want preserved in each generated frame. |
 | `--copies <N>`, `--fragment-count` | `1` for the most recent fragment | Number of copies for the preceding `--fragment`. | Use immediately after each fragment for clear multi-component setups. |
+| `--fixed-fragment <N>`, `--host-fragment` | off | Keep 1-based fragment type `N` fixed in its input coordinates; that fragment must have exactly one copy. | Use for host/guest seeds where the host geometry should stay centered and recognizable. |
 | `-o`, `--output <PATH>` | `traj.xyz` | Generated multi-frame assembly XYZ. | Feed into xTB prescreening or another cleanup stage. |
 | `--count <N>`, `-n`, `--frames` | `24` | Number of accepted assemblies to write. | Start small for smoke tests. |
 | `--seed <N>` | `1` | Deterministic random seed. | Record it for replay. |

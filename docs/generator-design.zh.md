@@ -82,7 +82,8 @@ sayukiclus generate gentor \
 - [x] 一个或多个片段 XYZ。
 - [x] 每个片段的数量：`--copies`。
 - [ ] 盒子、球壳或距离范围。
-- [ ] 主体/客体固定规则。
+- [x] 第一版主体固定规则：`--fixed-fragment` / `host_fragment` 固定一个
+  1-based fragment type 的单个 copy。
 - [x] 第一版立方盒边长：`--box-size`。
 - [x] 片段间最小距离：`--min-distance`。
 - [x] 可选轻量距离指纹去重：`--dedup-thresh`。
@@ -99,9 +100,10 @@ sayukiclus generate gentor \
 
 - [x] 片段刚体随机平移和旋转。
 - [x] 碰撞检查和最小距离检查。
-- [ ] 可选中心片段固定。
+- [x] 可选中心片段固定，其余片段围绕 fixed fragment 质心随机放置。
 - [x] 多组分数量约束的第一版：每个 `--fragment` 后用 `--copies`。
 - [x] 第一版近似重复装配去重：排序原子间距离指纹 RMS。
+- [ ] 多主体固定、显式 pair/radius 区域和 host/guest 更细规则。
 - [ ] 更强的对称感知/片段身份感知去重。
 - [ ] 大体系输出数量控制。
 
@@ -133,6 +135,6 @@ sayukiclus generate genmer --fragment a.xyz --copies 2 --fragment b.xyz --copies
 - [x] Phase G4：实现多片段 `genmer` prototype。
 - [x] Phase G5a：加入多片段数量约束、seed replay 和 assembly report。
 - [x] Phase G5b：加入轻量距离指纹重复装配去重。
-- [ ] Phase G5c：加入 fixed host/guest、复杂区域、对称感知去重和大体系控制。
+- [ ] Phase G5c：继续加入多主体 fixed host/guest、复杂区域、对称感知去重和大体系控制。
 - [x] Phase G6：支持 `--config` 和项目 stage 连接，让 `generate -> run/isostat`
   可以被 `doctor --project` 检查。

@@ -248,7 +248,9 @@ sayukiclus generate gentor \
 `--auto-torsions` 时，SayukiClus 会从输入几何推断简单共价图，跳过环键，为每
 条非环重原子桥键选择一个 torsion，并优先用重原子作为 torsion 端点。
 `--rotor-mode chemical` 会进一步跳过短中心键、酰胺样 C-N 键和简单共轭桥
-键。金属配位、芳香体系边界和更复杂的 `genmer` 放置/对称感知去重控制仍是后续工作；
+键，以及第一版 aryl-hetero / aryl-vinyl 芳香共轭边界，同时保留
+aryl-alkyl 单键。金属配位、双芳基/SMARTS 级边界和更复杂的 `genmer`
+放置/对称感知去重控制仍是后续工作；
 自动启发式过宽或过窄时请继续用显式 `--torsion`。
 `--dedup-thresh` 是可选的轻量预过滤：它按排序的原子间距离指纹比较候选结构，
 适合提前丢掉明显重复的种子，但不能替代最终 `isostat` 的能量/RMSD 聚类。
@@ -274,8 +276,9 @@ sayukiclus generate gentor \
 `genmer` 目前要求每个 `--fragment` 都是单帧 XYZ。它会把片段当作刚体，在立方
 盒中随机旋转和平移，拒绝低于 `--min-distance` 的片段间接触，可用
 `--dedup-thresh` 做轻量距离指纹去重，按 fragment 顺序保持原子顺序，并写入
-`generator=genmer` provenance。它只是种子生成器，不做力场优化；后续仍应交
-给 xTB/DFT cleanup。
+`generator=genmer` provenance。`--fixed-fragment` 可固定一个 fragment type
+的输入坐标，并让其余片段围绕该主体质心放置。它只是种子生成器，不做力场优
+化；后续仍应交给 xTB/DFT cleanup。
 
 ```bash
 sayukiclus generate genmer \
@@ -294,6 +297,7 @@ sayukiclus generate genmer \
 | `--config <PATH>` | 无 | 先加载 `[generate]` 和 `[genmer]` 配置，再用 CLI 覆盖。 | 把片段装配作为项目 stage 或可复现任务文件。 |
 | `--fragment <PATH>`, `--frag` | 必填 | 单帧 fragment XYZ；可重复传入多个片段类型。 | 用已经整理好原子顺序的片段。 |
 | `--copies <N>`, `--fragment-count` | 最近一个 fragment 默认为 `1` | 前一个 `--fragment` 的复制数量。 | 多组分体系中紧跟在对应 fragment 后使用，避免歧义。 |
+| `--fixed-fragment <N>`, `--host-fragment` | 关闭 | 固定 1-based fragment type `N` 的输入坐标；该 fragment 必须只有一个 copy。 | 主体/客体种子中希望 host 位置和取向保持清楚时使用。 |
 | `-o`, `--output <PATH>` | `traj.xyz` | 生成的 multi-frame assembly XYZ。 | 交给 xTB 预筛或其他 cleanup 阶段。 |
 | `--count <N>`, `-n`, `--frames` | `24` | 要写出的 accepted assembly 数。 | smoke 先用小值。 |
 | `--seed <N>` | `1` | 确定性随机种子。 | 报告中记录，方便 replay。 |

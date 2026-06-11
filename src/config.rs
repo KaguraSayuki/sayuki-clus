@@ -903,6 +903,17 @@ impl SayukiConfig {
         )? {
             options.dedup_threshold = Some(value);
         }
+        if let Some(value) = self.usize(
+            "genmer",
+            &[
+                "fixed_fragment",
+                "fixed_fragment_index",
+                "host_fragment",
+                "host",
+            ],
+        )? {
+            options.fixed_fragment = Some(value);
+        }
         if let Some(value) = self.usize("genmer", &["max_attempts", "attempts"])? {
             options.max_attempts = Some(value);
         }

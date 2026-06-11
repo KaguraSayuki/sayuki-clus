@@ -28,6 +28,10 @@ fn chlorine_xyz() -> &'static str {
     "1\n0 1\nCl 0.0 0.0 0.0\n"
 }
 
+fn fixed_host_xyz() -> &'static str {
+    "1\n0 1\nCl 10.0 -1.0 0.5\n"
+}
+
 #[test]
 fn cli_generate_gentor_writes_reproducible_traj_and_report() {
     let dir = temp_dir("cli-generate-gentor");
@@ -479,7 +483,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     fs::write(dir.join("cl.xyz"), chlorine_xyz()).unwrap();
     fs::write(
         dir.join("genmer.toml"),
-        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 19\n\n[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\ncopies = [2, 1]\nbox_size = 6.0\nmin_distance = 0.1\nreport = \"genmer-report.txt\"\n",
+        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 19\n\n[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\ncopies = [2, 1]\nhost_fragment = 2\nbox_size = 6.0\nmin_distance = 0.1\nreport = \"genmer-report.txt\"\n",
     )
     .unwrap();
 
@@ -492,12 +496,61 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Genmer generated 2 assembly frame"));
     assert!(stdout.contains("Fragments: 2 type(s), 3 total copies"));
+    assert!(stdout.contains("Fixed fragment: 2"));
 
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert_eq!(traj.matches("generator=genmer").count(), 2);
     assert!(traj.contains("genmer_total_copies=3"));
+    assert!(traj.contains("genmer_fixed_fragment=2"));
     let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
     assert!(report.contains("copies=2 atoms=1"));
+    assert!(report.contains("fixed_fragment: 2"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_genmer_keeps_fixed_fragment_in_place() {
+    let dir = temp_dir("cli-generate-genmer-fixed-host");
+    fs::write(dir.join("host.xyz"), fixed_host_xyz()).unwrap();
+    fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "genmer",
+            "--fragment",
+            "host.xyz",
+            "--fixed-fragment",
+            "1",
+            "--fragment",
+            "h.xyz",
+            "--copies",
+            "1",
+            "-o",
+            "traj.xyz",
+            "--count",
+            "1",
+            "--seed",
+            "23",
+            "--box-size",
+            "4.0",
+            "--min-distance",
+            "0.0",
+            "--report",
+            "genmer-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Fixed fragment: 1"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("genmer_fixed_fragment=1"));
+    assert!(traj.contains("Cl    10.0000000000    -1.0000000000     0.5000000000"));
+    let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("fixed_fragment: 1"));
     let _ = fs::remove_dir_all(dir);
 }
 

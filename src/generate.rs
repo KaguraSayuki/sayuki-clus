@@ -146,6 +146,7 @@ pub struct GenmerOptions {
     pub box_size: f64,
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
+    pub fixed_fragment: Option<usize>,
     pub max_attempts: Option<usize>,
     pub dry_run: bool,
 }
@@ -161,6 +162,7 @@ impl Default for GenmerOptions {
             box_size: 8.0,
             min_distance: 1.2,
             dedup_threshold: None,
+            fixed_fragment: None,
             max_attempts: None,
             dry_run: false,
         }
@@ -194,6 +196,7 @@ pub struct GenmerResult {
     pub box_size: f64,
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
+    pub fixed_fragment: Option<usize>,
     pub fragments: Vec<GenmerFragmentRecord>,
     pub records: Vec<GenmerFrameRecord>,
     pub dry_run: bool,
@@ -489,6 +492,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         box_size: options.box_size,
         min_distance: options.min_distance,
         dedup_threshold: options.dedup_threshold,
+        fixed_fragment: options.fixed_fragment,
         fragments: fragment_records,
         records,
         dry_run: options.dry_run,
@@ -523,6 +527,13 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!("seed: {}", result.seed),
         format!("box_size: {:.6}", result.box_size),
         format!("min_distance: {:.6}", result.min_distance),
+        format!(
+            "fixed_fragment: {}",
+            result
+                .fixed_fragment
+                .map(|index| index.to_string())
+                .unwrap_or_else(|| "off".to_string())
+        ),
         format!(
             "dedup_threshold: {}",
             result
@@ -642,6 +653,21 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             ));
         }
     }
+    if let Some(fixed_fragment) = options.fixed_fragment {
+        if fixed_fragment == 0 || fixed_fragment > options.fragments.len() {
+            return Err(SayukiError::new(format!(
+                "--fixed-fragment must be a 1-based fragment index between 1 and {}",
+                options.fragments.len()
+            )));
+        }
+        let fragment = &options.fragments[fixed_fragment - 1];
+        if fragment.copies != 1 {
+            return Err(SayukiError::new(format!(
+                "--fixed-fragment {} requires that fragment to have exactly one copy, got {}",
+                fixed_fragment, fragment.copies
+            )));
+        }
+    }
     for fragment in &options.fragments {
         if fragment.copies == 0 {
             return Err(SayukiError::new(format!(
@@ -690,18 +716,29 @@ fn assemble_genmer_frame(
     let mut fragment_ids = Vec::new();
     let mut fragment_instance = 0usize;
     let half_box = options.box_size / 2.0;
-    for fragment in fragments {
+    let placement_origin = options
+        .fixed_fragment
+        .map(|index| fragments[index - 1].centroid)
+        .unwrap_or([0.0, 0.0, 0.0]);
+    for (fragment_type_index, fragment) in fragments.iter().enumerate() {
         for _ in 0..fragment.copies {
             fragment_instance += 1;
+            if options.fixed_fragment == Some(fragment_type_index + 1) {
+                for atom in &fragment.frame.atoms {
+                    atoms.push(atom.clone());
+                    fragment_ids.push(fragment_instance);
+                }
+                continue;
+            }
             let angles = [
                 rng.next_f64() * 360.0,
                 rng.next_f64() * 360.0,
                 rng.next_f64() * 360.0,
             ];
             let translation = [
-                rng.next_range(-half_box, half_box),
-                rng.next_range(-half_box, half_box),
-                rng.next_range(-half_box, half_box),
+                placement_origin[0] + rng.next_range(-half_box, half_box),
+                placement_origin[1] + rng.next_range(-half_box, half_box),
+                placement_origin[2] + rng.next_range(-half_box, half_box),
             ];
             for atom in &fragment.frame.atoms {
                 atoms.push(transform_fragment_atom(
@@ -838,8 +875,12 @@ fn genmer_comment(
         .dedup_threshold
         .map(|threshold| format!(" genmer_dedup_thresh={:.6}", threshold))
         .unwrap_or_default();
+    let fixed_comment = options
+        .fixed_fragment
+        .map(|index| format!(" genmer_fixed_fragment={}", index))
+        .unwrap_or_default();
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -848,7 +889,8 @@ fn genmer_comment(
         fragments.iter().map(|fragment| fragment.copies).sum::<usize>(),
         options.box_size,
         options.min_distance,
-        dedup_comment
+        dedup_comment,
+        fixed_comment
     )
 }
 
@@ -1806,6 +1848,7 @@ mod tests {
             box_size: 6.0,
             min_distance: 0.1,
             dedup_threshold: None,
+            fixed_fragment: None,
             max_attempts: Some(100),
             dry_run: false,
         };
@@ -1846,11 +1889,77 @@ mod tests {
     }
 
     #[test]
+    fn genmer_can_keep_one_fragment_fixed() {
+        let host = temp_path("genmer-fixed-host.xyz");
+        let guest = temp_path("genmer-fixed-guest.xyz");
+        let output = temp_path("genmer-fixed-traj.xyz");
+        let report = temp_path("genmer-fixed-report.txt");
+        fs::write(&host, "1\n0 1\nCl 10.0 -1.0 0.5\n").unwrap();
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            count: 1,
+            seed: 5,
+            box_size: 4.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            max_attempts: Some(10),
+            ..GenmerOptions::default()
+        };
+        let result = run_genmer(&options).unwrap();
+        assert_eq!(result.fixed_fragment, Some(1));
+        let frames = read_xyz(&output, None).unwrap();
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].atoms[0].symbol, "Cl");
+        assert!((frames[0].atoms[0].x - 10.0).abs() < 1.0e-10);
+        assert!((frames[0].atoms[0].y + 1.0).abs() < 1.0e-10);
+        assert!((frames[0].atoms[0].z - 0.5).abs() < 1.0e-10);
+        assert!(frames[0].comment.contains("genmer_fixed_fragment=1"));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains("fixed_fragment: 1"));
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(report);
+    }
+
+    #[test]
     fn genmer_rejects_missing_fragments() {
         let error = run_genmer(&GenmerOptions::default()).unwrap_err();
         assert!(error
             .to_string()
             .contains("requires at least one --fragment"));
+    }
+
+    #[test]
+    fn genmer_rejects_multi_copy_fixed_fragments() {
+        let host = temp_path("genmer-fixed-multi-copy-host.xyz");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![GenmerFragment {
+                path: host.clone(),
+                copies: 2,
+            }],
+            fixed_fragment: Some(1),
+            ..GenmerOptions::default()
+        };
+        let error = run_genmer(&options).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("requires that fragment to have exactly one copy"));
+        let _ = fs::remove_file(host);
     }
 
     #[test]
