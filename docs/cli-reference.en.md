@@ -293,7 +293,9 @@ rejects inter-fragment contacts below `--min-distance`, can use
 `--dedup-thresh` for light distance-fingerprint deduplication, preserves atom
 order by fragment order, and writes `generator=genmer` provenance.
 `--fixed-fragment` can keep one fragment type fixed in its input coordinates
-and place the remaining fragments around that host centroid. It is a seed
+and place the remaining fragments around that host centroid. `--min-radius`
+and `--max-radius` switch non-fixed fragment-centroid placement from the full
+cube to a spherical shell around the origin or fixed host. It is a seed
 generator, not a force-field optimizer; run xTB/DFT cleanup afterwards.
 
 ```bash
@@ -302,6 +304,8 @@ sayukiclus generate genmer \
   -o traj.xyz \
   --count 24 \
   --box-size 10.0 \
+  --min-radius 2.5 \
+  --max-radius 6.0 \
   --min-distance 1.2 \
   --dedup-thresh 0.05 \
   --seed 1 \
@@ -318,6 +322,8 @@ sayukiclus generate genmer \
 | `--count <N>`, `-n`, `--frames` | `24` | Number of accepted assemblies to write. | Start small for smoke tests. |
 | `--seed <N>` | `1` | Deterministic random seed. | Record it for replay. |
 | `--box-size <A>`, `--box` | `8.0` | Side length of the random placement cube in Angstrom. | Increase when collision rejection is too high. |
+| `--min-radius <A>`, `--placement-min-radius` | off | Minimum centroid distance from the origin or fixed host for non-fixed fragments. | Keep guests outside the host core. |
+| `--max-radius <A>`, `--placement-max-radius` | `box_size / 2` when any radius control is enabled | Maximum centroid distance from the origin or fixed host for non-fixed fragments. | Build a shell around a host instead of filling the full cube. |
 | `--min-distance <A>`, `--collision` | `1.2` | Reject inter-fragment atom pairs closer than this distance. Intra-fragment contacts are ignored. | Tighten for cleaner starts; loosen for compact clusters. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Remove equivalent or near-duplicate random assemblies quickly; disable it when you want more raw random seeds. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase for dense or many-copy assemblies. |

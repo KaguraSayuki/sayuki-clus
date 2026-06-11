@@ -52,7 +52,7 @@ sayuki.project.toml -> stage list/plan/run/submit/collect -> final report
 - [x] `generate gentor` 已有显式 torsion、简单自动 torsion、chemical rotor mode、
   碰撞过滤、距离指纹去重、固定 seed 和 report。
 - [x] `generate genmer` 已有多片段/copies/随机刚体放置/碰撞过滤/固定 seed/report
-  MVP，并有轻量重复装配去重和单 fragment fixed-host 放置。
+  MVP，并有轻量重复装配去重、单 fragment fixed-host 放置和球壳半径放置。
 - [x] ASE bridge 和 ASE-MD sample bridge 已实现，并在 `sayuki` 上完成 CPU-only
   conda smoke。
 - [x] Slurm/PBS scheduler MVP 已实现；Slurm 已在 `sayuki` 真实 submit/collect，
@@ -259,6 +259,8 @@ sayukiclus stage collect gaussian-optfreq
 - [ ] `genmer` 主体/客体、放置区域、片段数量约束。
   - [x] 第一版 `--fixed-fragment` / `host_fragment`：固定一个 1-based
     fragment type 的单个 copy，其余片段围绕该主体质心随机放置。
+  - [x] 第一版 `--min-radius` / `--max-radius`：将非固定片段质心限制在
+    origin 或 fixed host 周围的球壳范围内。
 - [ ] `genmer` 对称/片段身份感知去重。
 - [x] generator 支持 `--config` 和项目 stage，`doctor --project` 可检查
   `generate -> run/isostat` 的产物连线。

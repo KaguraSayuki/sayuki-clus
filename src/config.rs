@@ -914,6 +914,18 @@ impl SayukiConfig {
         )? {
             options.fixed_fragment = Some(value);
         }
+        if let Some(value) = self.f64(
+            "genmer",
+            &["min_radius", "placement_min_radius", "shell_min_radius"],
+        )? {
+            options.placement_min_radius = Some(value);
+        }
+        if let Some(value) = self.f64(
+            "genmer",
+            &["max_radius", "placement_max_radius", "shell_max_radius"],
+        )? {
+            options.placement_max_radius = Some(value);
+        }
         if let Some(value) = self.usize("genmer", &["max_attempts", "attempts"])? {
             options.max_attempts = Some(value);
         }

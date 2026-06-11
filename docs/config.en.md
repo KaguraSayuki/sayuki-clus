@@ -307,6 +307,9 @@ downstream stages.
 | `count` | `frames`, `n` | Accepted assembly count. |
 | `seed` | none | Random seed. |
 | `box_size` | `box` | Random placement cube side length. |
+| `fixed_fragment` | `fixed_fragment_index`, `host_fragment`, `host` | 1-based fragment type to keep fixed in its input coordinates. |
+| `min_radius` | `placement_min_radius`, `shell_min_radius` | Minimum centroid distance from the origin or fixed fragment for non-fixed fragments. |
+| `max_radius` | `placement_max_radius`, `shell_max_radius` | Maximum centroid distance from the origin or fixed fragment for non-fixed fragments. |
 | `min_distance` | `min_dist`, `collision_min_distance`, `collision` | Minimum inter-fragment distance. |
 | `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | Light distance-fingerprint deduplication threshold. |
 | `max_attempts` | `attempts` | Maximum random attempts. |

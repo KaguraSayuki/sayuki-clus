@@ -147,6 +147,8 @@ pub struct GenmerOptions {
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub fixed_fragment: Option<usize>,
+    pub placement_min_radius: Option<f64>,
+    pub placement_max_radius: Option<f64>,
     pub max_attempts: Option<usize>,
     pub dry_run: bool,
 }
@@ -163,6 +165,8 @@ impl Default for GenmerOptions {
             min_distance: 1.2,
             dedup_threshold: None,
             fixed_fragment: None,
+            placement_min_radius: None,
+            placement_max_radius: None,
             max_attempts: None,
             dry_run: false,
         }
@@ -197,6 +201,8 @@ pub struct GenmerResult {
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub fixed_fragment: Option<usize>,
+    pub placement_min_radius: Option<f64>,
+    pub placement_max_radius: Option<f64>,
     pub fragments: Vec<GenmerFragmentRecord>,
     pub records: Vec<GenmerFrameRecord>,
     pub dry_run: bool,
@@ -493,6 +499,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         min_distance: options.min_distance,
         dedup_threshold: options.dedup_threshold,
         fixed_fragment: options.fixed_fragment,
+        placement_min_radius: options.placement_min_radius,
+        placement_max_radius: options.placement_max_radius,
         fragments: fragment_records,
         records,
         dry_run: options.dry_run,
@@ -527,6 +535,20 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!("seed: {}", result.seed),
         format!("box_size: {:.6}", result.box_size),
         format!("min_distance: {:.6}", result.min_distance),
+        format!(
+            "placement_min_radius: {}",
+            result
+                .placement_min_radius
+                .map(|radius| format!("{:.6}", radius))
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "placement_max_radius: {}",
+            result
+                .placement_max_radius
+                .map(|radius| format!("{:.6}", radius))
+                .unwrap_or_else(|| "off".to_string())
+        ),
         format!(
             "fixed_fragment: {}",
             result
@@ -646,6 +668,31 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
             ));
         }
     }
+    if let Some(radius) = options.placement_min_radius {
+        if !radius.is_finite() || radius < 0.0 {
+            return Err(SayukiError::new(
+                "--min-radius must be a non-negative number",
+            ));
+        }
+    }
+    if let Some(radius) = options.placement_max_radius {
+        if !radius.is_finite() || radius < 0.0 {
+            return Err(SayukiError::new(
+                "--max-radius must be a non-negative number",
+            ));
+        }
+    }
+    if options.placement_min_radius.is_some() || options.placement_max_radius.is_some() {
+        let min_radius = options.placement_min_radius.unwrap_or(0.0);
+        let max_radius = options
+            .placement_max_radius
+            .unwrap_or(options.box_size / 2.0);
+        if min_radius > max_radius {
+            return Err(SayukiError::new(
+                "--min-radius must be less than or equal to --max-radius",
+            ));
+        }
+    }
     if let Some(max_attempts) = options.max_attempts {
         if max_attempts < options.count {
             return Err(SayukiError::new(
@@ -735,11 +782,7 @@ fn assemble_genmer_frame(
                 rng.next_f64() * 360.0,
                 rng.next_f64() * 360.0,
             ];
-            let translation = [
-                placement_origin[0] + rng.next_range(-half_box, half_box),
-                placement_origin[1] + rng.next_range(-half_box, half_box),
-                placement_origin[2] + rng.next_range(-half_box, half_box),
-            ];
+            let translation = genmer_fragment_translation(placement_origin, half_box, options, rng);
             for atom in &fragment.frame.atoms {
                 atoms.push(transform_fragment_atom(
                     atom,
@@ -784,6 +827,48 @@ fn transform_fragment_atom(
         z: rotated[2] + translation[2],
         extra: atom.extra.clone(),
     }
+}
+
+fn genmer_fragment_translation(
+    origin: [f64; 3],
+    half_box: f64,
+    options: &GenmerOptions,
+    rng: &mut DeterministicRng,
+) -> [f64; 3] {
+    if options.placement_min_radius.is_some() || options.placement_max_radius.is_some() {
+        let min_radius = options.placement_min_radius.unwrap_or(0.0);
+        let max_radius = options.placement_max_radius.unwrap_or(half_box);
+        random_shell_point(origin, min_radius, max_radius, rng)
+    } else {
+        [
+            origin[0] + rng.next_range(-half_box, half_box),
+            origin[1] + rng.next_range(-half_box, half_box),
+            origin[2] + rng.next_range(-half_box, half_box),
+        ]
+    }
+}
+
+fn random_shell_point(
+    origin: [f64; 3],
+    min_radius: f64,
+    max_radius: f64,
+    rng: &mut DeterministicRng,
+) -> [f64; 3] {
+    let radius = if (max_radius - min_radius).abs() <= f64::EPSILON {
+        min_radius
+    } else {
+        let min_cubed = min_radius.powi(3);
+        let max_cubed = max_radius.powi(3);
+        rng.next_range(min_cubed, max_cubed).cbrt()
+    };
+    let z = rng.next_range(-1.0, 1.0);
+    let phi = rng.next_f64() * std::f64::consts::TAU;
+    let radial_xy = (1.0 - z * z).max(0.0).sqrt();
+    [
+        origin[0] + radius * radial_xy * phi.cos(),
+        origin[1] + radius * radial_xy * phi.sin(),
+        origin[2] + radius * z,
+    ]
 }
 
 fn rotate_euler(point: [f64; 3], angles_deg: [f64; 3]) -> [f64; 3] {
@@ -879,8 +964,16 @@ fn genmer_comment(
         .fixed_fragment
         .map(|index| format!(" genmer_fixed_fragment={}", index))
         .unwrap_or_default();
+    let min_radius_comment = options
+        .placement_min_radius
+        .map(|radius| format!(" genmer_min_radius={:.6}", radius))
+        .unwrap_or_default();
+    let max_radius_comment = options
+        .placement_max_radius
+        .map(|radius| format!(" genmer_max_radius={:.6}", radius))
+        .unwrap_or_default();
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -890,7 +983,9 @@ fn genmer_comment(
         options.box_size,
         options.min_distance,
         dedup_comment,
-        fixed_comment
+        fixed_comment,
+        min_radius_comment,
+        max_radius_comment
     )
 }
 
@@ -1849,6 +1944,8 @@ mod tests {
             min_distance: 0.1,
             dedup_threshold: None,
             fixed_fragment: None,
+            placement_min_radius: None,
+            placement_max_radius: None,
             max_attempts: Some(100),
             dry_run: false,
         };
@@ -1933,6 +2030,50 @@ mod tests {
         let _ = fs::remove_file(guest);
         let _ = fs::remove_file(output);
         let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_can_place_guests_in_radius_shell() {
+        let host = temp_path("genmer-shell-host.xyz");
+        let guest = temp_path("genmer-shell-guest.xyz");
+        let output = temp_path("genmer-shell-traj.xyz");
+        fs::write(&host, "1\n0 1\nCl 10.0 -1.0 0.5\n").unwrap();
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            count: 1,
+            seed: 11,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            max_attempts: Some(10),
+            ..GenmerOptions::default()
+        };
+        let result = run_genmer(&options).unwrap();
+        assert_eq!(result.placement_min_radius, Some(2.0));
+        assert_eq!(result.placement_max_radius, Some(2.0));
+        let frames = read_xyz(&output, None).unwrap();
+        let host_atom = &frames[0].atoms[0];
+        let guest_atom = &frames[0].atoms[1];
+        assert!((distance(host_atom, guest_atom) - 2.0).abs() < 1.0e-10);
+        assert!(frames[0].comment.contains("genmer_min_radius=2.000000"));
+        assert!(frames[0].comment.contains("genmer_max_radius=2.000000"));
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
     }
 
     #[test]

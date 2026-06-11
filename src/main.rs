@@ -163,7 +163,7 @@ fn print_gentor_help() {
 
 fn print_genmer_help() {
     println!(
-        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n      --fixed-fragment <N>        Keep 1-based fragment type N fixed in its input coordinates\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n      --fixed-fragment <N>        Keep 1-based fragment type N fixed in its input coordinates\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-radius <A>            Place fragment centroids at least this far from the origin/fixed host\n      --max-radius <A>            Place fragment centroids at most this far from the origin/fixed host\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -2085,6 +2085,18 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                     "--fixed-fragment",
                 )?)
             }
+            "--min-radius" | "--placement-min-radius" | "--shell-min-radius" => {
+                options.placement_min_radius = Some(parse_f64(
+                    &parse_value(args, &mut index, "--min-radius")?,
+                    "--min-radius",
+                )?)
+            }
+            "--max-radius" | "--placement-max-radius" | "--shell-max-radius" => {
+                options.placement_max_radius = Some(parse_f64(
+                    &parse_value(args, &mut index, "--max-radius")?,
+                    "--max-radius",
+                )?)
+            }
             "--max-attempts" | "--attempts" => {
                 options.max_attempts = Some(parse_usize(
                     &parse_value(args, &mut index, "--max-attempts")?,
@@ -2919,6 +2931,19 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                 );
                 if let Some(fixed_fragment) = result.fixed_fragment {
                     println!("Fixed fragment: {}", fixed_fragment);
+                }
+                if result.placement_min_radius.is_some() || result.placement_max_radius.is_some() {
+                    println!(
+                        "Placement radius: min={}, max={}",
+                        result
+                            .placement_min_radius
+                            .map(|radius| radius.to_string())
+                            .unwrap_or_else(|| "0".to_string()),
+                        result
+                            .placement_max_radius
+                            .map(|radius| radius.to_string())
+                            .unwrap_or_else(|| (result.box_size / 2.0).to_string())
+                    );
                 }
                 println!(
                     "Attempts: {}, rejected_collision={}, rejected_geometry_duplicate={}",

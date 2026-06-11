@@ -287,6 +287,9 @@ array 任务生效。
 | `count` | `frames`, `n` | 接受 assembly 数。 |
 | `seed` | 无 | 随机种子。 |
 | `box_size` | `box` | 随机放置立方盒边长。 |
+| `fixed_fragment` | `fixed_fragment_index`, `host_fragment`, `host` | 固定输入坐标的 1-based fragment type。 |
+| `min_radius` | `placement_min_radius`, `shell_min_radius` | 非固定片段质心到 origin 或 fixed fragment 的最小距离。 |
+| `max_radius` | `placement_max_radius`, `shell_max_radius` | 非固定片段质心到 origin 或 fixed fragment 的最大距离。 |
 | `min_distance` | `min_dist`, `collision_min_distance`, `collision` | 片段间最小距离。 |
 | `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | 距离指纹轻量去重阈值。 |
 | `max_attempts` | `attempts` | 最大尝试次数。 |

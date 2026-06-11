@@ -277,8 +277,9 @@ aryl-alkyl 单键。金属配位、双芳基/SMARTS 级边界和更复杂的 `ge
 盒中随机旋转和平移，拒绝低于 `--min-distance` 的片段间接触，可用
 `--dedup-thresh` 做轻量距离指纹去重，按 fragment 顺序保持原子顺序，并写入
 `generator=genmer` provenance。`--fixed-fragment` 可固定一个 fragment type
-的输入坐标，并让其余片段围绕该主体质心放置。它只是种子生成器，不做力场优
-化；后续仍应交给 xTB/DFT cleanup。
+的输入坐标，并让其余片段围绕该主体质心放置。`--min-radius` 和
+`--max-radius` 会把非固定片段质心从整盒随机改为 origin 或 fixed host 周围的
+球壳范围。它只是种子生成器，不做力场优化；后续仍应交给 xTB/DFT cleanup。
 
 ```bash
 sayukiclus generate genmer \
@@ -286,6 +287,8 @@ sayukiclus generate genmer \
   -o traj.xyz \
   --count 24 \
   --box-size 10.0 \
+  --min-radius 2.5 \
+  --max-radius 6.0 \
   --min-distance 1.2 \
   --dedup-thresh 0.05 \
   --seed 1 \
@@ -302,6 +305,8 @@ sayukiclus generate genmer \
 | `--count <N>`, `-n`, `--frames` | `24` | 要写出的 accepted assembly 数。 | smoke 先用小值。 |
 | `--seed <N>` | `1` | 确定性随机种子。 | 报告中记录，方便 replay。 |
 | `--box-size <A>`, `--box` | `8.0` | 随机放置立方盒边长，单位 Angstrom。 | 碰撞拒绝太多时调大。 |
+| `--min-radius <A>`, `--placement-min-radius` | 关闭 | 非固定片段质心到 origin 或 fixed host 的最小距离。 | 避免 guest 进入 host 核心区域。 |
+| `--max-radius <A>`, `--placement-max-radius` | 启用任一半径控制时为 `box_size / 2` | 非固定片段质心到 origin 或 fixed host 的最大距离。 | 想在主体周围生成壳层而不是填满整个盒子时使用。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 高密度或多复制数装配时增加。 |

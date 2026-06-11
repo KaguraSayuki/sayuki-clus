@@ -81,7 +81,8 @@ sayukiclus generate gentor \
 
 - [x] 一个或多个片段 XYZ。
 - [x] 每个片段的数量：`--copies`。
-- [ ] 盒子、球壳或距离范围。
+- [x] 第一版盒子和球壳距离范围：`--box-size`、`--min-radius`、
+  `--max-radius`。
 - [x] 第一版主体固定规则：`--fixed-fragment` / `host_fragment` 固定一个
   1-based fragment type 的单个 copy。
 - [x] 第一版立方盒边长：`--box-size`。
@@ -101,9 +102,11 @@ sayukiclus generate gentor \
 - [x] 片段刚体随机平移和旋转。
 - [x] 碰撞检查和最小距离检查。
 - [x] 可选中心片段固定，其余片段围绕 fixed fragment 质心随机放置。
+- [x] 可选球壳放置：非固定片段质心可限制在 origin/fixed host 周围的
+  `min_radius..max_radius`。
 - [x] 多组分数量约束的第一版：每个 `--fragment` 后用 `--copies`。
 - [x] 第一版近似重复装配去重：排序原子间距离指纹 RMS。
-- [ ] 多主体固定、显式 pair/radius 区域和 host/guest 更细规则。
+- [ ] 多主体固定、显式 pair 区域/多区域和 host/guest 更细规则。
 - [ ] 更强的对称感知/片段身份感知去重。
 - [ ] 大体系输出数量控制。
 

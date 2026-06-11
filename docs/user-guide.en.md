@@ -723,8 +723,9 @@ the server and do not have input files ready yet.
   non-ring rotatable-bond detection, first-pass chemical rotor filtering, fixed
   seeds, collision filtering, and optional light distance-fingerprint duplicate
   filtering. `generate genmer` now has a first rigid-fragment assembly MVP with
-  optional light assembly deduplication and a one-fragment fixed-host mode.
+  optional light assembly deduplication, a one-fragment fixed-host mode, and
+  shell-radius placement.
   Metal coordination / SMARTS-level rotor edge cases, richer multi-host or
-  region-based `genmer` placement controls, and symmetry-aware assembly
+  pair-specific `genmer` placement controls, and symmetry-aware assembly
   deduplication are still deferred.
 - MAPLE support is deferred while MAPLE is still changing quickly.

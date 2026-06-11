@@ -208,8 +208,10 @@ debugging aids, or wrapper internals.
   preserves atom order by fragment order, writes multi-frame `traj.xyz`, and
   can write a generator report. `--fixed-fragment` keeps one 1-based fragment
   type fixed in its input coordinates while placing the remaining fragments
-  around its centroid. Complex placement regions, multi-host rules,
-  symmetry-aware deduplication, and richer assembly controls remain deferred.
+  around its centroid; `--min-radius` / `--max-radius` constrain non-fixed
+  fragment centroids to a shell around the origin or fixed host. Multi-host
+  rules, pair-specific regions, symmetry-aware deduplication, and richer
+  assembly controls remain deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
@@ -368,7 +370,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   The explicit/auto simple `generate gentor` path exists with optional chemical
   rotor filtering, first-pass aromatic boundary guards, and optional light
   duplicate filtering; a first `genmer` assembler exists with optional light
-  assembly duplicate filtering and a one-fragment fixed-host option.
+  assembly duplicate filtering, one-fragment fixed-host placement, and
+  shell-radius placement.
   Metal coordination / SMARTS-level rotor edge cases, richer genmer placement
   controls, and symmetry-aware deduplication should stay in generator modules
   with their own design docs, not additions to `run.rs` or `sample.rs`.
