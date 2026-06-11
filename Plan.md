@@ -82,7 +82,7 @@ cargo run -- doctor --config examples/sayuki.toml --crest
 Goal: split `src/generate.rs` into gentor/genmer domains and shared geometry
 helpers without changing public entry points.
 
-- [ ] Keep public APIs `run_gentor`, `run_genmer`, `gentor_report_text`,
+- [x] Keep public APIs `run_gentor`, `run_genmer`, `gentor_report_text`,
   `genmer_report_text`, and existing option/spec types available from
   `sayuki_clus::generate`.
 - [x] Move compact generate spec parsers into `src/generate/parse.rs` and
@@ -121,6 +121,7 @@ searchable by feature.
 
 - [ ] Split `src/config.rs` into parser, section application, resource mapping,
   and compatibility validation modules.
+  - [x] Move lightweight config syntax parsing into `src/config/parser.rs`.
 - [ ] Keep config aliases and precedence behavior unchanged.
 - [ ] Split `tests/cli_misc.rs` into init/project/stage/recipe/script/doctor
   test files.
