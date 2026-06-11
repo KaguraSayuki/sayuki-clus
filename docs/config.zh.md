@@ -292,6 +292,8 @@ array 任务生效。
 | `fixed_fragment` | `fixed_fragment_index`, `host_fragment`, `host` | 固定输入坐标的 1-based fragment type。 |
 | `min_radius` | `placement_min_radius`, `shell_min_radius` | 非固定片段质心到 origin 或 fixed fragment 的最小距离。 |
 | `max_radius` | `placement_max_radius`, `shell_max_radius` | 非固定片段质心到 origin 或 fixed fragment 的最大距离。 |
+| `host_guest_min_distance` | `host_guest_min_dist`, `host_guest_min`, `host_min_distance`, `guest_min_distance` | fixed host 与每个非固定 guest copy 的最近原子距离下限；需要 `fixed_fragment`。 |
+| `host_guest_max_distance` | `host_guest_max_dist`, `host_guest_max`, `host_max_distance`, `guest_max_distance` | fixed host 与每个非固定 guest copy 的最近原子距离上限；需要 `fixed_fragment`。 |
 | `min_distance` | `min_dist`, `collision_min_distance`, `collision` | 片段间最小距离。 |
 | `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | 距离指纹轻量去重阈值。 |
 | `dedup_mode` | `dedup`, `dedup_perception` | `distance` 或 `fragment` 距离指纹模式。 |

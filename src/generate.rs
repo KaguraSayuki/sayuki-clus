@@ -198,6 +198,8 @@ pub struct GenmerOptions {
     pub fixed_fragment: Option<usize>,
     pub placement_min_radius: Option<f64>,
     pub placement_max_radius: Option<f64>,
+    pub host_guest_min_distance: Option<f64>,
+    pub host_guest_max_distance: Option<f64>,
     pub max_attempts: Option<usize>,
     pub dry_run: bool,
 }
@@ -217,6 +219,8 @@ impl Default for GenmerOptions {
             fixed_fragment: None,
             placement_min_radius: None,
             placement_max_radius: None,
+            host_guest_min_distance: None,
+            host_guest_max_distance: None,
             max_attempts: None,
             dry_run: false,
         }
@@ -273,6 +277,7 @@ pub struct GenmerResult {
     pub frame_count: usize,
     pub attempts: usize,
     pub rejected_collisions: usize,
+    pub rejected_distance_constraints: usize,
     pub rejected_geometry_duplicates: usize,
     pub seed: u64,
     pub box_size: f64,
@@ -282,6 +287,8 @@ pub struct GenmerResult {
     pub fixed_fragment: Option<usize>,
     pub placement_min_radius: Option<f64>,
     pub placement_max_radius: Option<f64>,
+    pub host_guest_min_distance: Option<f64>,
+    pub host_guest_max_distance: Option<f64>,
     pub fragments: Vec<GenmerFragmentRecord>,
     pub records: Vec<GenmerFrameRecord>,
     pub dry_run: bool,
@@ -579,6 +586,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let mut frames_out = Vec::new();
     let mut records = Vec::new();
     let mut rejected_collisions = 0usize;
+    let mut rejected_distance_constraints = 0usize;
     let mut rejected_geometry_duplicates = 0usize;
     let mut attempts = 0usize;
 
@@ -591,6 +599,10 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             options.min_distance,
         ) {
             rejected_collisions += 1;
+            continue;
+        }
+        if violates_genmer_host_guest_distance(&candidate, options) {
+            rejected_distance_constraints += 1;
             continue;
         }
         let fingerprint = genmer_distance_fingerprint(&candidate, options.dedup_mode);
@@ -614,11 +626,12 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
 
     if frames_out.len() != options.count {
         return Err(SayukiError::new(format!(
-            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_geometry_duplicate={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, or loosen/disable --dedup-thresh",
+            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_geometry_duplicate={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, loosen --host-guest distance bounds, or loosen/disable --dedup-thresh",
             frames_out.len(),
             options.count,
             max_attempts,
             rejected_collisions,
+            rejected_distance_constraints,
             rejected_geometry_duplicates
         )));
     }
@@ -630,6 +643,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         frame_count: frames_out.len(),
         attempts,
         rejected_collisions,
+        rejected_distance_constraints,
         rejected_geometry_duplicates,
         seed: options.seed,
         box_size: options.box_size,
@@ -639,6 +653,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         fixed_fragment: options.fixed_fragment,
         placement_min_radius: options.placement_min_radius,
         placement_max_radius: options.placement_max_radius,
+        host_guest_min_distance: options.host_guest_min_distance,
+        host_guest_max_distance: options.host_guest_max_distance,
         fragments: fragment_records,
         records,
         dry_run: options.dry_run,
@@ -667,6 +683,10 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!("attempts: {}", result.attempts),
         format!("rejected_collision: {}", result.rejected_collisions),
         format!(
+            "rejected_distance_constraint: {}",
+            result.rejected_distance_constraints
+        ),
+        format!(
             "rejected_geometry_duplicate: {}",
             result.rejected_geometry_duplicates
         ),
@@ -685,6 +705,20 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
             result
                 .placement_max_radius
                 .map(|radius| format!("{:.6}", radius))
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "host_guest_min_distance: {}",
+            result
+                .host_guest_min_distance
+                .map(|distance| format!("{:.6}", distance))
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "host_guest_max_distance: {}",
+            result
+                .host_guest_max_distance
+                .map(|distance| format!("{:.6}", distance))
                 .unwrap_or_else(|| "off".to_string())
         ),
         format!(
@@ -830,6 +864,48 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
         if min_radius > max_radius {
             return Err(SayukiError::new(
                 "--min-radius must be less than or equal to --max-radius",
+            ));
+        }
+    }
+    if let Some(distance) = options.host_guest_min_distance {
+        if !distance.is_finite() || distance < 0.0 {
+            return Err(SayukiError::new(
+                "--host-guest-min-distance must be a non-negative number",
+            ));
+        }
+    }
+    if let Some(distance) = options.host_guest_max_distance {
+        if !distance.is_finite() || distance < 0.0 {
+            return Err(SayukiError::new(
+                "--host-guest-max-distance must be a non-negative number",
+            ));
+        }
+    }
+    if options.host_guest_min_distance.is_some() || options.host_guest_max_distance.is_some() {
+        if options.fixed_fragment.is_none() {
+            return Err(SayukiError::new(
+                "--host-guest distance bounds require --fixed-fragment",
+            ));
+        }
+        if options
+            .fragments
+            .iter()
+            .map(|fragment| fragment.copies)
+            .sum::<usize>()
+            <= 1
+        {
+            return Err(SayukiError::new(
+                "--host-guest distance bounds require at least one non-fixed fragment copy",
+            ));
+        }
+    }
+    if let (Some(min_distance), Some(max_distance)) = (
+        options.host_guest_min_distance,
+        options.host_guest_max_distance,
+    ) {
+        if min_distance > max_distance {
+            return Err(SayukiError::new(
+                "--host-guest-min-distance must be less than or equal to --host-guest-max-distance",
             ));
         }
     }
@@ -1066,6 +1142,48 @@ fn has_genmer_collision(fragment_ids: &[usize], frame: &Frame, min_distance: f64
     false
 }
 
+fn violates_genmer_host_guest_distance(
+    candidate: &GenmerCandidate,
+    options: &GenmerOptions,
+) -> bool {
+    let Some(fixed_fragment) = options.fixed_fragment else {
+        return false;
+    };
+    if options.host_guest_min_distance.is_none() && options.host_guest_max_distance.is_none() {
+        return false;
+    }
+
+    let mut nearest_by_guest = HashMap::<usize, f64>::new();
+    for host_idx in 0..candidate.frame.atoms.len() {
+        if candidate.fragment_type_ids[host_idx] != fixed_fragment {
+            continue;
+        }
+        for guest_idx in 0..candidate.frame.atoms.len() {
+            if candidate.fragment_type_ids[guest_idx] == fixed_fragment {
+                continue;
+            }
+            let guest_fragment = candidate.fragment_ids[guest_idx];
+            let distance = distance(
+                &candidate.frame.atoms[host_idx],
+                &candidate.frame.atoms[guest_idx],
+            );
+            nearest_by_guest
+                .entry(guest_fragment)
+                .and_modify(|nearest| *nearest = nearest.min(distance))
+                .or_insert(distance);
+        }
+    }
+
+    nearest_by_guest.values().any(|nearest| {
+        options
+            .host_guest_min_distance
+            .is_some_and(|minimum| *nearest < minimum)
+            || options
+                .host_guest_max_distance
+                .is_some_and(|maximum| *nearest > maximum)
+    })
+}
+
 fn genmer_charge(fragments: &[LoadedGenmerFragment]) -> Option<i32> {
     let mut total = 0i32;
     for fragment in fragments {
@@ -1117,8 +1235,16 @@ fn genmer_comment(
         .placement_max_radius
         .map(|radius| format!(" genmer_max_radius={:.6}", radius))
         .unwrap_or_default();
+    let host_guest_min_comment = options
+        .host_guest_min_distance
+        .map(|distance| format!(" genmer_host_guest_min_distance={:.6}", distance))
+        .unwrap_or_default();
+    let host_guest_max_comment = options
+        .host_guest_max_distance
+        .map(|distance| format!(" genmer_host_guest_max_distance={:.6}", distance))
+        .unwrap_or_default();
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -1131,7 +1257,9 @@ fn genmer_comment(
         dedup_mode_comment,
         fixed_comment,
         min_radius_comment,
-        max_radius_comment
+        max_radius_comment,
+        host_guest_min_comment,
+        host_guest_max_comment
     )
 }
 
@@ -2251,6 +2379,8 @@ mod tests {
             fixed_fragment: None,
             placement_min_radius: None,
             placement_max_radius: None,
+            host_guest_min_distance: None,
+            host_guest_max_distance: None,
             max_attempts: Some(100),
             dry_run: false,
         };
@@ -2379,6 +2509,100 @@ mod tests {
         let _ = fs::remove_file(host);
         let _ = fs::remove_file(guest);
         let _ = fs::remove_file(output);
+    }
+
+    #[test]
+    fn genmer_can_filter_host_guest_distance_window() {
+        let host = temp_path("genmer-host-guest-host.xyz");
+        let guest = temp_path("genmer-host-guest-guest.xyz");
+        let output = temp_path("genmer-host-guest-traj.xyz");
+        let report = temp_path("genmer-host-guest-report.txt");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            count: 1,
+            seed: 13,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            host_guest_min_distance: Some(1.9),
+            host_guest_max_distance: Some(2.1),
+            max_attempts: Some(10),
+            ..GenmerOptions::default()
+        };
+        let result = run_genmer(&options).unwrap();
+        assert_eq!(result.host_guest_min_distance, Some(1.9));
+        assert_eq!(result.host_guest_max_distance, Some(2.1));
+        assert_eq!(result.rejected_distance_constraints, 0);
+        let frames = read_xyz(&output, None).unwrap();
+        assert!(frames[0]
+            .comment
+            .contains("genmer_host_guest_min_distance=1.900000"));
+        assert!(frames[0]
+            .comment
+            .contains("genmer_host_guest_max_distance=2.100000"));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains("host_guest_min_distance: 1.900000"));
+        assert!(report_text.contains("host_guest_max_distance: 2.100000"));
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_rejects_host_guest_distance_window_misses() {
+        let host = temp_path("genmer-host-guest-reject-host.xyz");
+        let guest = temp_path("genmer-host-guest-reject-guest.xyz");
+        let output = temp_path("genmer-host-guest-reject-traj.xyz");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            count: 1,
+            seed: 13,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            host_guest_max_distance: Some(1.0),
+            max_attempts: Some(5),
+            ..GenmerOptions::default()
+        };
+        let error = run_genmer(&options).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("accepted 0 of 1"));
+        assert!(message.contains("rejected_distance_constraint=5"));
+        assert!(!output.exists());
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
     }
 
     #[test]

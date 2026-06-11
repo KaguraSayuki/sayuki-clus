@@ -32,7 +32,7 @@ scripting, and non-standard jobs.
 | --- | --- | --- | --- |
 | Directory-independent use | Traditional workflows often follow Molclus directory conventions. | Implemented. Work files live under the current `.sayukiclus/` directory. | Keep this behavior. |
 | Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`, and validated on `sayuki` with fake/xTB/ORCA/Gaussian jobs. | Keep this behavior. |
-| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP and light distance-fingerprint assembly deduplication. | Improve metal/aromatic rotor edge cases and add richer `genmer` placement controls plus symmetry-aware deduplication. |
+| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, fixed-host/shell placement, host/guest distance bounds, and light distance-fingerprint assembly deduplication. | Improve metal/aromatic rotor edge cases and add richer pair-specific `genmer` placement plus symmetry-aware deduplication. |
 | Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, and generic command exist; xTB/ORCA/Gaussian/ASE CPU smokes have passed on `sayuki`. | Add real MLFF calculator or MAPLE adapter validation. |
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; CREST constraint passthrough plus generated `$fix`/`$constrain`/wall helpers exist; CREST and ASE-MD CPU smokes have passed through dopamine/server validation. | Add real MLFF sampling scripts and richer reports. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, distance PCA, and explicit dihedral PCA/k-means reports exist. | Improve reports and recovery workflow docs. |
@@ -76,8 +76,9 @@ distance-fingerprint duplicate filtering. The first chemical mode skips short
 central bonds, amide-like C-N bonds, and simple conjugated bridge bonds.
 `generate genmer` now has a first rigid-fragment assembly MVP for
 cluster/multimer starting structures, with optional `--dedup-thresh` light
-distance-fingerprint assembly deduplication. Generator logic stays outside
-`run.rs`.
+distance-fingerprint assembly deduplication, fixed-host placement, shell
+placement, and host/guest nearest-distance bounds. Generator logic stays
+outside `run.rs`.
 
 Planned:
 
@@ -95,7 +96,9 @@ Planned:
   module.
 - [x] Add first light distance-fingerprint duplicate assembly filtering for
   `genmer`.
-- [ ] Add richer `genmer` placement regions, fixed host/guest rules, and
+- [x] Add first fixed-host, shell-radius, and host/guest distance-window rules
+  for `genmer`.
+- [ ] Add richer `genmer` multi-host regions, pair-specific placement, and
   symmetry-aware filtering.
 
 ### 3. Shermo And Free Energy

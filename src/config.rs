@@ -960,6 +960,30 @@ impl SayukiConfig {
         )? {
             options.placement_max_radius = Some(value);
         }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "host_guest_min_distance",
+                "host_guest_min_dist",
+                "host_guest_min",
+                "host_min_distance",
+                "guest_min_distance",
+            ],
+        )? {
+            options.host_guest_min_distance = Some(value);
+        }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "host_guest_max_distance",
+                "host_guest_max_dist",
+                "host_guest_max",
+                "host_max_distance",
+                "guest_max_distance",
+            ],
+        )? {
+            options.host_guest_max_distance = Some(value);
+        }
         if let Some(value) = self.usize("genmer", &["max_attempts", "attempts"])? {
             options.max_attempts = Some(value);
         }

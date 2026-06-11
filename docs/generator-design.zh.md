@@ -106,11 +106,13 @@ sayukiclus generate gentor \
 - [x] 可选中心片段固定，其余片段围绕 fixed fragment 质心随机放置。
 - [x] 可选球壳放置：非固定片段质心可限制在 origin/fixed host 周围的
   `min_radius..max_radius`。
+- [x] 第一版 host/guest 最近原子距离窗口：`--host-guest-min-distance` /
+  `--host-guest-max-distance` 约束每个 guest copy 与 fixed host 的最近接触范围。
 - [x] 多组分数量约束的第一版：每个 `--fragment` 后用 `--copies`。
 - [x] 第一版近似重复装配去重：排序原子间距离指纹 RMS。
 - [x] 第一版片段身份感知去重：`--dedup-mode fragment` 按 fragment type
   pair 分组距离，避免不同片段类型完全混在全局排序中。
-- [ ] 多主体固定、显式 pair 区域/多区域和 host/guest 更细规则。
+- [ ] 多主体固定、显式 pair 区域/多区域和更细粒度 host/guest 规则。
 - [ ] 更强的对称感知、片段内部对称和同构装配去重。
 - [ ] 大体系输出数量控制。
 

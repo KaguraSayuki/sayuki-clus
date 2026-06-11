@@ -301,7 +301,9 @@ different fragment types are not fully mixed by global distance sorting.
 `--fixed-fragment` can keep one fragment type fixed in its input coordinates
 and place the remaining fragments around that host centroid. `--min-radius`
 and `--max-radius` switch non-fixed fragment-centroid placement from the full
-cube to a spherical shell around the origin or fixed host. It is a seed
+cube to a spherical shell around the origin or fixed host. With a fixed host,
+`--host-guest-min-distance` and `--host-guest-max-distance` further constrain
+each guest copy by its nearest atom-atom distance to the host. It is a seed
 generator, not a force-field optimizer; run xTB/DFT cleanup afterwards.
 
 ```bash
@@ -330,6 +332,8 @@ sayukiclus generate genmer \
 | `--box-size <A>`, `--box` | `8.0` | Side length of the random placement cube in Angstrom. | Increase when collision rejection is too high. |
 | `--min-radius <A>`, `--placement-min-radius` | off | Minimum centroid distance from the origin or fixed host for non-fixed fragments. | Keep guests outside the host core. |
 | `--max-radius <A>`, `--placement-max-radius` | `box_size / 2` when any radius control is enabled | Maximum centroid distance from the origin or fixed host for non-fixed fragments. | Build a shell around a host instead of filling the full cube. |
+| `--host-guest-min-distance <A>`, `--host-min-distance` | off | Minimum nearest atom-atom distance from the fixed host to each non-fixed guest copy. Requires `--fixed-fragment`. | Reject guests that penetrate the host surface while leaving global `--min-distance` looser. |
+| `--host-guest-max-distance <A>`, `--host-max-distance` | off | Maximum nearest atom-atom distance from the fixed host to each non-fixed guest copy. Requires `--fixed-fragment`. | Keep generated guests in contact range instead of merely inside a centroid shell. |
 | `--min-distance <A>`, `--collision` | `1.2` | Reject inter-fragment atom pairs closer than this distance. Intra-fragment contacts are ignored. | Tighten for cleaner starts; loosen for compact clusters. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Remove equivalent or near-duplicate random assemblies quickly; disable it when you want more raw random seeds. |
 | `--dedup-mode <MODE>` | `distance` | Distance-fingerprint mode: `distance` for global sorting, `fragment` for fragment-type-pair grouping. | Use `fragment` for multi-component clusters where different fragment types should not be interchangeable during deduplication. |

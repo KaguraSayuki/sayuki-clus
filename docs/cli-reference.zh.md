@@ -284,7 +284,9 @@ aryl-alkyl 单键。金属配位、双芳基/SMARTS 级边界和更复杂的 `ge
 pair 分组距离，让不同片段类型不再完全混入全局距离排序。`--fixed-fragment` 可固定一个 fragment type
 的输入坐标，并让其余片段围绕该主体质心放置。`--min-radius` 和
 `--max-radius` 会把非固定片段质心从整盒随机改为 origin 或 fixed host 周围的
-球壳范围。它只是种子生成器，不做力场优化；后续仍应交给 xTB/DFT cleanup。
+球壳范围。若启用 fixed host，`--host-guest-min-distance` 和
+`--host-guest-max-distance` 还可以按每个 guest copy 到 host 的最近原子距离筛选。
+它只是种子生成器，不做力场优化；后续仍应交给 xTB/DFT cleanup。
 
 ```bash
 sayukiclus generate genmer \
@@ -312,6 +314,8 @@ sayukiclus generate genmer \
 | `--box-size <A>`, `--box` | `8.0` | 随机放置立方盒边长，单位 Angstrom。 | 碰撞拒绝太多时调大。 |
 | `--min-radius <A>`, `--placement-min-radius` | 关闭 | 非固定片段质心到 origin 或 fixed host 的最小距离。 | 避免 guest 进入 host 核心区域。 |
 | `--max-radius <A>`, `--placement-max-radius` | 启用任一半径控制时为 `box_size / 2` | 非固定片段质心到 origin 或 fixed host 的最大距离。 | 想在主体周围生成壳层而不是填满整个盒子时使用。 |
+| `--host-guest-min-distance <A>`, `--host-min-distance` | 关闭 | fixed host 到每个非固定 guest copy 的最近原子距离下限；需要 `--fixed-fragment`。 | 允许全局 `--min-distance` 较松，但避免 guest 插入 host 表面以内。 |
+| `--host-guest-max-distance <A>`, `--host-max-distance` | 关闭 | fixed host 到每个非固定 guest copy 的最近原子距离上限；需要 `--fixed-fragment`。 | 希望 guest 保持接触范围，而不是只落在质心球壳内。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
 | `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按 fragment type pair 分组。 | 多组分团簇中，不希望不同片段类型在去重时互相交换时使用 `fragment`。 |
