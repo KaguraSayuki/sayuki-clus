@@ -140,6 +140,8 @@ sayukiclus generate gentor \
 - [x] 第一版多中心 host/guest region centers：`--host-guest-center` /
   `[genmer].host_guest_centers` 可给质心窗口增加多个显式区域中心，并可与
   fixed-host 质心一起作为“命中任一中心”的粗粒度区域。
+- [x] 第一版 center-specific host/guest region windows：`--host-guest-region`
+  支持 `X,Y,Z:A-B`，让不同显式中心携带不同 guest 质心距离窗口。
 - [x] 第一版 host/guest axis/plane regions：`--host-guest-axis` 支持轴向投影
   和轴半径过滤，`--host-guest-plane-normal` / `--host-guest-plane-side` 支持
   通过每个区域中心的单侧平面过滤。

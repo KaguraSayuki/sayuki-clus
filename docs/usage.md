@@ -70,7 +70,8 @@ or other selected fragment pairs, `genmer` can already keep one or more single-c
 fixed, use an explicit placement center, place guests in a centroid shell,
 select which fixed hosts and non-fixed guests participate in host/guest rules,
 add repeated `--host-guest-center X,Y,Z` points for multi-center centroid
-regions, add first axis/plane filters for coarse half-space or channel-like
+regions, add `--host-guest-region X,Y,Z:A-B` for center-specific pocket
+windows, add first axis/plane filters for coarse half-space or channel-like
 regions, and constrain nearest atom-atom or centroid distances, including
 repeated host/guest atom-contact, host/guest centroid, and pair windows for
 discrete multi-region rules. `--dedup-mode

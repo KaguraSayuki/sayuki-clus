@@ -3,12 +3,13 @@ use sayuki_clus::doctor::{
     doctor_table, run_doctor, strict_result, CheckStatus, DoctorCheck, DoctorOptions,
 };
 use sayuki_clus::generate::{
-    genmer_report_text, gentor_report_text, parse_bond_spec, parse_genmer_distance_window_spec,
-    parse_genmer_fixed_fragment_spec, parse_genmer_pair_distance_spec,
-    parse_genmer_pair_distance_window_spec, parse_genmer_placement_center_spec,
-    parse_genmer_placement_centers_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
-    parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions,
-    GenmerPlaneSide, GentorOptions, RotorMode,
+    genmer_report_text, gentor_report_text, parse_bond_spec, parse_genmer_centroid_region_spec,
+    parse_genmer_distance_window_spec, parse_genmer_fixed_fragment_spec,
+    parse_genmer_pair_distance_spec, parse_genmer_pair_distance_window_spec,
+    parse_genmer_placement_center_spec, parse_genmer_placement_centers_spec,
+    parse_gentor_atom_spec, parse_gentor_bond_pattern_spec, parse_torsion_spec, run_genmer,
+    run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions, GenmerPlaneSide, GentorOptions,
+    RotorMode,
 };
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
@@ -194,6 +195,7 @@ fn print_genmer_help() {
             "      --host-guest-centroid-max-distance <A> Require each guest centroid to come within this distance of the fixed host centroid(s)\n",
             "      --host-guest-centroid-window <A-B> Allow each guest centroid in any repeated host centroid window\n",
             "      --host-guest-center <X,Y,Z> Add an explicit host/guest centroid region center; repeat for multiple centers\n",
+            "      --host-guest-region <X,Y,Z:A-B> Add a center-specific guest centroid distance region\n",
             "      --host-guest-axis <X,Y,Z> Axis vector for host/guest projection and radial filters\n",
             "      --host-guest-axis-min-projection <A> Minimum signed guest projection along --host-guest-axis\n",
             "      --host-guest-axis-max-projection <A> Maximum signed guest projection along --host-guest-axis\n",
@@ -2367,6 +2369,22 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                         "--host-guest-center",
                     )?)?)
             }
+            "--host-guest-region"
+            | "--host-guest-regions"
+            | "--host-guest-centroid-region"
+            | "--host-guest-centroid-regions"
+            | "--guest-region"
+            | "--guest-regions"
+            | "--region-window"
+            | "--region-windows" => {
+                options
+                    .host_guest_regions
+                    .extend(parse_genmer_centroid_region_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-region",
+                    )?)?)
+            }
             "--host-guest-axis" | "--host-guest-region-axis" | "--guest-axis" | "--region-axis" => {
                 options.host_guest_axis = Some(parse_genmer_placement_center_spec(&parse_value(
                     args,
@@ -3492,9 +3510,10 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                     || result.host_guest_centroid_max_distance.is_some()
                     || !result.host_guest_centroid_distance_windows.is_empty()
                     || !result.host_guest_centers.is_empty()
+                    || !result.host_guest_regions.is_empty()
                 {
                     println!(
-                        "Host-guest centroid distance: min={}, max={}, windows={}, centers={}",
+                        "Host-guest centroid distance: min={}, max={}, windows={}, centers={}, regions={}",
                         result
                             .host_guest_centroid_min_distance
                             .map(|distance| distance.to_string())
@@ -3504,13 +3523,15 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                             .map(|distance| distance.to_string())
                             .unwrap_or_else(|| "off".to_string()),
                         result.host_guest_centroid_distance_windows.len(),
-                        result.host_guest_centers.len()
+                        result.host_guest_centers.len(),
+                        result.host_guest_regions.len()
                     );
                 }
                 if result.host_guest_axis.is_some() || result.host_guest_plane_normal.is_some() {
                     println!(
-                        "Host-guest region: centers={}, axis={}, plane={}",
+                        "Host-guest region: centers={}, regions={}, axis={}, plane={}",
                         result.host_guest_centers.len(),
+                        result.host_guest_regions.len(),
                         if result.host_guest_axis.is_some() {
                             "on"
                         } else {

@@ -332,7 +332,9 @@ the same idea to guest fragment centroids against selected fixed-host
 centroids or explicit `--host-guest-center` points, which is useful for coarse
 host shells, cavities, or binding-site regions. `--host-guest-center` can be
 repeated; each guest centroid only has to match one selected host-derived or
-explicit center. `--host-guest-axis` adds first signed projection and radial
+explicit center. `--host-guest-region` adds center-specific centroid windows
+such as `0,0,0:1.8-2.2`, so different pockets can use different radial ranges.
+`--host-guest-axis` adds first signed projection and radial
 filters around each selected center, and `--host-guest-plane-normal` /
 `--host-guest-plane-side` add a first one-sided half-space filter.
 `--host-guest-hosts` and `--host-guest-guests` can narrow those
@@ -387,6 +389,7 @@ sayukiclus generate genmer \
 | `--host-guest-centroid-max-distance <A>`, `--host-centroid-max-distance` | off | Maximum guest fragment-centroid distance to any selected fixed-host centroid or explicit host/guest center. | Keep guest centers inside a coarse shell, cavity, or binding region. |
 | `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | off | Allowed host/guest centroid-distance window; repeat for multiple coarse allowed regions. | Seed guests into several coarse host regions while leaving atom-contact cleanup to later stages. |
 | `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | off | Add an explicit centroid region center; repeat or pass multiple triples. Centroid rules use these plus fixed-host centroids, and explicit centers can be used without fixed hosts. | Seed guest fragments around several known cavity, pocket, or grid points. |
+| `--host-guest-region <X,Y,Z:A-B>` | off | Add a center-specific guest-centroid distance window; repeat for multiple pockets or shells. | Give different cavity, pocket, or grid centers different allowed radial ranges. |
 | `--host-guest-axis <X,Y,Z>` | off | Axis vector used with projection and radial filters around each selected region center. | Keep guests along a channel, pore axis, or binding approach direction. |
 | `--host-guest-axis-min-projection <A>` / `--host-guest-axis-max-projection <A>` | off | Signed guest-centroid projection bounds along `--host-guest-axis`. | Keep guests in front of, behind, or within a segment along an axis. |
 | `--host-guest-axis-min-radius <A>` / `--host-guest-axis-max-radius <A>` | off | Guest-centroid radial distance bounds from `--host-guest-axis`. | Limit guests to a cylinder or exclude the central line. |

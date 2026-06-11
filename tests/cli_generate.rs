@@ -724,6 +724,7 @@ host_guest_centroid_min_distance = 1.9
 host_guest_centroid_max_distance = 2.1
 host_guest_centroid_distance_windows = ["0.5-1.0", "1.9-2.1"]
 host_guest_centers = ["0,0,0", "10,0,0"]
+host_guest_regions = ["0,0,0:1.9-2.1"]
 box_size = 6.0
 min_distance = 0.0
 report = "genmer-report.txt"
@@ -738,7 +739,9 @@ report = "genmer-report.txt"
         .unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("Host-guest centroid distance: min=1.9, max=2.1, windows=2, centers=2"));
+    assert!(stdout.contains(
+        "Host-guest centroid distance: min=1.9, max=2.1, windows=2, centers=2, regions=1"
+    ));
 
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert!(traj.contains("genmer_host_guest_centroid_min_distance=1.900000"));
@@ -749,6 +752,9 @@ report = "genmer-report.txt"
     assert!(traj.contains(
         "genmer_host_guest_centers='0.000000,0.000000,0.000000; 10.000000,0.000000,0.000000'"
     ));
+    assert!(
+        traj.contains("genmer_host_guest_regions='0.000000,0.000000,0.000000:1.900000-2.100000'")
+    );
 
     let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
     assert!(report.contains("host_guest_centroid_min_distance: 1.900000"));
@@ -757,6 +763,8 @@ report = "genmer-report.txt"
         .contains("host_guest_centroid_distance_windows: 0.500000-1.000000, 1.900000-2.100000"));
     assert!(report
         .contains("host_guest_centers: 0.000000,0.000000,0.000000; 10.000000,0.000000,0.000000"));
+    assert!(report.contains("host_guest_regions: 0.000000,0.000000,0.000000:1.900000-2.100000"));
+    assert!(report.contains("host_guest_centroid_region_rejected: 0"));
 
     let _ = fs::remove_dir_all(dir);
 }
@@ -800,7 +808,7 @@ report = "genmer-report.txt"
         .unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("Host-guest region: centers=1, axis=on, plane=positive"));
+    assert!(stdout.contains("Host-guest region: centers=1, regions=0, axis=on, plane=positive"));
 
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert!(traj.contains("genmer_host_guest_axis='0.000000,0.000000,1.000000'"));

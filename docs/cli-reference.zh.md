@@ -304,7 +304,9 @@ fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host
 `--host-guest-centroid-window` 则按 guest 片段质心到指定 fixed-host 质心或显式
 `--host-guest-center` 点的距离筛选，适合粗粒度 host 壳层、cavity 或 binding-site
 区域。`--host-guest-center` 可重复；每个 guest 质心只需命中任一 host-derived 或
-显式中心。`--host-guest-axis` 增加第一版围绕每个 selected center 的有符号投影和径向过滤；
+显式中心。`--host-guest-region` 增加带独立距离窗口的中心，例如
+`0,0,0:1.8-2.2`，方便不同 pocket 使用不同半径范围。`--host-guest-axis`
+增加第一版围绕每个 selected center 的有符号投影和径向过滤；
 `--host-guest-plane-normal` / `--host-guest-plane-side` 增加第一版单侧半空间过滤。
 `--host-guest-hosts` 和
 `--host-guest-guests` 可把这些 host/guest 规则收窄到指定 fixed-host 或
@@ -354,6 +356,7 @@ sayukiclus generate genmer \
 | `--host-guest-centroid-max-distance <A>`, `--host-centroid-max-distance` | 关闭 | guest 片段质心到任一指定 fixed-host 质心或显式 host/guest center 的距离上限。 | 让 guest 中心保持在粗粒度壳层、cavity 或 binding region 内。 |
 | `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | 关闭 | host/guest 质心距离允许窗口；可重复传入多个粗粒度允许区域。 | 后端 cleanup 前先把 guest 种子限制在多个 host 区域之一。 |
 | `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | 关闭 | 增加显式质心区域中心；可重复或传多个三元组。质心规则会同时使用这些中心和 fixed-host 质心，且显式中心可在没有 fixed host 时使用。 | 围绕多个已知 cavity、pocket 或网格点生成 guest。 |
+| `--host-guest-region <X,Y,Z:A-B>` | 关闭 | 增加带独立 guest 质心距离窗口的显式中心；可重复传入多个 pocket 或壳层。 | 让不同 cavity、pocket 或网格中心使用不同允许半径。 |
 | `--host-guest-axis <X,Y,Z>` | 关闭 | 围绕每个 selected region center 做投影和轴半径过滤的轴向向量。 | 让 guest 沿通道、孔道轴或 binding approach 方向分布。 |
 | `--host-guest-axis-min-projection <A>` / `--host-guest-axis-max-projection <A>` | 关闭 | guest 质心沿 `--host-guest-axis` 的有符号投影范围。 | 限定 guest 在轴向前方、后方或某个轴向区段内。 |
 | `--host-guest-axis-min-radius <A>` / `--host-guest-axis-max-radius <A>` | 关闭 | guest 质心到 `--host-guest-axis` 的径向距离范围。 | 限定圆柱区域，或排除轴线附近。 |

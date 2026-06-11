@@ -731,8 +731,9 @@ the server and do not have input files ready yet.
   optional light assembly deduplication, one- or multi-fragment fixed-host
   modes, explicit placement centers, and shell-radius placement plus first
   host/guest nearest-distance and centroid-distance windows, explicit
-  host/guest centroid region centers, first host/guest axis/plane region
-  filters, plus fragment-pair nearest/centroid distance windows, including first host/guest and pair
+  host/guest centroid region centers, center-specific host/guest centroid
+  region windows, first host/guest axis/plane region filters, plus
+  fragment-pair nearest/centroid distance windows, including first host/guest and pair
   discrete multi-region windows and first host/guest selector controls. Its `fragment` dedup
   mode keeps fragment-type pair distances separated for multi-component
   assemblies, and its `centroid` dedup mode compares fragment-centroid topology

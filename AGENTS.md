@@ -240,6 +240,8 @@ debugging aids, or wrapper internals.
   centroids or explicit `--host-guest-center` points for coarse host/cavity
   regions; repeated centers define a first multi-center region where a guest
   centroid may match any selected host-derived or explicit center.
+  `--host-guest-region X,Y,Z:A-B` adds first center-specific guest-centroid
+  distance windows for pockets or cavities with different radial ranges.
   `--host-guest-axis` adds first signed projection / axis-radius filters around
   each selected center, and `--host-guest-plane-normal` /
   `--host-guest-plane-side` add first one-sided plane filtering. Genmer reports
@@ -426,10 +428,11 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   multi-fragment fixed-host placement, explicit placement centers, and
   shell-radius placement plus first
   host/guest nearest-distance windows, host/guest centroid region centers,
-  first host/guest axis/plane region filters, first host/guest region
-  diagnostics in generator reports, and fragment-pair nearest/centroid distance
-  windows, including first host/guest and pair discrete multi-region windows,
-  plus first host/guest selector controls. It also has first
+  first center-specific host/guest centroid region windows, first host/guest
+  axis/plane region filters, first host/guest region diagnostics in generator
+  reports, and fragment-pair nearest/centroid distance windows, including first
+  host/guest and pair discrete multi-region windows, plus first host/guest
+  selector controls. It also has first
   fragment-type-aware and centroid-topology assembly dedup modes. Complex
   metal coordination / complete SMARTS-level rotor edge cases, richer region
   expressions, and stronger symmetry-aware deduplication should stay in
