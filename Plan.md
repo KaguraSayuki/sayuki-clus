@@ -298,9 +298,10 @@ sayukiclus stage collect gaussian-optfreq
 
 - [x] ASE backend 和 ASE-MD sampler 已实现。
 - [x] 真实 ASE CPU-only smoke 已完成。
-- [ ] MAPLE CLI 稳定后再做 `RunBackend::Maple`、`[maple]`、`doctor --maple`、
-  fake-MAPLE tests。
-- [ ] 不在 Rust core 内嵌 Python/模型/GPU 推理环境。
+- [x] 第一版 MAPLE CLI run backend：`RunBackend::Maple`、`[maple]`、
+  `doctor --maple`、fake-MAPLE tests。
+- [ ] 真实 MAPLE CLI/server smoke、非 `sp`/`opt` 任务结果收集、GPU setup 文档。
+- [x] 不在 Rust core 内嵌 Python/模型/GPU 推理环境。
 
 ### Scheduler / Server
 

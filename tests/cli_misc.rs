@@ -1398,6 +1398,33 @@ fn cli_doctor_checks_ase_md_sample_workflow() {
 }
 
 #[test]
+fn cli_doctor_checks_maple_backend_plan() {
+    let dir = temp_dir("cli-doctor-maple-run");
+    let traj = dir.join("traj.xyz");
+    let config = dir.join("maple.toml");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[workflow]\nsource = \"run\"\n\n[run]\ninput = \"{}\"\nbackend = \"maple\"\nworkdir = \".sayukiclus/maple\"\n\n[maple]\nbin = \"sh -c 'echo maple fake' sh\"\nmodel = \"ani2x\"\ntask = \"opt\"\ndevice = \"cpu\"\nopt_method = \"lbfgs\"\nopt_level = \"medium\"\nopt_max_iter = 5\n",
+            traj.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args(["doctor", "--config", config.to_str().unwrap(), "--maple"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("custom command"));
+    assert!(stdout.contains("plan"));
+    assert!(stdout.contains("1 frame job"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_doctor_reports_config_and_plan_status() {
     let dir = temp_dir("cli-doctor");
     let traj = dir.join("traj.xyz");

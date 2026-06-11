@@ -301,9 +301,16 @@ debugging aids, or wrapper internals.
   `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`, `SAYUKICLUS_CHARGE`,
   `SAYUKICLUS_UHF`, and optional `SAYUKICLUS_THREADS`, then collects the
   sampler's multi-frame XYZ output.
-- Deferred MLFF support: add MAPLE later as an external adapter backend after
-  its interface settles. Do not embed Python ML packages or model inference
-  into the Rust core.
+- `--backend maple`: first MAPLE CLI preset for per-frame optimization or
+  single-point jobs. It writes `maple.inp` with `#model`, optional `#device`,
+  `#sp` or `#opt(...)`, and `XYZ input.xyz`, runs `maple maple.inp`, collects
+  `maple_opt.xyz` for optimization, falls back to the input geometry for
+  single points, and parses `Energy:` as Hartree. It supports `[maple]`,
+  `doctor --maple`, and fake-MAPLE tests. Non-`sp`/`opt` result collection and
+  real MAPLE server validation remain pending.
+- Further MLFF support: keep MAPLE and ASE as external adapters. Do not embed
+  Python ML packages, model inference, GPU runtime management, or model
+  downloads into the Rust core.
 
 Default Molclus-like file names:
 
@@ -369,7 +376,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 - Treat ASE/MAPLE MLFF support as external adapters. Use Python/MAPLE
   processes and work-directory files for the first implementation; do not make
   Rust own Python environments, GPU dependencies, model downloads, or native ML
-  inference. MAPLE is currently deferred while its interface is still moving.
+  inference. MAPLE has a first CLI preset for `sp`/`opt`; real MAPLE
+  validation, richer task collection, and GPU setup docs are still pending.
 - Treat full Shermo parity as unfinished. SayukiClus now has a first
   independent ORCA/Gaussian RRHO/qRRHO write-back path with Grimme-style
   low-frequency entropy interpolation and gas-to-molar standard-state

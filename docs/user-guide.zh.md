@@ -345,8 +345,9 @@ output = "cluster.ase.xyz"
 ```
 
 ASE 也可以作为采样桥接点：把 `[sample].engine` 设成 `ase-md`，并在
-`[ase_sample]` 中指定采样脚本。MAPLE 专用 preset 暂缓；当前建议先通过 ASE 脚
-本桥接早期 MLFF 工具。
+`[ase_sample]` 中指定采样脚本。MAPLE 原生命令行优化/单点可用
+`run --backend maple` 和 `[maple]`；自定义采样策略或 calculator chain 仍走
+ASE-MD。
 
 ## 怎么选择工作流
 
@@ -544,7 +545,8 @@ sayukiclus workflow \
   xTB-style helper 可用 `--crest-constrain-atoms`、`--crest-wall auto` 和
   `--crest-cma` 生成。
 - 想用自定义采样策略、本地 MLFF 或实验性 calculator chain 时用 ASE-MD。
-- MAPLE 专用 CLI 暂缓；现阶段把 ASE 脚本作为稳定桥接点。
+- MAPLE CLI 单点或优化用 `run --backend maple`；自定义 MLFF 采样或
+  calculator glue 继续用 ASE 脚本。
 
 ## 场景 6：Open Babel 预优化
 
@@ -698,4 +700,5 @@ SDD/ECP 组只包含
   fragment 或多 fragment fixed-host 模式、显式放置中心、球壳半径放置、第一版 host/guest 最近距离窗口，以及
   fragment-pair 最近原子/质心距离窗口；`fragment` 去重模式会保留 fragment type pair 距离分组。复杂配位/SMARTS 级芳香和转子边界、更复杂的
   `genmer` 多区域空间规则，以及更强对称感知装配去重仍暂缓。
-- MAPLE 因仍在早期快速变化中，暂缓实现。
+- MAPLE 已有第一版 CLI backend 支持 `sp` 和 `opt`；真实 MAPLE 验证、非
+  `sp`/`opt` 结果收集和 GPU setup 文档仍暂缓。

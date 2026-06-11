@@ -712,6 +712,26 @@ Environment variables passed to the ASE run script:
 | `SAYUKICLUS_UHF` | Resolved UHF count. |
 | `SAYUKICLUS_FRAME_INDEX` | 1-based frame index. |
 
+### MAPLE Options
+
+The MAPLE preset writes `maple.inp`, runs the MAPLE CLI, parses `Energy:` as
+Hartree, collects `maple_opt.xyz` for optimization jobs, and falls back to the
+input geometry for single-point jobs. Most users should set these values through
+`[maple]`; CLI forms are useful for wrapper paths, model/device changes, or
+small smoke tests.
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `--maple-bin <COMMAND>` | `maple` | MAPLE executable or wrapper command. | Set to a module wrapper or full path on servers. |
+| `--maple-input-name <PATH>`, `--maple-input-file` | `maple.inp` | Generated MAPLE input filename inside each frame directory. | Keep default unless a wrapper expects another name. |
+| `--maple-model <NAME>` | `ani2x` | `#model` header written to MAPLE input. | Choose a MAPLE-supported model for the element set. |
+| `--maple-task <TASK>` | `opt` | MAPLE task header. Accepted values: `sp`, `opt`, `freq`, `ts`, `irc`, `scan`; collection currently supports only `sp` and `opt`. | Use `opt` for geometry cleanup or `sp` for single-point MLFF energies. |
+| `--maple-device <DEVICE>` | none | Optional `#device` header such as `cpu` or `gpu0`. | Keep device selection explicit on shared servers. |
+| `--maple-opt-method <M>`, `--maple-method` | MAPLE default | Optimization `method` parameter. | Use values such as `lbfgs` when you want a reproducible route. |
+| `--maple-opt-level <L>`, `--maple-level` | MAPLE default | Optimization convergence `level` parameter. | Use `tight`, `medium`, or another MAPLE level as appropriate. |
+| `--maple-opt-max-iter <N>`, `--maple-max-iter`, `--maple-cycles` | MAPLE default | Optimization `max_iter` parameter. Must be positive. | Bound quick smoke tests or difficult optimizations. |
+| `--maple-args <ARGS>` | empty | Raw MAPLE CLI arguments appended after the input file. | Escape hatch for MAPLE options not modeled yet. |
+
 ### Open Babel Options
 
 The Open Babel preset is for conversion, hydrogen handling, 3D generation, and

@@ -667,6 +667,25 @@ MOPAC preset 写 `mopac.mop`，执行 MOPAC，把 `.out` 和 `.arc` 合入 `run.
 | `SAYUKICLUS_UHF` | 解析后的 UHF 数。 |
 | `SAYUKICLUS_FRAME_INDEX` | 从 1 开始的 frame 编号。 |
 
+### MAPLE 选项
+
+MAPLE preset 会写 `maple.inp`、执行 MAPLE CLI、把 `Energy:` 按 Hartree 解
+析，优化任务收集 `maple_opt.xyz`，单点任务则把输入几何作为 fallback 写出。多
+数用户应通过 `[maple]` 设置这些值；CLI 形式适合临时改 wrapper、model/device
+或做小 smoke。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--maple-bin <COMMAND>` | `maple` | MAPLE 可执行程序或 wrapper 命令。 | 服务器上设为 module wrapper 或完整路径。 |
+| `--maple-input-name <PATH>`, `--maple-input-file` | `maple.inp` | frame 内生成的 MAPLE 输入文件名。 | 一般保持默认，除非 wrapper 要求固定名称。 |
+| `--maple-model <NAME>` | `ani2x` | 写入 MAPLE 输入的 `#model` header。 | 按元素范围选择 MAPLE 支持的模型。 |
+| `--maple-task <TASK>` | `opt` | MAPLE task header；接受 `sp`、`opt`、`freq`、`ts`、`irc`、`scan`，当前只收集 `sp` 和 `opt`。 | 优化清理用 `opt`，单点 MLFF 能量用 `sp`。 |
+| `--maple-device <DEVICE>` | 无 | 可选 `#device` header，例如 `cpu` 或 `gpu0`。 | 共享服务器上建议显式写清。 |
+| `--maple-opt-method <M>`, `--maple-method` | MAPLE 默认 | 优化 `method` 参数。 | 想固定路线时写 `lbfgs` 等 MAPLE 方法。 |
+| `--maple-opt-level <L>`, `--maple-level` | MAPLE 默认 | 优化收敛 `level` 参数。 | 按需求设置 `tight`、`medium` 等 MAPLE level。 |
+| `--maple-opt-max-iter <N>`, `--maple-max-iter`, `--maple-cycles` | MAPLE 默认 | 优化 `max_iter` 参数，必须为正。 | 限制 smoke 或困难优化的迭代数。 |
+| `--maple-args <ARGS>` | 空 | 输入文件名后追加的原始 MAPLE CLI 参数。 | MAPLE 新增但 SayukiClus 尚未建模的选项。 |
+
 ### Open Babel 选项
 
 Open Babel preset 用于格式转换、加/删氢、3D 坐标生成和力场预优化。它不设置默

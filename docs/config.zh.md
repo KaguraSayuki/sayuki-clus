@@ -90,6 +90,7 @@ sp.toml        # 高级单点或特殊能量解析
 free-energy.toml  # ORCA RRHO G/free-energy 回写和最终清理
 crest.toml     # CREST sampling 后聚类
 ase.toml       # ASE/MLFF 桥接实验
+maple.toml     # MAPLE CLI 优化或单点阶段
 ```
 
 这种写法更接近实际计算记录：每个文件对应一个可复现阶段，阶段之间通过
@@ -231,6 +232,7 @@ walltime = "04:00:00"
 支持的覆盖段包括 `[resources.run]`、`[resources.sample]`、
 `[resources.xtb]`、`[resources.orca]`、`[resources.gaussian]`、
 `[resources.g16]`、`[resources.mopac]`、`[resources.ase]`、
+`[resources.maple]`、
 `[resources.openbabel]`、`[resources.obabel]`、`[resources.crest]`、
 `[resources.ase-md]` 和 `[resources.ase_sample]`。运行 `run` 时只应用当前
 `[run].backend` 对应的覆盖；运行 `sample` 时只应用当前 `[sample].engine`
@@ -576,6 +578,23 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | `sd` | `steepest_descent` | 使用 steepest descent。 |
 | `newton` | `newton2num` | 使用 Newton2Num。 |
 | `log` | 无 | 打印最小化日志。 |
+
+### `[maple]`
+
+`[maple]` 配置 `run --backend maple`。
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `bin` | `maple_bin` | MAPLE 可执行程序或 wrapper 命令。 |
+| `setup` | `before_run` | MAPLE 命令前执行的 shell 片段，适合 module load、conda/venv 激活或 GPU 环境变量。 |
+| `input` | `input_name`, `input_file`, `inp` | 生成的 MAPLE 输入文件名。 |
+| `model` | 无 | `#model` header。 |
+| `task` | `job`, `run_type` | MAPLE task：`sp`、`opt`、`freq`、`ts`、`irc` 或 `scan`；当前只收集 `sp` 和 `opt`。 |
+| `device` | 无 | 可选 `#device` header。 |
+| `opt_method` | `method` | MAPLE 优化 `method` 参数。 |
+| `opt_level` | `level` | MAPLE 优化收敛 `level` 参数。 |
+| `opt_max_iter` | `max_iter`, `cycles` | MAPLE 优化 `max_iter` 参数。 |
+| `args` | `maple_args` | 输入文件名后追加的原始 MAPLE CLI 参数。 |
 
 ### `[ase]`
 

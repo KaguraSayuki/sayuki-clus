@@ -160,6 +160,7 @@ impl SayukiConfig {
         self.apply_gaussian(options)?;
         self.apply_mopac(options)?;
         self.apply_ase(options)?;
+        self.apply_maple(options)?;
         self.apply_openbabel(options)?;
         Ok(())
     }
@@ -207,6 +208,7 @@ impl SayukiConfig {
                 RunBackend::Generic
                 | RunBackend::Mopac
                 | RunBackend::Ase
+                | RunBackend::Maple
                 | RunBackend::OpenBabel => {}
             }
             ensure_usize_compatible(
@@ -518,6 +520,40 @@ impl SayukiConfig {
         }
         if let Some(value) = self.string("ase", &["energy_unit", "energy_units", "unit"])? {
             options.ase_energy_unit = Some(parse_energy_unit(&value)?);
+        }
+        Ok(())
+    }
+
+    fn apply_maple(&self, options: &mut RunOptions) -> Result<()> {
+        if let Some(value) = self.string("maple", &["bin", "maple_bin"])? {
+            options.maple_bin = value;
+        }
+        if let Some(value) = self.string("maple", &["setup", "before_run"])? {
+            options.maple_setup = value;
+        }
+        if let Some(value) = self.string("maple", &["input", "input_name", "input_file", "inp"])? {
+            options.maple_input = value;
+        }
+        if let Some(value) = self.string("maple", &["model"])? {
+            options.maple_model = value;
+        }
+        if let Some(value) = self.string("maple", &["task", "job", "run_type"])? {
+            options.maple_task = value;
+        }
+        if let Some(value) = self.string("maple", &["device"])? {
+            options.maple_device = Some(value);
+        }
+        if let Some(value) = self.string("maple", &["opt_method", "method"])? {
+            options.maple_opt_method = Some(value);
+        }
+        if let Some(value) = self.string("maple", &["opt_level", "level"])? {
+            options.maple_opt_level = Some(value);
+        }
+        if let Some(value) = self.usize("maple", &["opt_max_iter", "max_iter", "cycles"])? {
+            options.maple_opt_max_iter = Some(value);
+        }
+        if let Some(value) = self.string("maple", &["args", "maple_args"])? {
+            options.maple_args = value;
         }
         Ok(())
     }
@@ -1555,9 +1591,10 @@ fn parse_backend(raw: &str) -> Result<RunBackend> {
         "gaussian" | "g16" | "g09" => Ok(RunBackend::Gaussian),
         "mopac" => Ok(RunBackend::Mopac),
         "ase" => Ok(RunBackend::Ase),
+        "maple" => Ok(RunBackend::Maple),
         "openbabel" | "obabel" => Ok(RunBackend::OpenBabel),
         other => Err(SayukiError::new(format!(
-            "backend expects generic, xtb, orca, gaussian, mopac, ase, or openbabel, got {}",
+            "backend expects generic, xtb, orca, gaussian, mopac, ase, maple, or openbabel, got {}",
             other
         ))),
     }
@@ -1621,6 +1658,7 @@ fn run_resource_sections(backend: &RunBackend) -> &'static [&'static str] {
         ],
         RunBackend::Mopac => &["resources", "resources.run", "resources.mopac"],
         RunBackend::Ase => &["resources", "resources.run", "resources.ase"],
+        RunBackend::Maple => &["resources", "resources.run", "resources.maple"],
         RunBackend::OpenBabel => &[
             "resources",
             "resources.run",

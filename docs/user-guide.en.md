@@ -354,8 +354,9 @@ output = "cluster.ase.xyz"
 ```
 
 ASE can also be the sampling bridge: set `[sample].engine` to `ase-md` and set
-the sampling script in `[ase_sample]`. MAPLE-specific presets are deferred for
-now; use ASE scripts as the stable bridge to early MLFF tooling.
+the sampling script in `[ase_sample]`. For MAPLE-native optimization or
+single-point jobs, use `run --backend maple` and set `[maple]`; keep ASE-MD for
+custom sampling strategies or calculator chains.
 
 ## Choosing A Workflow
 
@@ -564,8 +565,8 @@ Suggested use:
   `--crest-cma` for generated xTB-style constraint helpers.
 - Use ASE-MD when you want a custom sampling strategy, a local MLFF, or an
   experimental calculator stack.
-- Keep MAPLE-specific CLI support deferred for now; ASE scripts are the stable
-  bridge point.
+- Use `run --backend maple` for MAPLE CLI single-point or optimization jobs;
+  use ASE scripts when you need custom MLFF sampling or calculator glue.
 
 ## Scenario 6: Open Babel Preoptimization
 
@@ -734,4 +735,6 @@ the server and do not have input files ready yet.
   Complex coordination / SMARTS-level aromatic and rotor edge cases, richer
   multi-region `genmer` spatial rules, and symmetry-aware assembly
   deduplication are still deferred.
-- MAPLE support is deferred while MAPLE is still changing quickly.
+- MAPLE now has a first CLI backend for `sp` and `opt`; real MAPLE validation,
+  non-`sp`/`opt` result collection, and GPU setup documentation remain
+  deferred.

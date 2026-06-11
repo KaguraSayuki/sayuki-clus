@@ -19,7 +19,8 @@ adapter 机制、临时覆盖和调试。
 | 高级 DFT、后 HF、TDDFT 或生产单点 | ORCA 或 Gaussian | 如果目标能量不是 SayukiClus adapter 内置解析的 total energy，用 `--energy-regex`。 |
 | 传统半经验流程 | MOPAC | SayukiClus MOPAC adapter 会先把 heat of formation 当 kcal/mol，再转换为 Hartree。 |
 | 格式转换、加/删氢、力场预优化 | Open Babel | 适合作准备步骤，不适合作最终电子能量排序。 |
-| 自定义 calculator、MLFF、实验性采样/优化 | ASE bridge 或 ASE-MD | 用户脚本负责化学逻辑，SayukiClus 负责调度和收集。 |
+| MAPLE 原生命令行 MLFF 单点或优化 | MAPLE | 第一版 CLI preset 支持 `sp` 和 `opt`；真实服务器验证仍待做。 |
+| 自定义 calculator、MLFF 采样或实验性优化脚本 | ASE bridge 或 ASE-MD | 用户脚本负责化学逻辑，SayukiClus 负责调度和收集。 |
 
 ## 通用命令
 
@@ -179,6 +180,33 @@ SayukiClus ASE adapter 默认识别日志中的 `ASE_ENERGY=...` 或
 当每个输入 frame 都要独立优化或单点时使用 run bridge。早期 MLFF calculator
 目前也建议先通过这个入口接入。
 
+## MAPLE CLI Preset
+
+`run --backend maple` 是 MAPLE 命令行的原生 adapter，用于逐帧单点或优化。
+SayukiClus 会在每个 frame 目录写 `maple.inp`，用 `XYZ input.xyz` 引用复制后
+的输入几何，执行 `maple maple.inp`，并把 `Energy:` 行按 Hartree 解析。
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.maple.xyz \
+  --backend maple \
+  --maple-model ani2x \
+  --maple-task opt \
+  --maple-device cpu \
+  --maple-opt-method lbfgs \
+  --maple-opt-level tight
+```
+
+`--maple-task opt` 会收集 `maple_opt.xyz`。`--maple-task sp` 通常只有能量、
+不写优化几何，因此 SayukiClus 会把输入几何作为 `maple.xyz` fallback 写出，并
+保留解析到的 Hartree 能量。CLI 接受 `freq`、`ts`、`irc` 和 `scan` 任务名以和
+MAPLE 任务词保持一致，但结果收集暂时只支持 `sp` 和 `opt`，其他任务等真实
+MAPLE smoke 后再定稳定输出规则。
+
+环境模块、virtualenv、GPU 变量等放在 `[maple].setup`。SayukiClus 不接管
+MAPLE 安装、模型下载、Python 包或 GPU runtime。
+
 ## CREST Sampling
 
 CREST 是采样来源，不是逐帧优化后端。
@@ -226,7 +254,7 @@ sayukiclus sample \
 当 ASE 负责生成构象，而不是只优化已有 frame 时，使用 ASE-MD。采样脚本应把
 multi-frame XYZ 写到 `SAYUKICLUS_OUTPUT`。
 
-## 暂缓后端
+## 剩余后端缺口
 
-MAPLE 等其接口更稳定后再实现。Shermo 和 Molclus `gentor`/`genmer` 对齐在
-`Plan.md` 中单独跟踪。
+MAPLE 真实服务器验证、MAPLE 非 `sp`/`opt` 结果收集、更完整 Shermo parity 和
+Molclus `gentor`/`genmer` 对齐仍在 `Plan.md` 中单独跟踪。

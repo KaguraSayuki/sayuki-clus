@@ -733,6 +733,130 @@ fn cli_run_ase_backend_copies_bridge_script_and_collects_ev_energy() {
     assert!(manifest.contains("ase.xyz"));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_run_maple_backend_generates_input_and_collects_opt_energy() {
+    let dir = temp_dir("cli-run-maple-opt");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+    let fake_maple = "sh -c 'cp input.xyz maple_opt.xyz && echo \"Energy: -1.234\"' sh";
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "maple",
+            "--maple-bin",
+            fake_maple,
+            "--maple-model",
+            "ani2x",
+            "--maple-device",
+            "cpu",
+            "--maple-opt-method",
+            "lbfgs",
+            "--maple-opt-level",
+            "tight",
+            "--maple-opt-max-iter",
+            "9",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-1.234));
+    let input = fs::read_to_string(workdir.join("frame_000001").join("maple.inp")).unwrap();
+    assert!(input.contains("#model=ani2x"));
+    assert!(input.contains("#device=cpu"));
+    assert!(input.contains("#opt(method=lbfgs,level=tight,max_iter=9)"));
+    assert!(input.contains("XYZ input.xyz"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("maple_opt.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_maple_single_point_falls_back_to_input_geometry() {
+    let dir = temp_dir("cli-run-maple-sp");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0.7\n").unwrap();
+    let fake_maple = "sh -c 'echo \"Energy: -0.5\"' sh";
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "maple",
+            "--maple-bin",
+            fake_maple,
+            "--maple-task",
+            "sp",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames[0].energy_hartree, Some(-0.5));
+    assert_eq!(frames[0].atoms[0].z, 0.7);
+    assert!(workdir.join("frame_000001").join("maple.xyz").exists());
+    let input = fs::read_to_string(workdir.join("frame_000001").join("maple.inp")).unwrap();
+    assert!(input.contains("#sp"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_maple_backend_rejects_missing_energy_line() {
+    let dir = temp_dir("cli-run-maple-missing-energy");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+    let fake_maple = "sh -c 'cp input.xyz maple_opt.xyz' sh";
+
+    let output = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "maple",
+            "--maple-bin",
+            fake_maple,
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("MAPLE did not report an Energy: line"));
+    assert!(!isomers.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_run_gaussian_backend_handles_mp2_optimization() {
     let dir = temp_dir("cli-run-gaussian-mp2-opt");

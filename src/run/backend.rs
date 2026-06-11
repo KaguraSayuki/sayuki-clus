@@ -7,6 +7,7 @@ use std::path::{Component, Path, PathBuf};
 
 mod ase;
 mod gaussian;
+mod maple;
 mod mopac;
 mod openbabel;
 mod orca;
@@ -20,6 +21,7 @@ pub enum RunBackend {
     Gaussian,
     Mopac,
     Ase,
+    Maple,
     OpenBabel,
 }
 
@@ -32,6 +34,7 @@ impl RunBackend {
             Self::Gaussian => "gaussian",
             Self::Mopac => "mopac",
             Self::Ase => "ase",
+            Self::Maple => "maple",
             Self::OpenBabel => "openbabel",
         }
     }
@@ -44,9 +47,10 @@ impl RunBackend {
             "gaussian" | "g16" | "g09" => Ok(Self::Gaussian),
             "mopac" => Ok(Self::Mopac),
             "ase" => Ok(Self::Ase),
+            "maple" => Ok(Self::Maple),
             "openbabel" | "obabel" => Ok(Self::OpenBabel),
             other => Err(SayukiError::new(format!(
-                "backend expects generic, xtb, orca, gaussian, mopac, ase, or openbabel, got {}",
+                "backend expects generic, xtb, orca, gaussian, mopac, ase, maple, or openbabel, got {}",
                 other
             ))),
         }
@@ -192,6 +196,7 @@ pub(crate) fn backend_input_files(
         RunBackend::Gaussian => gaussian::input_files(options, frame, spin),
         RunBackend::Mopac => mopac::input_files(options, frame, spin),
         RunBackend::Ase => ase::input_files(options),
+        RunBackend::Maple => maple::input_files(options, frame, spin),
     }
 }
 
@@ -202,6 +207,7 @@ pub(crate) fn backend_log_failure(options: &RunOptions, log_text: &str) -> Optio
         RunBackend::Mopac => mopac::log_failure(log_text),
         RunBackend::OpenBabel => openbabel::log_failure(log_text),
         RunBackend::Ase => ase::log_failure(log_text),
+        RunBackend::Maple => maple::log_failure(log_text),
         _ => None,
     }
 }
@@ -251,6 +257,19 @@ pub(crate) fn finalize_backend_result(
             write_plain_xyz(result_path, &[result_frame])
         }
         RunBackend::Ase => Ok(()),
+        RunBackend::Maple => {
+            if maple::is_single_point(options)? {
+                let mut result_frame = fallback_frame(input_frame, "MAPLE single-point geometry");
+                result_frame.source_index = input_frame.source_index;
+                write_plain_xyz(result_path, &[result_frame])
+            } else {
+                Err(SayukiError::new(format!(
+                    "MAPLE {} job did not produce {}",
+                    maple::task_label(options)?,
+                    result_path.display()
+                )))
+            }
+        }
         _ => Ok(()),
     }
 }
@@ -333,6 +352,21 @@ pub(crate) fn resolve_run_options(options: &RunOptions) -> Result<RunOptions> {
                 resolved.energy_unit = resolved.ase_energy_unit.unwrap_or(super::EnergyUnit::Ev);
             }
         }
+        RunBackend::Maple => {
+            maple::validate_options(&resolved)?;
+            if resolved.result_xyz == "input.xyz" {
+                resolved.result_xyz = maple::default_result_xyz(&resolved)?;
+            }
+            if resolved.command_template.trim().is_empty() {
+                resolved.command_template = maple::build_command(&resolved)?;
+            }
+            if resolved.energy_regex.is_none() {
+                resolved.energy_regex = Some(maple::ENERGY_REGEX.to_string());
+            }
+            if !resolved.energy_unit_explicit {
+                resolved.energy_unit = super::EnergyUnit::Hartree;
+            }
+        }
         RunBackend::OpenBabel => {
             openbabel::validate_options(&resolved)?;
             if resolved.result_xyz == "input.xyz" {
@@ -365,6 +399,7 @@ fn combined_setup(options: &RunOptions) -> String {
         RunBackend::Gaussian => &options.gaussian_setup,
         RunBackend::Mopac => &options.mopac_setup,
         RunBackend::Ase => &options.ase_setup,
+        RunBackend::Maple => &options.maple_setup,
         RunBackend::OpenBabel => &options.openbabel_setup,
     };
     [options.command_setup.as_str(), backend_setup]

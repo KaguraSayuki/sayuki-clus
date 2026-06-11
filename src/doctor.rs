@@ -27,6 +27,7 @@ pub struct DoctorOptions {
     pub sample_options: Option<SampleOptions>,
     pub check_crest: bool,
     pub check_ase: bool,
+    pub check_maple: bool,
     pub strict: bool,
 }
 
@@ -102,9 +103,11 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
     }
 
     let mut checked_ase = false;
+    let mut checked_maple = false;
     let mut checked_crest = false;
     if let Some(run_options) = &options.run_options {
         checked_ase |= run_options.backend == RunBackend::Ase;
+        checked_maple |= run_options.backend == RunBackend::Maple;
         checks.extend(check_run_options(run_options));
     } else if options.sample_options.is_none() && options.project_path.is_none() {
         checks.extend(check_program("xtb", false));
@@ -145,6 +148,17 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                 }),
             false,
             "ase-script",
+        ));
+    }
+
+    if options.check_maple && !checked_maple {
+        checks.extend(check_program(
+            options
+                .run_options
+                .as_ref()
+                .map(|run_options| run_options.maple_bin.as_str())
+                .unwrap_or("maple"),
+            false,
         ));
     }
 
@@ -229,6 +243,9 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
                 true,
                 "ase-script",
             ));
+        }
+        RunBackend::Maple => {
+            checks.extend(check_program(&options.maple_bin, true));
         }
         RunBackend::OpenBabel => {
             checks.extend(check_program(&options.openbabel_bin, true));

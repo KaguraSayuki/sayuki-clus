@@ -205,6 +205,16 @@ pub struct RunOptions {
     pub ase_result: String,
     pub ase_energy_regex: Option<String>,
     pub ase_energy_unit: Option<EnergyUnit>,
+    pub maple_bin: String,
+    pub maple_setup: String,
+    pub maple_input: String,
+    pub maple_model: String,
+    pub maple_task: String,
+    pub maple_device: Option<String>,
+    pub maple_opt_method: Option<String>,
+    pub maple_opt_level: Option<String>,
+    pub maple_opt_max_iter: Option<usize>,
+    pub maple_args: String,
     pub openbabel_bin: String,
     pub openbabel_setup: String,
     pub openbabel_args: String,
@@ -302,6 +312,16 @@ impl Default for RunOptions {
             ase_result: "ase.xyz".to_string(),
             ase_energy_regex: None,
             ase_energy_unit: None,
+            maple_bin: "maple".to_string(),
+            maple_setup: String::new(),
+            maple_input: "maple.inp".to_string(),
+            maple_model: "ani2x".to_string(),
+            maple_task: "opt".to_string(),
+            maple_device: None,
+            maple_opt_method: None,
+            maple_opt_level: None,
+            maple_opt_max_iter: None,
+            maple_args: String::new(),
             openbabel_bin: "obabel".to_string(),
             openbabel_setup: String::new(),
             openbabel_args: String::new(),
@@ -341,6 +361,8 @@ struct WorkerSpec {
     energy_unit: EnergyUnit,
     backend: RunBackend,
     mopac_input: String,
+    maple_input: String,
+    maple_task: String,
     cpus_per_task: usize,
     omp_threads: Option<usize>,
     charge: i32,
@@ -408,7 +430,7 @@ fn spec_json_string(value: Option<&str>) -> String {
 
 fn write_worker_spec(path: impl AsRef<Path>, spec: &WorkerSpec) -> Result<()> {
     let out = format!(
-        "{{\n  \"index\":{},\n  \"command\":\"{}\",\n  \"result_xyz\":\"{}\",\n  \"energy_regex\":{},\n  \"energy_unit\":\"{}\",\n  \"backend\":\"{}\",\n  \"mopac_input\":\"{}\",\n  \"cpus_per_task\":{},\n  \"omp_threads\":{},\n  \"charge\":{},\n  \"multiplicity\":{},\n  \"uhf\":{}\n}}\n",
+        "{{\n  \"index\":{},\n  \"command\":\"{}\",\n  \"result_xyz\":\"{}\",\n  \"energy_regex\":{},\n  \"energy_unit\":\"{}\",\n  \"backend\":\"{}\",\n  \"mopac_input\":\"{}\",\n  \"maple_input\":\"{}\",\n  \"maple_task\":\"{}\",\n  \"cpus_per_task\":{},\n  \"omp_threads\":{},\n  \"charge\":{},\n  \"multiplicity\":{},\n  \"uhf\":{}\n}}\n",
         spec.index,
         json_escape(&spec.command),
         json_escape(&spec.result_xyz),
@@ -416,6 +438,8 @@ fn write_worker_spec(path: impl AsRef<Path>, spec: &WorkerSpec) -> Result<()> {
         spec.energy_unit.as_str(),
         spec.backend.as_str(),
         json_escape(&spec.mopac_input),
+        json_escape(&spec.maple_input),
+        json_escape(&spec.maple_task),
         spec.cpus_per_task,
         spec.omp_threads
             .map(|value| value.to_string())
@@ -448,6 +472,9 @@ fn read_worker_spec(path: impl AsRef<Path>) -> Result<WorkerSpec> {
     )?;
     let mopac_input =
         json_string_field(&text, "mopac_input")?.unwrap_or_else(|| "mopac.mop".into());
+    let maple_input =
+        json_string_field(&text, "maple_input")?.unwrap_or_else(|| "maple.inp".into());
+    let maple_task = json_string_field(&text, "maple_task")?.unwrap_or_else(|| "opt".into());
     let cpus_per_task = json_usize_field(&text, "cpus_per_task")?.unwrap_or(1);
     let omp_threads = json_usize_field(&text, "omp_threads")?;
     let charge = json_i32_field(&text, "charge")?.unwrap_or(0);
@@ -461,6 +488,8 @@ fn read_worker_spec(path: impl AsRef<Path>) -> Result<WorkerSpec> {
         energy_unit,
         backend,
         mopac_input,
+        maple_input,
+        maple_task,
         cpus_per_task,
         omp_threads,
         charge,
@@ -478,6 +507,8 @@ impl WorkerSpec {
             energy_unit: self.energy_unit,
             backend: self.backend.clone(),
             mopac_input: self.mopac_input.clone(),
+            maple_input: self.maple_input.clone(),
+            maple_task: self.maple_task.clone(),
             scheduler_cpus_per_task: Some(self.cpus_per_task),
             charge: Some(self.charge),
             multiplicity: Some(self.multiplicity),
@@ -986,6 +1017,8 @@ fn worker_spec_from_plan(plan: &FramePlan, options: &RunOptions) -> Result<Worke
         energy_unit: options.energy_unit,
         backend: options.backend.clone(),
         mopac_input: options.mopac_input.clone(),
+        maple_input: options.maple_input.clone(),
+        maple_task: options.maple_task.clone(),
         cpus_per_task: effective_cpus_per_task(options)?,
         omp_threads: omp_threads_for_backend(options),
         charge: plan.charge,

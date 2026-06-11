@@ -174,6 +174,26 @@ The bridge is intentionally an optimization/single-point adapter. ASE sampling
 is exposed separately through `sample --engine ase-md` so conformer generation
 does not become hidden inside the per-frame runner.
 
+## MAPLE
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.maple.xyz \
+  --backend maple \
+  --maple-bin maple \
+  --maple-model ani2x \
+  --maple-task opt \
+  --maple-device cpu
+```
+
+The MAPLE preset writes `maple.inp` beside each frame `input.xyz`, runs the
+MAPLE CLI, parses `Energy:` as Hartree, and collects `maple_opt.xyz` for
+optimization jobs. For `--maple-task sp`, it falls back to the input geometry
+as `maple.xyz` while preserving the single-point energy. Result collection is
+currently limited to `sp` and `opt`; `freq`, `ts`, `irc`, and `scan` remain
+validation targets. Use `[maple].setup` for site-specific MAPLE environments.
+
 ## ASE-MD Sampling
 
 ```bash
@@ -243,7 +263,7 @@ sayukiclus sample \
 The first implementation collects existing CREST outputs rather than
 reimplementing iMTD-GC sampling.
 
-## Deferred MLFF Backends
+## Remaining MLFF Gaps
 
-MAPLE support remains on the roadmap, but it is deferred while MAPLE is still
-in early active development. See `docs/mlff-roadmap.md`.
+Real MAPLE installation smoke tests, non-`sp`/`opt` MAPLE result collection,
+and GPU setup documentation remain on the roadmap. See `docs/mlff-roadmap.md`.

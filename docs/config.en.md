@@ -104,6 +104,7 @@ sp.toml        # high-level single points or special energy parsing
 free-energy.toml  # ORCA RRHO G/free-energy write-back and final cleanup
 crest.toml     # CREST sampling followed by clustering
 ase.toml       # ASE/MLFF bridge experiments
+maple.toml     # MAPLE CLI optimization or single-point stage
 ```
 
 This mirrors the calculation record: each file describes one reproducible
@@ -250,6 +251,7 @@ walltime = "04:00:00"
 Supported override sections include `[resources.run]`, `[resources.sample]`,
 `[resources.xtb]`, `[resources.orca]`, `[resources.gaussian]`,
 `[resources.g16]`, `[resources.mopac]`, `[resources.ase]`,
+`[resources.maple]`,
 `[resources.openbabel]`, `[resources.obabel]`, `[resources.crest]`,
 `[resources.ase-md]`, and `[resources.ase_sample]`. `run` applies only the
 override for the active `[run].backend`; `sample` applies only the override for
@@ -601,6 +603,23 @@ for common short configs or temporary overrides.
 | `sd` | `steepest_descent` | Use steepest descent. |
 | `newton` | `newton2num` | Use Newton2Num. |
 | `log` | none | Print minimization log. |
+
+### `[maple]`
+
+`[maple]` configures `run --backend maple`.
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `bin` | `maple_bin` | MAPLE executable or wrapper command. |
+| `setup` | `before_run` | Shell snippet executed before MAPLE, useful for module loads, conda/venv activation, or GPU environment variables. |
+| `input` | `input_name`, `input_file`, `inp` | Generated MAPLE input filename. |
+| `model` | none | `#model` header. |
+| `task` | `job`, `run_type` | MAPLE task: `sp`, `opt`, `freq`, `ts`, `irc`, or `scan`; result collection currently supports `sp` and `opt`. |
+| `device` | none | Optional `#device` header. |
+| `opt_method` | `method` | MAPLE optimization `method` parameter. |
+| `opt_level` | `level` | MAPLE optimization convergence `level` parameter. |
+| `opt_max_iter` | `max_iter`, `cycles` | MAPLE optimization `max_iter` parameter. |
+| `args` | `maple_args` | Raw MAPLE CLI args appended after the input file. |
 
 ### `[ase]`
 

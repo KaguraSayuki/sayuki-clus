@@ -15,7 +15,7 @@ mixing the ML stack into the README.
   design should call a Python bridge script or user-provided ASE script from
   the existing frame runner.
 
-## Why MAPLE Is Deferred But Still Belongs
+## Why MAPLE Has A Native CLI Preset
 
 - [x] MAPLE is a machine-learning-potential toolkit with a `maple` CLI and a
   Python package.
@@ -26,11 +26,13 @@ mixing the ML stack into the README.
   `#opt`, and inline or external XYZ coordinates.
 - [x] MAPLE optimization jobs produce `*_opt.xyz`; reported energies are in
   Hartree, which fits SayukiClus collection comments without unit conversion.
-- [ ] A MAPLE preset should be separate from the generic ASE bridge, because
+- [x] A MAPLE preset should be separate from the generic ASE bridge, because
   MAPLE has its own CLI, input format, output naming, model choices, and task
   controls.
-- [x] MAPLE is still in early active development, so SayukiClus should keep it
-  as a future adapter instead of freezing a CLI contract too early.
+- [x] MAPLE is still in early active development, so SayukiClus keeps the first
+  preset intentionally narrow: external CLI process, generated input files,
+  no embedded Python package, no model download, and no GPU/runtime ownership
+  inside Rust.
 
 ## Proposed CLI Shape
 
@@ -48,7 +50,7 @@ sayukiclus run \
   --jobs 8
 ```
 
-Future MAPLE preset, for MAPLE-native jobs:
+MAPLE preset, for MAPLE-native jobs:
 
 ```bash
 sayukiclus run \
@@ -96,22 +98,23 @@ generation separate from per-frame optimization while still feeding the same
 - [x] Validate a real ASE calculator script on a server with a CPU-only conda
   environment and ASE's built-in Lennard-Jones calculator.
 
-## Phase MLFF-2: Deferred MAPLE CLI Preset
+## Phase MLFF-2: MAPLE CLI Preset
 
-- [ ] Add `RunBackend::Maple`.
-- [ ] Add `[maple]` config support.
-- [ ] Generate `maple.inp` with `#model`, optional `#device`, task header, and
+- [x] Add `RunBackend::Maple`.
+- [x] Add `[maple]` config support.
+- [x] Generate `maple.inp` with `#model`, optional `#device`, task header, and
   an `XYZ input.xyz` coordinate reference.
-- [ ] Support `--maple-task` values `sp`, `opt`, `freq`, `ts`, `irc`, and
+- [x] Support `--maple-task` values `sp`, `opt`, `freq`, `ts`, `irc`, and
   `scan`, initially validating only `sp` and `opt` for collection.
-- [ ] Support optimization controls: method, level, max iterations, and
-  trajectory writing.
-- [ ] Collect `*_opt.xyz` for optimization and fall back to input geometry for
+- [x] Support optimization controls: method, level, and max iterations.
+- [ ] Collect MAPLE optimization trajectories when they become useful to the
+  normal SayukiClus pipeline.
+- [x] Collect `*_opt.xyz` for optimization and fall back to input geometry for
   single points.
-- [ ] Parse MAPLE `Energy:` lines from `run.log` as Hartree.
-- [ ] Treat missing `*_opt.xyz`, missing energy, or MAPLE traceback/error lines
+- [x] Parse MAPLE `Energy:` lines from `run.log` as Hartree.
+- [x] Treat missing `*_opt.xyz`, missing energy, or MAPLE traceback/error lines
   as failed frames.
-- [ ] Add fake-MAPLE integration tests that generate `*_opt.xyz` and an
+- [x] Add fake-MAPLE integration tests that generate `*_opt.xyz` and an
   `Energy:` line.
 
 ## Phase MLFF-3: ASE Sampling
@@ -140,13 +143,15 @@ generation separate from per-frame optimization while still feeding the same
 - [ ] Add optional real ASE importability probing to `doctor --ase`; the
   current server smoke validates importability through an explicit Python
   command and real script execution.
-- [ ] Add `doctor --maple` checks for the MAPLE executable and basic version or
-  help output.
+- [x] Add `doctor --maple` checks for the MAPLE executable.
+- [ ] Add optional real MAPLE version/help probing after validating the CLI on
+  a MAPLE installation.
 - [x] Document CPU-only conda server setup in `docs/server-validation.*`.
 - [ ] Document GPU-specific MLFF setup after a GPU target is available.
 - [ ] Run fake-backend smoke tests on the no-Rust Linux release binary.
 - [x] Run real ASE smoke tests on `sayuki`.
-- [ ] Revisit MAPLE smoke tests after the MAPLE adapter is no longer deferred.
+- [ ] Run real MAPLE CLI smoke tests on a server or workstation with MAPLE
+  installed.
 
 ## Sources
 

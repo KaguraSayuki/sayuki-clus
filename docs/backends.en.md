@@ -21,7 +21,8 @@ are mainly adapter mechanics, temporary overrides, and debugging examples.
 | High-level DFT, post-HF, TDDFT, or production single points | ORCA or Gaussian | Use `--energy-regex` when the desired energy is not the SayukiClus adapter's parsed total energy. |
 | Semiempirical legacy workflows | MOPAC | The SayukiClus MOPAC adapter treats heat of formation as kcal/mol before conversion to Hartree. |
 | Format conversion, hydrogen handling, and force-field preoptimization | Open Babel | Good preparation step, not final electronic ranking. |
-| Custom calculators, MLFF, or experimental sampling/optimization | ASE bridge or ASE-MD | User script owns the chemistry; SayukiClus owns scheduling and collection. |
+| MAPLE-native MLFF single points or optimizations | MAPLE | First CLI preset for `sp` and `opt`; real-server validation remains pending. |
+| Custom calculators, MLFF sampling, or experimental optimization scripts | ASE bridge or ASE-MD | User script owns the chemistry; SayukiClus owns scheduling and collection. |
 
 ## Generic Command
 
@@ -198,6 +199,37 @@ Use the run bridge when each input frame should be optimized or evaluated
 independently. This is the current recommended integration point for early
 MLFF calculators.
 
+## MAPLE CLI Preset
+
+`run --backend maple` is a native MAPLE CLI adapter for single-point and
+optimization jobs. SayukiClus writes `maple.inp` in each frame directory,
+references the copied `input.xyz` with `XYZ input.xyz`, runs `maple maple.inp`,
+and parses `Energy:` lines as Hartree.
+
+```bash
+sayukiclus run \
+  -i traj.xyz \
+  -o isomers.maple.xyz \
+  --backend maple \
+  --maple-model ani2x \
+  --maple-task opt \
+  --maple-device cpu \
+  --maple-opt-method lbfgs \
+  --maple-opt-level tight
+```
+
+For `--maple-task opt`, SayukiClus collects `maple_opt.xyz`. For
+`--maple-task sp`, MAPLE normally reports an energy without writing optimized
+coordinates, so SayukiClus writes the input geometry as `maple.xyz` and keeps
+the parsed Hartree energy. The CLI accepts `freq`, `ts`, `irc`, and `scan` task
+names for validation parity with MAPLE, but result collection is intentionally
+limited to `sp` and `opt` until real MAPLE smoke tests define stable output
+handling for those task types.
+
+Use `[maple].setup` for module loads, virtual environments, or GPU environment
+variables. SayukiClus does not own MAPLE installation, model downloads, Python
+packages, or GPU runtime setup.
+
 ## CREST Sampling
 
 CREST is a sampling source, not a per-frame optimizer backend.
@@ -249,7 +281,8 @@ Use ASE-MD when ASE is generating conformers rather than merely optimizing
 existing frames. The sampler script should write a multi-frame XYZ to
 `SAYUKICLUS_OUTPUT`.
 
-## Deferred Backends
+## Remaining Backend Gaps
 
-MAPLE is deferred until its interface stabilizes. Shermo and Molclus
-`gentor`/`genmer` parity are tracked separately in `Plan.md`.
+MAPLE real-server validation, MAPLE non-`sp`/`opt` collection, richer Shermo
+parity, and Molclus `gentor`/`genmer` parity are tracked separately in
+`Plan.md`.
