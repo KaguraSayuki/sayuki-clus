@@ -671,16 +671,16 @@ MOPAC preset 写 `mopac.mop`，执行 MOPAC，把 `.out` 和 `.arc` 合入 `run.
 
 MAPLE preset 会写 `maple.inp`、执行 MAPLE CLI、把 `Energy:` 按 Hartree 解
 析，优化任务收集 `maple_opt.xyz`，单点任务则把输入几何作为 fallback 写出。
-`freq`、`ts`、`irc` 和 `scan` 需要显式 `--result-xyz` / `[run].result_xyz`，
-直到真实 MAPLE 验证定下稳定默认值。多数用户应通过 `[maple]` 设置这些值；
-CLI 形式适合临时改 wrapper、model/device 或做小 smoke。
+频率任务也会把输入几何作为 fallback 写出。TS、IRC、NEB 和 PES scan 不支持
+也不规划。多数用户应通过 `[maple]` 设置这些值；CLI 形式适合临时
+改 wrapper、model/device 或做小 smoke。
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--maple-bin <COMMAND>` | `maple` | MAPLE 可执行程序或 wrapper 命令。 | 服务器上设为 module wrapper 或完整路径。 |
 | `--maple-input-name <PATH>`, `--maple-input-file` | `maple.inp` | frame 内生成的 MAPLE 输入文件名。 | 一般保持默认，除非 wrapper 要求固定名称。 |
 | `--maple-model <NAME>` | `ani2x` | 写入 MAPLE 输入的 `#model` header。 | 按元素范围选择 MAPLE 支持的模型。 |
-| `--maple-task <TASK>` | `opt` | MAPLE task header；接受 `sp`、`opt`、`freq`、`ts`、`irc`、`scan`，非 `sp`/`opt` 任务需显式结果 XYZ。 | 优化清理用 `opt`，单点 MLFF 能量用 `sp`。 |
+| `--maple-task <TASK>` | `opt` | MAPLE task header；接受 `sp`、`opt`、`freq`；其他 MAPLE 任务不支持。 | 优化清理用 `opt`，单点 MLFF 能量用 `sp`，频率检查几何交接用 `freq`。 |
 | `--maple-device <DEVICE>` | 无 | 可选 `#device` header，例如 `cpu` 或 `gpu0`。 | 共享服务器上建议显式写清。 |
 | `--maple-opt-method <M>`, `--maple-method` | MAPLE 默认 | 优化 `method` 参数。 | 想固定路线时写 `lbfgs` 等 MAPLE 方法。 |
 | `--maple-opt-level <L>`, `--maple-level` | MAPLE 默认 | 优化收敛 `level` 参数。 | 按需求设置 `tight`、`medium` 等 MAPLE level。 |

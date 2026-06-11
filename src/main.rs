@@ -87,7 +87,7 @@ fn print_run_help() {
         "\nASE BRIDGE OPTIONS:\n      --backend ase\n      --ase-python <COMMAND>  Python command used to run the bridge [default: python3]\n      --ase-script <PATH>     User ASE bridge script copied into each frame directory\n      --ase-result <PATH>     Result XYZ written by the bridge [default: ase.xyz]\n      --ase-energy-regex <REGEX> Regex extracting energy from run.log [default: ASE_ENERGY=...]\n      --ase-energy-unit <UNIT> Captured ASE energy unit [default: ev]"
     );
     println!(
-        "\nMAPLE PRESET OPTIONS:\n      --backend maple\n      --maple-bin <COMMAND>   MAPLE executable [default: maple]\n      --maple-input-name <PATH> Generated MAPLE input filename [default: maple.inp]\n      --maple-model <NAME>    MAPLE model header [default: ani2x]\n      --maple-task <TASK>     MAPLE task: sp, opt, freq, ts, irc, scan [default: opt]\n      --maple-device <DEVICE> Optional MAPLE device header, e.g. cpu or gpu0\n      --maple-opt-method <M>  Optimization method, e.g. lbfgs\n      --maple-opt-level <L>   Optimization convergence level, e.g. medium or tight\n      --maple-opt-max-iter <N> Optimization max_iter parameter\n      --maple-args <ARGS>     Extra raw MAPLE CLI arguments appended after input"
+        "\nMAPLE PRESET OPTIONS:\n      --backend maple\n      --maple-bin <COMMAND>   MAPLE executable [default: maple]\n      --maple-input-name <PATH> Generated MAPLE input filename [default: maple.inp]\n      --maple-model <NAME>    MAPLE model header [default: ani2x]\n      --maple-task <TASK>     MAPLE task: sp, opt, freq [default: opt]\n      --maple-device <DEVICE> Optional MAPLE device header, e.g. cpu or gpu0\n      --maple-opt-method <M>  Optimization method, e.g. lbfgs\n      --maple-opt-level <L>   Optimization convergence level, e.g. medium or tight\n      --maple-opt-max-iter <N> Optimization max_iter parameter\n      --maple-args <ARGS>     Extra raw MAPLE CLI arguments appended after input"
     );
     println!(
         "\nOPEN BABEL PRESET OPTIONS:\n      --backend openbabel|obabel\n      --obabel-bin <COMMAND>  Open Babel executable [default: obabel]\n      --obabel-gen3d          Pass --gen3d\n      --obabel-add-hydrogens  Pass -h\n      --obabel-delete-hydrogens Pass -d\n      --obabel-minimize       Pass --minimize\n      --obabel-ff <NAME>      Force field, e.g. MMFF94 or UFF\n      --obabel-steps <N>      Minimization steps\n      --obabel-crit <VALUE>   Minimization convergence criterion\n      --obabel-sd             Use steepest descent minimization\n      --obabel-newton         Use Newton2Num minimization\n      --obabel-log            Print minimization log\n      --obabel-args <ARGS>    Extra raw Open Babel arguments appended last"
@@ -714,10 +714,7 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                     "--uhf",
                 )?)
             }
-            "--result-xyz" => {
-                options.result_xyz = parse_value(args, &mut index, "--result-xyz")?;
-                options.result_xyz_explicit = true;
-            }
+            "--result-xyz" => options.result_xyz = parse_value(args, &mut index, "--result-xyz")?,
             "--workdir" => {
                 options.work_root = Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))
             }
@@ -1286,8 +1283,7 @@ fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 )?)
             }
             "--result-xyz" => {
-                run_options.result_xyz = parse_value(args, &mut index, "--result-xyz")?;
-                run_options.result_xyz_explicit = true;
+                run_options.result_xyz = parse_value(args, &mut index, "--result-xyz")?
             }
             "--workdir" => {
                 workdir_override = Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))

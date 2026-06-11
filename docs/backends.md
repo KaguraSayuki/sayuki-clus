@@ -190,10 +190,11 @@ sayukiclus run \
 The MAPLE preset writes `maple.inp` beside each frame `input.xyz`, runs the
 MAPLE CLI, parses `Energy:` as Hartree, and collects `maple_opt.xyz` for
 optimization jobs. For `--maple-task sp`, it falls back to the input geometry
-as `maple.xyz` while preserving the single-point energy. `freq`, `ts`, `irc`,
-and `scan` are accepted only when `--result-xyz` or `[run].result_xyz` names
-the XYZ to collect; default output naming for those tasks remains a real-MAPLE
-validation target. Use `[maple].setup` for site-specific MAPLE environments.
+as `maple.xyz` while preserving the single-point energy. For `--maple-task
+freq`, it falls back to the input geometry as `maple_freq.xyz` while preserving
+frequency output in logs. TS/IRC/NEB/PES scan collection is not supported or
+planned for the MAPLE backend. Use `[maple].setup` for site-specific MAPLE
+environments.
 
 ## ASE-MD Sampling
 
@@ -266,5 +267,5 @@ reimplementing iMTD-GC sampling.
 
 ## Remaining MLFF Gaps
 
-Real MAPLE installation smoke tests, non-`sp`/`opt` MAPLE default collection,
-and GPU setup documentation remain on the roadmap. See `docs/mlff-roadmap.md`.
+Real MAPLE installation smoke tests and GPU setup documentation remain on the
+roadmap. See `docs/mlff-roadmap.md`.

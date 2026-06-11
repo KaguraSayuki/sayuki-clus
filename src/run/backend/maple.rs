@@ -17,18 +17,15 @@ pub(super) fn task_label(options: &RunOptions) -> Result<String> {
         "sp" | "singlepoint" | "single" => Ok("sp".to_string()),
         "opt" | "optimization" | "optimisation" | "optimize" | "optimise" => Ok("opt".to_string()),
         "freq" | "frequency" | "frequencies" => Ok("freq".to_string()),
-        "ts" | "transitionstate" => Ok("ts".to_string()),
-        "irc" => Ok("irc".to_string()),
-        "scan" | "pesscan" => Ok("scan".to_string()),
         other => Err(SayukiError::new(format!(
-            "--maple-task expects sp, opt, freq, ts, irc, or scan, got {}",
+            "--maple-task expects sp, opt, or freq, got {}",
             other
         ))),
     }
 }
 
-pub(super) fn is_single_point(options: &RunOptions) -> Result<bool> {
-    Ok(task_label(options)? == "sp")
+pub(super) fn uses_input_geometry_fallback(options: &RunOptions) -> Result<bool> {
+    Ok(matches!(task_label(options)?.as_str(), "sp" | "freq"))
 }
 
 fn input_path(options: &RunOptions) -> Result<PathBuf> {
@@ -59,6 +56,10 @@ fn out_path(input: &Path) -> Result<PathBuf> {
     sibling_output(input, ".out")
 }
 
+fn freq_log_path(input: &Path) -> Result<PathBuf> {
+    sibling_output(input, "_freq.out")
+}
+
 fn opt_result_path(input: &Path) -> Result<PathBuf> {
     sibling_output(input, "_opt.xyz")
 }
@@ -67,15 +68,17 @@ fn sp_result_path(input: &Path) -> Result<PathBuf> {
     sibling_output(input, ".xyz")
 }
 
+fn freq_result_path(input: &Path) -> Result<PathBuf> {
+    sibling_output(input, "_freq.xyz")
+}
+
 pub(super) fn default_result_xyz(options: &RunOptions) -> Result<String> {
     let input = input_path(options)?;
     match task_label(options)?.as_str() {
         "sp" => Ok(sp_result_path(&input)?.to_string_lossy().to_string()),
         "opt" => Ok(opt_result_path(&input)?.to_string_lossy().to_string()),
-        task => Err(SayukiError::new(format!(
-            "--backend maple currently collects only --maple-task sp or opt; got {}",
-            task
-        ))),
+        "freq" => Ok(freq_result_path(&input)?.to_string_lossy().to_string()),
+        _ => unreachable!("task_label only returns supported MAPLE tasks"),
     }
 }
 
@@ -100,14 +103,8 @@ pub(super) fn validate_options(options: &RunOptions) -> Result<()> {
     if matches!(options.maple_opt_max_iter, Some(0)) {
         return Err(SayukiError::new("--maple-opt-max-iter must be positive"));
     }
-    match task_label(options)?.as_str() {
-        "sp" | "opt" => Ok(()),
-        _ if options.result_xyz_explicit => Ok(()),
-        task => Err(SayukiError::new(format!(
-            "--backend maple needs explicit --result-xyz or [run].result_xyz for --maple-task {}; default collection supports sp and opt",
-            task
-        ))),
-    }
+    task_label(options)?;
+    Ok(())
 }
 
 fn push_task_param(params: &mut Vec<String>, key: &str, value: Option<&String>) {
@@ -136,11 +133,8 @@ fn task_header(options: &RunOptions) -> Result<String> {
             }
         }
         "freq" => Ok("#freq".to_string()),
-        "ts" => Ok("#ts".to_string()),
-        "irc" => Ok("#irc".to_string()),
-        "scan" => Ok("#scan".to_string()),
         task => Err(SayukiError::new(format!(
-            "--maple-task expects sp, opt, freq, ts, irc, or scan, got {}",
+            "--maple-task expects sp, opt, or freq, got {}",
             task
         ))),
     }
@@ -180,13 +174,20 @@ pub(super) fn build_command(options: &RunOptions) -> Result<String> {
         command.push(' ');
         command.push_str(args);
     }
-    let out = out_path(&input)?.to_string_lossy().to_string();
+    append_cat_if_exists(&mut command, &out_path(&input)?);
+    if task_label(options)? == "freq" {
+        append_cat_if_exists(&mut command, &freq_log_path(&input)?);
+    }
+    Ok(command)
+}
+
+fn append_cat_if_exists(command: &mut String, path: &Path) {
+    let out = path.to_string_lossy().to_string();
     command.push_str(" && if test -f ");
     command.push_str(&shell_word(&out));
     command.push_str("; then cat ");
     command.push_str(&shell_word(&out));
     command.push_str("; fi");
-    Ok(command)
 }
 
 pub(super) fn log_failure(log_text: &str) -> Option<String> {

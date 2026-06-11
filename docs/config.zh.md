@@ -589,7 +589,7 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | `setup` | `before_run` | MAPLE 命令前执行的 shell 片段，适合 module load、conda/venv 激活或 GPU 环境变量。 |
 | `input` | `input_name`, `input_file`, `inp` | 生成的 MAPLE 输入文件名。 |
 | `model` | 无 | `#model` header。 |
-| `task` | `job`, `run_type` | MAPLE task：`sp`、`opt`、`freq`、`ts`、`irc` 或 `scan`；非 `sp`/`opt` 任务需设置 `[run].result_xyz`。 |
+| `task` | `job`, `run_type` | MAPLE task：`sp`、`opt` 或 `freq`；TS/IRC/scan 不支持。 |
 | `device` | 无 | 可选 `#device` header。 |
 | `opt_method` | `method` | MAPLE 优化 `method` 参数。 |
 | `opt_level` | `level` | MAPLE 优化收敛 `level` 参数。 |

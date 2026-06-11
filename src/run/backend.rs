@@ -258,8 +258,8 @@ pub(crate) fn finalize_backend_result(
         }
         RunBackend::Ase => Ok(()),
         RunBackend::Maple => {
-            if maple::is_single_point(options)? {
-                let mut result_frame = fallback_frame(input_frame, "MAPLE single-point geometry");
+            if maple::uses_input_geometry_fallback(options)? {
+                let mut result_frame = fallback_frame(input_frame, "MAPLE fallback geometry");
                 result_frame.source_index = input_frame.source_index;
                 write_plain_xyz(result_path, &[result_frame])
             } else {

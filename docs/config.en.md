@@ -614,7 +614,7 @@ for common short configs or temporary overrides.
 | `setup` | `before_run` | Shell snippet executed before MAPLE, useful for module loads, conda/venv activation, or GPU environment variables. |
 | `input` | `input_name`, `input_file`, `inp` | Generated MAPLE input filename. |
 | `model` | none | `#model` header. |
-| `task` | `job`, `run_type` | MAPLE task: `sp`, `opt`, `freq`, `ts`, `irc`, or `scan`; non-`sp`/`opt` tasks require `[run].result_xyz`. |
+| `task` | `job`, `run_type` | MAPLE task: `sp`, `opt`, or `freq`; TS/IRC/scan are not supported. |
 | `device` | none | Optional `#device` header. |
 | `opt_method` | `method` | MAPLE optimization `method` parameter. |
 | `opt_level` | `level` | MAPLE optimization convergence `level` parameter. |

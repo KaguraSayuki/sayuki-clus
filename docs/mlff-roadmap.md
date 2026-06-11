@@ -19,9 +19,10 @@ mixing the ML stack into the README.
 
 - [x] MAPLE is a machine-learning-potential toolkit with a `maple` CLI and a
   Python package.
-- [x] MAPLE supports optimization, single points, frequencies, TS/path
+- [x] MAPLE itself supports optimization, single points, frequencies, TS/path
   workflows, scans, solvation controls, constraints, GPU execution, and models
-  such as ANI, AIMNet2, MACE, and UMA.
+  such as ANI, AIMNet2, MACE, and UMA; SayukiClus only adopts `sp`, `opt`, and
+  `freq` for the MAPLE backend and does not plan TS/path/scan collection.
 - [x] MAPLE input files use header commands such as `#model`, `#device`,
   `#opt`, and inline or external XYZ coordinates.
 - [x] MAPLE optimization jobs produce `*_opt.xyz`; reported energies are in
@@ -104,16 +105,16 @@ generation separate from per-frame optimization while still feeding the same
 - [x] Add `[maple]` config support.
 - [x] Generate `maple.inp` with `#model`, optional `#device`, task header, and
   an `XYZ input.xyz` coordinate reference.
-- [x] Support `--maple-task` values `sp`, `opt`, `freq`, `ts`, `irc`, and
-  `scan`.
+- [x] Support `--maple-task` values `sp`, `opt`, and `freq`.
 - [x] Support optimization controls: method, level, and max iterations.
 - [ ] Collect MAPLE optimization trajectories when they become useful to the
   normal SayukiClus pipeline.
 - [x] Collect `*_opt.xyz` for optimization and fall back to input geometry for
   single points.
-- [x] Allow non-`sp`/`opt` tasks when the user explicitly provides
-  `--result-xyz` or `[run].result_xyz`; default output naming remains pending
-  real MAPLE validation.
+- [x] Fall back to input geometry for `freq` as `*_freq.xyz` while keeping
+  MAPLE frequency output in `run.log` / `*_freq.out`.
+- [x] Do not support or plan MAPLE TS/IRC/NEB/scan collection in SayukiClus;
+  those path/search outputs do not fit the current `run` pipeline.
 - [x] Parse MAPLE `Energy:` lines from `run.log` as Hartree.
 - [x] Treat missing `*_opt.xyz`, missing energy, or MAPLE traceback/error lines
   as failed frames.

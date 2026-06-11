@@ -302,14 +302,13 @@ debugging aids, or wrapper internals.
   `SAYUKICLUS_UHF`, and optional `SAYUKICLUS_THREADS`, then collects the
   sampler's multi-frame XYZ output.
 - `--backend maple`: first MAPLE CLI preset for per-frame optimization,
-  single-point jobs, and advanced MAPLE tasks with explicit result files. It
-  writes `maple.inp` with `#model`, optional `#device`, task headers such as
-  `#sp`, `#opt(...)`, `#freq`, `#ts`, `#irc`, or `#scan`, and `XYZ input.xyz`,
-  runs `maple maple.inp`, collects `maple_opt.xyz` for optimization, falls
-  back to the input geometry for single points, allows non-`sp`/`opt` tasks
-  only when `--result-xyz` / `[run].result_xyz` is explicit, and parses
-  `Energy:` as Hartree. It supports `[maple]`, `doctor --maple`, release smoke,
-  and fake-MAPLE tests. Real MAPLE server validation remains pending.
+  single-point jobs, and frequency checks. It writes `maple.inp` with
+  `#model`, optional `#device`, task headers `#sp`, `#opt(...)`, or `#freq`,
+  and `XYZ input.xyz`, runs `maple maple.inp`, collects `maple_opt.xyz` for
+  optimization, falls back to the input geometry for single points and
+  frequencies, and parses `Energy:` as Hartree. It supports `[maple]`,
+  `doctor --maple`, release smoke, and fake-MAPLE tests. TS/IRC/scan/NEB are
+  not supported or planned SayukiClus MAPLE backend targets.
 - Further MLFF support: keep MAPLE and ASE as external adapters. Do not embed
   Python ML packages, model inference, GPU runtime management, or model
   downloads into the Rust core.
@@ -378,9 +377,9 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 - Treat ASE/MAPLE MLFF support as external adapters. Use Python/MAPLE
   processes and work-directory files for the first implementation; do not make
   Rust own Python environments, GPU dependencies, model downloads, or native ML
-  inference. MAPLE has a first CLI preset for `sp`/`opt` and explicit-result
-  advanced tasks; real MAPLE validation, richer default task collection, and
-  GPU setup docs are still pending.
+  inference. MAPLE has a first CLI preset for `sp`/`opt`/`freq`; real MAPLE
+  validation and GPU setup docs remain pending. TS/IRC/NEB/scan support is not
+  planned.
 - Treat full Shermo parity as unfinished. SayukiClus now has a first
   independent ORCA/Gaussian RRHO/qRRHO write-back path with Grimme-style
   low-frequency entropy interpolation and gas-to-molar standard-state
