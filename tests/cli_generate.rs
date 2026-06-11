@@ -272,6 +272,44 @@ fn cli_generate_gentor_filters_auto_detected_bonds() {
 }
 
 #[test]
+fn cli_generate_gentor_filters_auto_detected_atoms() {
+    let dir = temp_dir("cli-generate-gentor-auto-atom-filter");
+    fs::write(dir.join("input.xyz"), five_atom_chain_xyz()).unwrap();
+    fs::write(
+        dir.join("gentor.toml"),
+        "[gentor]\ninput = \"input.xyz\"\noutput = \"traj.xyz\"\nauto_torsions = true\nauto_include_atoms = [4]\ncount = 1\nseed = 14\nangle_step = 180\ncollision_min_distance = 0.0\nreport = \"gentor-report.txt\"\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "--config",
+            "gentor.toml",
+            "--auto-exclude-atoms",
+            "2",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Torsions: 2-3-4-5"));
+    assert!(stdout.contains("Auto include atoms: 4"));
+    assert!(stdout.contains("Auto exclude atoms: 2"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("gentor_torsions='2-3-4-5'"));
+    assert!(traj.contains("gentor_auto_include_atoms='4'"));
+    assert!(traj.contains("gentor_auto_exclude_atoms='2'"));
+    let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
+    assert!(report.contains("auto_include_atoms: 4"));
+    assert!(report.contains("auto_exclude_atoms: 2"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_gentor_chemical_rotor_mode_skips_amide_bonds() {
     let dir = temp_dir("cli-generate-gentor-chemical-rotors");
     fs::write(dir.join("input.xyz"), amide_xyz()).unwrap();

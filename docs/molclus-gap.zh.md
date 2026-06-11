@@ -81,6 +81,7 @@ chemical 模式会跳过短中心键、直接 metal-ligand 中心键、直接 bi
 - [x] 增加第一版 chemical rotor mode，处理短键、酰胺样键和简单共轭中心键。
 - [x] 为 chemical rotor mode 增加第一版直接 metal-ligand 中心键 guard。
 - [x] 为 chemical rotor mode 增加第一版直接 biaryl 桥键 guard。
+- [x] 为自动 torsion 增加中心键和中心键原子的 include/exclude 过滤。
 - [ ] 改进复杂金属配位、SMARTS 级芳香边界和其他化学敏感情形的自动转子感知。
 - [x] 第一版 `genmer`-like 团簇装配器作为独立模块。
 - [x] 为 `genmer` 增加第一版轻量距离指纹重复装配过滤。

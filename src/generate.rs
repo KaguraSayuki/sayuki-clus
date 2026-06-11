@@ -114,6 +114,8 @@ pub struct GentorOptions {
     pub auto_torsions: bool,
     pub auto_include_bonds: Vec<BondSpec>,
     pub auto_exclude_bonds: Vec<BondSpec>,
+    pub auto_include_atoms: Vec<usize>,
+    pub auto_exclude_atoms: Vec<usize>,
     pub rotor_mode: RotorMode,
     pub count: usize,
     pub seed: u64,
@@ -134,6 +136,8 @@ impl Default for GentorOptions {
             auto_torsions: false,
             auto_include_bonds: Vec::new(),
             auto_exclude_bonds: Vec::new(),
+            auto_include_atoms: Vec::new(),
+            auto_exclude_atoms: Vec::new(),
             rotor_mode: RotorMode::Simple,
             count: 24,
             seed: 1,
@@ -172,6 +176,8 @@ pub struct GentorResult {
     pub auto_torsions: bool,
     pub auto_include_bonds: Vec<BondSpec>,
     pub auto_exclude_bonds: Vec<BondSpec>,
+    pub auto_include_atoms: Vec<usize>,
+    pub auto_exclude_atoms: Vec<usize>,
     pub rotor_mode: RotorMode,
     pub torsions: Vec<Torsion>,
     pub records: Vec<GentorFrameRecord>,
@@ -417,6 +423,47 @@ pub fn parse_bond_spec(raw: &str) -> Result<Vec<BondSpec>> {
     Ok(bonds)
 }
 
+pub fn parse_gentor_atom_spec(raw: &str) -> Result<Vec<usize>> {
+    let normalized = raw.replace([',', ';'], " ");
+    let mut atoms = Vec::new();
+    for item in normalized.split_whitespace() {
+        if let Some((start, end)) = item.split_once('-') {
+            let start = parse_one_based_atom_index(start, item)?;
+            let end = parse_one_based_atom_index(end, item)?;
+            if start > end {
+                return Err(SayukiError::new(format!(
+                    "gentor atom range expects start <= end, got {}",
+                    item
+                )));
+            }
+            atoms.extend((start - 1)..=(end - 1));
+        } else {
+            atoms.push(parse_one_based_atom_index(item, item)? - 1);
+        }
+    }
+    atoms.sort_unstable();
+    atoms.dedup();
+    if atoms.is_empty() {
+        return Err(SayukiError::new("gentor atom list is empty"));
+    }
+    Ok(atoms)
+}
+
+fn parse_one_based_atom_index(raw: &str, item: &str) -> Result<usize> {
+    let index = raw.parse::<usize>().map_err(|_| {
+        SayukiError::new(format!(
+            "gentor atom list expects positive integer atoms/ranges, got {}",
+            item
+        ))
+    })?;
+    if index == 0 {
+        return Err(SayukiError::new(
+            "gentor atom indices are 1-based and must be positive",
+        ));
+    }
+    Ok(index)
+}
+
 pub fn parse_genmer_pair_distance_spec(raw: &str) -> Result<Vec<GenmerPairDistance>> {
     let normalized = raw.replace([',', ';'], " ");
     let mut rules = Vec::new();
@@ -525,6 +572,8 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     let base = &frames[0];
     validate_bond_specs(base, &options.auto_include_bonds, "--auto-include-bonds")?;
     validate_bond_specs(base, &options.auto_exclude_bonds, "--auto-exclude-bonds")?;
+    validate_atom_indices(base, &options.auto_include_atoms, "--auto-include-atoms")?;
+    validate_atom_indices(base, &options.auto_exclude_atoms, "--auto-exclude-atoms")?;
     let bonds = infer_bonds(base);
     let torsions = resolve_gentor_torsions(base, &bonds, options)?;
     validate_torsions(base, &torsions)?;
@@ -627,6 +676,8 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         auto_torsions: options.auto_torsions,
         auto_include_bonds: options.auto_include_bonds.clone(),
         auto_exclude_bonds: options.auto_exclude_bonds.clone(),
+        auto_include_atoms: options.auto_include_atoms.clone(),
+        auto_exclude_atoms: options.auto_exclude_atoms.clone(),
         rotor_mode: options.rotor_mode,
         torsions,
         records,
@@ -689,6 +740,14 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
             "auto_exclude_bonds: {}",
             bond_list_label(&result.auto_exclude_bonds)
         ),
+        format!(
+            "auto_include_atoms: {}",
+            atom_list_label(&result.auto_include_atoms)
+        ),
+        format!(
+            "auto_exclude_atoms: {}",
+            atom_list_label(&result.auto_exclude_atoms)
+        ),
         format!("rotor_mode: {}", result.rotor_mode.as_str()),
         format!("torsions: {}", torsions),
         "frames:".to_string(),
@@ -718,6 +777,18 @@ fn bond_list_label(bonds: &[BondSpec]) -> String {
             .map(BondSpec::one_based_label)
             .collect::<Vec<_>>()
             .join(", ")
+    }
+}
+
+fn atom_list_label(atoms: &[usize]) -> String {
+    if atoms.is_empty() {
+        "off".to_string()
+    } else {
+        atoms
+            .iter()
+            .map(|atom| (atom + 1).to_string())
+            .collect::<Vec<_>>()
+            .join(",")
     }
 }
 
@@ -1702,10 +1773,25 @@ fn auto_torsion_passes_bond_filters(torsion: &Torsion, options: &GentorOptions) 
     {
         return false;
     }
-    !options
+    if options
         .auto_exclude_bonds
         .iter()
         .any(|bond| bond == &central_bond)
+    {
+        return false;
+    }
+    if !options.auto_include_atoms.is_empty()
+        && !central_bond
+            .atoms
+            .iter()
+            .any(|atom| options.auto_include_atoms.contains(atom))
+    {
+        return false;
+    }
+    !central_bond
+        .atoms
+        .iter()
+        .any(|atom| options.auto_exclude_atoms.contains(atom))
 }
 
 pub fn detect_rotatable_torsions(frame: &Frame) -> Result<Vec<Torsion>> {
@@ -2001,6 +2087,20 @@ fn validate_bond_specs(frame: &Frame, bonds: &[BondSpec], label: &str) -> Result
     Ok(())
 }
 
+fn validate_atom_indices(frame: &Frame, atoms: &[usize], label: &str) -> Result<()> {
+    for index in atoms {
+        if *index >= frame.atoms.len() {
+            return Err(SayukiError::new(format!(
+                "{} references atom {}, but input has only {} atom(s)",
+                label,
+                index + 1,
+                frame.atoms.len()
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn angle_bins(angle_step_deg: f64) -> Result<usize> {
     if !angle_step_deg.is_finite() || angle_step_deg <= 0.0 || angle_step_deg > 360.0 {
         return Err(SayukiError::new(
@@ -2076,8 +2176,24 @@ fn gentor_comment(
                 .join(",")
         )
     };
+    let include_atoms_comment = if options.auto_include_atoms.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_include_atoms='{}'",
+            atom_list_label(&options.auto_include_atoms)
+        )
+    };
+    let exclude_atoms_comment = if options.auto_exclude_atoms.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_auto_exclude_atoms='{}'",
+            atom_list_label(&options.auto_exclude_atoms)
+        )
+    };
     format!(
-        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}{}{}",
+        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -2089,6 +2205,8 @@ fn gentor_comment(
         dedup_comment,
         include_comment,
         exclude_comment,
+        include_atoms_comment,
+        exclude_atoms_comment,
         original_comment
     )
 }
@@ -2534,6 +2652,14 @@ mod tests {
     }
 
     #[test]
+    fn parses_gentor_atom_specs() {
+        assert_eq!(parse_gentor_atom_spec("3,1-2").unwrap(), [0, 1, 2]);
+        assert!(parse_gentor_atom_spec("").is_err());
+        assert!(parse_gentor_atom_spec("0").is_err());
+        assert!(parse_gentor_atom_spec("4-2").is_err());
+    }
+
+    #[test]
     fn parses_genmer_pair_distance_specs() {
         let rules = parse_genmer_pair_distance_spec("2-1:3.5, 3_3=1.2").unwrap();
         assert_eq!(rules.len(), 2);
@@ -2715,6 +2841,8 @@ mod tests {
             auto_torsions: false,
             auto_include_bonds: Vec::new(),
             auto_exclude_bonds: Vec::new(),
+            auto_include_atoms: Vec::new(),
+            auto_exclude_atoms: Vec::new(),
             rotor_mode: RotorMode::Simple,
             count: 3,
             seed: 42,
@@ -2792,6 +2920,8 @@ mod tests {
             auto_torsions: true,
             auto_include_bonds: Vec::new(),
             auto_exclude_bonds: Vec::new(),
+            auto_include_atoms: Vec::new(),
+            auto_exclude_atoms: Vec::new(),
             rotor_mode: RotorMode::Simple,
             count: 2,
             seed: 11,
@@ -2860,6 +2990,42 @@ mod tests {
         );
         let exclude_text = fs::read_to_string(&output).unwrap();
         assert!(exclude_text.contains("gentor_auto_exclude_bonds='2-3'"));
+
+        let include_atom_options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            auto_torsions: true,
+            auto_include_atoms: parse_gentor_atom_spec("4").unwrap(),
+            count: 1,
+            seed: 5,
+            angle_step_deg: 180.0,
+            collision_min_distance: 0.0,
+            max_attempts: Some(10),
+            ..GentorOptions::default()
+        };
+        let include_atom_result = run_gentor(&include_atom_options).unwrap();
+        assert_eq!(include_atom_result.torsions.len(), 1);
+        assert_eq!(include_atom_result.torsions[0].one_based_label(), "2-3-4-5");
+        let include_atom_text = fs::read_to_string(&output).unwrap();
+        assert!(include_atom_text.contains("gentor_auto_include_atoms='4'"));
+
+        let exclude_atom_options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            auto_torsions: true,
+            auto_exclude_atoms: parse_gentor_atom_spec("2").unwrap(),
+            count: 1,
+            seed: 6,
+            angle_step_deg: 180.0,
+            collision_min_distance: 0.0,
+            max_attempts: Some(10),
+            ..GentorOptions::default()
+        };
+        let exclude_atom_result = run_gentor(&exclude_atom_options).unwrap();
+        assert_eq!(exclude_atom_result.torsions.len(), 1);
+        assert_eq!(exclude_atom_result.torsions[0].one_based_label(), "2-3-4-5");
+        let exclude_atom_text = fs::read_to_string(&output).unwrap();
+        assert!(exclude_atom_text.contains("gentor_auto_exclude_atoms='2'"));
 
         let _ = fs::remove_file(input);
         let _ = fs::remove_file(output);

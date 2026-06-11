@@ -260,6 +260,8 @@ sayukiclus stage collect gaussian-optfreq
     aryl-hetero 和 aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。
   - [x] 自动 torsion 中心键 include/exclude 过滤：`--auto-include-bonds` /
     `--auto-exclude-bonds` 和 `[gentor]` 对应配置。
+  - [x] 第一版自动 torsion 原子 include/exclude 过滤：`--auto-include-atoms` /
+    `--auto-exclude-atoms` 和 `[gentor]` 对应配置，按中心键触碰的原子筛选。
 - [ ] `genmer` 主体/客体、放置区域、片段数量约束。
   - [x] 第一版 `--fixed-fragment` / `host_fragment`：固定一个 1-based
     fragment type 的单个 copy，其余片段围绕该主体质心随机放置。

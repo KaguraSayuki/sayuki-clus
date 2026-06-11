@@ -4,9 +4,9 @@ use sayuki_clus::doctor::{
 };
 use sayuki_clus::generate::{
     genmer_report_text, gentor_report_text, parse_bond_spec, parse_genmer_fixed_fragment_spec,
-    parse_genmer_pair_distance_spec, parse_genmer_placement_center_spec, parse_torsion_spec,
-    run_genmer, run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions,
-    RotorMode,
+    parse_genmer_pair_distance_spec, parse_genmer_placement_center_spec, parse_gentor_atom_spec,
+    parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions,
+    GentorOptions, RotorMode,
 };
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
@@ -159,7 +159,7 @@ fn print_generate_help() {
 
 fn print_gentor_help() {
     println!(
-        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[gentor] config before CLI overrides\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --auto-include-bonds <A-B>  Keep only these 1-based central bonds from auto torsion detection\n      --auto-exclude-bonds <A-B>  Drop these 1-based central bonds from auto torsion detection\n      --rotor-mode <MODE>         Auto torsion mode: simple or chemical [default: simple]\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicates within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[gentor] config before CLI overrides\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --auto-include-bonds <A-B>  Keep only these 1-based central bonds from auto torsion detection\n      --auto-exclude-bonds <A-B>  Drop these 1-based central bonds from auto torsion detection\n      --auto-include-atoms <LIST> Keep auto torsions whose central bond touches these atoms\n      --auto-exclude-atoms <LIST> Drop auto torsions whose central bond touches these atoms\n      --rotor-mode <MODE>         Auto torsion mode: simple or chemical [default: simple]\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicates within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -1977,6 +1977,22 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
                     parse_bond_spec(&parse_value(args, &mut index, "--auto-exclude-bonds")?)?;
                 options.auto_exclude_bonds.append(&mut bonds);
             }
+            "--auto-include-atoms" | "--include-atoms" | "--auto-only-atoms" => {
+                let mut atoms = parse_gentor_atom_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--auto-include-atoms",
+                )?)?;
+                options.auto_include_atoms.append(&mut atoms);
+            }
+            "--auto-exclude-atoms" | "--exclude-atoms" | "--auto-skip-atoms" | "--freeze-atoms" => {
+                let mut atoms = parse_gentor_atom_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--auto-exclude-atoms",
+                )?)?;
+                options.auto_exclude_atoms.append(&mut atoms);
+            }
             "--rotor-mode" | "--auto-torsion-mode" | "--rotor-perception" => {
                 options.rotor_mode =
                     parse_rotor_mode(&parse_value(args, &mut index, "--rotor-mode")?)?
@@ -2934,6 +2950,14 @@ fn cmd_script(args: &[String]) -> Result<()> {
     }
 }
 
+fn format_one_based_atoms(atoms: &[usize]) -> String {
+    atoms
+        .iter()
+        .map(|atom| (atom + 1).to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn cmd_generate(args: &[String]) -> Result<()> {
     let (command, quiet) = parse_generate_args(args)?;
     match command {
@@ -2975,6 +2999,18 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                             .map(|bond| bond.one_based_label())
                             .collect::<Vec<_>>()
                             .join(", ")
+                    );
+                }
+                if !result.auto_include_atoms.is_empty() {
+                    println!(
+                        "Auto include atoms: {}",
+                        format_one_based_atoms(&result.auto_include_atoms)
+                    );
+                }
+                if !result.auto_exclude_atoms.is_empty() {
+                    println!(
+                        "Auto exclude atoms: {}",
+                        format_one_based_atoms(&result.auto_exclude_atoms)
                     );
                 }
                 println!("Rotor mode: {}", result.rotor_mode.as_str());

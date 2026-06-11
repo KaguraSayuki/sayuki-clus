@@ -199,8 +199,10 @@ debugging aids, or wrapper internals.
   direct metal-ligand central bonds, direct biaryl bridges, and first-pass
   aryl-hetero / aryl-vinyl aromatic boundary bonds while retaining aryl-alkyl
   single bonds.
-  `--auto-include-bonds` and `--auto-exclude-bonds` filter auto-detected
-  central bonds without affecting explicit `--torsion` entries. Complex metal
+  `--auto-include-bonds` / `--auto-exclude-bonds` and
+  `--auto-include-atoms` / `--auto-exclude-atoms` filter auto-detected central
+  bonds without affecting explicit `--torsion` entries; atom filters match
+  central bonds that touch selected 1-based atoms/ranges. Complex metal
   coordination, SMARTS-level aromatic perception, and other rotor edge cases
   remain deferred.
 - `sayukiclus generate genmer`: first standalone Molclus `genmer`-like
@@ -383,9 +385,10 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   The explicit/auto simple `generate gentor` path exists with optional chemical
   rotor filtering, first-pass metal-ligand/aromatic boundary guards, and
   optional light duplicate filtering, plus include/exclude filters for
-  auto-detected central bonds; a first `genmer` assembler exists with optional
-  light assembly duplicate filtering, one- or multi-fragment fixed-host
-  placement, explicit placement centers, and shell-radius placement plus first
+  auto-detected central bonds and central-bond atoms; a first `genmer`
+  assembler exists with optional light assembly duplicate filtering, one- or
+  multi-fragment fixed-host placement, explicit placement centers, and
+  shell-radius placement plus first
   host/guest and fragment-pair nearest-distance windows. It also has a first
   fragment-type-aware assembly dedup mode.
   Complex metal coordination / SMARTS-level rotor edge cases, richer genmer

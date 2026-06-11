@@ -34,7 +34,7 @@ guard 和轻量距离指纹去重；后续仍按本文件边界推进复杂配�
 - [x] 简单自动 torsion 识别：`--auto-torsions`。
 - [x] 自动 torsion 模式：`--rotor-mode simple|chemical`。
 - [x] 每个 torsion 的角度步长
-- [ ] 原子冻结/排除列表
+- [x] 第一版自动 torsion 原子 include/exclude 列表：按中心键触碰的原子筛选。
 - [x] 最大 frame 数
 - [x] 随机 seed
 - [x] 碰撞阈值
@@ -69,6 +69,8 @@ sayukiclus generate gentor \
 - [x] 自动识别简单非环可旋转键。
 - [x] 自动 torsion 中心键手动筛选：`--auto-include-bonds` /
   `--auto-exclude-bonds` 可保留或排除指定 `A-B` 中心键。
+- [x] 自动 torsion 原子手动筛选：`--auto-include-atoms` /
+  `--auto-exclude-atoms` 可按中心键触碰的 1-based 原子/范围保留或排除。
 - [x] 第一版 chemical 模式跳过短中心键、酰胺样 C-N 键和简单共轭桥键。
 - [x] 第一版芳香边界 guard：chemical 模式跳过直接 biaryl 桥键、
   aryl-hetero 和 aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。

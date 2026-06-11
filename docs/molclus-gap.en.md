@@ -94,6 +94,8 @@ Planned:
   conjugated central bonds.
 - [x] Add first direct metal-ligand central-bond guard to chemical rotor mode.
 - [x] Add first direct biaryl bridge guard to chemical rotor mode.
+- [x] Add automatic torsion include/exclude filters for central bonds and
+  central-bond atoms.
 - [ ] Improve automatic rotor perception for complex coordination,
   SMARTS-level aromatic edges, and other chemically sensitive cases.
 - [x] Implement a first `genmer`-like cluster assembler as an independent
