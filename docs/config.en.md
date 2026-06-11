@@ -261,6 +261,56 @@ If `[resources].cores_per_job = 8` and a legacy key such as `[orca].pal = 4`
 are both present with different values, SayukiClus fails with a configuration
 error. Either use `[resources]` only or keep advanced backend overrides equal.
 
+### `[generate]`, `[gentor]`, And `[genmer]`
+
+These sections configure `sayukiclus generate gentor --config ...` and
+`sayukiclus generate genmer --config ...`. In project files, stages can use
+`command = "generate gentor"` or `command = "generate genmer"`; `doctor
+--project` recognizes generator outputs as earlier-stage products for
+downstream stages.
+
+`[generate]` is a shared default layer for both generators:
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `output` | `output_path` | Default generated multi-frame XYZ. |
+| `report` | `report_output`, `report_path` | Default generator report. |
+| `count` | `frames`, `n` | Default accepted frame count. |
+| `seed` | none | Default random seed. |
+| `dry_run` | `dry-run` | Plan only without writing files. |
+
+`[gentor]` configures torsion generation:
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `input` | `input_path` | Single-frame starting XYZ. |
+| `output` | `output_path` | Output `traj.xyz`. |
+| `report` | `report_output`, `report_path` | gentor report. |
+| `torsions` | `torsion` | String or array, for example `["1-2-3-4"]`. |
+| `auto_torsions` | `auto_torsion`, `auto`, `detect_torsions` | Detect simple non-ring torsions. |
+| `rotor_mode` | `auto_torsion_mode`, `rotor_perception` | `simple` or `chemical`. |
+| `count` | `frames`, `n` | Accepted frame count. |
+| `seed` | none | Random seed. |
+| `angle_step` | `step`, `grid` | Torsion grid step. |
+| `collision_min_distance` | `collision`, `min_distance` | Nonbonded collision threshold. |
+| `dedup_thresh` | `dedup_threshold`, `fingerprint_thresh`, `fingerprint_threshold` | Light distance-fingerprint deduplication threshold. |
+| `max_attempts` | `attempts` | Maximum random attempts. |
+
+`[genmer]` configures fragment assembly:
+
+| Key | Aliases | Meaning |
+| --- | --- | --- |
+| `fragments` | `fragment`, `frag` | Fragment XYZ string or array. |
+| `copies` | `copy`, `fragment_copies` | Copies for each fragment; length must match `fragments`. |
+| `output` | `output_path` | Output `traj.xyz`. |
+| `report` | `report_output`, `report_path` | genmer report. |
+| `count` | `frames`, `n` | Accepted assembly count. |
+| `seed` | none | Random seed. |
+| `box_size` | `box` | Random placement cube side length. |
+| `min_distance` | `min_dist`, `collision_min_distance`, `collision` | Minimum inter-fragment distance. |
+| `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | Light distance-fingerprint deduplication threshold. |
+| `max_attempts` | `attempts` | Maximum random attempts. |
+
 ### `[run]`
 
 Controls `sayukiclus run` and `workflow --source run`.

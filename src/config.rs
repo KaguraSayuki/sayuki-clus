@@ -1,3 +1,6 @@
+use crate::generate::{
+    parse_torsion_spec, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
+};
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_isostat_mode, IsostatOptions, TopologyMode,
 };
@@ -681,6 +684,185 @@ impl SayukiConfig {
         Ok(())
     }
 
+    pub fn apply_gentor(&self, options: &mut GentorOptions) -> Result<()> {
+        if let Some(value) = self.path("generate", &["output", "output_path"])? {
+            options.output_path = value;
+        }
+        if let Some(value) = self.path("generate", &["report", "report_output", "report_path"])? {
+            options.report_path = Some(value);
+        }
+        if let Some(value) = self.usize("generate", &["count", "frames", "n"])? {
+            options.count = value;
+        }
+        if let Some(value) = self.usize("generate", &["seed"])? {
+            options.seed = value as u64;
+        }
+        if let Some(value) = self.bool("generate", &["dry_run", "dry-run"])? {
+            options.dry_run = value;
+        }
+
+        if let Some(value) = self.path("gentor", &["input", "input_path"])? {
+            options.input_path = value;
+        }
+        if let Some(value) = self.path("gentor", &["output", "output_path"])? {
+            options.output_path = value;
+        }
+        if let Some(value) = self.path("gentor", &["report", "report_output", "report_path"])? {
+            options.report_path = Some(value);
+        }
+        if let Some(values) = self.string_list("gentor", &["torsion", "torsions"])? {
+            let mut torsions = Vec::new();
+            for value in values {
+                torsions.append(&mut parse_torsion_spec(&value)?);
+            }
+            options.torsions = torsions;
+        }
+        if let Some(value) = self.bool(
+            "gentor",
+            &["auto_torsions", "auto_torsion", "auto", "detect_torsions"],
+        )? {
+            options.auto_torsions = value;
+        }
+        if let Some(value) = self.string(
+            "gentor",
+            &["rotor_mode", "auto_torsion_mode", "rotor_perception"],
+        )? {
+            options.rotor_mode = parse_config_rotor_mode(&value)?;
+        }
+        if let Some(value) = self.usize("gentor", &["count", "frames", "n"])? {
+            options.count = value;
+        }
+        if let Some(value) = self.usize("gentor", &["seed"])? {
+            options.seed = value as u64;
+        }
+        if let Some(value) = self.f64("gentor", &["angle_step", "step", "grid"])? {
+            options.angle_step_deg = value;
+        }
+        if let Some(value) = self.f64(
+            "gentor",
+            &["collision_min_distance", "collision", "min_distance"],
+        )? {
+            options.collision_min_distance = value;
+        }
+        if let Some(value) = self.f64(
+            "gentor",
+            &[
+                "dedup_thresh",
+                "dedup_threshold",
+                "fingerprint_thresh",
+                "fingerprint_threshold",
+            ],
+        )? {
+            options.dedup_threshold = Some(value);
+        }
+        if let Some(value) = self.usize("gentor", &["max_attempts", "attempts"])? {
+            options.max_attempts = Some(value);
+        }
+        if let Some(value) = self.bool("gentor", &["dry_run", "dry-run"])? {
+            options.dry_run = value;
+        }
+        Ok(())
+    }
+
+    pub fn apply_genmer(&self, options: &mut GenmerOptions) -> Result<()> {
+        if let Some(value) = self.path("generate", &["output", "output_path"])? {
+            options.output_path = value;
+        }
+        if let Some(value) = self.path("generate", &["report", "report_output", "report_path"])? {
+            options.report_path = Some(value);
+        }
+        if let Some(value) = self.usize("generate", &["count", "frames", "n"])? {
+            options.count = value;
+        }
+        if let Some(value) = self.usize("generate", &["seed"])? {
+            options.seed = value as u64;
+        }
+        if let Some(value) = self.bool("generate", &["dry_run", "dry-run"])? {
+            options.dry_run = value;
+        }
+
+        if let Some(value) = self.path("genmer", &["output", "output_path"])? {
+            options.output_path = value;
+        }
+        if let Some(value) = self.path("genmer", &["report", "report_output", "report_path"])? {
+            options.report_path = Some(value);
+        }
+        if let Some(fragment_paths) =
+            self.string_list("genmer", &["fragments", "fragment", "frag"])?
+        {
+            let copies = self
+                .string_list("genmer", &["copies", "copy", "fragment_copies"])?
+                .unwrap_or_default();
+            if !copies.is_empty() && copies.len() != fragment_paths.len() {
+                return Err(SayukiError::new(format!(
+                    "[genmer].copies has {} value(s), but [genmer].fragments has {}",
+                    copies.len(),
+                    fragment_paths.len()
+                )));
+            }
+            options.fragments = fragment_paths
+                .iter()
+                .enumerate()
+                .map(|(idx, path)| {
+                    let copy_count = copies
+                        .get(idx)
+                        .map(|raw| {
+                            raw.parse::<usize>().map_err(|_| {
+                                SayukiError::new(format!(
+                                    "[genmer].copies expects positive integers, got {}",
+                                    raw
+                                ))
+                            })
+                        })
+                        .transpose()?
+                        .unwrap_or(1);
+                    Ok(GenmerFragment {
+                        path: PathBuf::from(path),
+                        copies: copy_count,
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
+        }
+        if let Some(value) = self.usize("genmer", &["count", "frames", "n"])? {
+            options.count = value;
+        }
+        if let Some(value) = self.usize("genmer", &["seed"])? {
+            options.seed = value as u64;
+        }
+        if let Some(value) = self.f64("genmer", &["box_size", "box"])? {
+            options.box_size = value;
+        }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "min_distance",
+                "min_dist",
+                "collision_min_distance",
+                "collision",
+            ],
+        )? {
+            options.min_distance = value;
+        }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "dedup_thresh",
+                "dedup_threshold",
+                "duplicate_thresh",
+                "duplicate_threshold",
+            ],
+        )? {
+            options.dedup_threshold = Some(value);
+        }
+        if let Some(value) = self.usize("genmer", &["max_attempts", "attempts"])? {
+            options.max_attempts = Some(value);
+        }
+        if let Some(value) = self.bool("genmer", &["dry_run", "dry-run"])? {
+            options.dry_run = value;
+        }
+        Ok(())
+    }
+
     pub fn apply_isostat(&self, options: &mut IsostatOptions) -> Result<()> {
         if let Some(value) = self.string("isostat", &["mode"])? {
             options.mode = parse_isostat_mode(&value)?;
@@ -1136,6 +1318,17 @@ fn parse_topology_mode(raw: &str) -> Result<TopologyMode> {
         "filter" | "on" | "true" | "yes" => Ok(TopologyMode::Filter),
         other => Err(SayukiError::new(format!(
             "topology mode expects off or filter, got {}",
+            other
+        ))),
+    }
+}
+
+fn parse_config_rotor_mode(raw: &str) -> Result<RotorMode> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "simple" | "legacy" | "loose" => Ok(RotorMode::Simple),
+        "chemical" | "chem" | "strict" => Ok(RotorMode::Chemical),
+        other => Err(SayukiError::new(format!(
+            "rotor_mode expects simple or chemical, got {}",
             other
         ))),
     }

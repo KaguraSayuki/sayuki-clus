@@ -157,13 +157,13 @@ fn print_generate_help() {
 
 fn print_gentor_help() {
     println!(
-        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --rotor-mode <MODE>         Auto torsion mode: simple or chemical [default: simple]\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicates within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate gentor [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[gentor] config before CLI overrides\n  -i, --input <PATH>              Input single-frame XYZ [default: input.xyz]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --torsion <A-B-C-D>         1-based torsion; repeat or pass comma-separated entries\n      --auto-torsions             Detect simple non-ring rotatable bonds from the input geometry\n      --rotor-mode <MODE>         Auto torsion mode: simple or chemical [default: simple]\n      --count <N>                 Number of accepted frames to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --angle-step <DEG>          Torsion grid step; must divide 360 [default: 60]\n      --collision-min-distance <A> Reject nonbonded contacts below this distance [default: 0.75]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicates within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write a generator report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
 fn print_genmer_help() {
     println!(
-        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -1861,6 +1861,9 @@ enum GenerateCommand {
 
 fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> {
     let mut options = GentorOptions::default();
+    if let Some(config) = load_config_arg(args)? {
+        config.apply_gentor(&mut options)?;
+    }
     let mut quiet = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -1868,6 +1871,9 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
             "-h" | "--help" => {
                 print_gentor_help();
                 std::process::exit(0);
+            }
+            "--config" => {
+                parse_value(args, &mut index, "--config")?;
             }
             "-i" | "--input" => {
                 options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
@@ -1941,6 +1947,9 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
 
 fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> {
     let mut options = GenmerOptions::default();
+    if let Some(config) = load_config_arg(args)? {
+        config.apply_genmer(&mut options)?;
+    }
     let mut quiet = false;
     let mut index = 0usize;
     while index < args.len() {
@@ -1948,6 +1957,9 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
             "-h" | "--help" => {
                 print_genmer_help();
                 std::process::exit(0);
+            }
+            "--config" => {
+                parse_value(args, &mut index, "--config")?;
             }
             "--fragment" | "--frag" => {
                 options.fragments.push(GenmerFragment {
@@ -2561,6 +2573,25 @@ fn run_project_stage(stage: &ProjectStage, action: StageAction, retry_failed: bo
                 args.push("--dry-run".to_string());
             }
             cmd_isostat(&args)
+        }
+        ["generate", subcommand] => {
+            if matches!(
+                action,
+                StageAction::Submit
+                    | StageAction::Collect
+                    | StageAction::Failed
+                    | StageAction::Retry
+            ) {
+                return Err(SayukiError::new(format!(
+                    "stage {} uses {}; this action only applies to workflow run stages",
+                    stage.name, stage.command
+                )));
+            }
+            let mut args = vec![(*subcommand).to_string(), "--config".to_string(), config];
+            if action == StageAction::DryRun {
+                args.push("--dry-run".to_string());
+            }
+            cmd_generate(&args)
         }
         _ => Err(SayukiError::new(format!(
             "stage {} has unsupported command '{}'",
@@ -3719,6 +3750,9 @@ fn project_stage_doctor_checks(
             check_project_thermo_stage(root, stage, config, produced, outputs, checks)
         }
         ["isostat"] => check_project_isostat_stage(root, stage, config, produced, outputs, checks),
+        ["generate", subcommand] => {
+            check_project_generate_stage(root, stage, subcommand, config, produced, outputs, checks)
+        }
         _ => {
             checks.push(doctor_check(
                 CheckStatus::Fail,
@@ -3728,6 +3762,93 @@ fn project_stage_doctor_checks(
             Ok(())
         }
     }
+}
+
+fn check_project_generate_stage(
+    root: &Path,
+    stage: &ProjectStage,
+    subcommand: &str,
+    config: &SayukiConfig,
+    produced: &BTreeSet<PathBuf>,
+    outputs: &mut Vec<PathBuf>,
+    checks: &mut Vec<DoctorCheck>,
+) -> Result<()> {
+    match subcommand {
+        "gentor" | "torsion" | "torsions" => {
+            let mut options = GentorOptions::default();
+            config.apply_gentor(&mut options)?;
+            check_project_input(
+                root,
+                stage,
+                "gentor input",
+                &options.input_path,
+                produced,
+                checks,
+            );
+            if options.torsions.is_empty() && !options.auto_torsions {
+                checks.push(doctor_check(
+                    CheckStatus::Fail,
+                    stage_check_name(stage),
+                    "gentor needs [gentor].torsions or auto_torsions = true",
+                ));
+            } else {
+                checks.push(doctor_check(
+                    CheckStatus::Ok,
+                    stage_check_name(stage),
+                    "gentor torsion source is configured",
+                ));
+            }
+            add_project_output(
+                root,
+                stage,
+                "generator_output",
+                options.output_path,
+                outputs,
+                checks,
+            );
+            if let Some(path) = options.report_path {
+                add_project_output(root, stage, "generator_report", path, outputs, checks);
+            }
+        }
+        "genmer" | "cluster" | "assemble" => {
+            let mut options = GenmerOptions::default();
+            config.apply_genmer(&mut options)?;
+            if options.fragments.is_empty() {
+                checks.push(doctor_check(
+                    CheckStatus::Fail,
+                    stage_check_name(stage),
+                    "genmer needs at least one [genmer].fragments entry",
+                ));
+            }
+            for (idx, fragment) in options.fragments.iter().enumerate() {
+                check_project_input(
+                    root,
+                    stage,
+                    &format!("genmer fragment {}", idx + 1),
+                    &fragment.path,
+                    produced,
+                    checks,
+                );
+            }
+            add_project_output(
+                root,
+                stage,
+                "generator_output",
+                options.output_path,
+                outputs,
+                checks,
+            );
+            if let Some(path) = options.report_path {
+                add_project_output(root, stage, "generator_report", path, outputs, checks);
+            }
+        }
+        other => checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            format!("unsupported generate subcommand '{}'", other),
+        )),
+    }
+    Ok(())
 }
 
 fn check_project_workflow_stage(

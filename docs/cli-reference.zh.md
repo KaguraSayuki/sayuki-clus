@@ -92,7 +92,7 @@ quick 项目的第一阶段是 `00-crest-xtb.toml`。
 ## `stage`
 
 `stage` 是项目级遥控器。它读取 `sayuki.project.toml` 的 `[stage.*]`，再调用现
-有的 `workflow`、`thermo` 或 `isostat`，不复制底层执行逻辑。
+有的 `generate`、`workflow`、`thermo` 或 `isostat`，不复制底层执行逻辑。
 
 ```bash
 sayukiclus stage list
@@ -227,7 +227,9 @@ SAYUKICLUS_SKIP_DOCTOR=1 ./run-sayuki.sh --dry-run
 小型 Molclus 风格扭转构象生成器，支持用户显式给出的 torsion 列表，也支持
 opt-in 的自动 torsion 识别。`genmer` 是第一版 Molclus 风格片段/团簇种子装配器。
 这些 generator 不会调用 xTB、ORCA、Gaussian、CREST 或 ASE；生成的 `traj.xyz`
-后续交给 `run` 或 `workflow --source run`。
+后续交给 `run` 或 `workflow --source run`。两个子命令都支持 `--config`，也可以
+作为项目 stage 使用，例如 `command = "generate gentor"`；下游 `workflow` 或
+`isostat` stage 可直接读取它写出的 `traj.xyz`。
 
 ```bash
 sayukiclus generate gentor \
@@ -253,6 +255,7 @@ sayukiclus generate gentor \
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
+| `--config <PATH>` | 无 | 先加载 `[generate]` 和 `[gentor]` 配置，再用 CLI 覆盖。 | 把 generator 作为项目 stage 或可复现任务文件。 |
 | `-i`, `--input <PATH>` | `input.xyz` | 单帧起始结构。 | 使用原子顺序已经整理好的大致合理 3D 结构。 |
 | `-o`, `--output <PATH>` | `traj.xyz` | 生成的 multi-frame XYZ。 | 交给 `run`、xTB 预筛或其他 workflow 阶段。 |
 | `--torsion <A-B-C-D>`, `--torsions` | 未设置 `--auto-torsions` 时必填 | 显式 1-based torsion；可重复，也可传逗号分隔列表。 | 从 Molclus/gentor 教程或自己的化学判断列出关键转子。 |
@@ -288,6 +291,7 @@ sayukiclus generate genmer \
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
+| `--config <PATH>` | 无 | 先加载 `[generate]` 和 `[genmer]` 配置，再用 CLI 覆盖。 | 把片段装配作为项目 stage 或可复现任务文件。 |
 | `--fragment <PATH>`, `--frag` | 必填 | 单帧 fragment XYZ；可重复传入多个片段类型。 | 用已经整理好原子顺序的片段。 |
 | `--copies <N>`, `--fragment-count` | 最近一个 fragment 默认为 `1` | 前一个 `--fragment` 的复制数量。 | 多组分体系中紧跟在对应 fragment 后使用，避免歧义。 |
 | `-o`, `--output <PATH>` | `traj.xyz` | 生成的 multi-frame assembly XYZ。 | 交给 xTB 预筛或其他 cleanup 阶段。 |

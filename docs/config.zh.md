@@ -242,6 +242,55 @@ array 任务生效。
 数值不同，SayukiClus 会直接报错。要么只写 `[resources]`，要么把旧字段作为高
 级覆盖并保持数值一致。
 
+### `[generate]`、`[gentor]`、`[genmer]`
+
+控制 `sayukiclus generate gentor --config ...` 和
+`sayukiclus generate genmer --config ...`。项目文件中的 stage 可以写
+`command = "generate gentor"` 或 `command = "generate genmer"`，`doctor --project`
+会把 generator 输出识别为后续 stage 的前序产物。
+
+`[generate]` 是两个 generator 共享的轻量默认层：
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `output` | `output_path` | 默认生成的 multi-frame XYZ。 |
+| `report` | `report_output`, `report_path` | 默认 generator report。 |
+| `count` | `frames`, `n` | 默认接受 frame 数。 |
+| `seed` | 无 | 默认随机种子。 |
+| `dry_run` | `dry-run` | 只计划，不写文件。 |
+
+`[gentor]` 覆盖 torsion 生成设置：
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `input` | `input_path` | 单帧起始 XYZ。 |
+| `output` | `output_path` | 输出 `traj.xyz`。 |
+| `report` | `report_output`, `report_path` | gentor report。 |
+| `torsions` | `torsion` | 字符串或数组，例如 `["1-2-3-4"]`。 |
+| `auto_torsions` | `auto_torsion`, `auto`, `detect_torsions` | 自动识别简单非环 torsion。 |
+| `rotor_mode` | `auto_torsion_mode`, `rotor_perception` | `simple` 或 `chemical`。 |
+| `count` | `frames`, `n` | 接受 frame 数。 |
+| `seed` | 无 | 随机种子。 |
+| `angle_step` | `step`, `grid` | torsion 网格步长。 |
+| `collision_min_distance` | `collision`, `min_distance` | 非键合碰撞阈值。 |
+| `dedup_thresh` | `dedup_threshold`, `fingerprint_thresh`, `fingerprint_threshold` | 距离指纹轻量去重阈值。 |
+| `max_attempts` | `attempts` | 最大尝试次数。 |
+
+`[genmer]` 覆盖片段装配设置：
+
+| 键 | 别名 | 含义 |
+| --- | --- | --- |
+| `fragments` | `fragment`, `frag` | fragment XYZ 字符串或数组。 |
+| `copies` | `copy`, `fragment_copies` | 每个 fragment 的 copies；数量需和 `fragments` 一致。 |
+| `output` | `output_path` | 输出 `traj.xyz`。 |
+| `report` | `report_output`, `report_path` | genmer report。 |
+| `count` | `frames`, `n` | 接受 assembly 数。 |
+| `seed` | 无 | 随机种子。 |
+| `box_size` | `box` | 随机放置立方盒边长。 |
+| `min_distance` | `min_dist`, `collision_min_distance`, `collision` | 片段间最小距离。 |
+| `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | 距离指纹轻量去重阈值。 |
+| `max_attempts` | `attempts` | 最大尝试次数。 |
+
 ### `[run]`
 
 控制 `sayukiclus run` 和 `workflow --source run`。

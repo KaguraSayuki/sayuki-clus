@@ -101,6 +101,40 @@ fn cli_generate_gentor_writes_reproducible_traj_and_report() {
 }
 
 #[test]
+fn cli_generate_gentor_loads_config_before_cli_overrides() {
+    let dir = temp_dir("cli-generate-gentor-config");
+    fs::write(dir.join("input.xyz"), chain_xyz()).unwrap();
+    fs::write(
+        dir.join("gentor.toml"),
+        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 7\n\n[gentor]\ninput = \"input.xyz\"\ntorsions = [\"1-2-3-4\"]\nangle_step = 90\ncollision_min_distance = 0.0\nreport = \"gentor-report.txt\"\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "--config",
+            "gentor.toml",
+            "--count",
+            "3",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Gentor generated 3 frame"));
+    assert!(stdout.contains("Seed: 7"));
+    assert!(stdout.contains("Wrote traj.xyz"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert_eq!(traj.matches("generator=gentor").count(), 3);
+    assert!(dir.join("gentor-report.txt").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_gentor_dry_run_does_not_write_output() {
     let dir = temp_dir("cli-generate-gentor-dry-run");
     fs::write(dir.join("input.xyz"), chain_xyz()).unwrap();
@@ -375,6 +409,35 @@ fn cli_generate_genmer_writes_reproducible_assemblies_and_report() {
         fs::read_to_string(dir.join("traj.xyz")).unwrap(),
         fs::read_to_string(dir.join("traj-repeat.xyz")).unwrap()
     );
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_genmer_loads_config_fragment_arrays() {
+    let dir = temp_dir("cli-generate-genmer-config");
+    fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();
+    fs::write(dir.join("cl.xyz"), chlorine_xyz()).unwrap();
+    fs::write(
+        dir.join("genmer.toml"),
+        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 19\n\n[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\ncopies = [2, 1]\nbox_size = 6.0\nmin_distance = 0.1\nreport = \"genmer-report.txt\"\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["generate", "genmer", "--config", "genmer.toml"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Genmer generated 2 assembly frame"));
+    assert!(stdout.contains("Fragments: 2 type(s), 3 total copies"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert_eq!(traj.matches("generator=genmer").count(), 2);
+    assert!(traj.contains("genmer_total_copies=3"));
+    let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("copies=2 atoms=1"));
     let _ = fs::remove_dir_all(dir);
 }
 

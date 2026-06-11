@@ -252,7 +252,8 @@ sayukiclus stage collect gaussian-optfreq
 - [ ] `gentor` 金属配位、芳香体系、SMARTS 级转子规则。
 - [ ] `genmer` 主体/客体、放置区域、片段数量约束。
 - [ ] `genmer` 对称/片段身份感知去重。
-- [ ] workflow 示例：`generate -> run/sample -> isostat`。
+- [x] generator 支持 `--config` 和项目 stage，`doctor --project` 可检查
+  `generate -> run/isostat` 的产物连线。
 
 ### 热化学 / Shermo
 

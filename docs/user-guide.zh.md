@@ -361,6 +361,12 @@ ASE 也可以作为采样桥接点：把 `[sample].engine` 设成 `ase-md`，并
 | 想检查服务器环境。 | `doctor` 加 `--dry-run` | 先发现缺程序、路径错误或命令计划错误。 |
 | 之前的 run 部分失败。 | 项目内用 `stage failed` 和 `stage retry --failed`；调试时用 `inspect --failed`、`--frames`、`--append`、`--resume`。 | 找出失败 frame，只重跑这些 frame，并合并回炉结果。 |
 
+`generate` 也可以成为项目第一阶段。例如在 `sayuki.project.toml` 写
+`command = "generate gentor"`，对应阶段文件写 `[gentor].output = "traj.xyz"`；
+下一阶段的 `[run].input` 或 `[isostat].input` 指向同一个 `traj.xyz`。运行
+`doctor --project --strict` 时，SayukiClus 会把这个 generator 输出当作前序
+stage 产物检查。
+
 ## 场景 1：已有 isomers 后直接聚类
 
 已有 `isomers.xyz` 时使用 `isostat`：

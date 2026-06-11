@@ -99,8 +99,8 @@ transparent lower-level files and wrappers.
 ## `stage`
 
 `stage` is the project-level remote control. It reads `[stage.*]` entries from
-`sayuki.project.toml`, then calls the existing `workflow`, `thermo`, or
-`isostat` command instead of duplicating execution logic.
+`sayuki.project.toml`, then calls the existing `generate`, `workflow`,
+`thermo`, or `isostat` command instead of duplicating execution logic.
 
 ```bash
 sayukiclus stage list
@@ -238,7 +238,9 @@ calculation. `gentor` is a small Molclus-style torsion generator that uses
 explicit torsions or opt-in auto-detected torsions. `genmer` is a first
 Molclus-style fragment assembler for cluster/multimer seeds. These generators
 do not call xTB, ORCA, Gaussian, CREST, or ASE; feed their `traj.xyz` into
-`run` or `workflow --source run`.
+`run` or `workflow --source run`. Both subcommands support `--config`, and can
+be used as project stages such as `command = "generate gentor"`; downstream
+`workflow` or `isostat` stages can read the generated `traj.xyz`.
 
 ```bash
 sayukiclus generate gentor \
@@ -267,6 +269,7 @@ it is not a replacement for the final `isostat` energy/RMSD clustering step.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
+| `--config <PATH>` | none | Load `[generate]` and `[gentor]` before CLI overrides. | Use the generator as a project stage or reproducible task file. |
 | `-i`, `--input <PATH>` | `input.xyz` | Single-frame starting structure. | Use a roughly reasonable 3D structure with the atom order you want to preserve. |
 | `-o`, `--output <PATH>` | `traj.xyz` | Generated multi-frame XYZ. | Feed this into `run`, xTB prescreening, or another workflow stage. |
 | `--torsion <A-B-C-D>`, `--torsions` | required unless `--auto-torsions` is set | Explicit 1-based torsion. Repeat the flag or pass comma-separated entries. | Start with known rotors from a Molclus/gentor tutorial or your own chemical judgment. |
@@ -303,6 +306,7 @@ sayukiclus generate genmer \
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
+| `--config <PATH>` | none | Load `[generate]` and `[genmer]` before CLI overrides. | Use fragment assembly as a project stage or reproducible task file. |
 | `--fragment <PATH>`, `--frag` | required | Single-frame fragment XYZ. Repeat for multiple fragment types. | Put fragments in the atom order you want preserved in each generated frame. |
 | `--copies <N>`, `--fragment-count` | `1` for the most recent fragment | Number of copies for the preceding `--fragment`. | Use immediately after each fragment for clear multi-component setups. |
 | `-o`, `--output <PATH>` | `traj.xyz` | Generated multi-frame assembly XYZ. | Feed into xTB prescreening or another cleanup stage. |

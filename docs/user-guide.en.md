@@ -370,6 +370,12 @@ now; use ASE scripts as the stable bridge to early MLFF tooling.
 | You are testing server readiness. | `doctor` plus `--dry-run` | It catches missing binaries and bad command plans early. |
 | A previous run partly failed. | In a project, use `stage failed` and `stage retry --failed`; for debugging, use `inspect --failed`, `--frames`, `--append`, `--resume`. | It identifies failed frames, reruns only those frames, and merges recovered results. |
 
+`generate` can also be the first project stage. In `sayuki.project.toml`, set
+`command = "generate gentor"` and write `[gentor].output = "traj.xyz"` in that
+stage file; the next `[run].input` or `[isostat].input` can point at the same
+`traj.xyz`. `doctor --project --strict` treats the generator output as an
+earlier-stage product.
+
 ## Scenario 1: Sort Existing Isomers
 
 Use `isostat` when you already have `isomers.xyz`:

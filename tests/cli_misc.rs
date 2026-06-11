@@ -301,6 +301,63 @@ fn cli_stage_lists_dry_runs_and_runs_project_stages() {
 }
 
 #[test]
+fn cli_stage_runs_generate_stage_and_doctor_links_output() {
+    let dir = temp_dir("cli-stage-generate");
+    fs::write(
+        dir.join("input.xyz"),
+        "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"generate-smoke\"\n\n[stage.gentor]\norder = 10\ncommand = \"generate gentor\"\nconfig = \"00-gentor.toml\"\nsummary = \"make torsion seeds\"\n\n[stage.cleanup]\norder = 20\ncommand = \"workflow\"\nconfig = \"01-isostat.toml\"\nsummary = \"cluster generated seeds\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("00-gentor.toml"),
+        "[gentor]\ninput = \"input.xyz\"\noutput = \"traj.xyz\"\ntorsions = [\"1-2-3-4\"]\ncount = 2\nseed = 3\nangle_step = 90\ncollision_min_distance = 0.0\nreport = \"gentor-report.txt\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("01-isostat.toml"),
+        "[workflow]\nsource = \"isostat\"\noutput = \"cluster.xyz\"\nreport = \"isostat-report.txt\"\n\n[isostat]\ninput = \"traj.xyz\"\ngeom_thresh = 0.01\nenergy_thresh = 1000.0\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    let doctor_stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(doctor_stdout.contains("stage:gentor"));
+    assert!(doctor_stdout.contains("generator_output will write"));
+    assert!(doctor_stdout.contains("isostat input linked from earlier stage"));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "dry-run", "gentor"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(dry_stdout.contains("Stage gentor: generate gentor --config 00-gentor.toml"));
+    assert!(dry_stdout.contains("Dry run only; gentor output would write traj.xyz"));
+    assert!(!dir.join("traj.xyz").exists());
+
+    let run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "run", "gentor"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    assert_eq!(read_xyz(dir.join("traj.xyz"), None).unwrap().len(), 2);
+    assert!(dir.join("gentor-report.txt").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_stage_reports_and_retries_failed_run_frames() {
     let dir = temp_dir("cli-stage-retry-failed");
     fs::write(

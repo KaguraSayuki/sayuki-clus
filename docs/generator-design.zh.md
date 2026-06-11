@@ -14,6 +14,8 @@ torsion 的 `generate gentor` 已实现，并已有 opt-in 的简单非环 rotat
 - [x] `genmer`-like：从多个片段生成第一版团簇/多聚体初始结构。
 - [x] 输出统一为 multi-frame `traj.xyz`，交给 `run`、`sample` 或 `isostat`。
 - [x] 已实现的随机过程必须支持固定 seed，保证任务可复现。
+- [x] generator 可通过 `--config` 读取 `[generate]`、`[gentor]`、`[genmer]`，
+  并可作为项目 stage 接入后续 `workflow` / `isostat`。
 
 ## 非目标
 
@@ -114,7 +116,9 @@ src/generate/genmer.rs
 CLI 形状待定：
 
 ```bash
+sayukiclus generate gentor --config 00-gentor.toml
 sayukiclus generate gentor -i input.xyz -o traj.xyz --seed 1
+sayukiclus generate genmer --config 00-genmer.toml
 sayukiclus generate genmer --fragment a.xyz --copies 2 --fragment b.xyz --copies 1 -o traj.xyz --seed 1
 ```
 
@@ -128,4 +132,5 @@ sayukiclus generate genmer --fragment a.xyz --copies 2 --fragment b.xyz --copies
 - [x] Phase G5a：加入多片段数量约束、seed replay 和 assembly report。
 - [x] Phase G5b：加入轻量距离指纹重复装配去重。
 - [ ] Phase G5c：加入 fixed host/guest、复杂区域、对称感知去重和大体系控制。
-- [ ] Phase G6：和 `workflow` 连接为 `generate -> run -> isostat`。
+- [x] Phase G6：支持 `--config` 和项目 stage 连接，让 `generate -> run/isostat`
+  可以被 `doctor --project` 检查。
