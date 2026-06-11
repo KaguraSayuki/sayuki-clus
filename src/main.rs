@@ -4,16 +4,14 @@ use crate::cli::commands::isostat::cmd_isostat;
 use crate::cli::commands::run::cmd_run;
 use crate::cli::commands::sample::cmd_sample;
 use crate::cli::commands::utility::{cmd_inspect, cmd_run_worker};
+use crate::cli::commands::workflow::cmd_workflow;
 use crate::cli::commands::writers::{cmd_init, cmd_project, cmd_recipe, cmd_script};
 use crate::cli::help::{
     print_doctor_help, print_generate_help, print_genmer_help, print_gentor_help, print_help,
     print_stage_help, print_thermo_combine_help, print_thermo_ensemble_help, print_thermo_help,
     print_thermo_import_help, print_version, print_workflow_help,
 };
-use crate::cli::output::{
-    format_frame_indices, format_one_based_atoms, print_isostat_plan, print_run_batch_result,
-    print_sample_split_outputs, write_optional_report,
-};
+use crate::cli::output::{format_frame_indices, format_one_based_atoms};
 use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_f64, parse_i32,
     parse_rotor_mode, parse_topology_mode, parse_u64, parse_usize, parse_value,
@@ -35,16 +33,15 @@ use sayuki_clus::generate::{
 };
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
-    run_isostat, summary_table, IsostatOptions, TopologyMode,
+    IsostatOptions, TopologyMode,
 };
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{
-    inspect_run, inspect_table, parse_frame_list, parse_run_scheduler, plan_batch, plan_table,
-    run_batch_detailed, scheduler_plan_table, RunBackend, RunBatchMode, RunOptions, RunScheduler,
+    inspect_run, inspect_table, parse_frame_list, parse_run_scheduler, RunBackend, RunOptions,
+    RunScheduler,
 };
 use sayuki_clus::sample::{
-    parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
-    sample_plan_table, SampleEngine, SampleOptions,
+    parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleEngine, SampleOptions,
 };
 use sayuki_clus::thermo::{
     combine_sp_thermo, import_thermo_table, parse_thermo_engine, parse_thermo_model,
@@ -59,20 +56,20 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
-struct WorkflowArgs {
-    source: WorkflowSource,
-    run_options: RunOptions,
-    sample_options: SampleOptions,
-    isostat_input: PathBuf,
-    thermo_options: ThermoOptions,
-    cluster_output: PathBuf,
-    report_output: Option<PathBuf>,
-    iso_options: IsostatOptions,
-    dry_run: bool,
-    quiet: bool,
+pub(crate) struct WorkflowArgs {
+    pub(crate) source: WorkflowSource,
+    pub(crate) run_options: RunOptions,
+    pub(crate) sample_options: SampleOptions,
+    pub(crate) isostat_input: PathBuf,
+    pub(crate) thermo_options: ThermoOptions,
+    pub(crate) cluster_output: PathBuf,
+    pub(crate) report_output: Option<PathBuf>,
+    pub(crate) iso_options: IsostatOptions,
+    pub(crate) dry_run: bool,
+    pub(crate) quiet: bool,
 }
 
-fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
+pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
     let mut source = WorkflowSource::Run;
     let mut run_options = RunOptions::default();
     let mut sample_options = SampleOptions::default();
@@ -2704,179 +2701,6 @@ fn cmd_thermo(args: &[String]) -> Result<()> {
                 } else {
                     println!("{}", thermo_ensemble_report_text(&result));
                 }
-            }
-        }
-    }
-    Ok(())
-}
-
-fn cmd_workflow(args: &[String]) -> Result<()> {
-    let workflow = parse_workflow_args(args)?;
-    match workflow.source {
-        WorkflowSource::Run => {
-            if workflow.run_options.dry_run {
-                let plans = plan_batch(&workflow.run_options)?;
-                print!("{}", plan_table(&plans));
-                print!("{}", scheduler_plan_table(&workflow.run_options, &plans)?);
-                print_isostat_plan(
-                    &workflow.run_options.output_path,
-                    &workflow.cluster_output,
-                    workflow.report_output.as_deref(),
-                    &workflow.iso_options,
-                );
-                println!(
-                    "Dry run only; no frame directories were created and no commands were executed."
-                );
-                return Ok(());
-            }
-            if workflow.run_options.scheduler != sayuki_clus::run::RunScheduler::Local
-                && !workflow.run_options.scheduler_submit
-                && !workflow.run_options.scheduler_collect
-            {
-                return Err(SayukiError::new(
-                    "workflow with slurm/pbs scheduler cannot continue to isostat until jobs are collected; run scheduler submit first, then rerun workflow with --scheduler-collect",
-                ));
-            }
-            let run_result = run_batch_detailed(&workflow.run_options)?;
-            if matches!(
-                run_result.mode,
-                RunBatchMode::SchedulerPrepared | RunBatchMode::SchedulerSubmitted
-            ) {
-                if !workflow.quiet {
-                    print_run_batch_result(&run_result, &workflow.run_options);
-                    println!("Collect with --scheduler-collect after scheduler jobs finish.");
-                }
-                return Ok(());
-            }
-            let result = run_isostat(
-                &workflow.run_options.output_path,
-                &workflow.cluster_output,
-                &workflow.iso_options,
-            )?;
-            write_optional_report(
-                &workflow.report_output,
-                &result,
-                &workflow.run_options.output_path,
-                &workflow.cluster_output,
-                workflow.quiet,
-            )?;
-            if !workflow.quiet {
-                print_run_batch_result(&run_result, &workflow.run_options);
-                print!("{}", summary_table(&result));
-                println!("\nWrote {}", workflow.cluster_output.display());
-            }
-        }
-        WorkflowSource::Sample => {
-            if workflow.sample_options.dry_run {
-                let plan = plan_sample(&workflow.sample_options)?;
-                print!("{}", sample_plan_table(&plan));
-                println!("Workflow source: {}", workflow.source.as_str());
-                print_isostat_plan(
-                    &workflow.sample_options.output_path,
-                    &workflow.cluster_output,
-                    workflow.report_output.as_deref(),
-                    &workflow.iso_options,
-                );
-                println!(
-                    "Dry run only; no sample directory was created and no command was executed."
-                );
-                return Ok(());
-            }
-            let sample = run_sample(&workflow.sample_options)?;
-            let result = run_isostat(
-                &workflow.sample_options.output_path,
-                &workflow.cluster_output,
-                &workflow.iso_options,
-            )?;
-            write_optional_report(
-                &workflow.report_output,
-                &result,
-                &workflow.sample_options.output_path,
-                &workflow.cluster_output,
-                workflow.quiet,
-            )?;
-            if !workflow.quiet {
-                println!("Workflow source: {}", workflow.source.as_str());
-                println!("Sampled {} frame(s)", sample.frame_count);
-                if sample.reused {
-                    println!(
-                        "Reused existing CREST output in {}",
-                        sample.workdir.display()
-                    );
-                }
-                println!("Workdir {}", sample.workdir.display());
-                println!("Wrote {}", sample.output_path.display());
-                print_sample_split_outputs(&sample.split_outputs);
-                print!("{}", summary_table(&result));
-                println!("\nWrote {}", workflow.cluster_output.display());
-            }
-        }
-        WorkflowSource::Isostat => {
-            if workflow.dry_run {
-                println!("Workflow source: {}", workflow.source.as_str());
-                print_isostat_plan(
-                    &workflow.isostat_input,
-                    &workflow.cluster_output,
-                    workflow.report_output.as_deref(),
-                    &workflow.iso_options,
-                );
-                println!("Dry run only; no isostat output was written.");
-                return Ok(());
-            }
-            let result = run_isostat(
-                &workflow.isostat_input,
-                &workflow.cluster_output,
-                &workflow.iso_options,
-            )?;
-            write_optional_report(
-                &workflow.report_output,
-                &result,
-                &workflow.isostat_input,
-                &workflow.cluster_output,
-                workflow.quiet,
-            )?;
-            if !workflow.quiet {
-                println!("Workflow source: {}", workflow.source.as_str());
-                print!("{}", summary_table(&result));
-                println!("\nWrote {}", workflow.cluster_output.display());
-            }
-        }
-        WorkflowSource::Thermo => {
-            if workflow.thermo_options.dry_run {
-                println!("Workflow source: {}", workflow.source.as_str());
-                println!(
-                    "Workflow dry run: thermo would read {} and write {}",
-                    workflow.thermo_options.input_path.display(),
-                    workflow.thermo_options.output_path.display()
-                );
-                print_isostat_plan(
-                    &workflow.thermo_options.output_path,
-                    &workflow.cluster_output,
-                    workflow.report_output.as_deref(),
-                    &workflow.iso_options,
-                );
-                println!("Dry run only; no thermo or isostat output was written.");
-                return Ok(());
-            }
-            let thermo = run_thermo(&workflow.thermo_options)?;
-            let result = run_isostat(
-                &workflow.thermo_options.output_path,
-                &workflow.cluster_output,
-                &workflow.iso_options,
-            )?;
-            write_optional_report(
-                &workflow.report_output,
-                &result,
-                &workflow.thermo_options.output_path,
-                &workflow.cluster_output,
-                workflow.quiet,
-            )?;
-            if !workflow.quiet {
-                println!("Workflow source: {}", workflow.source.as_str());
-                println!("Thermo wrote {} frame(s)", thermo.frame_count);
-                println!("Wrote {}", workflow.thermo_options.output_path.display());
-                print!("{}", summary_table(&result));
-                println!("\nWrote {}", workflow.cluster_output.display());
             }
         }
     }

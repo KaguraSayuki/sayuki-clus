@@ -47,7 +47,7 @@ into a thin binary entrypoint plus `src/cli/` modules.
   - [x] Standalone `isostat`.
   - [x] Standalone `sample`.
   - [x] `run`.
-  - [ ] `workflow`.
+  - [x] `workflow`.
   - [ ] `generate`.
   - [ ] `thermo`.
   - [ ] `doctor`.
