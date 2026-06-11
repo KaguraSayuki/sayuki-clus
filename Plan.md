@@ -88,6 +88,8 @@ helpers without changing public entry points.
 - [x] Move compact generate spec parsers into `src/generate/parse.rs` and
   re-export the existing public parser functions.
 - [x] Move deterministic generator RNG into `src/generate/rng.rs`.
+- [x] Move shared point/vector/distance primitives into
+  `src/generate/geometry.rs`.
 - [ ] Move gentor parsing, validation, rotor detection, frame generation, and
   reporting into `src/generate/gentor.rs` plus small helper modules.
 - [ ] Move genmer parsing, validation, placement, region checks, dedup, quotas,

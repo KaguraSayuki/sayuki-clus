@@ -5,9 +5,13 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod geometry;
 mod parse;
 mod rng;
 
+use geometry::{
+    cross, distance, dot, norm, normalize_vector, point, point_distance, vector_between,
+};
 pub use parse::{
     parse_bond_spec, parse_genmer_acceptance_quota_spec, parse_genmer_centroid_region_spec,
     parse_genmer_distance_window_spec, parse_genmer_fixed_fragment_spec,
@@ -5146,46 +5150,6 @@ fn is_metal_atom(atom: &Atom) -> bool {
 
 fn is_element(atom: &Atom, symbol: &str) -> bool {
     atom.symbol.trim().eq_ignore_ascii_case(symbol)
-}
-
-fn distance(left: &Atom, right: &Atom) -> f64 {
-    let dx = left.x - right.x;
-    let dy = left.y - right.y;
-    let dz = left.z - right.z;
-    (dx * dx + dy * dy + dz * dz).sqrt()
-}
-
-fn point_distance(left: [f64; 3], right: [f64; 3]) -> f64 {
-    norm([left[0] - right[0], left[1] - right[1], left[2] - right[2]])
-}
-
-fn point(atom: &Atom) -> [f64; 3] {
-    [atom.x, atom.y, atom.z]
-}
-
-fn vector_between(left: &Atom, right: &Atom) -> [f64; 3] {
-    [right.x - left.x, right.y - left.y, right.z - left.z]
-}
-
-fn dot(left: [f64; 3], right: [f64; 3]) -> f64 {
-    left[0] * right[0] + left[1] * right[1] + left[2] * right[2]
-}
-
-fn cross(left: [f64; 3], right: [f64; 3]) -> [f64; 3] {
-    [
-        left[1] * right[2] - left[2] * right[1],
-        left[2] * right[0] - left[0] * right[2],
-        left[0] * right[1] - left[1] * right[0],
-    ]
-}
-
-fn norm(vector: [f64; 3]) -> f64 {
-    dot(vector, vector).sqrt()
-}
-
-fn normalize_vector(vector: [f64; 3]) -> [f64; 3] {
-    let length = norm(vector);
-    [vector[0] / length, vector[1] / length, vector[2] / length]
 }
 
 #[cfg(test)]
