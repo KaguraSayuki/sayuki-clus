@@ -239,6 +239,8 @@ debugging aids, or wrapper internals.
   signatures for same-label regions.
   `--acceptance-quota KEY=N` adds first accepted-frame quotas for `all`,
   `fragment:<I|LABEL>`, `region:<I|LABEL>`, and `site:<LABEL>` keys.
+  Genmer reports and failed-attempt errors include first rejection diagnostics
+  for host/guest, pair min/max/window, quota, duplicate, and collision filters.
   `--host-guest-min-distance` / `--host-guest-max-distance` constrain each
   guest copy's nearest atom-atom distance to any fixed host, and
   `--host-guest-distance-window` allows discrete host-contact shells.
@@ -446,7 +448,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   selector controls. It also has first
   fragment-type-aware, centroid-topology, and symmetry copy-pair assembly dedup
   modes plus first user-declared fragment-type and binding-site region
-  equivalence labels, and first accepted-frame quotas. Complex
+  equivalence labels, first accepted-frame quotas, and first rejection
+  diagnostics. Complex
   metal coordination / complete SMARTS-level rotor edge cases, richer region
   expressions, and stronger graph-isomorphism deduplication should stay in
   generator modules with their own design docs, not additions to `run.rs` or

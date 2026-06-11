@@ -167,6 +167,8 @@ sayukiclus generate gentor \
   可声明显式 host/guest region 等价标签，`symmetry` 去重使用 site-local 指纹。
 - [x] 第一版 acceptance quotas：`--acceptance-quota KEY=N` 支持按 `all`、
   `fragment:<I|LABEL>`、`region:<I|LABEL>` 或 `site:<LABEL>` 限制 accepted frame。
+- [x] 第一版 rejection diagnostics：report/error 细分 host/guest region、
+  pair nearest/centroid min/max/window、quota 和 duplicate/collision 拒绝。
 - [ ] 更强 host/guest 区域表达。
 - [ ] 更强的片段内部对称、图同构装配和 binding-site 等价去重。
 - [ ] 大体系输出数量控制。

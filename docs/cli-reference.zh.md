@@ -327,7 +327,8 @@ instance 必须落在该 fragment pair 的任一允许窗口内。它只是种�
 后续仍应交给 xTB/DFT cleanup。
 
 设置 `--report` 时，`genmer` 还会写出第一版 host/guest region 诊断：包括
-checked/passed 计数，以及最近距离、质心距离、axis 投影/半径和 plane side 的细分拒绝计数。
+checked/passed 计数，以及最近距离、质心距离、axis 投影/半径、plane side、
+pair 最近/质心 min/max/window 的细分拒绝计数。
 
 ```bash
 sayukiclus generate genmer \

@@ -84,6 +84,8 @@ compares fragment-centroid topology when rigid-fragment orientation should not
 create a distinct seed, while `--dedup-mode symmetry` compares per-copy
 atom-distance signatures when atom order and copy exchange should be ignored
 but orientation should still matter.
+Genmer reports and failed-attempt errors include first rejection diagnostics
+for host/guest, pair min/max/window, quota, collision, and duplicate filters.
 
 ## isostat
 

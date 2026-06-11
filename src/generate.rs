@@ -710,6 +710,7 @@ pub struct GenmerResult {
     pub rejected_pair_centroid_distance_constraints: usize,
     pub rejected_geometry_duplicates: usize,
     pub region_diagnostics: GenmerRegionDiagnostics,
+    pub rejection_diagnostics: GenmerRejectionDiagnostics,
     pub seed: u64,
     pub box_size: f64,
     pub min_distance: f64,
@@ -850,6 +851,46 @@ impl GenmerRegionDiagnostics {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct GenmerRejectionDiagnostics {
+    pub pair_distance_min_rejected: usize,
+    pub pair_distance_max_rejected: usize,
+    pub pair_distance_window_rejected: usize,
+    pub pair_centroid_min_rejected: usize,
+    pub pair_centroid_max_rejected: usize,
+    pub pair_centroid_window_rejected: usize,
+}
+
+impl GenmerRejectionDiagnostics {
+    pub fn pair_distance_rejected(&self) -> usize {
+        self.pair_distance_min_rejected
+            + self.pair_distance_max_rejected
+            + self.pair_distance_window_rejected
+    }
+
+    pub fn pair_centroid_rejected(&self) -> usize {
+        self.pair_centroid_min_rejected
+            + self.pair_centroid_max_rejected
+            + self.pair_centroid_window_rejected
+    }
+
+    fn record_pair_distance_reject(&mut self, reason: GenmerPairDistanceReject) {
+        match reason {
+            GenmerPairDistanceReject::Minimum => self.pair_distance_min_rejected += 1,
+            GenmerPairDistanceReject::Maximum => self.pair_distance_max_rejected += 1,
+            GenmerPairDistanceReject::Window => self.pair_distance_window_rejected += 1,
+        }
+    }
+
+    fn record_pair_centroid_reject(&mut self, reason: GenmerPairDistanceReject) {
+        match reason {
+            GenmerPairDistanceReject::Minimum => self.pair_centroid_min_rejected += 1,
+            GenmerPairDistanceReject::Maximum => self.pair_centroid_max_rejected += 1,
+            GenmerPairDistanceReject::Window => self.pair_centroid_window_rejected += 1,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum GenmerHostGuestDistanceReject {
     Minimum,
@@ -865,6 +906,13 @@ enum GenmerHostGuestRegionReject {
     AxisMinRadius,
     AxisMaxRadius,
     PlaneSide,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum GenmerPairDistanceReject {
+    Minimum,
+    Maximum,
+    Window,
 }
 
 pub fn parse_torsion_spec(raw: &str) -> Result<Vec<Torsion>> {
@@ -1589,6 +1637,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let mut rejected_pair_centroid_distance_constraints = 0usize;
     let mut rejected_geometry_duplicates = 0usize;
     let mut region_diagnostics = GenmerRegionDiagnostics::default();
+    let mut rejection_diagnostics = GenmerRejectionDiagnostics::default();
     let mut quota_counts = HashMap::<String, usize>::new();
     let mut attempts = 0usize;
 
@@ -1630,11 +1679,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             }
             region_diagnostics.host_guest_region_passed += 1;
         }
-        if violates_genmer_pair_distances(&candidate, options) {
+        if let Some(reason) = genmer_pair_distance_reject(&candidate, options) {
+            rejection_diagnostics.record_pair_distance_reject(reason);
             rejected_pair_distance_constraints += 1;
             continue;
         }
-        if violates_genmer_pair_centroid_distances(&candidate, options) {
+        if let Some(reason) = genmer_pair_centroid_distance_reject(&candidate, options) {
+            rejection_diagnostics.record_pair_centroid_reject(reason);
             rejected_pair_centroid_distance_constraints += 1;
             continue;
         }
@@ -1670,7 +1721,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
 
     if frames_out.len() != options.count {
         return Err(SayukiError::new(format!(
-            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_quota_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; region_diagnostics={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, loosen pair/host-guest distance bounds, loosen acceptance quotas, or loosen/disable --dedup-thresh",
+            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_quota_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; region_diagnostics={}; rejection_diagnostics={}; increase --max-attempts, reduce --count, increase --box-size, loosen --min-distance, loosen pair/host-guest distance bounds, loosen acceptance quotas, or loosen/disable --dedup-thresh",
             frames_out.len(),
             options.count,
             max_attempts,
@@ -1680,7 +1731,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_pair_distance_constraints,
             rejected_pair_centroid_distance_constraints,
             rejected_geometry_duplicates,
-            genmer_region_diagnostics_label(&region_diagnostics)
+            genmer_region_diagnostics_label(&region_diagnostics),
+            genmer_rejection_diagnostics_label(&rejection_diagnostics)
         )));
     }
 
@@ -1702,6 +1754,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         rejected_pair_centroid_distance_constraints,
         rejected_geometry_duplicates,
         region_diagnostics,
+        rejection_diagnostics,
         seed: options.seed,
         box_size: options.box_size,
         min_distance: options.min_distance,
@@ -2017,6 +2070,38 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
             genmer_pair_distance_window_list_label(&result.pair_centroid_distance_windows)
         ),
         format!(
+            "pair_distance_rejected: {}",
+            result.rejection_diagnostics.pair_distance_rejected()
+        ),
+        format!(
+            "pair_distance_min_rejected: {}",
+            result.rejection_diagnostics.pair_distance_min_rejected
+        ),
+        format!(
+            "pair_distance_max_rejected: {}",
+            result.rejection_diagnostics.pair_distance_max_rejected
+        ),
+        format!(
+            "pair_distance_window_rejected: {}",
+            result.rejection_diagnostics.pair_distance_window_rejected
+        ),
+        format!(
+            "pair_centroid_rejected: {}",
+            result.rejection_diagnostics.pair_centroid_rejected()
+        ),
+        format!(
+            "pair_centroid_min_rejected: {}",
+            result.rejection_diagnostics.pair_centroid_min_rejected
+        ),
+        format!(
+            "pair_centroid_max_rejected: {}",
+            result.rejection_diagnostics.pair_centroid_max_rejected
+        ),
+        format!(
+            "pair_centroid_window_rejected: {}",
+            result.rejection_diagnostics.pair_centroid_window_rejected
+        ),
+        format!(
             "fixed_fragment: {}",
             result
                 .fixed_fragment
@@ -2096,6 +2181,20 @@ fn genmer_region_diagnostics_label(diagnostics: &GenmerRegionDiagnostics) -> Str
         diagnostics.host_guest_region_axis_min_radius_rejected,
         diagnostics.host_guest_region_axis_max_radius_rejected,
         diagnostics.host_guest_region_plane_side_rejected
+    )
+}
+
+fn genmer_rejection_diagnostics_label(diagnostics: &GenmerRejectionDiagnostics) -> String {
+    format!(
+        "pair_distance_rejected={},pair_distance_min_rejected={},pair_distance_max_rejected={},pair_distance_window_rejected={},pair_centroid_rejected={},pair_centroid_min_rejected={},pair_centroid_max_rejected={},pair_centroid_window_rejected={}",
+        diagnostics.pair_distance_rejected(),
+        diagnostics.pair_distance_min_rejected,
+        diagnostics.pair_distance_max_rejected,
+        diagnostics.pair_distance_window_rejected,
+        diagnostics.pair_centroid_rejected(),
+        diagnostics.pair_centroid_min_rejected,
+        diagnostics.pair_centroid_max_rejected,
+        diagnostics.pair_centroid_window_rejected
     )
 }
 
@@ -3254,34 +3353,55 @@ fn genmer_guest_centroid_axis_plane_region_reject(
     None
 }
 
-fn violates_genmer_pair_distances(candidate: &GenmerCandidate, options: &GenmerOptions) -> bool {
-    options.pair_min_distances.iter().any(|rule| {
+fn genmer_pair_distance_reject(
+    candidate: &GenmerCandidate,
+    options: &GenmerOptions,
+) -> Option<GenmerPairDistanceReject> {
+    if options.pair_min_distances.iter().any(|rule| {
         genmer_pair_nearest_distances(candidate, rule.fragment_pair())
             .into_iter()
             .any(|nearest| nearest < rule.distance)
-    }) || options.pair_max_distances.iter().any(|rule| {
+    }) {
+        return Some(GenmerPairDistanceReject::Minimum);
+    }
+    if options.pair_max_distances.iter().any(|rule| {
         genmer_pair_nearest_distances(candidate, rule.fragment_pair())
             .into_iter()
             .any(|nearest| nearest > rule.distance)
-    }) || violates_genmer_pair_distance_windows(candidate, &options.pair_distance_windows)
+    }) {
+        return Some(GenmerPairDistanceReject::Maximum);
+    }
+    if violates_genmer_pair_distance_windows(candidate, &options.pair_distance_windows) {
+        return Some(GenmerPairDistanceReject::Window);
+    }
+    None
 }
 
-fn violates_genmer_pair_centroid_distances(
+fn genmer_pair_centroid_distance_reject(
     candidate: &GenmerCandidate,
     options: &GenmerOptions,
-) -> bool {
-    options.pair_centroid_min_distances.iter().any(|rule| {
+) -> Option<GenmerPairDistanceReject> {
+    if options.pair_centroid_min_distances.iter().any(|rule| {
         genmer_pair_centroid_distances(candidate, rule.fragment_pair())
             .into_iter()
             .any(|distance| distance < rule.distance)
-    }) || options.pair_centroid_max_distances.iter().any(|rule| {
+    }) {
+        return Some(GenmerPairDistanceReject::Minimum);
+    }
+    if options.pair_centroid_max_distances.iter().any(|rule| {
         genmer_pair_centroid_distances(candidate, rule.fragment_pair())
             .into_iter()
             .any(|distance| distance > rule.distance)
-    }) || violates_genmer_pair_centroid_distance_windows(
+    }) {
+        return Some(GenmerPairDistanceReject::Maximum);
+    }
+    if violates_genmer_pair_centroid_distance_windows(
         candidate,
         &options.pair_centroid_distance_windows,
-    )
+    ) {
+        return Some(GenmerPairDistanceReject::Window);
+    }
+    None
 }
 
 fn violates_genmer_pair_distance_windows(
@@ -6884,6 +7004,7 @@ mod tests {
         let report_text = fs::read_to_string(&report).unwrap();
         assert!(report_text.contains("pair_min_distances: 1-2:1.900000"));
         assert!(report_text.contains("pair_max_distances: 1-2:2.100000"));
+        assert!(report_text.contains("pair_distance_rejected: 0"));
 
         let _ = fs::remove_file(host);
         let _ = fs::remove_file(guest);
@@ -6925,6 +7046,7 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("accepted 0 of 1"));
         assert!(message.contains("rejected_pair_distance_constraint=5"));
+        assert!(message.contains("pair_distance_max_rejected=5"));
         assert!(!output.exists());
 
         let _ = fs::remove_file(host);
@@ -7017,6 +7139,7 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("accepted 0 of 1"));
         assert!(message.contains("rejected_pair_distance_constraint=5"));
+        assert!(message.contains("pair_distance_window_rejected=5"));
         assert!(!output.exists());
 
         let _ = fs::remove_file(host);
@@ -7115,6 +7238,7 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("accepted 0 of 1"));
         assert!(message.contains("rejected_pair_centroid_distance_constraint=5"));
+        assert!(message.contains("pair_centroid_max_rejected=5"));
         assert!(!output.exists());
 
         let _ = fs::remove_file(host);

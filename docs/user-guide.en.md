@@ -747,8 +747,8 @@ the server and do not have input files ready yet.
   dedup identity in these modes.
   Complex coordination / complete SMARTS-level aromatic and rotor edge cases,
   and stronger graph-isomorphism assembly deduplication are still deferred.
-  Genmer reports include first host/guest region diagnostics for tuning
-  nearest-distance, centroid-distance, axis, and plane-side rules.
+  Genmer reports include first rejection diagnostics for tuning host/guest,
+  pair min/max/window, quota, duplicate, and collision filters.
 - MAPLE now has a first CLI backend for `sp`, `opt`, and `freq`; real MAPLE
   validation and GPU setup documentation remain pending. TS/IRC/NEB/scan is
   not supported or planned.
