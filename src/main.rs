@@ -7,6 +7,9 @@ use crate::cli::help::{
     print_thermo_combine_help, print_thermo_ensemble_help, print_thermo_help,
     print_thermo_import_help, print_version, print_workflow_help,
 };
+use crate::cli::parse::{
+    config_path_arg, load_config_arg, parse_f64, parse_i32, parse_u64, parse_usize, parse_value,
+};
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{
     doctor_table, run_doctor, strict_result, CheckStatus, DoctorCheck, DoctorOptions,
@@ -55,53 +58,6 @@ use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
-
-fn parse_value(args: &[String], index: &mut usize, name: &str) -> Result<String> {
-    *index += 1;
-    args.get(*index)
-        .cloned()
-        .ok_or_else(|| SayukiError::new(format!("{} requires a value", name)))
-}
-
-fn config_path_arg(args: &[String]) -> Result<Option<PathBuf>> {
-    let mut index = 0usize;
-    while index < args.len() {
-        if args[index] == "--config" {
-            index += 1;
-            let value = args
-                .get(index)
-                .cloned()
-                .ok_or_else(|| SayukiError::new("--config requires a value"))?;
-            return Ok(Some(PathBuf::from(value)));
-        }
-        index += 1;
-    }
-    Ok(None)
-}
-
-fn load_config_arg(args: &[String]) -> Result<Option<SayukiConfig>> {
-    config_path_arg(args)?.map(SayukiConfig::load).transpose()
-}
-
-fn parse_f64(raw: &str, name: &str) -> Result<f64> {
-    raw.parse::<f64>()
-        .map_err(|_| SayukiError::new(format!("{} expects a number, got {}", name, raw)))
-}
-
-fn parse_usize(raw: &str, name: &str) -> Result<usize> {
-    raw.parse::<usize>()
-        .map_err(|_| SayukiError::new(format!("{} expects an integer, got {}", name, raw)))
-}
-
-fn parse_u64(raw: &str, name: &str) -> Result<u64> {
-    raw.parse::<u64>()
-        .map_err(|_| SayukiError::new(format!("{} expects an integer, got {}", name, raw)))
-}
-
-fn parse_i32(raw: &str, name: &str) -> Result<i32> {
-    raw.parse::<i32>()
-        .map_err(|_| SayukiError::new(format!("{} expects an integer, got {}", name, raw)))
-}
 
 fn parse_backend(raw: &str) -> Result<RunBackend> {
     RunBackend::parse_name(raw).map_err(|_| {
