@@ -85,6 +85,8 @@ helpers without changing public entry points.
 - [ ] Keep public APIs `run_gentor`, `run_genmer`, `gentor_report_text`,
   `genmer_report_text`, and existing option/spec types available from
   `sayuki_clus::generate`.
+- [x] Move compact generate spec parsers into `src/generate/parse.rs` and
+  re-export the existing public parser functions.
 - [ ] Move gentor parsing, validation, rotor detection, frame generation, and
   reporting into `src/generate/gentor.rs` plus small helper modules.
 - [ ] Move genmer parsing, validation, placement, region checks, dedup, quotas,
