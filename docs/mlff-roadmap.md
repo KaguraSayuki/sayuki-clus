@@ -127,16 +127,19 @@ generation separate from per-frame optimization while still feeding the same
 - [x] Add `[ase_sample]` config support.
 - [x] Copy the selected ASE sampler into the sample work directory.
 - [x] Pass `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`, `SAYUKICLUS_CHARGE`,
-  `SAYUKICLUS_UHF`, and optional `SAYUKICLUS_THREADS`.
+  `SAYUKICLUS_UHF`, optional `SAYUKICLUS_THREADS`, and optional ASE-MD
+  metadata variables.
 - [x] Add fake ASE sampler integration tests without requiring ASE in CI.
 - [x] Validate a real ASE sampling script on a server with the same CPU-only
   conda environment.
 
 ## Phase MLFF-4: Sampling Refinements
 
-- [ ] Define how MD trajectories are thinned before `isostat`.
-- [ ] Preserve temperature, timestep, friction, model, seed, and device
-  metadata in reports.
+- [x] Define how MD trajectories are thinned before `isostat`:
+  `sample_stride` / `--sample-stride` keeps the first frame and then every Nth
+  collected frame.
+- [x] Preserve temperature, timestep, friction, model, seed, and device
+  metadata in collected sample comments and `isostat` report provenance.
 - [ ] Keep active-learning or uncertainty-driven selection out of the first
   implementation unless the chosen MLFF backend exposes robust uncertainty.
 

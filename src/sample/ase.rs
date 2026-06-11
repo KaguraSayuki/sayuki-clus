@@ -83,6 +83,36 @@ pub(super) fn build_command(options: &SampleOptions) -> Result<String> {
     if let Some(threads) = options.threads {
         push_env(&mut command, "SAYUKICLUS_THREADS", &threads.to_string());
     }
+    if let Some(value) = options.ase_temperature_kelvin {
+        push_env(
+            &mut command,
+            "SAYUKICLUS_TEMPERATURE_K",
+            &format!("{:.6}", value),
+        );
+    }
+    if let Some(value) = options.ase_timestep_fs {
+        push_env(
+            &mut command,
+            "SAYUKICLUS_TIMESTEP_FS",
+            &format!("{:.6}", value),
+        );
+    }
+    if let Some(value) = options.ase_friction {
+        push_env(
+            &mut command,
+            "SAYUKICLUS_FRICTION",
+            &format!("{:.6}", value),
+        );
+    }
+    if let Some(value) = options.ase_model.as_ref() {
+        push_env(&mut command, "SAYUKICLUS_MODEL", value);
+    }
+    if let Some(value) = options.ase_seed {
+        push_env(&mut command, "SAYUKICLUS_SEED", &value.to_string());
+    }
+    if let Some(value) = options.ase_device.as_ref() {
+        push_env(&mut command, "SAYUKICLUS_DEVICE", value);
+    }
     command.push(' ');
     command.push_str(options.ase_python.trim());
     command.push(' ');

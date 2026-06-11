@@ -246,14 +246,25 @@ sayukiclus sample \
   --engine ase-md \
   --ase-python python3 \
   --ase-script ase_sampler.py \
-  --ase-output ase_sampled.xyz
+  --ase-output ase_sampled.xyz \
+  --sample-stride 10 \
+  --ase-temperature 300 \
+  --ase-timestep 0.5 \
+  --ase-model mace-small \
+  --ase-seed 7 \
+  --ase-device cpu
 ```
 
 采样脚本会收到 `SAYUKICLUS_INPUT`、`SAYUKICLUS_OUTPUT`、
-`SAYUKICLUS_CHARGE`、`SAYUKICLUS_UHF`，以及可选的 `SAYUKICLUS_THREADS`。
+`SAYUKICLUS_CHARGE`、`SAYUKICLUS_UHF`、可选的 `SAYUKICLUS_THREADS`，
+以及 `SAYUKICLUS_TEMPERATURE_K`、`SAYUKICLUS_TIMESTEP_FS`、
+`SAYUKICLUS_FRICTION`、`SAYUKICLUS_MODEL`、`SAYUKICLUS_SEED`、
+`SAYUKICLUS_DEVICE` 等可选结构化 metadata 变量。
 
 当 ASE 负责生成构象，而不是只优化已有 frame 时，使用 ASE-MD。采样脚本应把
-multi-frame XYZ 写到 `SAYUKICLUS_OUTPUT`。
+multi-frame XYZ 写到 `SAYUKICLUS_OUTPUT`。设置 `--sample-stride N` 时，
+SayukiClus 会保留第一帧并每 N 帧保留一帧，并把 `sample_*` provenance 标签
+写入收集后的 XYZ 注释，供后续 `isostat --report` 汇总。
 
 ## 剩余后端缺口
 

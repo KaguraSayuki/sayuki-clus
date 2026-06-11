@@ -217,6 +217,13 @@ pub struct SampleOptions {
     pub ase_script: Option<PathBuf>,
     pub ase_sample_output: String,
     pub ase_args: String,
+    pub ase_temperature_kelvin: Option<f64>,
+    pub ase_timestep_fs: Option<f64>,
+    pub ase_friction: Option<f64>,
+    pub ase_model: Option<String>,
+    pub ase_seed: Option<u64>,
+    pub ase_device: Option<String>,
+    pub sample_stride: usize,
     pub threads: Option<usize>,
     pub charge: Option<i32>,
     pub uhf: Option<i32>,
@@ -255,6 +262,13 @@ impl Default for SampleOptions {
             ase_script: None,
             ase_sample_output: "ase_sampled.xyz".to_string(),
             ase_args: String::new(),
+            ase_temperature_kelvin: None,
+            ase_timestep_fs: None,
+            ase_friction: None,
+            ase_model: None,
+            ase_seed: None,
+            ase_device: None,
+            sample_stride: 1,
             threads: None,
             charge: None,
             uhf: None,
@@ -285,6 +299,7 @@ pub struct SamplePlan {
     pub command: String,
     pub runtype: Option<CrestRuntype>,
     pub collect: SampleCollect,
+    pub sample_stride: usize,
     pub collect_paths: Vec<SampleCollectPath>,
     pub split_outputs: Vec<SampleSplitOutput>,
 }
@@ -670,6 +685,9 @@ fn sample_split_outputs(options: &SampleOptions) -> Result<Vec<SampleSplitOutput
 
 pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
     let workdir = options.work_root.clone().unwrap_or_else(default_work_root);
+    if options.sample_stride == 0 {
+        return Err(SayukiError::new("--sample-stride must be positive"));
+    }
     if options.engine != SampleEngine::Crest && has_generated_crest_cinp_options(options) {
         return Err(SayukiError::new(
             "generated CREST constraint helpers require --engine crest",
@@ -732,6 +750,7 @@ pub fn plan_sample(options: &SampleOptions) -> Result<SamplePlan> {
         command,
         runtype: options.crest_runtype,
         collect: options.collect,
+        sample_stride: options.sample_stride,
         collect_paths,
         split_outputs,
     })
@@ -757,7 +776,7 @@ pub fn sample_plan_table(plan: &SamplePlan) -> String {
         )
     };
     format!(
-        "Dry run: {} sampling\nINPUT {}\nWORKDIR {}\nINPUT_COPY {}\n{}{}{}{}OUTPUT {}\n{}RUNTYPE {}\nCOLLECT {} ({})\nCOMMAND {}\n",
+        "Dry run: {} sampling\nINPUT {}\nWORKDIR {}\nINPUT_COPY {}\n{}{}{}{}OUTPUT {}\n{}RUNTYPE {}\nCOLLECT {} ({})\nSAMPLE_STRIDE {}\nCOMMAND {}\n",
         plan.engine.display_name(),
         plan.input_path.display(),
         plan.workdir.display(),
@@ -803,6 +822,7 @@ pub fn sample_plan_table(plan: &SamplePlan) -> String {
             }),
         plan.collect.as_str(),
         collect,
+        plan.sample_stride,
         plan.command
     )
 }
@@ -820,11 +840,84 @@ fn reset_source_indices(frames: &mut [Frame]) {
     }
 }
 
-fn collect_frames(plan: &SamplePlan) -> Result<CollectedFrames> {
+fn metadata_value_f64(value: f64) -> String {
+    format!("{:.6}", value)
+}
+
+fn sample_metadata(options: &SampleOptions) -> Vec<(&'static str, String)> {
+    let mut items = vec![
+        ("sample_engine", options.engine.as_str().to_string()),
+        ("sample_stride", options.sample_stride.to_string()),
+    ];
+    if options.engine == SampleEngine::AseMd {
+        if let Some(value) = options.ase_temperature_kelvin {
+            items.push(("sample_temperature_K", metadata_value_f64(value)));
+        }
+        if let Some(value) = options.ase_timestep_fs {
+            items.push(("sample_timestep_fs", metadata_value_f64(value)));
+        }
+        if let Some(value) = options.ase_friction {
+            items.push(("sample_friction", metadata_value_f64(value)));
+        }
+        if let Some(value) = options.ase_model.as_ref() {
+            items.push(("sample_model", value.clone()));
+        }
+        if let Some(value) = options.ase_seed {
+            items.push(("sample_seed", value.to_string()));
+        }
+        if let Some(value) = options.ase_device.as_ref() {
+            items.push(("sample_device", value.clone()));
+        }
+    }
+    items
+}
+
+fn quote_comment_value(value: &str) -> String {
+    if value
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/' | ':' | '+'))
+    {
+        return value.to_string();
+    }
+    format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
+fn thin_frames(frames: Vec<Frame>, stride: usize) -> Vec<Frame> {
+    if stride <= 1 {
+        return frames;
+    }
+    frames
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, frame)| (index % stride == 0).then_some(frame))
+        .collect()
+}
+
+fn annotate_sample_frames(frames: &mut [Frame], metadata: &[(&'static str, String)]) {
+    for frame in frames {
+        for (key, value) in metadata {
+            frame.metadata.insert((*key).to_string(), value.clone());
+        }
+        let prefix = metadata
+            .iter()
+            .map(|(key, value)| format!("{}={}", key, quote_comment_value(value)))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let comment = frame.comment.trim();
+        frame.comment = if comment.is_empty() {
+            prefix
+        } else {
+            format!("{} {}", prefix, comment)
+        }
+    }
+}
+
+fn collect_frames(plan: &SamplePlan, options: &SampleOptions) -> Result<CollectedFrames> {
     let mut frames = Vec::new();
     let mut conformers = Vec::new();
     let mut rotamers = Vec::new();
     let mut collected = Vec::new();
+    let metadata = sample_metadata(options);
     for item in &plan.collect_paths {
         if !item.path.exists() {
             return Err(SayukiError::new(format!(
@@ -832,7 +925,8 @@ fn collect_frames(plan: &SamplePlan) -> Result<CollectedFrames> {
                 item.path.display()
             )));
         }
-        let mut items = read_xyz(&item.path, None)?;
+        let mut items = thin_frames(read_xyz(&item.path, None)?, options.sample_stride);
+        annotate_sample_frames(&mut items, &metadata);
         reset_source_indices(&mut items);
         match item.kind {
             SampleOutputKind::Conformers => conformers = items.clone(),
@@ -975,7 +1069,7 @@ pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
         status
     };
 
-    let collected = collect_frames(&plan)?;
+    let collected = collect_frames(&plan, options)?;
     create_parent_dir(&plan.output_path)?;
     write_plain_xyz(&plan.output_path, &collected.frames)?;
     for split in &plan.split_outputs {
@@ -1125,6 +1219,12 @@ mod tests {
             ase_script: Some(script.clone()),
             ase_sample_output: "nested/ase sampled.xyz".to_string(),
             ase_args: "--steps 20".to_string(),
+            ase_temperature_kelvin: Some(310.0),
+            ase_timestep_fs: Some(0.5),
+            ase_friction: Some(0.01),
+            ase_model: Some("mace-small".to_string()),
+            ase_seed: Some(7),
+            ase_device: Some("cpu".to_string()),
             threads: Some(4),
             charge: Some(-1),
             uhf: Some(2),
@@ -1152,8 +1252,24 @@ mod tests {
         assert!(plan.command.contains("SAYUKICLUS_THREADS=4"));
         assert!(plan.command.contains("SAYUKICLUS_CHARGE=-1"));
         assert!(plan.command.contains("SAYUKICLUS_UHF=2"));
+        assert!(plan.command.contains("SAYUKICLUS_TEMPERATURE_K=310.000000"));
+        assert!(plan.command.contains("SAYUKICLUS_TIMESTEP_FS=0.500000"));
+        assert!(plan.command.contains("SAYUKICLUS_FRICTION=0.010000"));
+        assert!(plan.command.contains("SAYUKICLUS_MODEL=mace-small"));
+        assert!(plan.command.contains("SAYUKICLUS_SEED=7"));
+        assert!(plan.command.contains("SAYUKICLUS_DEVICE=cpu"));
         assert!(plan.command.contains("sh 'ase sample.sh' --steps 20"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rejects_zero_sample_stride() {
+        let err = plan_sample(&SampleOptions {
+            sample_stride: 0,
+            ..SampleOptions::default()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("--sample-stride"));
     }
 
     #[test]

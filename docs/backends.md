@@ -206,6 +206,12 @@ sayukiclus sample \
   --ase-python python3 \
   --ase-script ase_sampler.py \
   --ase-output ase_sampled.xyz \
+  --sample-stride 10 \
+  --ase-temperature 300 \
+  --ase-timestep 0.5 \
+  --ase-model mace-small \
+  --ase-seed 7 \
+  --ase-device cpu \
   --threads 8
 ```
 
@@ -218,9 +224,15 @@ environment variables:
 - `SAYUKICLUS_CHARGE`
 - `SAYUKICLUS_UHF`
 - `SAYUKICLUS_THREADS`, when `--threads` is provided
+- `SAYUKICLUS_TEMPERATURE_K`, `SAYUKICLUS_TIMESTEP_FS`,
+  `SAYUKICLUS_FRICTION`, `SAYUKICLUS_MODEL`, `SAYUKICLUS_SEED`, and
+  `SAYUKICLUS_DEVICE` when the matching `--ase-*` metadata option is provided
 
 The first bridge collects a single conformer ensemble output, so
 `--collect conformers` is the only accepted collection mode for `ase-md`.
+Use `--sample-stride N` to keep the first collected frame and then every Nth
+frame before writing `sampled.xyz`; SayukiClus also writes `sample_*`
+provenance labels into the collected comments for `isostat --report`.
 
 ## Open Babel
 

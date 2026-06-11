@@ -580,6 +580,11 @@ impl SayukiConfig {
             options.sample_setup = value;
         }
         self.apply_resources_to_sample(options)?;
+        if let Some(value) =
+            self.usize("sample", &["sample_stride", "trajectory_stride", "stride"])?
+        {
+            options.sample_stride = value;
+        }
         if let Some(value) = self.usize("sample", &["threads", "t"])? {
             options.threads = Some(value);
         }
@@ -608,6 +613,28 @@ impl SayukiConfig {
         if let Some(value) = self.string("sample", &["ase_args"])? {
             options.ase_args = value;
         }
+        self.apply_ase_sample_metadata(
+            "sample",
+            &[
+                (
+                    "ase_temperature",
+                    "ase_temperature_k",
+                    "temperature",
+                    "temperature_k",
+                ),
+                ("ase_timestep", "ase_timestep_fs", "timestep", "timestep_fs"),
+                (
+                    "ase_friction",
+                    "friction",
+                    "thermostat_friction",
+                    "langevin_friction",
+                ),
+                ("ase_model", "model", "model_label", "calculator"),
+                ("ase_seed", "seed", "random_seed", "rng_seed"),
+                ("ase_device", "device", "accelerator", "backend_device"),
+            ],
+            options,
+        )?;
         if let Some(value) = self.path(
             "sample",
             &["conformers_output", "conformer_output", "conf_output"],
@@ -751,6 +778,33 @@ impl SayukiConfig {
         )? {
             options.ase_sample_output = value;
         }
+        self.apply_ase_sample_metadata(
+            "ase",
+            &[
+                (
+                    "sample_temperature",
+                    "sample_temperature_k",
+                    "temperature",
+                    "temperature_k",
+                ),
+                (
+                    "sample_timestep",
+                    "sample_timestep_fs",
+                    "timestep",
+                    "timestep_fs",
+                ),
+                (
+                    "sample_friction",
+                    "friction",
+                    "thermostat_friction",
+                    "langevin_friction",
+                ),
+                ("sample_model", "model", "model_label", "calculator"),
+                ("sample_seed", "seed", "random_seed", "rng_seed"),
+                ("sample_device", "device", "accelerator", "backend_device"),
+            ],
+            options,
+        )?;
         Ok(())
     }
 
@@ -772,6 +826,60 @@ impl SayukiConfig {
         }
         if let Some(value) = self.string("ase_sample", &["args", "ase_args"])? {
             options.ase_args = value;
+        }
+        self.apply_ase_sample_metadata(
+            "ase_sample",
+            &[
+                (
+                    "temperature",
+                    "temperature_k",
+                    "sample_temperature",
+                    "sample_temperature_k",
+                ),
+                (
+                    "timestep",
+                    "timestep_fs",
+                    "sample_timestep",
+                    "sample_timestep_fs",
+                ),
+                (
+                    "friction",
+                    "thermostat_friction",
+                    "langevin_friction",
+                    "sample_friction",
+                ),
+                ("model", "model_label", "calculator", "sample_model"),
+                ("seed", "random_seed", "rng_seed", "sample_seed"),
+                ("device", "accelerator", "backend_device", "sample_device"),
+            ],
+            options,
+        )?;
+        Ok(())
+    }
+
+    fn apply_ase_sample_metadata(
+        &self,
+        section: &str,
+        keys: &[(&str, &str, &str, &str)],
+        options: &mut SampleOptions,
+    ) -> Result<()> {
+        if let Some(value) = self.f64(section, &[keys[0].0, keys[0].1, keys[0].2, keys[0].3])? {
+            options.ase_temperature_kelvin = Some(value);
+        }
+        if let Some(value) = self.f64(section, &[keys[1].0, keys[1].1, keys[1].2, keys[1].3])? {
+            options.ase_timestep_fs = Some(value);
+        }
+        if let Some(value) = self.f64(section, &[keys[2].0, keys[2].1, keys[2].2, keys[2].3])? {
+            options.ase_friction = Some(value);
+        }
+        if let Some(value) = self.string(section, &[keys[3].0, keys[3].1, keys[3].2, keys[3].3])? {
+            options.ase_model = Some(value);
+        }
+        if let Some(value) = self.u64(section, &[keys[4].0, keys[4].1, keys[4].2, keys[4].3])? {
+            options.ase_seed = Some(value);
+        }
+        if let Some(value) = self.string(section, &[keys[5].0, keys[5].1, keys[5].2, keys[5].3])? {
+            options.ase_device = Some(value);
         }
         Ok(())
     }
@@ -1980,6 +2088,20 @@ impl SayukiConfig {
             .map_err(|err| typed_error(section, keys, "positive integer", err))
     }
 
+    fn u64(&self, section: &str, keys: &[&str]) -> Result<Option<u64>> {
+        self.get(section, keys)
+            .map(config_i64)
+            .transpose()
+            .and_then(|value| {
+                value
+                    .map(|item| {
+                        u64::try_from(item).map_err(|_| "integer must be non-negative".to_string())
+                    })
+                    .transpose()
+            })
+            .map_err(|err| typed_error(section, keys, "positive integer", err))
+    }
+
     fn f64(&self, section: &str, keys: &[&str]) -> Result<Option<f64>> {
         self.get(section, keys)
             .map(config_f64)
@@ -2583,6 +2705,7 @@ mod tests {
             threads = 4
             charge = -1
             uhf = 2
+            stride = 2
             collect = "both"
             conformers_output = "sample-conformers.xyz"
             rotamers_output = "sample-rotamers.xyz"
@@ -2596,6 +2719,12 @@ mod tests {
             script = "ase_sampler.sh"
             output = "ase-sampled.xyz"
             args = "--nsteps 20"
+            temperature = 300.0
+            timestep = 0.5
+            friction = 0.01
+            model = "mace-small"
+            seed = 7
+            device = "cpu"
 
             [crest]
             bin = "crest"
@@ -2771,6 +2900,7 @@ mod tests {
         assert_eq!(sample.threads, Some(4));
         assert_eq!(sample.charge, Some(-1));
         assert_eq!(sample.uhf, Some(2));
+        assert_eq!(sample.sample_stride, 2);
         assert!(sample.dry_run);
         assert!(sample.resume);
         assert!(sample.keepdir);
@@ -2801,6 +2931,12 @@ mod tests {
         assert_eq!(sample.ase_script, Some(PathBuf::from("ase_sampler.sh")));
         assert_eq!(sample.ase_sample_output, "ase-sampled.xyz");
         assert_eq!(sample.ase_args, "--nsteps 20");
+        assert_eq!(sample.ase_temperature_kelvin, Some(300.0));
+        assert_eq!(sample.ase_timestep_fs, Some(0.5));
+        assert_eq!(sample.ase_friction, Some(0.01));
+        assert_eq!(sample.ase_model.as_deref(), Some("mace-small"));
+        assert_eq!(sample.ase_seed, Some(7));
+        assert_eq!(sample.ase_device.as_deref(), Some("cpu"));
     }
 
     #[test]

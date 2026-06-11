@@ -502,6 +502,7 @@ Controls `sayukiclus sample` and `workflow --source sample`.
 | `workdir` | `work_root` | Sample work root. |
 | `engine` | none | `crest` or `ase-md`. |
 | `setup` | `before_run` | Shared shell snippet executed before the sample command. |
+| `sample_stride` | `trajectory_stride`, `stride` | Keep the first collected frame and then every Nth frame before writing sampled XYZ. |
 | `threads` | `t` | Threads passed to the sampler; most users should use `[resources].cores_per_job` instead. |
 | `charge` | none | Molecular charge. |
 | `uhf` | none | Unpaired electron count. |
@@ -518,6 +519,12 @@ Controls `sayukiclus sample` and `workflow --source sample`.
 | `ase_script` | `ase_runner`, `ase_bridge` | ASE sampling script. |
 | `ase_output` | `ase_sample_output`, `ase_sampled_output` | ASE-MD script output inside workdir. |
 | `ase_args` | none | Raw args appended after ASE script. |
+| `ase_temperature` | `ase_temperature_k`, `temperature`, `temperature_k` | ASE-MD temperature metadata/env value. |
+| `ase_timestep` | `ase_timestep_fs`, `timestep`, `timestep_fs` | ASE-MD timestep metadata/env value. |
+| `ase_friction` | `friction`, `thermostat_friction`, `langevin_friction` | ASE-MD friction metadata/env value. |
+| `ase_model` | `model`, `model_label`, `calculator` | ASE-MD model/calculator label. |
+| `ase_seed` | `seed`, `random_seed`, `rng_seed` | ASE-MD random seed. |
+| `ase_device` | `device`, `accelerator`, `backend_device` | ASE-MD device label. |
 
 ### `[crest]`
 
@@ -659,6 +666,12 @@ for common short configs or temporary overrides.
 | `energy_unit` | `energy_units`, `unit` | Run bridge energy unit. |
 | `args` | `sample_args`, `ase_args` | ASE-MD sample args. |
 | `sample_output` | `sampled_output`, `ase_sample_output` | ASE-MD sample output. |
+| `sample_temperature` | `sample_temperature_k`, `temperature`, `temperature_k` | ASE-MD temperature metadata/env value. |
+| `sample_timestep` | `sample_timestep_fs`, `timestep`, `timestep_fs` | ASE-MD timestep metadata/env value. |
+| `sample_friction` | `friction`, `thermostat_friction`, `langevin_friction` | ASE-MD friction metadata/env value. |
+| `sample_model` | `model`, `model_label`, `calculator` | ASE-MD model/calculator label. |
+| `sample_seed` | `seed`, `random_seed`, `rng_seed` | ASE-MD random seed. |
+| `sample_device` | `device`, `accelerator`, `backend_device` | ASE-MD device label. |
 
 ### `[ase_sample]`
 
@@ -671,6 +684,12 @@ for common short configs or temporary overrides.
 | `script` | `runner`, `bridge` | ASE sampling script. |
 | `output` | `sample_output`, `sampled_output`, `result` | ASE-MD sample output. |
 | `args` | `ase_args` | ASE-MD sample args. |
+| `temperature` | `temperature_k`, `sample_temperature`, `sample_temperature_k` | ASE-MD temperature metadata/env value. |
+| `timestep` | `timestep_fs`, `sample_timestep`, `sample_timestep_fs` | ASE-MD timestep metadata/env value. |
+| `friction` | `thermostat_friction`, `langevin_friction`, `sample_friction` | ASE-MD friction metadata/env value. |
+| `model` | `model_label`, `calculator`, `sample_model` | ASE-MD model/calculator label. |
+| `seed` | `random_seed`, `rng_seed`, `sample_seed` | ASE-MD random seed. |
+| `device` | `accelerator`, `backend_device`, `sample_device` | ASE-MD device label. |
 
 ## CLI Precedence
 

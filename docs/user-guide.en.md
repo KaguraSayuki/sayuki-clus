@@ -553,6 +553,12 @@ sayukiclus workflow \
   --engine ase-md \
   --ase-python python3 \
   --ase-script ase_sampler.py \
+  --sample-stride 10 \
+  --ase-temperature 300 \
+  --ase-timestep 0.5 \
+  --ase-model mace-small \
+  --ase-seed 7 \
+  --ase-device cpu \
   -o cluster.xyz
 ```
 
@@ -565,7 +571,9 @@ Suggested use:
   constraints; use `--crest-constrain-atoms`, `--crest-wall auto`, and
   `--crest-cma` for generated xTB-style constraint helpers.
 - Use ASE-MD when you want a custom sampling strategy, a local MLFF, or an
-  experimental calculator stack.
+  experimental calculator stack. `--sample-stride` thins dense MD trajectories,
+  and ASE-MD metadata options are preserved in collected comments and
+  `isostat --report` provenance.
 - Use `run --backend maple` for MAPLE CLI single-point or optimization jobs;
   use ASE scripts when you need custom MLFF sampling or calculator glue.
 

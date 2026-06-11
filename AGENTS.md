@@ -346,8 +346,11 @@ debugging aids, or wrapper internals.
 - `sample --engine ase-md`: first MLFF sampling bridge. It copies a
   user-provided sampler script into the sample work directory, sets
   `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`, `SAYUKICLUS_CHARGE`,
-  `SAYUKICLUS_UHF`, and optional `SAYUKICLUS_THREADS`, then collects the
-  sampler's multi-frame XYZ output.
+  `SAYUKICLUS_UHF`, optional `SAYUKICLUS_THREADS`, and optional structured
+  sampling metadata variables for temperature, timestep, friction, model, seed,
+  and device, then collects the sampler's multi-frame XYZ output. Collection
+  supports `--sample-stride` thinning and writes `sample_*` provenance labels
+  into collected frame comments for downstream `isostat` reports.
 - `--backend maple`: first MAPLE CLI preset for per-frame optimization,
   single-point jobs, and frequency checks. It writes `maple.inp` with
   `#model`, optional `#device`, task headers `#sp`, `#opt(...)`, or `#freq`,

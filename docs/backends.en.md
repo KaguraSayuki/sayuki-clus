@@ -272,15 +272,26 @@ sayukiclus sample \
   --engine ase-md \
   --ase-python python3 \
   --ase-script ase_sampler.py \
-  --ase-output ase_sampled.xyz
+  --ase-output ase_sampled.xyz \
+  --sample-stride 10 \
+  --ase-temperature 300 \
+  --ase-timestep 0.5 \
+  --ase-model mace-small \
+  --ase-seed 7 \
+  --ase-device cpu
 ```
 
 The sampler receives `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`,
-`SAYUKICLUS_CHARGE`, `SAYUKICLUS_UHF`, and optional `SAYUKICLUS_THREADS`.
+`SAYUKICLUS_CHARGE`, `SAYUKICLUS_UHF`, optional `SAYUKICLUS_THREADS`, and
+optional structured metadata variables such as `SAYUKICLUS_TEMPERATURE_K`,
+`SAYUKICLUS_TIMESTEP_FS`, `SAYUKICLUS_FRICTION`, `SAYUKICLUS_MODEL`,
+`SAYUKICLUS_SEED`, and `SAYUKICLUS_DEVICE`.
 
 Use ASE-MD when ASE is generating conformers rather than merely optimizing
 existing frames. The sampler script should write a multi-frame XYZ to
-`SAYUKICLUS_OUTPUT`.
+`SAYUKICLUS_OUTPUT`. SayukiClus keeps the first collected frame and then every
+Nth frame when `--sample-stride N` is set, and it writes `sample_*` provenance
+labels into the collected XYZ comments for later `isostat --report` summaries.
 
 ## Remaining Backend Gaps
 

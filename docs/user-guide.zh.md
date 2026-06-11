@@ -533,6 +533,12 @@ sayukiclus workflow \
   --engine ase-md \
   --ase-python python3 \
   --ase-script ase_sampler.py \
+  --sample-stride 10 \
+  --ase-temperature 300 \
+  --ase-timestep 0.5 \
+  --ase-model mace-small \
+  --ase-seed 7 \
+  --ase-device cpu \
   -o cluster.xyz
 ```
 
@@ -544,7 +550,9 @@ sayukiclus workflow \
 - CREST TOML input 用 `--crest-input`，手写约束文件用 `--crest-cinp`；简单
   xTB-style helper 可用 `--crest-constrain-atoms`、`--crest-wall auto` 和
   `--crest-cma` 生成。
-- 想用自定义采样策略、本地 MLFF 或实验性 calculator chain 时用 ASE-MD。
+- 想用自定义采样策略、本地 MLFF 或实验性 calculator chain 时用 ASE-MD；
+  `--sample-stride` 可抽稀密集 MD 轨迹，ASE-MD metadata 会保存在收集后的
+  comment 和 `isostat --report` provenance 中。
 - MAPLE CLI 单点或优化用 `run --backend maple`；自定义 MLFF 采样或
   calculator glue 继续用 ASE 脚本。
 

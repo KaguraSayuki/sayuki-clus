@@ -18,8 +18,14 @@ fn cli_sample_ase_md_collects_fake_sampler_output() {
         "test \"$SAYUKICLUS_ENGINE\" = ase-md\n\
          test \"$SAYUKICLUS_INPUT\" = input.xyz\n\
          test \"$SAYUKICLUS_OUTPUT\" = nested/ase_sampled.xyz\n\
+         test \"$SAYUKICLUS_TEMPERATURE_K\" = 310.000000\n\
+         test \"$SAYUKICLUS_TIMESTEP_FS\" = 0.500000\n\
+         test \"$SAYUKICLUS_FRICTION\" = 0.010000\n\
+         test \"$SAYUKICLUS_MODEL\" = mace-small\n\
+         test \"$SAYUKICLUS_SEED\" = 7\n\
+         test \"$SAYUKICLUS_DEVICE\" = cpu\n\
          mkdir -p nested\n\
-         printf '1\\nE=-1.000000\\nH 0 0 0\\n1\\nE=-0.999000\\nH 0 0 0.25\\n' > \"$SAYUKICLUS_OUTPUT\"\n\
+         printf '1\\nE=-1.000000\\nH 0 0 0\\n1\\nE=-0.999000\\nH 0 0 0.25\\n1\\nE=-0.998000\\nH 0 0 0.50\\n1\\nE=-0.997000\\nH 0 0 0.75\\n' > \"$SAYUKICLUS_OUTPUT\"\n\
          echo \"ASE_SAMPLE threads=$SAYUKICLUS_THREADS charge=$SAYUKICLUS_CHARGE uhf=$SAYUKICLUS_UHF\"\n",
     )
     .unwrap();
@@ -39,6 +45,20 @@ fn cli_sample_ase_md_collects_fake_sampler_output() {
             script.to_str().unwrap(),
             "--ase-output",
             "nested/ase_sampled.xyz",
+            "--sample-stride",
+            "2",
+            "--ase-temperature",
+            "310",
+            "--ase-timestep",
+            "0.5",
+            "--ase-friction",
+            "0.01",
+            "--ase-model",
+            "mace-small",
+            "--ase-seed",
+            "7",
+            "--ase-device",
+            "cpu",
             "--workdir",
             workdir.to_str().unwrap(),
             "--threads",
@@ -52,7 +72,22 @@ fn cli_sample_ase_md_collects_fake_sampler_output() {
         .status()
         .unwrap();
     assert!(status.success());
-    assert_eq!(read_xyz(&output, None).unwrap().len(), 2);
+    let frames = read_xyz(&output, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert!(frames[0].comment.contains("sample_engine=ase-md"));
+    assert!(frames[0].comment.contains("sample_stride=2"));
+    assert!(frames[0]
+        .comment
+        .contains("sample_temperature_K=310.000000"));
+    assert!(frames[0].comment.contains("sample_timestep_fs=0.500000"));
+    assert!(frames[0].comment.contains("sample_friction=0.010000"));
+    assert!(frames[0].comment.contains("sample_model=mace-small"));
+    assert!(frames[0].comment.contains("sample_seed=7"));
+    assert!(frames[0].comment.contains("sample_device=cpu"));
+    assert_eq!(
+        frames[1].metadata.get("E").map(String::as_str),
+        Some("-0.998000")
+    );
     assert!(workdir.join("ase_sampler.sh").exists());
     let log = fs::read_to_string(workdir.join("sample.log")).unwrap();
     assert!(log.contains("ASE_SAMPLE threads=3 charge=-1 uhf=2"));
@@ -72,7 +107,7 @@ fn cli_sample_ase_md_dry_run_uses_config() {
     fs::write(
         &config,
         format!(
-            "[sample]\ninput = \"{}\"\noutput = \"{}\"\nengine = \"ase-md\"\ndry_run = true\nworkdir = \"{}\"\nthreads = 2\n\n[ase]\nsetup = '''\nsource /opt/miniconda/etc/profile.d/conda.sh\n'''\n\n[ase_sample]\nsetup = '''\nconda activate ase-cpu\n'''\npython = \"sh\"\nscript = \"{}\"\noutput = \"generated/ase sampled.xyz\"\nargs = \"--nsteps 5\"\n",
+            "[sample]\ninput = \"{}\"\noutput = \"{}\"\nengine = \"ase-md\"\ndry_run = true\nworkdir = \"{}\"\nthreads = 2\nsample_stride = 3\n\n[ase]\nsetup = '''\nsource /opt/miniconda/etc/profile.d/conda.sh\n'''\n\n[ase_sample]\nsetup = '''\nconda activate ase-cpu\n'''\npython = \"sh\"\nscript = \"{}\"\noutput = \"generated/ase sampled.xyz\"\nargs = \"--nsteps 5\"\ntemperature = 298.15\ntimestep = 1.0\nfriction = 0.02\nmodel = \"mace-test\"\nseed = 11\ndevice = \"cpu\"\n",
             input.display(),
             output.display(),
             workdir.display(),
@@ -90,9 +125,16 @@ fn cli_sample_ase_md_dry_run_uses_config() {
     assert!(stdout.contains("Dry run: ASE-MD sampling"));
     assert!(stdout.contains("ASE_SCRIPT"));
     assert!(stdout.contains("RUNTYPE n/a"));
+    assert!(stdout.contains("SAMPLE_STRIDE 3"));
     assert!(stdout.contains("source /opt/miniconda/etc/profile.d/conda.sh"));
     assert!(stdout.contains("conda activate ase-cpu"));
     assert!(stdout.contains("SAYUKICLUS_OUTPUT='generated/ase sampled.xyz'"));
+    assert!(stdout.contains("SAYUKICLUS_TEMPERATURE_K=298.150000"));
+    assert!(stdout.contains("SAYUKICLUS_TIMESTEP_FS=1.000000"));
+    assert!(stdout.contains("SAYUKICLUS_FRICTION=0.020000"));
+    assert!(stdout.contains("SAYUKICLUS_MODEL=mace-test"));
+    assert!(stdout.contains("SAYUKICLUS_SEED=11"));
+    assert!(stdout.contains("SAYUKICLUS_DEVICE=cpu"));
     assert!(stdout.contains("--nsteps 5"));
     assert!(!workdir.exists());
     assert!(!output.exists());

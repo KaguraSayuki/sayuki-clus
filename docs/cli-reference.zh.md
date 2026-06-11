@@ -800,6 +800,7 @@ sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
 | `-i`, `--input <PATH>` | `input.xyz` | 输入 XYZ，会复制到 workdir 中并命名为 `input.xyz`。 | 单个起始结构采样。 |
 | `-o`, `--output <PATH>` | `sampled.xyz` | 收集后的采样集合。 | 后续交给 `isostat`。 |
 | `--engine <ENGINE>` | `crest` | 采样引擎；可选值：`crest`、`ase-md`；ASE 别名包括 `ase`, `ase-sample`, `ase-sampling`。 | CREST 做成熟 iMTD-GC 风格采样；ASE-MD 做自定义 MLFF/MD。 |
+| `--sample-stride <N>`, `--trajectory-stride`, `--stride` | `1` | 保留第一帧，然后每 N 帧保留一帧。 | MD 轨迹很密时，进入 `isostat` 前先抽帧。 |
 | `--crest-bin <COMMAND>` | `crest` | CREST 可执行程序或命令前缀。 | module wrapper 或绝对路径。 |
 | `--crest-input <PATH>` | 无 | 复制 CREST 3 TOML input 到 sample workdir。 | 使用结构化 CREST v3/v4 input。 |
 | `--crest-cinp <PATH>` | 无 | 复制 CREST xTB constraint input 到 sample workdir。 | 约束要贯穿 CREST 内部 xTB 阶段时使用。 |
@@ -816,6 +817,12 @@ sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
 | `--ase-script <PATH>` | ase-md 必填 | 用户 ASE 采样脚本，会复制到 workdir。 | MD、随机扰动、MLFF、启发式构象生成。 |
 | `--ase-output <PATH>`, `--ase-sample-output`, `--ase-sampled-output` | `ase_sampled.xyz` | ASE 脚本在 workdir 中写出的文件。 | 必须和脚本一致。 |
 | `--ase-args <ARGS>` | 空 | 追加在 ASE 脚本后的原始参数。 | 传温度、步数、随机种子、模型路径等。 |
+| `--ase-temperature <K>`, `--ase-temperature-k` | 无 | ASE-MD 温度 metadata 和环境变量。 | 在输出注释/report 中保留采样条件。 |
+| `--ase-timestep <FS>`, `--ase-timestep-fs` | 无 | ASE-MD timestep metadata 和环境变量。 | 记录 MD 积分步长。 |
+| `--ase-friction <VALUE>` | 无 | ASE-MD friction metadata 和环境变量。 | 记录 Langevin 或 thermostat 阻尼。 |
+| `--ase-model <TEXT>` | 无 | ASE-MD 模型/calculator 标签。 | 记录 MLFF 模型或 calculator 类型。 |
+| `--ase-seed <N>` | 无 | ASE-MD 随机种子 metadata 和环境变量。 | 保持脚本采样可复现。 |
+| `--ase-device <TEXT>` | 无 | ASE-MD device 标签。 | 记录 `cpu`, `cuda`, `mps` 或站点自定义设备字符串。 |
 | `--threads <N>`, `-T <N>` | 无 | 传给采样引擎的线程数，提供时必须为正。 | 与服务器资源一致。 |
 | `--charge <N>` | CREST 不设置则不传；ASE-MD 为 `0` | 分子电荷。 | 带电体系需要。 |
 | `--uhf <N>` | CREST 不设置则不传；ASE-MD 为 `0` | 未成对电子数。 | 开壳层体系需要。 |
@@ -838,6 +845,16 @@ ASE-MD sample 脚本会收到：
 | `SAYUKICLUS_CHARGE` | ASE-MD 解析后的电荷；fallback 为 `0`。 |
 | `SAYUKICLUS_UHF` | ASE-MD 解析后的 UHF 数；fallback 为 `0`。 |
 | `SAYUKICLUS_THREADS` | 只有设置 `--threads` 时存在。 |
+| `SAYUKICLUS_TEMPERATURE_K` | 设置 `--ase-temperature` 时存在；六位小数 K 值。 |
+| `SAYUKICLUS_TIMESTEP_FS` | 设置 `--ase-timestep` 时存在；六位小数 fs 值。 |
+| `SAYUKICLUS_FRICTION` | 设置 `--ase-friction` 时存在。 |
+| `SAYUKICLUS_MODEL` | 设置 `--ase-model` 时存在。 |
+| `SAYUKICLUS_SEED` | 设置 `--ase-seed` 时存在。 |
+| `SAYUKICLUS_DEVICE` | 设置 `--ase-device` 时存在。 |
+
+收集后的 sample frame 会写入 `sample_engine=...`、`sample_stride=...`，以及
+提供时的 `sample_temperature_K=...` 等 ASE-MD metadata。`isostat --report`
+会在 provenance 区域汇总这些标签。
 
 ## `workflow`
 

@@ -479,6 +479,7 @@ Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XY
 | `workdir` | `work_root` | sample 工作根目录。 |
 | `engine` | 无 | `crest` 或 `ase-md`。 |
 | `setup` | `before_run` | sample 命令前执行的共享 shell 片段。 |
+| `sample_stride` | `trajectory_stride`, `stride` | 写出 sampled XYZ 前，保留第一帧并每 N 帧保留一帧。 |
 | `threads` | `t` | 传给 sampler 的线程数；普通用户建议改用 `[resources].cores_per_job`。 |
 | `charge` | 无 | 分子电荷。 |
 | `uhf` | 无 | 未成对电子数。 |
@@ -495,6 +496,12 @@ Shermo/脚本已经把校正自由能标签写回 `[isostat].input` 指向的 XY
 | `ase_script` | `ase_runner`, `ase_bridge` | ASE 采样脚本。 |
 | `ase_output` | `ase_sample_output`, `ase_sampled_output` | ASE-MD workdir 内输出文件。 |
 | `ase_args` | 无 | 追加给 ASE 脚本的原始参数。 |
+| `ase_temperature` | `ase_temperature_k`, `temperature`, `temperature_k` | ASE-MD 温度 metadata/env 值。 |
+| `ase_timestep` | `ase_timestep_fs`, `timestep`, `timestep_fs` | ASE-MD timestep metadata/env 值。 |
+| `ase_friction` | `friction`, `thermostat_friction`, `langevin_friction` | ASE-MD friction metadata/env 值。 |
+| `ase_model` | `model`, `model_label`, `calculator` | ASE-MD 模型/calculator 标签。 |
+| `ase_seed` | `seed`, `random_seed`, `rng_seed` | ASE-MD 随机种子。 |
+| `ase_device` | `device`, `accelerator`, `backend_device` | ASE-MD device 标签。 |
 
 ### `[crest]`
 
@@ -635,6 +642,12 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | `energy_unit` | `energy_units`, `unit` | run bridge 能量单位。 |
 | `args` | `sample_args`, `ase_args` | ASE-MD 采样参数。 |
 | `sample_output` | `sampled_output`, `ase_sample_output` | ASE-MD 采样输出。 |
+| `sample_temperature` | `sample_temperature_k`, `temperature`, `temperature_k` | ASE-MD 温度 metadata/env 值。 |
+| `sample_timestep` | `sample_timestep_fs`, `timestep`, `timestep_fs` | ASE-MD timestep metadata/env 值。 |
+| `sample_friction` | `friction`, `thermostat_friction`, `langevin_friction` | ASE-MD friction metadata/env 值。 |
+| `sample_model` | `model`, `model_label`, `calculator` | ASE-MD 模型/calculator 标签。 |
+| `sample_seed` | `seed`, `random_seed`, `rng_seed` | ASE-MD 随机种子。 |
+| `sample_device` | `device`, `accelerator`, `backend_device` | ASE-MD device 标签。 |
 
 ### `[ase_sample]`
 
@@ -647,6 +660,12 @@ xcontrol 文件，再用 `input` 或 `xcontrol` 引用；`gfn`、`opt_level`、`
 | `script` | `runner`, `bridge` | ASE 采样脚本。 |
 | `output` | `sample_output`, `sampled_output`, `result` | ASE-MD 采样输出。 |
 | `args` | `ase_args` | ASE-MD 采样参数。 |
+| `temperature` | `temperature_k`, `sample_temperature`, `sample_temperature_k` | ASE-MD 温度 metadata/env 值。 |
+| `timestep` | `timestep_fs`, `sample_timestep`, `sample_timestep_fs` | ASE-MD timestep metadata/env 值。 |
+| `friction` | `thermostat_friction`, `langevin_friction`, `sample_friction` | ASE-MD friction metadata/env 值。 |
+| `model` | `model_label`, `calculator`, `sample_model` | ASE-MD 模型/calculator 标签。 |
+| `seed` | `random_seed`, `rng_seed`, `sample_seed` | ASE-MD 随机种子。 |
+| `device` | `accelerator`, `backend_device`, `sample_device` | ASE-MD device 标签。 |
 
 ## CLI 覆盖规则
 

@@ -347,6 +347,9 @@ sayukiclus stage collect gaussian-optfreq
 
 - [x] ASE backend 和 ASE-MD sampler 已实现。
 - [x] 真实 ASE CPU-only smoke 已完成。
+- [x] ASE-MD sampler 已支持收集后 `sample_stride` 抽帧，并把 temperature、
+  timestep、friction、model、seed、device 写入采样输出和 `isostat` report
+  provenance。
 - [x] 第一版 MAPLE CLI run backend：`RunBackend::Maple`、`[maple]`、
   `doctor --maple`、fake-MAPLE tests。
 - [x] MAPLE `freq` 默认写出 fallback 几何；TS/IRC/NEB/scan 明确不支持、

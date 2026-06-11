@@ -405,7 +405,7 @@ fn comparison_fingerprint(frame: &Frame, subrmsd_atoms: Option<&[usize]>) -> Vec
         .unwrap_or_else(|| distance_fingerprint(frame))
 }
 
-const THERMO_PROVENANCE_KEYS: &[&str] = &[
+const PROVENANCE_METADATA_KEYS: &[&str] = &[
     "thermo_source",
     "thermo_engine",
     "thermo_model",
@@ -431,6 +431,14 @@ const THERMO_PROVENANCE_KEYS: &[&str] = &[
     "freq_floor",
     "qrrho_cutoff",
     "qrrho_alpha",
+    "sample_engine",
+    "sample_stride",
+    "sample_temperature_K",
+    "sample_timestep_fs",
+    "sample_friction",
+    "sample_model",
+    "sample_seed",
+    "sample_device",
 ];
 
 fn configured_energy_keys(options: &IsostatOptions) -> Vec<String> {
@@ -471,7 +479,7 @@ fn collect_isostat_provenance(frames: &[Frame], options: &IsostatOptions) -> Iso
         .cloned()
         .collect::<Vec<_>>();
 
-    let thermo_metadata = THERMO_PROVENANCE_KEYS
+    let thermo_metadata = PROVENANCE_METADATA_KEYS
         .iter()
         .filter_map(|key| {
             let values = collect_metadata_values(frames, key);

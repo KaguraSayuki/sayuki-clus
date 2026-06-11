@@ -207,13 +207,22 @@ sayukiclus sample \
   --ase-python python3 \
   --ase-script ase_sampler.py \
   --ase-output ase_sampled.xyz \
+  --sample-stride 10 \
+  --ase-temperature 300 \
+  --ase-timestep 0.5 \
+  --ase-model mace-small \
+  --ase-seed 7 \
+  --ase-device cpu \
   --threads 8
 ```
 
 The ASE sampler receives `SAYUKICLUS_INPUT`, `SAYUKICLUS_OUTPUT`,
-`SAYUKICLUS_CHARGE`, `SAYUKICLUS_UHF`, and optional `SAYUKICLUS_THREADS`.
-It writes a multi-frame XYZ to `SAYUKICLUS_OUTPUT`; SayukiClus collects that
-file into `sampled.xyz`.
+`SAYUKICLUS_CHARGE`, `SAYUKICLUS_UHF`, optional `SAYUKICLUS_THREADS`, and
+optional metadata variables such as `SAYUKICLUS_TEMPERATURE_K`,
+`SAYUKICLUS_TIMESTEP_FS`, `SAYUKICLUS_MODEL`, `SAYUKICLUS_SEED`, and
+`SAYUKICLUS_DEVICE`. It writes a multi-frame XYZ to `SAYUKICLUS_OUTPUT`;
+SayukiClus can thin the collected frames with `--sample-stride` and writes
+`sample_*` provenance labels into `sampled.xyz`.
 
 ## workflow
 

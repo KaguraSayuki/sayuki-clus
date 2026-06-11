@@ -862,6 +862,7 @@ temporary sampling controls.
 | `-i`, `--input <PATH>` | `input.xyz` | Input XYZ copied into the sample workdir as `input.xyz`. | Use one starting structure for CREST or ASE-MD sampling. |
 | `-o`, `--output <PATH>` | `sampled.xyz` | Collected sampled ensemble. | Feed this into `isostat` or `workflow`. |
 | `--engine <ENGINE>` | `crest` | Sampling engine. Accepted values: `crest`, `ase-md`. Aliases for ASE include `ase`, `ase-sample`, `ase-sampling`. | Use CREST for established iMTD-GC style sampling; ASE-MD for custom MLFF/MD scripts. |
+| `--sample-stride <N>`, `--trajectory-stride`, `--stride` | `1` | Keep the first collected frame and then every Nth frame. | Thin dense MD trajectories before `isostat`. |
 | `--crest-bin <COMMAND>` | `crest` | CREST executable or shell command prefix. | Use module wrappers or full paths. |
 | `--crest-input <PATH>` | none | CREST 3 TOML input copied into the sample workdir. | Use for structured CREST v3/v4 inputs. |
 | `--crest-cinp <PATH>` | none | CREST xTB constraint input copied into the sample workdir. | Use when constraints should apply throughout CREST's internal xTB stages. |
@@ -878,6 +879,12 @@ temporary sampling controls.
 | `--ase-script <PATH>` | required for `ase-md` | User ASE sampling script copied into the workdir. | Generate conformers with MD, random distortions, MLFF, or custom heuristics. |
 | `--ase-output <PATH>`, `--ase-sample-output`, `--ase-sampled-output` | `ase_sampled.xyz` | Output file the ASE script writes inside the workdir. | Must match the script. |
 | `--ase-args <ARGS>` | empty | Extra raw args after the ASE script. | Pass script-specific temperatures, steps, seeds, or model paths. |
+| `--ase-temperature <K>`, `--ase-temperature-k` | none | ASE-MD temperature metadata and environment value. | Keep sampler settings visible in output comments/reports. |
+| `--ase-timestep <FS>`, `--ase-timestep-fs` | none | ASE-MD timestep metadata and environment value. | Record the MD integration step. |
+| `--ase-friction <VALUE>` | none | ASE-MD friction metadata and environment value. | Record Langevin or thermostat damping. |
+| `--ase-model <TEXT>` | none | ASE-MD model/calculator label. | Record the MLFF model or calculator family. |
+| `--ase-seed <N>` | none | ASE-MD random seed metadata and environment value. | Make scripted sampling reproducible. |
+| `--ase-device <TEXT>` | none | ASE-MD device label. | Record `cpu`, `cuda`, `mps`, or a site-specific device string. |
 | `--threads <N>`, `-T <N>` | none | Threads passed to the sampling engine. Must be positive when provided. | Match server allocation. |
 | `--charge <N>` | CREST: omitted unless set; ASE-MD: `0` | Molecular charge. | Required for charged systems. |
 | `--uhf <N>` | CREST: omitted unless set; ASE-MD: `0` | Unpaired electron count. | Required for open-shell systems. |
@@ -900,6 +907,16 @@ ASE-MD sample scripts receive:
 | `SAYUKICLUS_CHARGE` | Charge resolved for ASE-MD; fallback `0`. |
 | `SAYUKICLUS_UHF` | UHF count resolved for ASE-MD; fallback `0`. |
 | `SAYUKICLUS_THREADS` | Present only when `--threads` is set. |
+| `SAYUKICLUS_TEMPERATURE_K` | Present when `--ase-temperature` is set; six-decimal K value. |
+| `SAYUKICLUS_TIMESTEP_FS` | Present when `--ase-timestep` is set; six-decimal fs value. |
+| `SAYUKICLUS_FRICTION` | Present when `--ase-friction` is set. |
+| `SAYUKICLUS_MODEL` | Present when `--ase-model` is set. |
+| `SAYUKICLUS_SEED` | Present when `--ase-seed` is set. |
+| `SAYUKICLUS_DEVICE` | Present when `--ase-device` is set. |
+
+Collected sample frames receive `sample_engine=...`, `sample_stride=...`, and
+ASE-MD metadata labels such as `sample_temperature_K=...` when those values are
+provided. `isostat --report` summarizes these labels in its provenance section.
 
 ## `workflow`
 
