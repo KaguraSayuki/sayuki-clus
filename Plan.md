@@ -134,7 +134,7 @@ searchable by feature.
   - [x] Move config value coercion and typed error formatting into
     `src/config/value.rs`.
 - [ ] Keep config aliases and precedence behavior unchanged.
-- [ ] Split `tests/cli_misc.rs` into init/project/stage/recipe/script/doctor
+- [x] Split `tests/cli_misc.rs` into init/project/stage/recipe/script/doctor
   test files.
 - [ ] Split `tests/cli_generate.rs` into gentor and genmer test files, with
   shared fixtures in `tests/common`.
@@ -142,7 +142,7 @@ searchable by feature.
 Acceptance checks:
 
 ```bash
-cargo test --test cli_misc
+cargo test --test cli_init --test cli_project --test cli_stage --test cli_recipe --test cli_script --test cli_doctor
 cargo test --test cli_generate
 cargo test
 ```

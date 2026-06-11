@@ -1,0 +1,290 @@
+mod common;
+
+use common::{bin, temp_dir};
+use sayuki_clus::xyz::read_xyz;
+use std::fs;
+use std::process::Command;
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
+#[test]
+fn cli_stage_lists_dry_runs_and_runs_project_stages() {
+    let dir = temp_dir("cli-stage-project");
+    let project = dir.join("dopamine-job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["project", "init", "lab-gaussian-orca", "-o", "dopamine-job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+
+    let list = Command::new(bin())
+        .current_dir(&project)
+        .args(["stage", "list"])
+        .output()
+        .unwrap();
+    assert!(list.status.success());
+    let list_stdout = String::from_utf8_lossy(&list.stdout);
+    assert!(list_stdout.contains("crest 00-crest-100c.toml workflow"));
+    assert!(list_stdout.contains("gaussian-optfreq 01-gaussian-optfreq.toml workflow slurm"));
+    assert!(list_stdout.contains("final-isostat 05-final-isostat.toml isostat"));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "stage",
+            "dry-run",
+            "crest",
+            "--project",
+            "dopamine-job/sayuki.project.toml",
+        ])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(dry_stdout.contains("Stage crest: workflow --config 00-crest-100c.toml"));
+    assert!(dry_stdout.contains("CREST_INPUT templates/crest-imtd-gc-100c.toml"));
+
+    let final_dry_run = Command::new(bin())
+        .current_dir(&project)
+        .args(["stage", "dry-run", "final"])
+        .output()
+        .unwrap();
+    assert!(final_dry_run.status.success());
+    let final_dry_stdout = String::from_utf8_lossy(&final_dry_run.stdout);
+    assert!(final_dry_stdout
+        .contains("Stage chain final: gaussian-thermo -> combine-free-energy -> final-isostat"));
+    assert!(final_dry_stdout
+        .contains("Stage gaussian-thermo: workflow --config 03-gaussian-thermo.toml"));
+    assert!(final_dry_stdout.contains(
+        "Stage combine-free-energy: thermo combine --config 04-combine-free-energy.toml"
+    ));
+    assert!(
+        final_dry_stdout.contains("Stage final-isostat: isostat --config 05-final-isostat.toml")
+    );
+
+    fs::create_dir_all(project.join("outputs")).unwrap();
+    fs::write(
+        project.join("outputs/isomers.final-free-energy.xyz"),
+        "1\nG=-100.0 thermo_source=sp-thermo-combine\nH 0 0 0\n",
+    )
+    .unwrap();
+    let run = Command::new(bin())
+        .current_dir(&project)
+        .args(["stage", "run", "final-isostat"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let run_stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(run_stdout.contains("Stage final-isostat: isostat --config 05-final-isostat.toml"));
+    assert!(project
+        .join("outputs/cluster.final-free-energy.xyz")
+        .exists());
+    assert!(project
+        .join("outputs/isostat.final-free-energy.txt")
+        .exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_stage_runs_generate_stage_and_doctor_links_output() {
+    let dir = temp_dir("cli-stage-generate");
+    fs::write(
+        dir.join("input.xyz"),
+        "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"generate-smoke\"\n\n[stage.gentor]\norder = 10\ncommand = \"generate gentor\"\nconfig = \"00-gentor.toml\"\nsummary = \"make torsion seeds\"\n\n[stage.cleanup]\norder = 20\ncommand = \"workflow\"\nconfig = \"01-isostat.toml\"\nsummary = \"cluster generated seeds\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("00-gentor.toml"),
+        "[gentor]\ninput = \"input.xyz\"\noutput = \"traj.xyz\"\ntorsions = [\"1-2-3-4\"]\ncount = 2\nseed = 3\nangle_step = 90\ncollision_min_distance = 0.0\nreport = \"gentor-report.txt\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("01-isostat.toml"),
+        "[workflow]\nsource = \"isostat\"\noutput = \"cluster.xyz\"\nreport = \"isostat-report.txt\"\n\n[isostat]\ninput = \"traj.xyz\"\ngeom_thresh = 0.01\nenergy_thresh = 1000.0\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    let doctor_stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(doctor_stdout.contains("stage:gentor"));
+    assert!(doctor_stdout.contains("generator_output will write"));
+    assert!(doctor_stdout.contains("isostat input linked from earlier stage"));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "dry-run", "gentor"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(dry_stdout.contains("Stage gentor: generate gentor --config 00-gentor.toml"));
+    assert!(dry_stdout.contains("Dry run only; gentor output would write traj.xyz"));
+    assert!(!dir.join("traj.xyz").exists());
+
+    let run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "run", "gentor"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    assert_eq!(read_xyz(dir.join("traj.xyz"), None).unwrap().len(), 2);
+    assert!(dir.join("gentor-report.txt").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_stage_reports_and_retries_failed_run_frames() {
+    let dir = temp_dir("cli-stage-retry-failed");
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"retry-smoke\"\n\n[stage.fake]\norder = 10\ncommand = \"workflow\"\nconfig = \"fake.toml\"\nsummary = \"fake retry stage\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("fake.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"if grep -q FAIL input.xyz; then exit 2; fi; cp input.xyz result.xyz; echo E=-{index}.0\"\nresult_xyz = \"result.xyz\"\nenergy_regex = \"E=([-+0-9.]+)\"\nworkdir = \".sayukiclus/fake\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nFAIL frame2\nH 0 0 1\n",
+    )
+    .unwrap();
+
+    let failed_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "run", "fake"])
+        .output()
+        .unwrap();
+    assert!(!failed_run.status.success());
+
+    let failed = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "failed", "fake"])
+        .output()
+        .unwrap();
+    assert!(failed.status.success());
+    let failed_stdout = String::from_utf8_lossy(&failed.stdout);
+    assert!(failed_stdout.contains("Total: 2  ok: 1  failed: 1"));
+    assert!(failed_stdout.contains("    2 failed"));
+    assert!(failed_stdout.contains("stage retry fake --failed"));
+
+    fs::write(
+        dir.join("isomers.xyz"),
+        "1\nframe1 E=-1.0 source_frame=1\nH 0 0 0\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n",
+    )
+    .unwrap();
+
+    let retry = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "retry", "fake", "--failed"])
+        .output()
+        .unwrap();
+    assert!(retry.status.success());
+    let retry_stdout = String::from_utf8_lossy(&retry.stdout);
+    assert!(retry_stdout.contains("Retrying failed frame(s): 2"));
+    let frames = read_xyz(dir.join("isomers.xyz"), None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert!(frames[1].comment.contains("frame2"));
+    assert!(dir.join("cluster.xyz").exists());
+
+    let no_failed = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "failed", "fake"])
+        .output()
+        .unwrap();
+    assert!(no_failed.status.success());
+    let no_failed_stdout = String::from_utf8_lossy(&no_failed.stdout);
+    assert!(no_failed_stdout.contains("No failed frame jobs."));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_stage_submits_and_collects_fake_slurm_stage() {
+    let dir = temp_dir("cli-stage-submit-collect-slurm");
+    let fake_bin_dir = dir.join("bin");
+    fs::create_dir_all(&fake_bin_dir).unwrap();
+    let fake_sbatch = fake_bin_dir.join("sbatch");
+    fs::write(&fake_sbatch, "#!/bin/sh\necho Submitted batch job 4242\n").unwrap();
+    let mut perms = fs::metadata(&fake_sbatch).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake_sbatch, perms).unwrap();
+    let path = format!(
+        "{}:{}",
+        fake_bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"slurm-smoke\"\n\n[stage.fake-slurm]\norder = 10\ncommand = \"workflow\"\nconfig = \"fake-slurm.toml\"\nsummary = \"fake slurm stage\"\nscheduler = \"slurm\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("fake-slurm.toml"),
+        format!(
+            "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"cp input.xyz result.xyz; echo E=-{{index}}.0\"\nresult_xyz = \"result.xyz\"\nenergy_regex = \"E=([-+0-9.]+)\"\nworkdir = \".sayukiclus/fake-slurm\"\n\n[scheduler]\nkind = \"slurm\"\narray_throttle = 2\ncpus_per_task = 1\nbin = \"{}\"\n\n[isostat]\nenergy_key = \"E\"\n",
+            bin()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n",
+    )
+    .unwrap();
+
+    let submit = Command::new(bin())
+        .current_dir(&dir)
+        .env("PATH", &path)
+        .args(["stage", "submit", "fake-slurm"])
+        .output()
+        .unwrap();
+    assert!(submit.status.success());
+    let submit_stdout = String::from_utf8_lossy(&submit.stdout);
+    assert!(submit_stdout.contains("Stage fake-slurm: workflow --config fake-slurm.toml"));
+    assert!(submit_stdout.contains("Submitted batch job 4242"));
+    let workdir = dir.join(".sayukiclus/fake-slurm");
+    assert!(workdir.join("submit.slurm").exists());
+    assert!(workdir.join("frame_000001/worker.json").exists());
+
+    for index in 1..=2 {
+        let frame_dir = workdir.join(format!("frame_{:06}", index));
+        let worker = Command::new(bin())
+            .args(["run-worker", "--frame-dir", frame_dir.to_str().unwrap()])
+            .status()
+            .unwrap();
+        assert!(worker.success());
+    }
+
+    let collect = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "collect", "fake-slurm"])
+        .output()
+        .unwrap();
+    assert!(collect.status.success());
+    let collect_stdout = String::from_utf8_lossy(&collect.stdout);
+    assert!(collect_stdout.contains("Stage fake-slurm: workflow --config fake-slurm.toml"));
+    assert!(dir.join("cluster.xyz").exists());
+    let frames = read_xyz(dir.join("isomers.xyz"), None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    let _ = fs::remove_dir_all(dir);
+}
