@@ -4,7 +4,7 @@ use sayuki_clus::doctor::{
 };
 use sayuki_clus::generate::{
     genmer_report_text, gentor_report_text, parse_torsion_spec, run_genmer, run_gentor,
-    GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
+    GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
 };
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
@@ -163,7 +163,7 @@ fn print_gentor_help() {
 
 fn print_genmer_help() {
     println!(
-        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n      --fixed-fragment <N>        Keep 1-based fragment type N fixed in its input coordinates\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-radius <A>            Place fragment centroids at least this far from the origin/fixed host\n      --max-radius <A>            Place fragment centroids at most this far from the origin/fixed host\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n      --fixed-fragment <N>        Keep 1-based fragment type N fixed in its input coordinates\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-radius <A>            Place fragment centroids at least this far from the origin/fixed host\n      --max-radius <A>            Place fragment centroids at most this far from the origin/fixed host\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --dedup-mode <MODE>         Dedup fingerprint mode: distance or fragment [default: distance]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -2079,6 +2079,10 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                     "--dedup-thresh",
                 )?)
             }
+            "--dedup-mode" | "--dedup-perception" => {
+                options.dedup_mode =
+                    GenmerDedupMode::parse(&parse_value(args, &mut index, "--dedup-mode")?)?
+            }
             "--fixed-fragment" | "--host-fragment" | "--fixed-host" => {
                 options.fixed_fragment = Some(parse_usize(
                     &parse_value(args, &mut index, "--fixed-fragment")?,
@@ -2931,6 +2935,11 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                 );
                 if let Some(fixed_fragment) = result.fixed_fragment {
                     println!("Fixed fragment: {}", fixed_fragment);
+                }
+                if result.dedup_threshold.is_some()
+                    || result.dedup_mode != GenmerDedupMode::Distance
+                {
+                    println!("Dedup mode: {}", result.dedup_mode.as_str());
                 }
                 if result.placement_min_radius.is_some() || result.placement_max_radius.is_some() {
                     println!(

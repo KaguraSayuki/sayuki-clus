@@ -146,6 +146,7 @@ pub struct GenmerOptions {
     pub box_size: f64,
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
+    pub dedup_mode: GenmerDedupMode,
     pub fixed_fragment: Option<usize>,
     pub placement_min_radius: Option<f64>,
     pub placement_max_radius: Option<f64>,
@@ -164,6 +165,7 @@ impl Default for GenmerOptions {
             box_size: 8.0,
             min_distance: 1.2,
             dedup_threshold: None,
+            dedup_mode: GenmerDedupMode::Distance,
             fixed_fragment: None,
             placement_min_radius: None,
             placement_max_radius: None,
@@ -187,6 +189,34 @@ pub struct GenmerFrameRecord {
     pub atom_count: usize,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GenmerDedupMode {
+    Distance,
+    Fragment,
+}
+
+impl GenmerDedupMode {
+    pub fn parse(raw: &str) -> Result<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "distance" | "geometry" | "global" => Ok(Self::Distance),
+            "fragment" | "fragments" | "fragment-type" | "fragment_type" | "typed" => {
+                Ok(Self::Fragment)
+            }
+            other => Err(SayukiError::new(format!(
+                "genmer dedup mode expects distance or fragment, got {}",
+                other
+            ))),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Distance => "distance",
+            Self::Fragment => "fragment",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GenmerResult {
     pub output_path: PathBuf,
@@ -200,6 +230,7 @@ pub struct GenmerResult {
     pub box_size: f64,
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
+    pub dedup_mode: GenmerDedupMode,
     pub fixed_fragment: Option<usize>,
     pub placement_min_radius: Option<f64>,
     pub placement_max_radius: Option<f64>,
@@ -456,7 +487,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_collisions += 1;
             continue;
         }
-        let fingerprint = distance_fingerprint(&candidate.frame);
+        let fingerprint = genmer_distance_fingerprint(&candidate, options.dedup_mode);
         if let Some(threshold) = options.dedup_threshold {
             if is_geometry_duplicate(&fingerprint, &accepted_fingerprints, threshold) {
                 rejected_geometry_duplicates += 1;
@@ -498,6 +529,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         box_size: options.box_size,
         min_distance: options.min_distance,
         dedup_threshold: options.dedup_threshold,
+        dedup_mode: options.dedup_mode,
         fixed_fragment: options.fixed_fragment,
         placement_min_radius: options.placement_min_radius,
         placement_max_radius: options.placement_max_radius,
@@ -563,6 +595,7 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
                 .map(|threshold| format!("{:.6}", threshold))
                 .unwrap_or_else(|| "off".to_string())
         ),
+        format!("dedup_mode: {}", result.dedup_mode.as_str()),
         "fragments:".to_string(),
     ];
     for (idx, fragment) in result.fragments.iter().enumerate() {
@@ -607,6 +640,7 @@ struct LoadedGenmerFragment {
 struct GenmerCandidate {
     frame: Frame,
     fragment_ids: Vec<usize>,
+    fragment_type_ids: Vec<usize>,
 }
 
 fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
@@ -761,6 +795,7 @@ fn assemble_genmer_frame(
 ) -> GenmerCandidate {
     let mut atoms = Vec::new();
     let mut fragment_ids = Vec::new();
+    let mut fragment_type_ids = Vec::new();
     let mut fragment_instance = 0usize;
     let half_box = options.box_size / 2.0;
     let placement_origin = options
@@ -774,6 +809,7 @@ fn assemble_genmer_frame(
                 for atom in &fragment.frame.atoms {
                     atoms.push(atom.clone());
                     fragment_ids.push(fragment_instance);
+                    fragment_type_ids.push(fragment_type_index + 1);
                 }
                 continue;
             }
@@ -791,6 +827,7 @@ fn assemble_genmer_frame(
                     translation,
                 ));
                 fragment_ids.push(fragment_instance);
+                fragment_type_ids.push(fragment_type_index + 1);
             }
         }
     }
@@ -805,6 +842,7 @@ fn assemble_genmer_frame(
             metadata: HashMap::new(),
         },
         fragment_ids,
+        fragment_type_ids,
     }
 }
 
@@ -960,6 +998,7 @@ fn genmer_comment(
         .dedup_threshold
         .map(|threshold| format!(" genmer_dedup_thresh={:.6}", threshold))
         .unwrap_or_default();
+    let dedup_mode_comment = format!(" genmer_dedup_mode={}", options.dedup_mode.as_str());
     let fixed_comment = options
         .fixed_fragment
         .map(|index| format!(" genmer_fixed_fragment={}", index))
@@ -973,7 +1012,7 @@ fn genmer_comment(
         .map(|radius| format!(" genmer_max_radius={:.6}", radius))
         .unwrap_or_default();
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -983,6 +1022,7 @@ fn genmer_comment(
         options.box_size,
         options.min_distance,
         dedup_comment,
+        dedup_mode_comment,
         fixed_comment,
         min_radius_comment,
         max_radius_comment
@@ -1476,6 +1516,43 @@ fn distance_fingerprint(frame: &Frame) -> Vec<f64> {
     distances
 }
 
+fn genmer_distance_fingerprint(candidate: &GenmerCandidate, mode: GenmerDedupMode) -> Vec<f64> {
+    match mode {
+        GenmerDedupMode::Distance => distance_fingerprint(&candidate.frame),
+        GenmerDedupMode::Fragment => {
+            fragment_type_distance_fingerprint(&candidate.frame, &candidate.fragment_type_ids)
+        }
+    }
+}
+
+fn fragment_type_distance_fingerprint(frame: &Frame, fragment_type_ids: &[usize]) -> Vec<f64> {
+    if frame.atoms.len() != fragment_type_ids.len() {
+        return Vec::new();
+    }
+    let mut distances = Vec::new();
+    for left in 0..frame.atoms.len() {
+        for right in (left + 1)..frame.atoms.len() {
+            let left_type = fragment_type_ids[left];
+            let right_type = fragment_type_ids[right];
+            let type_pair = if left_type <= right_type {
+                (left_type, right_type)
+            } else {
+                (right_type, left_type)
+            };
+            distances.push((type_pair, distance(&frame.atoms[left], &frame.atoms[right])));
+        }
+    }
+    distances.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| left.1.total_cmp(&right.1))
+    });
+    distances
+        .into_iter()
+        .map(|(_, distance)| distance)
+        .collect()
+}
+
 fn is_geometry_duplicate(
     candidate: &[f64],
     accepted_fingerprints: &[Vec<f64>],
@@ -1943,6 +2020,7 @@ mod tests {
             box_size: 6.0,
             min_distance: 0.1,
             dedup_threshold: None,
+            dedup_mode: GenmerDedupMode::Distance,
             fixed_fragment: None,
             placement_min_radius: None,
             placement_max_radius: None,
@@ -2129,5 +2207,49 @@ mod tests {
         assert!(message.contains("rejected_geometry_duplicate=4"));
         assert!(!output.exists());
         let _ = fs::remove_file(hydrogen);
+    }
+
+    #[test]
+    fn genmer_fragment_dedup_mode_keeps_fragment_type_partitions() {
+        let left = Frame {
+            atoms: vec![
+                Atom {
+                    symbol: "H".to_string(),
+                    x: 0.0,
+                    y: 0.0,
+                    z: 0.0,
+                    extra: Vec::new(),
+                },
+                Atom {
+                    symbol: "He".to_string(),
+                    x: 1.0,
+                    y: 0.0,
+                    z: 0.0,
+                    extra: Vec::new(),
+                },
+                Atom {
+                    symbol: "Li".to_string(),
+                    x: 3.0,
+                    y: 0.0,
+                    z: 0.0,
+                    extra: Vec::new(),
+                },
+            ],
+            comment: String::new(),
+            source_index: 0,
+            energy_hartree: None,
+            charge: None,
+            multiplicity: None,
+            metadata: HashMap::new(),
+        };
+        let mut right = left.clone();
+        right.atoms[1].x = 2.0;
+
+        assert_eq!(distance_fingerprint(&left), distance_fingerprint(&right));
+        let fragment_types = [1, 2, 3];
+        assert_ne!(
+            fragment_type_distance_fingerprint(&left, &fragment_types),
+            fragment_type_distance_fingerprint(&right, &fragment_types)
+        );
     }
 }

@@ -292,6 +292,8 @@ places rigid fragment copies in a cubic box with random rotations/translations,
 rejects inter-fragment contacts below `--min-distance`, can use
 `--dedup-thresh` for light distance-fingerprint deduplication, preserves atom
 order by fragment order, and writes `generator=genmer` provenance.
+`--dedup-mode fragment` keeps distances grouped by fragment-type pairs so
+different fragment types are not fully mixed by global distance sorting.
 `--fixed-fragment` can keep one fragment type fixed in its input coordinates
 and place the remaining fragments around that host centroid. `--min-radius`
 and `--max-radius` switch non-fixed fragment-centroid placement from the full
@@ -326,6 +328,7 @@ sayukiclus generate genmer \
 | `--max-radius <A>`, `--placement-max-radius` | `box_size / 2` when any radius control is enabled | Maximum centroid distance from the origin or fixed host for non-fixed fragments. | Build a shell around a host instead of filling the full cube. |
 | `--min-distance <A>`, `--collision` | `1.2` | Reject inter-fragment atom pairs closer than this distance. Intra-fragment contacts are ignored. | Tighten for cleaner starts; loosen for compact clusters. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Remove equivalent or near-duplicate random assemblies quickly; disable it when you want more raw random seeds. |
+| `--dedup-mode <MODE>` | `distance` | Distance-fingerprint mode: `distance` for global sorting, `fragment` for fragment-type-pair grouping. | Use `fragment` for multi-component clusters where different fragment types should not be interchangeable during deduplication. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase for dense or many-copy assemblies. |
 | `--report <PATH>` | none | Write an assembly report with fragments, copies, attempts, and accepted frames. | Recommended for reproducible production inputs. |
 | `--dry-run` | false | Validate and plan without writing output. | Check fragment files and counts. |

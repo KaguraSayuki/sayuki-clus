@@ -276,7 +276,8 @@ aryl-alkyl 单键。金属配位、双芳基/SMARTS 级边界和更复杂的 `ge
 `genmer` 目前要求每个 `--fragment` 都是单帧 XYZ。它会把片段当作刚体，在立方
 盒中随机旋转和平移，拒绝低于 `--min-distance` 的片段间接触，可用
 `--dedup-thresh` 做轻量距离指纹去重，按 fragment 顺序保持原子顺序，并写入
-`generator=genmer` provenance。`--fixed-fragment` 可固定一个 fragment type
+`generator=genmer` provenance。`--dedup-mode fragment` 会按 fragment type
+pair 分组距离，让不同片段类型不再完全混入全局距离排序。`--fixed-fragment` 可固定一个 fragment type
 的输入坐标，并让其余片段围绕该主体质心放置。`--min-radius` 和
 `--max-radius` 会把非固定片段质心从整盒随机改为 origin 或 fixed host 周围的
 球壳范围。它只是种子生成器，不做力场优化；后续仍应交给 xTB/DFT cleanup。
@@ -309,6 +310,7 @@ sayukiclus generate genmer \
 | `--max-radius <A>`, `--placement-max-radius` | 启用任一半径控制时为 `box_size / 2` | 非固定片段质心到 origin 或 fixed host 的最大距离。 | 想在主体周围生成壳层而不是填满整个盒子时使用。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
+| `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按 fragment type pair 分组。 | 多组分团簇中，不希望不同片段类型在去重时互相交换时使用 `fragment`。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 高密度或多复制数装配时增加。 |
 | `--report <PATH>` | 无 | 写入 fragment、copies、尝试次数和 accepted frame。 | 正式可复现输入建议开启。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 fragment 文件和数量。 |

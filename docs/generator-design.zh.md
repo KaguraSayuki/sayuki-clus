@@ -106,8 +106,10 @@ sayukiclus generate gentor \
   `min_radius..max_radius`。
 - [x] 多组分数量约束的第一版：每个 `--fragment` 后用 `--copies`。
 - [x] 第一版近似重复装配去重：排序原子间距离指纹 RMS。
+- [x] 第一版片段身份感知去重：`--dedup-mode fragment` 按 fragment type
+  pair 分组距离，避免不同片段类型完全混在全局排序中。
 - [ ] 多主体固定、显式 pair 区域/多区域和 host/guest 更细规则。
-- [ ] 更强的对称感知/片段身份感知去重。
+- [ ] 更强的对称感知、片段内部对称和同构装配去重。
 - [ ] 大体系输出数量控制。
 
 ## 模块边界

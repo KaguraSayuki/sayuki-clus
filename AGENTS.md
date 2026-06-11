@@ -206,7 +206,9 @@ debugging aids, or wrapper internals.
   rejects inter-fragment contacts below `--min-distance`, optionally rejects
   sorted-distance-fingerprint duplicate assemblies via `--dedup-thresh`,
   preserves atom order by fragment order, writes multi-frame `traj.xyz`, and
-  can write a generator report. `--fixed-fragment` keeps one 1-based fragment
+  can write a generator report. `--dedup-mode fragment` groups distance
+  fingerprints by fragment-type pairs for multi-component deduplication.
+  `--fixed-fragment` keeps one 1-based fragment
   type fixed in its input coordinates while placing the remaining fragments
   around its centroid; `--min-radius` / `--max-radius` constrain non-fixed
   fragment centroids to a shell around the origin or fixed host. Multi-host
@@ -371,7 +373,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   rotor filtering, first-pass aromatic boundary guards, and optional light
   duplicate filtering; a first `genmer` assembler exists with optional light
   assembly duplicate filtering, one-fragment fixed-host placement, and
-  shell-radius placement.
+  shell-radius placement. It also has a first fragment-type-aware assembly
+  dedup mode.
   Metal coordination / SMARTS-level rotor edge cases, richer genmer placement
   controls, and symmetry-aware deduplication should stay in generator modules
   with their own design docs, not additions to `run.rs` or `sample.rs`.

@@ -1,5 +1,5 @@
 use crate::generate::{
-    parse_torsion_spec, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
+    parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
 };
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -902,6 +902,9 @@ impl SayukiConfig {
             ],
         )? {
             options.dedup_threshold = Some(value);
+        }
+        if let Some(value) = self.string("genmer", &["dedup_mode", "dedup", "dedup_perception"])? {
+            options.dedup_mode = GenmerDedupMode::parse(&value)?;
         }
         if let Some(value) = self.usize(
             "genmer",

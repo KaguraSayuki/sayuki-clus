@@ -262,6 +262,8 @@ sayukiclus stage collect gaussian-optfreq
   - [x] 第一版 `--min-radius` / `--max-radius`：将非固定片段质心限制在
     origin 或 fixed host 周围的球壳范围内。
 - [ ] `genmer` 对称/片段身份感知去重。
+  - [x] 第一版 `--dedup-mode fragment`：按 fragment type pair 分组距离指纹，
+    减少不同片段类型被全局距离排序误混的情况。
 - [x] generator 支持 `--config` 和项目 stage，`doctor --project` 可检查
   `generate -> run/isostat` 的产物连线。
 

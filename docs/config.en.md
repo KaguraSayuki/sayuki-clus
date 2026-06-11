@@ -312,6 +312,7 @@ downstream stages.
 | `max_radius` | `placement_max_radius`, `shell_max_radius` | Maximum centroid distance from the origin or fixed fragment for non-fixed fragments. |
 | `min_distance` | `min_dist`, `collision_min_distance`, `collision` | Minimum inter-fragment distance. |
 | `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | Light distance-fingerprint deduplication threshold. |
+| `dedup_mode` | `dedup`, `dedup_perception` | `distance` or `fragment` distance-fingerprint mode. |
 | `max_attempts` | `attempts` | Maximum random attempts. |
 
 ### `[run]`
