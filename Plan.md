@@ -27,8 +27,10 @@ test layout are easier to maintain.
 - Do not introduce a CLI parser dependency during the first refactor pass.
   Keep the existing hand-written parser behavior, then evaluate `clap`
   separately after module boundaries are clean.
-- Add comments only for module boundaries, compatibility constraints, and
-  non-obvious algorithms. Do not add noise comments to self-explanatory code.
+- Add comments for module boundaries, compatibility constraints, important
+  implementation principles, and non-obvious algorithms. Favor enough context
+  for future collaborators to maintain the code without reverse-engineering
+  intent; still avoid comments that merely restate self-explanatory statements.
 
 ## Phase R1: Split CLI Entrypoint
 
@@ -40,6 +42,15 @@ into a thin binary entrypoint plus `src/cli/` modules.
 - [x] Move CLI output helpers into `src/cli/output.rs`.
 - [x] Move writer command parsers into `src/cli/writers.rs`.
 - [ ] Move command execution wrappers into `src/cli/commands/`.
+  - [x] Writer commands: `init`, `project`, `recipe`, `script`.
+  - [x] Utility commands: `inspect`, `run-worker`.
+  - [x] Standalone `isostat`.
+  - [x] Standalone `sample`.
+  - [ ] `run`.
+  - [ ] `workflow`.
+  - [ ] `generate`.
+  - [ ] `thermo`.
+  - [ ] `doctor`.
 - [ ] Move workflow/stage/project command handling out of `main.rs`.
 - [ ] Move project doctor checks out of `main.rs` into a focused module.
 - [ ] Leave `src/main.rs` responsible only for argument dispatch, error
