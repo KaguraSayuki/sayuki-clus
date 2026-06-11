@@ -14,6 +14,7 @@ use crate::cli::output::{
 use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_f64, parse_i32,
     parse_rotor_mode, parse_topology_mode, parse_u64, parse_usize, parse_value,
+    parse_workflow_source, split_energy_keys, WorkflowSource,
 };
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{
@@ -64,25 +65,6 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum WorkflowSource {
-    Run,
-    Sample,
-    Isostat,
-    Thermo,
-}
-
-impl WorkflowSource {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Run => "run",
-            Self::Sample => "sample",
-            Self::Isostat => "isostat",
-            Self::Thermo => "thermo",
-        }
-    }
-}
-
 struct WorkflowArgs {
     source: WorkflowSource,
     run_options: RunOptions,
@@ -94,28 +76,6 @@ struct WorkflowArgs {
     iso_options: IsostatOptions,
     dry_run: bool,
     quiet: bool,
-}
-
-fn parse_workflow_source(raw: &str) -> Result<WorkflowSource> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "run" | "runner" | "frames" | "frame" => Ok(WorkflowSource::Run),
-        "sample" | "sampling" | "crest" => Ok(WorkflowSource::Sample),
-        "isostat" | "cluster" | "sort" | "postprocess" | "post-process" => {
-            Ok(WorkflowSource::Isostat)
-        }
-        "thermo" | "shermo" | "free-energy" | "freeenergy" => Ok(WorkflowSource::Thermo),
-        other => Err(SayukiError::new(format!(
-            "--source expects run, sample, isostat, or thermo, got {}",
-            other
-        ))),
-    }
-}
-
-fn split_energy_keys(raw: &str) -> Vec<String> {
-    raw.replace(',', " ")
-        .split_whitespace()
-        .map(|item| item.to_string())
-        .collect()
 }
 
 fn parse_isostat_args(

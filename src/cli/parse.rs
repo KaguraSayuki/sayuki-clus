@@ -114,3 +114,50 @@ pub(crate) fn parse_topology_mode(raw: &str) -> Result<TopologyMode> {
         ))),
     }
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WorkflowSource {
+    Run,
+    Sample,
+    Isostat,
+    Thermo,
+}
+
+impl WorkflowSource {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Run => "run",
+            Self::Sample => "sample",
+            Self::Isostat => "isostat",
+            Self::Thermo => "thermo",
+        }
+    }
+}
+
+// Workflow source aliases are a CLI convenience layer. Keep canonical config
+// values simple, but accept older or more descriptive command-line wording so
+// wrapper scripts and dry-run habits do not break during parser refactors.
+pub(crate) fn parse_workflow_source(raw: &str) -> Result<WorkflowSource> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "run" | "runner" | "frames" | "frame" => Ok(WorkflowSource::Run),
+        "sample" | "sampling" | "crest" => Ok(WorkflowSource::Sample),
+        "isostat" | "cluster" | "sort" | "postprocess" | "post-process" => {
+            Ok(WorkflowSource::Isostat)
+        }
+        "thermo" | "shermo" | "free-energy" | "freeenergy" => Ok(WorkflowSource::Thermo),
+        other => Err(SayukiError::new(format!(
+            "--source expects run, sample, isostat, or thermo, got {}",
+            other
+        ))),
+    }
+}
+
+// XYZ comment metadata is often typed by hand in examples and shell wrappers.
+// Accept both comma and whitespace separators so `--energy-key E,G` and
+// `--energy-key "E G"` stay equivalent.
+pub(crate) fn split_energy_keys(raw: &str) -> Vec<String> {
+    raw.replace(',', " ")
+        .split_whitespace()
+        .map(|item| item.to_string())
+        .collect()
+}
