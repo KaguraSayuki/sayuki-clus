@@ -58,6 +58,7 @@ into a thin binary entrypoint plus `src/cli/` modules.
 - [x] Move project doctor checks out of `main.rs` into a focused module.
 - [x] Move `generate gentor` / `generate genmer` parser into the generate
   command module.
+- [x] Move `thermo` parser into the thermo command module.
 - [ ] Leave `src/main.rs` responsible only for argument dispatch, error
   printing, and process exit.
 
