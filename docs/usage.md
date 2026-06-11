@@ -59,11 +59,11 @@ sayukiclus generate genmer \
   --report genmer-report.txt
 ```
 
-Complex coordination / SMARTS-level rotor edge cases, richer `genmer`
-placement controls, and symmetry-aware assembly deduplication are still
-separate future work. For host/guest seeds, `genmer` can already keep one
-fragment fixed, place guests in a centroid shell, and constrain their nearest
-distance to that host.
+Complex coordination / SMARTS-level aromatic and rotor edge cases, richer
+`genmer` placement controls, and symmetry-aware assembly deduplication are
+still separate future work. For host/guest seeds, `genmer` can already keep
+one fragment fixed, place guests in a centroid shell, and constrain their
+nearest distance to that host.
 
 ## isostat
 

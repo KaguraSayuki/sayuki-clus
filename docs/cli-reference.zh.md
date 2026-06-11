@@ -248,9 +248,9 @@ sayukiclus generate gentor \
 `--auto-torsions` 时，SayukiClus 会从输入几何推断简单共价图，跳过环键，为每
 条非环重原子桥键选择一个 torsion，并优先用重原子作为 torsion 端点。
 `--rotor-mode chemical` 会进一步跳过短中心键、酰胺样 C-N 键、简单共轭桥
-键、中心键包含金属原子的直接 metal-ligand 边界，以及第一版 aryl-hetero /
-aryl-vinyl 芳香共轭边界，同时保留 aryl-alkyl 单键。复杂配位几何、
-双芳基/SMARTS 级边界和更复杂的 `genmer` 放置/对称感知去重控制仍是后续工作；
+键、中心键包含金属原子的直接 metal-ligand 边界、直接 biaryl 桥键，以及第一版
+aryl-hetero / aryl-vinyl 芳香共轭边界，同时保留 aryl-alkyl 单键。复杂配位几何、
+SMARTS 级芳香感知和更复杂的 `genmer` 放置/对称感知去重控制仍是后续工作；
 自动启发式过宽或过窄时请继续用显式 `--torsion`。`--auto-include-bonds`
 和 `--auto-exclude-bonds` 可只筛选自动识别得到的中心键，是显式 torsion 和
 全自动之间的轻量中间层。

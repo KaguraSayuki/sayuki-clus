@@ -196,11 +196,13 @@ debugging aids, or wrapper internals.
   and can write a generator report. `--auto-torsions` detects simple non-ring
   rotatable bonds from the input geometry; `--rotor-mode chemical` skips short
   central bonds, amide-like C-N bonds, simple conjugated bridge bonds, and
-  direct metal-ligand central bonds, plus first-pass aryl-hetero / aryl-vinyl
-  aromatic boundary bonds while retaining aryl-alkyl single bonds.
+  direct metal-ligand central bonds, direct biaryl bridges, and first-pass
+  aryl-hetero / aryl-vinyl aromatic boundary bonds while retaining aryl-alkyl
+  single bonds.
   `--auto-include-bonds` and `--auto-exclude-bonds` filter auto-detected
   central bonds without affecting explicit `--torsion` entries. Complex metal
-  coordination, biaryl, and SMARTS-level rotor edge cases remain deferred.
+  coordination, SMARTS-level aromatic perception, and other rotor edge cases
+  remain deferred.
 - `sayukiclus generate genmer`: first standalone Molclus `genmer`-like
   fragment assembler. It reads one or more single-frame fragment XYZ files,
   accepts `--copies` for each fragment, places rigid fragment copies with

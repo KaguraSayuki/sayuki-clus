@@ -1375,6 +1375,7 @@ fn is_chemically_restricted_rotor(
         || is_metal_coordination_bond(frame, left, right)
         || is_amide_like_bond(frame, bonds, left, right)
         || is_conjugated_bridge(frame, bonds, left, right)
+        || is_biaryl_bond(frame, bonds, left, right)
         || is_aromatic_boundary_bond(frame, bonds, left, right)
 }
 
@@ -1416,6 +1417,10 @@ fn is_conjugated_bridge(
     right: usize,
 ) -> bool {
     has_pi_neighbor(frame, bonds, left, right) && has_pi_neighbor(frame, bonds, right, left)
+}
+
+fn is_biaryl_bond(frame: &Frame, bonds: &[HashSet<usize>], left: usize, right: usize) -> bool {
+    is_aromatic_ring_atom(frame, bonds, left) && is_aromatic_ring_atom(frame, bonds, right)
 }
 
 fn is_aromatic_boundary_bond(
@@ -2107,6 +2112,10 @@ mod tests {
         "8\n0 1\nC 1.400 0.000 0.000\nC 0.700 1.212 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nC 2.860 0.000 0.000\nC 4.200 0.000 0.000\n"
     }
 
+    fn biphenyl_minimal_xyz() -> &'static str {
+        "12\n0 1\nC 1.400 0.000 0.000\nC 0.700 1.212 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nC 2.880 0.000 0.000\nC 3.580 1.212 0.000\nC 4.980 1.212 0.000\nC 5.680 0.000 0.000\nC 4.980 -1.212 0.000\nC 3.580 -1.212 0.000\n"
+    }
+
     fn phenethyl_minimal_xyz() -> &'static str {
         "8\n0 1\nC 1.400 0.000 0.000\nC 0.700 1.212 0.000\nC -0.700 1.212 0.000\nC -1.400 0.000 0.000\nC -0.700 -1.212 0.000\nC 0.700 -1.212 0.000\nC 2.900 0.000 0.000\nC 4.420 0.000 0.000\n"
     }
@@ -2248,6 +2257,21 @@ mod tests {
                 .is_empty()
         );
 
+        let biphenyl = temp_path("chemical-biphenyl.xyz");
+        fs::write(&biphenyl, biphenyl_minimal_xyz()).unwrap();
+        let biphenyl_frame = read_xyz(&biphenyl, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&biphenyl_frame, RotorMode::Simple)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            detect_rotatable_torsions_with_mode(&biphenyl_frame, RotorMode::Chemical)
+                .unwrap()
+                .is_empty()
+        );
+
         let phenethyl = temp_path("chemical-phenethyl.xyz");
         fs::write(&phenethyl, phenethyl_minimal_xyz()).unwrap();
         let phenethyl_frame = read_xyz(&phenethyl, None).unwrap().remove(0);
@@ -2259,6 +2283,7 @@ mod tests {
 
         let _ = fs::remove_file(anisole);
         let _ = fs::remove_file(styrene);
+        let _ = fs::remove_file(biphenyl);
         let _ = fs::remove_file(phenethyl);
     }
 

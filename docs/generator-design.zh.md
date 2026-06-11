@@ -4,9 +4,9 @@
 
 生成器应该是独立模块，不能塞进 `run.rs` 或 backend adapter。第一版显式
 torsion 的 `generate gentor` 已实现，并已有 opt-in 的简单非环 rotatable-bond
-自动识别、第一版 chemical rotor 过滤、直接 metal-ligand/芳香共轭边界 guard
-和轻量距离指纹去重；后续仍按本文件边界推进复杂配位/SMARTS 级转子识别和更
-完整的 `genmer`。
+自动识别、第一版 chemical rotor 过滤、直接 metal-ligand/biaryl/芳香共轭边界
+guard 和轻量距离指纹去重；后续仍按本文件边界推进复杂配位/SMARTS 级转子识别
+和更完整的 `genmer`。
 
 ## 总目标
 
@@ -70,11 +70,11 @@ sayukiclus generate gentor \
 - [x] 自动 torsion 中心键手动筛选：`--auto-include-bonds` /
   `--auto-exclude-bonds` 可保留或排除指定 `A-B` 中心键。
 - [x] 第一版 chemical 模式跳过短中心键、酰胺样 C-N 键和简单共轭桥键。
-- [x] 第一版芳香边界 guard：chemical 模式跳过 aryl-hetero 和
-  aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。
+- [x] 第一版芳香边界 guard：chemical 模式跳过直接 biaryl 桥键、
+  aryl-hetero 和 aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。
 - [x] 第一版直接 metal-ligand 中心键 guard：chemical mode 跳过中心键包含
   金属原子的自动 torsion。
-- [ ] 更精细处理复杂金属配位、双芳基/SMARTS 级自动转子规则。
+- [ ] 更精细处理复杂金属配位、SMARTS 级芳香/自动转子规则。
 - [x] 跳过简单环键。
 - [x] 第一版按非键合原子最短距离去掉明显碰撞结构。
 - [x] 生成后按排序距离指纹做可选轻量去重，避免把明显重复结构交给昂贵优化。
@@ -144,7 +144,7 @@ sayukiclus generate genmer --fragment a.xyz --copies 2 --fragment b.xyz --copies
 - [x] Phase G2：加入简单非环 rotatable bond detection。
 - [x] Phase G3a：加入可选 chemical rotor mode 和轻量距离指纹去重。
 - [x] Phase G3b：加入第一版 direct metal-ligand 中心键 guard。
-- [ ] Phase G3c：继续改进复杂金属配位、双芳基/SMARTS 级转子规则和更细的化学规则。
+- [ ] Phase G3c：继续改进复杂金属配位、SMARTS 级芳香/转子规则和更细的化学规则。
 - [x] Phase G4：实现多片段 `genmer` prototype。
 - [x] Phase G5a：加入多片段数量约束、seed replay 和 assembly report。
 - [x] Phase G5b：加入轻量距离指纹重复装配去重。

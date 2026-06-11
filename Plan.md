@@ -256,8 +256,8 @@ sayukiclus stage collect gaussian-optfreq
 - [ ] `gentor` 金属配位、芳香体系、SMARTS 级转子规则。
   - [x] 第一版 metal-ligand guard：chemical mode 跳过中心键包含金属原子的
     自动 torsion。
-  - [x] 第一版芳香边界 guard：chemical mode 跳过 aryl-hetero 和
-    aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。
+  - [x] 第一版芳香边界 guard：chemical mode 跳过直接 biaryl 桥键、
+    aryl-hetero 和 aryl-vinyl/carbonyl 类共轭边界，保留 aryl-alkyl 单键。
   - [x] 自动 torsion 中心键 include/exclude 过滤：`--auto-include-bonds` /
     `--auto-exclude-bonds` 和 `[gentor]` 对应配置。
 - [ ] `genmer` 主体/客体、放置区域、片段数量约束。
