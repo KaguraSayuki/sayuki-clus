@@ -459,7 +459,7 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 
 这是为了打通工作流的独立子集，不是完整 Shermo parity。解析范围在本项目中固
 定为 ORCA/Gaussian；qRRHO 当前实现 Grimme-style 低频熵插值，完整 Shermo
-parity 还需要更特殊的标准态变体和 ensemble 行为补齐。`--standard-state molar`
+parity 还需要更特殊的标准态变体补齐。`--standard-state molar`
 已经可以把 1 atm 理想气体标准态修正到指定摩尔浓度的 `G`。
 `thermo combine` 是推荐生产路线里的组合 helper：Gaussian opt+freq 产生热校正
 `Gcorr`，ORCA 高等级 single-point 产生电子能 `E`，然后组合写出最终
@@ -468,6 +468,8 @@ parity 还需要更特殊的标准态变体和 ensemble 行为补齐。`--standa
 读取 CSV/TSV 列，默认按 XYZ frame 顺序对齐；也可以用 `--source-frame` 或
 `--align-by <KEY>` 按 comment metadata 对齐。导入会保留原始电子能 `E=...`，
 新增 `G=...` 等目标 key，并写入 `thermo_source=external-import`。
+`thermo ensemble` 会从 multi-frame XYZ 读取 `G` 或指定 energy key，输出
+Boltzmann population、加权平均能量，以及相对最低 frame 的构象自由能摘要。
 
 ```bash
 sayukiclus thermo orca -i outputs/isomers.orca-freq.xyz -o outputs/isomers.free-energy.xyz
@@ -476,6 +478,7 @@ sayukiclus thermo orca --standard-state molar --concentration 1.0 -i outputs/iso
 sayukiclus thermo gaussian -i outputs/isomers.gaussian-freq.xyz --workdir .sayukiclus/gaussian-freq -o outputs/isomers.gaussian-free-energy.xyz
 sayukiclus thermo combine -i outputs/isomers.orca-sp.xyz --corrections outputs/isomers.gaussian-free-energy.xyz -o outputs/isomers.final-free-energy.xyz --source-frame
 sayukiclus thermo import -i isomers.xyz -o isomers.gibbs.xyz --table shermo.csv --energy-key G --source-frame
+sayukiclus thermo ensemble -i outputs/isomers.final-free-energy.xyz --energy-key G --report outputs/ensemble.txt
 sayukiclus shermo orca --config final-free-energy.toml --dry-run
 ```
 
@@ -519,6 +522,16 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--correction-method-label <TEXT>` | 无 | 频率热校正项的方法标签，会写入 `thermo_correction_label`。 | 在生产模板里写 `Gcorr_Gaussian(...)`。 |
 | `--align-by <KEY>` | 按顺序 | 按两边 XYZ comment metadata 中的 key 对齐，而不是按 frame 顺序。 | SP 和频率校正文件被筛选或重排时使用。 |
 | `--source-frame` | false | `--align-by source_frame` 的快捷方式。 | SayukiClus `run` 输出和回收/筛选后的常用对齐方式。 |
+
+Ensemble 专用选项：
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `thermo ensemble` | 不适用 | 从已有 XYZ 计算 Boltzmann 权重和 ensemble 摘要。 | `thermo combine`、`thermo import` 或任何写出 `G=` 的路线后使用。 |
+| `-i`, `--input <PATH>` | `isomers.xyz` | 带目标 energy key 的 multi-frame XYZ。 | 生产路线通常是 `outputs/isomers.final-free-energy.xyz`。 |
+| `--energy-key <KEY>` | `G` | 用于 Boltzmann 权重的 comment key。 | Gibbs/free-energy ensemble 用 `G`，只看电子能时可用 `E`。 |
+| `-T`, `--temperature <K>` | `298.15` | Boltzmann 温度。 | 与热化学或 `isostat` 温度保持一致。 |
+| `--report <PATH>` | stdout | 文本报告路径。 | 生产项目中建议写 `outputs/ensemble.txt`。 |
 
 导入专用选项：
 

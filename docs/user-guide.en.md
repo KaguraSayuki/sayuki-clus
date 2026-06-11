@@ -303,7 +303,8 @@ ORCA/Gaussian for this project. The current qRRHO model implements
 Grimme-style low-frequency entropy interpolation, and `standard_state =
 "molar"` applies a concentration correction to final `G`. External comparison
 validation, more specialized standard-state variants, and ensemble weighting
-are still future work.
+are still future work; first Boltzmann ensemble reports are available through
+`thermo ensemble`.
 
 CREST sampling:
 
@@ -718,8 +719,9 @@ the server and do not have input files ready yet.
   iMTD-GC.
 - The first ORCA/Gaussian RRHO/qRRHO thermochemistry write-back exists through
   `thermo`; full Shermo parity, external validation, more specialized
-  standard-state variants, and ensemble thermochemistry behavior are still
-  deferred.
+  standard-state variants, and richer ensemble thermochemistry behavior are
+  still deferred. First Boltzmann ensemble reports are available through
+  `thermo ensemble`.
 - `generate gentor` now covers explicit torsion-list generation, simple
   non-ring rotatable-bond detection, first-pass chemical rotor filtering with
   direct metal-ligand/metal-bound donor/biaryl/aromatic-boundary guards that

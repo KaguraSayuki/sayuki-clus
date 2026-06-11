@@ -387,10 +387,11 @@ array 任务生效。
 
 ### `[thermo]`
 
-控制 `sayukiclus thermo <engine>` 和 `workflow --source thermo`。当前实现是
-第一版 ORCA/Gaussian RRHO/qRRHO 热化学子集：读取频率任务的 `run.log`，把
-`ZPE=`、`H=`、`G=` 以及校正/频率诊断 metadata 写入 XYZ comment，也可以对
-`G` 应用 gas-to-molar 标准态修正；完整 Shermo parity 仍留给后续验证。
+控制 `sayukiclus thermo <engine>`、`thermo combine`、`thermo ensemble` 和
+`workflow --source thermo`。当前实现是第一版 ORCA/Gaussian RRHO/qRRHO
+热化学子集：读取频率任务的 `run.log`，把 `ZPE=`、`H=`、`G=` 以及校正/频率
+诊断 metadata 写入 XYZ comment，也可以对 `G` 应用 gas-to-molar 标准态修正；
+完整 Shermo parity 仍留给后续验证。
 
 | 键 | 别名 | 含义 |
 | --- | --- | --- |
@@ -413,6 +414,8 @@ array 任务生效。
 | `qrrho_cutoff` | `qrrho_threshold`, `interp_cutoff` | qRRHO 低频熵插值阈值，cm-1。 |
 | `qrrho_alpha` | `qrrho_exponent` | qRRHO 阻尼指数。 |
 | `symmetry` | `symmetry_number`, `sigma` | 转动对称数。 |
+| `ensemble_energy_key` | `energy_key`, `free_energy_key` | `thermo ensemble` 使用的能量 key；默认 `G`。 |
+| `ensemble_report` | `ensemble_report_path`, `report`, `report_output`, `report_path` | `thermo ensemble` 的可选文本报告路径。 |
 | `dry_run` | `dry-run` | 只打印计划写入，不读取频率日志或创建输出。 |
 
 ### `[workflow]`

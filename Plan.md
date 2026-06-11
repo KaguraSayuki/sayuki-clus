@@ -339,7 +339,7 @@ sayukiclus stage collect gaussian-optfreq
 - [x] dopamine Gaussian qRRHO 已用 Shermo 2.6 fixture 做回归对照。
 - [ ] 更特殊标准态、浓度和 ensemble weighting 行为。
   - [ ] concentration standard states：显式浓度/标准态输入、metadata 写回和文档。
-  - [ ] ensemble weighting：按 `G` 或指定 energy key 做第一版 Boltzmann ensemble
+  - [x] ensemble weighting：按 `G` 或指定 energy key 做第一版 Boltzmann ensemble
     汇总输出。
 - [x] 不规划 GAMESS/CP2K 等额外热化学 parser；主线保持 ORCA/Gaussian + 外部表格导入。
 

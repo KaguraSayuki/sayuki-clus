@@ -664,6 +664,81 @@ fn cli_thermo_combine_aligns_corrections_by_source_frame() {
 }
 
 #[test]
+fn cli_thermo_ensemble_writes_boltzmann_report() {
+    let dir = temp_dir("cli-thermo-ensemble");
+    fs::write(
+        dir.join("final-g.xyz"),
+        "2\nG=-100.000000 label=a\nH 0 0 0\nH 0 0 0.74\n2\nG=-99.999000 label=b\nH 0 0 0\nH 0 0 0.90\n2\nG=-99.990000 label=c\nH 0 0 0\nH 0 0 1.10\n",
+    )
+    .unwrap();
+
+    let stdout = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "ensemble",
+            "-i",
+            "final-g.xyz",
+            "--energy-key",
+            "G",
+            "--report",
+            "ensemble.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(stdout.status.success());
+    let stdout_text = String::from_utf8_lossy(&stdout.stdout);
+    assert!(stdout_text.contains("Thermo ensemble"));
+    assert!(stdout_text.contains("Wrote ensemble.txt"));
+
+    let report = fs::read_to_string(dir.join("ensemble.txt")).unwrap();
+    assert!(report.contains("SayukiClus Thermo Ensemble Report"));
+    assert!(report.contains("energy_key: G"));
+    assert!(report.contains("minimum_frame: 1"));
+    assert!(report.contains("ensemble_free_energy_delta_kcal_mol"));
+    assert!(report.contains("frame energy_hartree relative_kcal_mol boltzmann_weight"));
+    assert!(report.contains("1 -100.000000000000 0.000000"));
+    assert!(report.contains("3 -99.990000000000 6.275095"));
+
+    let stdout = Command::new(bin())
+        .current_dir(&dir)
+        .args(["thermo", "ensemble", "-i", "final-g.xyz", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(stdout.status.success());
+    assert!(String::from_utf8_lossy(&stdout.stdout).contains("Dry run only"));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_thermo_ensemble_rejects_missing_energy_key() {
+    let dir = temp_dir("cli-thermo-ensemble-missing-key");
+    fs::write(
+        dir.join("final-g.xyz"),
+        "2\nE=-100.000000\nH 0 0 0\nH 0 0 0.74\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "thermo",
+            "ensemble",
+            "-i",
+            "final-g.xyz",
+            "--energy-key",
+            "G",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("has no numeric 'G'"));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_thermo_import_rejects_bad_table_shape_and_values() {
     let dir = temp_dir("cli-thermo-import-errors");
     write_import_fixture(&dir);

@@ -18,7 +18,7 @@ use crate::sample::{
 };
 use crate::thermo::{
     parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state, ThermoCombineOptions,
-    ThermoOptions, ThermoStandardState,
+    ThermoEnsembleOptions, ThermoOptions, ThermoStandardState,
 };
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
@@ -1783,6 +1783,37 @@ impl SayukiConfig {
         Ok(())
     }
 
+    pub fn apply_thermo_ensemble(&self, options: &mut ThermoEnsembleOptions) -> Result<()> {
+        if let Some(value) = self.path("thermo", &["input", "input_path", "ensemble_input"])? {
+            options.input_path = value;
+        }
+        if let Some(value) = self.path(
+            "thermo",
+            &[
+                "ensemble_report",
+                "ensemble_report_path",
+                "report",
+                "report_output",
+                "report_path",
+            ],
+        )? {
+            options.report_path = Some(value);
+        }
+        if let Some(value) = self.string(
+            "thermo",
+            &["ensemble_energy_key", "energy_key", "free_energy_key"],
+        )? {
+            options.energy_key = value;
+        }
+        if let Some(value) = self.f64("thermo", &["temperature", "t"])? {
+            options.temperature = value;
+        }
+        if let Some(value) = self.bool("thermo", &["dry_run", "dry-run"])? {
+            options.dry_run = value;
+        }
+        Ok(())
+    }
+
     pub fn isostat_input(&self) -> Result<Option<PathBuf>> {
         self.path("isostat", &["input", "input_path"])
     }
@@ -2516,6 +2547,8 @@ mod tests {
             sp_energy_key = "E_ORCA"
             correction_key = "Gcorr_Gaussian"
             output_key = "G"
+            ensemble_energy_key = "G"
+            ensemble_report = "ensemble.txt"
             sp_method_label = "E_ORCA(wB97M-V/def2-TZVPP/SMD-DCM)"
             correction_method_label = "Gcorr_Gaussian(PBE0-D3BJ/6-31G(d,p)/IEFPCM-DCM)"
             source_frame = true
@@ -2720,6 +2753,14 @@ mod tests {
         );
         assert_eq!(combine.align_by.as_deref(), Some("source_frame"));
         assert!(combine.dry_run);
+
+        let mut ensemble = ThermoEnsembleOptions::default();
+        cfg.apply_thermo_ensemble(&mut ensemble).unwrap();
+        assert_eq!(ensemble.input_path, PathBuf::from("freq.xyz"));
+        assert_eq!(ensemble.report_path, Some(PathBuf::from("ensemble.txt")));
+        assert_eq!(ensemble.energy_key, "G");
+        assert_eq!(ensemble.temperature, 310.0);
+        assert!(ensemble.dry_run);
 
         let mut sample = SampleOptions::default();
         cfg.apply_sample(&mut sample).unwrap();

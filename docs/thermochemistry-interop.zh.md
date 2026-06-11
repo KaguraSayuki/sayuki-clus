@@ -9,7 +9,8 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 脚本 CSV/TSV 表格导入已经算好的 `G` 等 key。`thermo combine` 用于更标准的
 生产路线：Gaussian 低/中等精度 opt+freq 给 `Gcorr`，ORCA 高精度 single-point
 给 `E`，然后写出最终 `G = E_ORCA + Gcorr_Gaussian`。它仍不是完整 Shermo parity；
-充分真实案例验证、更复杂标准态变体和 ensemble 加权仍在后续范围内。解析范围
+充分真实案例验证和更复杂标准态变体仍在后续范围内；第一版
+`thermo ensemble` 已可按 `G` 或指定 energy key 输出 Boltzmann ensemble 报告。解析范围
 固定为 SayukiClus 已有主线后端中的 ORCA/Gaussian，不规划 GAMESS/CP2K 等额外
 程序 parser。
 
@@ -32,9 +33,11 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 - [x] 支持温度、压力、频率缩放、低频 floor、qRRHO 低频熵插值、gas-to-molar
   标准态修正和手动转动对称数。
 - [x] 支持 `thermo import` 从 Shermo/GoodVibes/用户脚本 CSV/TSV 表格按表头导入外部热化学数值，并可按 `source_frame`/自定义 key 对齐。
+- [x] 支持 `thermo ensemble` 按 `G` 或指定 energy key 生成 Boltzmann 权重、
+  ensemble-average energy 和相对最低点的构象自由能摘要。
 - [x] 不把 GAMESS/CP2K 等额外程序 parser 纳入当前项目范围。
 - [x] 已用 dopamine Gaussian 频率日志完成第一轮 Shermo 2.6 数值对照。
-- [ ] 尚未实现完整 Shermo parity、CV/CP 计算、更复杂标准态变体或 ensemble 加权。
+- [ ] 尚未实现完整 Shermo parity、CV/CP 计算或更复杂标准态变体。
 
 ## 目标
 
@@ -138,6 +141,11 @@ sayukiclus recipe write gaussian-optfreq
 sayukiclus recipe write orca-final-sp
 sayukiclus recipe write standard-free-energy
 sayukiclus workflow --config final-free-energy.toml --dry-run
+
+sayukiclus thermo ensemble \
+  -i outputs/isomers.final-free-energy.xyz \
+  --energy-key G \
+  --report outputs/ensemble.txt
 ```
 
 ## 外部导入命令形状
@@ -202,4 +210,5 @@ ORCA opt+freq 是没有 Gaussian 或 Gaussian 阶段不合适时的替代路线�
 - [x] Phase T5：让 `workflow` 文档加入 Shermo interop 推荐流程。
 - [x] Phase T5b：支持 high-level SP `E` + low-level freq `Gcorr` 的组合自由能写回。
 - [x] Phase T5c：用真实 Gaussian dopamine 频率日志完成 Shermo 2.6 数值对照。
+- [x] Phase T5d：支持按指定 XYZ energy key 的第一版 Boltzmann ensemble report。
 - [ ] Phase T6：在充分验证前不宣称完整替代 Shermo 本身。

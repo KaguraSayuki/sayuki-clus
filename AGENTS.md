@@ -144,9 +144,10 @@ debugging aids, or wrapper internals.
   features, and `--kmeans` adds report-only torsional family labels without
   changing duplicate filtering.
 - `sayukiclus thermo`: currently supports `thermo orca`, `thermo gaussian`,
-  `thermo combine`, `thermo import`, and `shermo` aliases as a first independent
-  RRHO/qRRHO thermochemistry subset plus high-level single-point combination
-  and external table import helpers. It reads staged
+  `thermo combine`, `thermo import`, `thermo ensemble`, and `shermo` aliases as
+  a first independent RRHO/qRRHO thermochemistry subset plus high-level
+  single-point combination, external table import, and Boltzmann ensemble
+  report helpers. It reads staged
   ORCA/Gaussian frequency `run.log` files, computes
   `ZPE=`, `Ucorr=`, `Hcorr=`, `Gcorr=`, `U=`, `H=`, `G=`, `Gstdcorr=`,
   `S=`, `T=`, `P=`, `standard_state=...`, frequency count diagnostics,
@@ -160,8 +161,10 @@ debugging aids, or wrapper internals.
   external CSV/TSV table by header, preserves original electronic `E=` labels,
   writes imported `G=`-style keys with `thermo_source=external-import`, and
   writes an XYZ for `isostat --energy-key G`; it can also align by
-  `source_frame` or a user-selected table/comment key. This is not full Shermo
-  parity.
+  `source_frame` or a user-selected table/comment key. `thermo ensemble`
+  computes Boltzmann weights, an ensemble-average energy, and a
+  minimum-referenced conformational free-energy summary from `G` or another
+  selected energy key. This is not full Shermo parity.
 - `sayukiclus run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
   runs a generic shell command per frame, extracts optional energies from
   `run.log`, and writes `isomers.xyz` with `source_frame=` provenance when an
@@ -430,11 +433,12 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   correction, Shermo-style independent vibrational scale factors
   (`zpe_scale`, `heat_scale`, `entropy_scale`, `cv_scale`), plus
   `thermo combine` for the normal Gaussian opt/freq correction + ORCA
-  high-level single-point route. ORCA opt/freq is a fallback when Gaussian is
+  high-level single-point route, plus first Boltzmann ensemble reports from a
+  selected XYZ energy key. ORCA opt/freq is a fallback when Gaussian is
   unavailable; pure Gaussian is the simplest route, not the preferred
   high-accuracy production path. Do not plan GAMESS/CP2K or other unsupported
   program parsers for this project; pending work is more specialized
-  standard-state variants, ensemble weighting, and richer report provenance.
+  standard-state variants and richer report provenance.
 - Keep remaining Molclus `gentor`/`genmer` parity as standalone generator work.
   Current release scope for `generate` is frozen at reproducible initial-seed
   generation; do not keep expanding it into a full conformer search, packing,

@@ -501,13 +501,16 @@ parity. Parser scope is intentionally limited to ORCA/Gaussian for this
 project. qRRHO currently implements Grimme-style entropy interpolation for
 low-frequency modes, and `--standard-state molar` adds a concentration
 standard-state correction to `G`. Broader Shermo parity still needs external
-standard-state variants and ensemble behavior.
+standard-state variants.
 `thermo import` is the separate table-import helper for Shermo, GoodVibes, or
 user-script outputs that already contain corrected values. It reads a CSV/TSV
 column by header name, aligns rows to XYZ frames in order by default, and can
 instead match comment metadata with `--source-frame` or `--align-by <KEY>`.
 It preserves the original electronic `E=...` label, writes a new key such as
 `G=...`, and tags the frame with `thermo_source=external-import`.
+`thermo ensemble` reads `G` or another selected energy key from a multi-frame
+XYZ and writes a Boltzmann population report, including the weighted average
+energy and the conformational free-energy term relative to the minimum frame.
 
 For the usual Gaussian + ORCA production route, use Gaussian at a lower or
 medium level for `Opt Freq`, parse its `Gcorr`, run high-level ORCA
@@ -523,6 +526,7 @@ sayukiclus thermo orca --standard-state molar --concentration 1.0 -i outputs/iso
 sayukiclus thermo gaussian -i outputs/isomers.gaussian-freq.xyz --workdir .sayukiclus/gaussian-freq -o outputs/isomers.gaussian-free-energy.xyz
 sayukiclus thermo combine -i outputs/isomers.orca-sp.xyz --corrections outputs/isomers.gaussian-free-energy.xyz -o outputs/isomers.final-free-energy.xyz --source-frame
 sayukiclus thermo import -i isomers.xyz -o isomers.gibbs.xyz --table shermo.csv --energy-key G --source-frame
+sayukiclus thermo ensemble -i outputs/isomers.final-free-energy.xyz --energy-key G --report outputs/ensemble.txt
 sayukiclus shermo orca --config final-free-energy.toml --dry-run
 ```
 
@@ -576,6 +580,16 @@ Combine-specific options:
 | `--correction-method-label <TEXT>` | none | Method label for the frequency-correction term, written as `thermo_correction_label`. | Use `Gcorr_Gaussian(...)` in production templates. |
 | `--align-by <KEY>` | order | Match SP and correction frames by XYZ comment metadata instead of order. | Use when either file has been filtered or reordered. |
 | `--source-frame` | false | Shortcut for `--align-by source_frame`. | Common for SayukiClus `run` outputs and recovered/filtered ensembles. |
+
+Ensemble-specific options:
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `thermo ensemble` | n/a | Compute Boltzmann weights and ensemble summaries from an existing XYZ. | Use after `thermo combine`, `thermo import`, or any route that writes `G=` labels. |
+| `-i`, `--input <PATH>` | `isomers.xyz` | Input multi-frame XYZ with the selected energy key. | Usually `outputs/isomers.final-free-energy.xyz`. |
+| `--energy-key <KEY>` | `G` | Comment key used for Boltzmann weights. | Use `G` for Gibbs/free-energy ensembles or `E` for electronic-energy-only summaries. |
+| `-T`, `--temperature <K>` | `298.15` | Boltzmann temperature. | Match the thermochemistry/isostat temperature. |
+| `--report <PATH>` | stdout | Text report path. | Use `outputs/ensemble.txt` in production projects. |
 
 ## `run`
 

@@ -293,7 +293,8 @@ workdir = ".sayukiclus/gaussian-freq"
 
 它不是完整 Shermo parity；解析范围在本项目中固定为 ORCA/Gaussian。当前
 qRRHO 模型实现 Grimme-style 低频熵插值，`standard_state = "molar"` 会把最终
-`G` 修正到指定摩尔浓度。更特殊的标准态变体和 ensemble 加权仍是后续工作。
+`G` 修正到指定摩尔浓度。第一版 Boltzmann ensemble report 已通过
+`thermo ensemble` 提供；更特殊的标准态变体和更复杂 ensemble 热化学行为仍是后续工作。
 
 CREST sampling：
 
@@ -692,7 +693,8 @@ SDD/ECP 组只包含
 - xTB、CREST、ASE 和各量化程序的真实服务器验证仍未完成。
 - CREST 由外部程序调用；SayukiClus 不重写 iMTD-GC。
 - 第一版 ORCA/Gaussian RRHO/qRRHO 热化学回写已通过 `thermo` 提供；完整
-  Shermo parity、外部验证、更特殊的标准态变体和 ensemble 热化学行为仍暂缓。
+  Shermo parity、外部验证、更特殊的标准态变体和更复杂 ensemble 热化学行为仍暂缓；
+  第一版 Boltzmann ensemble report 已通过 `thermo ensemble` 提供。
 - `generate gentor` 已支持显式 torsion 列表、简单非环 rotatable-bond 自动识
   别、含直接 metal-ligand、metal-bound donor、biaryl 和可容忍轻微拉长芳香环
   的芳香边界 guard 的第一版 chemical rotor 过滤、固定 seed、碰撞过滤和可选的

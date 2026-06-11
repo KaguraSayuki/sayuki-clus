@@ -314,6 +314,51 @@ pub struct ThermoCombineResult {
     pub frames: Vec<ThermoCombineFrameResult>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThermoEnsembleOptions {
+    pub input_path: PathBuf,
+    pub report_path: Option<PathBuf>,
+    pub energy_key: String,
+    pub temperature: f64,
+    pub dry_run: bool,
+}
+
+impl Default for ThermoEnsembleOptions {
+    fn default() -> Self {
+        Self {
+            input_path: PathBuf::from("isomers.xyz"),
+            report_path: None,
+            energy_key: "G".to_string(),
+            temperature: 298.15,
+            dry_run: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThermoEnsembleFrameResult {
+    pub index: usize,
+    pub energy_hartree: f64,
+    pub relative_kcal_mol: f64,
+    pub weight: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThermoEnsembleResult {
+    pub input_path: PathBuf,
+    pub report_path: Option<PathBuf>,
+    pub energy_key: String,
+    pub temperature: f64,
+    pub frame_count: usize,
+    pub min_frame_index: Option<usize>,
+    pub min_energy_hartree: Option<f64>,
+    pub ensemble_average_hartree: Option<f64>,
+    pub ensemble_free_energy_hartree: Option<f64>,
+    pub partition_sum: Option<f64>,
+    pub dry_run: bool,
+    pub frames: Vec<ThermoEnsembleFrameResult>,
+}
+
 pub fn run_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
     validate_options(options)?;
     if options.dry_run {
@@ -564,6 +609,153 @@ pub fn combine_sp_thermo(options: &ThermoCombineOptions) -> Result<ThermoCombine
     })
 }
 
+pub fn run_thermo_ensemble(options: &ThermoEnsembleOptions) -> Result<ThermoEnsembleResult> {
+    validate_ensemble_options(options)?;
+    if options.dry_run {
+        return Ok(ThermoEnsembleResult {
+            input_path: options.input_path.clone(),
+            report_path: options.report_path.clone(),
+            energy_key: options.energy_key.clone(),
+            temperature: options.temperature,
+            frame_count: 0,
+            min_frame_index: None,
+            min_energy_hartree: None,
+            ensemble_average_hartree: None,
+            ensemble_free_energy_hartree: None,
+            partition_sum: None,
+            dry_run: true,
+            frames: Vec::new(),
+        });
+    }
+
+    let energy_keys = vec![options.energy_key.clone()];
+    let frames = read_xyz(&options.input_path, Some(&energy_keys))?;
+    let mut ensemble_frames = Vec::with_capacity(frames.len());
+    for frame in &frames {
+        let energy = frame_value_for_key(frame, &options.energy_key).ok_or_else(|| {
+            SayukiError::new(format!(
+                "{}: frame {} has no numeric '{}' ensemble energy",
+                options.input_path.display(),
+                frame.source_index,
+                options.energy_key
+            ))
+        })?;
+        if !energy.is_finite() {
+            return Err(SayukiError::new(format!(
+                "{}: frame {} has non-finite '{}' ensemble energy",
+                options.input_path.display(),
+                frame.source_index,
+                options.energy_key
+            )));
+        }
+        ensemble_frames.push(ThermoEnsembleFrameResult {
+            index: frame.source_index,
+            energy_hartree: energy,
+            relative_kcal_mol: 0.0,
+            weight: 0.0,
+        });
+    }
+
+    ensemble_frames.sort_by(|left, right| {
+        left.energy_hartree
+            .partial_cmp(&right.energy_hartree)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| left.index.cmp(&right.index))
+    });
+    let min_energy = ensemble_frames[0].energy_hartree;
+    let rt_j_mol = GAS_CONSTANT * options.temperature;
+    let mut partition_sum = 0.0;
+    for frame in &mut ensemble_frames {
+        frame.relative_kcal_mol = hartree_to_kcal_mol(frame.energy_hartree - min_energy);
+        let delta_j_mol = (frame.energy_hartree - min_energy) * HARTREE_J_MOL;
+        let factor = (-delta_j_mol / rt_j_mol).exp();
+        frame.weight = factor;
+        partition_sum += factor;
+    }
+    for frame in &mut ensemble_frames {
+        frame.weight /= partition_sum;
+    }
+    let ensemble_average = ensemble_frames
+        .iter()
+        .map(|frame| frame.weight * frame.energy_hartree)
+        .sum::<f64>();
+    let ensemble_free_energy = min_energy - (rt_j_mol * partition_sum.ln() / HARTREE_J_MOL);
+
+    let result = ThermoEnsembleResult {
+        input_path: options.input_path.clone(),
+        report_path: options.report_path.clone(),
+        energy_key: options.energy_key.clone(),
+        temperature: options.temperature,
+        frame_count: ensemble_frames.len(),
+        min_frame_index: ensemble_frames.first().map(|frame| frame.index),
+        min_energy_hartree: Some(min_energy),
+        ensemble_average_hartree: Some(ensemble_average),
+        ensemble_free_energy_hartree: Some(ensemble_free_energy),
+        partition_sum: Some(partition_sum),
+        dry_run: false,
+        frames: ensemble_frames,
+    };
+
+    if let Some(report_path) = &options.report_path {
+        write_text_file(report_path, &thermo_ensemble_report_text(&result))?;
+    }
+
+    Ok(result)
+}
+
+pub fn thermo_ensemble_report_text(result: &ThermoEnsembleResult) -> String {
+    let mut lines = Vec::new();
+    lines.push("SayukiClus Thermo Ensemble Report".to_string());
+    lines.push(format!("input: {}", result.input_path.display()));
+    lines.push(format!("energy_key: {}", result.energy_key));
+    lines.push(format!("temperature_K: {:.2}", result.temperature));
+    lines.push(format!("frames: {}", result.frame_count));
+    if result.dry_run {
+        lines.push("dry_run: true".to_string());
+        if let Some(report_path) = &result.report_path {
+            lines.push(format!("report: {}", report_path.display()));
+        }
+        return lines.join("\n");
+    }
+
+    if let Some(index) = result.min_frame_index {
+        lines.push(format!("minimum_frame: {}", index));
+    }
+    if let Some(value) = result.min_energy_hartree {
+        lines.push(format!("minimum_energy_hartree: {:.12}", value));
+    }
+    if let Some(value) = result.ensemble_average_hartree {
+        lines.push(format!("ensemble_average_hartree: {:.12}", value));
+    }
+    if let Some(value) = result.ensemble_free_energy_hartree {
+        lines.push(format!("ensemble_free_energy_hartree: {:.12}", value));
+        if let Some(minimum) = result.min_energy_hartree {
+            lines.push(format!(
+                "ensemble_free_energy_delta_kcal_mol: {:.6}",
+                hartree_to_kcal_mol(value - minimum)
+            ));
+        }
+    }
+    if let Some(value) = result.partition_sum {
+        lines.push(format!("relative_partition_sum: {:.12}", value));
+    }
+    lines.push(String::new());
+    lines.push(
+        "frame energy_hartree relative_kcal_mol boltzmann_weight population_percent".to_string(),
+    );
+    for frame in &result.frames {
+        lines.push(format!(
+            "{} {:.12} {:.6} {:.8} {:.4}",
+            frame.index,
+            frame.energy_hartree,
+            frame.relative_kcal_mol,
+            frame.weight,
+            frame.weight * 100.0
+        ));
+    }
+    lines.join("\n")
+}
+
 fn validate_options(options: &ThermoOptions) -> Result<()> {
     if options.temperature <= 0.0 {
         return Err(SayukiError::new("thermo temperature must be positive"));
@@ -625,6 +817,16 @@ fn validate_combine_options(options: &ThermoCombineOptions) -> Result<()> {
     if lower == "e" || lower == "energy" {
         return Err(SayukiError::new(
             "thermo combine --output-key must not overwrite electronic energy; use a key such as G",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_ensemble_options(options: &ThermoEnsembleOptions) -> Result<()> {
+    validate_comment_key("thermo ensemble --energy-key", &options.energy_key)?;
+    if options.temperature <= 0.0 {
+        return Err(SayukiError::new(
+            "thermo ensemble temperature must be positive",
         ));
     }
     Ok(())
@@ -1280,6 +1482,23 @@ fn frame_value_for_key(frame: &Frame, key: &str) -> Option<f64> {
                 None
             }
         })
+}
+
+fn write_text_file(path: &Path, contents: &str) -> Result<()> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent).map_err(|err| {
+            SayukiError::new(format!("failed to create {}: {}", parent.display(), err))
+        })?;
+    }
+    fs::write(path, contents)
+        .map_err(|err| SayukiError::new(format!("failed to write {}: {}", path.display(), err)))
+}
+
+fn hartree_to_kcal_mol(value: f64) -> f64 {
+    value * HARTREE_J_MOL / 4184.0
 }
 
 fn thermo_combine_comment(

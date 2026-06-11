@@ -407,12 +407,12 @@ Controls ensemble sorting and clustering.
 
 ### `[thermo]`
 
-Controls `sayukiclus thermo <engine>` and `workflow --source thermo`. The
-current implementation is a first ORCA/Gaussian RRHO/qRRHO thermochemistry
-subset: it reads frequency `run.log` files, writes `ZPE=`, `H=`, and `G=`
-labels plus correction/frequency diagnostic metadata into XYZ comments, can
-apply a gas-to-molar standard-state correction to `G`, and leaves complete
-Shermo parity for later validation.
+Controls `sayukiclus thermo <engine>`, `thermo combine`, `thermo ensemble`, and
+`workflow --source thermo`. The current implementation is a first
+ORCA/Gaussian RRHO/qRRHO thermochemistry subset: it reads frequency `run.log`
+files, writes `ZPE=`, `H=`, and `G=` labels plus correction/frequency
+diagnostic metadata into XYZ comments, can apply a gas-to-molar standard-state
+correction to `G`, and leaves complete Shermo parity for later validation.
 
 | Key | Aliases | Meaning |
 | --- | --- | --- |
@@ -435,6 +435,8 @@ Shermo parity for later validation.
 | `qrrho_cutoff` | `qrrho_threshold`, `interp_cutoff` | qRRHO low-frequency entropy interpolation cutoff in cm-1. |
 | `qrrho_alpha` | `qrrho_exponent` | qRRHO damping exponent. |
 | `symmetry` | `symmetry_number`, `sigma` | Rotational symmetry number. |
+| `ensemble_energy_key` | `energy_key`, `free_energy_key` | Energy key used by `thermo ensemble`; defaults to `G`. |
+| `ensemble_report` | `ensemble_report_path`, `report`, `report_output`, `report_path` | Optional text report path for `thermo ensemble`. |
 | `dry_run` | `dry-run` | Print the planned write without reading frequency logs or creating output. |
 
 ### `[workflow]`
