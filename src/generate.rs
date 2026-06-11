@@ -2,14 +2,16 @@ use crate::xyz::{read_xyz, write_xyz, Atom, Frame};
 use crate::{Result, SayukiError};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(test)]
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 mod bonding;
 mod chemistry;
 mod gentor;
 mod geometry;
 mod parse;
+mod report_io;
 mod rng;
 
 use bonding::{
@@ -34,6 +36,7 @@ pub use parse::{
     parse_genmer_region_requirement_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
     parse_torsion_spec,
 };
+use report_io::write_report;
 use rng::DeterministicRng;
 
 const BOND_SCALE: f64 = 1.25;
@@ -1661,16 +1664,6 @@ fn genmer_adaptive_attempt_hints(stats: GenmerAttemptStats) -> Vec<&'static str>
 
 fn genmer_adaptive_attempt_hints_label(hints: &[&str]) -> String {
     hints.join("; ")
-}
-
-fn write_report(path: &Path, text: &str) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
-    fs::write(path, text)?;
-    Ok(())
 }
 
 #[derive(Clone, Debug)]
