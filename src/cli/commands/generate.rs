@@ -1,9 +1,640 @@
+use crate::cli::help::{print_generate_help, print_genmer_help, print_gentor_help};
 use crate::cli::output::format_one_based_atoms;
-use crate::{parse_generate_args, GenerateCommand};
-use sayuki_clus::generate::{
-    genmer_report_text, gentor_report_text, run_genmer, run_gentor, GenmerDedupMode,
+use crate::cli::parse::{
+    load_config_arg, parse_f64, parse_rotor_mode, parse_u64, parse_usize, parse_value,
 };
-use sayuki_clus::Result;
+use sayuki_clus::generate::{
+    genmer_report_text, gentor_report_text, parse_bond_spec, parse_genmer_acceptance_quota_spec,
+    parse_genmer_centroid_region_spec, parse_genmer_distance_window_spec,
+    parse_genmer_fixed_fragment_spec, parse_genmer_fragment_label_spec,
+    parse_genmer_pair_distance_spec, parse_genmer_pair_distance_window_spec,
+    parse_genmer_placement_center_spec, parse_genmer_placement_centers_spec,
+    parse_genmer_region_label_spec, parse_genmer_region_requirement_spec, parse_gentor_atom_spec,
+    parse_gentor_bond_pattern_spec, parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode,
+    GenmerFragment, GenmerOptions, GenmerPlaneSide, GentorOptions, RotorMode,
+};
+use sayuki_clus::{Result, SayukiError};
+use std::path::PathBuf;
+
+// The generate flag parser stays beside the command wrapper while the actual
+// geometry algorithms remain in the library. This keeps the long Molclus-style
+// compatibility alias list out of the binary entrypoint and makes it easier to
+// split gentor/genmer parsing further later without changing public CLI output.
+pub(crate) enum GenerateCommand {
+    Gentor(Box<GentorOptions>),
+    Genmer(Box<GenmerOptions>),
+}
+
+fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> {
+    let mut options = GentorOptions::default();
+    if let Some(config) = load_config_arg(args)? {
+        config.apply_gentor(&mut options)?;
+    }
+    let mut quiet = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_gentor_help();
+                std::process::exit(0);
+            }
+            "--config" => {
+                parse_value(args, &mut index, "--config")?;
+            }
+            "-i" | "--input" => {
+                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+            }
+            "-o" | "--output" => {
+                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--torsion" | "--torsions" => {
+                let mut parsed = parse_torsion_spec(&parse_value(args, &mut index, "--torsion")?)?;
+                options.torsions.append(&mut parsed);
+            }
+            "--auto-torsions" | "--auto-torsion" | "--auto" | "--detect-torsions" => {
+                options.auto_torsions = true
+            }
+            "--auto-include-bonds" | "--include-bonds" | "--auto-only-bonds" => {
+                let mut bonds =
+                    parse_bond_spec(&parse_value(args, &mut index, "--auto-include-bonds")?)?;
+                options.auto_include_bonds.append(&mut bonds);
+            }
+            "--auto-exclude-bonds" | "--exclude-bonds" | "--auto-skip-bonds" => {
+                let mut bonds =
+                    parse_bond_spec(&parse_value(args, &mut index, "--auto-exclude-bonds")?)?;
+                options.auto_exclude_bonds.append(&mut bonds);
+            }
+            "--auto-include-patterns"
+            | "--auto-include-pattern"
+            | "--include-patterns"
+            | "--include-pattern"
+            | "--auto-only-patterns"
+            | "--auto-only-pattern" => {
+                let mut patterns = parse_gentor_bond_pattern_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--auto-include-patterns",
+                )?)?;
+                options.auto_include_patterns.append(&mut patterns);
+            }
+            "--auto-exclude-patterns"
+            | "--auto-exclude-pattern"
+            | "--exclude-patterns"
+            | "--exclude-pattern"
+            | "--auto-skip-patterns"
+            | "--auto-skip-pattern" => {
+                let mut patterns = parse_gentor_bond_pattern_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--auto-exclude-patterns",
+                )?)?;
+                options.auto_exclude_patterns.append(&mut patterns);
+            }
+            "--auto-include-atoms" | "--include-atoms" | "--auto-only-atoms" => {
+                let mut atoms = parse_gentor_atom_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--auto-include-atoms",
+                )?)?;
+                options.auto_include_atoms.append(&mut atoms);
+            }
+            "--auto-exclude-atoms" | "--exclude-atoms" | "--auto-skip-atoms" | "--freeze-atoms" => {
+                let mut atoms = parse_gentor_atom_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--auto-exclude-atoms",
+                )?)?;
+                options.auto_exclude_atoms.append(&mut atoms);
+            }
+            "--rotor-mode" | "--auto-torsion-mode" | "--rotor-perception" => {
+                options.rotor_mode =
+                    parse_rotor_mode(&parse_value(args, &mut index, "--rotor-mode")?)?
+            }
+            "--chemical-rotors" | "--strict-rotors" => options.rotor_mode = RotorMode::Chemical,
+            "--simple-rotors" | "--legacy-rotors" => options.rotor_mode = RotorMode::Simple,
+            "--count" | "-n" | "--frames" => {
+                options.count = parse_usize(&parse_value(args, &mut index, "--count")?, "--count")?
+            }
+            "--seed" => {
+                options.seed = parse_u64(&parse_value(args, &mut index, "--seed")?, "--seed")?
+            }
+            "--angle-step" | "--step" | "--grid" => {
+                options.angle_step_deg = parse_f64(
+                    &parse_value(args, &mut index, "--angle-step")?,
+                    "--angle-step",
+                )?
+            }
+            "--collision-min-distance" | "--collision" | "--min-distance" => {
+                options.collision_min_distance = parse_f64(
+                    &parse_value(args, &mut index, "--collision-min-distance")?,
+                    "--collision-min-distance",
+                )?
+            }
+            "--dedup-thresh"
+            | "--dedup-threshold"
+            | "--fingerprint-thresh"
+            | "--fingerprint-threshold" => {
+                options.dedup_threshold = Some(parse_f64(
+                    &parse_value(args, &mut index, "--dedup-thresh")?,
+                    "--dedup-thresh",
+                )?)
+            }
+            "--max-attempts" | "--attempts" => {
+                options.max_attempts = Some(parse_usize(
+                    &parse_value(args, &mut index, "--max-attempts")?,
+                    "--max-attempts",
+                )?)
+            }
+            "--report" | "--report-output" => {
+                options.report_path =
+                    Some(PathBuf::from(parse_value(args, &mut index, "--report")?))
+            }
+            "--dry-run" => options.dry_run = true,
+            "-q" | "--quiet" => quiet = true,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown generate gentor option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    Ok((options, quiet))
+}
+
+fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> {
+    let mut options = GenmerOptions::default();
+    if let Some(config) = load_config_arg(args)? {
+        config.apply_genmer(&mut options)?;
+    }
+    let mut quiet = false;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_genmer_help();
+                std::process::exit(0);
+            }
+            "--config" => {
+                parse_value(args, &mut index, "--config")?;
+            }
+            "--fragment" | "--frag" => {
+                options.fragments.push(GenmerFragment {
+                    path: PathBuf::from(parse_value(args, &mut index, "--fragment")?),
+                    copies: 1,
+                });
+            }
+            "--copies" | "--copy" | "--fragment-count" | "--fragment-copies" => {
+                let copies = parse_usize(&parse_value(args, &mut index, "--copies")?, "--copies")?;
+                let fragment = options.fragments.last_mut().ok_or_else(|| {
+                    SayukiError::new("--copies must follow a --fragment <PATH> entry")
+                })?;
+                fragment.copies = copies;
+            }
+            "-o" | "--output" => {
+                options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
+            }
+            "--count" | "-n" | "--frames" => {
+                options.count = parse_usize(&parse_value(args, &mut index, "--count")?, "--count")?
+            }
+            "--seed" => {
+                options.seed = parse_u64(&parse_value(args, &mut index, "--seed")?, "--seed")?
+            }
+            "--box-size" | "--box" => {
+                options.box_size =
+                    parse_f64(&parse_value(args, &mut index, "--box-size")?, "--box-size")?
+            }
+            "--min-distance" | "--min-dist" | "--collision-min-distance" | "--collision" => {
+                options.min_distance = parse_f64(
+                    &parse_value(args, &mut index, "--min-distance")?,
+                    "--min-distance",
+                )?
+            }
+            "--dedup-thresh"
+            | "--dedup-threshold"
+            | "--duplicate-thresh"
+            | "--duplicate-threshold" => {
+                options.dedup_threshold = Some(parse_f64(
+                    &parse_value(args, &mut index, "--dedup-thresh")?,
+                    "--dedup-thresh",
+                )?)
+            }
+            "--dedup-mode" | "--dedup-perception" => {
+                options.dedup_mode =
+                    GenmerDedupMode::parse(&parse_value(args, &mut index, "--dedup-mode")?)?
+            }
+            "--fragment-label"
+            | "--fragment-labels"
+            | "--fragment-symmetry-label"
+            | "--fragment-symmetry-labels"
+            | "--symmetry-label"
+            | "--symmetry-labels" => {
+                options
+                    .fragment_labels
+                    .extend(parse_genmer_fragment_label_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--fragment-label",
+                    )?)?)
+            }
+            "--acceptance-quota"
+            | "--acceptance-quotas"
+            | "--accepted-quota"
+            | "--accepted-quotas"
+            | "--quota"
+            | "--quotas" => options
+                .acceptance_quotas
+                .extend(parse_genmer_acceptance_quota_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--acceptance-quota",
+                )?)?),
+            "--fixed-fragment" | "--host-fragment" | "--fixed-host" => {
+                options.fixed_fragment = Some(parse_usize(
+                    &parse_value(args, &mut index, "--fixed-fragment")?,
+                    "--fixed-fragment",
+                )?)
+            }
+            "--fixed-fragments" | "--host-fragments" | "--fixed-hosts" => options
+                .fixed_fragments
+                .extend(parse_genmer_fixed_fragment_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--fixed-fragments",
+                )?)?),
+            "--placement-center" | "--center" | "--origin" => {
+                options.placement_center = Some(parse_genmer_placement_center_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--placement-center",
+                )?)?)
+            }
+            "--min-radius" | "--placement-min-radius" | "--shell-min-radius" => {
+                options.placement_min_radius = Some(parse_f64(
+                    &parse_value(args, &mut index, "--min-radius")?,
+                    "--min-radius",
+                )?)
+            }
+            "--max-radius" | "--placement-max-radius" | "--shell-max-radius" => {
+                options.placement_max_radius = Some(parse_f64(
+                    &parse_value(args, &mut index, "--max-radius")?,
+                    "--max-radius",
+                )?)
+            }
+            "--host-guest-min-distance"
+            | "--host-guest-min-dist"
+            | "--host-guest-min"
+            | "--host-min-distance"
+            | "--guest-min-distance" => {
+                options.host_guest_min_distance = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-min-distance")?,
+                    "--host-guest-min-distance",
+                )?)
+            }
+            "--host-guest-max-distance"
+            | "--host-guest-max-dist"
+            | "--host-guest-max"
+            | "--host-max-distance"
+            | "--guest-max-distance" => {
+                options.host_guest_max_distance = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-max-distance")?,
+                    "--host-guest-max-distance",
+                )?)
+            }
+            "--host-guest-distance-window"
+            | "--host-guest-distance-windows"
+            | "--host-guest-window"
+            | "--host-guest-windows"
+            | "--host-window"
+            | "--host-windows"
+            | "--guest-window"
+            | "--guest-windows" => {
+                options
+                    .host_guest_distance_windows
+                    .extend(parse_genmer_distance_window_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-distance-window",
+                    )?)?)
+            }
+            "--host-guest-centroid-min-distance"
+            | "--host-guest-centroid-min-dist"
+            | "--host-guest-centroid-min"
+            | "--host-centroid-min-distance"
+            | "--guest-centroid-min-distance" => {
+                options.host_guest_centroid_min_distance = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-centroid-min-distance")?,
+                    "--host-guest-centroid-min-distance",
+                )?)
+            }
+            "--host-guest-centroid-max-distance"
+            | "--host-guest-centroid-max-dist"
+            | "--host-guest-centroid-max"
+            | "--host-centroid-max-distance"
+            | "--guest-centroid-max-distance" => {
+                options.host_guest_centroid_max_distance = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-centroid-max-distance")?,
+                    "--host-guest-centroid-max-distance",
+                )?)
+            }
+            "--host-guest-centroid-distance-window"
+            | "--host-guest-centroid-distance-windows"
+            | "--host-guest-centroid-window"
+            | "--host-guest-centroid-windows"
+            | "--host-centroid-window"
+            | "--host-centroid-windows"
+            | "--guest-centroid-window"
+            | "--guest-centroid-windows" => options.host_guest_centroid_distance_windows.extend(
+                parse_genmer_distance_window_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--host-guest-centroid-window",
+                )?)?,
+            ),
+            "--host-guest-center"
+            | "--host-guest-centers"
+            | "--host-guest-region-center"
+            | "--host-guest-region-centers"
+            | "--guest-center"
+            | "--guest-centers"
+            | "--region-center"
+            | "--region-centers" => {
+                options
+                    .host_guest_centers
+                    .extend(parse_genmer_placement_centers_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-center",
+                    )?)?)
+            }
+            "--host-guest-region"
+            | "--host-guest-regions"
+            | "--host-guest-centroid-region"
+            | "--host-guest-centroid-regions"
+            | "--guest-region"
+            | "--guest-regions"
+            | "--region-window"
+            | "--region-windows" => {
+                options
+                    .host_guest_regions
+                    .extend(parse_genmer_centroid_region_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-region",
+                    )?)?)
+            }
+            "--host-guest-region-label"
+            | "--host-guest-region-labels"
+            | "--binding-site-label"
+            | "--binding-site-labels"
+            | "--site-label"
+            | "--site-labels"
+            | "--region-label"
+            | "--region-labels" => {
+                options
+                    .host_guest_region_labels
+                    .extend(parse_genmer_region_label_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-region-label",
+                    )?)?)
+            }
+            "--host-guest-region-requirement"
+            | "--host-guest-region-requirements"
+            | "--host-guest-region-require"
+            | "--host-guest-region-requires"
+            | "--region-requirement"
+            | "--region-requirements"
+            | "--site-requirement"
+            | "--site-requirements"
+            | "--binding-site-requirement"
+            | "--binding-site-requirements" => {
+                options
+                    .host_guest_region_requirements
+                    .extend(parse_genmer_region_requirement_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-region-requirement",
+                    )?)?)
+            }
+            "--host-guest-axis" | "--host-guest-region-axis" | "--guest-axis" | "--region-axis" => {
+                options.host_guest_axis = Some(parse_genmer_placement_center_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--host-guest-axis",
+                )?)?)
+            }
+            "--host-guest-axis-min-projection"
+            | "--host-guest-axis-projection-min"
+            | "--guest-axis-min-projection"
+            | "--axis-min-projection" => {
+                options.host_guest_axis_min_projection = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-axis-min-projection")?,
+                    "--host-guest-axis-min-projection",
+                )?)
+            }
+            "--host-guest-axis-max-projection"
+            | "--host-guest-axis-projection-max"
+            | "--guest-axis-max-projection"
+            | "--axis-max-projection" => {
+                options.host_guest_axis_max_projection = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-axis-max-projection")?,
+                    "--host-guest-axis-max-projection",
+                )?)
+            }
+            "--host-guest-axis-min-radius"
+            | "--host-guest-axis-radius-min"
+            | "--guest-axis-min-radius"
+            | "--axis-min-radius" => {
+                options.host_guest_axis_min_radius = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-axis-min-radius")?,
+                    "--host-guest-axis-min-radius",
+                )?)
+            }
+            "--host-guest-axis-max-radius"
+            | "--host-guest-axis-radius-max"
+            | "--guest-axis-max-radius"
+            | "--axis-max-radius" => {
+                options.host_guest_axis_max_radius = Some(parse_f64(
+                    &parse_value(args, &mut index, "--host-guest-axis-max-radius")?,
+                    "--host-guest-axis-max-radius",
+                )?)
+            }
+            "--host-guest-plane-normal"
+            | "--host-guest-plane"
+            | "--guest-plane-normal"
+            | "--region-plane-normal"
+            | "--plane-normal" => {
+                options.host_guest_plane_normal = Some(parse_genmer_placement_center_spec(
+                    &parse_value(args, &mut index, "--host-guest-plane-normal")?,
+                )?)
+            }
+            "--host-guest-plane-side"
+            | "--guest-plane-side"
+            | "--region-plane-side"
+            | "--plane-side" => {
+                options.host_guest_plane_side = Some(GenmerPlaneSide::parse(&parse_value(
+                    args,
+                    &mut index,
+                    "--host-guest-plane-side",
+                )?)?)
+            }
+            "--host-guest-hosts"
+            | "--host-guest-host"
+            | "--host-guest-host-fragments"
+            | "--host-guest-host-fragment" => {
+                options
+                    .host_guest_host_fragments
+                    .extend(parse_genmer_fixed_fragment_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-hosts",
+                    )?)?)
+            }
+            "--host-guest-guests"
+            | "--host-guest-guest"
+            | "--host-guest-guest-fragments"
+            | "--host-guest-guest-fragment" => {
+                options
+                    .host_guest_guest_fragments
+                    .extend(parse_genmer_fixed_fragment_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--host-guest-guests",
+                    )?)?)
+            }
+            "--pair-min-distance"
+            | "--pair-min-dist"
+            | "--fragment-pair-min-distance"
+            | "--fragment-pair-min-dist" => {
+                options
+                    .pair_min_distances
+                    .extend(parse_genmer_pair_distance_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--pair-min-distance",
+                    )?)?)
+            }
+            "--pair-max-distance"
+            | "--pair-max-dist"
+            | "--fragment-pair-max-distance"
+            | "--fragment-pair-max-dist" => {
+                options
+                    .pair_max_distances
+                    .extend(parse_genmer_pair_distance_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--pair-max-distance",
+                    )?)?)
+            }
+            "--pair-centroid-min-distance"
+            | "--pair-centroid-min-dist"
+            | "--pair-center-min-distance"
+            | "--pair-center-min-dist"
+            | "--fragment-pair-centroid-min-distance"
+            | "--fragment-pair-centroid-min-dist" => {
+                options
+                    .pair_centroid_min_distances
+                    .extend(parse_genmer_pair_distance_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--pair-centroid-min-distance",
+                    )?)?)
+            }
+            "--pair-centroid-max-distance"
+            | "--pair-centroid-max-dist"
+            | "--pair-center-max-distance"
+            | "--pair-center-max-dist"
+            | "--fragment-pair-centroid-max-distance"
+            | "--fragment-pair-centroid-max-dist" => {
+                options
+                    .pair_centroid_max_distances
+                    .extend(parse_genmer_pair_distance_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--pair-centroid-max-distance",
+                    )?)?)
+            }
+            "--pair-distance-window"
+            | "--pair-distance-windows"
+            | "--pair-window"
+            | "--pair-windows"
+            | "--fragment-pair-distance-window"
+            | "--fragment-pair-distance-windows" => {
+                options
+                    .pair_distance_windows
+                    .extend(parse_genmer_pair_distance_window_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--pair-distance-window",
+                    )?)?)
+            }
+            "--pair-centroid-window"
+            | "--pair-centroid-windows"
+            | "--pair-centroid-distance-window"
+            | "--pair-centroid-distance-windows"
+            | "--pair-center-window"
+            | "--pair-center-windows"
+            | "--pair-center-distance-window"
+            | "--pair-center-distance-windows"
+            | "--fragment-pair-centroid-window"
+            | "--fragment-pair-centroid-windows"
+            | "--fragment-pair-centroid-distance-window"
+            | "--fragment-pair-centroid-distance-windows" => options
+                .pair_centroid_distance_windows
+                .extend(parse_genmer_pair_distance_window_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--pair-centroid-window",
+                )?)?),
+            "--max-attempts" | "--attempts" => {
+                options.max_attempts = Some(parse_usize(
+                    &parse_value(args, &mut index, "--max-attempts")?,
+                    "--max-attempts",
+                )?)
+            }
+            "--allow-partial" | "--partial" | "--allow-partial-output" => {
+                options.allow_partial = true
+            }
+            "--report" | "--report-output" => {
+                options.report_path =
+                    Some(PathBuf::from(parse_value(args, &mut index, "--report")?))
+            }
+            "--dry-run" => options.dry_run = true,
+            "-q" | "--quiet" => quiet = true,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown generate genmer option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    Ok((options, quiet))
+}
+
+pub(crate) fn parse_generate_args(args: &[String]) -> Result<(GenerateCommand, bool)> {
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        print_generate_help();
+        std::process::exit(0);
+    }
+    match args[0].as_str() {
+        "gentor" | "torsion" | "torsions" => {
+            let (options, quiet) = parse_generate_gentor_args(&args[1..])?;
+            Ok((GenerateCommand::Gentor(Box::new(options)), quiet))
+        }
+        "genmer" | "cluster" | "assemble" => {
+            let (options, quiet) = parse_generate_genmer_args(&args[1..])?;
+            Ok((GenerateCommand::Genmer(Box::new(options)), quiet))
+        }
+        other => Err(SayukiError::new(format!(
+            "unknown generate subcommand: {}",
+            other
+        ))),
+    }
+}
 
 // Generation algorithms live in the library so they can be tested without CLI
 // output coupling. This wrapper preserves the current human-readable summaries,
