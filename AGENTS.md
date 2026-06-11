@@ -226,9 +226,10 @@ debugging aids, or wrapper internals.
   `--pair-min-distance I-J:A` / `--pair-max-distance I-J:A` add first
   fragment-type-pair nearest-distance windows; `--pair-centroid-min-distance
   I-J:A` / `--pair-centroid-max-distance I-J:A` add first fragment-type-pair
-  centroid-distance windows. Richer multi-region spatial rules, stronger
-  symmetry-aware deduplication, and assembly controls remain
-  deferred.
+  centroid-distance windows. `--pair-distance-window I-J:A-B` and
+  `--pair-centroid-window I-J:A-B` add first discrete multi-region pair
+  windows. Stronger host/guest region controls, symmetry-aware deduplication,
+  and assembly controls remain deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
@@ -389,10 +390,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   high-level single-point route. ORCA opt/freq is a fallback when Gaussian is
   unavailable; pure Gaussian is the simplest route, not the preferred
   high-accuracy production path. Do not plan GAMESS/CP2K or other unsupported
-  program parsers for this project; pending work is broader Shermo comparison
-  validation, more
-  specialized standard-state variants, ensemble weighting, and richer report
-  provenance.
+  program parsers for this project; pending work is more specialized
+  standard-state variants, ensemble weighting, and richer report provenance.
 - Keep remaining Molclus `gentor`/`genmer` parity as standalone generator work.
   The explicit/auto simple `generate gentor` path exists with optional chemical
   rotor filtering, first-pass metal-ligand/aromatic boundary guards, and
@@ -402,11 +401,11 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   multi-fragment fixed-host placement, explicit placement centers, and
   shell-radius placement plus first
   host/guest nearest-distance windows and fragment-pair nearest/centroid
-  distance windows. It also has a first fragment-type-aware assembly dedup mode.
-  Complex metal coordination / SMARTS-level rotor edge cases, richer genmer
-  multi-region spatial rules, and symmetry-aware deduplication should stay
-  in generator modules with their own design docs, not additions to `run.rs` or
-  `sample.rs`.
+  distance windows, including first discrete pair multi-region windows. It also
+  has a first fragment-type-aware assembly dedup mode. Complex metal
+  coordination / SMARTS-level rotor edge cases, richer host/guest assembly
+  controls, and symmetry-aware deduplication should stay in generator modules
+  with their own design docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
   constants, energy windows, and constrained-search warnings from the official
   CREST docs.

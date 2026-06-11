@@ -304,6 +304,8 @@ array 任务生效。
 | `pair_max_distances` | `pair_max_distance`, `fragment_pair_max_distances`, `fragment_pair_max_distance` | fragment-type pair 上限，例如 `["1-2:4.0"]`；每个 pair instance 的最近原子距离必须不大于该值。 |
 | `pair_centroid_min_distances` | `pair_centroid_min_distance`, `pair_center_min_distances`, `pair_center_min_distance`, `fragment_pair_centroid_min_distances`, `fragment_pair_centroid_min_distance` | fragment-type pair 质心距离下限，例如 `["1-2:2.0"]`；每个 pair instance 的两个片段质心必须至少相隔该距离。 |
 | `pair_centroid_max_distances` | `pair_centroid_max_distance`, `pair_center_max_distances`, `pair_center_max_distance`, `fragment_pair_centroid_max_distances`, `fragment_pair_centroid_max_distance` | fragment-type pair 质心距离上限，例如 `["1-2:4.0"]`；每个 pair instance 的两个片段质心必须不超过该距离。 |
+| `pair_distance_windows` | `pair_distance_window`, `pair_windows`, `pair_window`, `fragment_pair_distance_windows`, `fragment_pair_distance_window` | fragment-type pair 最近距离允许窗口，例如 `["1-2:1.8-2.2", "1-2:3.8-4.2"]`；每个 pair instance 必须落在该 fragment pair 的任一窗口内。 |
+| `pair_centroid_distance_windows` | `pair_centroid_distance_window`, `pair_centroid_windows`, `pair_centroid_window`, `pair_center_distance_windows`, `pair_center_distance_window`, `pair_center_windows`, `pair_center_window`, `fragment_pair_centroid_distance_windows`, `fragment_pair_centroid_distance_window` | fragment-type pair 质心距离允许窗口，例如 `["1-2:2.0-3.0", "1-2:5.0-6.0"]`；每个 pair instance 的质心距离必须落在该 fragment pair 的任一窗口内。 |
 | `min_distance` | `min_dist`, `collision_min_distance`, `collision` | 片段间最小距离。 |
 | `dedup_thresh` | `dedup_threshold`, `duplicate_thresh`, `duplicate_threshold` | 距离指纹轻量去重阈值。 |
 | `dedup_mode` | `dedup`, `dedup_perception` | `distance` 或 `fragment` 距离指纹模式。 |

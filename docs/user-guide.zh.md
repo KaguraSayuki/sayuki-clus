@@ -293,8 +293,7 @@ workdir = ".sayukiclus/gaussian-freq"
 
 它不是完整 Shermo parity；解析范围在本项目中固定为 ORCA/Gaussian。当前
 qRRHO 模型实现 Grimme-style 低频熵插值，`standard_state = "molar"` 会把最终
-`G` 修正到指定摩尔浓度。外部对照验证、更特殊的标准态变体和 ensemble 加权仍
-是后续工作。
+`G` 修正到指定摩尔浓度。更特殊的标准态变体和 ensemble 加权仍是后续工作。
 
 CREST sampling：
 
@@ -697,8 +696,8 @@ SDD/ECP 组只包含
 - `generate gentor` 已支持显式 torsion 列表、简单非环 rotatable-bond 自动识
   别、含直接 metal-ligand/biaryl/芳香边界 guard 的第一版 chemical rotor 过滤、固定
   seed、碰撞过滤和可选的轻量距离指纹去重，并可 include/exclude 指定的自动识别中心键，或中心键触碰指定原子的自动 torsion。`generate genmer` 已有第一版刚体片段装配 MVP、可选轻量装配去重、单
-  fragment 或多 fragment fixed-host 模式、显式放置中心、球壳半径放置、第一版 host/guest 最近距离窗口，以及
-  fragment-pair 最近原子/质心距离窗口；`fragment` 去重模式会保留 fragment type pair 距离分组。复杂配位/SMARTS 级芳香和转子边界、更复杂的
-  `genmer` 多区域空间规则，以及更强对称感知装配去重仍暂缓。
+  fragment 或多 fragment fixed-host 模式、显式放置中心、球壳半径放置、第一版 host/guest 最近距离窗口、
+  fragment-pair 最近原子/质心距离窗口，以及第一版 pair 离散多区域窗口；`fragment` 去重模式会保留 fragment type pair 距离分组。复杂配位/SMARTS 级芳香和转子边界、更细的
+  `genmer` host/guest 控制，以及更强对称感知装配去重仍暂缓。
 - MAPLE 已有第一版 CLI backend 支持 `sp`、`opt` 和 `freq`；真实 MAPLE 验证和
   GPU setup 文档仍待补。TS/IRC/NEB/scan 不支持也不规划。

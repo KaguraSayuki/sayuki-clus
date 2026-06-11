@@ -294,7 +294,10 @@ fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host
 `--pair-min-distance` 和 `--pair-max-distance` 可把同样的最近距离窗口推广到任意
 fragment-type pair，例如 `1-2:3.5`。`--pair-centroid-min-distance` 和
 `--pair-centroid-max-distance` 则约束指定 fragment-type pair 的质心-质心距离，适合粗粒度壳层或
-binding-site 区域。它只是种子生成器，不做力场优化；后续仍应交给 xTB/DFT cleanup。
+binding-site 区域。`--pair-distance-window` 和 `--pair-centroid-window` 可重复传入
+离散多区域规则，例如同时允许 `1-2:1.8-2.2` 和 `1-2:3.8-4.2`；每个 pair
+instance 必须落在该 fragment pair 的任一允许窗口内。它只是种子生成器，不做力场优化；
+后续仍应交给 xTB/DFT cleanup。
 
 ```bash
 sayukiclus generate genmer \
@@ -330,6 +333,8 @@ sayukiclus generate genmer \
 | `--pair-max-distance <I-J:A>`, `--fragment-pair-max-distance` | 关闭 | fragment type `I` 和 `J` 的最近原子距离上限；可重复，也可传逗号分隔列表。 | 要求指定 fragment pair 形成接触，而其他 pair 不受影响。 |
 | `--pair-centroid-min-distance <I-J:A>`, `--fragment-pair-centroid-min-distance` | 关闭 | fragment type `I` 和 `J` 的质心距离下限；可重复，也可传逗号分隔列表。 | 让指定 fragment 中心避开粗粒度排除区域。 |
 | `--pair-centroid-max-distance <I-J:A>`, `--fragment-pair-centroid-max-distance` | 关闭 | fragment type `I` 和 `J` 的质心距离上限；可重复，也可传逗号分隔列表。 | 让指定 fragment 中心落在粗粒度壳层或 binding region 内。 |
+| `--pair-distance-window <I-J:A-B>`, `--pair-window` | 关闭 | fragment type `I` 和 `J` 的最近原子距离允许窗口；可重复传入多个允许区域。 | 允许某个 host/guest pair 落在多个接触壳层或 binding pocket 中。 |
+| `--pair-centroid-window <I-J:A-B>`, `--pair-centroid-distance-window`, `--pair-center-window` | 关闭 | fragment type `I` 和 `J` 的质心距离允许窗口；可重复传入多个允许质心区域。 | 在 backend cleanup 前粗略限定多个空间区域。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
 | `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按 fragment type pair 分组。 | 多组分团簇中，不希望不同片段类型在去重时互相交换时使用 `fragment`。 |
@@ -398,7 +403,7 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 
 这是为了打通工作流的独立子集，不是完整 Shermo parity。解析范围在本项目中固
 定为 ORCA/Gaussian；qRRHO 当前实现 Grimme-style 低频熵插值，完整 Shermo
-parity 还需要外部对照验证和 ensemble 行为补齐。`--standard-state molar`
+parity 还需要更特殊的标准态变体和 ensemble 行为补齐。`--standard-state molar`
 已经可以把 1 atm 理想气体标准态修正到指定摩尔浓度的 `G`。
 `thermo combine` 是推荐生产路线里的组合 helper：Gaussian opt+freq 产生热校正
 `Gcorr`，ORCA 高等级 single-point 产生电子能 `E`，然后组合写出最终

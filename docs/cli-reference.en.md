@@ -319,7 +319,10 @@ atom-atom distance to any fixed host. `--pair-min-distance` and
 `1-2:3.5`. `--pair-centroid-min-distance` and
 `--pair-centroid-max-distance` constrain the centroid-to-centroid distance for
 selected fragment-type pairs, which is useful for coarse shell or binding-site
-regions. It is a seed generator, not a force-field optimizer; run xTB/DFT cleanup
+regions. `--pair-distance-window` and `--pair-centroid-window` can be repeated
+for discrete multi-region rules such as `1-2:1.8-2.2` plus `1-2:3.8-4.2`;
+each pair instance must fall in one allowed window for that fragment pair. It
+is a seed generator, not a force-field optimizer; run xTB/DFT cleanup
 afterwards.
 
 ```bash
@@ -356,6 +359,8 @@ sayukiclus generate genmer \
 | `--pair-max-distance <I-J:A>`, `--fragment-pair-max-distance` | off | Pair-specific nearest atom-atom upper bound for fragment types `I` and `J`; repeat or pass comma-separated entries. | Require selected fragment pairs to form a contact while other pairs remain unconstrained. |
 | `--pair-centroid-min-distance <I-J:A>`, `--fragment-pair-centroid-min-distance` | off | Pair-specific fragment-centroid lower bound for fragment types `I` and `J`; repeat or pass comma-separated entries. | Keep selected fragment centers outside a coarse exclusion region. |
 | `--pair-centroid-max-distance <I-J:A>`, `--fragment-pair-centroid-max-distance` | off | Pair-specific fragment-centroid upper bound for fragment types `I` and `J`; repeat or pass comma-separated entries. | Keep selected fragment centers inside a coarse shell or binding region. |
+| `--pair-distance-window <I-J:A-B>`, `--pair-window` | off | Pair-specific nearest atom-atom allowed window for fragment types `I` and `J`; repeat for multiple allowed regions. | Keep a host/guest pair in one of several contact shells or binding pockets. |
+| `--pair-centroid-window <I-J:A-B>`, `--pair-centroid-distance-window`, `--pair-center-window` | off | Pair-specific fragment-centroid allowed window for fragment types `I` and `J`; repeat for multiple allowed centroid regions. | Approximate several coarse spatial regions before backend cleanup. |
 | `--min-distance <A>`, `--collision` | `1.2` | Reject inter-fragment atom pairs closer than this distance. Intra-fragment contacts are ignored. | Tighten for cleaner starts; loosen for compact clusters. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Remove equivalent or near-duplicate random assemblies quickly; disable it when you want more raw random seeds. |
 | `--dedup-mode <MODE>` | `distance` | Distance-fingerprint mode: `distance` for global sorting, `fragment` for fragment-type-pair grouping. | Use `fragment` for multi-component clusters where different fragment types should not be interchangeable during deduplication. |
@@ -429,7 +434,7 @@ parity. Parser scope is intentionally limited to ORCA/Gaussian for this
 project. qRRHO currently implements Grimme-style entropy interpolation for
 low-frequency modes, and `--standard-state molar` adds a concentration
 standard-state correction to `G`. Broader Shermo parity still needs external
-comparison validation and ensemble behavior.
+standard-state variants and ensemble behavior.
 `thermo import` is the separate table-import helper for Shermo, GoodVibes, or
 user-script outputs that already contain corrected values. It reads a CSV/TSV
 column by header name, aligns rows to XYZ frames in order by default, and can

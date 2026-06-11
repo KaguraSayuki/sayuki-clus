@@ -279,7 +279,9 @@ sayukiclus stage collect gaussian-optfreq
     `--pair-max-distance` 约束任意两类 fragment copy 之间的最近原子距离。
   - [x] 第一版 fragment-type pair 质心距离窗口：`--pair-centroid-min-distance` /
     `--pair-centroid-max-distance` 约束任意两类 fragment copy 之间的质心距离。
-  - [ ] 显式 pair 空间区域/多区域和更细粒度 host/guest 规则。
+  - [x] 第一版显式 pair 多区域窗口：`--pair-distance-window` /
+    `--pair-centroid-window` 允许同一 fragment-type pair 有多个离散距离区域。
+  - [ ] 更细粒度 host/guest 规则。
 - [ ] `genmer` 对称/片段身份感知去重。
   - [x] 第一版 `--dedup-mode fragment`：按 fragment type pair 分组距离指纹，
     减少不同片段类型被全局距离排序误混的情况。
@@ -289,10 +291,8 @@ sayukiclus stage collect gaussian-optfreq
 ### 热化学 / Shermo
 
 - [x] dopamine Gaussian qRRHO 已用 Shermo 2.6 fixture 做回归对照。
-- [ ] 更多真实体系 Shermo 对照。
 - [ ] 更特殊标准态、浓度和 ensemble weighting 行为。
-- [ ] Shermo companion 文档继续标注 SayukiClus 已实现/未实现边界。
-- [ ] 不规划 GAMESS/CP2K 等额外热化学 parser；主线保持 ORCA/Gaussian + 外部表格导入。
+- [x] 不规划 GAMESS/CP2K 等额外热化学 parser；主线保持 ORCA/Gaussian + 外部表格导入。
 
 ### MLFF / MAPLE
 

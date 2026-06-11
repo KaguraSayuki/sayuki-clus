@@ -32,12 +32,12 @@ scripting, and non-standard jobs.
 | --- | --- | --- | --- |
 | Directory-independent use | Traditional workflows often follow Molclus directory conventions. | Implemented. Work files live under the current `.sayukiclus/` directory. | Keep this behavior. |
 | Main loop | `traj.xyz -> isomers.xyz -> cluster.xyz`. | Implemented through `run -> isostat` or `workflow --source run`, and validated on `sayuki` with fake/xTB/ORCA/Gaussian jobs. | Keep this behavior. |
-| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering including direct metal-ligand, biaryl, and aromatic-boundary guards, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, one- or multi-fragment fixed-host placement, explicit-center/shell placement, host/guest nearest-distance windows, fragment-pair nearest and centroid distance windows, and light distance-fingerprint assembly deduplication. | Improve complex coordination/SMARTS-level rotor edge cases and add richer multi-region `genmer` rules plus symmetry-aware deduplication. |
+| Structure generation | `gentor` for conformers, `genmer` for clusters/multimers. | `generate gentor` exists with explicit torsions, simple auto torsion detection, first chemical rotor filtering including direct metal-ligand, biaryl, and aromatic-boundary guards, and light duplicate filtering. `generate genmer` has a first rigid-fragment assembly MVP, one- or multi-fragment fixed-host placement, explicit-center/shell placement, host/guest nearest-distance windows, fragment-pair nearest/centroid distance windows, first discrete pair multi-region windows, and light distance-fingerprint assembly deduplication. | Improve complex coordination/SMARTS-level rotor edge cases and add richer host/guest assembly controls plus symmetry-aware deduplication. |
 | Per-frame external programs | Gaussian, ORCA, MOPAC, xTB, Open Babel, and others. | xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE bridge, MAPLE CLI `sp`/`opt`/`freq`, and generic command exist; xTB/ORCA/Gaussian/ASE CPU smokes have passed on `sayuki`; MAPLE currently has fake-backend tests only. | Add real MAPLE/MLFF calculator validation and GPU setup notes; MAPLE TS/IRC/NEB/scan is not planned. |
 | Sampling | Molclus can consume third-party sampled ensembles; CREST handles its own search. | `sample` can call CREST or ASE-MD and collect multi-frame XYZ output; CREST constraint passthrough plus generated `$fix`/`$constrain`/wall helpers exist; CREST and ASE-MD CPU smokes have passed through dopamine/server validation. | Add real MLFF sampling scripts and richer reports. |
 | `isostat` / CREGEN-like post-processing | Deduplicate and sort by energy and structural differences. | Energy threshold, energy window, RMSD, rotational constants, Boltzmann, topology filtering, distance PCA, and explicit dihedral PCA/k-means reports exist. | Improve reports and recovery workflow docs. |
 | Multi-stage refinement | Commonly semiempirical prescreening, DFT optimization/frequency/single point, then free-energy sorting. | Building blocks exist; the recommended standard chain is xTB/CREST prescreening -> Gaussian optfreq -> ORCA high-level SP -> `thermo combine` -> `isostat --energy-key G`, validated in the dopamine smoke. ORCA opt/freq is validated as a fallback; `project init` plus `stage run final` now make the standard cleanup chain a first-class entry point. | Keep improving real long-run documentation. |
-| Free energy and thermochemistry | Often paired with Shermo or similar tools. | First ORCA/Gaussian RRHO/qRRHO write-back, Shermo-style independent scale controls, `thermo import`, `thermo combine`, and `source_frame` alignment exist; dopamine Gaussian frequency logs were compared against Shermo 2.6 and reduced to a lightweight regression test. Full Shermo parity, specialized standard states, and ensemble behavior are not replaced yet. | Add more comparisons and a smoother standard-route recipe. |
+| Free energy and thermochemistry | Often paired with Shermo or similar tools. | First ORCA/Gaussian RRHO/qRRHO write-back, Shermo-style independent scale controls, `thermo import`, `thermo combine`, and `source_frame` alignment exist; dopamine Gaussian frequency logs were compared against Shermo 2.6 and reduced to a lightweight regression test. Full Shermo parity, specialized standard states, and ensemble behavior are not replaced yet. | Improve specialized standard-state/ensemble handling and keep the standard-route recipe smooth. |
 | Failure recovery | Users inspect failed jobs and rerun them. | `inspect --failed`, `run --frames`, `run --append`, and workflow passthrough exist. | Validate on real long runs. |
 | Task records | Molclus has its own directory and intermediate-file conventions. | Each frame has `status.json`; run roots have `manifest.json`. | Validate records on long runs. |
 | Installation | Molclus is distributed as a standalone program. | Linux prerelease binary and installer exist, and the no-Rust release smoke passed on `sayuki`. | Fold dev fixes into the next release. |
@@ -106,8 +106,8 @@ Planned:
 - [x] Add first fixed-host, explicit-center, shell-radius, host/guest, and
   fragment-pair nearest/centroid distance-window rules for `genmer`.
 - [x] Add first multi-fragment fixed-host support for `genmer`.
-- [ ] Add richer `genmer` multi-region spatial rules and symmetry-aware
-  filtering.
+- [x] Add first discrete pair multi-region windows for `genmer`.
+- [ ] Add richer host/guest assembly controls and symmetry-aware filtering.
 
 ### 3. Shermo And Free Energy
 
@@ -124,7 +124,6 @@ Planned:
 - [x] Add external Shermo/script CSV/TSV import helper through `sayukiclus thermo import`.
 - [x] Add a Shermo 2.6 numerical comparison using dopamine Gaussian frequency logs.
 - [x] Reduce the dopamine Shermo 2.6 scale=1 comparison to a `ZPE/Gcorr/G/S` regression test.
-- [ ] Add more Shermo/script comparison cases across methods and systems.
 - [x] Let `isostat` sort with the selected energy key.
 
 ### 4. Multi-Stage Production Templates

@@ -205,8 +205,7 @@ Shermo 设置。
 ## 建议后续优先级
 
 1. 将 Gaussian optfreq -> ORCA single-point -> `thermo combine` 标准路线抽成更顺手的 recipe/template。
-2. 增加更多方法/体系的 Shermo 或脚本对比例子。
-3. 只在用户明确需要时再考虑 CV/CP、分项贡献、温度扫描和 `.shm`；这些更像
+2. 只在用户明确需要时再考虑 CV/CP、分项贡献、温度扫描和 `.shm`；这些更像
    Shermo 本体能力，不是 SayukiClus 排序工作流的最短路径。
 
 ## 参考

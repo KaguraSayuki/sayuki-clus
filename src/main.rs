@@ -4,9 +4,9 @@ use sayuki_clus::doctor::{
 };
 use sayuki_clus::generate::{
     genmer_report_text, gentor_report_text, parse_bond_spec, parse_genmer_fixed_fragment_spec,
-    parse_genmer_pair_distance_spec, parse_genmer_placement_center_spec, parse_gentor_atom_spec,
-    parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions,
-    GentorOptions, RotorMode,
+    parse_genmer_pair_distance_spec, parse_genmer_pair_distance_window_spec,
+    parse_genmer_placement_center_spec, parse_gentor_atom_spec, parse_torsion_spec, run_genmer,
+    run_gentor, GenmerDedupMode, GenmerFragment, GenmerOptions, GentorOptions, RotorMode,
 };
 use sayuki_clus::init::{init_project, template_text, InitOptions, InitTemplate};
 use sayuki_clus::isostat::{
@@ -168,7 +168,7 @@ fn print_gentor_help() {
 
 fn print_genmer_help() {
     println!(
-        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n      --fixed-fragment <N>        Keep one 1-based fragment type fixed in its input coordinates\n      --fixed-fragments <I,J>     Keep multiple 1-based fragment types fixed; each must have one copy\n      --placement-center <X,Y,Z>  Center random cube/shell placement on explicit coordinates\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-radius <A>            Place fragment centroids at least this far from the placement center\n      --max-radius <A>            Place fragment centroids at most this far from the placement center\n      --host-guest-min-distance <A> Require each guest copy to stay at least this far from the fixed host(s)\n      --host-guest-max-distance <A> Require each guest copy to come within this distance of the fixed host(s)\n      --pair-min-distance <I-J:A> Require each fragment-type pair instance to stay at least A apart\n      --pair-max-distance <I-J:A> Require each fragment-type pair instance to come within A\n      --pair-centroid-min-distance <I-J:A> Require each fragment-type pair centroid to stay at least A apart\n      --pair-centroid-max-distance <I-J:A> Require each fragment-type pair centroid to come within A\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --dedup-mode <MODE>         Dedup fingerprint mode: distance or fragment [default: distance]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
+        "USAGE:\n  sayukiclus generate genmer [OPTIONS]\n\nOPTIONS:\n      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n      --copies <N>                Copies of the most recent --fragment [default: 1]\n      --fixed-fragment <N>        Keep one 1-based fragment type fixed in its input coordinates\n      --fixed-fragments <I,J>     Keep multiple 1-based fragment types fixed; each must have one copy\n      --placement-center <X,Y,Z>  Center random cube/shell placement on explicit coordinates\n  -o, --output <PATH>             Output multi-frame XYZ [default: traj.xyz]\n      --count <N>                 Number of accepted assemblies to write [default: 24]\n      --seed <N>                  Deterministic random seed [default: 1]\n      --box-size <A>              Random placement cube side length in Angstrom [default: 8.0]\n      --min-radius <A>            Place fragment centroids at least this far from the placement center\n      --max-radius <A>            Place fragment centroids at most this far from the placement center\n      --host-guest-min-distance <A> Require each guest copy to stay at least this far from the fixed host(s)\n      --host-guest-max-distance <A> Require each guest copy to come within this distance of the fixed host(s)\n      --pair-min-distance <I-J:A> Require each fragment-type pair instance to stay at least A apart\n      --pair-max-distance <I-J:A> Require each fragment-type pair instance to come within A\n      --pair-centroid-min-distance <I-J:A> Require each fragment-type pair centroid to stay at least A apart\n      --pair-centroid-max-distance <I-J:A> Require each fragment-type pair centroid to come within A\n      --pair-distance-window <I-J:A-B> Allow each pair instance in any repeated nearest-distance window\n      --pair-centroid-window <I-J:A-B> Allow each pair centroid in any repeated centroid-distance window\n      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n      --dedup-mode <MODE>         Dedup fingerprint mode: distance or fragment [default: distance]\n      --max-attempts <N>          Maximum random attempts [default: count * 100]\n      --report <PATH>             Write an assembly report\n      --dry-run                   Validate and plan without writing output\n  -q, --quiet                     Suppress summary output\n  -h, --help                      Show this help"
     );
 }
 
@@ -2279,6 +2279,38 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                         "--pair-centroid-max-distance",
                     )?)?)
             }
+            "--pair-distance-window"
+            | "--pair-distance-windows"
+            | "--pair-window"
+            | "--pair-windows"
+            | "--fragment-pair-distance-window"
+            | "--fragment-pair-distance-windows" => {
+                options
+                    .pair_distance_windows
+                    .extend(parse_genmer_pair_distance_window_spec(&parse_value(
+                        args,
+                        &mut index,
+                        "--pair-distance-window",
+                    )?)?)
+            }
+            "--pair-centroid-window"
+            | "--pair-centroid-windows"
+            | "--pair-centroid-distance-window"
+            | "--pair-centroid-distance-windows"
+            | "--pair-center-window"
+            | "--pair-center-windows"
+            | "--pair-center-distance-window"
+            | "--pair-center-distance-windows"
+            | "--fragment-pair-centroid-window"
+            | "--fragment-pair-centroid-windows"
+            | "--fragment-pair-centroid-distance-window"
+            | "--fragment-pair-centroid-distance-windows" => options
+                .pair_centroid_distance_windows
+                .extend(parse_genmer_pair_distance_window_spec(&parse_value(
+                    args,
+                    &mut index,
+                    "--pair-centroid-window",
+                )?)?),
             "--max-attempts" | "--attempts" => {
                 options.max_attempts = Some(parse_usize(
                     &parse_value(args, &mut index, "--max-attempts")?,
@@ -3220,6 +3252,18 @@ fn cmd_generate(args: &[String]) -> Result<()> {
                         "Pair centroid distance rules: min={}, max={}",
                         result.pair_centroid_min_distances.len(),
                         result.pair_centroid_max_distances.len()
+                    );
+                }
+                if !result.pair_distance_windows.is_empty() {
+                    println!(
+                        "Pair distance windows: {}",
+                        result.pair_distance_windows.len()
+                    );
+                }
+                if !result.pair_centroid_distance_windows.is_empty() {
+                    println!(
+                        "Pair centroid distance windows: {}",
+                        result.pair_centroid_distance_windows.len()
                     );
                 }
                 println!(

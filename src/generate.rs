@@ -233,6 +233,70 @@ impl GenmerPairDistance {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct GenmerPairDistanceWindow {
+    fragments: [usize; 2],
+    pub min_distance: f64,
+    pub max_distance: f64,
+}
+
+impl GenmerPairDistanceWindow {
+    pub fn new_one_based(
+        left: usize,
+        right: usize,
+        min_distance: f64,
+        max_distance: f64,
+    ) -> Result<Self> {
+        if left == 0 || right == 0 {
+            return Err(SayukiError::new(
+                "genmer pair distance window fragment indices are 1-based and must be positive",
+            ));
+        }
+        if !min_distance.is_finite()
+            || !max_distance.is_finite()
+            || min_distance < 0.0
+            || max_distance < 0.0
+        {
+            return Err(SayukiError::new(
+                "genmer pair distance window bounds must be non-negative numbers",
+            ));
+        }
+        if min_distance > max_distance {
+            return Err(SayukiError::new(
+                "genmer pair distance window minimum must be less than or equal to maximum",
+            ));
+        }
+        let fragments = if left <= right {
+            [left, right]
+        } else {
+            [right, left]
+        };
+        Ok(Self {
+            fragments: [fragments[0] - 1, fragments[1] - 1],
+            min_distance,
+            max_distance,
+        })
+    }
+
+    fn fragment_pair(&self) -> [usize; 2] {
+        self.fragments
+    }
+
+    fn contains(&self, distance: f64) -> bool {
+        distance >= self.min_distance && distance <= self.max_distance
+    }
+
+    pub fn one_based_label(&self) -> String {
+        format!(
+            "{}-{}:{:.6}-{:.6}",
+            self.fragments[0] + 1,
+            self.fragments[1] + 1,
+            self.min_distance,
+            self.max_distance
+        )
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct GenmerOptions {
     pub fragments: Vec<GenmerFragment>,
@@ -255,6 +319,8 @@ pub struct GenmerOptions {
     pub pair_max_distances: Vec<GenmerPairDistance>,
     pub pair_centroid_min_distances: Vec<GenmerPairDistance>,
     pub pair_centroid_max_distances: Vec<GenmerPairDistance>,
+    pub pair_distance_windows: Vec<GenmerPairDistanceWindow>,
+    pub pair_centroid_distance_windows: Vec<GenmerPairDistanceWindow>,
     pub max_attempts: Option<usize>,
     pub dry_run: bool,
 }
@@ -282,6 +348,8 @@ impl Default for GenmerOptions {
             pair_max_distances: Vec::new(),
             pair_centroid_min_distances: Vec::new(),
             pair_centroid_max_distances: Vec::new(),
+            pair_distance_windows: Vec::new(),
+            pair_centroid_distance_windows: Vec::new(),
             max_attempts: None,
             dry_run: false,
         }
@@ -358,6 +426,8 @@ pub struct GenmerResult {
     pub pair_max_distances: Vec<GenmerPairDistance>,
     pub pair_centroid_min_distances: Vec<GenmerPairDistance>,
     pub pair_centroid_max_distances: Vec<GenmerPairDistance>,
+    pub pair_distance_windows: Vec<GenmerPairDistanceWindow>,
+    pub pair_centroid_distance_windows: Vec<GenmerPairDistanceWindow>,
     pub fragments: Vec<GenmerFragmentRecord>,
     pub records: Vec<GenmerFrameRecord>,
     pub dry_run: bool,
@@ -515,6 +585,95 @@ pub fn parse_genmer_pair_distance_spec(raw: &str) -> Result<Vec<GenmerPairDistan
         return Err(SayukiError::new("genmer pair distance spec is empty"));
     }
     Ok(rules)
+}
+
+pub fn parse_genmer_pair_distance_window_spec(raw: &str) -> Result<Vec<GenmerPairDistanceWindow>> {
+    let normalized = raw.replace([',', ';'], " ");
+    let mut rules = Vec::new();
+    for item in normalized.split_whitespace() {
+        let (pair, bounds) = item.split_once([':', '=']).ok_or_else(|| {
+            SayukiError::new(format!(
+                "genmer pair distance window expects 1-2:1.0-2.0 style entries, got {}",
+                item
+            ))
+        })?;
+        let parts = pair
+            .split(['-', '_'])
+            .filter(|part| !part.trim().is_empty())
+            .collect::<Vec<_>>();
+        if parts.len() != 2 {
+            return Err(SayukiError::new(format!(
+                "genmer pair distance window expects a 1-2 fragment pair, got {}",
+                pair
+            )));
+        }
+        let left = parts[0].parse::<usize>().map_err(|_| {
+            SayukiError::new(format!(
+                "genmer pair distance window fragment index expects a positive integer, got {}",
+                parts[0]
+            ))
+        })?;
+        let right = parts[1].parse::<usize>().map_err(|_| {
+            SayukiError::new(format!(
+                "genmer pair distance window fragment index expects a positive integer, got {}",
+                parts[1]
+            ))
+        })?;
+        let (min_distance, max_distance) = parse_genmer_distance_window_bounds(bounds, item)?;
+        rules.push(GenmerPairDistanceWindow::new_one_based(
+            left,
+            right,
+            min_distance,
+            max_distance,
+        )?);
+    }
+    if rules.is_empty() {
+        return Err(SayukiError::new(
+            "genmer pair distance window spec is empty",
+        ));
+    }
+    Ok(rules)
+}
+
+fn parse_genmer_distance_window_bounds(raw: &str, item: &str) -> Result<(f64, f64)> {
+    let bounds = raw.trim();
+    let (min_raw, max_raw) = if let Some(parts) = bounds.split_once("..") {
+        parts
+    } else if let Some(parts) = bounds.split_once(':') {
+        parts
+    } else {
+        let split = bounds
+            .char_indices()
+            .skip(1)
+            .find(|(idx, ch)| {
+                *ch == '-'
+                    && bounds[..*idx]
+                        .chars()
+                        .last()
+                        .is_some_and(|previous| previous != 'e' && previous != 'E')
+            })
+            .map(|(idx, _)| idx)
+            .ok_or_else(|| {
+                SayukiError::new(format!(
+                    "genmer pair distance window expects min-max bounds in {}, got {}",
+                    item, raw
+                ))
+            })?;
+        (&bounds[..split], &bounds[split + 1..])
+    };
+    let min_distance = min_raw.trim().parse::<f64>().map_err(|_| {
+        SayukiError::new(format!(
+            "genmer pair distance window minimum expects a number in {}, got {}",
+            item, min_raw
+        ))
+    })?;
+    let max_distance = max_raw.trim().parse::<f64>().map_err(|_| {
+        SayukiError::new(format!(
+            "genmer pair distance window maximum expects a number in {}, got {}",
+            item, max_raw
+        ))
+    })?;
+    Ok((min_distance, max_distance))
 }
 
 pub fn parse_genmer_fixed_fragment_spec(raw: &str) -> Result<Vec<usize>> {
@@ -906,6 +1065,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         pair_max_distances: options.pair_max_distances.clone(),
         pair_centroid_min_distances: options.pair_centroid_min_distances.clone(),
         pair_centroid_max_distances: options.pair_centroid_max_distances.clone(),
+        pair_distance_windows: options.pair_distance_windows.clone(),
+        pair_centroid_distance_windows: options.pair_centroid_distance_windows.clone(),
         fragments: fragment_records,
         records,
         dry_run: options.dry_run,
@@ -995,6 +1156,14 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!(
             "pair_centroid_max_distances: {}",
             genmer_pair_distance_list_label(&result.pair_centroid_max_distances)
+        ),
+        format!(
+            "pair_distance_windows: {}",
+            genmer_pair_distance_window_list_label(&result.pair_distance_windows)
+        ),
+        format!(
+            "pair_centroid_distance_windows: {}",
+            genmer_pair_distance_window_list_label(&result.pair_centroid_distance_windows)
         ),
         format!(
             "fixed_fragment: {}",
@@ -1249,6 +1418,16 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
         &options.fragments,
         "--pair-centroid-max-distance",
     )?;
+    validate_genmer_pair_distance_windows(
+        &options.pair_distance_windows,
+        &options.fragments,
+        "--pair-distance-window",
+    )?;
+    validate_genmer_pair_distance_windows(
+        &options.pair_centroid_distance_windows,
+        &options.fragments,
+        "--pair-centroid-window",
+    )?;
     for min_rule in &options.pair_min_distances {
         for max_rule in &options.pair_max_distances {
             if min_rule.fragment_pair() == max_rule.fragment_pair()
@@ -1312,6 +1491,36 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
 
 fn validate_genmer_pair_distances(
     rules: &[GenmerPairDistance],
+    fragments: &[GenmerFragment],
+    label: &str,
+) -> Result<()> {
+    for rule in rules {
+        let fragment_count = fragments.len();
+        for index in rule.fragment_pair() {
+            if index >= fragment_count {
+                return Err(SayukiError::new(format!(
+                    "{} references fragment {}, but only {} fragment type(s) were provided",
+                    label,
+                    index + 1,
+                    fragment_count
+                )));
+            }
+        }
+        let [left, right] = rule.fragment_pair();
+        if left == right && fragments[left].copies < 2 {
+            return Err(SayukiError::new(format!(
+                "{} {} requires fragment {} to have at least two copies",
+                label,
+                rule.one_based_label(),
+                left + 1
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_genmer_pair_distance_windows(
+    rules: &[GenmerPairDistanceWindow],
     fragments: &[GenmerFragment],
     label: &str,
 ) -> Result<()> {
@@ -1613,7 +1822,7 @@ fn violates_genmer_pair_distances(candidate: &GenmerCandidate, options: &GenmerO
         genmer_pair_nearest_distances(candidate, rule.fragment_pair())
             .into_iter()
             .any(|nearest| nearest > rule.distance)
-    })
+    }) || violates_genmer_pair_distance_windows(candidate, &options.pair_distance_windows)
 }
 
 fn violates_genmer_pair_centroid_distances(
@@ -1628,7 +1837,45 @@ fn violates_genmer_pair_centroid_distances(
         genmer_pair_centroid_distances(candidate, rule.fragment_pair())
             .into_iter()
             .any(|distance| distance > rule.distance)
+    }) || violates_genmer_pair_centroid_distance_windows(
+        candidate,
+        &options.pair_centroid_distance_windows,
+    )
+}
+
+fn violates_genmer_pair_distance_windows(
+    candidate: &GenmerCandidate,
+    windows: &[GenmerPairDistanceWindow],
+) -> bool {
+    windows.iter().any(|rule| {
+        let fragment_pair = rule.fragment_pair();
+        genmer_pair_nearest_distances(candidate, fragment_pair)
+            .into_iter()
+            .any(|distance| !genmer_distance_matches_any_window(distance, fragment_pair, windows))
     })
+}
+
+fn violates_genmer_pair_centroid_distance_windows(
+    candidate: &GenmerCandidate,
+    windows: &[GenmerPairDistanceWindow],
+) -> bool {
+    windows.iter().any(|rule| {
+        let fragment_pair = rule.fragment_pair();
+        genmer_pair_centroid_distances(candidate, fragment_pair)
+            .into_iter()
+            .any(|distance| !genmer_distance_matches_any_window(distance, fragment_pair, windows))
+    })
+}
+
+fn genmer_distance_matches_any_window(
+    distance: f64,
+    fragment_pair: [usize; 2],
+    windows: &[GenmerPairDistanceWindow],
+) -> bool {
+    windows
+        .iter()
+        .filter(|window| window.fragment_pair() == fragment_pair)
+        .any(|window| window.contains(distance))
 }
 
 fn genmer_pair_nearest_distances(
@@ -1720,6 +1967,18 @@ fn genmer_pair_distance_list_label(rules: &[GenmerPairDistance]) -> String {
         rules
             .iter()
             .map(GenmerPairDistance::one_based_label)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+fn genmer_pair_distance_window_list_label(rules: &[GenmerPairDistanceWindow]) -> String {
+    if rules.is_empty() {
+        "off".to_string()
+    } else {
+        rules
+            .iter()
+            .map(GenmerPairDistanceWindow::one_based_label)
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -1825,8 +2084,24 @@ fn genmer_comment(
             genmer_pair_distance_list_label(&options.pair_centroid_max_distances)
         )
     };
+    let pair_window_comment = if options.pair_distance_windows.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " genmer_pair_distance_windows='{}'",
+            genmer_pair_distance_window_list_label(&options.pair_distance_windows)
+        )
+    };
+    let pair_centroid_window_comment = if options.pair_centroid_distance_windows.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " genmer_pair_centroid_distance_windows='{}'",
+            genmer_pair_distance_window_list_label(&options.pair_centroid_distance_windows)
+        )
+    };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -1846,7 +2121,9 @@ fn genmer_comment(
         pair_min_comment,
         pair_max_comment,
         pair_centroid_min_comment,
-        pair_centroid_max_comment
+        pair_centroid_max_comment,
+        pair_window_comment,
+        pair_centroid_window_comment
     )
 }
 
@@ -2817,6 +3094,21 @@ mod tests {
     }
 
     #[test]
+    fn parses_genmer_pair_distance_window_specs() {
+        let rules = parse_genmer_pair_distance_window_spec("2-1:1.0-2.0, 3_3=2.5..3.5").unwrap();
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0].fragment_pair(), [0, 1]);
+        assert_eq!(rules[0].min_distance, 1.0);
+        assert_eq!(rules[0].max_distance, 2.0);
+        assert_eq!(rules[0].one_based_label(), "1-2:1.000000-2.000000");
+        assert_eq!(rules[1].fragment_pair(), [2, 2]);
+        assert_eq!(rules[1].one_based_label(), "3-3:2.500000-3.500000");
+        assert!(parse_genmer_pair_distance_window_spec("1-2").is_err());
+        assert!(parse_genmer_pair_distance_window_spec("1-2:2.0-1.0").is_err());
+        assert!(parse_genmer_pair_distance_window_spec("1-2:-1.0-2.0").is_err());
+    }
+
+    #[test]
     fn parses_genmer_fixed_fragment_specs() {
         assert_eq!(
             parse_genmer_fixed_fragment_spec("2, 1;3").unwrap(),
@@ -3252,6 +3544,8 @@ mod tests {
             pair_max_distances: Vec::new(),
             pair_centroid_min_distances: Vec::new(),
             pair_centroid_max_distances: Vec::new(),
+            pair_distance_windows: Vec::new(),
+            pair_centroid_distance_windows: Vec::new(),
             max_attempts: Some(100),
             dry_run: false,
         };
@@ -3569,6 +3863,98 @@ mod tests {
     }
 
     #[test]
+    fn genmer_can_filter_pair_distance_multi_windows() {
+        let host = temp_path("genmer-pair-multi-window-host.xyz");
+        let guest = temp_path("genmer-pair-multi-window-guest.xyz");
+        let output = temp_path("genmer-pair-multi-window-traj.xyz");
+        let report = temp_path("genmer-pair-multi-window-report.txt");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            count: 1,
+            seed: 29,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            pair_distance_windows: parse_genmer_pair_distance_window_spec(
+                "1-2:0.5-1.0,1-2:1.9-2.1",
+            )
+            .unwrap(),
+            max_attempts: Some(10),
+            ..GenmerOptions::default()
+        };
+        let result = run_genmer(&options).unwrap();
+        assert_eq!(result.rejected_pair_distance_constraints, 0);
+        assert_eq!(result.pair_distance_windows.len(), 2);
+        let frames = read_xyz(&output, None).unwrap();
+        assert!(frames[0].comment.contains(
+            "genmer_pair_distance_windows='1-2:0.500000-1.000000, 1-2:1.900000-2.100000'"
+        ));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text
+            .contains("pair_distance_windows: 1-2:0.500000-1.000000, 1-2:1.900000-2.100000"));
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_rejects_pair_distance_multi_window_misses() {
+        let host = temp_path("genmer-pair-multi-window-reject-host.xyz");
+        let guest = temp_path("genmer-pair-multi-window-reject-guest.xyz");
+        let output = temp_path("genmer-pair-multi-window-reject-traj.xyz");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            count: 1,
+            seed: 29,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            pair_distance_windows: parse_genmer_pair_distance_window_spec("1-2:0.5-1.0").unwrap(),
+            max_attempts: Some(5),
+            ..GenmerOptions::default()
+        };
+        let error = run_genmer(&options).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("accepted 0 of 1"));
+        assert!(message.contains("rejected_pair_distance_constraint=5"));
+        assert!(!output.exists());
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+    }
+
+    #[test]
     fn genmer_can_filter_pair_centroid_distance_windows() {
         let host = temp_path("genmer-pair-centroid-host.xyz");
         let guest = temp_path("genmer-pair-centroid-guest.xyz");
@@ -3664,6 +4050,59 @@ mod tests {
 
         let _ = fs::remove_file(host);
         let _ = fs::remove_file(guest);
+    }
+
+    #[test]
+    fn genmer_can_filter_pair_centroid_distance_multi_windows() {
+        let host = temp_path("genmer-pair-centroid-multi-host.xyz");
+        let guest = temp_path("genmer-pair-centroid-multi-guest.xyz");
+        let output = temp_path("genmer-pair-centroid-multi-traj.xyz");
+        let report = temp_path("genmer-pair-centroid-multi-report.txt");
+        fs::write(&host, chlorine_xyz()).unwrap();
+        fs::write(&guest, hydrogen_pair_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![
+                GenmerFragment {
+                    path: host.clone(),
+                    copies: 1,
+                },
+                GenmerFragment {
+                    path: guest.clone(),
+                    copies: 1,
+                },
+            ],
+            output_path: output.clone(),
+            report_path: Some(report.clone()),
+            count: 1,
+            seed: 41,
+            box_size: 10.0,
+            min_distance: 0.0,
+            fixed_fragment: Some(1),
+            placement_min_radius: Some(2.0),
+            placement_max_radius: Some(2.0),
+            pair_centroid_distance_windows: parse_genmer_pair_distance_window_spec(
+                "1-2:0.5-1.0,1-2:1.9-2.1",
+            )
+            .unwrap(),
+            max_attempts: Some(10),
+            ..GenmerOptions::default()
+        };
+        let result = run_genmer(&options).unwrap();
+        assert_eq!(result.rejected_pair_centroid_distance_constraints, 0);
+        assert_eq!(result.pair_centroid_distance_windows.len(), 2);
+        let frames = read_xyz(&output, None).unwrap();
+        assert!(frames[0].comment.contains(
+            "genmer_pair_centroid_distance_windows='1-2:0.500000-1.000000, 1-2:1.900000-2.100000'"
+        ));
+        let report_text = fs::read_to_string(&report).unwrap();
+        assert!(report_text.contains(
+            "pair_centroid_distance_windows: 1-2:0.500000-1.000000, 1-2:1.900000-2.100000"
+        ));
+
+        let _ = fs::remove_file(host);
+        let _ = fs::remove_file(guest);
+        let _ = fs::remove_file(output);
+        let _ = fs::remove_file(report);
     }
 
     #[test]

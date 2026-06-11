@@ -233,7 +233,7 @@ Current boundary:
 - This is still not full Shermo-style thermochemistry. SayukiClus intentionally
   keeps parser scope to ORCA/Gaussian for this project; broader replacement
   needs method-dependent conventions, more specialized standard-state
-  variants, ensemble behavior, and real comparison cases.
+  variants, ensemble behavior, and richer report provenance.
 - Until that broader validation exists, keep Shermo as an external comparison
   or companion tool rather than treating `--energy-regex` or generic log
   parsing as a free-energy workflow.
