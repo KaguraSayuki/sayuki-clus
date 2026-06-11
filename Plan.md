@@ -35,8 +35,8 @@ test layout are easier to maintain.
 Goal: shrink `src/main.rs` from a mixed parser/executor/project-doctor module
 into a thin binary entrypoint plus `src/cli/` modules.
 
-- [ ] Move shared CLI parsing helpers and value parsers into `src/cli/parse.rs`.
-- [ ] Move help text into `src/cli/help.rs`, preserving current output text.
+- [x] Move shared CLI parsing helpers and value parsers into `src/cli/parse.rs`.
+- [x] Move help text into `src/cli/help.rs`, preserving current output text.
 - [ ] Move command execution wrappers into `src/cli/commands/`.
 - [ ] Move workflow/stage/project command handling out of `main.rs`.
 - [ ] Move project doctor checks out of `main.rs` into a focused module.
