@@ -1,7 +1,7 @@
 // Keep long help text away from parser and command-execution refactors.
 pub(crate) fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nQUICK START:\n  sayukiclus init --template xtb\n  sayukiclus workflow --config sayuki.toml --dry-run\n  sayukiclus workflow --config sayuki.toml\n\nCOMMON COMMANDS:\n  init      Write a starter sayuki.toml task file\n  project   Create a project directory with staged workflow templates\n  recipe    List and write named workflow recipes\n  workflow  Run a config-first source pipeline and then isostat\n  doctor    Check server environment and planned backend commands\n  stage     Run or inspect stages from sayuki.project.toml\n\nBUILDING BLOCKS:\n  generate  Generate initial traj.xyz structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n\nTOOLS:\n  script    Write Linux/POSIX workflow wrapper scripts\n  inspect   Inspect a .sayukiclus run directory\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nPRODUCTION QUICK START:\n  sayukiclus new dopamine-job\n  cd dopamine-job\n  sayukiclus check\n  sayukiclus plan crest\n\nPRODUCTION COMMANDS:\n  new       Create a production project directory\n  check     Run strict preflight checks for a project or task file\n  plan      Preview a project stage or task file without running it\n  go        Run a project stage or task file\n  submit    Submit a scheduler-backed project stage\n  collect   Collect a finished scheduler-backed project stage\n  status    List project stages or show failed frame jobs\n  retry     Retry failed frame jobs for a project stage\n  final     Run or preview the standard final free-energy cleanup chain\n\nDEVELOPMENT AND TEST COMMANDS:\n  init      Write a single sayuki.toml task file\n  project   Create and inspect project-level templates\n  stage     Run low-level project stage actions\n  recipe    List and write named workflow recipes\n  script    Write Linux/POSIX workflow wrapper scripts\n  doctor    Check server environment and planned backend commands\n  inspect   Inspect a .sayukiclus run directory\n\nBUILDING BLOCKS:\n  workflow  Run a config-first source pipeline and then isostat\n  generate  Generate initial traj.xyz structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -105,6 +105,60 @@ pub(crate) fn print_doctor_help() {
 pub(crate) fn print_init_help() {
     println!(
         "USAGE:\n  sayukiclus init [TEMPLATE] [OPTIONS]\n\nOPTIONS:\n      --template <NAME>       Template: xtb, crest, ase [default: xtb]\n  -o, --output <PATH>         Output config path [default: sayuki.toml]\n      --force                 Overwrite an existing output file\n      --print                 Print template to stdout instead of writing a file\n  -h, --help                  Show this help\n\nEXAMPLES:\n  sayukiclus init --template xtb\n  sayukiclus init crest -o crest.toml\n  sayukiclus init ase --print"
+    );
+}
+
+pub(crate) fn print_new_help() {
+    println!(
+        "USAGE:\n  sayukiclus new [DIR] [OPTIONS]\n\nCreate a production project. This is the short user-facing entry point for\n'sayukiclus project init lab-gaussian-orca -o DIR'.\n\nOPTIONS:\n      --quick                 Use the quick CREST/xTB project template\n      --standard, --full      Use the full Gaussian/ORCA production template [default]\n      --template <NAME>       Project template: lab-gaussian-orca, lab-quick\n  -o, --output <DIR>          Output project directory\n      --force                 Overwrite existing generated files\n      --print                 Print sayuki.project.toml to stdout instead of writing files\n  -h, --help                  Show this help\n\nEXAMPLES:\n  sayukiclus new dopamine-job\n  sayukiclus new --quick quick-job\n  sayukiclus new quick -o quick-job"
+    );
+}
+
+pub(crate) fn print_check_help() {
+    println!(
+        "USAGE:\n  sayukiclus check [OPTIONS]\n\nRun strict preflight checks before spending server time. In a project directory,\nthis checks sayuki.project.toml. In a single-task directory, it checks sayuki.toml.\n\nOPTIONS:\n      --warn-only             Do not force strict exit behavior\n      --project [PATH]        Check a project index [default: sayuki.project.toml]\n      --config <PATH>         Check a task file\n  -h, --help                  Show this help\n\nEXAMPLES:\n  sayukiclus check\n  sayukiclus check --project other.project.toml\n  sayukiclus check --config sayuki.toml"
+    );
+}
+
+pub(crate) fn print_plan_help() {
+    println!(
+        "USAGE:\n  sayukiclus plan [STAGE|TASK.toml] [OPTIONS]\n\nPreview what SayukiClus would run. With a project stage, this is a short alias\nfor 'stage dry-run'. With a task file, this is a short alias for\n'workflow --config TASK.toml --dry-run'.\n\nEXAMPLES:\n  sayukiclus plan crest\n  sayukiclus plan gaussian-optfreq\n  sayukiclus plan sayuki.toml"
+    );
+}
+
+pub(crate) fn print_go_help() {
+    println!(
+        "USAGE:\n  sayukiclus go [STAGE|TASK.toml] [OPTIONS]\n\nRun a production stage or single task after 'sayukiclus plan' looks correct.\nThis is a short alias for 'stage run STAGE' or 'workflow --config TASK.toml'.\n\nEXAMPLES:\n  sayukiclus go crest\n  sayukiclus go final-isostat\n  sayukiclus go sayuki.toml"
+    );
+}
+
+pub(crate) fn print_submit_help() {
+    println!(
+        "USAGE:\n  sayukiclus submit <STAGE> [OPTIONS]\n\nSubmit a scheduler-backed project stage. This is a short production alias for\n'stage submit STAGE'.\n\nEXAMPLES:\n  sayukiclus submit gaussian-optfreq\n  sayukiclus submit orca-sp"
+    );
+}
+
+pub(crate) fn print_collect_help() {
+    println!(
+        "USAGE:\n  sayukiclus collect <STAGE> [OPTIONS]\n\nCollect a finished scheduler-backed project stage. This is a short production\nalias for 'stage collect STAGE'.\n\nEXAMPLES:\n  sayukiclus collect gaussian-optfreq\n  sayukiclus collect orca-sp"
+    );
+}
+
+pub(crate) fn print_status_help() {
+    println!(
+        "USAGE:\n  sayukiclus status [STAGE] [OPTIONS]\n\nWithout a stage, list project stages or inspect .sayukiclus. With a stage, show\nfailed frame jobs for that stage.\n\nEXAMPLES:\n  sayukiclus status\n  sayukiclus status gaussian-optfreq"
+    );
+}
+
+pub(crate) fn print_retry_help() {
+    println!(
+        "USAGE:\n  sayukiclus retry <STAGE> [OPTIONS]\n\nRetry failed frame jobs for a project stage. This is a short production alias for\n'stage retry STAGE --failed'.\n\nEXAMPLES:\n  sayukiclus retry gaussian-optfreq"
+    );
+}
+
+pub(crate) fn print_final_help() {
+    println!(
+        "USAGE:\n  sayukiclus final [OPTIONS]\n\nRun the standard final free-energy cleanup chain:\ngaussian-thermo -> combine-free-energy -> final-isostat.\n\nOPTIONS:\n      --dry-run, --plan       Preview the final chain without writing outputs\n  -p, --project <PATH>        Project file [default: sayuki.project.toml]\n  -h, --help                  Show this help\n\nEXAMPLES:\n  sayukiclus final --dry-run\n  sayukiclus final"
     );
 }
 

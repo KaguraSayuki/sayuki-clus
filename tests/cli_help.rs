@@ -9,10 +9,12 @@ fn cli_top_help_points_to_config_first_flow() {
     let output = Command::new(bin()).arg("--help").output().unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("QUICK START"));
-    assert!(stdout.contains("sayukiclus init --template xtb"));
-    assert!(stdout.contains("sayukiclus workflow --config sayuki.toml --dry-run"));
-    assert!(stdout.contains("COMMON COMMANDS"));
+    assert!(stdout.contains("PRODUCTION QUICK START"));
+    assert!(stdout.contains("sayukiclus new dopamine-job"));
+    assert!(stdout.contains("sayukiclus check"));
+    assert!(stdout.contains("sayukiclus plan crest"));
+    assert!(stdout.contains("PRODUCTION COMMANDS"));
+    assert!(stdout.contains("DEVELOPMENT AND TEST COMMANDS"));
     assert!(stdout.contains("BUILDING BLOCKS"));
 }
 

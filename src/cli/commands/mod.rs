@@ -1,6 +1,7 @@
 pub(crate) mod doctor;
 pub(crate) mod generate;
 pub(crate) mod isostat;
+pub(crate) mod production;
 pub(crate) mod run;
 pub(crate) mod sample;
 pub(crate) mod stage;

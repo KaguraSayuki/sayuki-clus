@@ -89,7 +89,7 @@ fn cli_project_init_writes_lab_quick_project() {
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Wrote lab-quick project"));
-    assert!(stdout.contains("00-crest-xtb.toml --dry-run"));
+    assert!(stdout.contains("sayukiclus plan 00-crest-xtb.toml"));
 
     let project_text = fs::read_to_string(project.join("sayuki.project.toml")).unwrap();
     assert!(project_text.contains("[stage.crest-xtb]"));

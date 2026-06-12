@@ -3,6 +3,9 @@ mod cli;
 use crate::cli::commands::doctor::cmd_doctor;
 use crate::cli::commands::generate::cmd_generate;
 use crate::cli::commands::isostat::cmd_isostat;
+use crate::cli::commands::production::{
+    cmd_check, cmd_collect, cmd_final, cmd_go, cmd_new, cmd_plan, cmd_retry, cmd_status, cmd_submit,
+};
 use crate::cli::commands::run::cmd_run;
 use crate::cli::commands::sample::cmd_sample;
 use crate::cli::commands::stage::cmd_stage;
@@ -27,6 +30,15 @@ fn run() -> Result<()> {
     match args[0].as_str() {
         "project" => cmd_project(&args[1..]),
         "stage" => cmd_stage(&args[1..]),
+        "new" => cmd_new(&args[1..]),
+        "check" => cmd_check(&args[1..]),
+        "plan" => cmd_plan(&args[1..]),
+        "go" => cmd_go(&args[1..]),
+        "submit" => cmd_submit(&args[1..]),
+        "collect" => cmd_collect(&args[1..]),
+        "status" => cmd_status(&args[1..]),
+        "retry" => cmd_retry(&args[1..]),
+        "final" => cmd_final(&args[1..]),
         "init" => cmd_init(&args[1..]),
         "recipe" => cmd_recipe(&args[1..]),
         "script" => cmd_script(&args[1..]),

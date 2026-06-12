@@ -26,7 +26,7 @@ pub(crate) fn cmd_init(args: &[String]) -> Result<()> {
             result.output_path.display()
         );
         println!(
-            "Review with: sayukiclus workflow --config {} --dry-run",
+            "Review with: sayukiclus plan {}",
             result.output_path.display()
         );
     }
@@ -59,7 +59,7 @@ pub(crate) fn cmd_project(args: &[String]) -> Result<()> {
                     ProjectTemplate::LabQuick => "00-crest-xtb.toml",
                 };
                 println!(
-                    "Next: cd {} && sayukiclus workflow --config {} --dry-run",
+                    "Next: cd {} && sayukiclus plan {}",
                     result.output_dir.display(),
                     first_config
                 );
@@ -104,7 +104,7 @@ pub(crate) fn cmd_recipe(args: &[String]) -> Result<()> {
                     result.output_path.display()
                 );
                 println!(
-                    "Review with: sayukiclus workflow --config {} --dry-run",
+                    "Review with: sayukiclus plan {}",
                     result.output_path.display()
                 );
             }
