@@ -291,34 +291,10 @@ pub(crate) fn cmd_stage(args: &[String]) -> Result<()> {
     let previous_dir = env::current_dir()?;
     env::set_current_dir(&project.root_dir)?;
     let result = match stage {
-        Ok(stage) => run_project_stage(
-            &stage,
-            options.action,
-            options.retry_failed,
-            &options.stop_frames,
-            options.query_scheduler,
-            options.cleanup_force,
-            &options.cleanup_statuses,
-            options.cleanup_archive_dir.as_deref(),
-            options.cleanup_older_than,
-            options.cleanup_include_active,
-        ),
+        Ok(stage) => run_project_stage(&stage, &options),
         Err(err) => {
             if let Some(chain) = project_stage_chain(stage_name) {
-                run_project_stage_chain(
-                    &project,
-                    stage_name,
-                    chain,
-                    options.action,
-                    options.retry_failed,
-                    &options.stop_frames,
-                    options.query_scheduler,
-                    options.cleanup_force,
-                    &options.cleanup_statuses,
-                    options.cleanup_archive_dir.as_deref(),
-                    options.cleanup_older_than,
-                    options.cleanup_include_active,
-                )
+                run_project_stage_chain(&project, stage_name, chain, &options)
             } else {
                 Err(err)
             }
@@ -343,23 +319,16 @@ fn run_project_stage_chain(
     project: &ProjectDefinition,
     chain_name: &str,
     stage_names: &[&str],
-    action: StageAction,
-    retry_failed: bool,
-    stop_frames: &[usize],
-    query_scheduler: bool,
-    cleanup_force: bool,
-    cleanup_statuses: &BTreeSet<RunCleanupStatus>,
-    cleanup_archive_dir: Option<&Path>,
-    cleanup_older_than: Option<Duration>,
-    cleanup_include_active: bool,
+    options: &StageOptions,
 ) -> Result<()> {
+    let action = options.action;
     if !matches!(action, StageAction::DryRun | StageAction::Run) {
         return Err(SayukiError::new(format!(
             "stage {} is a local chain; use stage dry-run {} or stage run {}",
             chain_name, chain_name, chain_name
         )));
     }
-    if retry_failed {
+    if options.retry_failed {
         return Err(SayukiError::new(format!(
             "stage {} does not support --failed; retry failed frames on the scheduler stage first",
             chain_name
@@ -368,18 +337,7 @@ fn run_project_stage_chain(
     println!("Stage chain {}: {}", chain_name, stage_names.join(" -> "));
     for stage_name in stage_names {
         let stage = project.stage(stage_name)?;
-        run_project_stage(
-            stage,
-            action,
-            false,
-            stop_frames,
-            query_scheduler,
-            cleanup_force,
-            cleanup_statuses,
-            cleanup_archive_dir,
-            cleanup_older_than,
-            cleanup_include_active,
-        )?;
+        run_project_stage(stage, options)?;
     }
     Ok(())
 }
@@ -738,18 +696,7 @@ fn config_path_value(
     Ok(config.get_string_value(section, keys)?.map(PathBuf::from))
 }
 
-fn run_project_stage(
-    stage: &ProjectStage,
-    action: StageAction,
-    retry_failed: bool,
-    stop_frames: &[usize],
-    query_scheduler: bool,
-    cleanup_force: bool,
-    cleanup_statuses: &BTreeSet<RunCleanupStatus>,
-    cleanup_archive_dir: Option<&Path>,
-    cleanup_older_than: Option<Duration>,
-    cleanup_include_active: bool,
-) -> Result<()> {
+fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()> {
     println!(
         "Stage {}: {} --config {}",
         stage.name,
@@ -758,6 +705,7 @@ fn run_project_stage(
     );
     let config = stage.config_path.to_string_lossy().to_string();
     let command = stage.command.split_whitespace().collect::<Vec<_>>();
+    let action = options.action;
     match command.as_slice() {
         ["workflow"] => {
             let mut args = vec!["--config".to_string(), config.clone()];
@@ -768,34 +716,18 @@ fn run_project_stage(
                 StageAction::Submit => args.push("--scheduler-submit".to_string()),
                 StageAction::Collect => args.push("--scheduler-collect".to_string()),
                 StageAction::Status => {
-                    return stage_status(stage, &config, false, query_scheduler);
+                    return stage_status(stage, &config, false, options.query_scheduler);
                 }
-                StageAction::Failed => return stage_status(stage, &config, true, query_scheduler),
-                StageAction::Retry => return stage_retry(stage, &config, retry_failed),
-                StageAction::Stop => return stage_stop(stage, &config, stop_frames),
+                StageAction::Failed => {
+                    return stage_status(stage, &config, true, options.query_scheduler);
+                }
+                StageAction::Retry => return stage_retry(stage, &config, options.retry_failed),
+                StageAction::Stop => return stage_stop(stage, &config, &options.stop_frames),
                 StageAction::Clean => {
-                    return stage_cleanup(
-                        stage,
-                        &config,
-                        RunCleanupAction::Remove,
-                        cleanup_force,
-                        cleanup_statuses,
-                        cleanup_archive_dir,
-                        cleanup_older_than,
-                        cleanup_include_active,
-                    );
+                    return stage_cleanup(stage, &config, RunCleanupAction::Remove, options);
                 }
                 StageAction::Archive => {
-                    return stage_cleanup(
-                        stage,
-                        &config,
-                        RunCleanupAction::Archive,
-                        cleanup_force,
-                        cleanup_statuses,
-                        cleanup_archive_dir,
-                        cleanup_older_than,
-                        cleanup_include_active,
-                    );
+                    return stage_cleanup(stage, &config, RunCleanupAction::Archive, options);
                 }
             }
             cmd_workflow(&args)
@@ -937,11 +869,7 @@ fn stage_cleanup(
     stage: &ProjectStage,
     config: &str,
     action: RunCleanupAction,
-    force: bool,
-    statuses: &BTreeSet<RunCleanupStatus>,
-    archive_dir: Option<&Path>,
-    older_than: Option<Duration>,
-    include_active: bool,
+    stage_options: &StageOptions,
 ) -> Result<()> {
     let workflow = workflow_run_args_for_stage(stage, config)?;
     let work_root = workflow
@@ -952,18 +880,20 @@ fn stage_cleanup(
     let summary = inspect_run(work_root)?;
     let options = RunCleanupOptions {
         action,
-        statuses: statuses.clone(),
+        statuses: stage_options.cleanup_statuses.clone(),
         archive_root: match action {
             RunCleanupAction::Remove => None,
             RunCleanupAction::Archive => Some(
-                archive_dir
+                stage_options
+                    .cleanup_archive_dir
+                    .as_deref()
                     .map(Path::to_path_buf)
                     .unwrap_or_else(|| default_stage_archive_dir(&stage.name)),
             ),
         },
-        older_than,
-        include_active,
-        force,
+        older_than: stage_options.cleanup_older_than,
+        include_active: stage_options.cleanup_include_active,
+        force: stage_options.cleanup_force,
     };
     let report = cleanup_run_workdirs(&summary, &options)?;
     print_cleanup_report(&report);
