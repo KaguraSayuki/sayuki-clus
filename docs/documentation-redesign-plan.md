@@ -142,5 +142,5 @@ email because repository push protection rejects private author emails.
   development/testing/building blocks.
 - [x] The active plan includes the TOML vocabulary pass.
 - [x] A GitHub Wiki home page is published.
-- [ ] `v0.4.0-alpha.2` release notes mention that this is a UX/docs alpha, not a
+- [x] `v0.4.0-alpha.2` release notes mention that this is a UX/docs alpha, not a
   chemistry-method expansion.

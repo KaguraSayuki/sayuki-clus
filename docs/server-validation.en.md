@@ -13,7 +13,7 @@ available.
 
 ## Acceptance Status
 
-- [x] `v0.4.0-alpha.1` prerelease is the current release target; the real
+- [x] `v0.4.0-alpha.2` prerelease is the current release target; the real
   production smoke on `sayuki` used earlier release installs plus later `dev`
   fixes that are included in this release.
 - [x] Linux `x86_64-unknown-linux-musl` archive is generated and uploaded.
@@ -101,14 +101,14 @@ The server does not need `cargo` or `rustc`. Private repositories require
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.2 --prefix ~/.local --force
 ~/.local/bin/sayukiclus --version
 ```
 
 Manual download:
 
 ```bash
-gh release download v0.4.0-alpha.1 \
+gh release download v0.4.0-alpha.2 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz

@@ -16,13 +16,13 @@ installation directory.
 
 ## Status
 
-Latest prerelease: `v0.4.0-alpha.1`.
+Latest prerelease: `v0.4.0-alpha.2`.
 
-This alpha is suitable for config-first project workflows, server smoke tests,
-and small production-route trials. It includes project/stage scaffolds,
-Slurm/PBS dispatch, CREST/xTB sampling, Gaussian optfreq plus ORCA single-point
-thermochemistry routes, generator MVPs, ASE CPU bridge support, a first MAPLE
-CLI preset, and readable per-program environment setup snippets.
+This alpha focuses on production-command UX, maintainability, and user-facing
+documentation. It keeps the existing chemistry scope, adds short production
+commands, completes the large internal module split, and rewrites the Manual
+and GitHub Wiki around quick starts, feature design, reports, and workflow
+logic.
 
 ## Quick Start
 
@@ -30,7 +30,7 @@ Install a prerelease binary on a Linux server without Rust:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.2 --prefix ~/.local --force
 ```
 
 Create a production project:

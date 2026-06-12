@@ -11,7 +11,7 @@ ASE CPU-only conda smoke 也已通过。真实 MAPLE CLI 验证暂缓到有可�
 
 ## 验收状态
 
-- [x] `v0.4.0-alpha.1` prerelease 是当前 release 目标；`sayuki` 上的真实生产
+- [x] `v0.4.0-alpha.2` prerelease 是当前 release 目标；`sayuki` 上的真实生产
   smoke 来自早期 release 安装和后续 `dev` 修复，这些修复已包含在本 release。
 - [x] Linux `x86_64-unknown-linux-musl` archive 已生成并上传。
 - [x] installer 和 release smoke 脚本已随包发布。
@@ -154,14 +154,14 @@ ASE CPU-only smoke:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.2 --prefix ~/.local --force
 ~/.local/bin/sayukiclus --version
 ```
 
 如果服务器只能手动下载：
 
 ```bash
-gh release download v0.4.0-alpha.1 \
+gh release download v0.4.0-alpha.2 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz
