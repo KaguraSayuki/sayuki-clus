@@ -342,9 +342,14 @@ sayukiclus plan <stage>
 队列任务后：
 
 ```bash
-sayukiclus collect <stage>
+sayukiclus status
 sayukiclus status <stage>
+sayukiclus collect <stage>
 ```
+
+项目级 `status` 表会合并项目阶段、已记录调度器任务编号、队列状态、本地帧摘
+要、产物是否存在和建议下一步。队列命令不可用或很慢时，使用
+`sayukiclus status --no-query`，只读取本地 `manifest.json` 和 `status.json`。
 
 运行中的帧卡住时：
 

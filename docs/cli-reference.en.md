@@ -57,7 +57,7 @@ Production commands:
 | `go` | Run a local stage or task file | stage name or TOML | stage outputs | You reviewed the plan and want the local step to run now. |
 | `submit` | Submit a scheduler-backed stage | stage name | scheduler job | You want Slurm/PBS to run a configured stage. |
 | `collect` | Collect a scheduler-backed stage | stage name | stage outputs | Submitted jobs have finished and you want SayukiClus to gather results. |
-| `status` | List stages or frame job status | project/stage | terminal table | You need to see what is available, running, cancelled, or failed. |
+| `status` | Show project or frame job status | project/stage | terminal table | You need to see planned, queued, running, cancelled, failed, or completed stages. |
 | `stop` | Request frame cancellation | stage name plus frame list | cancel markers | A queued or running frame is stuck and should stop without resubmitting the whole stage. |
 | `retry` | Retry failed frame jobs | stage name | appended stage output | A submitted or local run has failed frames that should be rerun. |
 | `final` | Run the standard final cleanup chain | project | final `cluster.xyz` | Gaussian thermochemistry and ORCA single points are ready for the final free-energy sorting chain. |
@@ -111,8 +111,9 @@ sayukiclus final
 | `go sayuki.toml` | `workflow --config sayuki.toml` |
 | `submit gaussian-optfreq` | `stage submit gaussian-optfreq` |
 | `collect gaussian-optfreq` | `stage collect gaussian-optfreq` |
-| `status` | `stage list` in projects, or `inspect` outside projects |
+| `status` | Project status overview in projects, or `inspect` outside projects |
 | `status gaussian-optfreq` | `stage status gaussian-optfreq` |
+| `status --no-query` | Project status overview without calling `squeue` or `qstat` |
 | `stop gaussian-optfreq --frame 12` | `stage stop gaussian-optfreq --frame 12` |
 | `retry gaussian-optfreq` | `stage retry gaussian-optfreq --failed` |
 | `final --dry-run` | `stage dry-run final` |
@@ -186,6 +187,7 @@ sayukiclus stage run crest
 sayukiclus stage submit gaussian-optfreq
 sayukiclus stage collect gaussian-optfreq
 sayukiclus stage status gaussian-optfreq
+sayukiclus stage status gaussian-optfreq --no-query
 sayukiclus stage failed gaussian-optfreq
 sayukiclus stage stop gaussian-optfreq --frame 12
 sayukiclus stage retry gaussian-optfreq --failed
@@ -202,8 +204,8 @@ sayukiclus stage run final
 | `run` | Run a local stage or a stage that does not need submit/collect. |
 | `submit` | Add `--scheduler-submit` for a `workflow` scheduler stage. |
 | `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. |
-| `status` | For a `workflow` stage with `source = "run"`, read `[run].workdir` and show all frame status, including failed, cancelled, lost, running, and pending frames. |
-| `failed` | Show only failed, cancelled, and lost frame jobs for retry planning. |
+| `status` | For a `workflow` stage with `source = "run"`, read `[run].workdir`, print scheduler/job/queue information, and show all frame status, including failed, cancelled, lost, running, and pending frames. |
+| `failed` | Print the same scheduler/job summary, then show only failed, cancelled, and lost frame jobs for retry planning. |
 | `stop`, `cancel` | Write cancellation markers for selected frames in a scheduler-backed `run` workdir. |
 | `retry --failed` | Read failed frames and add `--frames ... --append --resume`; Slurm/PBS stages resubmit those failed frames, then use `stage collect`. |
 
@@ -218,9 +220,33 @@ Common options:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `-p`, `--project <PATH>` | `sayuki.project.toml` | Project index file; stages execute relative to the project file directory. |
+| `--no-query` | false | For `status` and `failed`, skip Slurm/PBS queue commands and read local status files only. |
 | `--failed` | false | Required by `retry`; builds the frame list from failed records in the stage workdir. |
 | `--frame <N>` | none | For `stop`, request cancellation of one 1-based frame. |
 | `--frames <LIST>` | none | For `stop`, request cancellation of several 1-based frames or ranges, for example `1,5,9-12`. |
+
+### Project Status Table
+
+Inside a project directory, `sayukiclus status` prints a production overview
+instead of the simple `stage list` index:
+
+```text
+STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT
+```
+
+`FRAMES` is compact local state from the run work directory, for example
+`ok=12/16,failed=1,running=2,pending=1`. `OUTPUT` reports whether the main
+configured stage output exists. `NEXT` suggests the next command: `plan`,
+`submit`, `collect`, `retry`, `inspect`, or `done`.
+
+When a scheduler-backed run stage has a recorded job id, `status` tries a
+best-effort queue lookup. Slurm uses `squeue -h -j <JOBID> -o %T`; PBS uses
+`qstat -f <JOBID>` and falls back to plain `qstat <JOBID>`. Queue labels
+include `running`, `pending`, `completed`, `cancelled`, `failed`,
+`not-in-queue`, `query-unavailable`, and `unknown`. These labels are
+informational: missing scheduler commands, purged jobs, or site-specific output
+do not make `status` fail. Use `sayukiclus status --no-query` or
+`sayukiclus status <stage> --no-query` on slow or offline login nodes.
 
 ## `init`
 
@@ -1082,6 +1108,8 @@ ensemble before clustering.
 ## `inspect`
 
 `inspect` summarizes completed frame jobs from a run root or `.sayukiclus`.
+It is deliberately offline: it reads `manifest.json` and per-frame
+`status.json` files only, and never calls `squeue` or `qstat`.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |

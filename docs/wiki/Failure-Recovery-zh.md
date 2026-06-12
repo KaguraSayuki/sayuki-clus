@@ -51,8 +51,14 @@ sayukiclus status gaussian-optfreq
 调度器任务仍在运行时，用状态命令查看：
 
 ```bash
+sayukiclus status
 sayukiclus status gaussian-optfreq
 ```
+
+项目总览会显示已记录的任务编号和尽力查询的队列标签。运行中（`running`）和等
+待中（`pending`）表示调度器仍能看到任务；不在队列中（`not-in-queue`）通常表
+示任务已经完成或离开调度器历史；查询不可用（`query-unavailable`）表示登录节
+点不能运行队列命令。只想读取本地状态时使用 `--no-query`。
 
 运行中的帧目录里会有心跳文件。如果某个后端优化震荡、难以收敛或明显卡住，只
 停止这个帧：
@@ -91,6 +97,7 @@ sayukiclus status gaussian-optfreq
 | `run.log` | 后端标准输出/错误或捕获的命令输出。 |
 | 生成的 `.gjf`、`.inp`、`.mop` 等 | 原生后端输入。 |
 | `status.json` | SayukiClus 帧状态记录。 |
+| run-root `scheduler.json` | 调度器提交状态、原始提交输出、解析出的任务编号和收集摘要。 |
 
 ## 重试失败帧
 

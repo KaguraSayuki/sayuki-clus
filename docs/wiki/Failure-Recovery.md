@@ -54,8 +54,15 @@ not submit new queue jobs by itself.
 Use `status` while the scheduler job is still active:
 
 ```bash
+sayukiclus status
 sayukiclus status gaussian-optfreq
 ```
+
+The project overview includes the recorded job id and a best-effort queue
+label. `running` and `pending` mean the scheduler still sees the job;
+`not-in-queue` usually means the job finished or left scheduler history;
+`query-unavailable` means the login node could not run the queue command. Use
+`--no-query` for a purely local status read.
 
 Running frames have a heartbeat file in their frame directory. If a backend is
 oscillating, failing to converge, or otherwise stuck, stop only that frame:
@@ -96,6 +103,7 @@ Useful files usually include:
 | `run.log` | Backend stdout/stderr or captured command output. |
 | generated `.gjf`, `.inp`, `.mop`, or similar | Native backend input. |
 | `status.json` | SayukiClus frame status record. |
+| run-root `scheduler.json` | Scheduler submit state, raw submit output, parsed job id, and collect summary. |
 
 ## Retrying Failed Frames
 

@@ -56,8 +56,10 @@ sayukiclus check
 sayukiclus plan crest
 sayukiclus go crest
 sayukiclus submit gaussian-optfreq
+sayukiclus status
 sayukiclus collect gaussian-optfreq
 sayukiclus submit orca-final-sp
+sayukiclus status orca-final-sp
 sayukiclus collect orca-final-sp
 sayukiclus final --dry-run
 sayukiclus final
@@ -82,9 +84,15 @@ sayukiclus plan <stage>
 After scheduler jobs finish:
 
 ```bash
-sayukiclus collect <stage>
+sayukiclus status
 sayukiclus status <stage>
+sayukiclus collect <stage>
 ```
+
+The project-level `status` table shows each stage's scheduler, recorded job id,
+queue state, local frame summary, output existence, and suggested next action.
+Queue lookup is best-effort; if the login node cannot run `squeue` or `qstat`,
+use `sayukiclus status --no-query` to read only local SayukiClus state.
 
 If one frame is stuck while the stage is still running:
 

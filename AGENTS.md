@@ -48,6 +48,14 @@ explicit migration is planned.
 - `src/run/scheduler.rs`: Slurm/PBS/local scheduler planning. Keep scheduler
   script generation here, and keep backend chemistry out of generated shell
   scripts. Array jobs should call `sayukiclus run-worker` for frame execution.
+- `src/run/scheduler_state.rs`: internal `scheduler.json` read/write for
+  prepared/submitted/collected scheduler stages. This is operational state for
+  status display, not a user-authored config format and not a replacement for
+  `manifest.json` or per-frame `status.json`.
+- `src/run/scheduler_query.rs`: best-effort Slurm/PBS queue-state lookup for
+  status commands. Missing commands, purged jobs, non-zero scheduler tools, and
+  parse failures must become display states rather than hard command failures.
+  Keep `inspect` offline; it must not depend on this module.
 - `src/sample.rs`: standalone sampling command planning, subprocess execution,
   CREST conformer/rotamer collection, and ASE-MD sample collection. Keep
   engine-specific logic in `src/sample/` modules.
@@ -143,7 +151,8 @@ Required comments for future code changes:
 - Scheduler and resume semantics: document asynchronous Slurm/PBS behavior,
   why array jobs call `sayukiclus run-worker`, how collect/resume/append are
   expected to interact, and why backend chemistry should stay out of generated
-  scheduler scripts.
+  scheduler scripts. Document `scheduler.json` as internal operational state
+  and keep queue queries best-effort. Never make `inspect` call Slurm/PBS.
 - Config and resources: document conflict checks, resource precedence, and any
   non-obvious mapping from `[resources]` or backend-specific config into local,
   Slurm/PBS, xTB, ORCA, Gaussian, CREST, or ASE options.
@@ -210,8 +219,10 @@ or compatibility intent.
   `workflow --config ... --dry-run`.
 - `sayukiclus go`, `submit`, `collect`, `status`, `retry`, and `final`: short
   production aliases over `stage run`, `stage submit`, `stage collect`,
-  `stage list/failed`, `stage retry --failed`, and the standard final
-  free-energy cleanup chain.
+  project/stage status, `stage retry --failed`, and the standard final
+  free-energy cleanup chain. Project `status` prints
+  `STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT`; `--no-query` skips
+  Slurm/PBS queue commands and reads local SayukiClus state only.
 - `sayukiclus init`: writes starter config-first task files. `--template`
   accepts `xtb`, `crest`, and `ase`; `-o/--output` selects the target path;
   existing files are not overwritten unless `--force` is passed; `--print`
@@ -391,7 +402,8 @@ or compatibility intent.
   windows. Stronger symmetry-aware deduplication and assembly controls remain
   deferred.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
-  per-frame `status.json` files.
+  per-frame `status.json` files. It intentionally stays offline and does not
+  query Slurm/PBS, even when `scheduler.json` exists beside the manifest.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
   availability/version, ORCA availability/version, Gaussian
   availability/version, MOPAC availability/version, Open Babel

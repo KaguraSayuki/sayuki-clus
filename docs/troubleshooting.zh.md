@@ -13,6 +13,13 @@ sayukiclus collect <stage>
 
 这些命令说明问题位置后，再使用低层命令深入检查。
 
+在项目目录中，`sayukiclus status` 会显示包含阶段（`STAGE`）、命令
+（`COMMAND`）、调度器（`SCHED`）、任务编号（`JOB`）、队列状态（`QUEUE`）、
+帧摘要（`FRAMES`）、产物状态（`OUTPUT`）和下一步（`NEXT`）的表格。队列状态
+来自已记录任务编号的尽力查询；帧摘要来自运行工作目录中的本地 SayukiClus 状
+态。登录节点队列命令不可用或很慢时，使用 `sayukiclus status --no-query` 或
+`sayukiclus status <stage> --no-query`。
+
 ## 大任务前
 
 先跑：
@@ -39,9 +46,15 @@ sayukiclus status <stage>
 sayukiclus collect <stage>
 ```
 
+如果队列状态是运行中（`running`）或等待中（`pending`），说明调度器仍能看到任
+务，可以等待或用站点工具继续检查。如果是不在队列中（`not-in-queue`），任务可
+能已经结束或离开调度器历史，运行 `collect` 读取本地帧状态。如果是查询不可用
+（`query-unavailable`），说明队列命令缺失或失败，但本地帧状态仍然可用。
+
 再看 `.sayukiclus/` 下的调度器工作目录。Slurm/PBS 数组模式应该调用
 `sayukiclus run-worker`，池模式应该调用 `sayukiclus run-pool`；后端化学命令
-应该出现在帧日志里，而不是塞进调度器脚本。
+应该出现在帧日志里，而不是塞进调度器脚本。`scheduler.json` 记录提交命令、原始
+提交输出、解析出的任务编号和最近一次收集摘要，用于状态显示。
 
 ## 运行中的帧卡住
 

@@ -54,8 +54,10 @@ sayukiclus check
 sayukiclus plan crest
 sayukiclus go crest
 sayukiclus submit gaussian-optfreq
+sayukiclus status
 sayukiclus collect gaussian-optfreq
 sayukiclus submit orca-final-sp
+sayukiclus status orca-final-sp
 sayukiclus collect orca-final-sp
 sayukiclus final --dry-run
 sayukiclus final
@@ -80,9 +82,15 @@ sayukiclus plan <stage>
 队列任务结束后：
 
 ```bash
-sayukiclus collect <stage>
+sayukiclus status
 sayukiclus status <stage>
+sayukiclus collect <stage>
 ```
+
+项目级 `status` 表会显示每个阶段的调度器、已记录任务编号、队列状态、本地帧摘
+要、产物是否存在和建议下一步。队列查询是尽力而为的；如果登录节点不能运行队列
+命令（`squeue` 或 `qstat`），可以用 `sayukiclus status --no-query` 只读取本地
+SayukiClus 状态。
 
 如果阶段仍在运行，但某个帧卡住：
 

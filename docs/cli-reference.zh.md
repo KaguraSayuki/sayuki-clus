@@ -52,7 +52,7 @@ wrapper 和实现检查。
 | `go` | 运行本地阶段或任务文件 | stage 名或 TOML | 阶段输出 | 已确认 plan，准备真正运行本地步骤。 |
 | `submit` | 提交 scheduler 阶段 | stage 名 | scheduler job | 需要 Slurm/PBS 跑配置好的阶段。 |
 | `collect` | 收集 scheduler 阶段 | stage 名 | 阶段输出 | 已提交的任务结束，需要 SayukiClus 汇总结果。 |
-| `status` | 列阶段或帧状态 | 项目/stage | 终端表格 | 想看可用阶段、正在运行、已取消或失败情况。 |
+| `status` | 显示项目或帧状态 | 项目/阶段 | 终端表格 | 想看阶段是否计划、排队、运行、已取消、失败或完成。 |
 | `stop` | 请求停止指定帧 | stage 名和帧列表 | 取消标记 | 某个排队或运行中的帧卡住，但不想重提交整个阶段。 |
 | `retry` | 重跑失败帧 | stage 名 | 追加后的阶段输出 | 有失败帧，需要按失败列表补跑。 |
 | `final` | 运行标准最终清理链 | 项目 | 最终 `cluster.xyz` | Gaussian 热化学和 ORCA 单点已完成，准备最终自由能排序。 |
@@ -104,8 +104,9 @@ sayukiclus final
 | `go sayuki.toml` | `workflow --config sayuki.toml` |
 | `submit gaussian-optfreq` | `stage submit gaussian-optfreq` |
 | `collect gaussian-optfreq` | `stage collect gaussian-optfreq` |
-| `status` | 项目中为 `stage list`，项目外为 `inspect` |
+| `status` | 项目中为项目状态总览，项目外为 `inspect` |
 | `status gaussian-optfreq` | `stage status gaussian-optfreq` |
+| `status --no-query` | 不调用队列命令（`squeue` 或 `qstat`）的项目状态总览 |
 | `stop gaussian-optfreq --frame 12` | `stage stop gaussian-optfreq --frame 12` |
 | `retry gaussian-optfreq` | `stage retry gaussian-optfreq --failed` |
 | `final --dry-run` | `stage dry-run final` |
@@ -174,6 +175,7 @@ sayukiclus stage run crest
 sayukiclus stage submit gaussian-optfreq
 sayukiclus stage collect gaussian-optfreq
 sayukiclus stage status gaussian-optfreq
+sayukiclus stage status gaussian-optfreq --no-query
 sayukiclus stage failed gaussian-optfreq
 sayukiclus stage stop gaussian-optfreq --frame 12
 sayukiclus stage retry gaussian-optfreq --failed
@@ -190,8 +192,8 @@ sayukiclus stage run final
 | `run` | 运行本地阶段，或运行不需要 submit/collect 的阶段。 |
 | `submit` | 给 `workflow` scheduler 阶段追加 `--scheduler-submit`。 |
 | `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。 |
-| `status` | 对 `workflow` 且 `source = "run"` 的阶段读取 `[run].workdir`，显示全部帧状态，包括失败、已取消、失联、运行中和等待中。 |
-| `failed` | 只显示失败、已取消和失联的帧任务，供重试规划使用。 |
+| `status` | 对 `workflow` 且 `source = "run"` 的阶段读取 `[run].workdir`，先显示调度器、任务编号和队列状态，再显示全部帧状态，包括失败、已取消、失联、运行中和等待中。 |
+| `failed` | 先显示同样的调度器/任务摘要，再只显示失败、已取消和失联的帧任务，供重试规划使用。 |
 | `stop`, `cancel` | 在调度器支撑的 `run` 工作目录中为选定帧写入取消标记。 |
 | `retry --failed` | 读取失败帧并追加 `--frames ... --append --resume`；Slurm/PBS 阶段会重新提交这些失败帧，完成后再 `stage collect`。 |
 
@@ -206,9 +208,34 @@ sayukiclus stage run final
 | 选项 | 默认值 | 含义 |
 | --- | --- | --- |
 | `-p`, `--project <PATH>` | `sayuki.project.toml` | 项目索引文件；阶段配置相对项目文件所在目录执行。 |
+| `--no-query` | false | `status` 和 `failed` 使用；跳过 Slurm/PBS 队列命令，只读取本地状态文件。 |
 | `--failed` | false | `retry` 必须显式传入；表示从 stage workdir 的失败记录生成 frame 列表。 |
 | `--frame <N>` | 无 | `stop` 使用；请求停止一个从 1 开始编号的帧。 |
 | `--frames <LIST>` | 无 | `stop` 使用；请求停止多个从 1 开始编号的帧或范围，例如 `1,5,9-12`。 |
+
+### 项目状态表
+
+在项目目录中，`sayukiclus status` 显示生产状态总览，而不是简单的阶段清单：
+
+```text
+STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT
+```
+
+帧列（`FRAMES`）来自运行工作目录中的本地状态，例如
+`ok=12/16,failed=1,running=2,pending=1`。输出列（`OUTPUT`）表示主要阶段
+产物是否存在。下一步列（`NEXT`）给出建议动作：计划（`plan`）、提交
+（`submit`）、收集（`collect`）、重试（`retry`）、检查（`inspect`）或完成
+（`done`）。
+
+调度器阶段记录了任务编号时，`status` 会尝试查询队列。Slurm 使用
+`squeue -h -j <JOBID> -o %T`；PBS 优先使用 `qstat -f <JOBID>`，失败后回退到
+普通的 `qstat <JOBID>`。队列标签包括运行中（`running`）、等待中
+（`pending`）、已完成（`completed`）、已取消（`cancelled`）、失败
+（`failed`）、不在队列中（`not-in-queue`）、查询不可用（`query-unavailable`）
+和未知（`unknown`）。这些标签只用于提示：队列命令缺失、任务已离开调度器历史
+或站点输出格式不同，都不会让 `status` 失败。登录节点队列命令很慢或不可用时，
+使用 `sayukiclus status --no-query` 或
+`sayukiclus status <stage> --no-query`。
 
 ## `init`
 
@@ -1005,7 +1032,9 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 
 ## `inspect`
 
-`inspect` 从 run root 或 `.sayukiclus` 汇总 frame job 状态。
+`inspect` 从 run root 或 `.sayukiclus` 汇总 frame job 状态。它是离线工具：
+只读取 `manifest.json` 和每个帧的 `status.json`，不会调用队列命令
+（`squeue` 或 `qstat`）。
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |

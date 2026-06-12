@@ -13,6 +13,12 @@ sayukiclus collect <stage>
 
 Use lower-level commands only after these show where the problem is.
 
+In a project, `sayukiclus status` shows a table with `STAGE COMMAND SCHED JOB
+QUEUE FRAMES OUTPUT NEXT`. `QUEUE` is a best-effort Slurm/PBS lookup from the
+recorded scheduler job id; `FRAMES` is local SayukiClus state from the run
+workdir. If queue commands are unavailable or slow on the login node, use
+`sayukiclus status --no-query` or `sayukiclus status <stage> --no-query`.
+
 ## Before A Large Job
 
 Run:
@@ -39,10 +45,17 @@ sayukiclus status <stage>
 sayukiclus collect <stage>
 ```
 
+If `QUEUE` is `running` or `pending`, wait or inspect the scheduler job with
+site tools. If it is `not-in-queue`, the job may have finished or been purged
+from scheduler history; run `collect` to read local frame status. If it is
+`query-unavailable`, queue commands were missing or failed, but local frame
+status is still useful.
+
 Then inspect the scheduler work directory under `.sayukiclus/`. For Slurm/PBS,
 array mode should call `sayukiclus run-worker` and pool mode should call
 `sayukiclus run-pool`; backend chemistry should appear in frame logs, not in
-the scheduler script itself.
+the scheduler script itself. `scheduler.json` records the submit command, raw
+submit output, parsed job id, and last collect summary for status display.
 
 ## A Running Frame Is Stuck
 

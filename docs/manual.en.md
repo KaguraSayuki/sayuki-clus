@@ -726,10 +726,25 @@ not only by electronic energy.
 The recovery loop follows the frame independence model:
 
 ```bash
+sayukiclus status
 sayukiclus status gaussian-optfreq
 sayukiclus retry gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 ```
+
+The project-level `status` view is the operator dashboard for long server
+workflows. It joins three layers that otherwise live in different places: the
+stage list from `sayuki.project.toml`, scheduler submission metadata from
+`scheduler.json`, and per-frame progress from `manifest.json` plus
+`status.json`. The table does not replace the scheduler's own tools, but it
+lets a user answer the practical question first: should I submit, wait,
+collect, retry, inspect, or move on?
+
+The queue column is intentionally best-effort. Slurm/PBS commands may be slow,
+missing, or unable to see completed jobs after the scheduler purges history.
+Those cases produce display labels such as `query-unavailable` or
+`not-in-queue`, not command failures. Use `sayukiclus status --no-query` when
+you want a purely local read of SayukiClus files.
 
 If the same frame fails repeatedly, inspect that frame's `run.log` and the
 native input file generated in the frame directory.

@@ -68,8 +68,10 @@ sayukiclus plan crest
 ```
 
 `check` catches missing files, broken stage links, missing external programs,
-and obvious resource/template mismatches. `plan` prints the commands and files
-without creating work directories or running chemistry programs.
+and obvious resource/template mismatches. `status` shows the stage overview,
+recorded scheduler job id, queue label, local frame summary, and next action.
+`plan` prints the commands and files without creating work directories or
+running chemistry programs.
 
 ## Run The Standard Route
 

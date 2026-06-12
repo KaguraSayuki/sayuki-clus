@@ -377,9 +377,16 @@ sayukiclus plan <stage>
 After scheduler jobs:
 
 ```bash
-sayukiclus collect <stage>
+sayukiclus status
 sayukiclus status <stage>
+sayukiclus collect <stage>
 ```
+
+The project-level `status` table joins the project stage list, recorded
+Slurm/PBS job id, best-effort queue state, local frame status, output
+existence, and a suggested next action. Use `sayukiclus status --no-query`
+when queue commands are unavailable or slow; it still reads local
+`manifest.json` and `status.json` files.
 
 For a stuck running frame:
 

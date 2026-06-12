@@ -622,10 +622,22 @@ outputs/cluster.final-free-energy.xyz
 恢复循环来自帧独立模型：
 
 ```bash
+sayukiclus status
 sayukiclus status gaussian-optfreq
 sayukiclus retry gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 ```
+
+项目级 `status` 视图是长时间服务器流程的操作总览。它把三个原本分散的层次连在
+一起：来自 `sayuki.project.toml` 的阶段清单、来自 `scheduler.json` 的调度器
+提交信息，以及来自 `manifest.json` 和 `status.json` 的逐帧进度。这个表不取代
+调度器自己的工具，但能先回答用户真正关心的问题：应该提交、等待、收集、重试、
+检查，还是进入下一步。
+
+队列列是尽力查询。Slurm/PBS 命令可能很慢、缺失，或者在调度器清理历史后看不
+到已完成任务。这些情况会显示查询不可用（`query-unavailable`）或不在队列中
+（`not-in-queue`）等标签，而不会让命令失败。只想读取本地 SayukiClus 文件时，
+使用 `sayukiclus status --no-query`。
 
 如果同一个帧反复失败，检查该帧的 `run.log` 和帧目录中生成的原生
 输入文件。
