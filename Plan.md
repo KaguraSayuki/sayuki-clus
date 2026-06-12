@@ -193,10 +193,10 @@ while keeping low-level commands available for tests, wrappers, and debugging.
   and top-level help grouping.
 - [x] Update first-entry documentation to present production commands before
   development/testing/building-block commands.
-- [ ] Audit generated TOML files and config docs for user-facing vocabulary.
+- [x] Audit generated TOML files and config docs for user-facing vocabulary.
   Prefer adding readable aliases and documenting those aliases first; keep old
   keys working for compatibility instead of breaking existing projects.
-- [ ] Add config parser tests for any new user-facing TOML aliases, especially
+- [x] Add config parser tests for any new user-facing TOML aliases, especially
   where `[resources]`, stage inputs/outputs, scheduler settings, and backend
   options overlap.
 

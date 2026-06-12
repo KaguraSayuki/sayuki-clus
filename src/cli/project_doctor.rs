@@ -564,7 +564,7 @@ fn check_project_workflow_stage(
             add_project_output(
                 root,
                 stage,
-                "isomers_output",
+                "ensemble_output",
                 workflow_isomers_output(config, run_options.output_path)?,
                 outputs,
                 checks,

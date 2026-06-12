@@ -176,7 +176,7 @@ const XTB_PREOPT_RECIPE: &str = r#"# SayukiClus recipe: xtb-preopt
 [workflow]
 source = "run"
 output = "outputs/cluster.xtb.xyz"
-isomers_output = "outputs/isomers.xtb.xyz"
+ensemble_output = "outputs/isomers.xtb.xyz"
 report = "outputs/isostat.xtb.txt"
 
 [resources]
@@ -190,7 +190,7 @@ memory_per_job = "8G"
 input = "traj.xyz"
 output = "outputs/isomers.xtb.xyz"
 backend = "xtb"
-workdir = ".sayukiclus/xtb-preopt"
+work_dir = ".sayukiclus/xtb-preopt"
 resume = true
 # For failed-frame recovery after `sayukiclus inspect --failed`:
 # frames = "5,9-12"
@@ -214,7 +214,7 @@ acc = "0.5"
 [isostat]
 mode = "cregen"
 energy_window = 6.0
-rmsd_thresh = 0.25
+rmsd_threshold = 0.25
 report = "outputs/isostat.xtb.txt"
 pca = true
 pca_components = 2
@@ -248,7 +248,7 @@ cores_per_job = 8
 input = "input.xyz"
 output = "outputs/sampled.crest.xyz"
 engine = "crest"
-workdir = ".sayukiclus/crest-sample"
+work_dir = ".sayukiclus/crest-sample"
 charge = 0
 uhf = 0
 collect = "conformers"
@@ -271,7 +271,7 @@ runtype = "v3"
 [isostat]
 mode = "cregen"
 energy_window = 6.0
-rmsd_thresh = 0.25
+rmsd_threshold = 0.25
 report = "outputs/isostat.crest.txt"
 pca = true
 pca_components = 2
@@ -287,7 +287,7 @@ const ORCA_OPT_RECIPE: &str = r#"# SayukiClus recipe: orca-opt
 [workflow]
 source = "run"
 output = "outputs/cluster.orca.xyz"
-isomers_output = "outputs/isomers.orca.xyz"
+ensemble_output = "outputs/isomers.orca.xyz"
 report = "outputs/isostat.orca.txt"
 
 [resources]
@@ -301,7 +301,7 @@ memory_per_job = "12G"
 input = "outputs/cluster.xtb.xyz"
 output = "outputs/isomers.orca.xyz"
 backend = "orca"
-workdir = ".sayukiclus/orca-opt"
+work_dir = ".sayukiclus/orca-opt"
 resume = true
 # For failed-frame recovery after `sayukiclus inspect --failed`:
 # frames = "2,4-6"
@@ -322,7 +322,7 @@ keywords = "B97-3c Opt XYZFILE"
 [isostat]
 mode = "cregen"
 energy_window = 3.0
-rmsd_thresh = 0.20
+rmsd_threshold = 0.20
 report = "outputs/isostat.orca.txt"
 pca = true
 pca_components = 2
@@ -347,7 +347,7 @@ const ORCA_SP_RECIPE: &str = r#"# SayukiClus recipe: orca-sp
 [workflow]
 source = "run"
 output = "outputs/cluster.orca-sp.xyz"
-isomers_output = "outputs/isomers.orca-sp.xyz"
+ensemble_output = "outputs/isomers.orca-sp.xyz"
 report = "outputs/isostat.orca-sp.txt"
 
 [resources]
@@ -361,7 +361,7 @@ memory_per_job = "12G"
 input = "outputs/cluster.orca.xyz"
 output = "outputs/isomers.orca-sp.xyz"
 backend = "orca"
-workdir = ".sayukiclus/orca-sp"
+work_dir = ".sayukiclus/orca-sp"
 resume = true
 # Single-point ORCA jobs may not write a geometry file; SayukiClus falls back
 # to the input geometry and writes the parsed ORCA energy into the XYZ comment.
@@ -381,7 +381,7 @@ keywords = "PBE0 def2-TZVP D4 TightSCF XYZFILE"
 [isostat]
 mode = "cregen"
 energy_window = 3.0
-rmsd_thresh = 0.20
+rmsd_threshold = 0.20
 report = "outputs/isostat.orca-sp.txt"
 pca = true
 pca_components = 2
@@ -409,7 +409,7 @@ const ORCA_FREQ_RECIPE: &str = r#"# SayukiClus recipe: orca-freq
 [workflow]
 source = "run"
 output = "outputs/cluster.orca-freq.xyz"
-isomers_output = "outputs/isomers.orca-freq.xyz"
+ensemble_output = "outputs/isomers.orca-freq.xyz"
 report = "outputs/isostat.orca-freq.txt"
 
 [resources]
@@ -423,7 +423,7 @@ memory_per_job = "16G"
 input = "outputs/cluster.orca.xyz"
 output = "outputs/isomers.orca-freq.xyz"
 backend = "orca"
-workdir = ".sayukiclus/orca-freq"
+work_dir = ".sayukiclus/orca-freq"
 resume = true
 # Frequency jobs normally do not need a new geometry file; SayukiClus falls
 # back to the input geometry when ORCA exits successfully without orca.xyz.
@@ -443,7 +443,7 @@ keywords = "PBE0 def2-TZVP D4 TightSCF Freq XYZFILE"
 [isostat]
 mode = "cregen"
 energy_window = 3.0
-rmsd_thresh = 0.20
+rmsd_threshold = 0.20
 report = "outputs/isostat.orca-freq.txt"
 pca = true
 pca_components = 2
@@ -479,7 +479,7 @@ const GAUSSIAN_OPTFREQ_RECIPE: &str = r#"# SayukiClus recipe: gaussian-optfreq
 [workflow]
 source = "run"
 output = "outputs/cluster.gaussian-optfreq.xyz"
-isomers_output = "outputs/isomers.gaussian-optfreq.xyz"
+ensemble_output = "outputs/isomers.gaussian-optfreq.xyz"
 report = "outputs/isostat.gaussian-optfreq.txt"
 
 [resources]
@@ -493,7 +493,7 @@ memory_per_job = "12G"
 input = "outputs/cluster.xtb.xyz"
 output = "outputs/isomers.gaussian-optfreq.xyz"
 backend = "gaussian"
-workdir = ".sayukiclus/gaussian-optfreq"
+work_dir = ".sayukiclus/gaussian-optfreq"
 resume = true
 # For failed-frame recovery after `sayukiclus inspect --failed`:
 # frames = "2,4-6"
@@ -516,7 +516,7 @@ chk = "gaussian.chk"
 mode = "cregen"
 energy_key = "E"
 energy_window = 3.0
-rmsd_thresh = 0.20
+rmsd_threshold = 0.20
 report = "outputs/isostat.gaussian-optfreq.txt"
 pca = true
 pca_components = 2
@@ -543,7 +543,7 @@ const ORCA_FINAL_SP_RECIPE: &str = r#"# SayukiClus recipe: orca-final-sp
 [workflow]
 source = "run"
 output = "outputs/cluster.orca-final-sp.xyz"
-isomers_output = "outputs/isomers.orca-final-sp.xyz"
+ensemble_output = "outputs/isomers.orca-final-sp.xyz"
 report = "outputs/isostat.orca-final-sp.txt"
 
 [resources]
@@ -557,7 +557,7 @@ memory_per_job = "16G"
 input = "outputs/cluster.gaussian-optfreq.xyz"
 output = "outputs/isomers.orca-final-sp.xyz"
 backend = "orca"
-workdir = ".sayukiclus/orca-final-sp"
+work_dir = ".sayukiclus/orca-final-sp"
 resume = true
 # Single-point ORCA jobs may not write a geometry file; SayukiClus falls back
 # to the input geometry and writes the parsed ORCA energy into the XYZ comment.
@@ -578,7 +578,7 @@ keywords = "r2SCAN-3c TightSCF XYZFILE"
 mode = "cregen"
 energy_key = "E"
 energy_window = 3.0
-rmsd_thresh = 0.20
+rmsd_threshold = 0.20
 report = "outputs/isostat.orca-final-sp.txt"
 pca = true
 pca_components = 2
@@ -609,13 +609,13 @@ const FINAL_FREE_ENERGY_RECIPE: &str = r#"# SayukiClus recipe: final-free-energy
 [workflow]
 source = "thermo"
 output = "outputs/cluster.free-energy.xyz"
-isomers_output = "outputs/isomers.free-energy.xyz"
+ensemble_output = "outputs/isomers.free-energy.xyz"
 report = "outputs/isostat.free-energy.txt"
 
 [thermo]
 input = "outputs/isomers.orca-freq.xyz"
 output = "outputs/isomers.free-energy.xyz"
-workdir = ".sayukiclus/orca-freq"
+work_dir = ".sayukiclus/orca-freq"
 temperature = 298.15
 pressure = 1.0
 # standard_state = "molar"
@@ -638,7 +638,7 @@ report = "outputs/isostat.free-energy.txt"
 mode = "cregen"
 energy_key = "G"
 energy_window = 3.0
-rmsd_thresh = 0.20
+rmsd_threshold = 0.20
 temperature = 298.15
 pca = true
 pca_components = 2
@@ -679,7 +679,7 @@ report = "outputs/isostat.final-free-energy.txt"
 mode = "cregen"
 energy_key = "G"
 energy_window = 3.0
-rmsd_thresh = 0.20
+rmsd_threshold = 0.20
 temperature = 298.15
 pca = true
 pca_components = 2

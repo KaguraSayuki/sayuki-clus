@@ -82,18 +82,18 @@ result = "ase.xyz"
 
 [isostat]
 mode = "fast"
-geom_thresh = 0.1
-energy_thresh = 0.25
+geometry_threshold = 0.1
+energy_threshold = 0.25
 temperature = 298.15
 # report = "isostat-report.txt"
 # energy_window = 6.0
-# rmsd_thresh = 0.25
+# rmsd_threshold = 0.25
 # subrmsd_atoms = "2-30"
 # pca = true
 # pca_components = 2
 # pca_exclude_atoms = "1-5"
-# rot_thresh = 0.01
-# boltzmann_thresh = 0.01
+# rotational_constant_threshold = 0.01
+# boltzmann_threshold = 0.01
 # topology_check = "filter"
 # topology_scale = 1.25
 # topology_reference = "input.xyz"
@@ -102,7 +102,7 @@ temperature = 298.15
 source = "run"
 output = "cluster.xyz"
 # report = "workflow-report.txt"
-# isomers_output = "isomers.xyz"
+# ensemble_output = "isomers.xyz"
 # sample_output = "sampled.xyz"
 
 [scheduler]
@@ -125,7 +125,7 @@ engine = "crest"
 collect = "conformers"
 # conformers_output = "sampled.conformers.xyz"
 # rotamers_output = "sampled.rotamers.xyz"
-# workdir = ".sayukiclus/sample-demo"
+# work_dir = ".sayukiclus/sample-demo"
 # charge = 0
 # uhf = 0
 # dry_run = true

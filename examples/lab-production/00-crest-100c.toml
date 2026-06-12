@@ -11,7 +11,7 @@ cores_per_job = 96
 input = "input.xyz"
 output = "outputs/sampled.crest-100c.xyz"
 engine = "crest"
-workdir = ".sayukiclus/crest-100c"
+work_dir = ".sayukiclus/crest-100c"
 collect = "conformers"
 keepdir = true
 
@@ -36,6 +36,6 @@ report = "outputs/isostat.crest-pop5.txt"
 mode = "cregen"
 temperature = 373.15
 energy_key = "E"
-boltzmann_thresh = 0.05
+boltzmann_threshold = 0.05
 energy_window = 10.0
-rmsd_thresh = 0.25
+rmsd_threshold = 0.25

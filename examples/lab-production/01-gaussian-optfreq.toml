@@ -1,6 +1,6 @@
 [workflow]
 source = "run"
-isomers_output = "outputs/isomers.gaussian-optfreq.xyz"
+ensemble_output = "outputs/isomers.gaussian-optfreq.xyz"
 output = "outputs/cluster.gaussian-optfreq.xyz"
 report = "outputs/isostat.gaussian-optfreq.txt"
 
@@ -15,7 +15,7 @@ walltime = "48:00:00"
 input = "outputs/cluster.crest-pop5.xyz"
 output = "outputs/isomers.gaussian-optfreq.xyz"
 backend = "gaussian"
-workdir = ".sayukiclus/gaussian-optfreq"
+work_dir = ".sayukiclus/gaussian-optfreq"
 resume = true
 charge = 0
 multiplicity = 1
@@ -45,4 +45,4 @@ report = "outputs/isostat.gaussian-optfreq.txt"
 mode = "cregen"
 energy_key = "E"
 energy_window = 5.0
-rmsd_thresh = 0.20
+rmsd_threshold = 0.20

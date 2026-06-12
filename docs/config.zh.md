@@ -95,7 +95,7 @@ input = "seed.inp"
 [workflow]
 source = "run"
 output = "cluster.xtb.xyz"
-isomers_output = "isomers.xtb.xyz"
+ensemble_output = "isomers.xtb.xyz"
 report = "isostat.xtb.txt"
 
 [resources]
@@ -108,7 +108,7 @@ walltime = "02:00:00"
 input = "traj.xyz"
 output = "isomers.xtb.xyz"
 backend = "xtb"
-workdir = ".sayukiclus/xtb"
+work_dir = ".sayukiclus/xtb"
 resume = true
 
 [xtb]
@@ -119,7 +119,7 @@ opt_level = "tight"
 [isostat]
 mode = "cregen"
 energy_window = 6.0
-rmsd_thresh = 0.25
+rmsd_threshold = 0.25
 report = "isostat.xtb.txt"
 ```
 
@@ -210,8 +210,9 @@ template = "templates/gaussian-pbe0-631gdp-dcm.gjf"
 ## TOML 词汇原则
 
 TOML key 是用户界面。新文档和模板应优先使用可读的任务语言，例如 `input`、
-`output`、`jobs`、`cores_per_job`、`memory_per_job`、`walltime`、`template`、
-`report`、`energy_key`。
+`output`、`ensemble_output`、`work_dir`、`jobs`、`cores_per_job`、
+`memory_per_job`、`walltime`、`template`、`report`、`energy_key`，以及
+`geometry_threshold`、`rmsd_threshold` 这类完整阈值名称。
 
 已有内部风格或后端风格 key 继续兼容。新增友好 alias 时，两种写法都必须有测试，
 文档优先推荐用户友好写法。没有明确迁移说明时，不破坏旧任务文件。

@@ -287,8 +287,8 @@ energy_unit = "ev"
 
 [isostat]
 mode = "fast"
-geom_thresh = 0.1
-energy_thresh = 0.25
+geometry_threshold = 0.1
+energy_threshold = 0.25
 temperature = 298.15
 report = "isostat-report.txt"
 

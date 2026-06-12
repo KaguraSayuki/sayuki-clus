@@ -13,12 +13,24 @@ impl SayukiConfig {
         if let Some(value) = self.string("isostat", &["mode"])? {
             options.mode = parse_isostat_mode(&value)?;
         }
-        if let Some(value) = self.f64("isostat", &["geom_thresh", "geom_threshold"])? {
+        // Alias order is intentional: complete, user-facing names win when a
+        // new task file and an older shorthand both appear. The shorthands stay
+        // here as compatibility aliases because many alpha-era examples and
+        // downstream wrappers used CREGEN/Molclus-style abbreviated names.
+        if let Some(value) = self.f64(
+            "isostat",
+            &[
+                "geometry_threshold",
+                "structure_threshold",
+                "geom_thresh",
+                "geom_threshold",
+            ],
+        )? {
             options.geom_threshold = value;
         }
         if let Some(value) = self.f64(
             "isostat",
-            &["energy_thresh", "energy_threshold", "energy_threshold_kcal"],
+            &["energy_threshold", "energy_threshold_kcal", "energy_thresh"],
         )? {
             options.energy_threshold_kcal = value;
         }
@@ -29,16 +41,17 @@ impl SayukiConfig {
         }
         if let Some(value) = self.f64(
             "isostat",
-            &["rmsd_thresh", "rmsd_threshold", "rmsd_threshold_angstrom"],
+            &["rmsd_threshold", "rmsd_threshold_angstrom", "rmsd_thresh"],
         )? {
             options.rmsd_threshold_angstrom = Some(value);
         }
         if let Some(value) = self.f64(
             "isostat",
             &[
-                "rot_thresh",
-                "rot_threshold",
+                "rotational_constant_threshold",
                 "rotational_threshold",
+                "rot_threshold",
+                "rot_thresh",
                 "bthr",
             ],
         )? {
@@ -47,9 +60,11 @@ impl SayukiConfig {
         if let Some(value) = self.f64(
             "isostat",
             &[
-                "boltzmann_thresh",
                 "boltzmann_threshold",
+                "population_threshold",
+                "min_population",
                 "min_boltzmann_weight",
+                "boltzmann_thresh",
             ],
         )? {
             options.boltzmann_threshold = Some(value);

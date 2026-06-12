@@ -101,7 +101,7 @@ guessing.
 [workflow]
 source = "run"
 output = "cluster.xtb.xyz"
-isomers_output = "isomers.xtb.xyz"
+ensemble_output = "isomers.xtb.xyz"
 report = "isostat.xtb.txt"
 
 [resources]
@@ -114,7 +114,7 @@ walltime = "02:00:00"
 input = "traj.xyz"
 output = "isomers.xtb.xyz"
 backend = "xtb"
-workdir = ".sayukiclus/xtb"
+work_dir = ".sayukiclus/xtb"
 resume = true
 
 [xtb]
@@ -125,7 +125,7 @@ opt_level = "tight"
 [isostat]
 mode = "cregen"
 energy_window = 6.0
-rmsd_thresh = 0.25
+rmsd_threshold = 0.25
 report = "isostat.xtb.txt"
 ```
 
@@ -220,9 +220,10 @@ template when possible.
 ## TOML Vocabulary Policy
 
 TOML keys are part of the user interface. New documentation and templates
-should prefer readable task-language fields such as `input`, `output`, `jobs`,
-`cores_per_job`, `memory_per_job`, `walltime`, `template`, `report`, and
-`energy_key`.
+should prefer readable task-language fields such as `input`, `output`,
+`ensemble_output`, `work_dir`, `jobs`, `cores_per_job`, `memory_per_job`,
+`walltime`, `template`, `report`, `energy_key`, and threshold names like
+`geometry_threshold` or `rmsd_threshold`.
 
 Existing internal or backend-shaped keys remain accepted for compatibility.
 When friendlier aliases are added, both forms must be tested and the docs

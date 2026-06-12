@@ -1,6 +1,6 @@
 [workflow]
 source = "thermo"
-isomers_output = "outputs/isomers.gaussian-thermo.xyz"
+ensemble_output = "outputs/isomers.gaussian-thermo.xyz"
 output = "outputs/cluster.gaussian-thermo.xyz"
 report = "outputs/isostat.gaussian-thermo.txt"
 
@@ -9,7 +9,7 @@ engine = "gaussian"
 model = "qrrho"
 input = "outputs/isomers.gaussian-optfreq.xyz"
 output = "outputs/isomers.gaussian-thermo.xyz"
-workdir = ".sayukiclus/gaussian-optfreq"
+work_dir = ".sayukiclus/gaussian-optfreq"
 temperature = 298.15
 pressure = 1.0
 standard_state = "gas"
@@ -24,5 +24,5 @@ report = "outputs/isostat.gaussian-thermo.txt"
 mode = "cregen"
 energy_key = "G"
 energy_window = 5.0
-rmsd_thresh = 0.20
+rmsd_threshold = 0.20
 temperature = 298.15

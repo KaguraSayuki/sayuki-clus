@@ -16,7 +16,7 @@ impl SayukiConfig {
         if let Some(value) = self.path("sample", &["output", "output_path"])? {
             options.output_path = value;
         }
-        if let Some(value) = self.path("sample", &["workdir", "work_root"])? {
+        if let Some(value) = self.path("sample", &["work_dir", "workdir", "work_root"])? {
             options.work_root = Some(value);
         }
         if let Some(value) = self.string("sample", &["engine"])? {

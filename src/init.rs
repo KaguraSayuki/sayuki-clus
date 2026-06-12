@@ -93,7 +93,7 @@ const XTB_TEMPLATE: &str = r#"# SayukiClus xTB prescreen task.
 [workflow]
 source = "run"
 output = "cluster.xtb.xyz"
-isomers_output = "isomers.xtb.xyz"
+ensemble_output = "isomers.xtb.xyz"
 report = "isostat.xtb.txt"
 
 [resources]
@@ -107,7 +107,7 @@ memory_per_job = "8G"
 input = "traj.xyz"
 output = "isomers.xtb.xyz"
 backend = "xtb"
-workdir = ".sayukiclus/xtb"
+work_dir = ".sayukiclus/xtb"
 resume = true
 
 [xtb]
@@ -127,7 +127,7 @@ opt_level = "tight"
 [isostat]
 mode = "cregen"
 energy_window = 6.0
-rmsd_thresh = 0.25
+rmsd_threshold = 0.25
 report = "isostat.xtb.txt"
 
 [scheduler]
@@ -155,7 +155,7 @@ cores_per_job = 8
 input = "input.xyz"
 output = "sampled.crest.xyz"
 engine = "crest"
-workdir = ".sayukiclus/crest"
+work_dir = ".sayukiclus/crest"
 charge = 0
 uhf = 0
 collect = "conformers"
@@ -175,7 +175,7 @@ runtype = "v3"
 [isostat]
 mode = "cregen"
 energy_window = 6.0
-rmsd_thresh = 0.25
+rmsd_threshold = 0.25
 report = "isostat.crest.txt"
 "#;
 
@@ -187,7 +187,7 @@ const ASE_TEMPLATE: &str = r#"# SayukiClus ASE bridge task.
 [workflow]
 source = "run"
 output = "cluster.ase.xyz"
-isomers_output = "isomers.ase.xyz"
+ensemble_output = "isomers.ase.xyz"
 report = "isostat.ase.txt"
 
 [resources]
@@ -201,7 +201,7 @@ memory_per_job = "8G"
 input = "traj.xyz"
 output = "isomers.ase.xyz"
 backend = "ase"
-workdir = ".sayukiclus/ase"
+work_dir = ".sayukiclus/ase"
 resume = true
 
 [ase]
@@ -218,7 +218,7 @@ energy_unit = "ev"
 [isostat]
 mode = "cregen"
 energy_window = 6.0
-rmsd_thresh = 0.25
+rmsd_threshold = 0.25
 report = "isostat.ase.txt"
 
 [scheduler]

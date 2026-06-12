@@ -1,6 +1,6 @@
 [workflow]
 source = "run"
-isomers_output = "outputs/isomers.orca-final-sp.xyz"
+ensemble_output = "outputs/isomers.orca-final-sp.xyz"
 output = "outputs/cluster.orca-final-sp.xyz"
 report = "outputs/isostat.orca-final-sp.txt"
 
@@ -15,7 +15,7 @@ walltime = "24:00:00"
 input = "outputs/isomers.gaussian-optfreq.xyz"
 output = "outputs/isomers.orca-final-sp.xyz"
 backend = "orca"
-workdir = ".sayukiclus/orca-final-sp"
+work_dir = ".sayukiclus/orca-final-sp"
 resume = true
 charge = 0
 multiplicity = 1
@@ -45,4 +45,4 @@ report = "outputs/isostat.orca-final-sp.txt"
 mode = "cregen"
 energy_key = "E"
 energy_window = 5.0
-rmsd_thresh = 0.20
+rmsd_threshold = 0.20

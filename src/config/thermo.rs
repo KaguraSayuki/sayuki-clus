@@ -34,7 +34,7 @@ impl SayukiConfig {
         if let Some(value) = self.path("thermo", &["output", "output_path"])? {
             options.output_path = value;
         }
-        if let Some(value) = self.path("thermo", &["workdir", "work_root"])? {
+        if let Some(value) = self.path("thermo", &["work_dir", "workdir", "work_root"])? {
             options.work_root = value;
         }
         if let Some(value) = self.string("thermo", &["log_pattern"])? {

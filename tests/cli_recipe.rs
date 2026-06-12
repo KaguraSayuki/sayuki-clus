@@ -46,7 +46,7 @@ fn cli_recipe_write_xtb_preopt_and_refuses_overwrite() {
     let config = dir.join("xtb-preopt.toml");
     let text = fs::read_to_string(&config).unwrap();
     assert!(text.contains("outputs/cluster.xtb.xyz"));
-    assert!(text.contains("workdir = \".sayukiclus/xtb-preopt\""));
+    assert!(text.contains("work_dir = \".sayukiclus/xtb-preopt\""));
 
     let dry_run = Command::new(bin())
         .current_dir(&dir)
@@ -90,7 +90,7 @@ fn cli_recipe_write_crest_sample_dry_runs_workflow() {
     let text = fs::read_to_string(&config).unwrap();
     assert!(text.contains("source = \"sample\""));
     assert!(text.contains("outputs/sampled.crest.xyz"));
-    assert!(text.contains("workdir = \".sayukiclus/crest-sample\""));
+    assert!(text.contains("work_dir = \".sayukiclus/crest-sample\""));
 
     let dry_run = Command::new(bin())
         .current_dir(&dir)

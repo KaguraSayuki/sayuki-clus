@@ -208,7 +208,7 @@ sh /tmp/sayuki-run-stage.sh configs/orca-sp-final.toml orca-sp-final 30
 input = "inputs/dopamine.traj.xyz"
 output = "outputs/isomers.xtb.xyz"
 backend = "xtb"
-workdir = ".sayukiclus/xtb"
+work_dir = ".sayukiclus/xtb"
 charge = 0
 multiplicity = 1
 uhf = 0
@@ -265,7 +265,7 @@ xTB 后保留 2 个代表簇，进入 ORCA 优化。
 input = "outputs/cluster.xtb.xyz"
 output = "outputs/isomers.orca.xyz"
 backend = "orca"
-workdir = ".sayukiclus/orca-opt"
+work_dir = ".sayukiclus/orca-opt"
 charge = 0
 multiplicity = 1
 uhf = 0
@@ -334,7 +334,7 @@ ORCA 优化后 2 个代表簇继续进入频率。
 input = "outputs/cluster.orca.xyz"
 output = "outputs/isomers.orca-freq.xyz"
 backend = "orca"
-workdir = ".sayukiclus/orca-freq"
+work_dir = ".sayukiclus/orca-freq"
 charge = 0
 multiplicity = 1
 uhf = 0
@@ -423,7 +423,7 @@ outputs/cluster.free-energy.xyz
 input = "outputs/cluster.free-energy.xyz"
 output = "outputs/isomers.gaussian-sp.xyz"
 backend = "gaussian"
-workdir = ".sayukiclus/gaussian-sp"
+work_dir = ".sayukiclus/gaussian-sp"
 charge = 0
 multiplicity = 1
 uhf = 0
@@ -718,7 +718,7 @@ Gaussian optfreq 配置重点：
 input = "outputs/cluster.xtb.xyz"
 output = "outputs/isomers.gaussian-optfreq.xyz"
 backend = "gaussian"
-workdir = ".sayukiclus/gaussian-optfreq"
+work_dir = ".sayukiclus/gaussian-optfreq"
 first = 3
 charge = 0
 multiplicity = 1
@@ -751,7 +751,7 @@ ORCA single-point 配置重点：
 input = "outputs/isomers.gaussian-thermo.xyz"
 output = "outputs/isomers.orca-sp-final.xyz"
 backend = "orca"
-workdir = ".sayukiclus/orca-sp-final"
+work_dir = ".sayukiclus/orca-sp-final"
 charge = 0
 multiplicity = 1
 uhf = 0

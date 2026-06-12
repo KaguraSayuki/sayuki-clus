@@ -64,8 +64,21 @@ impl SayukiConfig {
         self.path("workflow", &["report", "report_output", "report_path"])
     }
 
+    // The public TOML vocabulary now calls the intermediate multi-frame file
+    // an ensemble, but the Rust API keeps the older "isomers" name because
+    // many call sites still describe the Molclus-style `isomers.xyz` artifact.
+    // Keep the friendlier keys first so newly written task files win if both a
+    // new and a legacy alias accidentally appear in the same section.
     pub fn workflow_isomers_output(&self) -> Result<Option<PathBuf>> {
-        self.path("workflow", &["isomers_output", "intermediate_output"])
+        self.path(
+            "workflow",
+            &[
+                "ensemble_output",
+                "run_output",
+                "isomers_output",
+                "intermediate_output",
+            ],
+        )
     }
 
     pub fn workflow_sample_output(&self) -> Result<Option<PathBuf>> {
@@ -526,6 +539,69 @@ mod tests {
         assert_eq!(sample.ase_model.as_deref(), Some("mace-small"));
         assert_eq!(sample.ase_seed, Some(7));
         assert_eq!(sample.ase_device.as_deref(), Some("cpu"));
+    }
+
+    #[test]
+    fn applies_user_facing_config_aliases() {
+        let cfg = parse_config(
+            r#"
+            [workflow]
+            source = "run"
+            ensemble_output = "ensemble.xyz"
+
+            [run]
+            input = "traj.xyz"
+            output = "ensemble.xyz"
+            backend = "xtb"
+            work_dir = ".sayukiclus/run-alias"
+
+            [sample]
+            input = "input.xyz"
+            output = "sampled.xyz"
+            work_dir = ".sayukiclus/sample-alias"
+
+            [thermo]
+            input = "freq.xyz"
+            output = "free.xyz"
+            work_dir = ".sayukiclus/freq-alias"
+
+            [isostat]
+            geometry_threshold = 0.2
+            energy_threshold = 0.4
+            rmsd_threshold = 0.3
+            rotational_constant_threshold = 0.02
+            population_threshold = 0.01
+            "#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            cfg.workflow_isomers_output().unwrap(),
+            Some(PathBuf::from("ensemble.xyz"))
+        );
+
+        let mut run = RunOptions::default();
+        cfg.apply_run(&mut run).unwrap();
+        assert_eq!(run.work_root, Some(PathBuf::from(".sayukiclus/run-alias")));
+
+        let mut sample = SampleOptions::default();
+        cfg.apply_sample(&mut sample).unwrap();
+        assert_eq!(
+            sample.work_root,
+            Some(PathBuf::from(".sayukiclus/sample-alias"))
+        );
+
+        let mut thermo = ThermoOptions::default();
+        cfg.apply_thermo(&mut thermo).unwrap();
+        assert_eq!(thermo.work_root, PathBuf::from(".sayukiclus/freq-alias"));
+
+        let mut iso = IsostatOptions::default();
+        cfg.apply_isostat(&mut iso).unwrap();
+        assert_eq!(iso.geom_threshold, 0.2);
+        assert_eq!(iso.energy_threshold_kcal, 0.4);
+        assert_eq!(iso.rmsd_threshold_angstrom, Some(0.3));
+        assert_eq!(iso.rotational_threshold, Some(0.02));
+        assert_eq!(iso.boltzmann_threshold, Some(0.01));
     }
 
     #[test]
