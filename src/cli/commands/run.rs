@@ -1,7 +1,9 @@
 use crate::cli::help::{print_run_help, print_run_help_all};
+use crate::cli::input_resolver::{resolve_initial_input, InitialInputSection};
 use crate::cli::output::print_run_batch_result;
 use crate::cli::parse::{
-    load_config_arg, parse_backend, parse_energy_unit, parse_i32, parse_usize, parse_value,
+    config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_i32, parse_usize,
+    parse_value,
 };
 use sayuki_clus::run::{
     parse_frame_list, parse_run_scheduler, plan_batch, plan_table, run_batch_detailed,
@@ -17,6 +19,7 @@ use std::path::PathBuf;
 // future wrappers all need to share the same lower-level planner/executor.
 fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
     let mut options = RunOptions::default();
+    let config_path = config_path_arg(args)?;
     // Config values are loaded first and CLI flags override them. This is the
     // user-facing config-first contract: `sayuki.toml` is the durable task file,
     // while long CLI forms remain useful for smoke tests, wrappers, and one-off
@@ -25,6 +28,7 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
         config.apply_run(&mut options)?;
     }
     let mut quiet = false;
+    let mut input_overridden = false;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -40,7 +44,8 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                 let _ = parse_value(args, &mut index, "--config")?;
             }
             "-i" | "--input" => {
-                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?);
+                input_overridden = true;
             }
             "-o" | "--output" => {
                 options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
@@ -335,6 +340,12 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
         }
         index += 1;
     }
+    resolve_initial_input(
+        config_path.as_deref(),
+        InitialInputSection::Run,
+        &mut options.input_path,
+        input_overridden,
+    )?;
     Ok((options, quiet))
 }
 

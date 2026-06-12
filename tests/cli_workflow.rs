@@ -60,6 +60,32 @@ fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
     assert!(!report.exists());
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_workflow_config_accepts_gaussian_coordinate_input() {
+    let dir = temp_dir("cli-workflow-gjf-config");
+    fs::write(
+        dir.join("molecule.gjf"),
+        "#p pm6\n\nWater\n\n0 1\nO 0.0 0.0 0.0\nH 0.0 0.0 0.9\nH 0.8 0.0 -0.3\n\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("sayuki.toml"),
+        "[workflow]\nsource = \"run\"\n\n[run]\ninput = \"molecule.gjf\"\ncommand = \"cp input.xyz result.xyz && echo E=-1.0\"\nresult_xyz = \"result.xyz\"\nenergy_regex = \"E=([-+0-9.]+)\"\nworkdir = \".sayukiclus/gjf\"\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["workflow", "--config", "sayuki.toml", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run: 1 frame job"));
+    assert!(stdout.contains("frame_000001"));
+    let _ = fs::remove_dir_all(dir);
+}
 #[test]
 fn cli_workflow_ase_config_dry_run_prints_bridge_plan_without_side_effects() {
     let dir = temp_dir("cli-workflow-ase-config-dry-run");

@@ -1,5 +1,6 @@
 use crate::cli::commands::workflow::parse_workflow_args;
 use crate::cli::help::print_doctor_help;
+use crate::cli::input_resolver::resolve_project_initial_input;
 use crate::cli::parse::{config_path_arg, parse_value, WorkflowSource};
 use crate::cli::project_doctor::project_doctor_checks;
 use sayuki_clus::doctor::{doctor_table, run_doctor, strict_result, DoctorOptions};
@@ -83,6 +84,9 @@ pub(crate) fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
 // `--strict` behavior.
 pub(crate) fn cmd_doctor(args: &[String]) -> Result<()> {
     let options = parse_doctor_args(args)?;
+    if let Some(project_path) = &options.project_path {
+        resolve_project_initial_input(project_path)?;
+    }
     let mut report = run_doctor(&options);
     if let Some(project_path) = &options.project_path {
         report.checks.extend(project_doctor_checks(project_path));

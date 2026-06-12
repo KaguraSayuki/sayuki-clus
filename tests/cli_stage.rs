@@ -30,6 +30,7 @@ fn cli_stage_lists_dry_runs_and_runs_project_stages() {
     assert!(list_stdout.contains("gaussian-optfreq 01-gaussian-optfreq.toml workflow slurm"));
     assert!(list_stdout.contains("final-isostat 05-final-isostat.toml isostat"));
 
+    fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
     let dry_run = Command::new(bin())
         .current_dir(&dir)
         .args([
@@ -84,6 +85,36 @@ fn cli_stage_lists_dry_runs_and_runs_project_stages() {
     assert!(project
         .join("outputs/isostat.final-free-energy.txt")
         .exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_stage_noninteractive_suggests_coordinate_candidate() {
+    let dir = temp_dir("cli-stage-input-candidate");
+    let project = dir.join("candidate-job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["project", "init", "lab-quick", "-o", "candidate-job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    fs::write(
+        project.join("molecule.gjf"),
+        "#p pm6\n\nM\n\n0 1\nH 0.0 0.0 0.0\n\n",
+    )
+    .unwrap();
+
+    let dry_run = Command::new(bin())
+        .current_dir(&project)
+        .args(["stage", "dry-run", "crest-xtb"])
+        .output()
+        .unwrap();
+    assert!(!dry_run.status.success());
+    let stderr = String::from_utf8_lossy(&dry_run.stderr);
+    assert!(stderr.contains("not an interactive terminal"));
+    assert!(stderr.contains("[sample].input = \"molecule.gjf\""));
+    let task = fs::read_to_string(project.join("00-crest-xtb.toml")).unwrap();
+    assert!(task.contains("input = \"input.xyz\""));
     let _ = fs::remove_dir_all(dir);
 }
 

@@ -1,10 +1,12 @@
 use crate::cli::help::{print_workflow_help, print_workflow_help_all};
+use crate::cli::input_resolver::{resolve_initial_input, InitialInputSection};
 use crate::cli::output::{
     print_isostat_plan, print_run_batch_result, print_sample_split_outputs, write_optional_report,
 };
 use crate::cli::parse::{
-    load_config_arg, parse_backend, parse_energy_unit, parse_f64, parse_i32, parse_topology_mode,
-    parse_u64, parse_usize, parse_value, parse_workflow_source, split_energy_keys, WorkflowSource,
+    config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_f64, parse_i32,
+    parse_topology_mode, parse_u64, parse_usize, parse_value, parse_workflow_source,
+    split_energy_keys, WorkflowSource,
 };
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -47,6 +49,7 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
     let mut cluster_output = PathBuf::from("cluster.xyz");
     let mut report_output = None;
     let mut iso_options = IsostatOptions::default();
+    let config_path = config_path_arg(args)?;
     // Workflow is the main config-first surface, but it intentionally accepts
     // many long CLI overrides because stage wrappers, smoke tests, and older
     // examples build on those flags. Load config first and then apply overrides
@@ -779,6 +782,7 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
     if let Some(path) = sample_output_override {
         sample_options.output_path = path;
     }
+    let input_was_overridden = input_override.is_some();
     if let Some(path) = input_override {
         match source {
             WorkflowSource::Run => run_options.input_path = path,
@@ -833,6 +837,21 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
         WorkflowSource::Isostat => isostat_dry_run,
         WorkflowSource::Thermo => thermo_options.dry_run,
     };
+    match source {
+        WorkflowSource::Run => resolve_initial_input(
+            config_path.as_deref(),
+            InitialInputSection::Run,
+            &mut run_options.input_path,
+            input_was_overridden,
+        )?,
+        WorkflowSource::Sample => resolve_initial_input(
+            config_path.as_deref(),
+            InitialInputSection::Sample,
+            &mut sample_options.input_path,
+            input_was_overridden,
+        )?,
+        WorkflowSource::Isostat | WorkflowSource::Thermo => {}
+    }
 
     Ok(WorkflowArgs {
         source,

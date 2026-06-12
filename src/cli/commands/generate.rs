@@ -1,7 +1,9 @@
 use crate::cli::help::{print_generate_help, print_genmer_help, print_gentor_help};
+use crate::cli::input_resolver::{resolve_initial_input, InitialInputSection};
 use crate::cli::output::format_one_based_atoms;
 use crate::cli::parse::{
-    load_config_arg, parse_f64, parse_rotor_mode, parse_u64, parse_usize, parse_value,
+    config_path_arg, load_config_arg, parse_f64, parse_rotor_mode, parse_u64, parse_usize,
+    parse_value,
 };
 use sayuki_clus::generate::{
     genmer_report_text, gentor_report_text, parse_bond_spec, parse_genmer_acceptance_quota_spec,
@@ -27,10 +29,12 @@ pub(crate) enum GenerateCommand {
 
 fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> {
     let mut options = GentorOptions::default();
+    let config_path = config_path_arg(args)?;
     if let Some(config) = load_config_arg(args)? {
         config.apply_gentor(&mut options)?;
     }
     let mut quiet = false;
+    let mut input_overridden = false;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -42,7 +46,8 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
                 parse_value(args, &mut index, "--config")?;
             }
             "-i" | "--input" => {
-                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?);
+                input_overridden = true;
             }
             "-o" | "--output" => {
                 options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
@@ -160,6 +165,12 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
         }
         index += 1;
     }
+    resolve_initial_input(
+        config_path.as_deref(),
+        InitialInputSection::Gentor,
+        &mut options.input_path,
+        input_overridden,
+    )?;
     Ok((options, quiet))
 }
 

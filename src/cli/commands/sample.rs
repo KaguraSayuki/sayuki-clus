@@ -1,7 +1,8 @@
 use crate::cli::help::print_sample_help;
+use crate::cli::input_resolver::{resolve_initial_input, InitialInputSection};
 use crate::cli::output::print_sample_split_outputs;
 use crate::cli::parse::{
-    load_config_arg, parse_f64, parse_i32, parse_u64, parse_usize, parse_value,
+    config_path_arg, load_config_arg, parse_f64, parse_i32, parse_u64, parse_usize, parse_value,
 };
 use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
@@ -15,6 +16,7 @@ use std::path::PathBuf;
 // embed sampler physics, Python environments, model downloads, or GPU setup.
 fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
     let mut options = SampleOptions::default();
+    let config_path = config_path_arg(args)?;
     // Keep the config-first contract here: sayuki.toml establishes the durable
     // sampling task, and explicit CLI flags are short-lived overrides for smoke
     // tests, wrappers, or one-off corrections. This mirrors workflow parsing so
@@ -23,6 +25,7 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
         config.apply_sample(&mut options)?;
     }
     let mut quiet = false;
+    let mut input_overridden = false;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -34,7 +37,8 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
                 let _ = parse_value(args, &mut index, "--config")?;
             }
             "-i" | "--input" => {
-                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?)
+                options.input_path = PathBuf::from(parse_value(args, &mut index, "--input")?);
+                input_overridden = true;
             }
             "-o" | "--output" => {
                 options.output_path = PathBuf::from(parse_value(args, &mut index, "--output")?)
@@ -192,6 +196,12 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
         }
         index += 1;
     }
+    resolve_initial_input(
+        config_path.as_deref(),
+        InitialInputSection::Sample,
+        &mut options.input_path,
+        input_overridden,
+    )?;
     Ok((options, quiet))
 }
 
