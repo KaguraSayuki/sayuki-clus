@@ -185,6 +185,10 @@ or compatibility intent.
   `scripts/install-release.sh` downloads private GitHub release assets via
   `gh` or `GH_TOKEN`, installs the binary, and runs the no-Rust smoke test by
   default.
+- Release notes under `docs/releases/` should not hard-wrap prose or list
+  items. Keep each paragraph or bullet item on one source line unless it is a
+  fenced code block or a table. GitHub release pages should be updated from the
+  same unwrapped notes file when release notes are corrected after publishing.
 
 ## Commit Messages
 
