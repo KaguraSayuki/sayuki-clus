@@ -158,7 +158,7 @@ report = "outputs/gentor-report.txt"
 ```
 
 ```bash
-sayukiclus generate gentor --config gentor.toml
+sayukiclus seed torsion --config gentor.toml
 ```
 
 需要片段装配时，使用片段装配命令（`genmer`）：
@@ -176,7 +176,7 @@ report = "outputs/genmer-report.txt"
 ```
 
 ```bash
-sayukiclus generate genmer --config genmer-host-guest.toml
+sayukiclus seed assemble --config genmer-host-guest.toml
 ```
 
 然后把生成的 `traj.xyz` 交给后端阶段。
@@ -206,7 +206,7 @@ sayukiclus isostat \
 | 正常生产项目 | `new`, `check`, `plan`, `go`, `submit`, `collect`, `archive`, `clean`, `final` |
 | 单任务文件 | `init`，然后 `plan sayuki.toml` 和 `go sayuki.toml` |
 | 调试生成的项目 | `stage`, `workflow`, `doctor`, `inspect` |
-| 生成候选结构 | `generate gentor` 或 `generate genmer` |
+| 生成候选结构 | `seed torsion` 或 `seed assemble` |
 | 直接测试逐帧后端 | `run` |
 | 直接测试采样 | `sample` |
 | 直接清理构象集 | `isostat` |

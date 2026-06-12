@@ -14,8 +14,23 @@ fn cli_top_help_points_to_config_first_flow() {
     assert!(stdout.contains("sayukiclus check"));
     assert!(stdout.contains("sayukiclus plan crest"));
     assert!(stdout.contains("PRODUCTION COMMANDS"));
+    assert!(stdout.contains("seed      Generate initial traj.xyz"));
     assert!(stdout.contains("DEVELOPMENT AND TEST COMMANDS"));
     assert!(stdout.contains("BUILDING BLOCKS"));
+}
+
+#[test]
+fn cli_seed_help_shows_user_friendly_aliases() {
+    let output = Command::new(bin())
+        .args(["seed", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("sayukiclus seed <SUBCOMMAND>"));
+    assert!(stdout.contains("torsion, gentor"));
+    assert!(stdout.contains("assemble, genmer, cluster"));
+    assert!(stdout.contains("sayukiclus seed torsion --config gentor.toml"));
 }
 
 #[test]

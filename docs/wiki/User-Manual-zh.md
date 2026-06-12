@@ -161,7 +161,7 @@ report = "outputs/gentor-report.txt"
 ```
 
 ```bash
-sayukiclus generate gentor --config gentor.toml
+sayukiclus seed torsion --config gentor.toml
 ```
 
 化学上重要的转子已知时，应使用显式扭转角。只想对常规可旋转键做快速初筛时，
@@ -201,7 +201,7 @@ report = "outputs/genmer-report.txt"
 ```
 
 ```bash
-sayukiclus generate genmer --config genmer-host-guest.toml
+sayukiclus seed assemble --config genmer-host-guest.toml
 ```
 
 去重模式定义“同一个装配”的含义：

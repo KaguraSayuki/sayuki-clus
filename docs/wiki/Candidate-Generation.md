@@ -58,7 +58,7 @@ report = "outputs/gentor-report.txt"
 ```
 
 ```bash
-sayukiclus generate gentor --config gentor.toml
+sayukiclus seed torsion --config gentor.toml
 ```
 
 Use explicit `--torsion A-B-C-D` entries when the chemistry is important and
@@ -136,7 +136,7 @@ report = "outputs/genmer-report.txt"
 ```
 
 ```bash
-sayukiclus generate genmer --config genmer-host-guest.toml
+sayukiclus seed assemble --config genmer-host-guest.toml
 ```
 
 ## Deduplication Modes

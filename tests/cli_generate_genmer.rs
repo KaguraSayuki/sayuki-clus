@@ -814,6 +814,46 @@ fn cli_generate_genmer_uses_explicit_placement_center() {
 }
 
 #[test]
+fn cli_generate_genmer_accepts_seed_assemble_alias() {
+    let dir = temp_dir("cli-generate-genmer-seed-alias");
+    fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();
+    fs::write(dir.join("cl.xyz"), chlorine_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "seed",
+            "assemble",
+            "--fragment",
+            "h.xyz",
+            "--copies",
+            "1",
+            "--fragment",
+            "cl.xyz",
+            "--copies",
+            "1",
+            "-o",
+            "traj.xyz",
+            "--count",
+            "1",
+            "--seed",
+            "5",
+            "--box-size",
+            "5.0",
+            "--min-distance",
+            "0.0",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Genmer generated 1 assembly frame"));
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("generator=genmer"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_genmer_requires_fragments() {
     let dir = temp_dir("cli-generate-genmer-missing-fragments");
     let output = Command::new(bin())

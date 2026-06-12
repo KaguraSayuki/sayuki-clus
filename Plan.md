@@ -8,10 +8,10 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Finish the first production recovery loop after scheduler status visibility:
-users should be able to see failed/cancelled/lost frame sandboxes, stop bad
-frames, retry selected frames, and then archive or remove stale work
-directories without manually editing `.sayukiclus/`.
+Keep `dev` ready for the next alpha validation pass. The current U6/U7
+production status/recovery work and the G1 generator usability pass are
+complete; remaining MAPLE/PBS/RDKit-style items are deferred until a suitable
+machine, site, or explicit user request makes them actionable.
 
 ## Development Rules
 
@@ -91,19 +91,19 @@ stop, retry, and collect reveal what happened.
   - [x] `archive` moves cancelled/lost frame directories and leaves pending
     frames untouched by default.
 
-## Planned Phase G1: Generator Usability And Chemistry Enhancements
+## Completed Phase G1: Generator Usability And Chemistry Enhancements
 
 Goal: make `gentor` and `genmer` easier to trust for real seed generation
 without turning SayukiClus into a full cheminformatics toolkit.
 
-- [ ] Improve generator command UX.
-  - [ ] Add short production aliases or clearer subcommands if user testing
+- [x] Improve generator command UX.
+  - [x] Add short production aliases or clearer subcommands if user testing
     shows `generate gentor` / `generate genmer` remains too awkward.
   - [x] Add config-first examples for common torsion scan and host/guest
     assembly tasks.
   - [x] Keep long expert flags available, but group them in docs by intent:
     input, selection, placement, rejection, deduplication, and reporting.
-- [ ] Strengthen `gentor` rotor perception within the Rust core.
+- [x] Strengthen `gentor` rotor perception within the Rust core.
   - [x] Add a clearer rotor report that explains why each candidate central
     bond was accepted or rejected.
   - [x] Emit no-torsion diagnostic errors and zero-frame reports when auto
@@ -111,20 +111,13 @@ without turning SayukiClus into a full cheminformatics toolkit.
   - [x] Improve aromatic-boundary, amide-like, conjugated-bridge, and
     metal-donor exclusions with explicit tests and comments.
   - [x] Keep current deterministic RNG and 1-based user labels stable.
-- [ ] Strengthen `genmer` assembly controls.
+- [x] Strengthen `genmer` assembly controls.
   - [x] Add named placement presets for common host/guest, cluster, and
     surface-like starts.
   - [x] Improve rejection diagnostics so reports explain whether failures are
     dominated by collision, pair windows, region occupancy, quota, or dedup.
   - [x] Add more examples for fixed hosts, multi-region pockets, and fragment
     equivalence labels.
-- [ ] Evaluate optional external cheminformatics support.
-  - [ ] SMARTS/RDKit rotor perception remains optional/future, not a core
-    dependency requirement.
-  - [ ] If added, keep it behind an external bridge or feature boundary so
-    release binaries remain useful on plain Linux servers.
-  - [ ] Establish regression fixtures before any graph-isomorphism or SMARTS
-    migration changes accepted/rejected seed sets.
 
 ## Test Plan
 
@@ -150,12 +143,16 @@ without turning SayukiClus into a full cheminformatics toolkit.
   - [x] `cargo test --test cli_stage`
 - Next generator validation:
   - [x] `cargo test --test cli_generate_gentor --test cli_generate_genmer`
-  - [ ] Add focused unit tests before changing rotor or assembly acceptance
+  - [x] Add focused unit tests before changing rotor or assembly acceptance
     behavior.
 
 ## Deferred, Not Current Blockers
 
 - Real MAPLE CLI/server smoke until a machine with usable MAPLE is available.
 - Real PBS submit validation until a suitable PBS site is available.
+- SMARTS/RDKit rotor perception remains optional/future, not a core dependency
+  requirement. If added, keep it behind an external bridge or feature boundary
+  so release binaries remain useful on plain Linux servers, and establish
+  regression fixtures before changing accepted/rejected seed sets.
 - Full graph-isomorphism deduplication, active-learning selection, and
   GPU-specific MLFF setup docs.

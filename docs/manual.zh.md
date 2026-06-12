@@ -312,7 +312,7 @@ report = "outputs/gentor-report.txt"
 ```
 
 ```bash
-sayukiclus generate gentor --config gentor.toml
+sayukiclus seed torsion --config gentor.toml
 ```
 
 报告是科学记录的一部分。它说明使用了哪些扭转角、尝试次数、多少候选因为碰撞
@@ -390,7 +390,7 @@ report = "outputs/genmer-report.txt"
 ```
 
 ```bash
-sayukiclus generate genmer --config genmer-host-guest.toml
+sayukiclus seed assemble --config genmer-host-guest.toml
 ```
 
 如果主体有多个已知等价口袋，建议把这些口袋写成显式区域，而不是把全部几何意

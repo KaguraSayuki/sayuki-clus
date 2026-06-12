@@ -54,7 +54,7 @@ report = "outputs/gentor-report.txt"
 ```
 
 ```bash
-sayukiclus generate gentor --config gentor.toml
+sayukiclus seed torsion --config gentor.toml
 ```
 
 化学含义明确时，使用显式扭转角（`--torsion A-B-C-D`）。需要对普通可旋转键做
@@ -123,7 +123,7 @@ report = "outputs/genmer-report.txt"
 ```
 
 ```bash
-sayukiclus generate genmer --config genmer-host-guest.toml
+sayukiclus seed assemble --config genmer-host-guest.toml
 ```
 
 ## 去重模式

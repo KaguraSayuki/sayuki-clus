@@ -46,7 +46,7 @@ fn run() -> Result<()> {
         "init" => cmd_init(&args[1..]),
         "recipe" => cmd_recipe(&args[1..]),
         "script" => cmd_script(&args[1..]),
-        "generate" | "gen" => cmd_generate(&args[1..]),
+        "generate" | "gen" | "seed" => cmd_generate(&args[1..]),
         "isostat" => cmd_isostat(&args[1..]),
         "thermo" | "shermo" => cmd_thermo(&args[1..]),
         "run" => cmd_run(&args[1..]),

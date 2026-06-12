@@ -196,10 +196,10 @@ src/generate/genmer.rs
 CLI 形状待定：
 
 ```bash
-sayukiclus generate gentor --config 00-gentor.toml
-sayukiclus generate gentor -i input.xyz -o traj.xyz --seed 1
-sayukiclus generate genmer --config 00-genmer.toml
-sayukiclus generate genmer --fragment a.xyz --copies 2 --fragment b.xyz --copies 1 -o traj.xyz --seed 1
+sayukiclus seed torsion --config 00-gentor.toml
+sayukiclus seed torsion -i input.xyz -o traj.xyz --seed 1
+sayukiclus seed assemble --config 00-genmer.toml
+sayukiclus seed assemble --fragment a.xyz --copies 2 --fragment b.xyz --copies 1 -o traj.xyz --seed 1
 ```
 
 ## 实现顺序

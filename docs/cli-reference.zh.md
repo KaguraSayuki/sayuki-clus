@@ -66,7 +66,7 @@ wrapper 和实现检查。
 | `init` | 写入起始任务文件 | template 名 | `sayuki.toml` | 想从配置模板开始，而不是手写长 CLI 命令。 |
 | `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化或 CREST 采样。 |
 | `script` | 写入 Linux/POSIX wrapper 脚本 | 任务文件 | shell 脚本 | 想把 `workflow --config` 固定成一个项目命令。 |
-| `generate` | 生成初始结构 | `.xyz`、`.gjf` 或内联 `.inp` | `traj.xyz` | 想在 `run` 前得到可复现的 Molclus `gentor` 风格初始构象。 |
+| `seed` | 生成初始结构 | `.xyz`、`.gjf` 或内联 `.inp` | `traj.xyz` | 想在 `run` 前得到可复现的扭转或片段初始结构；它是 `generate` 的短别名。 |
 | `isostat` | 对构象集合聚类、排序、筛选 | `isomers.xyz` | `cluster.xyz` | 已经有优化或采样后的 multi-frame XYZ。 |
 | `thermo` | 写回热化学标签 | ORCA/Gaussian 频率 XYZ/log | `isomers.free-energy.xyz` | 需要内置的第一版 Shermo-like RRHO/qRRHO 自由能回写。 |
 | `run` | 对每个 XYZ frame 跑一次外部程序 | `traj.xyz` | `isomers.xyz` | 逐帧调用 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE 或自定义命令。 |
@@ -351,6 +351,8 @@ opt-in 的自动 torsion 识别。`genmer` 是第一版 Molclus 风格片段/团
 后续交给 `run` 或 `workflow --source run`。两个子命令都支持 `--config`，也可以
 作为项目 stage 使用，例如 `command = "generate gentor"`；下游 `workflow` 或
 `isostat` stage 可直接读取它写出的 `traj.xyz`。
+更短的生产别名是 `seed`：扭转生成用 `seed torsion`，片段装配用
+`seed assemble`。旧形式 `generate gentor` / `generate genmer` 会继续保持脚本兼容。
 
 ```toml
 [gentor]
@@ -365,7 +367,7 @@ report = "outputs/gentor-report.txt"
 ```
 
 ```bash
-sayukiclus generate gentor --config gentor.toml
+sayukiclus seed torsion --config gentor.toml
 ```
 
 扭转生成命令（`gentor`）目前要求输入是一个受支持的坐标帧。原子编号按 1 起
@@ -496,7 +498,7 @@ report = "outputs/genmer-report.txt"
 ```
 
 ```bash
-sayukiclus generate genmer --config genmer-host-guest.toml
+sayukiclus seed assemble --config genmer-host-guest.toml
 ```
 
 按意图理解参数会更容易：输入参数定义片段类型和副本数；放置参数选择固定主体、

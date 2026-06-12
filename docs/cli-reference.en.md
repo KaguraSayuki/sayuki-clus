@@ -71,7 +71,7 @@ Development, testing, and building-block commands:
 | `init` | Write a starter task file | template name | `sayuki.toml` | You want to start from config-first templates instead of a long CLI command. |
 | `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization or CREST sampling. |
 | `script` | Write Linux/POSIX wrapper scripts | task file | shell script | You want a repeatable project command around `workflow --config`. |
-| `generate` | Generate initial structures | `.xyz`, `.gjf`, or inline `.inp` | `traj.xyz` | You want reproducible Molclus `gentor`-style starting conformers before `run`. |
+| `seed` | Generate initial structures | `.xyz`, `.gjf`, or inline `.inp` | `traj.xyz` | You want reproducible torsion or fragment starting structures before `run`; alias for `generate`. |
 | `isostat` | Cluster and sort an ensemble | `isomers.xyz` | `cluster.xyz` | You already have optimized or sampled structures. |
 | `thermo` | Write thermochemistry labels | ORCA/Gaussian frequency XYZ/logs, external tables, or SP+correction XYZ files | `isomers.free-energy.xyz` | You want built-in RRHO/qRRHO write-back, table import, or high-level SP plus frequency-correction combination. |
 | `run` | Run one job per XYZ frame | `traj.xyz` | `isomers.xyz` | You need xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, or a custom command per frame. |
@@ -366,6 +366,9 @@ do not call xTB, ORCA, Gaussian, CREST, or ASE; feed their `traj.xyz` into
 `run` or `workflow --source run`. Both subcommands support `--config`, and can
 be used as project stages such as `command = "generate gentor"`; downstream
 `workflow` or `isostat` stages can read the generated `traj.xyz`.
+The shorter production alias is `seed`: use `seed torsion` for `gentor` and
+`seed assemble` for `genmer`. The older `generate gentor` / `generate genmer`
+forms remain stable for scripts.
 
 ```toml
 [gentor]
@@ -380,7 +383,7 @@ report = "outputs/gentor-report.txt"
 ```
 
 ```bash
-sayukiclus generate gentor --config gentor.toml
+sayukiclus seed torsion --config gentor.toml
 ```
 
 `gentor` currently expects one supported coordinate frame. Atom indices are 1-based.
@@ -542,7 +545,7 @@ report = "outputs/genmer-report.txt"
 ```
 
 ```bash
-sayukiclus generate genmer --config genmer-host-guest.toml
+sayukiclus seed assemble --config genmer-host-guest.toml
 ```
 
 Read the options by intent: input options define fragment types and copies;

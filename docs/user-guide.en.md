@@ -161,7 +161,7 @@ report = "outputs/gentor-report.txt"
 ```
 
 ```bash
-sayukiclus generate gentor --config gentor.toml
+sayukiclus seed torsion --config gentor.toml
 ```
 
 Use `genmer` when you need fragment assemblies:
@@ -179,7 +179,7 @@ report = "outputs/genmer-report.txt"
 ```
 
 ```bash
-sayukiclus generate genmer --config genmer-host-guest.toml
+sayukiclus seed assemble --config genmer-host-guest.toml
 ```
 
 Then run a backend stage on the generated `traj.xyz`.
@@ -211,7 +211,7 @@ In generated projects, `sayukiclus final` already performs this final chain.
 | Normal production project | `new`, `check`, `plan`, `go`, `submit`, `collect`, `archive`, `clean`, `final` |
 | Single task file | `init`, then `plan sayuki.toml` and `go sayuki.toml` |
 | Debugging a generated project | `stage`, `workflow`, `doctor`, `inspect` |
-| Generating candidates | `generate gentor` or `generate genmer` |
+| Generating candidates | `seed torsion` or `seed assemble` |
 | Direct per-frame backend tests | `run` |
 | Direct sampling tests | `sample` |
 | Direct ensemble cleanup | `isostat` |

@@ -111,14 +111,25 @@ sayukiclus script write --config sayuki.toml --output run-sayuki.sh
 Generate a reproducible torsion seed ensemble when you know the rotors to scan,
 or ask SayukiClus to detect simple or chemically filtered non-ring rotors:
 
-```bash
-sayukiclus generate gentor -i input.xyz -o traj.xyz \
-  --torsion 1-2-3-4 --count 24 --seed 1 --report gentor-report.txt
-sayukiclus generate gentor -i input.xyz -o traj.xyz \
-  --auto-torsions --rotor-mode chemical --count 24 --seed 1 \
-  --dedup-thresh 0.05 \
-  --report gentor-report.txt
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
 ```
+
+```bash
+sayukiclus seed torsion --config gentor.toml
+```
+
+The longer `generate gentor` and `generate genmer` forms remain available for
+older scripts; `seed torsion` and `seed assemble` are the shorter production
+aliases.
 
 On a server, use `check`, `plan`, scheduler submission, and collection as the
 durable project controls:
@@ -197,13 +208,14 @@ Development, testing, and building-block commands:
   aliases.
 - `recipe`: list and write named multi-stage workflow recipes.
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
-- `generate`: write initial `traj.xyz` structures from `.xyz`, `.gjf`, or
-  inline ORCA `.inp` coordinate inputs; `generate gentor` supports
+- `seed` / `generate`: write initial `traj.xyz` structures from `.xyz`, `.gjf`,
+  or inline ORCA `.inp` coordinate inputs; `seed torsion` / `generate gentor`
+  supports
   explicit or auto-detected torsion lists, fixed seeds, collision filtering,
   optional chemical rotor filtering, optional distance-fingerprint duplicate
-  filtering, and reports; `generate genmer` assembles first cluster/multimer
-  seeds from fragment coordinate files with fixed seed replay and collision
-  filtering.
+  filtering, and reports; `seed assemble` / `generate genmer` assembles first
+  cluster/multimer seeds from fragment coordinate files with fixed seed replay
+  and collision filtering.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and

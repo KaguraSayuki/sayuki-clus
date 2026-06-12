@@ -119,6 +119,39 @@ fn cli_generate_gentor_accepts_gaussian_input() {
 }
 
 #[test]
+fn cli_generate_gentor_accepts_seed_torsion_alias() {
+    let dir = temp_dir("cli-generate-gentor-seed-alias");
+    fs::write(dir.join("input.xyz"), chain_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "seed",
+            "torsion",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--torsion",
+            "1-2-3-4",
+            "--count",
+            "1",
+            "--angle-step",
+            "180",
+            "--collision-min-distance",
+            "0.0",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Gentor generated 1 frame"));
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("generator=gentor"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_gentor_loads_config_before_cli_overrides() {
     let dir = temp_dir("cli-generate-gentor-config");
     fs::write(dir.join("input.xyz"), chain_xyz()).unwrap();

@@ -43,7 +43,7 @@ report = "outputs/gentor-report.txt"
 ```
 
 ```bash
-sayukiclus generate gentor --config gentor.toml
+sayukiclus seed torsion --config gentor.toml
 ```
 
 `generate gentor` also accepts explicit 1-based torsion lists such as
@@ -69,7 +69,7 @@ report = "outputs/genmer-report.txt"
 ```
 
 ```bash
-sayukiclus generate genmer --config genmer-cluster.toml
+sayukiclus seed assemble --config genmer-cluster.toml
 ```
 
 Complex coordination / complete SMARTS-level aromatic and rotor edge cases, and
