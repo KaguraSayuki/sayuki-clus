@@ -343,6 +343,13 @@ sayukiclus generate gentor \
 体或片段对距离窗口，再应用配额，最后对已接受装配去重。这个顺序让失败尝试可
 解释，也避免下游昂贵阶段收到明显违反用户声明几何的结构。
 
+命名放置预设是进入这套几何语言的友好入口。团簇预设（`cluster`）会围绕当前
+中心做球形团簇放置；主客体预设（`host-guest`）在没有显式固定主体时，把第一
+个单拷贝片段作为固定主体，并为其他片段设置主体中心壳层和宽松接触限制；表面
+预设（`surface`）使用同样的默认主体规则，再加上法向量为 `0,0,1` 的单侧平面，
+只保留正侧客体。这些预设只填补尚未设置的选项；显式半径、中心、主体、距离、
+轴向或平面设置始终优先。
+
 算法过程：
 
 1. 读取一个或多个单帧片段文件，可以是 XYZ、Gaussian/GaussView，或内联 ORCA 输入格式。
@@ -363,10 +370,9 @@ sayukiclus generate gentor \
 
 ```bash
 sayukiclus generate genmer \
-  --fragment host.xyz \
-  --fragment guest.xyz \
-  --copies 1,4 \
-  --fixed-fragment 1 \
+  --fragment host.xyz --copies 1 \
+  --fragment guest.xyz --copies 4 \
+  --placement-preset host-guest \
   --box-size 12 \
   --count 50 \
   --seed 1 \

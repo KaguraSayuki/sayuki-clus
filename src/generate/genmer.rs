@@ -145,8 +145,10 @@ enum GenmerPairDistanceReject {
 }
 
 pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
-    validate_genmer_options(options)?;
-    let loaded = load_genmer_fragments(options)?;
+    let options = genmer_options_with_placement_preset(options)?;
+    validate_genmer_options(&options)?;
+    let loaded = load_genmer_fragments(&options)?;
+    let options = &options;
     let fragment_records = loaded
         .iter()
         .map(|fragment| GenmerFragmentRecord {
@@ -287,6 +289,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let result = GenmerResult {
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
+        placement_preset: options.placement_preset,
         requested_count: options.count,
         frame_count: frames_out.len(),
         attempts,
@@ -362,6 +365,13 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
     let mut lines = vec![
         "SayukiClus genmer report".to_string(),
         format!("output: {}", result.output_path.display()),
+        format!(
+            "placement_preset: {}",
+            result
+                .placement_preset
+                .map(GenmerPlacementPreset::as_str)
+                .unwrap_or("off")
+        ),
         format!("requested_frames: {}", result.requested_count),
         format!("accepted_frames: {}", result.frame_count),
         format!("attempts: {}", result.attempts),
@@ -716,6 +726,84 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
     }
     lines.push(String::new());
     lines.join("\n")
+}
+
+pub fn genmer_options_with_placement_preset(options: &GenmerOptions) -> Result<GenmerOptions> {
+    let mut effective = options.clone();
+    let Some(preset) = effective.placement_preset else {
+        return Ok(effective);
+    };
+
+    // Presets are intentionally a thin user-facing layer over the existing
+    // geometric language. They fill only fields that are still unset, so a
+    // task file can say "host-guest" for readability and still override the
+    // radius, plane, or fixed-host details without fighting hidden behavior.
+    match preset {
+        GenmerPlacementPreset::Free => {}
+        GenmerPlacementPreset::Cluster => {
+            apply_genmer_spherical_placement_defaults(&mut effective, 0.0);
+        }
+        GenmerPlacementPreset::HostGuest => {
+            ensure_genmer_default_fixed_host(&mut effective, preset)?;
+            apply_genmer_spherical_placement_defaults(&mut effective, 2.0);
+            let contact_max = (effective.box_size / 2.0).max(effective.min_distance);
+            effective
+                .host_guest_min_distance
+                .get_or_insert(effective.min_distance);
+            effective.host_guest_max_distance.get_or_insert(contact_max);
+            effective
+                .host_guest_centroid_max_distance
+                .get_or_insert(contact_max);
+        }
+        GenmerPlacementPreset::Surface => {
+            ensure_genmer_default_fixed_host(&mut effective, preset)?;
+            apply_genmer_spherical_placement_defaults(&mut effective, 1.5);
+            effective
+                .host_guest_min_distance
+                .get_or_insert(effective.min_distance);
+            effective
+                .host_guest_centroid_min_distance
+                .get_or_insert(1.5);
+            effective
+                .host_guest_plane_normal
+                .get_or_insert([0.0, 0.0, 1.0]);
+            effective
+                .host_guest_plane_side
+                .get_or_insert(GenmerPlaneSide::Positive);
+        }
+    }
+    Ok(effective)
+}
+
+fn apply_genmer_spherical_placement_defaults(options: &mut GenmerOptions, min_radius: f64) {
+    options.placement_min_radius.get_or_insert(min_radius);
+    let max_radius = (options.box_size / 2.0).max(min_radius);
+    options.placement_max_radius.get_or_insert(max_radius);
+}
+
+fn ensure_genmer_default_fixed_host(
+    options: &mut GenmerOptions,
+    preset: GenmerPlacementPreset,
+) -> Result<()> {
+    if options.fixed_fragment.is_some() || !options.fixed_fragments.is_empty() {
+        return Ok(());
+    }
+    if options.fragments.len() < 2 {
+        return Err(SayukiError::new(format!(
+            "genmer placement preset {} needs a fixed host; provide at least two fragments or set --fixed-fragment/--fixed-fragments explicitly",
+            preset.as_str()
+        )));
+    }
+    let first = &options.fragments[0];
+    if first.copies != 1 {
+        return Err(SayukiError::new(format!(
+            "genmer placement preset {} uses fragment 1 as the default host, but fragment 1 has {} copies; set --fixed-fragment explicitly or make the host single-copy",
+            preset.as_str(),
+            first.copies
+        )));
+    }
+    options.fixed_fragment = Some(1);
+    Ok(())
 }
 
 fn genmer_region_diagnostics_label(diagnostics: &GenmerRegionDiagnostics) -> String {
@@ -2296,6 +2384,10 @@ fn genmer_comment(
         .map(|threshold| format!(" genmer_dedup_thresh={:.6}", threshold))
         .unwrap_or_default();
     let dedup_mode_comment = format!(" genmer_dedup_mode={}", options.dedup_mode.as_str());
+    let preset_comment = options
+        .placement_preset
+        .map(|preset| format!(" genmer_placement_preset={}", preset.as_str()))
+        .unwrap_or_default();
     let fragment_labels_comment = if options.fragment_labels.is_empty() {
         String::new()
     } else {
@@ -2499,7 +2591,7 @@ fn genmer_comment(
         )
     };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -2508,6 +2600,7 @@ fn genmer_comment(
         fragments.iter().map(|fragment| fragment.copies).sum::<usize>(),
         options.box_size,
         options.min_distance,
+        preset_comment,
         dedup_comment,
         dedup_mode_comment,
         fragment_labels_comment,

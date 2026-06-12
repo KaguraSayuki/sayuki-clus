@@ -397,6 +397,16 @@ makes failed attempts explainable and keeps expensive downstream stages from
 receiving structures that violate user-declared geometry before any energy
 model has seen them.
 
+Named placement presets are the friendly entry point into that geometric
+language. `--placement-preset cluster` places fragments in a spherical cluster
+around the active center. `--placement-preset host-guest` treats the first
+single-copy fragment as a fixed host when no fixed host is named, places other
+fragments in a host-centered shell, and adds loose host-contact limits.
+`--placement-preset surface` uses the same default host behavior, adds a
+one-sided plane with normal `0,0,1`, and keeps guests on the positive side.
+These presets only fill unset options; explicit radius, center, host, distance,
+axis, or plane settings remain the final authority.
+
 The algorithm is:
 
 1. Read one or more single-frame fragment files in XYZ, Gaussian/GaussView, or
@@ -422,10 +432,9 @@ Example host/guest assembly:
 
 ```bash
 sayukiclus generate genmer \
-  --fragment host.xyz \
-  --fragment guest.xyz \
-  --copies 1,4 \
-  --fixed-fragment 1 \
+  --fragment host.xyz --copies 1 \
+  --fragment guest.xyz --copies 4 \
+  --placement-preset host-guest \
   --box-size 12 \
   --count 50 \
   --seed 1 \

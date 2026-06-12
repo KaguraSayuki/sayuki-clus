@@ -627,6 +627,7 @@ pub struct GenmerOptions {
     pub fragments: Vec<GenmerFragment>,
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
+    pub placement_preset: Option<GenmerPlacementPreset>,
     pub count: usize,
     pub seed: u64,
     pub box_size: f64,
@@ -676,6 +677,7 @@ impl Default for GenmerOptions {
             fragments: Vec::new(),
             output_path: PathBuf::from("traj.xyz"),
             report_path: None,
+            placement_preset: None,
             count: 24,
             seed: 1,
             box_size: 8.0,
@@ -770,6 +772,40 @@ impl GenmerDedupMode {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GenmerPlacementPreset {
+    Free,
+    Cluster,
+    HostGuest,
+    Surface,
+}
+
+impl GenmerPlacementPreset {
+    pub fn parse(raw: &str) -> Result<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "free" | "box" | "random" | "none" | "off" => Ok(Self::Free),
+            "cluster" | "bulk" | "droplet" | "multimer" => Ok(Self::Cluster),
+            "host-guest" | "host_guest" | "hostguest" | "guest" | "dock" | "docking" => {
+                Ok(Self::HostGuest)
+            }
+            "surface" | "slab" | "interface" | "half-space" | "half_space" => Ok(Self::Surface),
+            other => Err(SayukiError::new(format!(
+                "genmer placement preset expects free, cluster, host-guest, or surface, got {}",
+                other
+            ))),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Free => "free",
+            Self::Cluster => "cluster",
+            Self::HostGuest => "host-guest",
+            Self::Surface => "surface",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GenmerPlaneSide {
     Positive,
     Negative,
@@ -799,6 +835,7 @@ impl GenmerPlaneSide {
 pub struct GenmerResult {
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
+    pub placement_preset: Option<GenmerPlacementPreset>,
     pub requested_count: usize,
     pub frame_count: usize,
     pub attempts: usize,
@@ -1644,6 +1681,7 @@ mod tests {
             ],
             output_path: output.clone(),
             report_path: Some(report.clone()),
+            placement_preset: None,
             count: 3,
             seed: 17,
             box_size: 6.0,

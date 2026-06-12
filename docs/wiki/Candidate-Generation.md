@@ -104,14 +104,19 @@ Algorithm:
 8. Deduplicate accepted assemblies.
 9. Write `traj.xyz`, provenance, diagnostics, adaptive hints, and a report.
 
+Placement presets are readable shortcuts over the same controls. `cluster`
+uses a spherical cluster shell, `host-guest` defaults the first single-copy
+fragment to a fixed host and adds loose host-contact limits, and `surface`
+adds a positive-side `0,0,1` plane for surface-like starts. Explicit settings
+override preset defaults.
+
 Example:
 
 ```bash
 sayukiclus generate genmer \
-  --fragment host.xyz \
-  --fragment guest.gjf \
-  --copies 1,4 \
-  --fixed-fragment 1 \
+  --fragment host.xyz --copies 1 \
+  --fragment guest.gjf --copies 4 \
+  --placement-preset host-guest \
   --box-size 12 \
   --count 50 \
   --seed 1 \

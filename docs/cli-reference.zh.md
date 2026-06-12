@@ -418,55 +418,58 @@ simple`），还是放宽包含/排除过滤规则。
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 torsion 列表和碰撞阈值。 |
 | `-q`, `--quiet` | false | 不打印摘要。 | 批处理脚本。 |
 
-`genmer` 目前要求每个 `--fragment` 都是单帧 XYZ。它会把片段当作刚体，在立方
+`genmer` 要求每个 `--fragment` 都是单帧坐标文件。它会把片段当作刚体，在立方
 盒中随机旋转和平移，拒绝低于 `--min-distance` 的片段间接触，可用
 `--dedup-thresh` 做轻量距离指纹去重，按 fragment 顺序保持原子顺序，并写入
-`generator=genmer` provenance。`--dedup-mode fragment` 会按 fragment type
-pair 分组距离，让不同片段类型不再完全混入全局距离排序。`--dedup-mode centroid`
-会按 fragment type pair 比较片段质心距离，忽略刚体片段自身取向和同种 copy
-编号交换，适合只关心装配拓扑的去重。`--dedup-mode symmetry` 会按 fragment type
-或 label 分组每对 fragment copy 的原子距离签名，忽略同种 copy 交换和简单 atom order
-对称，但仍保留刚体片段取向差异。`--fragment-label I:LABEL` 可声明
-fragment type 等价标签；相同标签在 `fragment`、`centroid` 和 `symmetry`
-去重模式中共享同一身份，但不改变生成和 atom order。`--fixed-fragment` 可固定一个
-fragment type 的输入坐标，`--fixed-fragments` 可固定多个单 copy host fragment type；
-默认放置中心为 fixed host 原子质心，多 host 时使用所有 fixed host 原子的合并质心。`--placement-center` 可显式指定
+`generator=genmer` 来源记录。放置预设（`--placement-preset`）为常见起点提供命名
+默认值：自由预设（`free`）不增加约束，团簇预设（`cluster`）做球形团簇放置，
+主客体预设（`host-guest`）默认把第一个单拷贝片段作为固定主体并增加宽松主体
+接触限制，表面预设（`surface`）在同样主体默认值上增加正侧 `0,0,1` 平面。预
+设只填补未设置选项，因此显式半径、中心、固定主体、距离、轴向或平面设置会覆
+盖预设。
+`--dedup-mode fragment` 会按片段类型对分组距离，让不同片段类型不再完全混入全
+局距离排序。`--dedup-mode centroid` 会按片段类型对比较片段质心距离，忽略刚体
+片段自身取向和同种副本编号交换，适合只关心装配拓扑的去重。
+`--dedup-mode symmetry` 会按片段类型或标签分组每对片段副本的原子距离签名，
+忽略同种副本交换和简单原子顺序对称，但仍保留刚体片段取向差异。
+`--fragment-label I:LABEL` 可声明片段类型等价标签；相同标签在 `fragment`、
+`centroid` 和 `symmetry` 去重模式中共享同一身份，但不改变生成和原子顺序。
+`--fixed-fragment` 可固定一个片段类型的输入坐标，`--fixed-fragments` 可固定多
+个单拷贝主体片段类型；默认放置中心为固定主体原子质心，多主体时使用所有固定
+主体原子的合并质心。`--placement-center` 可显式指定
 随机盒或球壳中心。`--min-radius` 和 `--max-radius` 会把非固定片段质心从整盒随机
-改为围绕当前放置中心的球壳范围。若启用 fixed host，`--host-guest-min-distance`
-和 `--host-guest-max-distance` 还可以按每个 guest copy 到任一 fixed host 的最近原子距离筛选。
-`--host-guest-distance-window` 可重复传入多个允许 host 接触壳层。
+改为围绕当前放置中心的球壳范围。若启用固定主体，`--host-guest-min-distance`
+和 `--host-guest-max-distance` 还可以按每个客体副本到任一固定主体的最近原子距离筛选。
+`--host-guest-distance-window` 可重复传入多个允许主体接触壳层。
 `--host-guest-centroid-min-distance`、`--host-guest-centroid-max-distance` 和
-`--host-guest-centroid-window` 则按 guest 片段质心到指定 fixed-host 质心或显式
-`--host-guest-center` 点的距离筛选，适合粗粒度 host 壳层、cavity 或 binding-site
-区域。`--host-guest-center` 可重复；每个 guest 质心只需命中任一 host-derived 或
-显式中心。`--host-guest-region` 增加带独立距离窗口的中心，例如
-`0,0,0:1.8-2.2`，方便不同 pocket 使用不同半径范围。`--host-guest-axis`
-增加第一版围绕每个 selected center 的有符号投影和径向过滤；
+`--host-guest-centroid-window` 则按客体片段质心到指定固定主体质心或显式
+`--host-guest-center` 点的距离筛选，适合粗粒度主体壳层、空腔或结合位点区域。
+`--host-guest-center` 可重复；每个客体质心只需命中任一主体来源中心或显式中心。
+`--host-guest-region` 增加带独立距离窗口的中心，例如 `0,0,0:1.8-2.2`，方便不同
+口袋使用不同半径范围。`--host-guest-axis` 增加第一版围绕每个选中中心的有符号投影和径向过滤；
 `--host-guest-plane-normal` / `--host-guest-plane-side` 增加第一版单侧半空间过滤。
-`--host-guest-region-label I:LABEL` 可把显式 `--host-guest-region` 标成等价 binding
-site；`--dedup-mode symmetry` 会对同标签 region 中的 guest 使用 site-local 原子距离签名。
+`--host-guest-region-label I:LABEL` 可把显式 `--host-guest-region` 标成等价结合位点；
+`--dedup-mode symmetry` 会对同标签区域中的客体使用位点局部原子距离签名。
 `--host-guest-region-requirement KEY=N` 要求每个候选结构中至少有 `N` 个
-selected guest 命中某个 region/site key。`KEY` 支持 `all`、`region:1`、
+选中客体命中某个区域/位点键。`KEY` 支持 `all`、`region:1`、
 `region:pocket` 或 `site:pocket`。
 `--acceptance-quota KEY=N` 可限制某类候选最多接受多少帧，例如 `all`、
 `fragment:1`、`fragment:guest`、`region:1` 或 `region:pocket`。
 `--allow-partial` 会在严格约束耗尽 `--max-attempts` 但还没达到 `--count` 时，
 写出非空的已接受子集。
 `--host-guest-hosts` 和
-`--host-guest-guests` 可把这些 host/guest 规则收窄到指定 fixed-host 或
-non-fixed-guest fragment type。`--pair-min-distance` 和 `--pair-max-distance` 可把同样的最近距离窗口推广到任意
-fragment-type pair，例如 `1-2:3.5`。`--pair-centroid-min-distance` 和
-`--pair-centroid-max-distance` 则约束指定 fragment-type pair 的质心-质心距离，适合粗粒度壳层或
-binding-site 区域。`--pair-distance-window` 和 `--pair-centroid-window` 可重复传入
-离散多区域规则，例如同时允许 `1-2:1.8-2.2` 和 `1-2:3.8-4.2`；每个 pair
-instance 必须落在该 fragment pair 的任一允许窗口内。它只是种子生成器，不做力场优化；
-后续仍应交给 xTB/DFT cleanup。
+`--host-guest-guests` 可把这些主客体规则收窄到指定固定主体或非固定客体片段类型。
+`--pair-min-distance` 和 `--pair-max-distance` 可把同样的最近距离窗口推广到任意片段类型对，
+例如 `1-2:3.5`。`--pair-centroid-min-distance` 和 `--pair-centroid-max-distance`
+则约束指定片段类型对的质心-质心距离，适合粗粒度壳层或结合位点区域。
+`--pair-distance-window` 和 `--pair-centroid-window` 可重复传入离散多区域规则，
+例如同时允许 `1-2:1.8-2.2` 和 `1-2:3.8-4.2`；每个片段对实例必须落在该片段对的任一允许窗口内。
+它只是种子生成器，不做力场优化；后续仍应交给 xTB/DFT 清理。
 
-设置 `--report` 时，`genmer` 还会写出第一版 host/guest region 诊断：包括
-checked/passed 计数，以及最近距离、质心距离、axis 投影/半径、plane side、
-pair 最近/质心 min/max/window 的细分拒绝计数。report 和失败错误也会写出
-adaptive attempt hints：当某类拒绝占主导时，提示增加 attempts、放宽距离窗口、
-放宽 quota，或调整去重设置。
+设置 `--report` 时，`genmer` 还会写出第一版主客体区域诊断：包括检查/通过计数，
+以及最近距离、质心距离、轴向投影/半径、平面侧、片段对最近距离/质心距离最小值、
+最大值和窗口的细分拒绝计数。报告和失败错误也会写出自适应尝试提示：
+当某类拒绝占主导时，提示增加尝试次数、放宽距离窗口、放宽配额，或调整去重设置。
 
 ```bash
 sayukiclus generate genmer \
@@ -485,10 +488,11 @@ sayukiclus generate genmer \
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 先加载 `[generate]` 和 `[genmer]` 配置，再用 CLI 覆盖。 | 把片段装配作为项目 stage 或可复现任务文件。 |
-| `--fragment <PATH>`, `--frag` | 必填 | 单帧 fragment XYZ；可重复传入多个片段类型。 | 用已经整理好原子顺序的片段。 |
-| `--copies <N>`, `--fragment-count` | 最近一个 fragment 默认为 `1` | 前一个 `--fragment` 的复制数量。 | 多组分体系中紧跟在对应 fragment 后使用，避免歧义。 |
-| `--fixed-fragment <N>`, `--host-fragment` | 关闭 | 固定一个 1-based fragment type 的输入坐标；该 fragment 必须只有一个 copy。 | 简单 host/guest 种子中希望 host 位置和取向保持清楚时使用。 |
-| `--fixed-fragments <I,J>`, `--host-fragments` | 关闭 | 固定多个 1-based fragment type；每个 fixed fragment type 必须只有一个 copy。 | 多主体、表面或由多个固定组分定义 binding-site 的体系。 |
+| `--fragment <PATH>`, `--frag` | 必填 | 单帧片段坐标文件；可重复传入多个片段类型。 | 用已经整理好原子顺序的片段。 |
+| `--copies <N>`, `--fragment-count` | 最近一个片段默认为 `1` | 前一个 `--fragment` 的复制数量。 | 多组分体系中紧跟在对应片段后使用，避免歧义。 |
+| `--placement-preset <MODE>`, `--preset` | 关闭 | 命名放置默认值：`free`、`cluster`、`host-guest` 或 `surface`。 | 先用可读的生产起点，再只覆盖真正重要的距离或区域。 |
+| `--fixed-fragment <N>`, `--host-fragment` | 关闭 | 固定一个按 1 起始编号的片段类型输入坐标；该片段必须只有一个副本。 | 简单主客体种子中希望主体位置和取向保持清楚时使用。 |
+| `--fixed-fragments <I,J>`, `--host-fragments` | 关闭 | 固定多个按 1 起始编号的片段类型；每个固定片段类型必须只有一个副本。 | 多主体、表面或由多个固定组分定义结合位点的体系。 |
 | `--placement-center <X,Y,Z>`, `--center` | origin；设置 fixed fragments 时默认 fixed-host 原子质心 | 显式指定随机盒或球壳放置中心。 | 不固定 host，但希望围绕某个 binding-site 或 cavity 坐标生成片段时使用。 |
 | `-o`, `--output <PATH>` | `traj.xyz` | 生成的 multi-frame assembly XYZ。 | 交给 xTB 预筛或其他 cleanup 阶段。 |
 | `--count <N>`, `-n`, `--frames` | `24` | 要写出的 accepted assembly 数。 | smoke 先用小值。 |
@@ -496,33 +500,33 @@ sayukiclus generate genmer \
 | `--box-size <A>`, `--box` | `8.0` | 随机放置立方盒边长，单位 Angstrom。 | 碰撞拒绝太多时调大。 |
 | `--min-radius <A>`, `--placement-min-radius` | 关闭 | 非固定片段质心到放置中心的最小距离。 | 避免 guest 进入 host 核心或 cavity 中心。 |
 | `--max-radius <A>`, `--placement-max-radius` | 启用任一半径控制时为 `box_size / 2` | 非固定片段质心到放置中心的最大距离。 | 想围绕指定中心生成壳层而不是填满整个盒子时使用。 |
-| `--host-guest-min-distance <A>`, `--host-min-distance` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离下限；需要至少一个 fixed fragment。 | 允许全局 `--min-distance` 较松，但避免 guest 插入 host 表面以内。 |
-| `--host-guest-max-distance <A>`, `--host-max-distance` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离上限；需要至少一个 fixed fragment。 | 希望 guest 保持接触范围，而不是只落在质心球壳内。 |
-| `--host-guest-distance-window <A-B>`, `--host-guest-window` | 关闭 | 任一 fixed host 到每个非固定 guest copy 的最近原子距离允许窗口；可重复传入多个允许壳层。 | 不逐个指定 fragment pair，也能让 guest 落在多个 host 接触范围之一。 |
-| `--host-guest-centroid-min-distance <A>`, `--host-centroid-min-distance` | 关闭 | guest 片段质心到任一指定 fixed-host 质心或显式 host/guest center 的距离下限。 | 避免 guest 中心进入 host 核心或排除区域。 |
-| `--host-guest-centroid-max-distance <A>`, `--host-centroid-max-distance` | 关闭 | guest 片段质心到任一指定 fixed-host 质心或显式 host/guest center 的距离上限。 | 让 guest 中心保持在粗粒度壳层、cavity 或 binding region 内。 |
-| `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | 关闭 | host/guest 质心距离允许窗口；可重复传入多个粗粒度允许区域。 | 后端 cleanup 前先把 guest 种子限制在多个 host 区域之一。 |
-| `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | 关闭 | 增加显式质心区域中心；可重复或传多个三元组。质心规则会同时使用这些中心和 fixed-host 质心，且显式中心可在没有 fixed host 时使用。 | 围绕多个已知 cavity、pocket 或网格点生成 guest。 |
+| `--host-guest-min-distance <A>`, `--host-min-distance` | 关闭 | 任一固定主体到每个非固定客体副本的最近原子距离下限；需要至少一个固定片段。 | 允许全局 `--min-distance` 较松，但避免客体插入主体表面以内。 |
+| `--host-guest-max-distance <A>`, `--host-max-distance` | 关闭 | 任一固定主体到每个非固定客体副本的最近原子距离上限；需要至少一个固定片段。 | 希望客体保持接触范围，而不是只落在质心球壳内。 |
+| `--host-guest-distance-window <A-B>`, `--host-guest-window` | 关闭 | 任一固定主体到每个非固定客体副本的最近原子距离允许窗口；可重复传入多个允许壳层。 | 不逐个指定片段对，也能让客体落在多个主体接触范围之一。 |
+| `--host-guest-centroid-min-distance <A>`, `--host-centroid-min-distance` | 关闭 | 客体片段质心到任一指定固定主体质心或显式主客体中心的距离下限。 | 避免客体中心进入主体核心或排除区域。 |
+| `--host-guest-centroid-max-distance <A>`, `--host-centroid-max-distance` | 关闭 | 客体片段质心到任一指定固定主体质心或显式主客体中心的距离上限。 | 让客体中心保持在粗粒度壳层、空腔或结合区域内。 |
+| `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | 关闭 | 主客体质心距离允许窗口；可重复传入多个粗粒度允许区域。 | 后端清理前先把客体种子限制在多个主体区域之一。 |
+| `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | 关闭 | 增加显式质心区域中心；可重复或传多个三元组。质心规则会同时使用这些中心和固定主体质心，且显式中心可在没有固定主体时使用。 | 围绕多个已知空腔、口袋或网格点生成客体。 |
 | `--host-guest-region <X,Y,Z:A-B>` | 关闭 | 增加带独立 guest 质心距离窗口的显式中心；可重复传入多个 pocket 或壳层。 | 让不同 cavity、pocket 或网格中心使用不同允许半径。 |
-| `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | 关闭 | 在 `symmetry` 去重模式中把相同标签的显式 host/guest region 视为等价 binding site。 | 声明多个等价 pocket 后对其进行去重。 |
+| `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | 关闭 | 在 `symmetry` 去重模式中把相同标签的显式主客体区域视为等价结合位点。 | 声明多个等价口袋后对其进行去重。 |
 | `--host-guest-region-requirement <KEY=N>` | 关闭 | 要求每个候选结构中至少 `N` 个 selected guest 命中 `all`、`region:<I\|LABEL>` 或 `site:<LABEL>`。 | 确保每个种子结构都占据指定 pocket 或等价 site。 |
 | `--host-guest-axis <X,Y,Z>` | 关闭 | 围绕每个 selected region center 做投影和轴半径过滤的轴向向量。 | 让 guest 沿通道、孔道轴或 binding approach 方向分布。 |
 | `--host-guest-axis-min-projection <A>` / `--host-guest-axis-max-projection <A>` | 关闭 | guest 质心沿 `--host-guest-axis` 的有符号投影范围。 | 限定 guest 在轴向前方、后方或某个轴向区段内。 |
 | `--host-guest-axis-min-radius <A>` / `--host-guest-axis-max-radius <A>` | 关闭 | guest 质心到 `--host-guest-axis` 的径向距离范围。 | 限定圆柱区域，或排除轴线附近。 |
 | `--host-guest-plane-normal <X,Y,Z>` | 关闭 | 通过每个 selected region center 的平面法向量；默认保留 `positive` 侧。 | 让 guest 保持在表面或 binding plane 的一侧。 |
 | `--host-guest-plane-side <SIDE>` | 设置 plane normal 时默认为 `positive` | 保留 `positive` 或 `negative` 侧。 | 不改 normal 向量即可翻转允许半空间。 |
-| `--host-guest-hosts <I,J>` | 全部 fixed fragments | 只让指定 fixed fragment type 参与 host/guest 距离规则。 | 固定了多个 host 组分，但只有其中一部分应定义接触窗口时使用。 |
-| `--host-guest-guests <I,J>` | 全部 non-fixed fragments | 只约束指定非固定 fragment type。 | 让溶剂或旁观片段不参与某个 host/guest 接触规则。 |
-| `--pair-min-distance <I-J:A>`, `--fragment-pair-min-distance` | 关闭 | fragment type `I` 和 `J` 的最近原子距离下限；可重复，也可传逗号分隔列表。 | 只收紧某一类 fragment pair，而不把全局 `--min-distance` 设得过严。 |
-| `--pair-max-distance <I-J:A>`, `--fragment-pair-max-distance` | 关闭 | fragment type `I` 和 `J` 的最近原子距离上限；可重复，也可传逗号分隔列表。 | 要求指定 fragment pair 形成接触，而其他 pair 不受影响。 |
-| `--pair-centroid-min-distance <I-J:A>`, `--fragment-pair-centroid-min-distance` | 关闭 | fragment type `I` 和 `J` 的质心距离下限；可重复，也可传逗号分隔列表。 | 让指定 fragment 中心避开粗粒度排除区域。 |
-| `--pair-centroid-max-distance <I-J:A>`, `--fragment-pair-centroid-max-distance` | 关闭 | fragment type `I` 和 `J` 的质心距离上限；可重复，也可传逗号分隔列表。 | 让指定 fragment 中心落在粗粒度壳层或 binding region 内。 |
-| `--pair-distance-window <I-J:A-B>`, `--pair-window` | 关闭 | fragment type `I` 和 `J` 的最近原子距离允许窗口；可重复传入多个允许区域。 | 允许某个 host/guest pair 落在多个接触壳层或 binding pocket 中。 |
-| `--pair-centroid-window <I-J:A-B>`, `--pair-centroid-distance-window`, `--pair-center-window` | 关闭 | fragment type `I` 和 `J` 的质心距离允许窗口；可重复传入多个允许质心区域。 | 在 backend cleanup 前粗略限定多个空间区域。 |
+| `--host-guest-hosts <I,J>` | 全部固定片段 | 只让指定固定片段类型参与主客体距离规则。 | 固定了多个主体组分，但只有其中一部分应定义接触窗口时使用。 |
+| `--host-guest-guests <I,J>` | 全部非固定片段 | 只约束指定非固定片段类型。 | 让溶剂或旁观片段不参与某个主客体接触规则。 |
+| `--pair-min-distance <I-J:A>`, `--fragment-pair-min-distance` | 关闭 | 片段类型 `I` 和 `J` 的最近原子距离下限；可重复，也可传逗号分隔列表。 | 只收紧某一类片段对，而不把全局 `--min-distance` 设得过严。 |
+| `--pair-max-distance <I-J:A>`, `--fragment-pair-max-distance` | 关闭 | 片段类型 `I` 和 `J` 的最近原子距离上限；可重复，也可传逗号分隔列表。 | 要求指定片段对形成接触，而其他片段对不受影响。 |
+| `--pair-centroid-min-distance <I-J:A>`, `--fragment-pair-centroid-min-distance` | 关闭 | 片段类型 `I` 和 `J` 的质心距离下限；可重复，也可传逗号分隔列表。 | 让指定片段中心避开粗粒度排除区域。 |
+| `--pair-centroid-max-distance <I-J:A>`, `--fragment-pair-centroid-max-distance` | 关闭 | 片段类型 `I` 和 `J` 的质心距离上限；可重复，也可传逗号分隔列表。 | 让指定片段中心落在粗粒度壳层或结合区域内。 |
+| `--pair-distance-window <I-J:A-B>`, `--pair-window` | 关闭 | 片段类型 `I` 和 `J` 的最近原子距离允许窗口；可重复传入多个允许区域。 | 允许某个主客体片段对落在多个接触壳层或结合口袋中。 |
+| `--pair-centroid-window <I-J:A-B>`, `--pair-centroid-distance-window`, `--pair-center-window` | 关闭 | 片段类型 `I` 和 `J` 的质心距离允许窗口；可重复传入多个允许质心区域。 | 在后端清理前粗略限定多个空间区域。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
-| `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按 fragment type pair 分组，`centroid` 为片段质心拓扑，`symmetry` 为 copy-pair 原子距离签名。 | 多组分团簇中，不希望不同片段类型互换时使用 `fragment`；希望忽略刚体片段取向时使用 `centroid`；希望忽略 atom order/copy 交换但保留取向差异时使用 `symmetry`。 |
-| `--fragment-label <I:LABEL>` | 关闭 | 让相同标签的 fragment type 在 `fragment`、`centroid` 和 `symmetry` 去重模式中按同一身份处理。 | 完整 isomorphism 支持前，用于声明等价 guest、位点或 fragment type。 |
+| `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按片段类型对分组，`centroid` 为片段质心拓扑，`symmetry` 为副本对原子距离签名。 | 多组分团簇中，不希望不同片段类型互换时使用 `fragment`；希望忽略刚体片段取向时使用 `centroid`；希望忽略原子顺序/副本交换但保留取向差异时使用 `symmetry`。 |
+| `--fragment-label <I:LABEL>` | 关闭 | 让相同标签的片段类型在 `fragment`、`centroid` 和 `symmetry` 去重模式中按同一身份处理。 | 完整同构支持前，用于声明等价客体、位点或片段类型。 |
 | `--acceptance-quota <KEY=N>` | 关闭 | 限制匹配 `all`、`fragment:<I|LABEL>`、`region:<I|LABEL>` 或 `site:<LABEL>` 的 accepted frame 数；可重复。 | 平衡多个 fragment/site 类别，避免最容易生成的一类占满所有 frame。 |
 | `--allow-partial` | 关闭 | max attempts 用尽但未达到 `--count` 时，写出非空的已接受子集。 | 大体系严格约束下先保留可用种子，而不是全部丢弃。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 高密度或多复制数装配时增加。 |

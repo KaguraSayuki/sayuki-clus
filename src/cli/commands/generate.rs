@@ -13,7 +13,8 @@ use sayuki_clus::generate::{
     parse_genmer_placement_center_spec, parse_genmer_placement_centers_spec,
     parse_genmer_region_label_spec, parse_genmer_region_requirement_spec, parse_gentor_atom_spec,
     parse_gentor_bond_pattern_spec, parse_torsion_spec, run_genmer, run_gentor, GenmerDedupMode,
-    GenmerFragment, GenmerOptions, GenmerPlaneSide, GentorOptions, RotorMode,
+    GenmerFragment, GenmerOptions, GenmerPlacementPreset, GenmerPlaneSide, GentorOptions,
+    RotorMode,
 };
 use sayuki_clus::{Result, SayukiError};
 use std::path::PathBuf;
@@ -195,6 +196,13 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                     path: PathBuf::from(parse_value(args, &mut index, "--fragment")?),
                     copies: 1,
                 });
+            }
+            "--placement-preset" | "--preset" | "--assembly-preset" => {
+                options.placement_preset = Some(GenmerPlacementPreset::parse(&parse_value(
+                    args,
+                    &mut index,
+                    "--placement-preset",
+                )?)?)
             }
             "--copies" | "--copy" | "--fragment-count" | "--fragment-copies" => {
                 let copies = parse_usize(&parse_value(args, &mut index, "--copies")?, "--copies")?;
@@ -776,6 +784,9 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                     "Seed: {}, box_size={} Angstrom, min_distance={} Angstrom",
                     result.seed, result.box_size, result.min_distance
                 );
+                if let Some(preset) = result.placement_preset {
+                    println!("Placement preset: {}", preset.as_str());
+                }
                 if result.fixed_fragments.len() > 1 {
                     println!(
                         "Fixed fragments: {}",

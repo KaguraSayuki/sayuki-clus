@@ -6,8 +6,8 @@ use crate::generate::{
     parse_genmer_pair_distance_window_spec, parse_genmer_placement_center_spec,
     parse_genmer_placement_centers_spec, parse_genmer_region_label_spec,
     parse_genmer_region_requirement_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
-    parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions, GenmerPlaneSide,
-    GentorOptions, RotorMode,
+    parse_torsion_spec, GenmerDedupMode, GenmerFragment, GenmerOptions, GenmerPlacementPreset,
+    GenmerPlaneSide, GentorOptions, RotorMode,
 };
 use crate::{Result, SayukiError};
 use std::path::PathBuf;
@@ -236,6 +236,17 @@ impl SayukiConfig {
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;
+        }
+        if let Some(value) = self.string(
+            "genmer",
+            &[
+                "placement_preset",
+                "preset",
+                "assembly_preset",
+                "placement_mode",
+            ],
+        )? {
+            options.placement_preset = Some(GenmerPlacementPreset::parse(&value)?);
         }
         if let Some(value) = self.usize("genmer", &["count", "frames", "n"])? {
             options.count = value;

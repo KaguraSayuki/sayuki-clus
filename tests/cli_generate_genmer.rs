@@ -138,6 +138,96 @@ fn cli_generate_genmer_accepts_orca_inline_fragment() {
 }
 
 #[test]
+fn cli_generate_genmer_applies_host_guest_placement_preset() {
+    let dir = temp_dir("cli-generate-genmer-host-guest-preset");
+    fs::write(dir.join("host.xyz"), hydrogen_xyz()).unwrap();
+    fs::write(dir.join("guest.xyz"), chlorine_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "genmer",
+            "--fragment",
+            "host.xyz",
+            "--fragment",
+            "guest.xyz",
+            "--placement-preset",
+            "host-guest",
+            "--box-size",
+            "6.0",
+            "--min-distance",
+            "0.1",
+            "--count",
+            "1",
+            "--seed",
+            "21",
+            "--report",
+            "genmer-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Placement preset: host-guest"));
+    assert!(stdout.contains("Fixed fragment: 1"));
+    assert!(stdout.contains("Placement radius: min=2, max=3"));
+    assert!(stdout.contains("Host-guest distance: min=0.1, max=3"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("genmer_placement_preset=host-guest"));
+    assert!(traj.contains("genmer_fixed_fragment=1"));
+    assert!(traj.contains("genmer_min_radius=2.000000"));
+    assert!(traj.contains("genmer_max_radius=3.000000"));
+    assert!(traj.contains("genmer_host_guest_min_distance=0.100000"));
+    assert!(traj.contains("genmer_host_guest_max_distance=3.000000"));
+    assert!(traj.contains("genmer_host_guest_centroid_max_distance=3.000000"));
+    let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("placement_preset: host-guest"));
+    assert!(report.contains("fixed_fragment: 1"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_genmer_config_surface_preset_keeps_explicit_overrides() {
+    let dir = temp_dir("cli-generate-genmer-surface-preset");
+    fs::write(dir.join("surface.xyz"), hydrogen_xyz()).unwrap();
+    fs::write(dir.join("guest.xyz"), chlorine_xyz()).unwrap();
+    fs::write(
+        dir.join("genmer.toml"),
+        "[genmer]\nfragments = [\"surface.xyz\", \"guest.xyz\"]\nplacement_preset = \"surface\"\nplacement_center = [0.0, 0.0, 2.0]\nmin_radius = 0.0\nmax_radius = 0.0\nbox_size = 6.0\nmin_distance = 0.0\ncount = 1\nseed = 23\noutput = \"traj.xyz\"\nreport = \"genmer-report.txt\"\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["generate", "genmer", "--config", "genmer.toml"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Placement preset: surface"));
+    assert!(stdout.contains("Fixed fragment: 1"));
+    assert!(stdout.contains("Placement center: 0.000000,0.000000,2.000000"));
+    assert!(stdout.contains("Placement radius: min=0, max=0"));
+    assert!(stdout.contains("Host-guest region: centers=0, regions=0, axis=off, plane=positive"));
+
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("genmer_placement_preset=surface"));
+    assert!(traj.contains("genmer_fixed_fragment=1"));
+    assert!(traj.contains("genmer_placement_center='0.000000,0.000000,2.000000'"));
+    assert!(traj.contains("genmer_min_radius=0.000000"));
+    assert!(traj.contains("genmer_max_radius=0.000000"));
+    assert!(traj.contains("genmer_host_guest_centroid_min_distance=1.500000"));
+    assert!(traj.contains("genmer_host_guest_plane_normal='0.000000,0.000000,1.000000'"));
+    assert!(traj.contains("genmer_host_guest_plane_side=positive"));
+    let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("placement_preset: surface"));
+    assert!(report.contains("host_guest_plane_side: positive"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_genmer_loads_config_fragment_arrays() {
     let dir = temp_dir("cli-generate-genmer-config");
     fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();

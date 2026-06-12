@@ -441,11 +441,17 @@ it is not a replacement for the final `isostat` energy/RMSD clustering step.
 | `--dry-run` | false | Validate and plan without writing output. | Check torsion lists and collision settings. |
 | `-q`, `--quiet` | false | Suppress summary output. | Use in scripts. |
 
-`genmer` currently expects each `--fragment` to be a single-frame XYZ. It
+`genmer` expects each `--fragment` to be a single-frame coordinate file. It
 places rigid fragment copies in a cubic box with random rotations/translations,
 rejects inter-fragment contacts below `--min-distance`, can use
 `--dedup-thresh` for light distance-fingerprint deduplication, preserves atom
 order by fragment order, and writes `generator=genmer` provenance.
+`--placement-preset` provides named defaults for common starts: `free` leaves
+placement unconstrained, `cluster` uses spherical cluster placement,
+`host-guest` defaults the first single-copy fragment to a fixed host and adds
+loose host-contact limits, and `surface` adds the same host default plus a
+positive-side `0,0,1` plane. Presets only fill unset options, so explicit
+radius, center, fixed-host, distance, axis, or plane settings override them.
 `--dedup-mode fragment` keeps distances grouped by fragment-type pairs so
 different fragment types are not fully mixed by global distance sorting.
 `--dedup-mode centroid` compares fragment-centroid distances grouped by
@@ -527,8 +533,9 @@ sayukiclus generate genmer \
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load `[generate]` and `[genmer]` before CLI overrides. | Use fragment assembly as a project stage or reproducible task file. |
-| `--fragment <PATH>`, `--frag` | required | Single-frame fragment XYZ. Repeat for multiple fragment types. | Put fragments in the atom order you want preserved in each generated frame. |
+| `--fragment <PATH>`, `--frag` | required | Single-frame fragment coordinate file. Repeat for multiple fragment types. | Put fragments in the atom order you want preserved in each generated frame. |
 | `--copies <N>`, `--fragment-count` | `1` for the most recent fragment | Number of copies for the preceding `--fragment`. | Use immediately after each fragment for clear multi-component setups. |
+| `--placement-preset <MODE>`, `--preset` | off | Named placement defaults: `free`, `cluster`, `host-guest`, or `surface`. | Start with a readable production setup, then override only the distances or regions that matter. |
 | `--fixed-fragment <N>`, `--host-fragment` | off | Keep one 1-based fragment type fixed in its input coordinates; that fragment must have exactly one copy. | Use for simple host/guest seeds where the host geometry should stay centered and recognizable. |
 | `--fixed-fragments <I,J>`, `--host-fragments` | off | Keep multiple 1-based fragment types fixed; each fixed fragment type must have exactly one copy. | Use for multi-host, surface, or binding-site models assembled from several fixed components. |
 | `--placement-center <X,Y,Z>`, `--center` | origin, or fixed-host atom centroid when fixed fragments are set | Explicit center for random cube or shell placement. | Place fragments around a known binding-site or cavity point without fixing a host fragment. |

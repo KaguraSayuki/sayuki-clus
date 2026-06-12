@@ -112,7 +112,7 @@ without turning SayukiClus into a full cheminformatics toolkit.
     metal-donor exclusions with explicit tests and comments.
   - [ ] Keep current deterministic RNG and 1-based user labels stable.
 - [ ] Strengthen `genmer` assembly controls.
-  - [ ] Add named placement presets for common host/guest, cluster, and
+  - [x] Add named placement presets for common host/guest, cluster, and
     surface-like starts.
   - [ ] Improve rejection diagnostics so reports explain whether failures are
     dominated by collision, pair windows, region occupancy, quota, or dedup.

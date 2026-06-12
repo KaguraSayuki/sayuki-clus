@@ -226,6 +226,7 @@ pub(crate) fn print_genmer_help() {
             "      --config <PATH>             Load [generate]/[genmer] config before CLI overrides\n",
             "      --fragment <PATH>           Fragment single-frame XYZ; repeat for multiple fragment types\n",
             "      --copies <N>                Copies of the most recent --fragment [default: 1]\n",
+            "      --placement-preset <MODE>   Placement defaults: free, cluster, host-guest, or surface\n",
             "      --fixed-fragment <N>        Keep one 1-based fragment type fixed in its input coordinates\n",
             "      --fixed-fragments <I,J>     Keep multiple 1-based fragment types fixed; each must have one copy\n",
             "      --placement-center <X,Y,Z>  Center random cube/shell placement on explicit coordinates\n",

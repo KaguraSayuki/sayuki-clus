@@ -93,14 +93,18 @@ chemical`）。
 8. 对已接受装配去重。
 9. 写出 `traj.xyz`、来源记录、诊断、自适应提示和报告。
 
+放置预设是同一组控制项的可读快捷方式。团簇预设（`cluster`）使用球形团簇壳层；
+主客体预设（`host-guest`）默认把第一个单拷贝片段作为固定主体，并增加宽松主体
+接触限制；表面预设（`surface`）为表面类起点增加正侧 `0,0,1` 平面。显式设置
+会覆盖预设默认值。
+
 示例：
 
 ```bash
 sayukiclus generate genmer \
-  --fragment host.xyz \
-  --fragment guest.gjf \
-  --copies 1,4 \
-  --fixed-fragment 1 \
+  --fragment host.xyz --copies 1 \
+  --fragment guest.gjf --copies 4 \
+  --placement-preset host-guest \
   --box-size 12 \
   --count 50 \
   --seed 1 \
