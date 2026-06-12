@@ -53,5 +53,11 @@ custom automation, tests, wrappers, and debugging.
   structure and TOML vocabulary plan.
 - [Release Notes](releases/v0.4.0-alpha.1.md): current prerelease notes.
 
+## GitHub Wiki
+
+The GitHub Wiki is an English-first public front door. Its Chinese page is a
+translation of the English wiki manual, while these repository docs remain the
+canonical versioned source.
+
 Historical or developer-heavy material stays available, but it should not be
 the first path for new users.

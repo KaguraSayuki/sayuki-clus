@@ -1,18 +1,42 @@
 # SayukiClus Manual
 
-This manual is the user-facing entry point for SayukiClus. It teaches the
-normal production workflow first, then explains the concepts and reference
-surfaces needed to customize it.
+SayukiClus is a workflow coordinator for conformer and cluster calculations.
+It does not try to become a quantum chemistry program, a force-field engine, or
+a machine-learning potential runtime. Instead, it gives those programs a
+repeatable operating system: file conventions, project stages, resource
+planning, scheduler submission, result collection, provenance, and final
+ensemble cleanup.
 
-SayukiClus does not replace xTB, CREST, ORCA, Gaussian, MOPAC, Open Babel,
-ASE, MAPLE, or Shermo. It coordinates those programs: it prepares per-frame
-work directories, runs or submits jobs, collects XYZ ensembles, writes
-provenance labels, and performs CREGEN-like sorting or thermochemistry
-post-processing.
+This manual follows the style of mature scientific software manuals: it starts
+with a runnable quickstart, then explains the ideas that make the commands
+meaningful, then describes the major calculation elements, workflows, and
+reference surfaces. The goal is not only to show what to type, but to explain
+why each layer exists and how to decide which layer to use.
 
-## 1. Quick Start
+## 1. Quickstart Guide
 
-Install a release binary on a Linux server:
+### 1.1. What SayukiClus Is For
+
+SayukiClus is for workflows where a single molecule, cluster, host-guest
+system, or generated ensemble becomes many candidate structures, those
+structures are evaluated by external programs, and the final ensemble is
+filtered and ranked.
+
+The practical loop is:
+
+```text
+input.xyz -> candidates -> frame jobs -> isomers.xyz -> cluster.xyz
+```
+
+The production project loop is:
+
+```text
+project -> check -> plan -> run/submit -> collect -> retry if needed -> final
+```
+
+### 1.2. Installation
+
+Release binaries are intended for Linux servers that do not have Rust:
 
 ```bash
 gh auth login
@@ -20,22 +44,31 @@ scripts/install-release.sh latest --prefix ~/.local --force
 sayukiclus --version
 ```
 
-Create a standard Gaussian/ORCA production project:
+Developers can build from source:
 
 ```bash
-sayukiclus new dopamine-job
-cd dopamine-job
+cargo test
+cargo run -- --help
+```
+
+### 1.3. First Production Project
+
+Create a standard Gaussian/ORCA project:
+
+```bash
+sayukiclus new molecule-job
+cd molecule-job
 cp /path/to/input.xyz input.xyz
 ```
 
-Edit the native input templates before production:
+Edit the native program inputs before production:
 
 ```bash
 $EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
 $EDITOR templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
 ```
 
-Check and preview before spending compute time:
+Check and preview:
 
 ```bash
 sayukiclus check
@@ -43,7 +76,7 @@ sayukiclus status
 sayukiclus plan crest
 ```
 
-Run the normal production sequence:
+Run the standard route:
 
 ```bash
 sayukiclus go crest
@@ -55,7 +88,10 @@ sayukiclus final --dry-run
 sayukiclus final
 ```
 
-For a fast CREST/xTB prescreening project:
+### 1.4. Fast Prescreening Project
+
+Use the quick template when the scientific question only needs a first
+CREST/xTB prescreen:
 
 ```bash
 sayukiclus new --quick quick-job
@@ -66,92 +102,309 @@ sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
 ```
 
-## 2. Essential Concepts
+This route stops at a population-filtered xTB/CREST ensemble. It is a useful
+front end for method testing or for reducing an ensemble before more expensive
+calculations.
 
-### Project Directory
+## 2. Design Philosophy
 
-A production project is an ordinary directory. It contains the input molecule,
-stage task files, native program templates, work directories, logs, and final
-outputs. You can move or archive the whole directory as one reproducible task.
+### 2.1. Separation Of Scientific Layers
 
-The generated standard project has three layers:
+SayukiClus separates workflow orchestration from scientific model definition.
+This boundary is deliberate:
 
-| Layer | File or directory | Purpose |
+- SayukiClus owns project layout, stage order, resources, scheduler state,
+  frame execution, collection, metadata, and ensemble filtering.
+- External programs own the scientific model: methods, basis sets, SCF details,
+  force fields, ML models, solvation models, and program-specific convergence
+  behavior.
+- Native input templates stay native. Gaussian routes belong in `.gjf`, ORCA
+  blocks belong in `.inp`, CREST 3 inputs belong in CREST TOML, and xTB details
+  belong in xcontrol or xTB arguments when they are too program-specific.
+
+This is why SayukiClus TOML should read like task orchestration rather than a
+complete replacement for each backend's manual.
+
+### 2.2. Config-First, Production-Command First
+
+The durable state is the project directory and its TOML files. The short
+production commands operate that state:
+
+| Command | Design role |
+| --- | --- |
+| `new` | Start from a known project shape instead of a long command. |
+| `check` | Fail early before spending queue time. |
+| `status` | Show what stages or failed frames exist. |
+| `plan` | Convert configuration into a readable dry-run. |
+| `go` | Run a local stage after the plan looks right. |
+| `submit` | Hand a scheduler-backed stage to Slurm/PBS. |
+| `collect` | Gather scheduler results when external jobs finish. |
+| `retry` | Recover only failed frames. |
+| `final` | Execute the standard free-energy cleanup chain. |
+
+Lower-level commands such as `workflow`, `run`, `sample`, `isostat`, `thermo`,
+`project`, `stage`, and `doctor` are still public. They are the building blocks
+used by tests, wrappers, debugging sessions, and custom automation.
+
+### 2.3. Thin Adapters Instead Of Hidden Chemistry
+
+Backend adapters are intentionally thin. Each adapter answers the same
+operational questions:
+
+1. What input file should be written for this frame?
+2. What command should run?
+3. What output geometry should be collected?
+4. What energy, if any, should be parsed?
+5. What makes the frame successful or failed?
+6. What metadata should be written into the XYZ comment?
+
+This common lifecycle makes xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, and
+MAPLE behave predictably inside one ensemble workflow without pretending that
+the scientific methods are interchangeable.
+
+## 3. Essential Workflow Elements
+
+### 3.1. Projects, Stages, And Task Files
+
+A production project has three layers:
+
+| Layer | Example | Meaning |
 | --- | --- | --- |
-| Project index | `sayuki.project.toml` | Names each stage and points to its task file. |
-| Stage task files | `00-*.toml`, `01-*.toml`, ... | SayukiClus orchestration: inputs, outputs, resources, scheduler behavior, and post-processing. |
-| Native templates | `templates/*` | Program-specific chemistry input such as CREST TOML, xTB xcontrol, Gaussian `.gjf`, and ORCA `.inp`. |
+| Project index | `sayuki.project.toml` | Names stages and points to task files. |
+| Stage task file | `01-gaussian-optfreq.toml` | Describes one operation: source, inputs, outputs, resources, scheduler behavior. |
+| Native backend input | `templates/gaussian-pbe0-631gdp-dcm.gjf` | Describes the chemistry in the backend's own language. |
 
-### Default File Names
+The project index is intentionally small:
 
-SayukiClus keeps Molclus-like names where they are useful:
+```toml
+[stage.gaussian-optfreq]
+order = 1
+command = "workflow"
+config = "01-gaussian-optfreq.toml"
+scheduler = "slurm"
+summary = "Gaussian optfreq for selected conformers"
+```
 
-| File | Meaning |
+The stage file owns operational detail; the native template owns method detail.
+
+### 3.2. File Model
+
+SayukiClus uses stable file names so stages can be chained and inspected:
+
+| File | Role |
 | --- | --- |
-| `input.xyz` | Single input structure for sampling or generated projects. |
-| `traj.xyz` | Candidate structures for per-frame optimization. |
-| `sampled.xyz` | Structures collected from a sampling engine. |
-| `isomers.xyz` | Per-frame optimized or evaluated ensemble. |
-| `cluster.xyz` | Final sorted and filtered ensemble. |
-| `.sayukiclus/` | Work directories, frame logs, manifests, scheduler state, and intermediate files. |
+| `input.xyz` | A single starting structure for sampling or project templates. |
+| `traj.xyz` | Candidate structures for per-frame `run`. |
+| `sampled.xyz` | Structures collected from `sample`. |
+| `isomers.xyz` | Evaluated or optimized ensemble collected from `run`. |
+| `cluster.xyz` | Filtered, sorted final ensemble from `isostat`. |
+| `.sayukiclus/` | Work directories, logs, manifests, scheduler state, and frame status. |
 
-### Production Commands
+XYZ comments carry metadata such as energies, source frame numbers,
+thermochemistry keys, standard-state corrections, and sampling provenance. The
+comment line is the lightweight data layer that lets later stages align frames
+without needing a database.
 
-Use these commands during normal work:
+### 3.3. Resources
 
-| Command | Meaning |
-| --- | --- |
-| `new` | Create a production project. |
-| `check` | Strict preflight for project or task file. |
-| `status` | List project stages or show failed frames for a stage. |
-| `plan` | Dry-run a stage or task file. |
-| `go` | Run a local stage or task file. |
-| `submit` | Submit a scheduler-backed stage. |
-| `collect` | Collect a submitted stage after jobs finish. |
-| `retry` | Rerun failed frames for a stage. |
-| `final` | Run the standard final free-energy cleanup chain. |
+The `[resources]` section expresses user intent:
 
-The lower-level commands still exist, but they are mostly for development,
-testing, wrappers, and custom automation: `project`, `stage`, `workflow`,
-`doctor`, `init`, `recipe`, `script`, `generate`, `run`, `sample`, `isostat`,
-`thermo`, and `inspect`.
-
-### Durable State
-
-Do not preserve a long shell command as the main record of a production task.
-Use TOML files as durable state, then use command-line flags only for temporary
-overrides.
-
-## 3. Installation
-
-Release binaries are intended for Linux servers without Rust:
-
-```bash
-scripts/install-release.sh latest --prefix ~/.local --force
+```toml
+[resources]
+jobs = 8
+cores_per_job = 4
+max_queue_jobs = 16
+memory_per_job = "8G"
+walltime = "02:00:00"
 ```
 
-For private repositories, authenticate with either `gh` or `GH_TOKEN`:
+For backends with different needs, override the default:
 
-```bash
-gh auth login
-# or
-export GH_TOKEN=...
+```toml
+[resources.gaussian]
+jobs = 2
+cores_per_job = 8
+memory_per_job = "24G"
+walltime = "12:00:00"
 ```
 
-Developers can build from source:
+SayukiClus maps this intent onto local concurrency, backend parallelism, and
+Slurm/PBS task resources. If a backend-native key conflicts with
+`[resources]`, SayukiClus reports an error instead of silently choosing one.
 
-```bash
-cargo test
-cargo run -- --help
+### 3.4. Scheduler Model
+
+Scheduler scripts are not chemistry scripts. They prepare the queue job and
+call `sayukiclus run-worker`; the backend adapter still creates input files,
+runs the external program, and parses outputs.
+
+This design keeps resume, retry, and collect semantics consistent:
+
+```text
+submit -> scheduler array -> run-worker per frame -> status files -> collect
 ```
 
-Release packaging details live in [Packaging And Server Installation](packaging.md).
+The user-facing consequence is simple: after submitting a scheduler stage, run
+`collect` when the queue jobs finish. If only some frames failed, run `retry`
+and then `collect` again.
 
-## 4. Production Workflows
+## 4. Calculation Elements
 
-### Quick CREST/xTB Prescreening
+### 4.1. Candidate Generation
 
-Use this when you need a cheap first conformer set or a quick sanity check.
+Candidate generation is about producing plausible starting structures before
+expensive chemistry.
+
+`generate gentor` is torsion-oriented. It rotates around user-provided or
+auto-detected rotatable bonds, rejects collisions, and can deduplicate using
+distance fingerprints. It is useful when conformer diversity is mostly
+torsional.
+
+Example:
+
+```bash
+sayukiclus generate gentor \
+  -i input.xyz \
+  -o traj.xyz \
+  --auto-torsions \
+  --rotor-mode chemical \
+  --count 24 \
+  --seed 1 \
+  --dedup-thresh 0.05 \
+  --report gentor-report.txt
+```
+
+`generate genmer` is fragment-oriented. It places rigid fragments into boxes or
+regions, applies host/guest and pair-distance constraints, and uses
+deduplication modes to avoid repeated assembly topologies.
+
+Example:
+
+```bash
+sayukiclus generate genmer \
+  --fragment host.xyz \
+  --fragment guest.xyz \
+  --copies 1,4 \
+  --fixed-fragment 1 \
+  --box-size 12 \
+  --count 50 \
+  --seed 1 \
+  -o traj.xyz \
+  --report genmer-report.txt
+```
+
+The generators are intentionally lighter than SMARTS/RDKit-level chemistry.
+Their job is deterministic seed preparation, not complete chemical perception.
+
+### 4.2. Sampling
+
+Sampling starts from one structure and asks an external sampler to create an
+ensemble. CREST is the standard sampler; ASE-MD is the bridge for user-owned
+Python sampling scripts.
+
+Sampling differs from `run`:
+
+- `sample` has one input structure and one sample work directory.
+- `run` has many input frames and one work directory per frame.
+
+Use sampling when the ensemble is created by the external program. Use `run`
+when the ensemble already exists and each frame should be optimized or
+evaluated.
+
+### 4.3. Per-Frame Runs
+
+`run` turns `traj.xyz` into many independent frame jobs. For each frame,
+SayukiClus writes `input.xyz`, runs the backend command, parses status and
+energy, and collects a result geometry.
+
+The core invariant is frame independence. This makes local parallelism,
+Slurm/PBS arrays, resume, retry, and append behavior possible.
+
+### 4.4. Ensemble Filtering With Isostat
+
+`isostat` is the CREGEN-like ensemble cleanup stage. It reads a multi-frame XYZ
+and selects representatives using energy and geometry criteria. It can also
+apply energy windows, RMSD filters, rotational-constant checks, topology
+filters, Boltzmann thresholds, atom-subset RMSD, PCA reporting, and report
+files.
+
+The most important choice is the energy key. Early stages often use `E`.
+Free-energy stages should use `G`:
+
+```bash
+sayukiclus isostat \
+  -i outputs/isomers.final-free-energy.xyz \
+  -o outputs/cluster.final-free-energy.xyz \
+  --energy-key G \
+  --report outputs/isostat.final-free-energy.txt
+```
+
+### 4.5. Thermochemistry
+
+`thermo` writes thermochemistry metadata back into XYZ comments. It supports a
+first independent ORCA/Gaussian RRHO/qRRHO subset, high-level single-point plus
+frequency-correction combination, external table import, and Boltzmann ensemble
+summaries.
+
+The standard free-energy design is:
+
+```text
+Gaussian opt/freq geometry and correction
+ORCA high-level single-point energy
+thermo combine -> G labels
+isostat --energy-key G
+```
+
+This is not full Shermo parity. It is a practical write-back path for the
+supported ORCA/Gaussian route.
+
+## 5. Backend Concepts
+
+### 5.1. xTB
+
+xTB is the cheap optimization and prescreening workhorse. The adapter runs
+`xtb input.xyz --opt`, collects `xtbopt.xyz`, and parses `TOTAL ENERGY`.
+
+Use it before expensive methods, not as the final answer unless your method
+choice says semiempirical ranking is sufficient.
+
+### 5.2. CREST
+
+CREST is exposed through `sample`, not as a `run` backend. It owns conformer or
+rotamer generation; SayukiClus owns setup, collection, and downstream sorting.
+
+The key design point is that CREST creates the ensemble. SayukiClus then
+normalizes that ensemble into files later stages can read.
+
+### 5.3. Gaussian And ORCA
+
+Gaussian and ORCA are the standard production quantum chemistry backends. In
+the standard route, Gaussian supplies opt/freq geometries and frequency
+corrections, while ORCA supplies high-level single-point energies. The final
+ranking is based on the combined free energy.
+
+Keep scientific method detail in `.gjf` and `.inp` templates. Keep resources,
+paths, collection behavior, and scheduler settings in SayukiClus TOML.
+
+### 5.4. MOPAC And Open Babel
+
+MOPAC is for semiempirical compatibility. Open Babel is for conversion,
+hydrogen handling, 3D generation, and force-field preoptimization. They are
+useful preparation or compatibility tools, but should not be confused with the
+Gaussian/ORCA free-energy route.
+
+### 5.5. ASE And MAPLE
+
+ASE is a bridge: user Python code owns calculator setup, model loading, and
+device choice. SayukiClus supplies environment variables and collects the
+result.
+
+MAPLE is a CLI adapter for single-point, optimization, and frequency tasks.
+TS, IRC, scan, and NEB are not supported or planned SayukiClus MAPLE targets.
+
+## 6. Production Workflows
+
+### 6.1. Fast Prescreen
 
 ```bash
 sayukiclus new --quick quick-job
@@ -162,24 +415,16 @@ sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
 ```
 
-Expected main output:
+Expected output:
 
 ```text
 outputs/cluster.crest-pop5.xyz
 ```
 
-This route stops before Gaussian or ORCA. It is useful for input cleanup,
-method scouting, and rough population filtering.
+Interpretation: this is a reduced, cheaply evaluated ensemble. It is a good
+screening result and a useful input for more expensive stages.
 
-### Standard Gaussian/ORCA Route
-
-Use this when you want a production-style route:
-
-1. CREST/GFN2-xTB sampling and population cleanup.
-2. Gaussian `Opt Freq` on selected conformers.
-3. ORCA high-level single points on Gaussian geometries.
-4. `thermo combine` to add Gaussian frequency corrections to ORCA energies.
-5. Final `isostat` using `G`.
+### 6.2. Standard Gaussian/ORCA Route
 
 ```bash
 sayukiclus new molecule-job
@@ -196,7 +441,7 @@ sayukiclus final --dry-run
 sayukiclus final
 ```
 
-Important outputs:
+Expected outputs:
 
 ```text
 outputs/cluster.crest-pop5.xyz
@@ -206,17 +451,12 @@ outputs/isomers.final-free-energy.xyz
 outputs/cluster.final-free-energy.xyz
 ```
 
-### Scheduler Submission And Recovery
+Interpretation: the final cluster is sorted by combined free energy labels,
+not only by electronic energy.
 
-Use `submit` only for stages configured with a scheduler such as Slurm or PBS.
-After the scheduler reports completion, run `collect`.
+### 6.3. Failure Recovery
 
-```bash
-sayukiclus submit gaussian-optfreq
-sayukiclus collect gaussian-optfreq
-```
-
-If some frames fail:
+The recovery loop follows the frame independence model:
 
 ```bash
 sayukiclus status gaussian-optfreq
@@ -224,147 +464,40 @@ sayukiclus retry gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 ```
 
-`retry` adds the failed frame list and resumes/appends rather than rerunning the
-whole ensemble.
+If the same frame fails repeatedly, inspect that frame's `run.log` and the
+native input file generated in the frame directory.
 
-### Single Task File Mode
+## 7. Practical Recommendations
 
-For small custom tasks, use one TOML file:
+- Always run `check` and `plan` before a large job.
+- Keep method details in native templates.
+- Keep resource intent in `[resources]`.
+- Use `status`, `retry`, and `collect` rather than manually editing frame
+  directories.
+- Treat `G` as the final free-energy sorting key only after thermochemistry
+  labels have been written or imported.
+- Use one-frame tests for new Gaussian/ORCA templates before submitting a full
+  array.
+- Keep generated project files under version control when the calculation is
+  important.
 
-```bash
-sayukiclus init --template xtb
-$EDITOR sayuki.toml
-sayukiclus check --config sayuki.toml
-sayukiclus plan sayuki.toml
-sayukiclus go sayuki.toml
-```
+## 8. Troubleshooting Map
 
-This mode is convenient for method tests, but production chains are easier to
-operate as project directories.
-
-## 5. Configuration
-
-TOML files describe orchestration: paths, resources, scheduler behavior,
-collection, and post-processing. Keep detailed chemistry in native input files
-when the backend has a mature format.
-
-Common user-facing sections:
-
-| Section | User question answered |
+| Symptom | First command |
 | --- | --- |
-| `[workflow]` | What kind of stage is this and what final file should it write? |
-| `[resources]` | How many jobs, cores, memory, and queue slots should this stage request? |
-| `[scheduler]` | Should the stage run locally, submit to Slurm, or submit to PBS? |
-| `[run]` | How should each frame in `traj.xyz` be optimized or evaluated? |
-| `[sample]` | How should a single input structure be sampled into many structures? |
-| `[isostat]` | How should the ensemble be clustered, filtered, sorted, and reported? |
-| `[thermo]` | How should frequency logs or imported tables be converted into thermochemistry labels? |
-| Backend sections | Program-specific shortcuts and native template paths. |
+| Unsure what will run | `sayukiclus plan <stage>` |
+| Missing executable or bad path | `sayukiclus check` |
+| Scheduler jobs finished but no output | `sayukiclus collect <stage>` |
+| Some frames failed | `sayukiclus status <stage>` |
+| Need to rerun failed frames | `sayukiclus retry <stage>` |
+| Need backend details | read `.sayukiclus/.../frame_XXXXXX/run.log` |
 
-Example resource block:
+## 9. Reference Pages
 
-```toml
-[resources]
-jobs = 8
-cores_per_job = 4
-max_queue_jobs = 16
-memory_per_job = "8G"
-walltime = "02:00:00"
-
-[resources.gaussian]
-jobs = 2
-cores_per_job = 8
-memory_per_job = "24G"
-walltime = "12:00:00"
-```
-
-`[resources]` is the default intent. Backend-specific resource sections
-override it for the active program. Backend-native keys are still accepted as
-advanced compatibility controls, but new docs should prefer readable resource
-intent first.
-
-See [Configuration](config.en.md) for the full configuration reference.
-
-## 6. Backends
-
-| Need | Use |
-| --- | --- |
-| Cheap geometry cleanup | xTB |
-| Established conformer sampling | CREST through `sample` |
-| Production DFT, frequencies, or single points | Gaussian and ORCA |
-| Semiempirical legacy compatibility | MOPAC |
-| Format cleanup and force-field preoptimization | Open Babel |
-| User-owned Python calculators | ASE bridge or ASE-MD |
-| MAPLE CLI single-point, optimization, or frequency checks | MAPLE |
-
-SayukiClus adapters own file preparation, command construction, energy parsing,
-and result collection. The external program still owns the scientific method.
-
-See [Backend Guide](backends.en.md) for backend behavior and limits.
-
-## 7. Generators
-
-`generate gentor` creates torsion-based starting conformers. Use explicit
-torsions when you know the rotors, or `--auto-torsions --rotor-mode chemical`
-for first-pass automatic rotor perception.
-
-`generate genmer` assembles rigid fragment copies into cluster or multimer
-seeds. It supports deterministic random placement, fixed host fragments,
-host/guest distance windows, pair constraints, quotas, and deduplication modes.
-
-Generators do not run chemistry programs. They write candidate `traj.xyz`
-files for later `run` or `workflow` stages.
-
-## 8. Thermochemistry And Free Energy
-
-`thermo` provides a first independent RRHO/qRRHO subset for ORCA and Gaussian
-logs. It can:
-
-- write `G=`, `H=`, `S=`, correction, scale, and standard-state labels into XYZ
-  comments;
-- combine a high-level single-point energy with lower-level frequency
-  corrections;
-- import external CSV/TSV thermochemistry tables;
-- report Boltzmann ensemble summaries.
-
-This is not full Shermo parity. Use it for the supported ORCA/Gaussian
-write-back and final sorting path, and keep full Shermo comparisons separate
-when you need Shermo-specific behavior.
-
-## 9. Troubleshooting
-
-Before running a large job:
-
-```bash
-sayukiclus check
-sayukiclus plan <stage>
-```
-
-When a scheduler stage looks incomplete:
-
-```bash
-sayukiclus status <stage>
-sayukiclus collect <stage>
-```
-
-When frames fail:
-
-```bash
-sayukiclus status <stage>
-sayukiclus retry <stage>
-```
-
-For backend-specific failures, inspect the frame directory under `.sayukiclus/`
-and read `run.log`. See [Troubleshooting](troubleshooting.en.md) for common
-errors and fixes.
-
-## 10. Appendices
-
-- [Configuration](config.en.md): full TOML reference and compatibility notes.
-- [CLI Reference](cli-reference.en.md): complete command and option surface.
-- [Backend Guide](backends.en.md): adapter behavior and backend limits.
-- [Server Validation](server-validation.en.md): no-Rust release and real-server
-  validation procedures.
-- [Packaging](packaging.md): release archive and installer details.
-- [MLFF Roadmap](mlff-roadmap.md): ASE/MAPLE adapter direction.
-- [Molclus Gap](molclus-gap.en.md): current parity and deferred features.
+- [User Guide](user-guide.en.md)
+- [Configuration](config.en.md)
+- [Backend Guide](backends.en.md)
+- [CLI Reference](cli-reference.en.md)
+- [Troubleshooting](troubleshooting.en.md)
+- [Server Validation](server-validation.en.md)
+- [Packaging](packaging.md)

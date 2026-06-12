@@ -50,4 +50,9 @@ sayukiclus final
 - [文档重写计划](documentation-redesign-plan.md)：手册结构和 TOML 词汇计划。
 - [Release Notes](releases/v0.4.0-alpha.1.md)：当前 prerelease 说明。
 
+## GitHub Wiki
+
+GitHub Wiki 以英文为主，对应中文页只作为英文 Wiki 手册的翻译；仓库内这些文档
+仍然是随代码版本化审查的 canonical source。
+
 历史资料和开发者材料继续保留，但不再作为新用户第一路径。

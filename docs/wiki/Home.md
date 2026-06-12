@@ -1,10 +1,16 @@
 # SayukiClus Wiki
 
 SayukiClus coordinates conformer and cluster workflows around external
-chemistry programs. The normal user path is production-command first; low-level
-commands remain available for tests, wrappers, and custom automation.
+chemistry programs. The wiki is intentionally manual-like: it introduces the
+design ideas, the meaning of the workflow layers, and the practical commands.
+The English wiki is the primary version; the Chinese page is a translation.
 
-## Quick Start
+## Start Here
+
+- [User Manual](User-Manual)
+- [中文翻译](User-Manual-zh)
+
+## Quick Production Path
 
 ```bash
 sayukiclus new molecule-job
@@ -21,7 +27,7 @@ sayukiclus final --dry-run
 sayukiclus final
 ```
 
-For a quick CREST/xTB prescreen:
+Fast CREST/xTB prescreen:
 
 ```bash
 sayukiclus new --quick quick-job
@@ -32,48 +38,23 @@ sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
 ```
 
-## Wiki Pages
+## Canonical Versioned Docs
 
-- [User Manual](User-Manual)
-
-## Versioned Repository Docs
-
-The repository docs are canonical because they are reviewed with code:
+Repository docs remain canonical because they are reviewed with code:
 
 - [Manual](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/manual.en.md)
 - [Chinese Manual](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/manual.zh.md)
 - [User Guide](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/user-guide.en.md)
 - [Configuration](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/config.en.md)
-- [CLI Reference](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/cli-reference.en.md)
 - [Backend Guide](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/backends.en.md)
+- [CLI Reference](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/cli-reference.en.md)
 - [Troubleshooting](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/troubleshooting.en.md)
 
 ## Command Layers
 
-Production commands:
+Production commands: `new`, `check`, `status`, `plan`, `go`, `submit`,
+`collect`, `retry`, and `final`.
 
-- `new`
-- `check`
-- `status`
-- `plan`
-- `go`
-- `submit`
-- `collect`
-- `retry`
-- `final`
-
-Lower-level development, testing, and automation commands:
-
-- `project`
-- `stage`
-- `workflow`
-- `doctor`
-- `init`
-- `recipe`
-- `script`
-- `generate`
-- `run`
-- `sample`
-- `isostat`
-- `thermo`
-- `inspect`
+Lower-level development, testing, and automation commands: `project`, `stage`,
+`workflow`, `doctor`, `init`, `recipe`, `script`, `generate`, `run`, `sample`,
+`isostat`, `thermo`, and `inspect`.
