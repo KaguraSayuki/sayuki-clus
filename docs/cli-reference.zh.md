@@ -410,7 +410,7 @@ simple`），还是放宽包含/排除过滤规则。
 | `-i`, `--input <PATH>` | `input.xyz` | 单帧起始结构；接受 `.xyz`、`.gjf` 和内联 ORCA `.inp`。 | 使用原子顺序已经整理好的大致合理 3D 结构。 |
 | `-o`, `--output <PATH>` | `traj.xyz` | 生成的 multi-frame XYZ。 | 交给 `run`、xTB 预筛或其他 workflow 阶段。 |
 | `--torsion <A-B-C-D>`, `--torsions` | 未设置 `--auto-torsions` 时必填 | 显式 1-based torsion；可重复，也可传逗号分隔列表。 | 从 Molclus/gentor 教程或自己的化学判断列出关键转子。 |
-| `--torsion-file <PATH>`, `--rdkit-torsions` | 关闭 | 从文本文件读取显式一基扭转角；每行可写 `A-B-C-D`，`#` 后为注释。 | 配合 `examples/rdkit_gentor_torsions.py` 或其他 RDKit/SMARTS 脚本使用，不让 RDKit 变成 SayukiClus 运行依赖。 |
+| `--torsion-file <PATH>`, `--rdkit-torsions` | 关闭 | 从文本文件读取显式一基扭转角；每行可写 `A-B-C-D`，`#` 后为注释。 | 配合 `examples/rdkit_gentor_torsions.py --coordinate-input molecule.gjf` 或其他 RDKit/SMARTS 脚本使用，不让 RDKit 变成 SayukiClus 运行依赖。 |
 | `--auto-torsions`, `--auto`, `--detect-torsions` | false | 从输入几何自动识别简单非环 rotatable bond，并追加到显式 torsion 列表后。 | 快速生成种子时使用；正式生产前检查 report。 |
 | `--auto-include-bonds <A-B>`, `--include-bonds` | 关闭 | 只保留匹配的 1-based 自动 torsion 中心键。 | 先让自动识别找候选，再把生产任务限制在关键转子上。 |
 | `--auto-exclude-bonds <A-B>`, `--exclude-bonds` | 关闭 | 从自动 torsion 候选中丢弃匹配的 1-based 中心键。 | 去掉不感兴趣或容易出问题的自动识别转子。 |

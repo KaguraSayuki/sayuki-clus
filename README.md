@@ -132,7 +132,10 @@ one-based torsion file with `examples/rdkit_gentor_torsions.py` or your own
 script, then use `--torsion-file rdkit-torsions.txt` or
 `[gentor].torsion_files`. Before running the helper on a server, use
 `sayukiclus doctor --no-plan --rdkit` or add
-`--rdkit-python /path/to/python` for a Conda/virtualenv interpreter.
+`--rdkit-python /path/to/python` for a Conda/virtualenv interpreter. Pass
+`--coordinate-input molecule.gjf` to the helper when RDKit reads a different
+molecule file than SayukiClus, so the script can fail early if atom order or
+elements do not match.
 
 The longer `generate gentor` and `generate genmer` forms remain available for
 older scripts; `seed torsion` and `seed assemble` are the shorter production

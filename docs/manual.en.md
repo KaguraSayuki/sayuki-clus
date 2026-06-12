@@ -360,7 +360,9 @@ If you want RDKit or SMARTS-level rotor perception, keep it as an external
 preparation step and feed SayukiClus an explicit torsion file:
 
 ```bash
-python examples/rdkit_gentor_torsions.py molecule.sdf -o rdkit-torsions.txt
+python examples/rdkit_gentor_torsions.py molecule.sdf \
+  --coordinate-input molecule.gjf \
+  -o rdkit-torsions.txt
 sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
 ```
 
@@ -374,8 +376,9 @@ sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
 The torsion file contains one-based `A-B-C-D` labels, the same atom numbering
 used by `--torsion`. This preserves the release binary's no-RDKit dependency
 while letting RDKit own SMARTS matching in environments where it is installed.
-Make sure the molecule read by RDKit has the same atom order as the coordinate
-file passed to SayukiClus.
+When `--coordinate-input` is provided, the helper reads the SayukiClus
+coordinate file's element order from `.xyz`, Gaussian `.gjf`/`.com`, or inline
+ORCA `.inp` input and stops if it does not match the RDKit molecule.
 
 The report is part of the scientific record. It tells you which torsions were
 used, how many attempts were made, how many candidates were rejected by

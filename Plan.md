@@ -133,6 +133,9 @@ SayukiClus runtime dependency or changing the built-in auto-rotor heuristic.
   provide explicit one-based `A-B-C-D` torsions.
 - [x] Add `examples/rdkit_gentor_torsions.py` as an optional RDKit helper that
   writes SayukiClus-compatible torsion files.
+- [x] Add optional atom-order checking to the RDKit helper so users can compare
+  the RDKit molecule against the SayukiClus `.xyz` / `.gjf` / inline `.inp`
+  coordinate input before writing torsion labels.
 - [x] Preserve release portability: the Rust binary does not import RDKit,
   download models, or depend on Python for normal operation.
 - [x] Add `doctor --rdkit` / `--rdkit-python` so users can preflight the
@@ -172,6 +175,9 @@ SayukiClus runtime dependency or changing the built-in auto-rotor heuristic.
   - [x] `[gentor].torsion_files = [...]` works from config-first tasks.
   - [x] `doctor --rdkit --rdkit-python <python>` reports RDKit import success
     and fails under `--strict` when that Python cannot import RDKit.
+  - [x] `examples/rdkit_gentor_torsions.py --coordinate-input <path>` can
+    parse SayukiClus coordinate inputs and report atom-count or element-order
+    mismatches without requiring RDKit in the parser test path.
 
 ## Deferred, Not Current Blockers
 

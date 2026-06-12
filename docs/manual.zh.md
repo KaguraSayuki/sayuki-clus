@@ -319,7 +319,9 @@ sayukiclus seed torsion --config gentor.toml
 文件交给 SayukiClus：
 
 ```bash
-python examples/rdkit_gentor_torsions.py molecule.sdf -o rdkit-torsions.txt
+python examples/rdkit_gentor_torsions.py molecule.sdf \
+  --coordinate-input molecule.gjf \
+  -o rdkit-torsions.txt
 sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
 ```
 
@@ -331,8 +333,10 @@ sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
 ```
 
 扭转文件使用一基 `A-B-C-D` 标签，和 `--torsion` 的原子编号一致。这样 release
-二进制包仍然不依赖 RDKit，同时允许已安装 RDKit 的环境负责 SMARTS 匹配。需要
-确认 RDKit 读取的分子和传给 SayukiClus 的坐标文件具有相同原子顺序。
+二进制包仍然不依赖 RDKit，同时允许已安装 RDKit 的环境负责 SMARTS 匹配。提供
+`--coordinate-input` 时，辅助脚本会从 SayukiClus 使用的 `.xyz`、Gaussian
+`.gjf`/`.com` 或 ORCA 内联 `.inp` 输入中读取元素顺序，并在它和 RDKit 分子不
+一致时提前停止。
 
 报告是科学记录的一部分。它说明使用了哪些扭转角、尝试次数、多少候选因为碰撞
 或重复距离指纹被拒绝，以及每个帧对应的角度组合。
