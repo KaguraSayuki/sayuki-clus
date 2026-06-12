@@ -120,5 +120,5 @@ SayukiClus 会把这层意图映射成本地并发、后端并行和 Slurm/PBS �
 | `clean` | 预览后删除选定的帧沙箱。 |
 | `final` | 运行标准最终自由能清理链。 |
 
-`workflow`、`run`、`sample`、`isostat`、`thermo`、`generate`、`project` 和
-`stage` 等低层命令仍然可用于调试、自定义自动化和测试。
+`workflow`、`run`、`sample`、`isostat`、`thermo`、`seed` / `generate`、
+`project` 和 `stage` 等低层或构件命令仍然可用于调试、自定义自动化和测试。

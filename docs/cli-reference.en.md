@@ -12,8 +12,8 @@ tests, debugging, wrappers, and implementation checks.
 ## General Rules
 
 - `--config <PATH>` loads `sayuki.toml` first. CLI options override config.
-- Initial structure inputs for `run`, `sample`, `generate gentor`, and
-  `generate genmer` fragments may be `.xyz`, standard Gaussian/GaussView
+- Initial structure inputs for `run`, `sample`, `seed torsion`, and
+  `seed assemble` fragments may be `.xyz`, standard Gaussian/GaussView
   `.gjf` Cartesian inputs, or ORCA `.inp` files with inline `* xyz charge
   multiplicity` coordinate blocks. `isostat` and `thermo` remain XYZ-based
   post-processing commands.

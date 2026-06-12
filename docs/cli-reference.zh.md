@@ -11,9 +11,9 @@ wrapper 和实现检查。
 
 - `--config <PATH>` 会先读取 `sayuki.toml`，然后再应用 CLI 参数；CLI 总是覆盖
   配置。
-- `run`、`sample`、`generate gentor` 和 `generate genmer` 片段的初始结构输入
-  可以是 XYZ 文件、标准 Gaussian/GaussView 笛卡尔坐标输入文件(`.gjf`)，或含
-  内联 `* xyz charge multiplicity` 坐标块的 ORCA 输入文件(`.inp`)。
+- `run`、`sample`、`seed torsion` 和 `seed assemble` 片段的初始结构输入
+  可以是 XYZ 文件、标准 Gaussian/GaussView 笛卡尔坐标输入文件（`.gjf`），或含
+  内联 `* xyz charge multiplicity` 坐标块的 ORCA 输入文件（`.inp`）。
   `isostat` 和 `thermo` 仍然是基于 XYZ 产物的后处理命令。
 - 配置优先入口可以帮助补齐缺失的初始输入。如果 `[run].input`、
   `[sample].input` 或 `[gentor].input` 缺失，或仍指向不存在的模板默认文件，

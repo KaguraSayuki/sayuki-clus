@@ -20,9 +20,10 @@ The design goal is controlled diversity:
 Generated candidates are hypotheses, not final structures. The chemical
 question belongs to xTB, CREST, ORCA, Gaussian, MAPLE, ASE, or another backend.
 
-## `gentor`: Torsion Seeds
+## `seed torsion`: Torsion Seeds
 
-`generate gentor` is for molecules whose conformer diversity is mostly
+`seed torsion` is the production-friendly form of `generate gentor`. It is for
+molecules whose conformer diversity is mostly
 torsional. It starts from one supported coordinate frame and rotates selected
 central bonds. The input can be XYZ, a Gaussian/GaussView `.gjf`, or an ORCA
 `.inp` file with inline `* xyz charge multiplicity` coordinates.
@@ -94,11 +95,12 @@ the command still writes a zero-frame diagnostic report. This is usually the
 fastest way to see whether the dominant problem is collision, host/guest
 distance, pair windows, region occupancy, quota, or deduplication.
 
-## `genmer`: Rigid-Fragment Assembly
+## `seed assemble`: Rigid-Fragment Assembly
 
-`generate genmer` is for clusters, multimers, host-guest systems, and surface
-or scaffold placement. It treats each fragment as a rigid body and places
-copies by deterministic random rotations and translations.
+`seed assemble` is the production-friendly form of `generate genmer`. It is for
+clusters, multimers, host-guest systems, and surface or scaffold placement. It
+treats each fragment as a rigid body and places copies by deterministic random
+rotations and translations.
 
 Algorithm:
 

@@ -130,6 +130,6 @@ Production commands are short because they operate project state:
 | `clean` | Remove selected frame sandboxes after preview. |
 | `final` | Run the standard final free-energy cleanup chain. |
 
-Lower-level commands such as `workflow`, `run`, `sample`, `isostat`, `thermo`,
-`generate`, `project`, and `stage` remain available for debugging, custom
-automation, and tests.
+Lower-level and building-block commands such as `workflow`, `run`, `sample`,
+`isostat`, `thermo`, `seed` / `generate`, `project`, and `stage` remain
+available for debugging, custom automation, and tests.

@@ -143,7 +143,9 @@ cheap to reject. The chemical question, whether a candidate is a real minimum,
 belongs to later xTB, CREST, ORCA, Gaussian, MAPLE, ASE, or other backend
 stages.
 
-`generate gentor` prepares torsion-based candidates. Its algorithm is:
+`seed torsion` prepares torsion-based candidates. It is the
+production-friendly spelling of `generate gentor`, which remains accepted for
+older scripts. Its algorithm is:
 
 1. Read one input frame.
 2. Resolve explicit 1-based torsions and/or automatic torsions.
@@ -188,8 +190,9 @@ rotors or starting geometry create close contacts. Many
 `rejected_geometry_duplicate` attempts mean the distance-fingerprint dedup
 threshold is pruning candidates aggressively.
 
-`generate genmer` assembles rigid fragments into clusters or host-guest
-starting structures. Its algorithm is:
+`seed assemble` assembles rigid fragments into clusters or host-guest starting
+structures. It is the production-friendly spelling of `generate genmer`, which
+remains accepted for older scripts. Its algorithm is:
 
 1. Read single-frame fragment files in XYZ, Gaussian/GaussView, or inline ORCA input format.
 2. Expand fragment types by copy counts.

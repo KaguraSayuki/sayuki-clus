@@ -46,15 +46,16 @@ report = "outputs/gentor-report.txt"
 sayukiclus seed torsion --config gentor.toml
 ```
 
-`generate gentor` also accepts explicit 1-based torsion lists such as
+`seed torsion` also accepts explicit 1-based torsion lists such as
 `--torsion 1-2-3-4`. It writes `traj.xyz` for `run` or
 `workflow --source run`; `--dedup-thresh` can reject obvious distance-fingerprint
 duplicates before expensive optimization. `--rotor-mode chemical` skips short,
 acyl-hetero C(=O)-N/O/S, and simple conjugated central bonds during automatic
 torsion detection. Auto torsion filters can include/exclude central bonds directly, or
 central bonds that match light element patterns such as `C-N` / `C-*`, or
-central bonds that touch selected atoms. `generate genmer` can assemble first
-rigid-fragment cluster seeds:
+central bonds that touch selected atoms. `seed assemble` can assemble first
+rigid-fragment cluster seeds; `generate gentor` and `generate genmer` remain
+accepted compatibility spellings:
 
 ```toml
 [genmer]

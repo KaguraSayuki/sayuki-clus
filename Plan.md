@@ -102,6 +102,8 @@ without turning SayukiClus into a full cheminformatics toolkit.
   - [x] Make `seed torsion` / `seed assemble` work as project stage commands,
     including stage dispatch, project doctor, status output, and config-first
     input resolution.
+  - [x] Align README, Manual, CLI reference, and Wiki wording around
+    `seed torsion` / `seed assemble` as the recommended production spellings.
   - [x] Add config-first examples for common torsion scan and host/guest
     assembly tasks.
   - [x] Keep long expert flags available, but group them in docs by intent:

@@ -298,9 +298,10 @@ generator's question is narrower: "does this candidate cover a meaningful part
 of the starting-structure space without violating the simplest geometric
 rules?"
 
-#### 4.1.1. `gentor`: torsion seeds
+#### 4.1.1. `seed torsion`: torsion seeds
 
-`generate gentor` is for molecules whose conformer diversity is mostly
+`seed torsion` is the production-friendly form of `generate gentor`. It is for
+molecules whose conformer diversity is mostly
 torsional. It starts from one supported coordinate frame and builds candidate
 conformers by rotating around selected central bonds. The input can be XYZ, a
 Gaussian/GaussView `.gjf`, or an ORCA `.inp` file with inline `* xyz charge
@@ -388,9 +389,10 @@ does not prove that every chemical rotor is correct, and it does not know
 whether an angle is energetically favorable. Use explicit torsions when the
 chemistry matters more than heuristic automatic detection.
 
-#### 4.1.2. `genmer`: rigid-fragment assembly
+#### 4.1.2. `seed assemble`: rigid-fragment assembly
 
-`generate genmer` is for cluster, multimer, and host-guest starting structures.
+`seed assemble` is the production-friendly form of `generate genmer`. It is for
+cluster, multimer, and host-guest starting structures.
 It treats each fragment as a rigid body, then places copies with deterministic
 random rotations and translations. The point is to create physically plausible
 assembly seeds, not to solve docking or optimize binding.

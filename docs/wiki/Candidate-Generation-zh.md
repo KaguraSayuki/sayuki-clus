@@ -18,12 +18,12 @@
 生成的候选结构只是计算假设，不是最终结构。化学判断属于 xTB、CREST、ORCA、
 Gaussian、MAPLE、ASE 或其他后端。
 
-## `gentor`：扭转角种子
+## `seed torsion`：扭转角种子
 
-扭转生成命令（`generate gentor`）适合构象差异主要来自扭转角的分子。它从一个
-受支持的坐标帧开始，围绕选定中心键旋转。输入可以是 XYZ 文件、Gaussian/GaussView
-输入文件（`.gjf`），或含内联 `* xyz charge multiplicity` 坐标块的 ORCA 输入文
-件（`.inp`）。
+扭转种子命令（`seed torsion`）是 `generate gentor` 的生产友好写法，适合构象
+差异主要来自扭转角的分子。它从一个受支持的坐标帧开始，围绕选定中心键旋转。
+输入可以是 XYZ 文件、Gaussian/GaussView 输入文件（`.gjf`），或含内联
+`* xyz charge multiplicity` 坐标块的 ORCA 输入文件（`.inp`）。
 
 算法：
 
@@ -68,7 +68,7 @@ chemical`）。
 | 字段 | 含义 |
 | --- | --- |
 | `torsions` | 使用了哪些中心键和端点原子。 |
-| `auto_rotor_decisions` | 每个自动中心键候选、接受/拒绝状态、原因标签，以及存在时选出的扭转角（torsion）。 |
+| `auto_rotor_decisions` | 每个自动中心键候选、接受或拒绝状态、原因标签，以及存在时选出的扭转角。 |
 | `attempts` | 尝试了多少候选角度组合。 |
 | `rejected_collision` | 因近距离接触被拒绝的候选数。 |
 | `rejected_duplicate` | 重复角度签名。 |
@@ -86,10 +86,11 @@ chemical`）。
 诊断报告。它通常是最快判断主导问题的入口：碰撞、主客体距离、片段对窗口、区
 域占据、配额或去重。
 
-## `genmer`：刚体片段装配
+## `seed assemble`：刚体片段装配
 
-片段装配命令（`generate genmer`）适合团簇、多聚体、主客体体系，以及表面或骨
-架附近的放置。它把每个片段当作刚体，用确定性随机旋转和平移放置副本。
+片段装配命令（`seed assemble`）是 `generate genmer` 的生产友好写法，适合团簇、
+多聚体、主客体体系，以及表面或骨架附近的放置。它把每个片段当作刚体，用确定
+性随机旋转和平移放置副本。
 
 算法：
 
