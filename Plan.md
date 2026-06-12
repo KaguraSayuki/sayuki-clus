@@ -208,9 +208,13 @@ instead of developer notes. Use ORCA's manual structure as the reference style:
 start with a quickstart, then explain essential calculation elements, then
 walk through workflows, advanced controls, troubleshooting, and appendices.
 
-- [ ] Publish a GitHub Wiki home page that points users to the production quick
-  start and current release docs.
-- [ ] Add an ORCA-style documentation rewrite plan to the repository.
+- [x] Add an ORCA-style documentation rewrite plan to the repository.
+- [x] Add a versioned GitHub Wiki `Home.md` source under `docs/wiki/`.
+- [ ] Publish the GitHub Wiki home page that points users to the production
+  quick start and current release docs.
+  - [ ] Blocked on GitHub-side wiki repository initialization: `gh repo view`
+    reports `hasWikiEnabled=true` and `viewerPermission=ADMIN`, but both SSH
+    and HTTPS `.wiki.git` remotes return `Repository not found`.
 - [ ] Rewrite the first user-facing docs around:
   - Quick Start.
   - Installation.

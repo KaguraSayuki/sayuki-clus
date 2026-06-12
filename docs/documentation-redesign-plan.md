@@ -113,6 +113,13 @@ them in place. Instead:
 - Keep canonical versioned docs in this repository so doc changes can be
   reviewed with code.
 
+Status on 2026-06-12: the source page exists at `docs/wiki/Home.md`. GitHub
+reports the repository wiki is enabled and the current account has admin
+permission, but both SSH and HTTPS pushes to
+`KaguraSayuki/sayuki-clus.wiki.git` return `Repository not found`. The likely
+next step is to create the first wiki page through GitHub's web UI so GitHub
+initializes the wiki git repository, then push this `Home.md`.
+
 ## Alpha2 Acceptance
 
 - Production commands are available and tested.
