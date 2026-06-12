@@ -1,0 +1,66 @@
+use std::process::Command;
+
+fn bin() -> &'static str {
+    env!("CARGO_BIN_EXE_sayukiclus")
+}
+
+#[test]
+fn cli_top_help_points_to_config_first_flow() {
+    let output = Command::new(bin()).arg("--help").output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("QUICK START"));
+    assert!(stdout.contains("sayukiclus init --template xtb"));
+    assert!(stdout.contains("sayukiclus workflow --config sayuki.toml --dry-run"));
+    assert!(stdout.contains("COMMON COMMANDS"));
+    assert!(stdout.contains("BUILDING BLOCKS"));
+}
+
+#[test]
+fn cli_workflow_help_is_compact_but_help_all_keeps_advanced_options() {
+    let compact = Command::new(bin())
+        .args(["workflow", "--help"])
+        .output()
+        .unwrap();
+    assert!(compact.status.success());
+    let stdout = String::from_utf8_lossy(&compact.stdout);
+    assert!(stdout.contains("RECOMMENDED FLOW"));
+    assert!(stdout.contains("--help-all"));
+    assert!(!stdout.contains("SAMPLE SOURCE OPTIONS"));
+    assert!(!stdout.contains("RUN SCHEDULER OPTIONS"));
+
+    let full = Command::new(bin())
+        .args(["workflow", "--help-all"])
+        .output()
+        .unwrap();
+    assert!(full.status.success());
+    let stdout = String::from_utf8_lossy(&full.stdout);
+    assert!(stdout.contains("SAMPLE SOURCE OPTIONS"));
+    assert!(stdout.contains("RUN SCHEDULER OPTIONS"));
+    assert!(stdout.contains("THERMO SCALE OPTIONS"));
+    assert!(stdout.contains("--xtb-*"));
+    assert!(!stdout.contains("Harmonic frequency scale factor"));
+}
+
+#[test]
+fn cli_run_help_is_compact_but_help_all_keeps_backend_options() {
+    let compact = Command::new(bin())
+        .args(["run", "--help"])
+        .output()
+        .unwrap();
+    assert!(compact.status.success());
+    let stdout = String::from_utf8_lossy(&compact.stdout);
+    assert!(stdout.contains("per-frame execution building block"));
+    assert!(stdout.contains("--help-all"));
+    assert!(!stdout.contains("--xtb-bin"));
+    assert!(!stdout.contains("OPEN BABEL PRESET OPTIONS"));
+
+    let full = Command::new(bin())
+        .args(["run", "--help-all"])
+        .output()
+        .unwrap();
+    assert!(full.status.success());
+    let stdout = String::from_utf8_lossy(&full.stdout);
+    assert!(stdout.contains("--xtb-bin"));
+    assert!(stdout.contains("OPEN BABEL PRESET OPTIONS"));
+}

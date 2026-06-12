@@ -1,4 +1,4 @@
-use crate::cli::help::print_run_help;
+use crate::cli::help::{print_run_help, print_run_help_all};
 use crate::cli::output::print_run_batch_result;
 use crate::cli::parse::{
     load_config_arg, parse_backend, parse_energy_unit, parse_i32, parse_usize, parse_value,
@@ -30,6 +30,10 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 print_run_help();
+                std::process::exit(0);
+            }
+            "--help-all" => {
+                print_run_help_all();
                 std::process::exit(0);
             }
             "--config" => {

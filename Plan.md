@@ -1,6 +1,6 @@
 # SayukiClus Active Plan
 
-Updated: 2026-06-11.
+Updated: 2026-06-12.
 
 This file is the current decision source for active development after
 `v0.4.0-alpha.1`. The completed v0.4 alpha roadmap was archived to
@@ -8,13 +8,14 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Prepare the codebase for maintainable post-alpha development without changing
-user-facing CLI behavior, config formats, default file names, or workflow
-semantics.
+Prepare the codebase for maintainable post-alpha development while keeping the
+config-first workflow approachable for new users.
 
-The immediate priority is a large internal refactor in small, reversible
-commits. New feature work should wait until the CLI, generator, config, and
-test layout are easier to maintain.
+The large internal refactor is complete. The immediate priority is now small UX
+polish and release-readiness cleanup: make the recommended `init -> workflow
+--dry-run -> workflow` path obvious, keep expert options discoverable without
+overwhelming default help, and preserve config formats, default file names, and
+workflow semantics.
 
 ## Refactor Rules
 
@@ -157,6 +158,20 @@ cargo test
   test fixtures.
 - [x] Keep archived roadmaps under `docs/archive/`; do not let historical
   completed checklists grow back into the active `Plan.md`.
+
+## Phase U1: CLI Help Usability
+
+Goal: make the command line friendlier without changing behavior.
+
+- [x] Add a top-level quick-start path and group commands into common commands,
+  building blocks, and tools.
+- [x] Make `workflow --help` compact and config-first, with `workflow
+  --help-all` retaining the full source/backend/scheduler option matrix.
+- [x] Make `run --help` compact for the per-frame debugging path, with
+  `run --help-all` retaining full backend and scheduler options.
+- [x] Add CLI help regression tests so future parser or help refactors do not
+  accidentally re-expand the default help output.
+- [x] Document `--help-all` in the bilingual CLI reference.
 
 ## Deferred, Not Current Blockers
 

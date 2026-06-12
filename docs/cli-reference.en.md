@@ -29,11 +29,12 @@ CLI flags for temporary overrides, smoke tests, debugging, and wrapper scripts.
 
 ## Command Map
 
-Top-level options:
+Top-level and common help options:
 
 | Option | Meaning |
 | --- | --- |
 | `-h`, `--help` | Show command help. Subcommands also accept it. |
+| `--help-all` | Show the full advanced option list for commands that keep compact default help, currently `run` and `workflow`. |
 | `--version` | Print the SayukiClus version. |
 
 | Command | Main purpose | Typical input | Typical output | Use when |

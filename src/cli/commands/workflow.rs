@@ -1,4 +1,4 @@
-use crate::cli::help::print_workflow_help;
+use crate::cli::help::{print_workflow_help, print_workflow_help_all};
 use crate::cli::output::{
     print_isostat_plan, print_run_batch_result, print_sample_split_outputs, write_optional_report,
 };
@@ -103,6 +103,10 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
         match args[index].as_str() {
             "-h" | "--help" => {
                 print_workflow_help();
+                std::process::exit(0);
+            }
+            "--help-all" => {
+                print_workflow_help_all();
                 std::process::exit(0);
             }
             "--config" => {
