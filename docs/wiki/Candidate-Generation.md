@@ -62,6 +62,16 @@ report = "outputs/gentor-report.txt"
 sayukiclus seed torsion --config gentor.toml
 ```
 
+RDKit/SMARTS perception is an optional external bridge. For example:
+
+```bash
+python examples/rdkit_gentor_torsions.py molecule.sdf -o rdkit-torsions.txt
+sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
+```
+
+The bridge file uses the same one-based `A-B-C-D` labels as `--torsion`, so
+atom order must match the coordinate file used by SayukiClus.
+
 Use explicit `--torsion A-B-C-D` entries when the chemistry is important and
 known. Use `--auto-torsions --rotor-mode chemical` for a fast first pass over
 ordinary rotatable bonds.

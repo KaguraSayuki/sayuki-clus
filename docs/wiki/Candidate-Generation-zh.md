@@ -57,6 +57,16 @@ report = "outputs/gentor-report.txt"
 sayukiclus seed torsion --config gentor.toml
 ```
 
+RDKit/SMARTS 识别是可选外部桥。例如：
+
+```bash
+python examples/rdkit_gentor_torsions.py molecule.sdf -o rdkit-torsions.txt
+sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
+```
+
+桥接文件使用和 `--torsion` 相同的一基 `A-B-C-D` 标签，因此 RDKit 读取的分子
+必须和 SayukiClus 使用的坐标文件保持相同原子顺序。
+
 化学含义明确时，使用显式扭转角（`--torsion A-B-C-D`）。需要对普通可旋转键做
 快速初筛时，使用自动扭转角和化学转子模式（`--auto-torsions --rotor-mode
 chemical`）。

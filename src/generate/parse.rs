@@ -9,6 +9,8 @@ use super::{
     GenmerRegionRequirement, GentorBondPattern, Torsion,
 };
 use crate::{Result, SayukiError};
+use std::fs;
+use std::path::Path;
 
 pub fn parse_torsion_spec(raw: &str) -> Result<Vec<Torsion>> {
     let normalized = raw.replace([',', ':', ';'], " ");
@@ -39,6 +41,43 @@ pub fn parse_torsion_spec(raw: &str) -> Result<Vec<Torsion>> {
     }
     if torsions.is_empty() {
         return Err(SayukiError::new("torsion spec is empty"));
+    }
+    Ok(torsions)
+}
+
+pub fn parse_torsion_file(path: &Path) -> Result<Vec<Torsion>> {
+    let text = fs::read_to_string(path).map_err(|err| {
+        SayukiError::new(format!(
+            "failed to read torsion file {}: {}",
+            path.display(),
+            err
+        ))
+    })?;
+    parse_torsion_file_text(&text, &path.display().to_string())
+}
+
+pub fn parse_torsion_file_text(text: &str, source: &str) -> Result<Vec<Torsion>> {
+    // Torsion files are the lowest-friction bridge for external cheminformatics
+    // tools such as RDKit: they can write the same one-based A-B-C-D labels
+    // that users already pass on the CLI, while SayukiClus keeps all geometry
+    // validation and rotor execution inside the Rust generator. Only `#`
+    // starts a comment here so semicolon-separated torsion lists keep the same
+    // meaning as `--torsion`.
+    let mut torsions = Vec::new();
+    for (idx, line) in text.lines().enumerate() {
+        let stripped = line.split('#').next().unwrap_or("").trim();
+        if stripped.is_empty() {
+            continue;
+        }
+        let mut parsed = parse_torsion_spec(stripped)
+            .map_err(|err| SayukiError::new(format!("{}:{}: {}", source, idx + 1, err)))?;
+        torsions.append(&mut parsed);
+    }
+    if torsions.is_empty() {
+        return Err(SayukiError::new(format!(
+            "torsion file {} contains no torsion entries",
+            source
+        )));
     }
     Ok(torsions)
 }

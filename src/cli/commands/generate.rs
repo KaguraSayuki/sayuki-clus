@@ -57,6 +57,13 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
                 let mut parsed = parse_torsion_spec(&parse_value(args, &mut index, "--torsion")?)?;
                 options.torsions.append(&mut parsed);
             }
+            "--torsion-file" | "--torsion-files" | "--torsions-file" | "--rdkit-torsions" => {
+                options.torsion_file_paths.push(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--torsion-file",
+                )?));
+            }
             "--auto-torsions" | "--auto-torsion" | "--auto" | "--detect-torsions" => {
                 options.auto_torsions = true
             }
@@ -677,6 +684,17 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                     result.input_path.display()
                 );
                 println!("Torsions: {}", torsions);
+                if !result.torsion_file_paths.is_empty() {
+                    println!(
+                        "Torsion files: {}",
+                        result
+                            .torsion_file_paths
+                            .iter()
+                            .map(|path| path.display().to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                }
                 if result.auto_torsions {
                     println!("Auto torsions: enabled");
                 }

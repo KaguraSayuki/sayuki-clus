@@ -48,7 +48,7 @@ pub use parse::{
     parse_genmer_pair_distance_window_spec, parse_genmer_placement_center_spec,
     parse_genmer_placement_centers_spec, parse_genmer_region_label_spec,
     parse_genmer_region_requirement_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
-    parse_torsion_spec,
+    parse_torsion_file, parse_torsion_file_text, parse_torsion_spec,
 };
 use report_io::write_report;
 use rng::DeterministicRng;
@@ -213,6 +213,7 @@ pub struct GentorOptions {
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
     pub torsions: Vec<Torsion>,
+    pub torsion_file_paths: Vec<PathBuf>,
     pub auto_torsions: bool,
     pub auto_include_bonds: Vec<BondSpec>,
     pub auto_exclude_bonds: Vec<BondSpec>,
@@ -237,6 +238,7 @@ impl Default for GentorOptions {
             output_path: PathBuf::from("traj.xyz"),
             report_path: None,
             torsions: Vec::new(),
+            torsion_file_paths: Vec::new(),
             auto_torsions: false,
             auto_include_bonds: Vec::new(),
             auto_exclude_bonds: Vec::new(),
@@ -289,6 +291,7 @@ pub struct GentorResult {
     pub collision_min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub auto_torsions: bool,
+    pub torsion_file_paths: Vec<PathBuf>,
     pub auto_include_bonds: Vec<BondSpec>,
     pub auto_exclude_bonds: Vec<BondSpec>,
     pub auto_include_patterns: Vec<GentorBondPattern>,
@@ -1389,6 +1392,7 @@ mod tests {
             output_path: output.clone(),
             report_path: Some(report.clone()),
             torsions: parse_torsion_spec("1-2-3-4").unwrap(),
+            torsion_file_paths: Vec::new(),
             auto_torsions: false,
             auto_include_bonds: Vec::new(),
             auto_exclude_bonds: Vec::new(),
@@ -1470,6 +1474,7 @@ mod tests {
             input_path: input.clone(),
             output_path: output.clone(),
             torsions: Vec::new(),
+            torsion_file_paths: Vec::new(),
             auto_torsions: true,
             auto_include_bonds: Vec::new(),
             auto_exclude_bonds: Vec::new(),

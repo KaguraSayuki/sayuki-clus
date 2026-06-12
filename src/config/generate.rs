@@ -49,6 +49,19 @@ impl SayukiConfig {
             }
             options.torsions = torsions;
         }
+        if let Some(values) = self.string_list(
+            "gentor",
+            &[
+                "torsion_files",
+                "torsion_file",
+                "torsions_files",
+                "torsions_file",
+                "rdkit_torsions",
+                "rdkit_torsion_file",
+            ],
+        )? {
+            options.torsion_file_paths = values.into_iter().map(PathBuf::from).collect();
+        }
         if let Some(value) = self.bool(
             "gentor",
             &["auto_torsions", "auto_torsion", "auto", "detect_torsions"],

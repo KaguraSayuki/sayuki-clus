@@ -127,6 +127,11 @@ report = "outputs/gentor-report.txt"
 sayukiclus seed torsion --config gentor.toml
 ```
 
+Optional RDKit/SMARTS rotor perception stays outside the Rust core: write a
+one-based torsion file with `examples/rdkit_gentor_torsions.py` or your own
+script, then use `--torsion-file rdkit-torsions.txt` or
+`[gentor].torsion_files`.
+
 The longer `generate gentor` and `generate genmer` forms remain available for
 older scripts; `seed torsion` and `seed assemble` are the shorter production
 aliases.

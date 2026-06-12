@@ -124,6 +124,20 @@ without turning SayukiClus into a full cheminformatics toolkit.
   - [x] Add more examples for fixed hosts, multi-region pockets, and fragment
     equivalence labels.
 
+## Completed Phase G2: Optional RDKit Torsion Bridge
+
+Goal: let users use RDKit/SMARTS rotor perception without making RDKit a
+SayukiClus runtime dependency or changing the built-in auto-rotor heuristic.
+
+- [x] Add `--torsion-file` / `[gentor].torsion_files` so external tools can
+  provide explicit one-based `A-B-C-D` torsions.
+- [x] Add `examples/rdkit_gentor_torsions.py` as an optional RDKit helper that
+  writes SayukiClus-compatible torsion files.
+- [x] Preserve release portability: the Rust binary does not import RDKit,
+  download models, or depend on Python for normal operation.
+- [x] Document atom-order requirements and the external-bridge boundary in the
+  README, Manual, CLI reference, config docs, and Wiki.
+
 ## Test Plan
 
 - Unit tests:
@@ -150,14 +164,19 @@ without turning SayukiClus into a full cheminformatics toolkit.
   - [x] `cargo test --test cli_generate_gentor --test cli_generate_genmer`
   - [x] Add focused unit tests before changing rotor or assembly acceptance
     behavior.
+- RDKit bridge validation:
+  - [x] `seed torsion --torsion-file rdkit-torsions.txt` consumes bridge output
+    without requiring RDKit in the test environment.
+  - [x] `[gentor].torsion_files = [...]` works from config-first tasks.
 
 ## Deferred, Not Current Blockers
 
 - Real MAPLE CLI/server smoke until a machine with usable MAPLE is available.
 - Real PBS submit validation until a suitable PBS site is available.
-- SMARTS/RDKit rotor perception remains optional/future, not a core dependency
-  requirement. If added, keep it behind an external bridge or feature boundary
-  so release binaries remain useful on plain Linux servers, and establish
-  regression fixtures before changing accepted/rejected seed sets.
+- Deeper SMARTS/RDKit integration remains optional/future beyond the current
+  torsion-file bridge. Keep any future expansion behind an external bridge or
+  feature boundary so release binaries remain useful on plain Linux servers,
+  and establish regression fixtures before changing accepted/rejected seed
+  sets.
 - Full graph-isomorphism deduplication, active-learning selection, and
   GPU-specific MLFF setup docs.

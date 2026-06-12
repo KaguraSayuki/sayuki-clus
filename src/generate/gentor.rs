@@ -132,6 +132,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         collision_min_distance: options.collision_min_distance,
         dedup_threshold: options.dedup_threshold,
         auto_torsions: options.auto_torsions,
+        torsion_file_paths: options.torsion_file_paths.clone(),
         auto_include_bonds: options.auto_include_bonds.clone(),
         auto_exclude_bonds: options.auto_exclude_bonds.clone(),
         auto_include_patterns: options.auto_include_patterns.clone(),
@@ -182,6 +183,7 @@ fn gentor_empty_result(
         collision_min_distance: options.collision_min_distance,
         dedup_threshold: options.dedup_threshold,
         auto_torsions: options.auto_torsions,
+        torsion_file_paths: options.torsion_file_paths.clone(),
         auto_include_bonds: options.auto_include_bonds.clone(),
         auto_exclude_bonds: options.auto_exclude_bonds.clone(),
         auto_include_patterns: options.auto_include_patterns.clone(),
@@ -276,6 +278,10 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
         ),
         format!("auto_torsions: {}", result.auto_torsions),
         format!(
+            "torsion_files: {}",
+            path_list_label(&result.torsion_file_paths)
+        ),
+        format!(
             "auto_include_bonds: {}",
             bond_list_label(&result.auto_include_bonds)
         ),
@@ -367,10 +373,25 @@ fn atom_list_label(atoms: &[usize]) -> String {
     }
 }
 
+fn path_list_label(paths: &[PathBuf]) -> String {
+    if paths.is_empty() {
+        "off".to_string()
+    } else {
+        paths
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
 fn validate_gentor_scalar_options(options: &GentorOptions) -> Result<()> {
-    if options.torsions.is_empty() && !options.auto_torsions {
+    if options.torsions.is_empty()
+        && options.torsion_file_paths.is_empty()
+        && !options.auto_torsions
+    {
         return Err(SayukiError::new(
-            "generate gentor requires at least one --torsion 1-2-3-4 or --auto-torsions",
+            "generate gentor requires at least one --torsion 1-2-3-4, --torsion-file <PATH>, or --auto-torsions",
         ));
     }
     if options.count == 0 {
@@ -440,6 +461,10 @@ fn resolve_gentor_torsions(
     options: &GentorOptions,
 ) -> Result<(Vec<Torsion>, Vec<GentorAutoRotorDecision>)> {
     let mut torsions = options.torsions.clone();
+    for path in &options.torsion_file_paths {
+        let mut parsed = parse_torsion_file(path)?;
+        torsions.append(&mut parsed);
+    }
     let mut seen = torsions
         .iter()
         .map(Torsion::atoms)
@@ -1056,6 +1081,14 @@ fn gentor_comment(
         .dedup_threshold
         .map(|threshold| format!(" gentor_dedup_thresh={:.6}", threshold))
         .unwrap_or_default();
+    let torsion_file_comment = if options.torsion_file_paths.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " gentor_torsion_files='{}'",
+            path_list_label(&options.torsion_file_paths).replace('\'', "\\'")
+        )
+    };
     let include_comment = if options.auto_include_bonds.is_empty() {
         String::new()
     } else {
@@ -1115,7 +1148,7 @@ fn gentor_comment(
         )
     };
     format!(
-        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}{}{}{}{}{}{}",
+        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -1125,6 +1158,7 @@ fn gentor_comment(
         torsions,
         angles,
         dedup_comment,
+        torsion_file_comment,
         include_comment,
         exclude_comment,
         include_pattern_comment,

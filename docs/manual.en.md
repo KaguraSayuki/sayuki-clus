@@ -356,6 +356,20 @@ report = "outputs/gentor-report.txt"
 sayukiclus seed torsion --config gentor.toml
 ```
 
+If you want RDKit or SMARTS-level rotor perception, keep it as an external
+preparation step and feed SayukiClus an explicit torsion file:
+
+```bash
+python examples/rdkit_gentor_torsions.py molecule.sdf -o rdkit-torsions.txt
+sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
+```
+
+The torsion file contains one-based `A-B-C-D` labels, the same atom numbering
+used by `--torsion`. This preserves the release binary's no-RDKit dependency
+while letting RDKit own SMARTS matching in environments where it is installed.
+Make sure the molecule read by RDKit has the same atom order as the coordinate
+file passed to SayukiClus.
+
 The report is part of the scientific record. It tells you which torsions were
 used, how many attempts were made, how many candidates were rejected by
 collisions or duplicate fingerprints, and which angle set produced each frame.

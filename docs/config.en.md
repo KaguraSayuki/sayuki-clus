@@ -106,6 +106,7 @@ input = "molecule.gjf"
 output = "traj.xyz"
 auto_torsions = true
 rotor_mode = "chemical"
+torsion_files = ["rdkit-torsions.txt"]  # optional external RDKit/SMARTS bridge
 count = 24
 seed = 1
 dedup_thresh = 0.05

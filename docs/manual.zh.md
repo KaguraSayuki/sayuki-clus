@@ -315,6 +315,18 @@ report = "outputs/gentor-report.txt"
 sayukiclus seed torsion --config gentor.toml
 ```
 
+如果需要 RDKit 或 SMARTS 级转子识别，应把它作为外部准备步骤，然后把显式扭转
+文件交给 SayukiClus：
+
+```bash
+python examples/rdkit_gentor_torsions.py molecule.sdf -o rdkit-torsions.txt
+sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
+```
+
+扭转文件使用一基 `A-B-C-D` 标签，和 `--torsion` 的原子编号一致。这样 release
+二进制包仍然不依赖 RDKit，同时允许已安装 RDKit 的环境负责 SMARTS 匹配。需要
+确认 RDKit 读取的分子和传给 SayukiClus 的坐标文件具有相同原子顺序。
+
 报告是科学记录的一部分。它说明使用了哪些扭转角、尝试次数、多少候选因为碰撞
 或重复距离指纹被拒绝，以及每个帧对应的角度组合。
 对于自动扭转角，自动转子决策（`auto_rotor_decisions`）小节还会记录启发式检查
