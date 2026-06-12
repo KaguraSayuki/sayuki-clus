@@ -248,6 +248,70 @@ fn cli_stage_reports_and_retries_failed_run_frames() {
 }
 
 #[test]
+fn cli_stage_stop_marks_prepared_pool_frame_cancelled() {
+    let dir = temp_dir("cli-stage-stop-pool");
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"stop-smoke\"\n\n[stage.fake]\norder = 10\ncommand = \"workflow\"\nconfig = \"fake.toml\"\nsummary = \"fake stop stage\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("fake.toml"),
+        format!(
+            "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"cp input.xyz result.xyz; echo E=-{{index}}.0\"\nresult_xyz = \"result.xyz\"\nenergy_regex = \"E=([-+0-9.]+)\"\nworkdir = \".sayukiclus/fake-pool\"\n\n[scheduler]\nkind = \"slurm\"\nmode = \"pool\"\nbin = \"{}\"\n\n[isostat]\nenergy_key = \"E\"\n",
+            bin()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n",
+    )
+    .unwrap();
+
+    let prepare = Command::new(bin())
+        .current_dir(&dir)
+        .args(["run", "--config", "fake.toml", "-q"])
+        .output()
+        .unwrap();
+    assert!(prepare.status.success());
+
+    let stop = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "stop", "fake", "--frame", "2"])
+        .output()
+        .unwrap();
+    assert!(stop.status.success());
+    let stop_stdout = String::from_utf8_lossy(&stop.stdout);
+    assert!(stop_stdout.contains("Requested stop for frame(s): 2"));
+    assert!(dir
+        .join(".sayukiclus/fake-pool/frame_000002/cancel")
+        .exists());
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .args(["status", "fake"])
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    let status_stdout = String::from_utf8_lossy(&status.stdout);
+    assert!(status_stdout.contains("Total: 2  ok: 0  failed: 1"));
+    assert!(status_stdout.contains("    1 pending"));
+    assert!(status_stdout.contains("    2 cancelled"));
+
+    let failed = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "failed", "fake"])
+        .output()
+        .unwrap();
+    assert!(failed.status.success());
+    let failed_stdout = String::from_utf8_lossy(&failed.stdout);
+    assert!(failed_stdout.contains("Total: 2  ok: 0  failed: 1"));
+    assert!(failed_stdout.contains("    2 cancelled"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_stage_submits_and_collects_fake_slurm_stage() {
     let dir = temp_dir("cli-stage-submit-collect-slurm");
     let fake_bin_dir = dir.join("bin");

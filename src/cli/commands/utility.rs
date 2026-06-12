@@ -1,6 +1,6 @@
-use crate::cli::help::{print_inspect_help, print_run_worker_help};
+use crate::cli::help::{print_inspect_help, print_run_pool_help, print_run_worker_help};
 use crate::cli::parse::parse_value;
-use sayuki_clus::run::{inspect_run, inspect_table, run_worker};
+use sayuki_clus::run::{inspect_run, inspect_table, run_pool, run_worker};
 use sayuki_clus::{Result, SayukiError};
 use std::path::PathBuf;
 
@@ -75,5 +75,35 @@ fn parse_run_worker_args(args: &[String]) -> Result<PathBuf> {
 pub(crate) fn cmd_run_worker(args: &[String]) -> Result<()> {
     let frame_dir = parse_run_worker_args(args)?;
     run_worker(frame_dir)?;
+    Ok(())
+}
+
+fn parse_run_pool_args(args: &[String]) -> Result<PathBuf> {
+    let mut workdir = None;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => {
+                print_run_pool_help();
+                std::process::exit(0);
+            }
+            "-w" | "--workdir" => {
+                workdir = Some(PathBuf::from(parse_value(args, &mut index, "--workdir")?))
+            }
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown run-pool option: {}",
+                    other
+                )))
+            }
+        }
+        index += 1;
+    }
+    workdir.ok_or_else(|| SayukiError::new("run-pool requires --workdir"))
+}
+
+pub(crate) fn cmd_run_pool(args: &[String]) -> Result<()> {
+    let workdir = parse_run_pool_args(args)?;
+    run_pool(workdir)?;
     Ok(())
 }

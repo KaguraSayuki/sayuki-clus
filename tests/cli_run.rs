@@ -401,6 +401,96 @@ fn cli_run_slurm_prepare_worker_and_collect_fake_gaussian() {
     assert!(manifest.contains("\"status\":0"));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_run_slurm_pool_prepare_supervisor_and_collect_fake_gaussian() {
+    let dir = temp_dir("cli-run-slurm-pool");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("slurm-pool");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n").unwrap();
+    let fake_gaussian =
+        "sh -c 'cp input.xyz gaussian.xyz && echo POOL=$SAYUKICLUS_CPUS_PER_TASK && echo E=-1.0'";
+
+    let prepare = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "gaussian",
+            "--gaussian-bin",
+            fake_gaussian,
+            "--gaussian-nprocshared",
+            "2",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "--scheduler",
+            "slurm",
+            "--scheduler-mode",
+            "pool",
+            "--jobs",
+            "2",
+            "--scheduler-bin",
+            bin(),
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(prepare.success());
+    let script = fs::read_to_string(workdir.join("submit.slurm")).unwrap();
+    assert!(!script.contains("#SBATCH --array"));
+    assert!(script.contains("#SBATCH --cpus-per-task=4"));
+    assert!(script.contains("SAYUKICLUS_POOL_WORKERS=2"));
+    assert!(script.contains("run-pool --workdir"));
+
+    let pool = Command::new(bin())
+        .env("SAYUKICLUS_POOL_WORKERS", "2")
+        .env("SAYUKICLUS_CANCEL_POLL_SECONDS", "1")
+        .args(["run-pool", "--workdir", workdir.to_str().unwrap()])
+        .status()
+        .unwrap();
+    assert!(pool.success());
+
+    let collect = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "gaussian",
+            "--gaussian-bin",
+            fake_gaussian,
+            "--gaussian-nprocshared",
+            "2",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "--scheduler",
+            "slurm",
+            "--scheduler-mode",
+            "pool",
+            "--scheduler-collect",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(collect.success());
+    let frames = read_xyz(isomers, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    let log = fs::read_to_string(workdir.join("frame_000001").join("run.log")).unwrap();
+    assert!(log.contains("POOL=2"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("\"status\":0"));
+    let _ = fs::remove_dir_all(dir);
+}
 #[test]
 fn cli_run_renders_spin_placeholders_and_inspects_manifest() {
     let dir = temp_dir("cli-run-spin-inspect");

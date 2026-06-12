@@ -13,8 +13,8 @@ use sayuki_clus::isostat::{
     run_isostat, summary_table, IsostatOptions, TopologyMode,
 };
 use sayuki_clus::run::{
-    parse_frame_list, parse_run_scheduler, plan_batch, plan_table, run_batch_detailed,
-    scheduler_plan_table, RunBatchMode, RunOptions, RunScheduler,
+    parse_frame_list, parse_run_scheduler, parse_run_scheduler_mode, plan_batch, plan_table,
+    run_batch_detailed, scheduler_plan_table, RunBatchMode, RunOptions, RunScheduler,
 };
 use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
@@ -449,6 +449,10 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             "--scheduler" => {
                 run_options.scheduler =
                     parse_run_scheduler(&parse_value(args, &mut index, "--scheduler")?)?
+            }
+            "--scheduler-mode" | "--scheduler-strategy" => {
+                run_options.scheduler_mode =
+                    parse_run_scheduler_mode(&parse_value(args, &mut index, "--scheduler-mode")?)?
             }
             "--scheduler-submit" => run_options.scheduler_submit = true,
             "--scheduler-collect" => run_options.scheduler_collect = true,

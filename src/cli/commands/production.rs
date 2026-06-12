@@ -4,7 +4,7 @@ use crate::cli::commands::utility::cmd_inspect;
 use crate::cli::commands::workflow::cmd_workflow;
 use crate::cli::help::{
     print_check_help, print_collect_help, print_final_help, print_go_help, print_new_help,
-    print_plan_help, print_retry_help, print_status_help, print_submit_help,
+    print_plan_help, print_retry_help, print_status_help, print_stop_help, print_submit_help,
 };
 use crate::cli::parse::parse_value;
 use sayuki_clus::project::{
@@ -138,7 +138,7 @@ pub(crate) fn cmd_status(args: &[String]) -> Result<()> {
     if args.first().is_some_and(|arg| arg.starts_with('-')) {
         return cmd_inspect(args);
     }
-    cmd_stage(&prefix_stage_action("failed", args))
+    cmd_stage(&prefix_stage_action("status", args))
 }
 
 pub(crate) fn cmd_retry(args: &[String]) -> Result<()> {
@@ -151,6 +151,14 @@ pub(crate) fn cmd_retry(args: &[String]) -> Result<()> {
         forwarded.push("--failed".to_string());
     }
     cmd_stage(&forwarded)
+}
+
+pub(crate) fn cmd_stop(args: &[String]) -> Result<()> {
+    if matches_help(args) {
+        print_stop_help();
+        return Ok(());
+    }
+    cmd_stage(&prefix_stage_action("stop", args))
 }
 
 pub(crate) fn cmd_final(args: &[String]) -> Result<()> {

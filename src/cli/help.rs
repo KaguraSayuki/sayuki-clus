@@ -1,7 +1,7 @@
 // Keep long help text away from parser and command-execution refactors.
 pub(crate) fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nPRODUCTION QUICK START:\n  sayukiclus new dopamine-job\n  cd dopamine-job\n  sayukiclus check\n  sayukiclus plan crest\n\nPRODUCTION COMMANDS:\n  new       Create a production project directory\n  check     Run strict preflight checks for a project or task file\n  plan      Preview a project stage or task file without running it\n  go        Run a project stage or task file\n  submit    Submit a scheduler-backed project stage\n  collect   Collect a finished scheduler-backed project stage\n  status    List project stages or show failed frame jobs\n  retry     Retry failed frame jobs for a project stage\n  final     Run or preview the standard final free-energy cleanup chain\n\nDEVELOPMENT AND TEST COMMANDS:\n  init      Write a single sayuki.toml task file\n  project   Create and inspect project-level templates\n  stage     Run low-level project stage actions\n  recipe    List and write named workflow recipes\n  script    Write Linux/POSIX workflow wrapper scripts\n  doctor    Check server environment and planned backend commands\n  inspect   Inspect a .sayukiclus run directory\n\nBUILDING BLOCKS:\n  workflow  Run a config-first source pipeline and then isostat\n  generate  Generate initial traj.xyz structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nPRODUCTION QUICK START:\n  sayukiclus new dopamine-job\n  cd dopamine-job\n  sayukiclus check\n  sayukiclus plan crest\n\nPRODUCTION COMMANDS:\n  new       Create a production project directory\n  check     Run strict preflight checks for a project or task file\n  plan      Preview a project stage or task file without running it\n  go        Run a project stage or task file\n  submit    Submit a scheduler-backed project stage\n  collect   Collect a finished scheduler-backed project stage\n  status    List project stages or show frame job status\n  stop      Request cancellation of selected running/pending frame jobs\n  retry     Retry failed frame jobs for a project stage\n  final     Run or preview the standard final free-energy cleanup chain\n\nDEVELOPMENT AND TEST COMMANDS:\n  init      Write a single sayuki.toml task file\n  project   Create and inspect project-level templates\n  stage     Run low-level project stage actions\n  recipe    List and write named workflow recipes\n  script    Write Linux/POSIX workflow wrapper scripts\n  doctor    Check server environment and planned backend commands\n  inspect   Inspect a .sayukiclus run directory\n\nBUILDING BLOCKS:\n  workflow  Run a config-first source pipeline and then isostat\n  generate  Generate initial traj.xyz structures\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  isostat   Deduplicate and sort multi-frame XYZ structures\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -146,7 +146,13 @@ pub(crate) fn print_collect_help() {
 
 pub(crate) fn print_status_help() {
     println!(
-        "USAGE:\n  sayukiclus status [STAGE] [OPTIONS]\n\nWithout a stage, list project stages or inspect .sayukiclus. With a stage, show\nfailed frame jobs for that stage.\n\nEXAMPLES:\n  sayukiclus status\n  sayukiclus status gaussian-optfreq"
+        "USAGE:\n  sayukiclus status [STAGE] [OPTIONS]\n\nWithout a stage, list project stages or inspect .sayukiclus. With a stage, show\nrunning, pending, failed, cancelled, and completed frame jobs for that stage.\n\nEXAMPLES:\n  sayukiclus status\n  sayukiclus status gaussian-optfreq"
+    );
+}
+
+pub(crate) fn print_stop_help() {
+    println!(
+        "USAGE:\n  sayukiclus stop <STAGE> --frame <N>\n  sayukiclus stop <STAGE> --frames <LIST>\n\nRequest cancellation for selected frame jobs in a scheduler-backed run stage.\nPool workers notice the request inside the stage allocation; array workers also\nrecord the request when they next check the frame directory.\n\nEXAMPLES:\n  sayukiclus stop gaussian-optfreq --frame 37\n  sayukiclus stop orca-final-sp --frames 3,7,10-12"
     );
 }
 
@@ -170,7 +176,7 @@ pub(crate) fn print_project_help() {
 
 pub(crate) fn print_stage_help() {
     println!(
-        "USAGE:\n  sayukiclus stage <SUBCOMMAND> [STAGE] [OPTIONS]\n\nSUBCOMMANDS:\n  list                    List stages from sayuki.project.toml\n  plan <STAGE>            Alias for dry-run\n  dry-run <STAGE>         Dry-run the stage using its configured command\n  run <STAGE>             Run the stage\n  submit <STAGE>          Submit a workflow scheduler stage\n  collect <STAGE>         Collect a workflow scheduler stage\n  failed <STAGE>          Show failed frame jobs for a workflow run stage\n  retry <STAGE> --failed  Rerun failed frame jobs with append/resume\n\nBUILT-IN CHAINS:\n  final                   Run gaussian-thermo -> combine-free-energy -> final-isostat\n  standard-free-energy    Alias for final\n\nOPTIONS:\n  -p, --project <PATH>    Project file [default: sayuki.project.toml]\n      --failed            Required by retry; selects failed frames from the stage workdir\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus stage list\n  sayukiclus stage dry-run crest\n  sayukiclus stage submit gaussian-optfreq\n  sayukiclus stage failed gaussian-optfreq\n  sayukiclus stage retry gaussian-optfreq --failed\n  sayukiclus stage collect gaussian-optfreq\n  sayukiclus stage run final"
+        "USAGE:\n  sayukiclus stage <SUBCOMMAND> [STAGE] [OPTIONS]\n\nSUBCOMMANDS:\n  list                    List stages from sayuki.project.toml\n  plan <STAGE>            Alias for dry-run\n  dry-run <STAGE>         Dry-run the stage using its configured command\n  run <STAGE>             Run the stage\n  submit <STAGE>          Submit a workflow scheduler stage\n  collect <STAGE>         Collect a workflow scheduler stage\n  status <STAGE>          Show all frame status for a workflow run stage\n  failed <STAGE>          Show failed/cancelled/lost frame jobs only\n  stop <STAGE> --frame N  Request cancellation for selected frame jobs\n  retry <STAGE> --failed  Rerun failed frame jobs with append/resume\n\nBUILT-IN CHAINS:\n  final                   Run gaussian-thermo -> combine-free-energy -> final-isostat\n  standard-free-energy    Alias for final\n\nOPTIONS:\n  -p, --project <PATH>    Project file [default: sayuki.project.toml]\n      --failed            Required by retry; selects failed frames from the stage workdir\n      --frame <N>         Frame to stop\n      --frames <LIST>     Frames/ranges to stop, e.g. 3,7,10-12\n  -h, --help              Show this help\n\nEXAMPLES:\n  sayukiclus stage list\n  sayukiclus stage dry-run crest\n  sayukiclus stage submit gaussian-optfreq\n  sayukiclus stage status gaussian-optfreq\n  sayukiclus stage failed gaussian-optfreq\n  sayukiclus stage stop gaussian-optfreq --frame 37\n  sayukiclus stage retry gaussian-optfreq --failed\n  sayukiclus stage collect gaussian-optfreq\n  sayukiclus stage run final"
     );
 }
 
@@ -259,5 +265,11 @@ pub(crate) fn print_genmer_help() {
 pub(crate) fn print_run_worker_help() {
     println!(
         "USAGE:\n  sayukiclus run-worker --frame-dir <PATH>\n\nInternal scheduler worker. Generated Slurm/PBS scripts call this command for one prepared frame directory."
+    );
+}
+
+pub(crate) fn print_run_pool_help() {
+    println!(
+        "USAGE:\n  sayukiclus run-pool --workdir <PATH>\n\nInternal scheduler pool supervisor. Generated Slurm/PBS pool scripts call this command once for a prepared stage work directory."
     );
 }

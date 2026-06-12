@@ -1,5 +1,8 @@
 use super::{resources, SayukiConfig};
-use crate::run::{parse_frame_list, parse_run_scheduler, EnergyUnit, RunBackend, RunOptions};
+use crate::run::{
+    parse_frame_list, parse_run_scheduler, parse_run_scheduler_mode, EnergyUnit, RunBackend,
+    RunOptions,
+};
 use crate::{Result, SayukiError};
 
 // The run section application code stays hand-written because SayukiClus has
@@ -81,6 +84,9 @@ impl SayukiConfig {
     fn apply_scheduler(&self, options: &mut RunOptions) -> Result<()> {
         if let Some(value) = self.string("scheduler", &["kind", "type", "scheduler"])? {
             options.scheduler = parse_run_scheduler(&value)?;
+        }
+        if let Some(value) = self.string("scheduler", &["mode", "strategy", "execution_mode"])? {
+            options.scheduler_mode = parse_run_scheduler_mode(&value)?;
         }
         if let Some(value) = self.bool("scheduler", &["submit"])? {
             options.scheduler_submit = value;

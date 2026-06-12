@@ -42,6 +42,21 @@ impl RunScheduler {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunSchedulerMode {
+    Array,
+    Pool,
+}
+
+impl RunSchedulerMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Array => "array",
+            Self::Pool => "pool",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct SchedulerScript {
     pub path: PathBuf,
@@ -62,6 +77,17 @@ pub fn parse_run_scheduler(raw: &str) -> Result<RunScheduler> {
         "pbs" | "qsub" => Ok(RunScheduler::Pbs),
         other => Err(SayukiError::new(format!(
             "--scheduler expects local, slurm, or pbs, got {}",
+            other
+        ))),
+    }
+}
+
+pub fn parse_run_scheduler_mode(raw: &str) -> Result<RunSchedulerMode> {
+    match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+        "array" | "arrays" | "scheduler-array" => Ok(RunSchedulerMode::Array),
+        "pool" | "supervisor" | "stage-pool" => Ok(RunSchedulerMode::Pool),
+        other => Err(SayukiError::new(format!(
+            "--scheduler-mode expects array or pool, got {}",
             other
         ))),
     }
@@ -116,6 +142,13 @@ pub(crate) fn effective_cpus_per_task(options: &RunOptions) -> Result<usize> {
         }
     }
     Ok(cpus)
+}
+
+pub(crate) fn pool_worker_count(options: &RunOptions) -> Result<usize> {
+    if options.jobs == 0 {
+        return Err(SayukiError::new("--jobs must be positive"));
+    }
+    Ok(options.jobs)
 }
 
 pub(crate) fn omp_threads_for_backend(options: &RunOptions) -> Option<usize> {
@@ -240,6 +273,72 @@ fn slurm_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> R
     Ok(out)
 }
 
+fn slurm_pool_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> Result<String> {
+    let root = absolute_path(root)?;
+    let bin = worker_binary(options)?;
+    let cpus_per_worker = effective_cpus_per_task(options)?;
+    let workers = pool_worker_count(options)?.min(frame_indices.len()).max(1);
+    let total_cpus = workers.checked_mul(cpus_per_worker).ok_or_else(|| {
+        SayukiError::new("pool CPU request overflowed; reduce jobs or scheduler CPUs")
+    })?;
+    let job_name = options
+        .scheduler_job_name
+        .clone()
+        .unwrap_or_else(|| "sayukiclus".to_string());
+    let mut out = String::new();
+    out.push_str("#!/bin/sh\n");
+    out.push_str(&format!("#SBATCH --job-name={}\n", job_name));
+    push_optional_directive(
+        &mut out,
+        "#SBATCH --partition=",
+        "",
+        options.scheduler_queue.as_ref(),
+    );
+    push_optional_directive(
+        &mut out,
+        "#SBATCH --account=",
+        "",
+        options.scheduler_account.as_ref(),
+    );
+    push_optional_directive(
+        &mut out,
+        "#SBATCH --time=",
+        "",
+        options.scheduler_time.as_ref(),
+    );
+    push_optional_directive(
+        &mut out,
+        "#SBATCH --mem=",
+        "",
+        options.scheduler_mem.as_ref(),
+    );
+    out.push_str(&format!("#SBATCH --cpus-per-task={}\n", total_cpus));
+    if let Some(nodes) = options.scheduler_nodes {
+        out.push_str(&format!("#SBATCH --nodes={}\n", nodes));
+    }
+    out.push_str("set -eu\n");
+    let prelude = options.scheduler_prelude.trim();
+    if !prelude.is_empty() {
+        out.push_str(prelude);
+        if !prelude.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    out.push_str(&format!("ROOT={}\n", shell_quote(&root.to_string_lossy())));
+    out.push_str(&format!("SAYUKICLUS_BIN={}\n", shell_quote(&bin)));
+    out.push_str(&format!("export SAYUKICLUS_POOL_WORKERS={}\n", workers));
+    out.push_str(&format!(
+        "export SAYUKICLUS_POOL_TOTAL_CPUS=${{SLURM_CPUS_PER_TASK:-{}}}\n",
+        total_cpus
+    ));
+    out.push_str(&format!(
+        "export SAYUKICLUS_CPUS_PER_TASK={}\n",
+        cpus_per_worker
+    ));
+    out.push_str("exec \"$SAYUKICLUS_BIN\" run-pool --workdir \"$ROOT\"\n");
+    Ok(out)
+}
+
 fn pbs_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> Result<String> {
     let root = absolute_path(root)?;
     let bin = worker_binary(options)?;
@@ -289,6 +388,57 @@ fn pbs_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> Res
     Ok(out)
 }
 
+fn pbs_pool_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> Result<String> {
+    let root = absolute_path(root)?;
+    let bin = worker_binary(options)?;
+    let cpus_per_worker = effective_cpus_per_task(options)?;
+    let workers = pool_worker_count(options)?.min(frame_indices.len()).max(1);
+    let total_cpus = workers.checked_mul(cpus_per_worker).ok_or_else(|| {
+        SayukiError::new("pool CPU request overflowed; reduce jobs or scheduler CPUs")
+    })?;
+    let job_name = options
+        .scheduler_job_name
+        .clone()
+        .unwrap_or_else(|| "sayukiclus".to_string());
+    let mut out = String::new();
+    out.push_str("#!/bin/sh\n");
+    out.push_str(&format!("#PBS -N {}\n", job_name));
+    push_optional_directive(&mut out, "#PBS -q ", "", options.scheduler_queue.as_ref());
+    push_optional_directive(&mut out, "#PBS -A ", "", options.scheduler_account.as_ref());
+    push_optional_directive(
+        &mut out,
+        "#PBS -l walltime=",
+        "",
+        options.scheduler_time.as_ref(),
+    );
+    push_optional_directive(&mut out, "#PBS -l mem=", "", options.scheduler_mem.as_ref());
+    out.push_str(&format!("#PBS -l ncpus={}\n", total_cpus));
+    if let Some(nodes) = options.scheduler_nodes {
+        out.push_str(&format!("#PBS -l select={}\n", nodes));
+    }
+    out.push_str("set -eu\n");
+    let prelude = options.scheduler_prelude.trim();
+    if !prelude.is_empty() {
+        out.push_str(prelude);
+        if !prelude.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    out.push_str(&format!("ROOT={}\n", shell_quote(&root.to_string_lossy())));
+    out.push_str(&format!("SAYUKICLUS_BIN={}\n", shell_quote(&bin)));
+    out.push_str(&format!("export SAYUKICLUS_POOL_WORKERS={}\n", workers));
+    out.push_str(&format!(
+        "export SAYUKICLUS_POOL_TOTAL_CPUS=${{NCPUS:-{}}}\n",
+        total_cpus
+    ));
+    out.push_str(&format!(
+        "export SAYUKICLUS_CPUS_PER_TASK={}\n",
+        cpus_per_worker
+    ));
+    out.push_str("exec \"$SAYUKICLUS_BIN\" run-pool --workdir \"$ROOT\"\n");
+    Ok(out)
+}
+
 pub(crate) fn render_submit_script(
     root: &Path,
     options: &RunOptions,
@@ -309,10 +459,18 @@ pub(crate) fn render_submit_script(
             "--scheduler-array-throttle must be positive",
         ));
     }
-    match options.scheduler {
-        RunScheduler::Local => unreachable!(),
-        RunScheduler::Slurm => slurm_script(root, options, frame_indices),
-        RunScheduler::Pbs => pbs_script(root, options, frame_indices),
+    match (options.scheduler, options.scheduler_mode) {
+        (RunScheduler::Local, _) => unreachable!(),
+        (RunScheduler::Slurm, RunSchedulerMode::Array) => {
+            slurm_script(root, options, frame_indices)
+        }
+        (RunScheduler::Slurm, RunSchedulerMode::Pool) => {
+            slurm_pool_script(root, options, frame_indices)
+        }
+        (RunScheduler::Pbs, RunSchedulerMode::Array) => pbs_script(root, options, frame_indices),
+        (RunScheduler::Pbs, RunSchedulerMode::Pool) => {
+            pbs_pool_script(root, options, frame_indices)
+        }
     }
 }
 
@@ -348,8 +506,9 @@ pub fn scheduler_plan_table(options: &RunOptions, plans: &[FramePlan]) -> Result
     let script_name = options.scheduler.script_name();
     let mut out = String::new();
     out.push_str(&format!(
-        "Scheduler: {} array with {} frame task(s)\n",
+        "Scheduler: {} {} with {} frame task(s)\n",
         options.scheduler.as_str(),
+        options.scheduler_mode.as_str(),
         plans.len()
     ));
     out.push_str(&format!(
@@ -430,5 +589,41 @@ mod tests {
         assert!(script.contains("#PBS -l ncpus=2"));
         assert!(script.contains("run-worker --frame-dir"));
         assert!(script.contains("PBS_ARRAY_INDEX"));
+    }
+
+    #[test]
+    fn slurm_pool_script_uses_one_supervisor_job() {
+        let options = RunOptions {
+            scheduler: RunScheduler::Slurm,
+            scheduler_mode: RunSchedulerMode::Pool,
+            jobs: 3,
+            scheduler_bin: Some("sayukiclus".to_string()),
+            scheduler_cpus_per_task: Some(4),
+            ..RunOptions::default()
+        };
+        let script = render_submit_script(Path::new("work"), &options, &[1, 2, 3, 4]).unwrap();
+        assert!(!script.contains("#SBATCH --array"));
+        assert!(script.contains("#SBATCH --cpus-per-task=12"));
+        assert!(script.contains("SAYUKICLUS_POOL_WORKERS=3"));
+        assert!(script.contains("SAYUKICLUS_CPUS_PER_TASK=4"));
+        assert!(script.contains("run-pool --workdir"));
+    }
+
+    #[test]
+    fn pbs_pool_script_uses_one_supervisor_job() {
+        let options = RunOptions {
+            scheduler: RunScheduler::Pbs,
+            scheduler_mode: RunSchedulerMode::Pool,
+            jobs: 2,
+            scheduler_bin: Some("sayukiclus".to_string()),
+            scheduler_cpus_per_task: Some(8),
+            ..RunOptions::default()
+        };
+        let script = render_submit_script(Path::new("work"), &options, &[1, 2, 3]).unwrap();
+        assert!(!script.contains("#PBS -J"));
+        assert!(script.contains("#PBS -l ncpus=16"));
+        assert!(script.contains("SAYUKICLUS_POOL_WORKERS=2"));
+        assert!(script.contains("SAYUKICLUS_CPUS_PER_TASK=8"));
+        assert!(script.contains("run-pool --workdir"));
     }
 }

@@ -13,18 +13,22 @@ use backend::{
 use manifest::write_frame_status;
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub use backend::RunBackend;
-pub use inspect::{inspect_run, inspect_table, RunInspectSummary};
+pub use inspect::{inspect_run, inspect_table, is_failed_status, RunInspectSummary};
 pub use manifest::{write_manifest, FrameRun};
 use scheduler::{backend_parallelism, effective_cpus_per_task, omp_threads_for_backend};
-pub use scheduler::{parse_run_scheduler, scheduler_plan_table, RunScheduler};
+pub use scheduler::{
+    parse_run_scheduler, parse_run_scheduler_mode, scheduler_plan_table, RunScheduler,
+    RunSchedulerMode,
+};
 
 const KCAL_MOL_TO_HARTREE: f64 = 1.0 / 627.5094740631;
 const KJ_MOL_TO_HARTREE: f64 = 1.0 / 2625.4996394799;
@@ -146,6 +150,7 @@ pub struct RunOptions {
     pub resume: bool,
     pub dry_run: bool,
     pub scheduler: RunScheduler,
+    pub scheduler_mode: RunSchedulerMode,
     pub scheduler_submit: bool,
     pub scheduler_collect: bool,
     pub scheduler_array_throttle: Option<usize>,
@@ -253,6 +258,7 @@ impl Default for RunOptions {
             resume: false,
             dry_run: false,
             scheduler: RunScheduler::Local,
+            scheduler_mode: RunSchedulerMode::Array,
             scheduler_submit: false,
             scheduler_collect: false,
             scheduler_array_throttle: None,
@@ -351,7 +357,12 @@ struct FrameJobOutput {
 }
 
 const WORKER_SPEC_NAME: &str = "worker.json";
-const PENDING_STATUS: i32 = -100;
+const CANCEL_FILE_NAME: &str = "cancel";
+const HEARTBEAT_FILE_NAME: &str = "heartbeat.json";
+pub const PENDING_STATUS: i32 = -100;
+pub const RUNNING_STATUS: i32 = -101;
+pub const CANCELLED_STATUS: i32 = 130;
+pub const LOST_STATUS: i32 = 124;
 
 #[derive(Clone, Debug)]
 struct WorkerSpec {
@@ -562,11 +573,118 @@ fn worker_thread_env(spec: &WorkerSpec) -> Vec<(String, String)> {
     thread_env_from_values(spec.cpus_per_task, spec.omp_threads)
 }
 
+fn cancel_poll_interval() -> Duration {
+    let seconds = std::env::var("SAYUKICLUS_CANCEL_POLL_SECONDS")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(30);
+    Duration::from_secs(seconds)
+}
+
+fn unix_timestamp() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn log_file_size(path: &Path) -> u64 {
+    fs::metadata(path)
+        .map(|metadata| metadata.len())
+        .unwrap_or(0)
+}
+
+fn heartbeat_is_stale(path: &Path) -> bool {
+    let stale_after = cancel_poll_interval()
+        .checked_mul(3)
+        .unwrap_or_else(|| Duration::from_secs(90));
+    fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .map(|age| age > stale_after)
+        .unwrap_or(false)
+}
+
+fn write_heartbeat(
+    frame_dir: &Path,
+    index: usize,
+    command: &str,
+    worker_pid: u32,
+    child_pid: Option<u32>,
+    started_at: u64,
+    log_path: &Path,
+) -> Result<()> {
+    // Heartbeats are an observation surface for long scheduler jobs. They make
+    // `status` useful without requiring users to know deep frame directory
+    // names, and they give stop/recovery commands enough process metadata to
+    // reason about the currently running frame.
+    let out = format!(
+        "{{\n  \"index\":{},\n  \"worker_pid\":{},\n  \"child_pid\":{},\n  \"started_at\":{},\n  \"updated_at\":{},\n  \"log_bytes\":{},\n  \"command\":\"{}\"\n}}\n",
+        index,
+        worker_pid,
+        child_pid
+            .map(|pid| pid.to_string())
+            .unwrap_or_else(|| "null".to_string()),
+        started_at,
+        unix_timestamp(),
+        log_file_size(log_path),
+        json_escape(command)
+    );
+    fs::write(frame_dir.join(HEARTBEAT_FILE_NAME), out)?;
+    Ok(())
+}
+
+fn append_log(path: &Path, message: &str) -> Result<()> {
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    file.write_all(message.as_bytes())?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn put_child_in_own_process_group(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+}
+
+#[cfg(not(unix))]
+fn put_child_in_own_process_group(_command: &mut Command) {}
+
+#[cfg(unix)]
+fn terminate_child_process_group(child: &mut std::process::Child) {
+    let pgid = format!("-{}", child.id());
+    let _ = Command::new("kill").args(["-TERM", &pgid]).status();
+    for _ in 0..20 {
+        if child.try_wait().ok().flatten().is_some() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    let _ = Command::new("kill").args(["-KILL", &pgid]).status();
+}
+
+#[cfg(not(unix))]
+fn terminate_child_process_group(child: &mut std::process::Child) {
+    let _ = child.kill();
+}
+
 fn run_shell_command(
     command: &str,
     cwd: &Path,
     envs: &[(String, String)],
+    index: usize,
+    log_path: &Path,
 ) -> Result<(i32, String)> {
+    let cancel_path = cwd.join(CANCEL_FILE_NAME);
+    if cancel_path.exists() {
+        fs::write(
+            log_path,
+            "SayukiClus: frame cancellation requested before command start.\n",
+        )?;
+        return Ok((CANCELLED_STATUS, fs::read_to_string(log_path)?));
+    }
+
     #[cfg(windows)]
     let mut cmd = {
         let mut command_builder = Command::new("cmd");
@@ -580,12 +698,66 @@ fn run_shell_command(
         command_builder
     };
 
-    let output = cmd.current_dir(cwd).envs(envs.iter().cloned()).output()?;
+    let log_file = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(log_path)?;
+    let stdout = log_file.try_clone()?;
+    let stderr = log_file;
+    let started_at = unix_timestamp();
+    put_child_in_own_process_group(&mut cmd);
+    let mut child = cmd
+        .current_dir(cwd)
+        .envs(envs.iter().cloned())
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr))
+        .spawn()?;
+    write_heartbeat(
+        cwd,
+        index,
+        command,
+        std::process::id(),
+        Some(child.id()),
+        started_at,
+        log_path,
+    )?;
 
-    let mut log = String::new();
-    log.push_str(&String::from_utf8_lossy(&output.stdout));
-    log.push_str(&String::from_utf8_lossy(&output.stderr));
-    Ok((output.status.code().unwrap_or(-1), log))
+    let control_poll = cancel_poll_interval();
+    let child_poll = Duration::from_millis(250);
+    let mut next_control_check = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status.code().unwrap_or(-1);
+        }
+        let now = Instant::now();
+        if now >= next_control_check {
+            if cancel_path.exists() {
+                append_log(
+                    log_path,
+                    "SayukiClus: frame cancellation requested; terminating external command.\n",
+                )?;
+                terminate_child_process_group(&mut child);
+                let _ = child.wait();
+                break CANCELLED_STATUS;
+            }
+            write_heartbeat(
+                cwd,
+                index,
+                command,
+                std::process::id(),
+                Some(child.id()),
+                started_at,
+                log_path,
+            )?;
+            next_control_check = now + control_poll;
+        }
+        let until_control = next_control_check.saturating_duration_since(Instant::now());
+        thread::sleep(child_poll.min(until_control));
+    };
+
+    let log = fs::read_to_string(log_path).unwrap_or_default();
+    Ok((status, log))
 }
 
 fn extract_energy(log_text: &str, regex: &Regex) -> Option<f64> {
@@ -850,28 +1022,25 @@ fn process_frame(
     prepare_frame_inputs(root, options, index, &frame)?;
 
     let envs = command_thread_env(options)?;
-    let (mut status, log_text) = run_shell_command(&command, &frame_dir, &envs)?;
-    fs::write(frame_dir.join("run.log"), &log_text)?;
-    let backend_failure = backend_log_failure(options, &log_text);
+    let log_path = frame_dir.join("run.log");
+    let (mut status, log_text) = run_shell_command(&command, &frame_dir, &envs, index, &log_path)?;
+    let backend_failure = if status == CANCELLED_STATUS {
+        None
+    } else {
+        backend_log_failure(options, &log_text)
+    };
     if status == 0 && backend_failure.is_some() {
         status = 1;
     }
-    finalize_backend_result(options, &frame_dir, &result_path, &frame, &log_text)?;
-
-    let mut result_frame = read_result_frame(&result_path, &frame)?;
-    apply_log_energy_with_unit(
-        &mut result_frame,
-        &log_text,
-        energy_regex,
-        options.energy_unit,
-    );
-
+    if status == 0 {
+        finalize_backend_result(options, &frame_dir, &result_path, &frame, &log_text)?;
+    }
     let run = FrameRun {
         index,
         workdir: frame_dir.clone(),
         command,
         status,
-        result_xyz: result_path.exists().then_some(result_path),
+        result_xyz: result_path.exists().then_some(result_path.clone()),
         reused: false,
         charge: spin.charge,
         multiplicity: spin.multiplicity,
@@ -880,12 +1049,20 @@ fn process_frame(
     write_frame_status(frame_dir.join("status.json"), &run)?;
 
     if status != 0 {
-        let mut error = format!(
-            "frame {} command failed with status {}; see {}",
-            index,
-            status,
-            frame_dir.join("run.log").display()
-        );
+        let mut error = if status == CANCELLED_STATUS {
+            format!(
+                "frame {} was cancelled; see {}",
+                index,
+                frame_dir.join("run.log").display()
+            )
+        } else {
+            format!(
+                "frame {} command failed with status {}; see {}",
+                index,
+                status,
+                frame_dir.join("run.log").display()
+            )
+        };
         if let Some(reason) = backend_failure {
             error.push_str(&format!(" ({})", reason));
         }
@@ -895,6 +1072,14 @@ fn process_frame(
             error: Some(error),
         });
     }
+
+    let mut result_frame = read_result_frame(&result_path, &frame)?;
+    apply_log_energy_with_unit(
+        &mut result_frame,
+        &log_text,
+        energy_regex,
+        options.energy_unit,
+    );
 
     Ok(FrameJobOutput {
         run,
@@ -1079,6 +1264,56 @@ fn collect_scheduler_outputs(
         let spec_path = frame_dir.join(WORKER_SPEC_NAME);
         if !status_path.exists() {
             let plan = plan_frame(root, options, index, &frame);
+            if frame_dir.join(CANCEL_FILE_NAME).exists() {
+                let run = FrameRun {
+                    status: CANCELLED_STATUS,
+                    result_xyz: None,
+                    reused: false,
+                    ..pending_run_from_plan(&plan)
+                };
+                write_frame_status(&status_path, &run)?;
+                outputs.push(FrameJobOutput {
+                    run,
+                    frame: None,
+                    error: Some(format!("frame {} was cancelled", index)),
+                });
+                continue;
+            }
+            let heartbeat_path = frame_dir.join(HEARTBEAT_FILE_NAME);
+            if heartbeat_path.exists() {
+                let status = if heartbeat_is_stale(&heartbeat_path) {
+                    LOST_STATUS
+                } else {
+                    RUNNING_STATUS
+                };
+                let run = FrameRun {
+                    status,
+                    result_xyz: None,
+                    reused: false,
+                    ..pending_run_from_plan(&plan)
+                };
+                if status == LOST_STATUS {
+                    write_frame_status(&status_path, &run)?;
+                }
+                let error = if status == LOST_STATUS {
+                    format!(
+                        "frame {} appears interrupted; inspect {}",
+                        index,
+                        frame_dir.display()
+                    )
+                } else {
+                    format!(
+                        "frame {} appears to still be running; collect after the scheduler job finishes",
+                        index
+                    )
+                };
+                outputs.push(FrameJobOutput {
+                    run,
+                    frame: None,
+                    error: Some(error),
+                });
+                continue;
+            }
             outputs.push(FrameJobOutput {
                 run: pending_run_from_plan(&plan),
                 frame: None,
@@ -1137,13 +1372,26 @@ fn collect_scheduler_outputs(
                 error: None,
             });
         } else {
-            outputs.push(FrameJobOutput {
-                error: Some(format!(
+            let message = match run.status {
+                CANCELLED_STATUS => format!(
+                    "frame {} was cancelled; see {}",
+                    index,
+                    frame_dir.join("run.log").display()
+                ),
+                LOST_STATUS => format!(
+                    "frame {} appears interrupted; inspect {}",
+                    index,
+                    frame_dir.display()
+                ),
+                _ => format!(
                     "frame {} command failed with status {}; see {}",
                     index,
                     run.status,
                     frame_dir.join("run.log").display()
-                )),
+                ),
+            };
+            outputs.push(FrameJobOutput {
+                error: Some(message),
                 run,
                 frame: None,
             });
@@ -1173,21 +1421,32 @@ fn collect_scheduler_outputs(
     })
 }
 
-pub fn run_worker(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
+fn run_worker_inner(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
     let frame_dir = frame_dir.as_ref();
     let spec = read_worker_spec(frame_dir.join(WORKER_SPEC_NAME))?;
     let options = spec.to_options();
     let mut frames = read_xyz(frame_dir.join("input.xyz"), None)?;
     let frame = frames.remove(0);
     let result_path = frame_dir.join(&spec.result_xyz);
-    let (mut status, log_text) =
-        run_shell_command(&spec.command, frame_dir, &worker_thread_env(&spec))?;
-    fs::write(frame_dir.join("run.log"), &log_text)?;
-    let backend_failure = backend_log_failure(&options, &log_text);
+    let log_path = frame_dir.join("run.log");
+    let (mut status, log_text) = run_shell_command(
+        &spec.command,
+        frame_dir,
+        &worker_thread_env(&spec),
+        spec.index,
+        &log_path,
+    )?;
+    let backend_failure = if status == CANCELLED_STATUS {
+        None
+    } else {
+        backend_log_failure(&options, &log_text)
+    };
     if status == 0 && backend_failure.is_some() {
         status = 1;
     }
-    finalize_backend_result(&options, frame_dir, &result_path, &frame, &log_text)?;
+    if status == 0 {
+        finalize_backend_result(&options, frame_dir, &result_path, &frame, &log_text)?;
+    }
 
     let run = FrameRun {
         index: spec.index,
@@ -1201,19 +1460,165 @@ pub fn run_worker(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
         uhf: spec.uhf,
     };
     write_frame_status(frame_dir.join("status.json"), &run)?;
-    if status != 0 {
+    Ok(run)
+}
+
+pub fn run_worker(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
+    let frame_dir = frame_dir.as_ref();
+    let run = run_worker_inner(frame_dir)?;
+    if run.status != 0 {
         let mut error = format!(
             "frame {} command failed with status {}; see {}",
-            spec.index,
-            status,
+            run.index,
+            run.status,
             frame_dir.join("run.log").display()
         );
-        if let Some(reason) = backend_failure {
-            error.push_str(&format!(" ({})", reason));
+        if run.status == CANCELLED_STATUS {
+            error = format!(
+                "frame {} was cancelled; see {}",
+                run.index,
+                frame_dir.join("run.log").display()
+            );
         }
         return Err(SayukiError::new(error));
     }
     Ok(run)
+}
+
+fn prepared_frame_dirs(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut dirs = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let path = entry.path();
+        if !path.is_dir() || !path.join(WORKER_SPEC_NAME).exists() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if name.starts_with("frame_") {
+            dirs.push(path);
+        }
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
+fn status_is_complete(status: i32) -> bool {
+    status != PENDING_STATUS && status != RUNNING_STATUS
+}
+
+fn should_pool_run_frame(frame_dir: &Path) -> bool {
+    let status_path = frame_dir.join("status.json");
+    if let Ok(text) = fs::read_to_string(status_path) {
+        if let Ok(Some(run)) = manifest::parse_frame_run_json(&text) {
+            return !status_is_complete(run.status);
+        }
+    }
+    true
+}
+
+fn pool_worker_count_from_env() -> usize {
+    std::env::var("SAYUKICLUS_POOL_WORKERS")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(1)
+}
+
+pub fn run_pool(root: impl AsRef<Path>) -> Result<Vec<FrameRun>> {
+    let root = root.as_ref().to_path_buf();
+    let frame_dirs = prepared_frame_dirs(&root)?
+        .into_iter()
+        .filter(|frame_dir| should_pool_run_frame(frame_dir))
+        .collect::<Vec<_>>();
+    if frame_dirs.is_empty() {
+        let runs = manifest::scan_status_files(&root)?;
+        write_manifest(root.join("manifest.json"), &runs)?;
+        return Ok(runs);
+    }
+
+    // Pool mode is a stage-level allocation supervisor. It must never consume
+    // more concurrently running frames than the scheduler job asked for, because
+    // the scheduler, not SayukiClus, owns core isolation on a shared cluster.
+    // Each frame still receives the backend's own `%pal`/`%NProcShared`/OMP
+    // budget through the worker spec; the pool only controls how many such
+    // budgets are active inside the already allocated cgroup/cpuset.
+    let worker_count = pool_worker_count_from_env().min(frame_dirs.len()).max(1);
+    let queue = Arc::new(Mutex::new(VecDeque::from(frame_dirs)));
+    let mut handles = Vec::with_capacity(worker_count);
+    for _ in 0..worker_count {
+        let queue = Arc::clone(&queue);
+        handles.push(thread::spawn(move || {
+            let mut runs = Vec::new();
+            loop {
+                let next = queue.lock().expect("pool frame queue poisoned").pop_front();
+                let Some(frame_dir) = next else {
+                    break;
+                };
+                match run_worker_inner(&frame_dir) {
+                    Ok(run) => runs.push(run),
+                    Err(_) => {
+                        if let Ok(text) = fs::read_to_string(frame_dir.join("status.json")) {
+                            if let Ok(Some(run)) = manifest::parse_frame_run_json(&text) {
+                                runs.push(run);
+                            }
+                        }
+                    }
+                }
+            }
+            runs
+        }));
+    }
+
+    let mut runs = Vec::new();
+    for handle in handles {
+        runs.extend(
+            handle
+                .join()
+                .map_err(|_| SayukiError::new("pool worker thread panicked"))?,
+        );
+    }
+    let mut scanned = manifest::scan_status_files(&root)?;
+    scanned.extend(runs);
+    scanned.sort_by_key(|run| run.index);
+    scanned.dedup_by_key(|run| run.index);
+    write_manifest(root.join("manifest.json"), &scanned)?;
+    Ok(scanned)
+}
+
+pub fn request_frame_cancellation(
+    root: impl AsRef<Path>,
+    frame_indices: &[usize],
+) -> Result<Vec<PathBuf>> {
+    let root = root.as_ref();
+    if frame_indices.is_empty() {
+        return Err(SayukiError::new("stop requires at least one frame"));
+    }
+    let mut written = Vec::with_capacity(frame_indices.len());
+    for index in frame_indices {
+        if *index == 0 {
+            return Err(SayukiError::new("frame numbers are 1-based"));
+        }
+        let frame_dir = root.join(format!("frame_{:06}", index));
+        if !frame_dir.exists() {
+            return Err(SayukiError::new(format!(
+                "frame {} has no prepared directory at {}",
+                index,
+                frame_dir.display()
+            )));
+        }
+        let cancel_path = frame_dir.join(CANCEL_FILE_NAME);
+        fs::write(
+            &cancel_path,
+            format!(
+                "cancelled_at={}\nrequested_by=sayukiclus\n",
+                unix_timestamp()
+            ),
+        )?;
+        written.push(cancel_path);
+    }
+    Ok(written)
 }
 
 pub fn run_batch_detailed(options: &RunOptions) -> Result<RunBatchResult> {

@@ -6,8 +6,8 @@ use crate::cli::parse::{
     parse_value,
 };
 use sayuki_clus::run::{
-    parse_frame_list, parse_run_scheduler, plan_batch, plan_table, run_batch_detailed,
-    scheduler_plan_table, RunOptions,
+    parse_frame_list, parse_run_scheduler, parse_run_scheduler_mode, plan_batch, plan_table,
+    run_batch_detailed, scheduler_plan_table, RunOptions,
 };
 use sayuki_clus::{Result, SayukiError};
 use std::path::PathBuf;
@@ -282,6 +282,10 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
             "--scheduler" => {
                 options.scheduler =
                     parse_run_scheduler(&parse_value(args, &mut index, "--scheduler")?)?
+            }
+            "--scheduler-mode" | "--scheduler-strategy" => {
+                options.scheduler_mode =
+                    parse_run_scheduler_mode(&parse_value(args, &mut index, "--scheduler-mode")?)?
             }
             "--scheduler-submit" => options.scheduler_submit = true,
             "--scheduler-collect" => options.scheduler_collect = true,

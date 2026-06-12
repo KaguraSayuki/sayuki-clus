@@ -6,7 +6,10 @@ use crate::cli::help::print_stage_help;
 use crate::cli::output::format_frame_indices;
 use crate::cli::parse::{parse_value, WorkflowSource};
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
-use sayuki_clus::run::{inspect_run, inspect_table, RunScheduler};
+use sayuki_clus::run::{
+    inspect_run, inspect_table, is_failed_status, parse_frame_list, request_frame_cancellation,
+    RunScheduler,
+};
 use sayuki_clus::{Result, SayukiError};
 use std::env;
 use std::path::PathBuf;
@@ -23,8 +26,10 @@ enum StageAction {
     Run,
     Submit,
     Collect,
+    Status,
     Failed,
     Retry,
+    Stop,
 }
 
 const STANDARD_FINAL_STAGE_CHAIN: &[&str] =
@@ -36,6 +41,7 @@ struct StageOptions {
     stage_name: Option<String>,
     project_path: PathBuf,
     retry_failed: bool,
+    stop_frames: Vec<usize>,
 }
 
 fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
@@ -49,8 +55,10 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
         "run" => StageAction::Run,
         "submit" => StageAction::Submit,
         "collect" => StageAction::Collect,
+        "status" | "inspect" => StageAction::Status,
         "failed" | "failures" => StageAction::Failed,
         "retry" | "rerun" => StageAction::Retry,
+        "stop" | "cancel" => StageAction::Stop,
         other => {
             return Err(SayukiError::new(format!(
                 "unknown stage subcommand: {}",
@@ -62,6 +70,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
     let mut project_path = PathBuf::from("sayuki.project.toml");
     let mut stage_name = None;
     let mut retry_failed = false;
+    let mut stop_frames = Vec::new();
     let mut index = 1usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -73,6 +82,24 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                 project_path = PathBuf::from(parse_value(args, &mut index, "--project")?);
             }
             "--failed" => retry_failed = true,
+            "--frame" => {
+                let raw = parse_value(args, &mut index, "--frame")?;
+                let value = raw.parse::<usize>().map_err(|_| {
+                    SayukiError::new(format!(
+                        "--frame expects a 1-based frame number, got {}",
+                        raw
+                    ))
+                })?;
+                if value == 0 {
+                    return Err(SayukiError::new("--frame uses 1-based frame numbers"));
+                }
+                stop_frames.push(value);
+            }
+            "--frames" => {
+                stop_frames.extend(parse_frame_list(&parse_value(
+                    args, &mut index, "--frames",
+                )?)?);
+            }
             other if !other.starts_with('-') && stage_name.is_none() => {
                 stage_name = Some(other.to_string());
             }
@@ -92,12 +119,18 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
             "stage retry currently requires --failed so the selected frame set is explicit",
         ));
     }
+    if action == StageAction::Stop && stop_frames.is_empty() {
+        return Err(SayukiError::new(
+            "stage stop requires --frame N or --frames LIST",
+        ));
+    }
 
     Ok(StageOptions {
         action,
         stage_name,
         project_path,
         retry_failed,
+        stop_frames,
     })
 }
 
@@ -117,7 +150,12 @@ pub(crate) fn cmd_stage(args: &[String]) -> Result<()> {
     let previous_dir = env::current_dir()?;
     env::set_current_dir(&project.root_dir)?;
     let result = match stage {
-        Ok(stage) => run_project_stage(&stage, options.action, options.retry_failed),
+        Ok(stage) => run_project_stage(
+            &stage,
+            options.action,
+            options.retry_failed,
+            &options.stop_frames,
+        ),
         Err(err) => {
             if let Some(chain) = project_stage_chain(stage_name) {
                 run_project_stage_chain(
@@ -126,6 +164,7 @@ pub(crate) fn cmd_stage(args: &[String]) -> Result<()> {
                     chain,
                     options.action,
                     options.retry_failed,
+                    &options.stop_frames,
                 )
             } else {
                 Err(err)
@@ -153,6 +192,7 @@ fn run_project_stage_chain(
     stage_names: &[&str],
     action: StageAction,
     retry_failed: bool,
+    stop_frames: &[usize],
 ) -> Result<()> {
     if !matches!(action, StageAction::DryRun | StageAction::Run) {
         return Err(SayukiError::new(format!(
@@ -169,7 +209,7 @@ fn run_project_stage_chain(
     println!("Stage chain {}: {}", chain_name, stage_names.join(" -> "));
     for stage_name in stage_names {
         let stage = project.stage(stage_name)?;
-        run_project_stage(stage, action, false)?;
+        run_project_stage(stage, action, false, stop_frames)?;
     }
     Ok(())
 }
@@ -188,7 +228,12 @@ fn print_stage_list(stages: &[ProjectStage]) {
     }
 }
 
-fn run_project_stage(stage: &ProjectStage, action: StageAction, retry_failed: bool) -> Result<()> {
+fn run_project_stage(
+    stage: &ProjectStage,
+    action: StageAction,
+    retry_failed: bool,
+    stop_frames: &[usize],
+) -> Result<()> {
     println!(
         "Stage {}: {} --config {}",
         stage.name,
@@ -206,8 +251,10 @@ fn run_project_stage(stage: &ProjectStage, action: StageAction, retry_failed: bo
                 StageAction::Run => {}
                 StageAction::Submit => args.push("--scheduler-submit".to_string()),
                 StageAction::Collect => args.push("--scheduler-collect".to_string()),
-                StageAction::Failed => return stage_failed(stage, &config),
+                StageAction::Status => return stage_status(stage, &config, false),
+                StageAction::Failed => return stage_status(stage, &config, true),
                 StageAction::Retry => return stage_retry(stage, &config, retry_failed),
+                StageAction::Stop => return stage_stop(stage, &config, stop_frames),
             }
             cmd_workflow(&args)
         }
@@ -216,8 +263,10 @@ fn run_project_stage(stage: &ProjectStage, action: StageAction, retry_failed: bo
                 action,
                 StageAction::Submit
                     | StageAction::Collect
+                    | StageAction::Status
                     | StageAction::Failed
                     | StageAction::Retry
+                    | StageAction::Stop
             ) {
                 return Err(SayukiError::new(format!(
                     "stage {} uses {}; this action only applies to workflow run stages",
@@ -235,8 +284,10 @@ fn run_project_stage(stage: &ProjectStage, action: StageAction, retry_failed: bo
                 action,
                 StageAction::Submit
                     | StageAction::Collect
+                    | StageAction::Status
                     | StageAction::Failed
                     | StageAction::Retry
+                    | StageAction::Stop
             ) {
                 return Err(SayukiError::new(format!(
                     "stage {} uses isostat; this action only applies to workflow run stages",
@@ -254,8 +305,10 @@ fn run_project_stage(stage: &ProjectStage, action: StageAction, retry_failed: bo
                 action,
                 StageAction::Submit
                     | StageAction::Collect
+                    | StageAction::Status
                     | StageAction::Failed
                     | StageAction::Retry
+                    | StageAction::Stop
             ) {
                 return Err(SayukiError::new(format!(
                     "stage {} uses {}; this action only applies to workflow run stages",
@@ -280,14 +333,14 @@ fn workflow_run_args_for_stage(stage: &ProjectStage, config: &str) -> Result<Wor
     let workflow = parse_workflow_args(&args)?;
     if workflow.source != WorkflowSource::Run {
         return Err(SayukiError::new(format!(
-            "stage {} uses workflow source {}; failed/retry only apply to source = \"run\"",
+            "stage {} uses workflow source {}; status/failed/retry/stop only apply to source = \"run\"",
             stage.name,
             workflow.source.as_str()
         )));
     }
     if workflow.run_options.work_root.is_none() {
         return Err(SayukiError::new(format!(
-            "stage {} needs [run].workdir for failed/retry recovery",
+            "stage {} needs [run].workdir for status/failed/retry/stop recovery",
             stage.name
         )));
     }
@@ -298,12 +351,12 @@ fn failed_frame_indices(summary: &sayuki_clus::run::RunInspectSummary) -> Vec<us
     summary
         .runs
         .iter()
-        .filter(|run| run.status != 0)
+        .filter(|run| is_failed_status(run.status))
         .map(|run| run.index)
         .collect()
 }
 
-fn stage_failed(stage: &ProjectStage, config: &str) -> Result<()> {
+fn stage_status(stage: &ProjectStage, config: &str, failed_only: bool) -> Result<()> {
     let workflow = workflow_run_args_for_stage(stage, config)?;
     let work_root = workflow
         .run_options
@@ -312,10 +365,10 @@ fn stage_failed(stage: &ProjectStage, config: &str) -> Result<()> {
         .expect("work root checked above");
     let summary = inspect_run(work_root)?;
     let failed = failed_frame_indices(&summary);
-    print!("{}", inspect_table(&summary, true));
-    if failed.is_empty() {
+    print!("{}", inspect_table(&summary, failed_only));
+    if failed_only && failed.is_empty() {
         println!("No failed frame jobs.");
-    } else {
+    } else if !failed.is_empty() {
         println!("Retry with: sayukiclus stage retry {} --failed", stage.name);
     }
     Ok(())
@@ -359,4 +412,23 @@ fn stage_retry(stage: &ProjectStage, config: &str, retry_failed: bool) -> Result
         args.push("--scheduler-submit".to_string());
     }
     cmd_workflow(&args)
+}
+
+fn stage_stop(stage: &ProjectStage, config: &str, frames: &[usize]) -> Result<()> {
+    let workflow = workflow_run_args_for_stage(stage, config)?;
+    let work_root = workflow
+        .run_options
+        .work_root
+        .as_ref()
+        .expect("work root checked above");
+    let written = request_frame_cancellation(work_root, frames)?;
+    println!(
+        "Requested stop for frame(s): {}",
+        format_frame_indices(frames)
+    );
+    for path in written {
+        println!("  wrote {}", path.display());
+    }
+    println!("Status: sayukiclus status {}", stage.name);
+    Ok(())
 }

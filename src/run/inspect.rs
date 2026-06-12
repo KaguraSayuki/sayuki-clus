@@ -1,4 +1,8 @@
 use super::manifest::{parse_manifest, scan_status_files, FrameRun};
+use super::{
+    CANCELLED_STATUS, CANCEL_FILE_NAME, HEARTBEAT_FILE_NAME, LOST_STATUS, PENDING_STATUS,
+    RUNNING_STATUS,
+};
 use crate::{Result, SayukiError};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,7 +20,10 @@ impl RunInspectSummary {
     }
 
     pub fn failed(&self) -> usize {
-        self.runs.iter().filter(|run| run.status != 0).count()
+        self.runs
+            .iter()
+            .filter(|run| is_failed_status(run.status))
+            .count()
     }
 
     pub fn reused(&self) -> usize {
@@ -35,6 +42,21 @@ impl RunInspectSummary {
                         .unwrap_or(true)
             })
             .count()
+    }
+}
+
+pub fn is_failed_status(status: i32) -> bool {
+    status != 0 && status != PENDING_STATUS && status != RUNNING_STATUS
+}
+
+pub fn status_label(status: i32) -> &'static str {
+    match status {
+        0 => "ok",
+        PENDING_STATUS => "pending",
+        RUNNING_STATUS => "running",
+        CANCELLED_STATUS => "cancelled",
+        LOST_STATUS => "lost",
+        _ => "failed",
     }
 }
 
@@ -103,7 +125,41 @@ pub fn inspect_run(path: impl AsRef<Path>) -> Result<RunInspectSummary> {
             root.display()
         )));
     }
+    merge_runtime_status(&root, &mut runs)?;
     Ok(RunInspectSummary { root, runs })
+}
+
+fn merge_runtime_status(root: &Path, runs: &mut [FrameRun]) -> Result<()> {
+    for run in runs {
+        let frame_dir = if run.workdir.as_os_str().is_empty() {
+            root.join(format!("frame_{:06}", run.index))
+        } else {
+            run.workdir.clone()
+        };
+        let status_path = frame_dir.join("status.json");
+        if status_path.exists() {
+            let text = fs::read_to_string(&status_path)?;
+            if let Some(status_run) = super::manifest::parse_frame_run_json(&text)? {
+                *run = status_run;
+                continue;
+            }
+        }
+        if run.status == PENDING_STATUS {
+            if frame_dir.join(CANCEL_FILE_NAME).exists() {
+                run.status = CANCELLED_STATUS;
+            } else {
+                let heartbeat_path = frame_dir.join(HEARTBEAT_FILE_NAME);
+                if heartbeat_path.exists() {
+                    run.status = if super::heartbeat_is_stale(&heartbeat_path) {
+                        LOST_STATUS
+                    } else {
+                        RUNNING_STATUS
+                    };
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn inspect_table(summary: &RunInspectSummary, failed_only: bool) -> String {
@@ -119,10 +175,10 @@ pub fn inspect_table(summary: &RunInspectSummary, failed_only: bool) -> String {
     ));
     out.push_str("INDEX STATUS REUSED CHG MULT UHF RESULT\n");
     for run in &summary.runs {
-        if failed_only && run.status == 0 {
+        if failed_only && !is_failed_status(run.status) {
             continue;
         }
-        let status = if run.status == 0 { "ok" } else { "failed" };
+        let status = status_label(run.status);
         let reused = if run.reused { "yes" } else { "no" };
         let result = run
             .result_xyz

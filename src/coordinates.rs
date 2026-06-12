@@ -314,16 +314,21 @@ fn quote_comment_value(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    static TEMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
     fn temp_path(name: &str) -> std::path::PathBuf {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
+        let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!(
-            "sayuki-clus-coord-{}-{}-{}",
+            "sayuki-clus-coord-{}-{}-{}-{}",
             std::process::id(),
+            counter,
             stamp,
             name
         ))
