@@ -210,11 +210,11 @@ walk through workflows, advanced controls, troubleshooting, and appendices.
 
 - [x] Add an ORCA-style documentation rewrite plan to the repository.
 - [x] Add a versioned GitHub Wiki `Home.md` source under `docs/wiki/`.
-- [ ] Publish the GitHub Wiki home page that points users to the production
+- [x] Publish the GitHub Wiki home page that points users to the production
   quick start and current release docs.
-  - [ ] Blocked on GitHub-side wiki repository initialization: `gh repo view`
-    reports `hasWikiEnabled=true` and `viewerPermission=ADMIN`, but both SSH
-    and HTTPS `.wiki.git` remotes return `Repository not found`.
+  - [x] Resolved after initializing the first wiki page through GitHub's web
+    UI. Wiki commit authors must use GitHub noreply email because repository
+    push protection rejects private author emails.
 - [ ] Rewrite the first user-facing docs around:
   - Quick Start.
   - Installation.
