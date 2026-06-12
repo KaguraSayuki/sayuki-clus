@@ -226,6 +226,12 @@ walk through workflows, advanced controls, troubleshooting, and appendices.
   - [x] Building-block reference for `generate`, `workflow`, `run`, `sample`,
     `isostat`, and `thermo`.
   - [x] Backend chapters, troubleshooting, and appendices.
+- [x] Expand the Manual and Wiki `generate` and `isostat` chapters with
+  design goals, algorithm flow, report interpretation, tuning guidance, and
+  implementation limits instead of only listing commands.
+- [x] Polish Chinese Manual/Wiki terminology so Chinese prose uses Chinese
+  concepts first and keeps command names, flags, file names, and unavoidable
+  technical identifiers as code or parenthetical annotations.
 - [x] Keep development, testing, validation paths, fake backends, and release
   packaging notes out of the main quickstart flow.
 

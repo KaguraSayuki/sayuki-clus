@@ -252,15 +252,62 @@ and then `collect` again.
 
 ### 4.1. Candidate Generation
 
-Candidate generation is about producing plausible starting structures before
-expensive chemistry.
+Candidate generation is the part of the workflow that creates plausible
+starting structures before expensive chemistry. The generators are not energy
+models and they do not optimize structures. Their purpose is to create
+reproducible seeds that are chemically reasonable enough to hand to `run`,
+`sample`, or `isostat`.
 
-`generate gentor` is torsion-oriented. It rotates around user-provided or
-auto-detected rotatable bonds, rejects collisions, and can deduplicate using
-distance fingerprints. It is useful when conformer diversity is mostly
-torsional.
+The design goal is controlled diversity. A good generator should give enough
+different structures to explore the relevant space, but not flood the next
+stage with obvious collisions or repeated copies. SayukiClus therefore keeps
+generation deterministic through `--seed`, records generator metadata in XYZ
+comments, and can write a report explaining accepted and rejected candidates.
 
-Example:
+Generation is deliberately separate from optimization. A generated structure is
+a hypothesis about where useful minima or binding arrangements might be found.
+It is allowed to be rough, but it should be reproducible, inspectable, and
+cheap to discard. The expensive question, "is this structure chemically good?",
+belongs to xTB, CREST, ORCA, Gaussian, MAPLE, ASE, or another backend. The
+generator's question is narrower: "does this candidate cover a meaningful part
+of the starting-structure space without violating the simplest geometric
+rules?"
+
+#### 4.1.1. `gentor`: torsion seeds
+
+`generate gentor` is for molecules whose conformer diversity is mostly
+torsional. It starts from one XYZ frame and builds candidate conformers by
+rotating around selected central bonds.
+
+The central idea is a controlled torsion grid rather than a full conformer
+search. User-facing torsions use 1-based atom labels because users read and
+write XYZ files that way; internally the implementation converts them to
+0-based indices once and keeps that invariant inside the generator. Explicit
+torsions are the authoritative form when the chemistry is known. Automatic
+torsions are a convenience layer over a lightweight bond graph, useful for
+routine organic molecules and for quickly preparing seeds before a more
+serious optimization stage.
+
+The algorithm is:
+
+1. Read exactly one input frame.
+2. Resolve torsions from explicit 1-based `--torsion A-B-C-D` entries and/or
+   `--auto-torsions`.
+3. Infer a lightweight covalent graph from geometry.
+4. For automatic torsions, skip ring bonds; in `chemical` rotor mode also skip
+   short central bonds, acyl-hetero C(=O)-N/O/S bonds, simple conjugated
+   bridges, direct metal-ligand central bonds, metal-bound donor-adjacent
+   central bonds, direct biaryl bridges, and first-pass aromatic boundary
+   bonds.
+5. Choose the rotating side from the bond graph. For explicit torsions, the
+   central bond is `B-C` and the side containing `D` is rotated.
+6. Draw deterministic angle bins from `--angle-step` and `--seed`.
+7. Reject duplicate angle signatures, close-contact collisions, and optional
+   distance-fingerprint duplicates.
+8. Write `traj.xyz` plus metadata such as generator name, seed, torsions,
+   angles, and rotor mode.
+
+Example torsion seed generation:
 
 ```bash
 sayukiclus generate gentor \
@@ -274,11 +321,66 @@ sayukiclus generate gentor \
   --report gentor-report.txt
 ```
 
-`generate genmer` is fragment-oriented. It places rigid fragments into boxes or
-regions, applies host/guest and pair-distance constraints, and uses
-deduplication modes to avoid repeated assembly topologies.
+The report is part of the scientific record. It tells you which torsions were
+used, how many attempts were made, how many candidates were rejected by
+collisions or duplicate fingerprints, and which angle set produced each frame.
+Read it before launching a large backend run. A high `rejected_duplicate` count
+usually means the requested `--count` is too large for the angle grid. A high
+`rejected_collision` count means the selected torsions produce many close
+contacts, so the chemistry may need explicit torsions, fewer simultaneous
+rotors, a looser collision prefilter, or a different starting geometry. A high
+`rejected_geometry_duplicate` count means the distance-fingerprint threshold is
+collapsing many candidates before optimization, which is useful for pruning but
+may be too aggressive for flexible systems.
 
-Example:
+The distance fingerprint is a pre-optimization duplicate filter, not a proof of
+chemical equivalence. It is intentionally cheap: it removes obviously repeated
+geometries while preserving atom order and leaving final ranking to later
+stages. If two torsion states are chemically important but geometrically close,
+lower `--dedup-thresh` or turn it off.
+
+Limits: `gentor` is intentionally lighter than SMARTS/RDKit-level chemistry. It
+does not prove that every chemical rotor is correct, and it does not know
+whether an angle is energetically favorable. Use explicit torsions when the
+chemistry matters more than heuristic automatic detection.
+
+#### 4.1.2. `genmer`: rigid-fragment assembly
+
+`generate genmer` is for cluster, multimer, and host-guest starting structures.
+It treats each fragment as a rigid body, then places copies with deterministic
+random rotations and translations. The point is to create physically plausible
+assembly seeds, not to solve docking or optimize binding.
+
+The conceptual model is "rigid fragments plus geometric language." Fragments
+keep their internal coordinates; SayukiClus only chooses how copies are placed
+relative to one another. The constraint system is layered from broad to narrow:
+first remove global collisions, then enforce host/guest or pair-distance
+windows, then apply quotas, then deduplicate accepted assemblies. This order
+makes failed attempts explainable and keeps expensive downstream stages from
+receiving structures that violate user-declared geometry before any energy
+model has seen them.
+
+The algorithm is:
+
+1. Read one or more single-frame fragment XYZ files.
+2. Expand each fragment type by its requested `--copies`.
+3. Keep selected fragment types fixed with `--fixed-fragment` or
+   `--fixed-fragments` when they represent hosts, surfaces, or scaffolds.
+4. Choose a placement center from the origin, explicit `--placement-center`, or
+   the combined centroid of fixed hosts.
+5. Place non-fixed fragments inside a box or shell using deterministic random
+   rigid-body rotations and translations.
+6. Reject global inter-fragment collisions using `--min-distance`.
+7. Apply optional host/guest rules: nearest atom distance windows, centroid
+   shells, explicit region centers, axis filters, and plane-side filters.
+8. Apply optional fragment-pair distance or centroid windows.
+9. Apply optional occupancy requirements and acceptance quotas.
+10. Deduplicate accepted assemblies using one of the available fingerprint
+    modes.
+11. Write `traj.xyz`, provenance labels, diagnostics, adaptive hints, and an
+    optional report.
+
+Example host/guest assembly:
 
 ```bash
 sayukiclus generate genmer \
@@ -293,8 +395,38 @@ sayukiclus generate genmer \
   --report genmer-report.txt
 ```
 
-The generators are intentionally lighter than SMARTS/RDKit-level chemistry.
-Their job is deterministic seed preparation, not complete chemical perception.
+The deduplication mode changes what "same assembly" means:
+
+| Mode | Meaning |
+| --- | --- |
+| `distance` | Sort all atom-atom distances globally; useful as a simple geometry prefilter. |
+| `fragment` | Group distances by fragment-type pairs so different components do not collapse into one anonymous distance list. |
+| `centroid` | Compare fragment-centroid topology; useful when rigid-fragment orientation should not create a distinct seed. |
+| `symmetry` | Use fragment-copy atom-distance signatures grouped by type or label; useful when copy exchange or declared equivalent sites should be ignored. |
+
+Host/guest region controls are coarse geometric constraints. They are useful
+when the user knows that a guest should be near a pocket, outside a host core,
+inside a shell, along an axis, or on one side of an approximate plane. They are
+not a replacement for energetic docking or final optimization.
+
+Start with loose constraints and a report. If collision rejection dominates,
+increase the box or shell size, lower the copy count, or relax
+`--min-distance`. If host/guest rejection dominates, widen the atom-distance or
+centroid windows and confirm that fixed hosts and selected guests are what you
+intended. If pair-window rejection dominates, the requested fragment-pair
+geometry may be incompatible with the global placement region. If duplicate
+rejection dominates, the dedup mode or threshold is probably stricter than the
+number of physically distinct assemblies available.
+
+When strict constraints reject too many attempts, the report points to the
+dominant rejection source: collision, host/guest distance, pair window, quota,
+or duplicate filtering. This is why `--allow-partial` exists: for difficult
+region constraints, a non-empty partial output can be more useful than losing
+all accepted seeds.
+
+Limits: `genmer` does not perform full graph-isomorphism deduplication,
+complete fragment symmetry perception, or energy ranking. Stronger
+SMARTS/RDKit-style perception and richer region languages are future work.
 
 ### 4.2. Sampling
 
@@ -322,11 +454,67 @@ Slurm/PBS arrays, resume, retry, and append behavior possible.
 
 ### 4.4. Ensemble Filtering With Isostat
 
-`isostat` is the CREGEN-like ensemble cleanup stage. It reads a multi-frame XYZ
-and selects representatives using energy and geometry criteria. It can also
-apply energy windows, RMSD filters, rotational-constant checks, topology
-filters, Boltzmann thresholds, atom-subset RMSD, PCA reporting, and report
-files.
+`isostat` is the CREGEN-like ensemble cleanup stage. It does not optimize
+structures and it does not compute energies. It reads a multi-frame XYZ whose
+frames already carry energy or thermochemistry labels, then chooses a smaller
+set of representative structures.
+
+The design goal is traceable reduction. A large ensemble should become a
+ranked, filtered ensemble without losing the explanation of why frames were
+kept, merged, or removed. That is why serious runs should write a report.
+
+The key design choice is that `isostat` combines an energy test with a geometry
+test. Energy alone would merge different conformers that happen to have similar
+energies. Geometry alone would keep many high-energy or redundant structures.
+SayukiClus therefore sorts by energy, uses the lowest-energy member as the
+representative of each cluster, and merges another frame only when both the
+energy gap and the structural fingerprint are close enough. Optional RMSD,
+rotational-constant, topology, and Boltzmann filters add stricter layers when
+the workflow needs them.
+
+The default structural fingerprint is the sorted list of interatomic
+distances. It is fast, translation/rotation invariant, and independent of the
+absolute coordinate frame. It is not full graph isomorphism and it does not
+understand chemical labels beyond the atom order already present in the XYZ
+file. Use optional RMSD when mirror-image or permutation-like cases matter, and
+use topology filtering when failed optimizations might dissociate or rearrange
+bonds.
+
+The default clustering logic is:
+
+1. Read all frames and resolve the energy key. The default key order prefers
+   thermochemistry labels such as `G` when they are present; users can force
+   `E` or `G` with `--energy-key`.
+2. Sort frames by energy.
+3. Optionally remove frames outside `--energy-window` from the minimum.
+4. Optionally remove frames whose inferred bond topology differs from a
+   reference graph.
+5. Build a sorted interatomic distance fingerprint for each remaining frame,
+   or for `--subrmsd-atoms` when only a subset should define geometry.
+6. Compare each frame with existing representatives. Two frames merge only if
+   their energy difference is below `--energy-thresh` and their fingerprint
+   difference is below `--geom-thresh`.
+7. If requested, also require best-fit RMSD and/or rotational-constant
+   similarity.
+8. Compute Boltzmann weights at the selected temperature.
+9. Optionally remove clusters below `--boltzmann-thresh` or keep only
+   `--top N`.
+10. Optionally compute report-only PCA or dihedral PCA/k-means labels.
+
+The representative of a cluster is the first accepted frame for that cluster
+after energy sorting, so it is the lowest-energy member encountered for that
+cluster. Members remain listed in the report.
+
+Thresholds have different meanings and should not be tuned as if they were one
+number. `--energy-thresh` is a kcal/mol tolerance against the current cluster
+representative. `--geom-thresh` is the maximum difference between sorted
+distance fingerprints, in Angstrom. `--rmsd-thresh` is a best-fit coordinate
+test after the fingerprint test. `--rot-thresh` compares rotational constants
+and is mainly useful when CREGEN-like rotational filtering is desired. A common
+debugging pattern is: if too many structures merge, lower the geometry
+threshold or add RMSD; if too few merge, loosen geometry first, then inspect
+whether the energy threshold is splitting frames that are structurally the
+same.
 
 The most important choice is the energy key. Early stages often use `E`.
 Free-energy stages should use `G`:
@@ -338,6 +526,55 @@ sayukiclus isostat \
   --energy-key G \
   --report outputs/isostat.final-free-energy.txt
 ```
+
+Common patterns:
+
+```bash
+# CREGEN-like cleanup after a cheap stage.
+sayukiclus isostat \
+  -i isomers.xtb.xyz \
+  -o cluster.xtb.xyz \
+  --mode cregen \
+  --energy-key E \
+  --energy-window 6.0 \
+  --rmsd-thresh 0.25 \
+  --report isostat.xtb.txt
+
+# Final free-energy sorting after thermo labels have been written.
+sayukiclus isostat \
+  -i outputs/isomers.final-free-energy.xyz \
+  -o outputs/cluster.final-free-energy.xyz \
+  --energy-key G \
+  --report outputs/isostat.final-free-energy.txt
+
+# Surface or constrained systems where only selected atoms should define
+# duplicate geometry.
+sayukiclus isostat \
+  -i isomers.xyz \
+  -o cluster.xyz \
+  --subrmsd-atoms 5-28 \
+  --rmsd-thresh 0.25 \
+  --report isostat.subset.txt
+```
+
+The PCA and dihedral k-means options are diagnostic. They help describe
+ensemble diversity and torsional families, but they do not replace clustering
+criteria or thermochemistry.
+
+The report is the best way to audit a filtering decision. The header records
+input/output paths, frame counts, selected energy keys, thresholds, topology
+mode, and optional population filtering. The cluster section lists each
+representative, its source frame, member frames, member energies, Boltzmann
+weight, and optional PCA/dihedral labels. When a final free-energy workflow is
+used, the provenance section also shows which thermochemistry labels were
+observed, helping confirm that `G` rather than a lower-level electronic energy
+was actually used.
+
+Limits: topology filtering is based on inferred bond graphs and covalent
+radii; unusual coordination, stretched bonds, and reactive structures need
+careful `--topology-scale` and `--topology-reference` choices. Boltzmann
+filtering should only be used once the energy model is reliable enough for
+population interpretation.
 
 ### 4.5. Thermochemistry
 

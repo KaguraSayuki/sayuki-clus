@@ -14,7 +14,10 @@ Reference: https://www.faccts.de/docs/orca/6.1/manual/
 Status on 2026-06-12: the primary user-facing docs have been rewritten around
 this structure. `manual.*.md` is now the main teaching document; `user-guide`,
 `config`, `backends`, and `troubleshooting` have been shortened and reorganized
-around user tasks. The remaining follow-up is implementation work for any new
+around user tasks. The Manual and Wiki now give deeper `generate` and
+`isostat` design explanations, including why the features exist, how their
+algorithms make decisions, how to read reports, and where the current
+approximations end. The remaining follow-up is implementation work for any new
 TOML aliases, with compatibility tests.
 
 ## Documentation Principles
@@ -26,11 +29,16 @@ TOML aliases, with compatibility tests.
   the first path. Keep them, but place them in appendices or developer notes.
 - Explain each feature by task logic: when to use it, what files it reads, what
   files it writes, what users should check, and how recovery works.
+- Explain core SayukiClus-native features by design logic as well as commands.
+  For `generate`, `isostat`, and thermochemistry, include the purpose,
+  algorithmic decisions, report interpretation, tuning guidance, and limits.
 - Treat TOML field names as part of the user interface. Prefer readable
   user-facing aliases in examples and generated templates while keeping old
   keys compatible.
-- Keep bilingual docs aligned for user-facing pages. Developer-only notes may
-  stay English or Chinese when they are clearly not the primary manual.
+- Keep bilingual docs aligned for user-facing pages. English is the source
+  manual; Chinese pages should read naturally in Chinese, using translated
+  concepts first and keeping command names, flags, file names, and unavoidable
+  technical identifiers as code or parenthetical annotations.
 
 ## Proposed Manual Structure
 
@@ -113,7 +121,10 @@ them in place. Instead:
 ## GitHub Wiki Plan
 
 - Publish a concise `Home.md` page in the repository wiki.
-- Make the wiki a front door, not a second complete manual.
+- Publish an English-first `User-Manual.md` wiki page with ORCA-style teaching
+  structure: quickstart first, then concepts, calculation elements, workflows,
+  troubleshooting, and feature design notes. The Chinese wiki page is a
+  readable translation of that page, not a developer shorthand.
 - Link to release notes, repository docs, installation, quickstart, and the
   documentation redesign plan.
 - Keep canonical versioned docs in this repository so doc changes can be
