@@ -166,8 +166,8 @@ fn parse_coordinate_block_until_blank(
     start: usize,
 ) -> Result<Vec<Atom>> {
     let mut atoms = Vec::new();
-    for idx in start..lines.len() {
-        let trimmed = lines[idx].trim();
+    for (idx, line) in lines.iter().enumerate().skip(start) {
+        let trimmed = line.trim();
         if trimmed.is_empty() {
             break;
         }
@@ -185,8 +185,8 @@ fn parse_coordinate_block_until_blank(
 
 fn parse_orca_coordinate_block(path: &Path, lines: &[&str], start: usize) -> Result<Vec<Atom>> {
     let mut atoms = Vec::new();
-    for idx in start..lines.len() {
-        let trimmed = lines[idx].trim();
+    for (idx, line) in lines.iter().enumerate().skip(start) {
+        let trimmed = line.trim();
         if trimmed.starts_with('*') {
             break;
         }
