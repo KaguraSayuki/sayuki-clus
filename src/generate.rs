@@ -1,4 +1,7 @@
-use crate::xyz::{read_xyz, write_xyz, Atom, Frame};
+use crate::coordinates::read_coordinate_frames;
+#[cfg(test)]
+use crate::xyz::read_xyz;
+use crate::xyz::{write_xyz, Atom, Frame};
 use crate::{Result, SayukiError};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet, VecDeque};

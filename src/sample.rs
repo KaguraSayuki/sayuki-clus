@@ -1,3 +1,4 @@
+use crate::coordinates::read_coordinate_frames;
 use crate::xyz::{read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
 use std::fs;
@@ -1034,14 +1035,13 @@ pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
         reused = true;
         0
     } else {
-        if !plan.input_path.exists() {
-            return Err(SayukiError::new(format!(
-                "sample input not found: {}",
-                plan.input_path.display()
-            )));
-        }
         fs::create_dir_all(&plan.workdir)?;
-        copy_required_file(&plan.input_path, &plan.input_copy, "sample input")?;
+        // Samplers and bridge scripts still see a normal `input.xyz` inside
+        // their work directory. User-facing task files may point at Gaussian or
+        // ORCA inputs, but the external program boundary remains the same
+        // canonical XYZ contract that older wrappers already expect.
+        let input_frames = read_coordinate_frames(&plan.input_path)?;
+        write_plain_xyz(&plan.input_copy, &input_frames)?;
         if let (Some(source), Some(destination)) = (
             plan.crest_input_path.as_ref(),
             plan.crest_input_copy.as_ref(),

@@ -84,6 +84,40 @@ fn cli_generate_gentor_writes_reproducible_traj_and_report() {
 }
 
 #[test]
+fn cli_generate_gentor_accepts_gaussian_input() {
+    let dir = temp_dir("cli-generate-gentor-gjf");
+    fs::write(
+        dir.join("input.gjf"),
+        "#p pm6\n\nChain\n\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\n\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.gjf",
+            "-o",
+            "traj.xyz",
+            "--torsion",
+            "1-2-3-4",
+            "--count",
+            "1",
+            "--collision-min-distance",
+            "0.0",
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("generator=gentor"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_gentor_loads_config_before_cli_overrides() {
     let dir = temp_dir("cli-generate-gentor-config");
     fs::write(dir.join("input.xyz"), chain_xyz()).unwrap();

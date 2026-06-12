@@ -39,6 +39,47 @@ fn cli_run_collects_fake_backend_results() {
     assert_eq!(frames[0].energy_hartree, Some(-1.0));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_run_accepts_gaussian_input_as_single_frame() {
+    let dir = temp_dir("cli-run-gjf-input");
+    let input = dir.join("molecule.gjf");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(
+        &input,
+        "#p b3lyp/6-31g(d) opt\n\nWater\n\n0 1\nO 0.0 0.0 0.0\nH 0.0 0.0 0.9\nH 0.8 0.0 -0.3\n\n",
+    )
+    .unwrap();
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "cp input.xyz result.xyz && echo E=-1.0",
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(&isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].atom_count(), 3);
+    assert!(workdir.join("frame_000001/input.xyz").exists());
+    let input_copy = read_xyz(workdir.join("frame_000001/input.xyz"), None).unwrap();
+    assert_eq!(input_copy[0].charge, Some(0));
+    assert_eq!(input_copy[0].multiplicity, Some(1));
+    let _ = fs::remove_dir_all(dir);
+}
 #[test]
 fn cli_run_resumes_completed_frame_directories() {
     let dir = temp_dir("cli-run-resume");

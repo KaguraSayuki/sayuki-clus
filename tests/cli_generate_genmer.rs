@@ -97,6 +97,47 @@ fn cli_generate_genmer_writes_reproducible_assemblies_and_report() {
 }
 
 #[test]
+fn cli_generate_genmer_accepts_orca_inline_fragment() {
+    let dir = temp_dir("cli-generate-genmer-inp");
+    fs::write(dir.join("h.inp"), "! hf-3c\n* xyz 0 1\nH 0.0 0.0 0.0\n*\n").unwrap();
+    fs::write(dir.join("cl.xyz"), chlorine_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "genmer",
+            "--fragment",
+            "h.inp",
+            "--copies",
+            "1",
+            "--fragment",
+            "cl.xyz",
+            "--copies",
+            "1",
+            "-o",
+            "traj.xyz",
+            "--count",
+            "1",
+            "--seed",
+            "7",
+            "--box-size",
+            "4.0",
+            "--min-distance",
+            "0.1",
+            "-q",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("generator=genmer"));
+    assert!(traj.contains("\nH "));
+    assert!(traj.contains("\nCl "));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_genmer_loads_config_fragment_arrays() {
     let dir = temp_dir("cli-generate-genmer-config");
     fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();

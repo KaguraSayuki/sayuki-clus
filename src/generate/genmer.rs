@@ -1494,7 +1494,7 @@ fn validate_genmer_pair_distance_windows(
 fn load_genmer_fragments(options: &GenmerOptions) -> Result<Vec<LoadedGenmerFragment>> {
     let mut loaded = Vec::new();
     for fragment in &options.fragments {
-        let frames = read_xyz(&fragment.path, None)?;
+        let frames = read_coordinate_frames(&fragment.path)?;
         if frames.len() != 1 {
             return Err(SayukiError::new(format!(
                 "generate genmer expects fragment {} to contain exactly one frame, got {}",

@@ -3,6 +3,7 @@ mod inspect;
 mod manifest;
 mod scheduler;
 
+use crate::coordinates::read_coordinate_frames;
 use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
 use backend::{
@@ -746,7 +747,7 @@ fn plan_frame(root: &Path, options: &RunOptions, index: usize, frame: &Frame) ->
 
 pub fn plan_batch(options: &RunOptions) -> Result<Vec<FramePlan>> {
     let options = resolve_run_options(options)?;
-    let frames = selected_frames(&options, read_xyz(&options.input_path, None)?)?;
+    let frames = selected_frames(&options, read_coordinate_frames(&options.input_path)?)?;
     if frames.is_empty() {
         return Err(SayukiError::new("no frames selected"));
     }
@@ -1217,7 +1218,7 @@ pub fn run_worker(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
 
 pub fn run_batch_detailed(options: &RunOptions) -> Result<RunBatchResult> {
     let options = resolve_run_options(options)?;
-    let frames = selected_frames(&options, read_xyz(&options.input_path, None)?)?;
+    let frames = selected_frames(&options, read_coordinate_frames(&options.input_path)?)?;
     if frames.is_empty() {
         return Err(SayukiError::new("no frames selected"));
     }

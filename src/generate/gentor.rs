@@ -7,7 +7,7 @@ use super::*;
 
 pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     validate_gentor_scalar_options(options)?;
-    let frames = read_xyz(&options.input_path, None)?;
+    let frames = read_coordinate_frames(&options.input_path)?;
     if frames.len() != 1 {
         return Err(SayukiError::new(format!(
             "generate gentor expects exactly one input frame, got {}",

@@ -99,6 +99,42 @@ fn cli_sample_collects_fake_crest_conformers() {
 }
 
 #[test]
+fn cli_sample_normalizes_gaussian_input_to_workdir_xyz() {
+    let dir = temp_dir("cli-sample-gjf-input");
+    let input = dir.join("molecule.gjf");
+    let output = dir.join("sampled.xyz");
+    let workdir = dir.join("sample-work");
+    fs::write(
+        &input,
+        "#p pm6\n\nSample\n\n0 1\nC 0.0 0.0 0.0\nH 0.0 0.0 1.0\nH 1.0 0.0 0.0\nH 0.0 1.0 0.0\n\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "sample",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--crest-bin",
+            "sh -c 'test -f input.xyz && cp input.xyz crest_conformers.xyz && echo normalized-ok' sh",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(&output, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].atom_count(), 4);
+    let copied = fs::read_to_string(workdir.join("input.xyz")).unwrap();
+    assert!(copied.contains("source_format=gjf"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_sample_crest_applies_multiline_setup() {
     let dir = temp_dir("cli-sample-crest-setup");
     let input = dir.join("input.xyz");
