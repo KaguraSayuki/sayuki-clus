@@ -2,6 +2,8 @@ mod common;
 
 use common::{bin, temp_dir};
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 #[test]
@@ -455,6 +457,72 @@ fn cli_doctor_checks_maple_backend_plan() {
     assert!(stdout.contains("custom command"));
     assert!(stdout.contains("plan"));
     assert!(stdout.contains("1 frame job"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_doctor_checks_rdkit_import_with_custom_python() {
+    let dir = temp_dir("cli-doctor-rdkit");
+    let fake_python = dir.join("python-rdkit-ok");
+    fs::write(
+        &fake_python,
+        "#!/bin/sh\nif [ \"$1\" = \"-c\" ]; then\n  echo 2024.09.1\n  exit 0\nfi\nif [ \"$1\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
+    )
+    .unwrap();
+    let mut permissions = fs::metadata(&fake_python).unwrap().permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&fake_python, permissions).unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "doctor",
+            "--no-plan",
+            "--rdkit",
+            "--rdkit-python",
+            fake_python.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("rdkit-import"));
+    assert!(stdout.contains("RDKit import ok, version 2024.09.1"));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_doctor_strict_fails_when_rdkit_import_fails() {
+    let dir = temp_dir("cli-doctor-rdkit-missing");
+    let fake_python = dir.join("python-rdkit-missing");
+    fs::write(
+        &fake_python,
+        "#!/bin/sh\nif [ \"$1\" = \"-c\" ]; then\n  echo 'No module named rdkit' >&2\n  exit 1\nfi\nif [ \"$1\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
+    )
+    .unwrap();
+    let mut permissions = fs::metadata(&fake_python).unwrap().permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&fake_python, permissions).unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "doctor",
+            "--no-plan",
+            "--rdkit",
+            "--rdkit-python",
+            fake_python.to_str().unwrap(),
+            "--strict",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("FAIL"));
+    assert!(stdout.contains("rdkit-import"));
+    assert!(stdout.contains("No module named rdkit"));
+
     let _ = fs::remove_dir_all(dir);
 }
 

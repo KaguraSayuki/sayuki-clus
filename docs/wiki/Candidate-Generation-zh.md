@@ -64,6 +64,9 @@ python examples/rdkit_gentor_torsions.py molecule.sdf -o rdkit-torsions.txt
 sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
 ```
 
+可以用 `sayukiclus doctor --no-plan --rdkit` 预检查默认 Python 环境；如果使用
+康达（Conda）或虚拟环境，则加上 `--rdkit-python /path/to/python`。
+
 桥接文件使用和 `--torsion` 相同的一基 `A-B-C-D` 标签，因此 RDKit 读取的分子
 必须和 SayukiClus 使用的坐标文件保持相同原子顺序。
 

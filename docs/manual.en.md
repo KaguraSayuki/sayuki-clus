@@ -364,6 +364,13 @@ python examples/rdkit_gentor_torsions.py molecule.sdf -o rdkit-torsions.txt
 sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
 ```
 
+On servers, check the RDKit Python environment before spending time on a large
+batch:
+
+```bash
+sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
+```
+
 The torsion file contains one-based `A-B-C-D` labels, the same atom numbering
 used by `--torsion`. This preserves the release binary's no-RDKit dependency
 while letting RDKit own SMARTS matching in environments where it is installed.

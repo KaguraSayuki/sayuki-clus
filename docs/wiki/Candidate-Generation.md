@@ -69,6 +69,10 @@ python examples/rdkit_gentor_torsions.py molecule.sdf -o rdkit-torsions.txt
 sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
 ```
 
+Use `sayukiclus doctor --no-plan --rdkit` to preflight the default Python
+environment, or pass `--rdkit-python /path/to/python` for a Conda/virtualenv
+environment.
+
 The bridge file uses the same one-based `A-B-C-D` labels as `--torsion`, so
 atom order must match the coordinate file used by SayukiClus.
 

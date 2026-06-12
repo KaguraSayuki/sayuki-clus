@@ -1179,8 +1179,10 @@ It is deliberately offline: it reads `manifest.json` and per-frame
 
 `doctor` checks platform, config loading, input planning, sample planning, and
 backend binary availability. ASE checks also try `import ase` for direct Python
-executables and report the imported ASE version when available. With
-`--strict`, any failed check returns a nonzero exit status.
+executables and report the imported ASE version when available. RDKit checks
+similarly probe the optional torsion-file helper environment without making
+RDKit a normal SayukiClus runtime dependency. With `--strict`, any failed check
+returns a nonzero exit status.
 
 Most users should use `doctor --config sayuki.toml --strict` for one real task,
 `doctor --project --strict` for project-level stage links, and
@@ -1192,6 +1194,8 @@ Most users should use `doctor --config sayuki.toml --strict` for one real task,
 | `--project [PATH]` | `sayuki.project.toml` | Load a project index and check stage configs, inputs, templates, workdirs, links to earlier stage outputs, and Gaussian/ORCA core-memory controls in templates. | Use before running a `project init` production chain. |
 | `--crest` | false | Also check CREST availability. | Use before `sample --engine crest`. |
 | `--ase` | false | Also check ASE Python/script/import availability. | Use before `run --backend ase` or `sample --engine ase-md`. |
+| `--maple` | false | Also check MAPLE executable availability. | Use before `run --backend maple` on a site where MAPLE is installed. |
+| `--rdkit` | false | Also check whether the selected Python can import RDKit for optional torsion-file helpers. | Use before running `examples/rdkit_gentor_torsions.py` or another RDKit/SMARTS bridge. |
 | `--strict` | false | Exit nonzero if any check fails. | Use in CI or server preflight scripts. |
 | `--no-plan` | false | Skip config/input planning checks. | Check binary availability without requiring input files. |
 | `--source <NAME>` | `run` or config | Workflow source for planning checks: `run`, `sample`, `thermo`, or `isostat`. | Check run/sample workflows; `thermo` and `isostat` have no external source binary plan. |
@@ -1203,6 +1207,7 @@ Most users should use `doctor --config sayuki.toml --strict` for one real task,
 | `--mopac-bin <COMMAND>` | `mopac` | MOPAC executable for checks. | Verify MOPAC path. |
 | `--ase-python <COMMAND>` | `python3` | Python command for ASE bridge checks. Direct Python executables get an `ase-import` probe; custom command strings or non-Python wrappers warn and skip that probe. | Verify virtualenv or Conda environment. |
 | `--ase-script <PATH>` | none | ASE script used for planning checks. | Required when checking `--backend ase`. |
+| `--rdkit-python <COMMAND>` | `python3` | Python executable used by `--rdkit`. Direct Python executables get an `rdkit-import` probe; custom command strings or non-Python wrappers warn and skip that probe. | Point at the Conda/virtualenv Python that has RDKit installed. |
 | `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel executable for checks. | Verify Open Babel path. |
 | `--input <PATH>` | `traj.xyz` or config | Input used for planning checks. | Point at a small test trajectory. |
 | `--workdir <PATH>` | source-derived | Work root used for planning checks. | Check resume paths or permissions. |

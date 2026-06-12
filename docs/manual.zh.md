@@ -323,6 +323,13 @@ python examples/rdkit_gentor_torsions.py molecule.sdf -o rdkit-torsions.txt
 sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
 ```
 
+在服务器上跑大批量任务前，可以先检查 RDKit（化学信息学工具包）所在的 Python
+环境：
+
+```bash
+sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
+```
+
 扭转文件使用一基 `A-B-C-D` 标签，和 `--torsion` 的原子编号一致。这样 release
 二进制包仍然不依赖 RDKit，同时允许已安装 RDKit 的环境负责 SMARTS 匹配。需要
 确认 RDKit 读取的分子和传给 SayukiClus 的坐标文件具有相同原子顺序。

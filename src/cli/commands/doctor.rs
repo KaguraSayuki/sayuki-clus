@@ -29,6 +29,10 @@ pub(crate) fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
             "--crest" => options.check_crest = true,
             "--ase" => options.check_ase = true,
             "--maple" => options.check_maple = true,
+            "--rdkit" => options.check_rdkit = true,
+            "--rdkit-python" => {
+                options.rdkit_python = Some(parse_value(args, &mut index, "--rdkit-python")?);
+            }
             "--strict" => options.strict = true,
             "--no-plan" => no_plan = true,
             "--project" => {

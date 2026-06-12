@@ -135,6 +135,8 @@ SayukiClus runtime dependency or changing the built-in auto-rotor heuristic.
   writes SayukiClus-compatible torsion files.
 - [x] Preserve release portability: the Rust binary does not import RDKit,
   download models, or depend on Python for normal operation.
+- [x] Add `doctor --rdkit` / `--rdkit-python` so users can preflight the
+  optional RDKit helper environment before generating torsion files.
 - [x] Document atom-order requirements and the external-bridge boundary in the
   README, Manual, CLI reference, config docs, and Wiki.
 
@@ -168,6 +170,8 @@ SayukiClus runtime dependency or changing the built-in auto-rotor heuristic.
   - [x] `seed torsion --torsion-file rdkit-torsions.txt` consumes bridge output
     without requiring RDKit in the test environment.
   - [x] `[gentor].torsion_files = [...]` works from config-first tasks.
+  - [x] `doctor --rdkit --rdkit-python <python>` reports RDKit import success
+    and fails under `--strict` when that Python cannot import RDKit.
 
 ## Deferred, Not Current Blockers
 

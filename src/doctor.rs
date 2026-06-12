@@ -7,6 +7,8 @@ use std::process::Command;
 
 const ASE_IMPORT_PROBE: &str =
     "import ase, sys\nsys.stdout.write(str(getattr(ase, '__version__', 'unknown')))\n";
+const RDKIT_IMPORT_PROBE: &str =
+    "from rdkit import rdBase\nimport sys\nsys.stdout.write(str(getattr(rdBase, 'rdkitVersion', 'unknown')))\n";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckStatus {
@@ -31,6 +33,8 @@ pub struct DoctorOptions {
     pub check_crest: bool,
     pub check_ase: bool,
     pub check_maple: bool,
+    pub check_rdkit: bool,
+    pub rdkit_python: Option<String>,
     pub strict: bool,
 }
 
@@ -162,6 +166,12 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                 .map(|run_options| run_options.maple_bin.as_str())
                 .unwrap_or("maple"),
             false,
+        ));
+    }
+
+    if options.check_rdkit {
+        checks.extend(check_rdkit_environment(
+            options.rdkit_python.as_deref().unwrap_or("python3"),
         ));
     }
 
@@ -365,24 +375,69 @@ fn check_ase_environment(
 }
 
 fn check_ase_import(python: &str) -> Option<DoctorCheck> {
+    check_python_import_probe(
+        python,
+        "ase-import",
+        "ASE",
+        ASE_IMPORT_PROBE,
+        CheckStatus::Warn,
+    )
+}
+
+fn check_rdkit_environment(python: &str) -> Vec<DoctorCheck> {
+    let mut checks = check_program(python, true);
+    if let Some(check) = check_python_import_probe(
+        python,
+        "rdkit-import",
+        "RDKit",
+        RDKIT_IMPORT_PROBE,
+        CheckStatus::Fail,
+    ) {
+        checks.push(check);
+    }
+    checks
+}
+
+// Python bridge checks are deliberately conservative. SayukiClus can reliably
+// run `python -c <probe>` only when the configured value resolves to a direct
+// Python executable. Shell snippets, module-load wrappers, and non-Python
+// launchers may still be valid for real workflows, so doctor reports a warning
+// instead of trying to parse or execute arbitrary command text here.
+fn check_python_import_probe(
+    python: &str,
+    label: &'static str,
+    package: &'static str,
+    probe: &'static str,
+    failure_status: CheckStatus,
+) -> Option<DoctorCheck> {
     match resolve_program(python) {
         ProgramResolution::Path(path) => {
             if !looks_like_python_command(python, &path) {
                 return Some(check(
                     CheckStatus::Warn,
-                    "ase-import",
+                    label,
                     format!(
-                        "skipped ASE import probe for non-Python command {}",
+                        "skipped {} import probe for non-Python command {}",
+                        package,
                         program_name(python)
                     ),
                 ));
             }
-            Some(run_ase_import_probe(&path))
+            Some(run_python_import_probe(
+                &path,
+                label,
+                package,
+                probe,
+                failure_status,
+            ))
         }
         ProgramResolution::CustomCommand => Some(check(
             CheckStatus::Warn,
-            "ase-import",
-            "custom Python command; doctor skipped ASE import probing",
+            label,
+            format!(
+                "custom Python command; doctor skipped {} import probing",
+                package
+            ),
         )),
         ProgramResolution::Missing => None,
     }
@@ -400,28 +455,37 @@ fn looks_like_python_command(raw: &str, path: &Path) -> bool {
         .any(|name| name.contains("python") || name.contains("pypy"))
 }
 
-fn run_ase_import_probe(path: &Path) -> DoctorCheck {
-    match Command::new(path).arg("-c").arg(ASE_IMPORT_PROBE).output() {
+fn run_python_import_probe(
+    path: &Path,
+    label: &'static str,
+    package: &'static str,
+    probe: &'static str,
+    failure_status: CheckStatus,
+) -> DoctorCheck {
+    match Command::new(path).arg("-c").arg(probe).output() {
         Ok(output) => {
             let first = first_nonempty_output(&output.stdout, &output.stderr);
             if output.status.success() {
                 check(
                     CheckStatus::Ok,
-                    "ase-import",
-                    format!("ASE import ok, version {}", first),
+                    label,
+                    format!("{} import ok, version {}", package, first),
                 )
             } else {
                 check(
-                    CheckStatus::Warn,
-                    "ase-import",
-                    format!("ASE import failed with {}; {}", output.status, first),
+                    failure_status,
+                    label,
+                    format!(
+                        "{} import failed with {}; {}",
+                        package, output.status, first
+                    ),
                 )
             }
         }
         Err(err) => check(
             CheckStatus::Warn,
-            "ase-import",
-            format!("could not run ASE import probe: {}", err),
+            label,
+            format!("could not run {} import probe: {}", package, err),
         ),
     }
 }
@@ -625,6 +689,56 @@ mod tests {
             assert_eq!(import.status, CheckStatus::Warn);
             assert!(import.detail.contains("non-Python command"));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rdkit_import_probe_reports_version_for_python_like_executable() {
+        let dir = temp_dir("doctor-rdkit-import");
+        let fake_python = dir.join("python-rdkit-fake");
+        fs::write(
+            &fake_python,
+            "#!/bin/sh\nif [ \"$1\" = \"-c\" ]; then\n  echo 2024.09.1\n  exit 0\nfi\nif [ \"$1\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
+        )
+        .unwrap();
+        let mut permissions = fs::metadata(&fake_python).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&fake_python, permissions).unwrap();
+
+        let checks = check_rdkit_environment(fake_python.to_str().unwrap());
+        let import = checks
+            .iter()
+            .find(|check| check.name == "rdkit-import")
+            .unwrap();
+        assert_eq!(import.status, CheckStatus::Ok);
+        assert!(import.detail.contains("2024.09.1"));
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rdkit_import_probe_fails_for_missing_package() {
+        let dir = temp_dir("doctor-rdkit-import-missing");
+        let fake_python = dir.join("python-rdkit-missing");
+        fs::write(
+            &fake_python,
+            "#!/bin/sh\nif [ \"$1\" = \"-c\" ]; then\n  echo 'No module named rdkit' >&2\n  exit 1\nfi\nif [ \"$1\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
+        )
+        .unwrap();
+        let mut permissions = fs::metadata(&fake_python).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&fake_python, permissions).unwrap();
+
+        let checks = check_rdkit_environment(fake_python.to_str().unwrap());
+        let import = checks
+            .iter()
+            .find(|check| check.name == "rdkit-import")
+            .unwrap();
+        assert_eq!(import.status, CheckStatus::Fail);
+        assert!(import.detail.contains("No module named rdkit"));
+
+        let _ = fs::remove_dir_all(dir);
     }
 
     fn temp_dir(name: &str) -> PathBuf {

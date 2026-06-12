@@ -1095,7 +1095,9 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 
 `doctor` 检查平台、配置读取、run/input 规划、sample 规划和 backend 可执行程序。
 ASE 检查会对直接 Python 可执行文件尝试 `import ase`，并在可用时报告 ASE
-版本。`--strict` 会让任何失败检查返回非零退出码。
+版本。RDKit（化学信息学工具包）检查也会探测可选扭转文件辅助脚本所用的
+Python 环境，但不会让 RDKit 变成 SayukiClus 的常规运行依赖。`--strict`
+会让任何失败检查返回非零退出码。
 
 多数用户应通过 `doctor --config sayuki.toml --strict` 检查单个真实任务，通过
 `doctor --project --strict` 检查项目级 stage 连线，通过 `doctor --no-plan`
@@ -1107,6 +1109,8 @@ ASE 检查会对直接 Python 可执行文件尝试 `import ase`，并在可用�
 | `--project [PATH]` | `sayuki.project.toml` | 读取项目索引，按 stage 顺序检查配置、输入、模板、workdir、前序 stage 产物连线，以及 Gaussian/ORCA 模板中的核心和内存控制。 | 跑 `project init` 生成的生产链前使用。 |
 | `--crest` | false | 额外检查 CREST。 | 跑 `sample --engine crest` 前使用。 |
 | `--ase` | false | 额外检查 ASE Python/脚本/import 可用性。 | 跑 `run --backend ase` 或 `sample --engine ase-md` 前使用。 |
+| `--maple` | false | 额外检查 MAPLE 可执行程序。 | 在装有 MAPLE 的站点跑 `run --backend maple` 前使用。 |
+| `--rdkit` | false | 额外检查选定 Python 能否导入 RDKit，用于可选扭转文件辅助脚本。 | 跑 `examples/rdkit_gentor_torsions.py` 或其他 RDKit/SMARTS 桥接脚本前使用。 |
 | `--strict` | false | 有失败检查就非零退出。 | CI 或服务器 preflight。 |
 | `--no-plan` | false | 跳过 config/input planning。 | 只检查可执行程序是否存在。 |
 | `--source <NAME>` | `run` 或 config | planning check 使用的 workflow source：`run`、`sample`、`thermo` 或 `isostat`。 | 检查 run/sample workflow；`thermo` 和 `isostat` 不需要外部 source binary plan。 |
@@ -1116,8 +1120,9 @@ ASE 检查会对直接 Python 可执行文件尝试 `import ase`，并在可用�
 | `--orca-bin <COMMAND>` | `orca` | ORCA 可执行程序。 | 检查 ORCA 路径/版本。 |
 | `--gaussian-bin <COMMAND>` | `g16` | Gaussian 可执行程序。 | 检查 `g16`、`g09` 或 wrapper。 |
 | `--mopac-bin <COMMAND>` | `mopac` | MOPAC 可执行程序。 | 检查 MOPAC 路径。 |
-| `--ase-python <COMMAND>` | `python3` | ASE bridge 使用的 Python；直接 Python 可执行文件会有 `ase-import` 探测，自定义命令或非 Python wrapper 会 warning 并跳过 import 探测。 | 检查 virtualenv/Conda。 |
+| `--ase-python <COMMAND>` | `python3` | ASE bridge 使用的 Python；直接 Python 可执行文件会有 `ase-import` 探测，自定义命令或非 Python wrapper 会给出警告并跳过 import 探测。 | 检查虚拟环境或 Conda 环境。 |
 | `--ase-script <PATH>` | 无 | planning check 使用的 ASE 脚本。 | 检查 `--backend ase` 时需要。 |
+| `--rdkit-python <COMMAND>` | `python3` | `--rdkit` 使用的 Python 可执行文件；直接 Python 会有 `rdkit-import` 探测，自定义命令或非 Python wrapper 会给出警告并跳过 import 探测。 | 指向已经安装 RDKit 的 Conda 或虚拟环境 Python。 |
 | `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel 可执行程序。 | 检查 Open Babel 路径。 |
 | `--input <PATH>` | `traj.xyz` 或 config | planning check 使用的输入。 | 指向小型测试 trajectory。 |
 | `--workdir <PATH>` | 由 source 派生 | planning check 使用的工作目录。 | 检查续跑路径或权限。 |
