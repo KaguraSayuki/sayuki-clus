@@ -20,7 +20,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     validate_atom_indices(base, &options.auto_include_atoms, "--auto-include-atoms")?;
     validate_atom_indices(base, &options.auto_exclude_atoms, "--auto-exclude-atoms")?;
     let bonds = infer_bonds(base);
-    let torsions = resolve_gentor_torsions(base, &bonds, options)?;
+    let (torsions, auto_rotor_decisions) = resolve_gentor_torsions(base, &bonds, options)?;
     validate_torsions(base, &torsions)?;
     validate_torsion_combinations(options, torsions.len())?;
 
@@ -127,6 +127,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         auto_exclude_atoms: options.auto_exclude_atoms.clone(),
         rotor_mode: options.rotor_mode,
         torsions,
+        auto_rotor_decisions,
         records,
         dry_run: options.dry_run,
     };
@@ -205,8 +206,32 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
         ),
         format!("rotor_mode: {}", result.rotor_mode.as_str()),
         format!("torsions: {}", torsions),
-        "frames:".to_string(),
     ];
+    if result.auto_torsions {
+        lines.push("auto_rotor_decisions:".to_string());
+        if result.auto_rotor_decisions.is_empty() {
+            lines.push("  none".to_string());
+        }
+        for decision in &result.auto_rotor_decisions {
+            lines.push(format!(
+                "  bond={} elements={} status={} reason={} torsion={}",
+                decision.central_bond.one_based_label(),
+                decision.central_elements,
+                if decision.accepted {
+                    "accepted"
+                } else {
+                    "rejected"
+                },
+                decision.reason,
+                decision
+                    .torsion
+                    .as_ref()
+                    .map(Torsion::one_based_label)
+                    .unwrap_or_else(|| "-".to_string())
+            ));
+        }
+    }
+    lines.push("frames:".to_string());
     for record in &result.records {
         let angles = record
             .angles_deg
@@ -318,25 +343,41 @@ fn resolve_gentor_torsions(
     frame: &Frame,
     bonds: &[HashSet<usize>],
     options: &GentorOptions,
-) -> Result<Vec<Torsion>> {
+) -> Result<(Vec<Torsion>, Vec<GentorAutoRotorDecision>)> {
     let mut torsions = options.torsions.clone();
+    let mut seen = torsions
+        .iter()
+        .map(Torsion::atoms)
+        .collect::<HashSet<[usize; 4]>>();
+    let mut decisions = Vec::new();
     if options.auto_torsions {
-        let auto_torsions = detect_rotatable_torsions_from_bonds(frame, bonds, options.rotor_mode)?
-            .into_iter()
-            .filter(|torsion| auto_torsion_passes_bond_filters(frame, torsion, options))
-            .collect::<Vec<_>>();
-        torsions.extend(auto_torsions);
+        decisions =
+            auto_rotor_decisions_from_bonds(frame, bonds, options.rotor_mode, Some(options))?;
+        for decision in &mut decisions {
+            let Some(torsion) = decision.torsion.clone() else {
+                continue;
+            };
+            if !decision.accepted {
+                continue;
+            }
+            if seen.insert(torsion.atoms()) {
+                torsions.push(torsion);
+            } else {
+                decision.accepted = false;
+                decision.reason = "duplicate-torsion".to_string();
+            }
+        }
     }
-    let mut seen = HashSet::new();
-    torsions.retain(|torsion| seen.insert(torsion.atoms()));
-    Ok(torsions)
+    let mut final_seen = HashSet::new();
+    torsions.retain(|torsion| final_seen.insert(torsion.atoms()));
+    Ok((torsions, decisions))
 }
 
-fn auto_torsion_passes_bond_filters(
+fn auto_filter_rejection_reason(
     frame: &Frame,
     torsion: &Torsion,
     options: &GentorOptions,
-) -> bool {
+) -> Option<&'static str> {
     let central_bond = torsion.central_bond();
     if !options.auto_include_bonds.is_empty()
         && !options
@@ -344,14 +385,14 @@ fn auto_torsion_passes_bond_filters(
             .iter()
             .any(|bond| bond == &central_bond)
     {
-        return false;
+        return Some("not-included-bond");
     }
     if options
         .auto_exclude_bonds
         .iter()
         .any(|bond| bond == &central_bond)
     {
-        return false;
+        return Some("excluded-bond");
     }
     if !options.auto_include_patterns.is_empty()
         && !options.auto_include_patterns.iter().any(|pattern| {
@@ -361,7 +402,7 @@ fn auto_torsion_passes_bond_filters(
             )
         })
     {
-        return false;
+        return Some("not-included-pattern");
     }
     if options.auto_exclude_patterns.iter().any(|pattern| {
         pattern.matches(
@@ -369,7 +410,7 @@ fn auto_torsion_passes_bond_filters(
             &frame.atoms[central_bond.atoms[1]],
         )
     }) {
-        return false;
+        return Some("excluded-pattern");
     }
     if !options.auto_include_atoms.is_empty()
         && !central_bond
@@ -377,12 +418,16 @@ fn auto_torsion_passes_bond_filters(
             .iter()
             .any(|atom| options.auto_include_atoms.contains(atom))
     {
-        return false;
+        return Some("not-included-atom");
     }
-    !central_bond
+    if central_bond
         .atoms
         .iter()
         .any(|atom| options.auto_exclude_atoms.contains(atom))
+    {
+        return Some("excluded-atom");
+    }
+    None
 }
 
 pub fn detect_rotatable_torsions(frame: &Frame) -> Result<Vec<Torsion>> {
@@ -402,6 +447,42 @@ fn detect_rotatable_torsions_from_bonds(
     bonds: &[HashSet<usize>],
     rotor_mode: RotorMode,
 ) -> Result<Vec<Torsion>> {
+    Ok(
+        auto_rotor_decisions_from_bonds(frame, bonds, rotor_mode, None)?
+            .into_iter()
+            .filter(|decision| decision.accepted)
+            .filter_map(|decision| decision.torsion)
+            .collect(),
+    )
+}
+
+fn auto_rotor_decision(
+    frame: &Frame,
+    central_bond: BondSpec,
+    accepted: bool,
+    reason: &str,
+    torsion: Option<Torsion>,
+) -> GentorAutoRotorDecision {
+    let [left, right] = central_bond.atoms;
+    GentorAutoRotorDecision {
+        central_bond,
+        central_elements: format!(
+            "{}-{}",
+            frame.atoms[left].symbol.trim(),
+            frame.atoms[right].symbol.trim()
+        ),
+        accepted,
+        reason: reason.to_string(),
+        torsion,
+    }
+}
+
+fn auto_rotor_decisions_from_bonds(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    rotor_mode: RotorMode,
+    options: Option<&GentorOptions>,
+) -> Result<Vec<GentorAutoRotorDecision>> {
     let mut torsions = Vec::new();
     for b in 0..frame.atoms.len() {
         if is_hydrogen(&frame.atoms[b]) {
@@ -413,39 +494,101 @@ fn detect_rotatable_torsions_from_bonds(
             if b >= c || is_hydrogen(&frame.atoms[c]) {
                 continue;
             }
+            let central_bond = BondSpec::new_zero_based(b, c);
+            // Auto-rotor decisions are part of the report contract, not only
+            // an implementation detail. Keep these reason labels stable and
+            // prefer adding new labels over changing existing meanings; users
+            // rely on them to understand why a generated torsion set differs
+            // from their chemical expectation.
             if connected_without_edge(bonds, b, c, (b, c)) {
+                torsions.push(auto_rotor_decision(
+                    frame,
+                    central_bond,
+                    false,
+                    "ring-bond",
+                    None,
+                ));
                 continue;
             }
-            if rotor_mode == RotorMode::Chemical
-                && is_chemically_restricted_rotor(frame, bonds, b, c)
-            {
-                continue;
+            if rotor_mode == RotorMode::Chemical {
+                if let Some(reason) = chemical_rotor_restriction_reason(frame, bonds, b, c) {
+                    torsions.push(auto_rotor_decision(
+                        frame,
+                        central_bond,
+                        false,
+                        &format!("chemical-{}", reason),
+                        None,
+                    ));
+                    continue;
+                }
             }
             let left = preferred_torsion_endpoint(frame, bonds, b, c);
             let right = preferred_torsion_endpoint(frame, bonds, c, b);
-            if let (Some(a), Some(d)) = (left, right) {
-                torsions.push(Torsion {
-                    atoms: [a, b, c, d],
-                });
+            let (Some(a), Some(d)) = (left, right) else {
+                torsions.push(auto_rotor_decision(
+                    frame,
+                    central_bond,
+                    false,
+                    "missing-endpoint",
+                    None,
+                ));
+                continue;
+            };
+            let torsion = Torsion {
+                atoms: [a, b, c, d],
+            };
+            if let Some(options) = options {
+                if let Some(reason) = auto_filter_rejection_reason(frame, &torsion, options) {
+                    torsions.push(auto_rotor_decision(
+                        frame,
+                        central_bond,
+                        false,
+                        reason,
+                        Some(torsion),
+                    ));
+                    continue;
+                }
             }
+            torsions.push(auto_rotor_decision(
+                frame,
+                central_bond,
+                true,
+                "accepted",
+                Some(torsion),
+            ));
         }
     }
     Ok(torsions)
 }
 
-fn is_chemically_restricted_rotor(
+fn chemical_rotor_restriction_reason(
     frame: &Frame,
     bonds: &[HashSet<usize>],
     left: usize,
     right: usize,
-) -> bool {
-    is_short_bond(frame, left, right)
-        || is_metal_coordination_bond(frame, left, right)
-        || is_metal_adjacent_coordination_bond(frame, bonds, left, right)
-        || is_acyl_hetero_bond(frame, bonds, left, right)
-        || is_conjugated_bridge(frame, bonds, left, right)
-        || is_biaryl_bond(frame, bonds, left, right)
-        || is_aromatic_boundary_bond(frame, bonds, left, right)
+) -> Option<&'static str> {
+    if is_short_bond(frame, left, right) {
+        return Some("short-bond");
+    }
+    if is_metal_coordination_bond(frame, left, right) {
+        return Some("direct-metal-coordination");
+    }
+    if is_metal_adjacent_coordination_bond(frame, bonds, left, right) {
+        return Some("metal-bound-donor");
+    }
+    if is_acyl_hetero_bond(frame, bonds, left, right) {
+        return Some("acyl-hetero-bond");
+    }
+    if is_conjugated_bridge(frame, bonds, left, right) {
+        return Some("conjugated-bridge");
+    }
+    if is_biaryl_bond(frame, bonds, left, right) {
+        return Some("biaryl-bridge");
+    }
+    if is_aromatic_boundary_bond(frame, bonds, left, right) {
+        return Some("aromatic-boundary");
+    }
+    None
 }
 
 fn is_short_bond(frame: &Frame, left: usize, right: usize) -> bool {

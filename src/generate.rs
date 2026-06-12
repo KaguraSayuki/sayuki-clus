@@ -265,6 +265,15 @@ pub struct GentorFrameRecord {
 }
 
 #[derive(Clone, Debug)]
+pub struct GentorAutoRotorDecision {
+    pub central_bond: BondSpec,
+    pub central_elements: String,
+    pub accepted: bool,
+    pub reason: String,
+    pub torsion: Option<Torsion>,
+}
+
+#[derive(Clone, Debug)]
 pub struct GentorResult {
     pub input_path: PathBuf,
     pub output_path: PathBuf,
@@ -288,6 +297,7 @@ pub struct GentorResult {
     pub auto_exclude_atoms: Vec<usize>,
     pub rotor_mode: RotorMode,
     pub torsions: Vec<Torsion>,
+    pub auto_rotor_decisions: Vec<GentorAutoRotorDecision>,
     pub records: Vec<GentorFrameRecord>,
     pub dry_run: bool,
 }

@@ -62,6 +62,7 @@ chemical`）。
 | 字段 | 含义 |
 | --- | --- |
 | `torsions` | 使用了哪些中心键和端点原子。 |
+| `auto_rotor_decisions` | 每个自动中心键候选、接受/拒绝状态、原因标签，以及存在时选出的扭转角（torsion）。 |
 | `attempts` | 尝试了多少候选角度组合。 |
 | `rejected_collision` | 因近距离接触被拒绝的候选数。 |
 | `rejected_duplicate` | 重复角度签名。 |

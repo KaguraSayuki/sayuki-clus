@@ -381,6 +381,12 @@ sayukiclus generate gentor \
 例如 `C-N`、`N-C`、`C-*` 或 `*-O`，并且不区分左右顺序。原子过滤会匹配中心键
 触碰任一所列 1-based 原子的自动 torsion，因此可用于保留或冻结某个区域，同时
 不影响显式 `--torsion`。
+开启报告选项（`--report`）时，自动识别会写入自动转子决策
+（`auto_rotor_decisions`）小节。每一行记录中心键、元素对、接受/拒绝状态、原
+因标签，以及存在时选出的 torsion。环键（`ring-bond`）、化学酰基-杂原子键
+（`chemical-acyl-hetero-bond`）、未被 include 规则选中（`not-included-bond`）
+和被原子规则排除（`excluded-atom`）这类原因标签，方便正式后端大任务前审计自
+动启发式结果。
 `--dedup-thresh` 是可选的轻量预过滤：它按排序的原子间距离指纹比较候选结构，
 适合提前丢掉明显重复的种子，但不能替代最终 `isostat` 的能量/RMSD 聚类。
 
@@ -404,7 +410,7 @@ sayukiclus generate gentor \
 | `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | 非键合原子对距离低于该值时丢弃；键合对忽略。 | 想要更干净初始结构时调大，张力体系可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选结构和已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速清理 generator 输出；若有意采样端基转动，可关闭或调松。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 碰撞过滤丢弃太多时增加。 |
-| `--report <PATH>` | 无 | 写入 seed、torsion、尝试次数和接受角度。 | 正式可复现输入建议开启。 |
+| `--report <PATH>` | 无 | 写入 seed、torsion、自动转子决策、尝试次数和接受角度。 | 正式可复现输入建议开启。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 torsion 列表和碰撞阈值。 |
 | `-q`, `--quiet` | false | 不打印摘要。 | 批处理脚本。 |
 

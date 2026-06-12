@@ -402,6 +402,12 @@ bond, such as `C-N`, `N-C`, `C-*`, or `*-O`; matching is order-insensitive.
 The atom filters match central bonds that touch any listed 1-based atom, so
 they are useful for keeping or freezing a region during auto detection without
 affecting explicit `--torsion` entries.
+When `--report` is enabled, auto detection writes an `auto_rotor_decisions`
+section. Each line records the central bond, element pair, accepted/rejected
+state, reason label, and selected torsion when one exists. Reason labels such
+as `ring-bond`, `chemical-acyl-hetero-bond`, `not-included-bond`, and
+`excluded-atom` make the automatic heuristic auditable before a large backend
+run.
 `--dedup-thresh` is an optional light prefilter based on sorted interatomic
 distance fingerprints. It is useful for avoiding obvious duplicate seeds, but
 it is not a replacement for the final `isostat` energy/RMSD clustering step.
@@ -426,7 +432,7 @@ it is not a replacement for the final `isostat` energy/RMSD clustering step.
 | `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | Reject nonbonded atom pairs closer than this distance. Bonded pairs are ignored. | Tighten for cleaner starts, loosen for strained systems. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Enable for quick generator cleanup; disable or loosen if a terminal torsion is intentionally sampled. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase when collision filtering rejects too many frames. |
-| `--report <PATH>` | none | Write a generator report with seed, torsions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
+| `--report <PATH>` | none | Write a generator report with seed, torsions, auto-rotor decisions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
 | `--dry-run` | false | Validate and plan without writing output. | Check torsion lists and collision settings. |
 | `-q`, `--quiet` | false | Suppress summary output. | Use in scripts. |
 

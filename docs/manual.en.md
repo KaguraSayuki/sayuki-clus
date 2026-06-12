@@ -351,6 +351,11 @@ sayukiclus generate gentor \
 The report is part of the scientific record. It tells you which torsions were
 used, how many attempts were made, how many candidates were rejected by
 collisions or duplicate fingerprints, and which angle set produced each frame.
+For automatic torsions, the `auto_rotor_decisions` section also records every
+candidate central bond considered by the heuristic, whether it was accepted,
+and why it was rejected when it was not. This is the first place to look when
+`--rotor-mode chemical` seems too strict or an include/exclude rule removed an
+unexpected bond.
 Read it before launching a large backend run. A high `rejected_duplicate` count
 usually means the requested `--count` is too large for the angle grid. A high
 `rejected_collision` count means the selected torsions produce many close

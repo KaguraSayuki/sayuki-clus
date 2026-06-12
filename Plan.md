@@ -104,7 +104,7 @@ without turning SayukiClus into a full cheminformatics toolkit.
   - [ ] Keep long expert flags available, but group them in docs by intent:
     input, selection, placement, rejection, deduplication, and reporting.
 - [ ] Strengthen `gentor` rotor perception within the Rust core.
-  - [ ] Add a clearer rotor report that explains why each candidate central
+  - [x] Add a clearer rotor report that explains why each candidate central
     bond was accepted or rejected.
   - [ ] Improve aromatic-boundary, amide-like, conjugated-bridge, and
     metal-donor exclusions with explicit tests and comments.

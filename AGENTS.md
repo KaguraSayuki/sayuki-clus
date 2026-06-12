@@ -338,7 +338,9 @@ or compatibility intent.
   `--auto-include-atoms` / `--auto-exclude-atoms` filter auto-detected central
   bonds without affecting explicit `--torsion` entries; pattern filters match
   central-bond element pairs such as `C-N` / `C-*`, and atom filters match
-  central bonds that touch selected 1-based atoms/ranges. Complex metal
+  central bonds that touch selected 1-based atoms/ranges. Gentor reports include
+  `auto_rotor_decisions` entries so users can audit every accepted/rejected
+  automatic central bond and its reason label. Complex metal
   coordination, complete SMARTS- or RDKit-level aromatic perception, and other
   rotor edge cases are future/optional rather than current release blockers.
 - `sayukiclus generate genmer`: first standalone Molclus `genmer`-like

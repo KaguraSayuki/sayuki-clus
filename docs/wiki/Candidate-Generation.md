@@ -66,6 +66,7 @@ The report is a pre-backend audit:
 | Field | Meaning |
 | --- | --- |
 | `torsions` | Which central bonds and terminal atoms were used. |
+| `auto_rotor_decisions` | Every automatic central-bond candidate, accepted/rejected state, reason label, and selected torsion when available. |
 | `attempts` | How many candidate angle sets were tried. |
 | `rejected_collision` | Candidates rejected by close contacts. |
 | `rejected_duplicate` | Repeated angle signatures. |
