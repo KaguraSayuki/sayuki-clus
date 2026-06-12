@@ -515,6 +515,10 @@ and pair nearest/centroid min/max/window rejection reasons. Reports and failed
 attempt errors also include adaptive attempt hints such as increasing attempts,
 loosening distance windows, relaxing quotas, or changing deduplication settings
 when one rejection source dominates.
+If no requested frames can be accepted and `--report` is set, `genmer` still
+writes a diagnostic report before returning an error. The report has zero
+accepted frames but preserves the rejection counters, preset/default expansion,
+fragment list, and adaptive hints.
 
 ```bash
 sayukiclus generate genmer \

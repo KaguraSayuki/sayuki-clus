@@ -228,6 +228,55 @@ fn cli_generate_genmer_config_surface_preset_keeps_explicit_overrides() {
 }
 
 #[test]
+fn cli_generate_genmer_writes_diagnostic_report_on_strict_failure() {
+    let dir = temp_dir("cli-generate-genmer-failure-report");
+    fs::write(dir.join("host.xyz"), hydrogen_xyz()).unwrap();
+    fs::write(dir.join("guest.xyz"), chlorine_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "genmer",
+            "--fragment",
+            "host.xyz",
+            "--fragment",
+            "guest.xyz",
+            "--fixed-fragment",
+            "1",
+            "--min-radius",
+            "2.0",
+            "--max-radius",
+            "2.0",
+            "--min-distance",
+            "0.0",
+            "--host-guest-max-distance",
+            "0.1",
+            "--count",
+            "1",
+            "--max-attempts",
+            "5",
+            "--report",
+            "genmer-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("accepted 0 of 1"));
+    assert!(stderr.contains("rejected_distance_constraint=5"));
+    assert!(stderr.contains("wrote diagnostic report genmer-report.txt"));
+    assert!(!dir.join("traj.xyz").exists());
+
+    let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("accepted_frames: 0"));
+    assert!(report.contains("partial_output: true"));
+    assert!(report.contains("host_guest_distance_max_rejected: 5"));
+    assert!(report.contains("adaptive_attempt_hints:"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_genmer_loads_config_fragment_arrays() {
     let dir = temp_dir("cli-generate-genmer-config");
     fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();

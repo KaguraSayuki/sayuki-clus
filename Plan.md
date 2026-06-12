@@ -114,7 +114,7 @@ without turning SayukiClus into a full cheminformatics toolkit.
 - [ ] Strengthen `genmer` assembly controls.
   - [x] Add named placement presets for common host/guest, cluster, and
     surface-like starts.
-  - [ ] Improve rejection diagnostics so reports explain whether failures are
+  - [x] Improve rejection diagnostics so reports explain whether failures are
     dominated by collision, pair windows, region occupancy, quota, or dedup.
   - [ ] Add more examples for fixed hosts, multi-region pockets, and fragment
     equivalence labels.

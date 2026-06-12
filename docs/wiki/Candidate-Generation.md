@@ -83,6 +83,11 @@ collision counts mean the selected rotors or starting geometry need attention.
 High geometry-duplicate counts mean `--dedup-thresh` may be too strict for the
 system.
 
+When strict `genmer` constraints reject every attempt and `--report` is set,
+the command still writes a zero-frame diagnostic report. This is usually the
+fastest way to see whether the dominant problem is collision, host/guest
+distance, pair windows, region occupancy, quota, or deduplication.
+
 ## `genmer`: Rigid-Fragment Assembly
 
 `generate genmer` is for clusters, multimers, host-guest systems, and surface

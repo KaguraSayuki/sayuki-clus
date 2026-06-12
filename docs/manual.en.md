@@ -470,6 +470,10 @@ dominant rejection source: collision, host/guest distance, pair window, quota,
 or duplicate filtering. This is why `--allow-partial` exists: for difficult
 region constraints, a non-empty partial output can be more useful than losing
 all accepted seeds.
+If strict constraints reject every attempt and `--report` is set, `genmer`
+still writes a diagnostic report before failing. Use that report to see the
+same counters and adaptive hints you would get after a successful or partial
+run, without having to dig through temporary work directories.
 
 Limits: `genmer` does not perform full graph-isomorphism deduplication,
 complete fragment symmetry perception, or energy ranking. Stronger

@@ -264,8 +264,23 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_pair_centroid_distance_constraints,
             rejected_geometry_duplicates,
         });
+        let report_suffix = write_genmer_failure_report(
+            options,
+            &fragment_records,
+            &records,
+            frames_out.len(),
+            attempts,
+            rejected_collisions,
+            rejected_distance_constraints,
+            rejected_quota_constraints,
+            rejected_pair_distance_constraints,
+            rejected_pair_centroid_distance_constraints,
+            rejected_geometry_duplicates,
+            &region_diagnostics,
+            &rejection_diagnostics,
+        )?;
         return Err(SayukiError::new(format!(
-            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_quota_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; region_diagnostics={}; rejection_diagnostics={}; adaptive_hints={}",
+            "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_quota_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; region_diagnostics={}; rejection_diagnostics={}; adaptive_hints={}{}",
             frames_out.len(),
             options.count,
             attempts,
@@ -277,7 +292,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_geometry_duplicates,
             genmer_region_diagnostics_label(&region_diagnostics),
             genmer_rejection_diagnostics_label(&rejection_diagnostics),
-            genmer_adaptive_attempt_hints_label(&adaptive_hints)
+            genmer_adaptive_attempt_hints_label(&adaptive_hints),
+            report_suffix
         )));
     }
 
@@ -357,6 +373,99 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     }
 
     Ok(result)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_genmer_failure_report(
+    options: &GenmerOptions,
+    fragment_records: &[GenmerFragmentRecord],
+    records: &[GenmerFrameRecord],
+    accepted_count: usize,
+    attempts: usize,
+    rejected_collisions: usize,
+    rejected_distance_constraints: usize,
+    rejected_quota_constraints: usize,
+    rejected_pair_distance_constraints: usize,
+    rejected_pair_centroid_distance_constraints: usize,
+    rejected_geometry_duplicates: usize,
+    region_diagnostics: &GenmerRegionDiagnostics,
+    rejection_diagnostics: &GenmerRejectionDiagnostics,
+) -> Result<String> {
+    // Failure reports must mirror the exact state that caused the command to
+    // abort. Do not recompute diagnostics from output files here: in the
+    // failing path there may be no `traj.xyz`, and the in-memory counters are
+    // the only faithful record of why every attempted assembly was rejected.
+    if options.dry_run {
+        return Ok(String::new());
+    }
+    let Some(path) = &options.report_path else {
+        return Ok(String::new());
+    };
+    let fixed_fragments = genmer_fixed_fragments(options);
+    let result = GenmerResult {
+        output_path: options.output_path.clone(),
+        report_path: options.report_path.clone(),
+        placement_preset: options.placement_preset,
+        requested_count: options.count,
+        frame_count: accepted_count,
+        attempts,
+        rejected_collisions,
+        rejected_distance_constraints,
+        rejected_quota_constraints,
+        rejected_pair_distance_constraints,
+        rejected_pair_centroid_distance_constraints,
+        rejected_geometry_duplicates,
+        region_diagnostics: region_diagnostics.clone(),
+        rejection_diagnostics: rejection_diagnostics.clone(),
+        seed: options.seed,
+        box_size: options.box_size,
+        min_distance: options.min_distance,
+        dedup_threshold: options.dedup_threshold,
+        dedup_mode: options.dedup_mode,
+        fragment_labels: options.fragment_labels.clone(),
+        acceptance_quotas: options.acceptance_quotas.clone(),
+        fixed_fragment: genmer_fixed_fragment_primary(&fixed_fragments),
+        fixed_fragments,
+        placement_center: options.placement_center,
+        placement_min_radius: options.placement_min_radius,
+        placement_max_radius: options.placement_max_radius,
+        host_guest_min_distance: options.host_guest_min_distance,
+        host_guest_max_distance: options.host_guest_max_distance,
+        host_guest_distance_windows: options.host_guest_distance_windows.clone(),
+        host_guest_centroid_min_distance: options.host_guest_centroid_min_distance,
+        host_guest_centroid_max_distance: options.host_guest_centroid_max_distance,
+        host_guest_centroid_distance_windows: options.host_guest_centroid_distance_windows.clone(),
+        host_guest_centers: options.host_guest_centers.clone(),
+        host_guest_regions: options.host_guest_regions.clone(),
+        host_guest_region_labels: options.host_guest_region_labels.clone(),
+        host_guest_region_requirements: options.host_guest_region_requirements.clone(),
+        host_guest_axis: options.host_guest_axis,
+        host_guest_axis_min_projection: options.host_guest_axis_min_projection,
+        host_guest_axis_max_projection: options.host_guest_axis_max_projection,
+        host_guest_axis_min_radius: options.host_guest_axis_min_radius,
+        host_guest_axis_max_radius: options.host_guest_axis_max_radius,
+        host_guest_plane_normal: options.host_guest_plane_normal,
+        host_guest_plane_side: options.host_guest_plane_side,
+        host_guest_host_fragments: normalize_genmer_fragment_selector(
+            &options.host_guest_host_fragments,
+        ),
+        host_guest_guest_fragments: normalize_genmer_fragment_selector(
+            &options.host_guest_guest_fragments,
+        ),
+        pair_min_distances: options.pair_min_distances.clone(),
+        pair_max_distances: options.pair_max_distances.clone(),
+        pair_centroid_min_distances: options.pair_centroid_min_distances.clone(),
+        pair_centroid_max_distances: options.pair_centroid_max_distances.clone(),
+        pair_distance_windows: options.pair_distance_windows.clone(),
+        pair_centroid_distance_windows: options.pair_centroid_distance_windows.clone(),
+        partial: true,
+        allow_partial: options.allow_partial,
+        fragments: fragment_records.to_vec(),
+        records: records.to_vec(),
+        dry_run: options.dry_run,
+    };
+    write_report(path, &genmer_report_text(&result))?;
+    Ok(format!("; wrote diagnostic report {}", path.display()))
 }
 
 pub fn genmer_report_text(result: &GenmerResult) -> String {
