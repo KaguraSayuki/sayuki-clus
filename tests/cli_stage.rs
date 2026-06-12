@@ -295,6 +295,7 @@ fn cli_stage_stop_marks_prepared_pool_frame_cancelled() {
         .unwrap();
     assert!(status.status.success());
     let status_stdout = String::from_utf8_lossy(&status.stdout);
+    assert!(status_stdout.contains("Scheduler: slurm"));
     assert!(status_stdout.contains("Total: 2  ok: 0  failed: 1"));
     assert!(status_stdout.contains("    1 pending"));
     assert!(status_stdout.contains("    2 cancelled"));
@@ -306,6 +307,7 @@ fn cli_stage_stop_marks_prepared_pool_frame_cancelled() {
         .unwrap();
     assert!(failed.status.success());
     let failed_stdout = String::from_utf8_lossy(&failed.stdout);
+    assert!(failed_stdout.contains("Scheduler: slurm"));
     assert!(failed_stdout.contains("Total: 2  ok: 0  failed: 1"));
     assert!(failed_stdout.contains("    2 cancelled"));
     let _ = fs::remove_dir_all(dir);
@@ -318,9 +320,14 @@ fn cli_stage_submits_and_collects_fake_slurm_stage() {
     fs::create_dir_all(&fake_bin_dir).unwrap();
     let fake_sbatch = fake_bin_dir.join("sbatch");
     fs::write(&fake_sbatch, "#!/bin/sh\necho Submitted batch job 4242\n").unwrap();
+    let fake_squeue = fake_bin_dir.join("squeue");
+    fs::write(&fake_squeue, "#!/bin/sh\necho RUNNING\n").unwrap();
     let mut perms = fs::metadata(&fake_sbatch).unwrap().permissions();
     perms.set_mode(0o755);
     fs::set_permissions(&fake_sbatch, perms).unwrap();
+    let mut perms = fs::metadata(&fake_squeue).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake_squeue, perms).unwrap();
     let path = format!(
         "{}:{}",
         fake_bin_dir.display(),
@@ -363,6 +370,27 @@ fn cli_stage_submits_and_collects_fake_slurm_stage() {
     assert!(scheduler_state.contains("\"scheduler\":\"slurm\""));
     assert!(scheduler_state.contains("\"job_id\":\"4242\""));
     assert!(scheduler_state.contains("Submitted batch job 4242"));
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .env("PATH", &path)
+        .args(["stage", "status", "fake-slurm"])
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    let status_stdout = String::from_utf8_lossy(&status.stdout);
+    assert!(status_stdout.contains("Scheduler: slurm  Job: 4242  Queue: running"));
+    assert!(status_stdout.contains("    1 pending"));
+
+    let offline_status = Command::new(bin())
+        .current_dir(&dir)
+        .env("PATH", &path)
+        .args(["stage", "status", "fake-slurm", "--no-query"])
+        .output()
+        .unwrap();
+    assert!(offline_status.status.success());
+    assert!(String::from_utf8_lossy(&offline_status.stdout)
+        .contains("Scheduler: slurm  Job: 4242  Queue: -"));
 
     for index in 1..=2 {
         let frame_dir = workdir.join(format!("frame_{:06}", index));

@@ -2,6 +2,7 @@ mod backend;
 mod inspect;
 mod manifest;
 mod scheduler;
+mod scheduler_query;
 mod scheduler_state;
 
 use crate::coordinates::read_coordinate_frames;
@@ -32,6 +33,9 @@ use scheduler::{backend_parallelism, effective_cpus_per_task, omp_threads_for_ba
 pub use scheduler::{
     parse_run_scheduler, parse_run_scheduler_mode, scheduler_plan_table, RunScheduler,
     RunSchedulerMode,
+};
+pub use scheduler_query::{
+    normalize_scheduler_queue_state, query_scheduler_queue_state, SchedulerQueueState,
 };
 pub use scheduler_state::{
     read_scheduler_state, scheduler_state_path, SchedulerCollectSummary,

@@ -4,6 +4,9 @@ use common::{bin, temp_dir};
 use std::fs;
 use std::process::Command;
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 #[test]
 fn cli_production_new_and_stage_shortcuts_work() {
     let dir = temp_dir("cli-production-new");
@@ -134,6 +137,7 @@ fn cli_production_status_summarizes_mixed_run_stage_frames() {
         "[workflow]\nsource = \"run\"\nensemble_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"true\"\nresult_xyz = \"result.xyz\"\nworkdir = \".sayukiclus/fake\"\n\n[scheduler]\nkind = \"slurm\"\n",
     )
     .unwrap();
+    fs::write(dir.join("traj.xyz"), "1\nframe1\nH 0 0 0\n").unwrap();
     let workdir = dir.join(".sayukiclus/fake");
     fs::create_dir_all(&workdir).unwrap();
     fs::write(workdir.join("ok.xyz"), "1\n\nH 0 0 0\n").unwrap();
@@ -158,9 +162,33 @@ fn cli_production_status_summarizes_mixed_run_stage_frames() {
         "{\n  \"scheduler\":\"slurm\",\n  \"mode\":\"array\",\n  \"frame_count\":7,\n  \"job_id\":\"4242\"\n}\n",
     )
     .unwrap();
+    let fake_bin_dir = dir.join("bin");
+    fs::create_dir_all(&fake_bin_dir).unwrap();
+    let marker = dir.join("squeue-called");
+    let fake_squeue = fake_bin_dir.join("squeue");
+    fs::write(
+        &fake_squeue,
+        format!(
+            "#!/bin/sh\necho called > \"{}\"\necho RUNNING\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        let mut perms = fs::metadata(&fake_squeue).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&fake_squeue, perms).unwrap();
+    }
+    let path = format!(
+        "{}:{}",
+        fake_bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
 
     let status = Command::new(bin())
         .current_dir(&dir)
+        .env("PATH", &path)
         .arg("status")
         .output()
         .unwrap();
@@ -168,9 +196,43 @@ fn cli_production_status_summarizes_mixed_run_stage_frames() {
     let stdout = String::from_utf8_lossy(&status.stdout);
     assert!(stdout.contains("fake                   workflow"));
     assert!(stdout.contains("slurm   4242"));
+    assert!(stdout.contains("running"));
     assert!(
         stdout.contains("ok=2/7,failed=1,running=1,pending=1,cancelled=1,lost=1,missing-result=1")
     );
     assert!(stdout.contains("missing  retry"));
+    assert!(marker.exists());
+
+    fs::remove_file(&marker).unwrap();
+    let offline = Command::new(bin())
+        .current_dir(&dir)
+        .env("PATH", &path)
+        .args(["status", "--no-query"])
+        .output()
+        .unwrap();
+    assert!(offline.status.success());
+    assert!(!marker.exists());
+    let offline_stdout = String::from_utf8_lossy(&offline.stdout);
+    let fake_line = offline_stdout
+        .lines()
+        .find(|line| line.starts_with("fake "))
+        .unwrap();
+    assert!(fake_line.contains(" 4242 "));
+    assert!(!fake_line.contains(" running "));
+
+    let stage_status = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "status", "fake", "--no-query"])
+        .output()
+        .unwrap();
+    assert!(stage_status.status.success());
+    let stage_stdout = String::from_utf8_lossy(&stage_status.stdout);
+    assert!(stage_stdout.contains("Scheduler: slurm  Job: 4242  Queue: -"));
+    assert!(stage_stdout.contains("    1 ok"));
+    assert!(stage_stdout.contains("    2 failed"));
+    assert!(stage_stdout.contains("    3 running"));
+    assert!(stage_stdout.contains("    4 pending"));
+    assert!(stage_stdout.contains("    5 cancelled"));
+    assert!(stage_stdout.contains("    6 lost"));
     let _ = fs::remove_dir_all(dir);
 }

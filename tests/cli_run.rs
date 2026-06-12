@@ -5,6 +5,9 @@ use sayuki_clus::xyz::read_xyz;
 use std::fs;
 use std::process::Command;
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
 #[test]
 fn cli_run_collects_fake_backend_results() {
     let dir = temp_dir("cli-run");
@@ -526,12 +529,37 @@ fn cli_run_renders_spin_placeholders_and_inspects_manifest() {
     assert!(manifest.contains("\"charge\":-1"));
     assert!(manifest.contains("\"multiplicity\":3"));
     assert!(manifest.contains("\"uhf\":2"));
+    let fake_bin_dir = dir.join("bin");
+    fs::create_dir_all(&fake_bin_dir).unwrap();
+    let marker = dir.join("inspect-called-squeue");
+    let fake_squeue = fake_bin_dir.join("squeue");
+    fs::write(
+        &fake_squeue,
+        format!(
+            "#!/bin/sh\necho called > \"{}\"\nexit 77\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        let mut perms = fs::metadata(&fake_squeue).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&fake_squeue, perms).unwrap();
+    }
+    let path = format!(
+        "{}:{}",
+        fake_bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
 
     let output = Command::new(bin())
+        .env("PATH", path)
         .args(["inspect", workdir.to_str().unwrap()])
         .output()
         .unwrap();
     assert!(output.status.success());
+    assert!(!marker.exists());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Total: 1  ok: 1"));
     assert!(stdout.contains("result.xyz"));

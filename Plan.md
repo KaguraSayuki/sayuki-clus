@@ -41,13 +41,13 @@ single user-facing status view.
   - [x] Parse PBS job ids from the first non-empty qsub output token.
   - [x] After collect, record last collect timestamp and a compact frame result
     summary without changing `manifest.json` or `status.json` semantics.
-- [ ] Add best-effort scheduler queue queries for status commands.
-  - [ ] Slurm: query `squeue -h -j <JOBID> -o %T`.
-  - [ ] PBS: prefer `qstat -f <JOBID>` and parse `job_state = X`; fall back to
+- [x] Add best-effort scheduler queue queries for status commands.
+  - [x] Slurm: query `squeue -h -j <JOBID> -o %T`.
+  - [x] PBS: prefer `qstat -f <JOBID>` and parse `job_state = X`; fall back to
     plain `qstat <JOBID>`.
-  - [ ] Normalize queue states to lower-case user labels such as `running`,
+  - [x] Normalize queue states to lower-case user labels such as `running`,
     `pending`, `completed`, `not-in-queue`, `query-unavailable`, and `unknown`.
-  - [ ] Add `--no-query` to `sayukiclus status`, `sayukiclus status <stage>`,
+  - [x] Add `--no-query` to `sayukiclus status`, `sayukiclus status <stage>`,
     and `sayukiclus stage status <stage>`.
 - [x] Add a project-level status overview.
   - [x] `sayukiclus status` in a project directory prints:
@@ -59,27 +59,27 @@ single user-facing status view.
   - [x] `NEXT` suggests one of `plan`, `submit`, `collect`, `retry`, `inspect`,
     or `done`.
   - [x] `sayukiclus stage list` keeps the existing simple stage list.
-- [ ] Enhance single-stage status.
-  - [ ] `status <stage>` and `stage status <stage>` print scheduler/job summary
+- [x] Enhance single-stage status.
+  - [x] `status <stage>` and `stage status <stage>` print scheduler/job summary
     before the existing frame table.
-  - [ ] `stage failed <stage>` keeps the failed-frame table but includes the
+  - [x] `stage failed <stage>` keeps the failed-frame table but includes the
     scheduler/job summary.
-  - [ ] `inspect` remains offline and does not read or query scheduler state.
+  - [x] `inspect` remains offline and does not read or query scheduler state.
 
 ## Test Plan
 
 - Unit tests:
   - [x] Slurm and PBS job id parsing.
   - [x] `scheduler.json` read/write and missing-field compatibility.
-  - [ ] Slurm/PBS queue output normalization.
-  - [ ] Missing or failing queue commands degrade without hard failure.
+  - [x] Slurm/PBS queue output normalization.
+  - [x] Missing or failing queue commands degrade without hard failure.
 - Integration tests:
   - [x] Fake `sbatch` writes `scheduler.json` with job id `4242`.
-  - [ ] Fake `squeue` makes project `status` show queue `running`.
-  - [ ] `status --no-query` does not invoke fake `squeue`/`qstat`.
-  - [ ] Mixed pending/running/cancelled/lost/failed/ok frame states summarize
+  - [x] Fake `squeue` makes project `status` show queue `running`.
+  - [x] `status --no-query` does not invoke fake `squeue`/`qstat`.
+  - [x] Mixed pending/running/cancelled/lost/failed/ok frame states summarize
     correctly in project and single-stage status.
-  - [ ] `inspect` still passes with a failing fake scheduler command in `PATH`.
+  - [x] `inspect` still passes with a failing fake scheduler command in `PATH`.
 - Validation commands:
   - [ ] `cargo fmt -- --check`
   - [ ] `cargo clippy --all-targets -- -D warnings`

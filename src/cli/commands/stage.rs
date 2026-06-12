@@ -9,9 +9,9 @@ use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::generate::{GenmerOptions, GentorOptions};
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{
-    inspect_run, inspect_table, is_failed_status, parse_frame_list, read_scheduler_state,
-    request_frame_cancellation, RunInspectSummary, RunScheduler, CANCELLED_STATUS, LOST_STATUS,
-    PENDING_STATUS, RUNNING_STATUS,
+    inspect_run, inspect_table, is_failed_status, parse_frame_list, parse_run_scheduler,
+    query_scheduler_queue_state, read_scheduler_state, request_frame_cancellation,
+    RunInspectSummary, RunScheduler, CANCELLED_STATUS, LOST_STATUS, PENDING_STATUS, RUNNING_STATUS,
 };
 use sayuki_clus::thermo::ThermoOptions;
 use sayuki_clus::{Result, SayukiError};
@@ -46,6 +46,7 @@ struct StageOptions {
     project_path: PathBuf,
     retry_failed: bool,
     stop_frames: Vec<usize>,
+    query_scheduler: bool,
 }
 
 fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
@@ -75,6 +76,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
     let mut stage_name = None;
     let mut retry_failed = false;
     let mut stop_frames = Vec::new();
+    let mut query_scheduler = true;
     let mut index = 1usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -85,6 +87,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
             "-p" | "--project" => {
                 project_path = PathBuf::from(parse_value(args, &mut index, "--project")?);
             }
+            "--no-query" => query_scheduler = false,
             "--failed" => retry_failed = true,
             "--frame" => {
                 let raw = parse_value(args, &mut index, "--frame")?;
@@ -135,6 +138,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
         project_path,
         retry_failed,
         stop_frames,
+        query_scheduler,
     })
 }
 
@@ -159,6 +163,7 @@ pub(crate) fn cmd_stage(args: &[String]) -> Result<()> {
             options.action,
             options.retry_failed,
             &options.stop_frames,
+            options.query_scheduler,
         ),
         Err(err) => {
             if let Some(chain) = project_stage_chain(stage_name) {
@@ -169,6 +174,7 @@ pub(crate) fn cmd_stage(args: &[String]) -> Result<()> {
                     options.action,
                     options.retry_failed,
                     &options.stop_frames,
+                    options.query_scheduler,
                 )
             } else {
                 Err(err)
@@ -197,6 +203,7 @@ fn run_project_stage_chain(
     action: StageAction,
     retry_failed: bool,
     stop_frames: &[usize],
+    query_scheduler: bool,
 ) -> Result<()> {
     if !matches!(action, StageAction::DryRun | StageAction::Run) {
         return Err(SayukiError::new(format!(
@@ -213,7 +220,7 @@ fn run_project_stage_chain(
     println!("Stage chain {}: {}", chain_name, stage_names.join(" -> "));
     for stage_name in stage_names {
         let stage = project.stage(stage_name)?;
-        run_project_stage(stage, action, false, stop_frames)?;
+        run_project_stage(stage, action, false, stop_frames, query_scheduler)?;
     }
     Ok(())
 }
@@ -249,12 +256,12 @@ struct ProjectStatusRow {
 // stages and it does not require users to know the nested `.sayukiclus/...`
 // layout. `stage list` remains the plain index; this view answers "what should
 // I do next?" for every stage in one screen.
-pub(crate) fn cmd_project_status(project_path: PathBuf) -> Result<()> {
+pub(crate) fn cmd_project_status(project_path: PathBuf, query_scheduler: bool) -> Result<()> {
     let project = load_project(&project_path)?;
     let previous_dir = env::current_dir()?;
     env::set_current_dir(&project.root_dir)?;
     let result = {
-        print_project_status(&project);
+        print_project_status(&project, query_scheduler);
         Ok(())
     };
     let restore = env::set_current_dir(previous_dir);
@@ -265,10 +272,10 @@ pub(crate) fn cmd_project_status(project_path: PathBuf) -> Result<()> {
     }
 }
 
-fn print_project_status(project: &ProjectDefinition) {
+fn print_project_status(project: &ProjectDefinition, query_scheduler: bool) {
     println!("STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT");
     for stage in &project.stages {
-        let row = project_status_row(stage);
+        let row = project_status_row(stage, query_scheduler);
         println!(
             "{:<22} {:<16} {:<7} {:<12} {:<8} {:<42} {:<8} {}",
             row.stage,
@@ -283,8 +290,8 @@ fn print_project_status(project: &ProjectDefinition) {
     }
 }
 
-fn project_status_row(stage: &ProjectStage) -> ProjectStatusRow {
-    match project_status_row_inner(stage) {
+fn project_status_row(stage: &ProjectStage, query_scheduler: bool) -> ProjectStatusRow {
+    match project_status_row_inner(stage, query_scheduler) {
         Ok(row) => row,
         Err(_) => ProjectStatusRow {
             stage: stage.name.clone(),
@@ -299,7 +306,10 @@ fn project_status_row(stage: &ProjectStage) -> ProjectStatusRow {
     }
 }
 
-fn project_status_row_inner(stage: &ProjectStage) -> Result<ProjectStatusRow> {
+fn project_status_row_inner(
+    stage: &ProjectStage,
+    query_scheduler: bool,
+) -> Result<ProjectStatusRow> {
     let config = SayukiConfig::load(&stage.config_path)?;
     let command = stage.command.split_whitespace().collect::<Vec<_>>();
     let source = if command.as_slice() == ["workflow"] {
@@ -312,7 +322,7 @@ fn project_status_row_inner(stage: &ProjectStage) -> Result<ProjectStatusRow> {
         WorkflowSource::Isostat
     };
     if command.as_slice() == ["workflow"] && source == WorkflowSource::Run {
-        return workflow_run_project_status(stage, &config);
+        return workflow_run_project_status(stage, &config, query_scheduler);
     }
 
     let output_path = primary_output_path(stage, &config, source)?;
@@ -333,6 +343,7 @@ fn project_status_row_inner(stage: &ProjectStage) -> Result<ProjectStatusRow> {
 fn workflow_run_project_status(
     stage: &ProjectStage,
     config: &SayukiConfig,
+    query_scheduler: bool,
 ) -> Result<ProjectStatusRow> {
     let scheduler = configured_scheduler(stage, config)?.unwrap_or_else(|| "local".to_string());
     let output_path = primary_output_path(stage, config, WorkflowSource::Run)?;
@@ -350,21 +361,11 @@ fn workflow_run_project_status(
         });
     };
 
-    let scheduler_state = read_scheduler_state(&work_root)?;
-    let job = scheduler_state
-        .as_ref()
-        .and_then(|state| state.job_id.clone())
-        .unwrap_or_else(|| "-".to_string());
-    let scheduler = scheduler_state
-        .as_ref()
-        .map(|state| state.scheduler.trim())
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .unwrap_or(scheduler);
+    let job_status = scheduler_job_status(Some(&work_root), &scheduler, query_scheduler)?;
     let output = output_state(output_path.as_deref()).to_string();
 
     let Ok(summary) = inspect_run(&work_root) else {
-        let next = if scheduler == "local" {
+        let next = if job_status.scheduler == "local" {
             "plan"
         } else {
             "submit"
@@ -372,9 +373,9 @@ fn workflow_run_project_status(
         return Ok(ProjectStatusRow {
             stage: stage.name.clone(),
             command: stage.command.clone(),
-            scheduler,
-            job,
-            queue: "-".to_string(),
+            scheduler: job_status.scheduler,
+            job: job_status.job,
+            queue: job_status.queue,
             frames: "not-started".to_string(),
             output,
             next: next.to_string(),
@@ -384,9 +385,9 @@ fn workflow_run_project_status(
     Ok(ProjectStatusRow {
         stage: stage.name.clone(),
         command: stage.command.clone(),
-        scheduler,
-        job,
-        queue: "-".to_string(),
+        scheduler: job_status.scheduler,
+        job: job_status.job,
+        queue: job_status.queue,
         frames: frame_counts_text(&counts),
         output: output.clone(),
         next: next_for_run_stage(&counts, &output),
@@ -527,6 +528,49 @@ fn configured_scheduler(stage: &ProjectStage, config: &SayukiConfig) -> Result<O
         .or_else(|| stage.scheduler.clone()))
 }
 
+#[derive(Clone, Debug)]
+struct SchedulerJobStatus {
+    scheduler: String,
+    job: String,
+    queue: String,
+}
+
+fn scheduler_job_status(
+    work_root: Option<&Path>,
+    configured_scheduler: &str,
+    query_scheduler: bool,
+) -> Result<SchedulerJobStatus> {
+    let scheduler_state = work_root.map(read_scheduler_state).transpose()?.flatten();
+    let scheduler = scheduler_state
+        .as_ref()
+        .map(|state| state.scheduler.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| configured_scheduler.to_string());
+    let job = scheduler_state
+        .as_ref()
+        .and_then(|state| state.job_id.clone())
+        .unwrap_or_else(|| "-".to_string());
+    let queue = if query_scheduler && job != "-" {
+        parse_run_scheduler(&scheduler)
+            .ok()
+            .filter(|scheduler| *scheduler != RunScheduler::Local)
+            .map(|scheduler| {
+                query_scheduler_queue_state(scheduler, &job)
+                    .as_str()
+                    .to_string()
+            })
+            .unwrap_or_else(|| "-".to_string())
+    } else {
+        "-".to_string()
+    };
+    Ok(SchedulerJobStatus {
+        scheduler,
+        job,
+        queue,
+    })
+}
+
 fn config_path_value(
     config: &SayukiConfig,
     section: &str,
@@ -540,6 +584,7 @@ fn run_project_stage(
     action: StageAction,
     retry_failed: bool,
     stop_frames: &[usize],
+    query_scheduler: bool,
 ) -> Result<()> {
     println!(
         "Stage {}: {} --config {}",
@@ -558,8 +603,10 @@ fn run_project_stage(
                 StageAction::Run => {}
                 StageAction::Submit => args.push("--scheduler-submit".to_string()),
                 StageAction::Collect => args.push("--scheduler-collect".to_string()),
-                StageAction::Status => return stage_status(stage, &config, false),
-                StageAction::Failed => return stage_status(stage, &config, true),
+                StageAction::Status => {
+                    return stage_status(stage, &config, false, query_scheduler);
+                }
+                StageAction::Failed => return stage_status(stage, &config, true, query_scheduler),
                 StageAction::Retry => return stage_retry(stage, &config, retry_failed),
                 StageAction::Stop => return stage_stop(stage, &config, stop_frames),
             }
@@ -663,7 +710,12 @@ fn failed_frame_indices(summary: &sayuki_clus::run::RunInspectSummary) -> Vec<us
         .collect()
 }
 
-fn stage_status(stage: &ProjectStage, config: &str, failed_only: bool) -> Result<()> {
+fn stage_status(
+    stage: &ProjectStage,
+    config: &str,
+    failed_only: bool,
+    query_scheduler: bool,
+) -> Result<()> {
     let workflow = workflow_run_args_for_stage(stage, config)?;
     let work_root = workflow
         .run_options
@@ -672,6 +724,12 @@ fn stage_status(stage: &ProjectStage, config: &str, failed_only: bool) -> Result
         .expect("work root checked above");
     let summary = inspect_run(work_root)?;
     let failed = failed_frame_indices(&summary);
+    let configured_scheduler = workflow.run_options.scheduler.as_str();
+    let scheduler = scheduler_job_status(Some(work_root), configured_scheduler, query_scheduler)?;
+    println!(
+        "Scheduler: {}  Job: {}  Queue: {}",
+        scheduler.scheduler, scheduler.job, scheduler.queue
+    );
     print!("{}", inspect_table(&summary, failed_only));
     if failed_only && failed.is_empty() {
         println!("No failed frame jobs.");

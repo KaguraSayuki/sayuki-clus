@@ -129,16 +129,26 @@ pub(crate) fn cmd_status(args: &[String]) -> Result<()> {
         print_status_help();
         return Ok(());
     }
-    if args.is_empty() {
+    let no_query = args.iter().any(|arg| arg == "--no-query");
+    let status_args = args
+        .iter()
+        .filter(|arg| arg.as_str() != "--no-query")
+        .cloned()
+        .collect::<Vec<_>>();
+    if status_args.is_empty() {
         if Path::new("sayuki.project.toml").exists() {
-            return cmd_project_status(PathBuf::from("sayuki.project.toml"));
+            return cmd_project_status(PathBuf::from("sayuki.project.toml"), !no_query);
         }
         return cmd_inspect(&[]);
     }
-    if args.first().is_some_and(|arg| arg.starts_with('-')) {
-        return cmd_inspect(args);
+    if status_args.first().is_some_and(|arg| arg.starts_with('-')) {
+        return cmd_inspect(&status_args);
     }
-    cmd_stage(&prefix_stage_action("status", args))
+    let mut forwarded = prefix_stage_action("status", &status_args);
+    if no_query {
+        forwarded.push("--no-query".to_string());
+    }
+    cmd_stage(&forwarded)
 }
 
 pub(crate) fn cmd_retry(args: &[String]) -> Result<()> {
