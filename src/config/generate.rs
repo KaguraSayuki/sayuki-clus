@@ -786,9 +786,12 @@ impl SayukiConfig {
 fn parse_config_rotor_mode(raw: &str) -> Result<RotorMode> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "simple" | "legacy" | "loose" => Ok(RotorMode::Simple),
+        "rdkit-like" | "rdkit" | "rdkitlike" | "smarts-like" | "smartslike" => {
+            Ok(RotorMode::RdkitLike)
+        }
         "chemical" | "chem" | "strict" => Ok(RotorMode::Chemical),
         other => Err(SayukiError::new(format!(
-            "rotor_mode expects simple or chemical, got {}",
+            "rotor_mode expects simple, rdkit-like, or chemical, got {}",
             other
         ))),
     }

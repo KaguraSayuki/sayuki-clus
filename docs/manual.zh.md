@@ -285,8 +285,10 @@ CPU；SayukiClus 只限制自己在这个分配内启动多少帧 worker，并�
 1. 读取且只读取一个输入帧。
 2. 从显式一基原子编号扭转角（`--torsion A-B-C-D`）和/或自动扭转角中解析输入。
 3. 从几何推断轻量共价图。
-4. 自动扭转角会跳过环键；化学转子模式（`--rotor-mode chemical`）还会跳过短中
-   心键、酰基-杂原子 C(=O)-N/O/S 键、简单共轭桥、直接金属-配体中心键、金属配
+4. 自动扭转角会跳过环键。RDKit 风格模式（`--rotor-mode rdkit-like`）还要求
+   中心键两侧都有非氢原子延伸，用原生坐标图近似 RDKit 风格可旋转键端点过
+   滤，不需要 Python。化学转子模式（`--rotor-mode chemical`）还会跳过短中心
+   键、酰基-杂原子 C(=O)-N/O/S 键、简单共轭桥、直接金属-配体中心键、金属配
    位供体邻近中心键、直接联芳基桥和第一版芳香边界键。
 5. 从键连图选择旋转侧。显式扭转角中，中心键是 `B-C`，包含 `D` 的一
    侧被旋转。
@@ -314,6 +316,10 @@ report = "outputs/gentor-report.txt"
 ```bash
 sayukiclus seed torsion --config gentor.toml
 ```
+
+如果希望得到 RDKit 风格的端点过滤，但不想在 workflow 里引入 Python 依赖，可
+以使用 `rotor_mode = "rdkit-like"`。它是基于坐标推断图的近似，不是完整
+SMARTS 或芳香性引擎。
 
 如果需要 RDKit 或 SMARTS 级转子识别，应把它作为外部准备步骤，然后把显式扭转
 文件交给 SayukiClus：

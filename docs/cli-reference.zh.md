@@ -374,12 +374,16 @@ sayukiclus seed torsion --config gentor.toml
 包含第四个原子的那一侧。使用
 `--auto-torsions` 时，SayukiClus 会从输入几何推断简单共价图，跳过环键，为每
 条非环重原子桥键选择一个扭转角，并优先用重原子作为端点。
-`--rotor-mode chemical` 会进一步跳过短中心键、acyl-hetero C(=O)-N/O/S 键、简单共轭桥
-键、中心键包含金属原子的直接 metal-ligand 边界、metal-bound N/O/P/S donor
-原子参与的相邻中心键、直接 biaryl 桥键，以及第一版 aryl-hetero / aryl-vinyl
-芳香共轭边界，同时保留 aryl-alkyl 单键；芳香边界 guard
-也会容忍轻微拉长/粗糙几何的 5/6 元芳香环，只要环上仍有足够的短 π-like 键。复杂配位几何、
-完整 SMARTS 级芳香感知和更复杂的 `genmer` 放置/片段内部对称同构控制仍是后续工作；
+RDKit 风格模式（`--rotor-mode rdkit-like`）是原生坐标图近似：它仍会跳过环键，
+并要求中心键两侧都有非氢原子延伸，因此不会自动选择只靠氢原子定义端点的甲基
+端帽；它不会导入 RDKit，也不会求值完整 SMARTS。化学模式
+（`--rotor-mode chemical`）会进一步跳过短中心键、酰基-杂原子
+C(=O)-N/O/S 键、简单共轭桥键、中心键包含金属原子的直接金属-配体边界、
+金属结合 N/O/P/S 给体原子参与的相邻中心键、直接联芳基桥键，以及第一版
+芳基-杂原子 / 芳基-乙烯基芳香共轭边界，同时保留芳基-烷基单键；芳香边界
+guard 也会容忍轻微拉长/粗糙几何的 5/6 元芳香环，只要环上仍有足够的短
+π-like 键。复杂配位几何、完整 SMARTS 级芳香感知和更复杂的 `genmer`
+放置/片段内部对称同构控制仍是后续工作；
 自动启发式过宽或过窄时请继续用显式 `--torsion`。`--auto-include-bonds`、
 `--auto-exclude-bonds`、`--auto-include-patterns`、`--auto-exclude-patterns`、
 `--auto-include-atoms` 和 `--auto-exclude-atoms` 可只筛选自动识别得到的中心键，
@@ -389,14 +393,16 @@ sayukiclus seed torsion --config gentor.toml
 不影响显式 `--torsion`。
 开启报告选项（`--report`）时，自动识别会写入自动转子决策
 （`auto_rotor_decisions`）小节。每一行记录中心键、元素对、接受/拒绝状态、原
-因标签，以及存在时选出的扭转角（torsion）。环键（`ring-bond`）、化学酰基-杂原子键
-（`chemical-acyl-hetero-bond`）、未被包含规则选中（`not-included-bond`）
-和被原子规则排除（`excluded-atom`）这类原因标签，方便正式后端大任务前审计自
+因标签，以及存在时选出的扭转角（torsion）。环键（`ring-bond`）、RDKit 风格
+端点过滤（`rdkit-like-terminal-heavy-degree`）、化学酰基-杂原子键
+（`chemical-acyl-hetero-bond`）、未被包含规则选中（`not-included-bond`）和
+被原子规则排除（`excluded-atom`）这类原因标签，方便正式后端大任务前审计自
 动启发式结果。
 当所有自动候选都被拒绝，并且开启报告选项时，扭转生成命令（`gentor`）仍会先
 写出一个零帧诊断报告再返回错误。标准错误输出（stderr）还会按原因标签给出紧
 凑计数，通常足以判断应补充显式扭转角、改用简单转子模式（`--rotor-mode
-simple`），还是放宽包含/排除过滤规则。
+simple`）、RDKit 风格模式（`--rotor-mode rdkit-like`），还是放宽包含/排除
+过滤规则。
 `--dedup-thresh` 是可选的轻量预过滤：它按排序的原子间距离指纹比较候选结构，
 适合提前丢掉明显重复的种子，但不能替代最终 `isostat` 的能量/RMSD 聚类。
 
@@ -418,7 +424,7 @@ simple`），还是放宽包含/排除过滤规则。
 | `--auto-exclude-patterns <E-F>`, `--exclude-patterns` | 关闭 | 丢弃中心键元素模式匹配的自动 torsion，例如 `C-N` 或 `C-*`。 | 跳过某类自动识别键，同时保留显式 torsion。 |
 | `--auto-include-atoms <LIST>`, `--include-atoms` | 关闭 | 只保留中心键触碰任一所列 1-based 原子/范围的自动 torsion。 | 不逐个列中心键，也能把自动 torsion 限制在柔性区域内。 |
 | `--auto-exclude-atoms <LIST>`, `--exclude-atoms`, `--freeze-atoms` | 关闭 | 丢弃中心键触碰任一所列 1-based 原子/范围的自动 torsion。 | 自动选转子时冻结 scaffold、表面或其他不希望动的区域。 |
-| `--rotor-mode <MODE>`, `--auto-torsion-mode` | `simple` | 自动 torsion 模式：`simple` 保留第一版非环重原子桥键启发式；`chemical` 还会跳过短键、acyl-hetero C(=O)-N/O/S 键和简单共轭中心键。 | 无人值守生成种子时可用 `chemical`；复现早期行为用 `simple`。 |
+| `--rotor-mode <MODE>`, `--auto-torsion-mode` | `simple` | 自动 torsion 模式：`simple` 保留第一版非环重原子桥键启发式；`rdkit-like` 增加受 RDKit 可旋转键 SMARTS 启发的原生重原子端点过滤；`chemical` 再增加短键、酰基-杂原子、共轭、金属和芳香边界保护。 | 想要 RDKit 风格端点过滤但不想依赖 Python 时用 `rdkit-like`；无人值守生成种子时可用 `chemical`；复现早期行为用 `simple`。 |
 | `--count <N>`, `-n`, `--frames` | `24` | 要写出的 accepted frame 数。 | 服务器 smoke 用小值；正式预筛前再增加。 |
 | `--seed <N>` | `1` | 确定性随机种子。 | 报告中记录，方便 replay。 |
 | `--angle-step <DEG>` | `60` | 扭转角网格步长，必须能整除 360。 | 粗到细可用 `120`、`90` 或 `60`。 |

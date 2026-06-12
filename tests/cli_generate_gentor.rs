@@ -2,7 +2,7 @@ mod common;
 
 use common::generate::{
     amide_xyz, anisole_xyz, chain_xyz, collinear_xyz, conjugated_diene_xyz, ethylbenzene_xyz,
-    five_atom_chain_xyz, metal_ligand_xyz,
+    five_atom_chain_xyz, metal_ligand_xyz, terminal_methyl_chain_xyz,
 };
 use common::{bin, temp_dir};
 use std::fs;
@@ -338,6 +338,68 @@ fn cli_generate_gentor_can_auto_detect_torsions() {
     assert!(traj.contains("gentor_torsions='1-2-3-4'"));
     let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
     assert!(report.contains("auto_torsions: true"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_gentor_rdkit_like_rotor_mode_skips_terminal_heavy_degree() {
+    let dir = temp_dir("cli-generate-gentor-rdkit-like-rotors");
+    fs::write(dir.join("input.xyz"), terminal_methyl_chain_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "seed",
+            "torsion",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--auto-torsions",
+            "--rotor-mode",
+            "rdkit-like",
+            "--count",
+            "1",
+            "--report",
+            "gentor-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("found no torsions"));
+    assert!(stderr.contains("rdkit-like-terminal-heavy-degree=2"));
+    assert!(!dir.join("traj.xyz").exists());
+
+    let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
+    assert!(report.contains("rotor_mode: rdkit-like"));
+    assert!(report.contains("reason=rdkit-like-terminal-heavy-degree"));
+
+    let simple = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "seed",
+            "torsion",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--auto-torsions",
+            "--simple-rotors",
+            "--count",
+            "1",
+            "--angle-step",
+            "180",
+            "--collision-min-distance",
+            "0.0",
+        ])
+        .output()
+        .unwrap();
+    assert!(simple.status.success());
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("gentor_rotor_mode=simple"));
+    assert!(traj.contains("gentor_torsions='4-1-2-3'"));
+
     let _ = fs::remove_dir_all(dir);
 }
 

@@ -630,6 +630,18 @@ fn auto_rotor_decisions_from_bonds(
                 ));
                 continue;
             }
+            if rotor_mode == RotorMode::RdkitLike
+                && !has_heavy_torsion_endpoint_on_both_sides(frame, bonds, b, c)
+            {
+                torsions.push(auto_rotor_decision(
+                    frame,
+                    central_bond,
+                    false,
+                    "rdkit-like-terminal-heavy-degree",
+                    None,
+                ));
+                continue;
+            }
             if rotor_mode == RotorMode::Chemical {
                 if let Some(reason) = chemical_rotor_restriction_reason(frame, bonds, b, c) {
                     torsions.push(auto_rotor_decision(
@@ -679,6 +691,35 @@ fn auto_rotor_decisions_from_bonds(
         }
     }
     Ok(torsions)
+}
+
+fn has_heavy_torsion_endpoint_on_both_sides(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    left: usize,
+    right: usize,
+) -> bool {
+    // This is the native approximation of RDKit's common rotatable-bond SMARTS
+    // guard that avoids degree-1 endpoints. SayukiClus starts from Cartesian
+    // coordinates with explicit hydrogens and no bond-order table, so we express
+    // the invariant in graph terms: both atoms on the candidate central bond
+    // must have at least one non-hydrogen neighbor outside the central bond.
+    // That keeps butane-like internal C-C rotors while skipping terminal
+    // methyl/hetero caps whose torsion would be defined mainly by hydrogens.
+    has_heavy_torsion_endpoint(frame, bonds, left, right)
+        && has_heavy_torsion_endpoint(frame, bonds, right, left)
+}
+
+fn has_heavy_torsion_endpoint(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    center: usize,
+    excluded: usize,
+) -> bool {
+    bonds[center]
+        .iter()
+        .copied()
+        .any(|neighbor| neighbor != excluded && !is_hydrogen(&frame.atoms[neighbor]))
 }
 
 fn chemical_rotor_restriction_reason(

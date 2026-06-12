@@ -195,6 +195,7 @@ fn gentor_pattern_side_matches(pattern: &Option<String>, atom: &Atom) -> bool {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RotorMode {
     Simple,
+    RdkitLike,
     Chemical,
 }
 
@@ -202,6 +203,7 @@ impl RotorMode {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Simple => "simple",
+            Self::RdkitLike => "rdkit-like",
             Self::Chemical => "chemical",
         }
     }
@@ -957,6 +959,10 @@ mod tests {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nN 2.92 0.0 0.0\nC 4.25 0.4 0.0\n"
     }
 
+    fn terminal_methyl_chain_xyz() -> &'static str {
+        "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nH -0.9 0.0 0.0\n"
+    }
+
     fn collinear_xyz() -> &'static str {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.5 0.0 0.0\n"
     }
@@ -1261,6 +1267,41 @@ mod tests {
         let _ = fs::remove_file(amide);
         let _ = fs::remove_file(ester);
         let _ = fs::remove_file(diene);
+    }
+
+    #[test]
+    fn rdkit_like_rotor_mode_requires_heavy_endpoints() {
+        let internal = temp_path("rdkit-like-internal.xyz");
+        fs::write(&internal, chain_xyz()).unwrap();
+        let internal_frame = read_xyz(&internal, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&internal_frame, RotorMode::RdkitLike)
+                .unwrap()
+                .iter()
+                .map(Torsion::one_based_label)
+                .collect::<Vec<_>>(),
+            ["1-2-3-4"]
+        );
+
+        let terminal = temp_path("rdkit-like-terminal.xyz");
+        fs::write(&terminal, terminal_methyl_chain_xyz()).unwrap();
+        let terminal_frame = read_xyz(&terminal, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&terminal_frame, RotorMode::Simple)
+                .unwrap()
+                .iter()
+                .map(Torsion::one_based_label)
+                .collect::<Vec<_>>(),
+            ["4-1-2-3"]
+        );
+        assert!(
+            detect_rotatable_torsions_with_mode(&terminal_frame, RotorMode::RdkitLike)
+                .unwrap()
+                .is_empty()
+        );
+
+        let _ = fs::remove_file(internal);
+        let _ = fs::remove_file(terminal);
     }
 
     #[test]

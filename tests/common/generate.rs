@@ -12,6 +12,10 @@ pub fn five_atom_chain_xyz() -> &'static str {
     "5\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\nC 5.5 1.2 0.5\n"
 }
 
+pub fn terminal_methyl_chain_xyz() -> &'static str {
+    "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nH -0.9 0.0 0.0\n"
+}
+
 pub fn collinear_xyz() -> &'static str {
     "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.5 0.0 0.0\n"
 }

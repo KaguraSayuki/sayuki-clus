@@ -322,11 +322,13 @@ The algorithm is:
 2. Resolve torsions from explicit 1-based `--torsion A-B-C-D` entries and/or
    `--auto-torsions`.
 3. Infer a lightweight covalent graph from geometry.
-4. For automatic torsions, skip ring bonds; in `chemical` rotor mode also skip
-   short central bonds, acyl-hetero C(=O)-N/O/S bonds, simple conjugated
-   bridges, direct metal-ligand central bonds, metal-bound donor-adjacent
-   central bonds, direct biaryl bridges, and first-pass aromatic boundary
-   bonds.
+4. For automatic torsions, skip ring bonds. In `rdkit-like` rotor mode, also
+   require a non-hydrogen continuation on both sides of the central bond,
+   approximating RDKit-style rotatable-bond endpoint filtering without Python.
+   In `chemical` rotor mode, also skip short central bonds, acyl-hetero
+   C(=O)-N/O/S bonds, simple conjugated bridges, direct metal-ligand central
+   bonds, metal-bound donor-adjacent central bonds, direct biaryl bridges, and
+   first-pass aromatic boundary bonds.
 5. Choose the rotating side from the bond graph. For explicit torsions, the
    central bond is `B-C` and the side containing `D` is rotated.
 6. Draw deterministic angle bins from `--angle-step` and `--seed`.
@@ -355,6 +357,10 @@ report = "outputs/gentor-report.txt"
 ```bash
 sayukiclus seed torsion --config gentor.toml
 ```
+
+When you want native RDKit-style endpoint filtering without adding a Python
+dependency to the workflow, use `rotor_mode = "rdkit-like"`. This is a
+coordinate-graph approximation, not a full SMARTS or aromaticity engine.
 
 If you want RDKit or SMARTS-level rotor perception, keep it as an external
 preparation step and feed SayukiClus an explicit torsion file:

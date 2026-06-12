@@ -57,6 +57,9 @@ report = "outputs/gentor-report.txt"
 sayukiclus seed torsion --config gentor.toml
 ```
 
+希望使用 RDKit 风格端点过滤但不想把 Python 放进 workflow 时，可以用
+`rotor_mode = "rdkit-like"`。它是坐标图近似，不是完整 SMARTS 引擎。
+
 RDKit/SMARTS 识别是可选外部桥。例如：
 
 ```bash
@@ -74,9 +77,10 @@ sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
 `--coordinate-input` 会让辅助脚本先比较 RDKit 分子和 SayukiClus 坐标输入的
 元素顺序，然后再写出扭转文件。
 
-化学含义明确时，使用显式扭转角（`--torsion A-B-C-D`）。需要对普通可旋转键做
-快速初筛时，使用自动扭转角和化学转子模式（`--auto-torsions --rotor-mode
-chemical`）。
+化学含义明确时，使用显式扭转角（`--torsion A-B-C-D`）。端点过滤重要时，使用
+自动扭转角和 RDKit 风格模式（`--auto-torsions --rotor-mode rdkit-like`）；
+需要更保守地初筛普通可旋转键时，使用化学转子模式（`--auto-torsions
+--rotor-mode chemical`）。
 
 ## 读取 `gentor` 报告
 

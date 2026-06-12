@@ -390,11 +390,16 @@ For explicit torsions, the central bond is the second-third atom and
 SayukiClus rotates the side containing the fourth atom. With `--auto-torsions`,
 SayukiClus infers a simple covalent graph, skips ring bonds, picks one torsion
 per non-ring heavy-atom bridge bond, and prefers heavy atoms as torsion
-endpoints. `--rotor-mode chemical` additionally skips short central bonds,
-acyl-hetero C(=O)-N/O/S bonds, simple conjugated bridge bonds, and first-pass
-direct metal-ligand central bonds, central bonds involving metal-bound
-N/O/P/S donor atoms, direct biaryl bridges, plus aryl-hetero / aryl-vinyl
-aromatic boundary bonds while retaining aryl-alkyl single bonds.
+endpoints. `--rotor-mode rdkit-like` is a native coordinate-graph
+approximation of RDKit's common rotatable-bond SMARTS: it still skips rings,
+but also requires a non-hydrogen continuation on both sides of the central
+bond, so terminal methyl-like caps are not selected automatically. It does not
+import RDKit or evaluate full SMARTS. `--rotor-mode chemical` additionally
+skips short central bonds, acyl-hetero C(=O)-N/O/S bonds, simple conjugated
+bridge bonds, and first-pass direct metal-ligand central bonds, central bonds
+involving metal-bound N/O/P/S donor atoms, direct biaryl bridges, plus
+aryl-hetero / aryl-vinyl aromatic boundary bonds while retaining aryl-alkyl
+single bonds.
 The aromatic-boundary guard also tolerates mildly stretched 5/6-membered
 aromatic-ring geometries when enough short pi-like bonds remain in the ring.
 Complex coordination geometries, complete SMARTS-level aromatic perception,
@@ -411,14 +416,14 @@ affecting explicit `--torsion` entries.
 When `--report` is enabled, auto detection writes an `auto_rotor_decisions`
 section. Each line records the central bond, element pair, accepted/rejected
 state, reason label, and selected torsion when one exists. Reason labels such
-as `ring-bond`, `chemical-acyl-hetero-bond`, `not-included-bond`, and
-`excluded-atom` make the automatic heuristic auditable before a large backend
-run.
+as `ring-bond`, `rdkit-like-terminal-heavy-degree`,
+`chemical-acyl-hetero-bond`, `not-included-bond`, and `excluded-atom` make the
+automatic heuristic auditable before a large backend run.
 When all automatic candidates are rejected and `--report` is enabled,
 `gentor` still writes a zero-frame diagnostic report before returning an
 error. Standard error also includes a compact count by reason label, which is
-usually enough to choose between explicit torsions, `--rotor-mode simple`, or
-less restrictive include/exclude filters.
+usually enough to choose between explicit torsions, `--rotor-mode simple`,
+`--rotor-mode rdkit-like`, or less restrictive include/exclude filters.
 `--dedup-thresh` is an optional light prefilter based on sorted interatomic
 distance fingerprints. It is useful for avoiding obvious duplicate seeds, but
 it is not a replacement for the final `isostat` energy/RMSD clustering step.
@@ -442,7 +447,7 @@ prefiltering; reporting options make the result auditable.
 | `--auto-exclude-patterns <E-F>`, `--exclude-patterns` | off | Drop auto-detected torsions whose central bond matches an element pattern such as `C-N` or `C-*`. | Skip broad bond classes while retaining explicit torsions. |
 | `--auto-include-atoms <LIST>`, `--include-atoms` | off | Keep auto-detected torsions whose central bond touches any listed 1-based atom or range. | Restrict automatic torsions to a flexible region without listing every bond. |
 | `--auto-exclude-atoms <LIST>`, `--exclude-atoms`, `--freeze-atoms` | off | Drop auto-detected torsions whose central bond touches any listed 1-based atom or range. | Freeze a scaffold or surface region during automatic torsion selection. |
-| `--rotor-mode <MODE>`, `--auto-torsion-mode` | `simple` | Automatic torsion mode: `simple` keeps the first non-ring heavy-atom bridge heuristic; `chemical` also skips short, acyl-hetero C(=O)-N/O/S, and simple conjugated central bonds. | Use `chemical` for cleaner unattended seeds; use `simple` to reproduce earlier behavior. |
+| `--rotor-mode <MODE>`, `--auto-torsion-mode` | `simple` | Automatic torsion mode: `simple` keeps the first non-ring heavy-atom bridge heuristic; `rdkit-like` adds native heavy-endpoint filtering inspired by RDKit rotatable-bond SMARTS; `chemical` adds conservative short-bond, acyl-hetero, conjugation, metal, and aromatic-boundary guards. | Use `rdkit-like` when you want RDKit-style endpoint filtering without Python; use `chemical` for cleaner unattended seeds; use `simple` to reproduce earlier behavior. |
 | `--count <N>`, `-n`, `--frames` | `24` | Number of accepted frames to write. | Keep small for server smoke tests; increase before production prescreening. |
 | `--seed <N>` | `1` | Deterministic random seed. | Record it for replay. |
 | `--angle-step <DEG>` | `60` | Torsion angle grid step; must divide 360 exactly. | Use `120`, `90`, or `60` for coarse-to-finer rotor coverage. |

@@ -150,7 +150,7 @@ sayukiclus script write --config sayuki.toml --output run-sayuki.sh
 input = "molecule.gjf"
 output = "traj.xyz"
 auto_torsions = true
-rotor_mode = "chemical"
+rotor_mode = "chemical"  # simple、rdkit-like 或 chemical
 count = 24
 seed = 1
 dedup_thresh = 0.05

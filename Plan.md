@@ -113,6 +113,9 @@ without turning SayukiClus into a full cheminformatics toolkit.
     bond was accepted or rejected.
   - [x] Emit no-torsion diagnostic errors and zero-frame reports when auto
     rotor rules reject every candidate.
+  - [x] Add native `rdkit-like` rotor mode as a coordinate-graph approximation
+    of common RDKit rotatable-bond selection, without importing RDKit or
+    requiring Python for normal seed generation.
   - [x] Improve aromatic-boundary, amide-like, conjugated-bridge, and
     metal-donor exclusions with explicit tests and comments.
   - [x] Keep current deterministic RNG and 1-based user labels stable.

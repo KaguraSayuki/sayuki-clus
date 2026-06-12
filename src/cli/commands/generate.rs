@@ -124,6 +124,9 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
                     parse_rotor_mode(&parse_value(args, &mut index, "--rotor-mode")?)?
             }
             "--chemical-rotors" | "--strict-rotors" => options.rotor_mode = RotorMode::Chemical,
+            "--rdkit-like-rotors" | "--rdkit-rotors" | "--smarts-like-rotors" => {
+                options.rotor_mode = RotorMode::RdkitLike
+            }
             "--simple-rotors" | "--legacy-rotors" => options.rotor_mode = RotorMode::Simple,
             "--count" | "-n" | "--frames" => {
                 options.count = parse_usize(&parse_value(args, &mut index, "--count")?, "--count")?

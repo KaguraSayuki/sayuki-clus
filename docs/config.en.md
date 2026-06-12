@@ -105,7 +105,7 @@ then feed a later `run` or `workflow --source run` stage:
 input = "molecule.gjf"
 output = "traj.xyz"
 auto_torsions = true
-rotor_mode = "chemical"
+rotor_mode = "chemical"       # simple, rdkit-like, or chemical
 torsion_files = ["rdkit-torsions.txt"]  # optional external RDKit/SMARTS bridge
 count = 24
 seed = 1

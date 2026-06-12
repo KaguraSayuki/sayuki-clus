@@ -326,7 +326,9 @@ or compatibility intent.
   `--collision-min-distance`, optional distance-fingerprint duplicate filtering
   via `--dedup-thresh`, writes multi-frame `traj.xyz`, preserves atom order,
   and can write a generator report. `--auto-torsions` detects simple non-ring
-  rotatable bonds from the input geometry; `--rotor-mode chemical` skips short
+  rotatable bonds from the input geometry; `--rotor-mode rdkit-like` adds a
+  native coordinate-graph approximation of RDKit-style heavy-endpoint filtering
+  without importing RDKit or Python; `--rotor-mode chemical` skips short
   central bonds, acyl-hetero C(=O)-N/O/S bonds, simple conjugated bridge bonds, and
   direct metal-ligand central bonds, central bonds involving metal-bound
   N/O/P/S donor atoms, direct biaryl bridges, and first-pass aryl-hetero /

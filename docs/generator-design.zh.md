@@ -35,7 +35,7 @@ binding-site 等价性是 future/optional 方向，不作为当前 release block
 - [x] `input.xyz`
 - [x] 显式 torsion 列表，例如 `1-2-3-4`
 - [x] 简单自动 torsion 识别：`--auto-torsions`。
-- [x] 自动 torsion 模式：`--rotor-mode simple|chemical`。
+- [x] 自动 torsion 模式：`--rotor-mode simple|rdkit-like|chemical`。
 - [x] 每个 torsion 的角度步长
 - [x] 第一版自动 torsion 元素 pattern include/exclude 列表：按中心键元素模式
   例如 `C-N`、`C-*` 筛选。

@@ -109,7 +109,8 @@ sayukiclus script write --config sayuki.toml --output run-sayuki.sh
 ```
 
 Generate a reproducible torsion seed ensemble when you know the rotors to scan,
-or ask SayukiClus to detect simple or chemically filtered non-ring rotors:
+or ask SayukiClus to detect simple, RDKit-like, or chemically filtered
+non-ring rotors:
 
 ```toml
 [gentor]
@@ -126,6 +127,12 @@ report = "outputs/gentor-report.txt"
 ```bash
 sayukiclus seed torsion --config gentor.toml
 ```
+
+Use `rotor_mode = "rdkit-like"` when you want native RDKit-style endpoint
+filtering without adding Python to the workflow. It skips terminal caps that
+do not have non-hydrogen continuation on both sides of the central bond, while
+remaining a lightweight coordinate-graph approximation rather than a full
+SMARTS engine.
 
 Optional RDKit/SMARTS rotor perception stays outside the Rust core: write a
 one-based torsion file with `examples/rdkit_gentor_torsions.py` or your own
