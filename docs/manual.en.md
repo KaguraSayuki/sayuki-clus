@@ -356,6 +356,11 @@ candidate central bond considered by the heuristic, whether it was accepted,
 and why it was rejected when it was not. This is the first place to look when
 `--rotor-mode chemical` seems too strict or an include/exclude rule removed an
 unexpected bond.
+If automatic detection rejects every candidate and `--report` is set, the
+command still writes a zero-frame diagnostic report before failing. The error
+message summarizes rejection labels such as `chemical-acyl-hetero-bond=1`, so
+you can decide whether to add explicit torsions, switch to simple rotor mode,
+or relax the include/exclude filters.
 Read it before launching a large backend run. A high `rejected_duplicate` count
 usually means the requested `--count` is too large for the angle grid. A high
 `rejected_collision` count means the selected torsions produce many close

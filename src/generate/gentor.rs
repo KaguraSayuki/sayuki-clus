@@ -4,6 +4,7 @@
 // the public sayuki_clus::generate API remains stable while the implementation
 // is split underneath it.
 use super::*;
+use std::collections::BTreeMap;
 
 pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     validate_gentor_scalar_options(options)?;
@@ -22,6 +23,18 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     let bonds = infer_bonds(base);
     let (torsions, auto_rotor_decisions) = resolve_gentor_torsions(base, &bonds, options)?;
     validate_torsions(base, &torsions)?;
+    if torsions.is_empty() {
+        let result = gentor_empty_result(options, auto_rotor_decisions.clone());
+        if !options.dry_run {
+            if let Some(path) = &options.report_path {
+                write_report(path, &gentor_report_text(&result))?;
+            }
+        }
+        return Err(SayukiError::new(gentor_no_torsion_message(
+            options,
+            &auto_rotor_decisions,
+        )));
+    }
     validate_torsion_combinations(options, torsions.len())?;
 
     let bins = angle_bins(options.angle_step_deg)?;
@@ -144,6 +157,88 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     }
 
     Ok(result)
+}
+
+fn gentor_empty_result(
+    options: &GentorOptions,
+    auto_rotor_decisions: Vec<GentorAutoRotorDecision>,
+) -> GentorResult {
+    // A requested report is allowed to outlive a failed no-torsion run. The
+    // user has no output structures to inspect in that case, so the zero-frame
+    // result preserves the same report schema and turns auto-rotor decisions
+    // into the primary diagnostic artifact.
+    GentorResult {
+        input_path: options.input_path.clone(),
+        output_path: options.output_path.clone(),
+        report_path: options.report_path.clone(),
+        requested_count: options.count,
+        frame_count: 0,
+        attempts: 0,
+        rejected_collisions: 0,
+        rejected_duplicates: 0,
+        rejected_geometry_duplicates: 0,
+        seed: options.seed,
+        angle_step_deg: options.angle_step_deg,
+        collision_min_distance: options.collision_min_distance,
+        dedup_threshold: options.dedup_threshold,
+        auto_torsions: options.auto_torsions,
+        auto_include_bonds: options.auto_include_bonds.clone(),
+        auto_exclude_bonds: options.auto_exclude_bonds.clone(),
+        auto_include_patterns: options.auto_include_patterns.clone(),
+        auto_exclude_patterns: options.auto_exclude_patterns.clone(),
+        auto_include_atoms: options.auto_include_atoms.clone(),
+        auto_exclude_atoms: options.auto_exclude_atoms.clone(),
+        rotor_mode: options.rotor_mode,
+        torsions: Vec::new(),
+        auto_rotor_decisions,
+        records: Vec::new(),
+        dry_run: options.dry_run,
+    }
+}
+
+fn gentor_no_torsion_message(
+    options: &GentorOptions,
+    auto_rotor_decisions: &[GentorAutoRotorDecision],
+) -> String {
+    let mut message = String::from("generate gentor found no torsions");
+    if options.auto_torsions {
+        let summary = auto_rotor_rejection_summary(auto_rotor_decisions);
+        if summary.is_empty() {
+            message.push_str("; no eligible central-bond candidates were detected");
+        } else {
+            message.push_str("; auto rotor rejections: ");
+            message.push_str(&summary);
+        }
+        message.push_str(
+            "; add explicit --torsion entries, use --rotor-mode simple, or adjust auto include/exclude filters",
+        );
+        if let Some(path) = &options.report_path {
+            if !options.dry_run {
+                message.push_str("; wrote diagnostic report ");
+                message.push_str(&path.display().to_string());
+            }
+        }
+    } else {
+        message.push_str("; add explicit --torsion entries or check the input geometry");
+    }
+    message
+}
+
+fn auto_rotor_rejection_summary(decisions: &[GentorAutoRotorDecision]) -> String {
+    // Sort labels to keep stderr stable across platform hash seeds and future
+    // traversal tweaks. The exact labels are part of the audit trail users see
+    // when chemical rotor perception rejects every candidate.
+    let mut counts = BTreeMap::<&str, usize>::new();
+    for decision in decisions {
+        if !decision.accepted {
+            *counts.entry(decision.reason.as_str()).or_insert(0) += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .map(|(reason, count)| format!("{reason}={count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub fn gentor_report_text(result: &GentorResult) -> String {

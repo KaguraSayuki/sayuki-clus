@@ -383,10 +383,14 @@ sayukiclus generate gentor \
 不影响显式 `--torsion`。
 开启报告选项（`--report`）时，自动识别会写入自动转子决策
 （`auto_rotor_decisions`）小节。每一行记录中心键、元素对、接受/拒绝状态、原
-因标签，以及存在时选出的 torsion。环键（`ring-bond`）、化学酰基-杂原子键
-（`chemical-acyl-hetero-bond`）、未被 include 规则选中（`not-included-bond`）
+因标签，以及存在时选出的扭转角（torsion）。环键（`ring-bond`）、化学酰基-杂原子键
+（`chemical-acyl-hetero-bond`）、未被包含规则选中（`not-included-bond`）
 和被原子规则排除（`excluded-atom`）这类原因标签，方便正式后端大任务前审计自
 动启发式结果。
+当所有自动候选都被拒绝，并且开启报告选项时，扭转生成命令（`gentor`）仍会先
+写出一个零帧诊断报告再返回错误。标准错误输出（stderr）还会按原因标签给出紧
+凑计数，通常足以判断应补充显式扭转角、改用简单转子模式（`--rotor-mode
+simple`），还是放宽包含/排除过滤规则。
 `--dedup-thresh` 是可选的轻量预过滤：它按排序的原子间距离指纹比较候选结构，
 适合提前丢掉明显重复的种子，但不能替代最终 `isostat` 的能量/RMSD 聚类。
 

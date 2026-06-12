@@ -106,6 +106,8 @@ without turning SayukiClus into a full cheminformatics toolkit.
 - [ ] Strengthen `gentor` rotor perception within the Rust core.
   - [x] Add a clearer rotor report that explains why each candidate central
     bond was accepted or rejected.
+  - [x] Emit no-torsion diagnostic errors and zero-frame reports when auto
+    rotor rules reject every candidate.
   - [ ] Improve aromatic-boundary, amide-like, conjugated-bridge, and
     metal-donor exclusions with explicit tests and comments.
   - [ ] Keep current deterministic RNG and 1-based user labels stable.

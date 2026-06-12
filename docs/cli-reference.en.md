@@ -408,6 +408,11 @@ state, reason label, and selected torsion when one exists. Reason labels such
 as `ring-bond`, `chemical-acyl-hetero-bond`, `not-included-bond`, and
 `excluded-atom` make the automatic heuristic auditable before a large backend
 run.
+When all automatic candidates are rejected and `--report` is enabled,
+`gentor` still writes a zero-frame diagnostic report before returning an
+error. Standard error also includes a compact count by reason label, which is
+usually enough to choose between explicit torsions, `--rotor-mode simple`, or
+less restrictive include/exclude filters.
 `--dedup-thresh` is an optional light prefilter based on sorted interatomic
 distance fingerprints. It is useful for avoiding obvious duplicate seeds, but
 it is not a replacement for the final `isostat` energy/RMSD clustering step.

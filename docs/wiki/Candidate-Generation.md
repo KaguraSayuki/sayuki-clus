@@ -73,6 +73,11 @@ The report is a pre-backend audit:
 | `rejected_geometry_duplicate` | Candidates pruned by distance-fingerprint deduplication. |
 | `angles_deg` | The accepted torsion angles for each output frame. |
 
+If chemical rotor mode or include/exclude rules reject every automatic
+candidate and `--report` is enabled, `gentor` writes a zero-frame diagnostic
+report before it fails. The error message also summarizes the rejected labels,
+for example `chemical-acyl-hetero-bond=1`.
+
 High duplicate counts usually mean `--count` is too high for the grid. High
 collision counts mean the selected rotors or starting geometry need attention.
 High geometry-duplicate counts mean `--dedup-thresh` may be too strict for the

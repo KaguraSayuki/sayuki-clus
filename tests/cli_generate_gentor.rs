@@ -339,12 +339,22 @@ fn cli_generate_gentor_chemical_rotor_mode_skips_amide_bonds() {
             "chemical",
             "--count",
             "1",
+            "--report",
+            "gentor-report.txt",
         ])
         .output()
         .unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("found no torsions"));
+    assert!(stderr.contains("auto rotor rejections:"));
+    assert!(stderr.contains("chemical-short-bond=2"));
+    assert!(stderr.contains("wrote diagnostic report gentor-report.txt"));
+    assert!(!dir.join("traj.xyz").exists());
+    let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
+    assert!(report.contains("accepted_frames: 0"));
+    assert!(report.contains("auto_rotor_decisions:"));
+    assert!(report.contains("reason=chemical-short-bond"));
 
     let simple = Command::new(bin())
         .current_dir(&dir)
@@ -394,12 +404,19 @@ fn cli_generate_gentor_chemical_rotor_mode_skips_metal_coordination_bonds() {
             "chemical",
             "--count",
             "1",
+            "--report",
+            "metal-report.txt",
         ])
         .output()
         .unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("found no torsions"));
+    assert!(stderr.contains("chemical-direct-metal-coordination="));
+    assert!(!dir.join("traj.xyz").exists());
+    let report = fs::read_to_string(dir.join("metal-report.txt")).unwrap();
+    assert!(report.contains("accepted_frames: 0"));
+    assert!(report.contains("status=rejected reason=chemical-direct-metal-coordination"));
 
     let simple = Command::new(bin())
         .current_dir(&dir)
