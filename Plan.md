@@ -32,14 +32,14 @@ retry, or done.
 Goal: connect scheduler submissions, frame status, and project stages into a
 single user-facing status view.
 
-- [ ] Add a scheduler submission state file under each run work root.
-  - [ ] Write prepare metadata: scheduler, scheduler mode, submit script,
+- [x] Add a scheduler submission state file under each run work root.
+  - [x] Write prepare metadata: scheduler, scheduler mode, submit script,
     submit command, frame count, and created timestamp.
-  - [ ] After submit, record raw scheduler output, submitted timestamp, and
+  - [x] After submit, record raw scheduler output, submitted timestamp, and
     parsed job id.
-  - [ ] Parse Slurm job ids from `Submitted batch job <ID>`.
-  - [ ] Parse PBS job ids from the first non-empty qsub output token.
-  - [ ] After collect, record last collect timestamp and a compact frame result
+  - [x] Parse Slurm job ids from `Submitted batch job <ID>`.
+  - [x] Parse PBS job ids from the first non-empty qsub output token.
+  - [x] After collect, record last collect timestamp and a compact frame result
     summary without changing `manifest.json` or `status.json` semantics.
 - [ ] Add best-effort scheduler queue queries for status commands.
   - [ ] Slurm: query `squeue -h -j <JOBID> -o %T`.
@@ -69,12 +69,12 @@ single user-facing status view.
 ## Test Plan
 
 - Unit tests:
-  - [ ] Slurm and PBS job id parsing.
-  - [ ] `scheduler.json` read/write and missing-field compatibility.
+  - [x] Slurm and PBS job id parsing.
+  - [x] `scheduler.json` read/write and missing-field compatibility.
   - [ ] Slurm/PBS queue output normalization.
   - [ ] Missing or failing queue commands degrade without hard failure.
 - Integration tests:
-  - [ ] Fake `sbatch` writes `scheduler.json` with job id `4242`.
+  - [x] Fake `sbatch` writes `scheduler.json` with job id `4242`.
   - [ ] Fake `squeue` makes project `status` show queue `running`.
   - [ ] `status --no-query` does not invoke fake `squeue`/`qstat`.
   - [ ] Mixed pending/running/cancelled/lost/failed/ok frame states summarize

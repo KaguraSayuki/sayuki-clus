@@ -359,6 +359,10 @@ fn cli_stage_submits_and_collects_fake_slurm_stage() {
     let workdir = dir.join(".sayukiclus/fake-slurm");
     assert!(workdir.join("submit.slurm").exists());
     assert!(workdir.join("frame_000001/worker.json").exists());
+    let scheduler_state = fs::read_to_string(workdir.join("scheduler.json")).unwrap();
+    assert!(scheduler_state.contains("\"scheduler\":\"slurm\""));
+    assert!(scheduler_state.contains("\"job_id\":\"4242\""));
+    assert!(scheduler_state.contains("Submitted batch job 4242"));
 
     for index in 1..=2 {
         let frame_dir = workdir.join(format!("frame_{:06}", index));
@@ -381,5 +385,8 @@ fn cli_stage_submits_and_collects_fake_slurm_stage() {
     let frames = read_xyz(dir.join("isomers.xyz"), None).unwrap();
     assert_eq!(frames.len(), 2);
     assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    let scheduler_state = fs::read_to_string(workdir.join("scheduler.json")).unwrap();
+    assert!(scheduler_state.contains("\"last_collect_at\":"));
+    assert!(scheduler_state.contains("\"collect_ok\":2"));
     let _ = fs::remove_dir_all(dir);
 }

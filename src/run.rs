@@ -2,6 +2,7 @@ mod backend;
 mod inspect;
 mod manifest;
 mod scheduler;
+mod scheduler_state;
 
 use crate::coordinates::read_coordinate_frames;
 use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
@@ -12,6 +13,10 @@ use backend::{
 };
 use manifest::write_frame_status;
 use regex::Regex;
+use scheduler_state::{
+    collect_summary_from_runs, parse_scheduler_job_id, read_scheduler_state, write_scheduler_state,
+    SchedulerState,
+};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -28,6 +33,9 @@ use scheduler::{backend_parallelism, effective_cpus_per_task, omp_threads_for_ba
 pub use scheduler::{
     parse_run_scheduler, parse_run_scheduler_mode, scheduler_plan_table, RunScheduler,
     RunSchedulerMode,
+};
+pub use scheduler_state::{
+    scheduler_state_path, SchedulerCollectSummary, SchedulerState as RunSchedulerState,
 };
 
 const KCAL_MOL_TO_HARTREE: f64 = 1.0 / 627.5094740631;
@@ -1232,6 +1240,15 @@ fn prepare_scheduler_run(
     write_run_manifest(root, options, &runs)?;
     let frame_indices = runs.iter().map(|run| run.index).collect::<Vec<_>>();
     let script = scheduler::write_submit_script(root, options, &frame_indices)?;
+    let mut scheduler_state = SchedulerState::prepared(
+        options.scheduler,
+        options.scheduler_mode,
+        script.path.clone(),
+        script.submit_command.clone(),
+        runs.len(),
+        unix_timestamp(),
+    );
+    write_scheduler_state(root, &scheduler_state)?;
     let mut result = RunBatchResult {
         runs,
         mode: RunBatchMode::SchedulerPrepared,
@@ -1242,12 +1259,39 @@ fn prepare_scheduler_run(
     };
     if options.scheduler_submit {
         let submission = scheduler::submit_scheduler_script(script)?;
+        let submit_output = submission.stdout;
+        scheduler_state.submitted_at = Some(unix_timestamp());
+        scheduler_state.job_id = parse_scheduler_job_id(options.scheduler, &submit_output);
+        scheduler_state.submit_output = Some(submit_output.clone());
+        write_scheduler_state(root, &scheduler_state)?;
         result.mode = RunBatchMode::SchedulerSubmitted;
         result.submit_script = Some(submission.script.path);
         result.submit_command = submission.script.submit_command;
-        result.submit_output = Some(submission.stdout);
+        result.submit_output = Some(submit_output);
     }
     Ok(result)
+}
+
+fn write_scheduler_collect_state(
+    root: &Path,
+    options: &RunOptions,
+    runs: &[FrameRun],
+) -> Result<()> {
+    let mut state = read_scheduler_state(root)?.unwrap_or_else(|| {
+        SchedulerState::collect_only(options.scheduler, options.scheduler_mode, runs.len())
+    });
+    if state.scheduler.is_empty() {
+        state.scheduler = options.scheduler.as_str().to_string();
+    }
+    if state.mode.is_empty() {
+        state.mode = options.scheduler_mode.as_str().to_string();
+    }
+    if state.frame_count == 0 {
+        state.frame_count = runs.len();
+    }
+    state.last_collect_at = Some(unix_timestamp());
+    state.collect_summary = Some(collect_summary_from_runs(runs));
+    write_scheduler_state(root, &state)
 }
 
 fn collect_scheduler_outputs(
@@ -1403,6 +1447,7 @@ fn collect_scheduler_outputs(
         .map(|output| output.run.clone())
         .collect::<Vec<_>>();
     write_run_manifest(root, options, &runs)?;
+    write_scheduler_collect_state(root, options, &runs)?;
     if let Some(error) = outputs.iter().find_map(|output| output.error.as_ref()) {
         return Err(SayukiError::new(error.clone()));
     }
