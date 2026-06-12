@@ -29,13 +29,13 @@ Recommended release flow:
 ```bash
 git switch main
 git merge --ff-only dev
-git tag v0.4.0-alpha.2
-git push origin main v0.4.0-alpha.2
+git tag v0.4.0-alpha.3
+git push origin main v0.4.0-alpha.3
 ```
 
 Pushing a `v*` tag builds the Linux musl binary, runs the release smoke test,
 and attaches the archive to the GitHub release. Tags containing a hyphen, such
-as `v0.4.0-alpha.2`, are published as GitHub prereleases. If
+as `v0.4.0-alpha.3`, are published as GitHub prereleases. If
 `docs/releases/<tag>.md` exists, it is used as the release notes.
 
 ## Private Repository Install
@@ -47,7 +47,7 @@ Recommended path with GitHub CLI on the server:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.2 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.3 --prefix ~/.local --force
 ```
 
 The installer prefers `gh release download`, installs the binary into
@@ -59,7 +59,7 @@ With a token:
 
 ```bash
 export GH_TOKEN=github_pat_or_ghp_token
-scripts/install-release.sh v0.4.0-alpha.2 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.3 --prefix ~/.local --force
 ```
 
 The token needs permission to read releases from the private repository.
@@ -67,7 +67,7 @@ The token needs permission to read releases from the private repository.
 Manual download remains possible:
 
 ```bash
-gh release download v0.4.0-alpha.2 \
+gh release download v0.4.0-alpha.3 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz
@@ -80,8 +80,8 @@ SAYUKICLUS_BIN=~/.local/bin/sayukiclus scripts/smoke-release.sh
 ```bash
 scripts/install-release.sh --help
 scripts/install-release.sh latest --repo KaguraSayuki/sayuki-clus
-scripts/install-release.sh v0.4.0-alpha.2 --prefix /opt/sayukiclus --force
-scripts/install-release.sh v0.4.0-alpha.2 --no-smoke
+scripts/install-release.sh v0.4.0-alpha.3 --prefix /opt/sayukiclus --force
+scripts/install-release.sh v0.4.0-alpha.3 --no-smoke
 ```
 
 ## Local Packaging

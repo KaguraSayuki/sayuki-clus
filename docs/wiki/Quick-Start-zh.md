@@ -19,7 +19,7 @@ sayukiclus --version
 安装固定版本：
 
 ```bash
-scripts/install-release.sh v0.4.0-alpha.2 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.3 --prefix ~/.local --force
 ```
 
 仓库是私有的，所以服务器下载需要已经登录的 GitHub CLI，或设置 `GH_TOKEN`。

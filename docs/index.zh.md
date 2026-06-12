@@ -48,7 +48,7 @@ sayukiclus final
 - [打包与服务器安装](packaging.md)：release archive 和私有仓库安装。
 - [MLFF Roadmap](mlff-roadmap.md)：ASE/MAPLE adapter 方向。
 - [文档重写计划](documentation-redesign-plan.md)：手册结构和 TOML 词汇计划。
-- [Release Notes](releases/v0.4.0-alpha.2.md)：当前 prerelease 说明。
+- [Release Notes](releases/v0.4.0-alpha.3.md)：当前 prerelease 说明。
 
 ## GitHub Wiki
 

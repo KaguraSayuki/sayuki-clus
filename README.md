@@ -16,13 +16,9 @@ installation directory.
 
 ## Status
 
-Latest prerelease: `v0.4.0-alpha.2`.
+Latest prerelease: `v0.4.0-alpha.3`.
 
-This alpha focuses on production-command UX, maintainability, and user-facing
-documentation. It keeps the existing chemistry scope, adds short production
-commands, completes the large internal module split, and rewrites the Manual
-and GitHub Wiki around quick starts, feature design, reports, and workflow
-logic.
+This alpha focuses on production-command UX, flexible coordinate inputs, and scheduler-stage control for shared clusters. It accepts common `.xyz`/`.gjf`/`.inp` starting coordinates, keeps config files in user-facing vocabulary, and adds scheduler pool supervision plus per-frame stop/status/retry support.
 
 ## Quick Start
 
@@ -30,7 +26,7 @@ Install a prerelease binary on a Linux server without Rust:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.2 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.3 --prefix ~/.local --force
 ```
 
 Create a production project:

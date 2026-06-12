@@ -1,6 +1,6 @@
 # 服务器验证手册
 
-更新日期：2026-06-11。
+更新日期：2026-06-12。
 
 目标是在没有 Rust 环境的服务器上确认 release binary、fake backend、真实 xTB、
 真实 CREST 和真实 ASE 流程可用。`sayuki` 服务器已经完成 release 安装 smoke、
@@ -11,7 +11,7 @@ ASE CPU-only conda smoke 也已通过。真实 MAPLE CLI 验证暂缓到有可�
 
 ## 验收状态
 
-- [x] `v0.4.0-alpha.2` prerelease 是当前 release 目标；`sayuki` 上的真实生产
+- [x] `v0.4.0-alpha.3` prerelease 是当前 release 目标；`sayuki` 上的真实生产
   smoke 来自早期 release 安装和后续 `dev` 修复，这些修复已包含在本 release。
 - [x] Linux `x86_64-unknown-linux-musl` archive 已生成并上传。
 - [x] installer 和 release smoke 脚本已随包发布。
@@ -154,14 +154,14 @@ ASE CPU-only smoke:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.2 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.3 --prefix ~/.local --force
 ~/.local/bin/sayukiclus --version
 ```
 
 如果服务器只能手动下载：
 
 ```bash
-gh release download v0.4.0-alpha.2 \
+gh release download v0.4.0-alpha.3 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz

@@ -20,7 +20,7 @@ sayukiclus --version
 For a pinned release:
 
 ```bash
-scripts/install-release.sh v0.4.0-alpha.2 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.3 --prefix ~/.local --force
 ```
 
 The repository is private, so server downloads need either an authenticated
