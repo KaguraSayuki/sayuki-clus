@@ -9,14 +9,18 @@ use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::generate::{GenmerOptions, GentorOptions};
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{
-    inspect_run, inspect_table, is_failed_status, parse_frame_list, parse_run_scheduler,
-    query_scheduler_queue_state, read_scheduler_state, request_frame_cancellation,
-    RunInspectSummary, RunScheduler, CANCELLED_STATUS, LOST_STATUS, PENDING_STATUS, RUNNING_STATUS,
+    cleanup_run_workdirs, default_cleanup_statuses, inspect_run, inspect_table, is_failed_status,
+    parse_cleanup_status_list, parse_frame_list, parse_run_scheduler, query_scheduler_queue_state,
+    read_scheduler_state, request_frame_cancellation, RunCleanupAction, RunCleanupOptions,
+    RunCleanupStatus, RunInspectSummary, RunScheduler, CANCELLED_STATUS, LOST_STATUS,
+    PENDING_STATUS, RUNNING_STATUS,
 };
 use sayuki_clus::thermo::ThermoOptions;
 use sayuki_clus::{Result, SayukiError};
+use std::collections::BTreeSet;
 use std::env;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 // Stage commands are a project-file orchestration layer. They translate
 // `sayuki.project.toml` stage entries into existing command wrappers, but they
@@ -34,6 +38,8 @@ enum StageAction {
     Failed,
     Retry,
     Stop,
+    Clean,
+    Archive,
 }
 
 const STANDARD_FINAL_STAGE_CHAIN: &[&str] =
@@ -47,6 +53,11 @@ struct StageOptions {
     retry_failed: bool,
     stop_frames: Vec<usize>,
     query_scheduler: bool,
+    cleanup_force: bool,
+    cleanup_statuses: BTreeSet<RunCleanupStatus>,
+    cleanup_archive_dir: Option<PathBuf>,
+    cleanup_older_than: Option<Duration>,
+    cleanup_include_active: bool,
 }
 
 fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
@@ -64,6 +75,8 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
         "failed" | "failures" => StageAction::Failed,
         "retry" | "rerun" => StageAction::Retry,
         "stop" | "cancel" => StageAction::Stop,
+        "clean" | "cleanup" => StageAction::Clean,
+        "archive" => StageAction::Archive,
         other => {
             return Err(SayukiError::new(format!(
                 "unknown stage subcommand: {}",
@@ -77,6 +90,12 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
     let mut retry_failed = false;
     let mut stop_frames = Vec::new();
     let mut query_scheduler = true;
+    let mut cleanup_force = false;
+    let mut cleanup_statuses = default_cleanup_statuses();
+    let mut cleanup_statuses_explicit = false;
+    let mut cleanup_archive_dir = None;
+    let mut cleanup_older_than = None;
+    let mut cleanup_include_active = false;
     let mut index = 1usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -88,6 +107,91 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                 project_path = PathBuf::from(parse_value(args, &mut index, "--project")?);
             }
             "--no-query" => query_scheduler = false,
+            "--force" => cleanup_force = true,
+            "--dry-run" | "--preview" => cleanup_force = false,
+            "--include-active" => cleanup_include_active = true,
+            "--status" | "--statuses" => {
+                set_cleanup_statuses(
+                    &mut cleanup_statuses,
+                    &mut cleanup_statuses_explicit,
+                    parse_cleanup_status_list(&parse_value(args, &mut index, "--status")?)?,
+                );
+            }
+            "--failed" if matches!(action, StageAction::Clean | StageAction::Archive) => {
+                set_cleanup_status(
+                    &mut cleanup_statuses,
+                    &mut cleanup_statuses_explicit,
+                    RunCleanupStatus::Failed,
+                );
+            }
+            "--cancelled" | "--canceled"
+                if matches!(action, StageAction::Clean | StageAction::Archive) =>
+            {
+                set_cleanup_status(
+                    &mut cleanup_statuses,
+                    &mut cleanup_statuses_explicit,
+                    RunCleanupStatus::Cancelled,
+                );
+            }
+            "--lost" if matches!(action, StageAction::Clean | StageAction::Archive) => {
+                set_cleanup_status(
+                    &mut cleanup_statuses,
+                    &mut cleanup_statuses_explicit,
+                    RunCleanupStatus::Lost,
+                );
+            }
+            "--missing-result" | "--missing"
+                if matches!(action, StageAction::Clean | StageAction::Archive) =>
+            {
+                set_cleanup_status(
+                    &mut cleanup_statuses,
+                    &mut cleanup_statuses_explicit,
+                    RunCleanupStatus::MissingResult,
+                );
+            }
+            "--ok" | "--done" if matches!(action, StageAction::Clean | StageAction::Archive) => {
+                set_cleanup_status(
+                    &mut cleanup_statuses,
+                    &mut cleanup_statuses_explicit,
+                    RunCleanupStatus::Ok,
+                );
+            }
+            "--all" if matches!(action, StageAction::Clean | StageAction::Archive) => {
+                set_cleanup_statuses(
+                    &mut cleanup_statuses,
+                    &mut cleanup_statuses_explicit,
+                    parse_cleanup_status_list("all")?,
+                );
+            }
+            "--bad" | "--abnormal"
+                if matches!(action, StageAction::Clean | StageAction::Archive) =>
+            {
+                set_cleanup_statuses(
+                    &mut cleanup_statuses,
+                    &mut cleanup_statuses_explicit,
+                    parse_cleanup_status_list("bad")?,
+                );
+            }
+            "--archive-dir" => {
+                cleanup_archive_dir = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--archive-dir",
+                )?));
+            }
+            "--older-than" => {
+                let raw = parse_value(args, &mut index, "--older-than")?;
+                let days = raw.parse::<u64>().map_err(|_| {
+                    SayukiError::new(format!(
+                        "--older-than expects a positive day count, got {}",
+                        raw
+                    ))
+                })?;
+                if days == 0 {
+                    return Err(SayukiError::new("--older-than expects at least 1 day"));
+                }
+                cleanup_older_than = Some(Duration::from_secs(days.saturating_mul(24 * 60 * 60)));
+            }
             "--failed" => retry_failed = true,
             "--frame" => {
                 let raw = parse_value(args, &mut index, "--frame")?;
@@ -139,7 +243,36 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
         retry_failed,
         stop_frames,
         query_scheduler,
+        cleanup_force,
+        cleanup_statuses,
+        cleanup_archive_dir,
+        cleanup_older_than,
+        cleanup_include_active,
     })
+}
+
+fn set_cleanup_status(
+    statuses: &mut BTreeSet<RunCleanupStatus>,
+    explicit: &mut bool,
+    status: RunCleanupStatus,
+) {
+    if !*explicit {
+        statuses.clear();
+        *explicit = true;
+    }
+    statuses.insert(status);
+}
+
+fn set_cleanup_statuses(
+    statuses: &mut BTreeSet<RunCleanupStatus>,
+    explicit: &mut bool,
+    new_statuses: BTreeSet<RunCleanupStatus>,
+) {
+    if !*explicit {
+        statuses.clear();
+        *explicit = true;
+    }
+    statuses.extend(new_statuses);
 }
 
 pub(crate) fn cmd_stage(args: &[String]) -> Result<()> {
@@ -164,6 +297,11 @@ pub(crate) fn cmd_stage(args: &[String]) -> Result<()> {
             options.retry_failed,
             &options.stop_frames,
             options.query_scheduler,
+            options.cleanup_force,
+            &options.cleanup_statuses,
+            options.cleanup_archive_dir.as_deref(),
+            options.cleanup_older_than,
+            options.cleanup_include_active,
         ),
         Err(err) => {
             if let Some(chain) = project_stage_chain(stage_name) {
@@ -175,6 +313,11 @@ pub(crate) fn cmd_stage(args: &[String]) -> Result<()> {
                     options.retry_failed,
                     &options.stop_frames,
                     options.query_scheduler,
+                    options.cleanup_force,
+                    &options.cleanup_statuses,
+                    options.cleanup_archive_dir.as_deref(),
+                    options.cleanup_older_than,
+                    options.cleanup_include_active,
                 )
             } else {
                 Err(err)
@@ -204,6 +347,11 @@ fn run_project_stage_chain(
     retry_failed: bool,
     stop_frames: &[usize],
     query_scheduler: bool,
+    cleanup_force: bool,
+    cleanup_statuses: &BTreeSet<RunCleanupStatus>,
+    cleanup_archive_dir: Option<&Path>,
+    cleanup_older_than: Option<Duration>,
+    cleanup_include_active: bool,
 ) -> Result<()> {
     if !matches!(action, StageAction::DryRun | StageAction::Run) {
         return Err(SayukiError::new(format!(
@@ -220,7 +368,18 @@ fn run_project_stage_chain(
     println!("Stage chain {}: {}", chain_name, stage_names.join(" -> "));
     for stage_name in stage_names {
         let stage = project.stage(stage_name)?;
-        run_project_stage(stage, action, false, stop_frames, query_scheduler)?;
+        run_project_stage(
+            stage,
+            action,
+            false,
+            stop_frames,
+            query_scheduler,
+            cleanup_force,
+            cleanup_statuses,
+            cleanup_archive_dir,
+            cleanup_older_than,
+            cleanup_include_active,
+        )?;
     }
     Ok(())
 }
@@ -585,6 +744,11 @@ fn run_project_stage(
     retry_failed: bool,
     stop_frames: &[usize],
     query_scheduler: bool,
+    cleanup_force: bool,
+    cleanup_statuses: &BTreeSet<RunCleanupStatus>,
+    cleanup_archive_dir: Option<&Path>,
+    cleanup_older_than: Option<Duration>,
+    cleanup_include_active: bool,
 ) -> Result<()> {
     println!(
         "Stage {}: {} --config {}",
@@ -609,6 +773,30 @@ fn run_project_stage(
                 StageAction::Failed => return stage_status(stage, &config, true, query_scheduler),
                 StageAction::Retry => return stage_retry(stage, &config, retry_failed),
                 StageAction::Stop => return stage_stop(stage, &config, stop_frames),
+                StageAction::Clean => {
+                    return stage_cleanup(
+                        stage,
+                        &config,
+                        RunCleanupAction::Remove,
+                        cleanup_force,
+                        cleanup_statuses,
+                        cleanup_archive_dir,
+                        cleanup_older_than,
+                        cleanup_include_active,
+                    );
+                }
+                StageAction::Archive => {
+                    return stage_cleanup(
+                        stage,
+                        &config,
+                        RunCleanupAction::Archive,
+                        cleanup_force,
+                        cleanup_statuses,
+                        cleanup_archive_dir,
+                        cleanup_older_than,
+                        cleanup_include_active,
+                    );
+                }
             }
             cmd_workflow(&args)
         }
@@ -621,6 +809,8 @@ fn run_project_stage(
                     | StageAction::Failed
                     | StageAction::Retry
                     | StageAction::Stop
+                    | StageAction::Clean
+                    | StageAction::Archive
             ) {
                 return Err(SayukiError::new(format!(
                     "stage {} uses {}; this action only applies to workflow run stages",
@@ -642,6 +832,8 @@ fn run_project_stage(
                     | StageAction::Failed
                     | StageAction::Retry
                     | StageAction::Stop
+                    | StageAction::Clean
+                    | StageAction::Archive
             ) {
                 return Err(SayukiError::new(format!(
                     "stage {} uses isostat; this action only applies to workflow run stages",
@@ -663,6 +855,8 @@ fn run_project_stage(
                     | StageAction::Failed
                     | StageAction::Retry
                     | StageAction::Stop
+                    | StageAction::Clean
+                    | StageAction::Archive
             ) {
                 return Err(SayukiError::new(format!(
                     "stage {} uses {}; this action only applies to workflow run stages",
@@ -687,14 +881,14 @@ fn workflow_run_args_for_stage(stage: &ProjectStage, config: &str) -> Result<Wor
     let workflow = parse_workflow_args(&args)?;
     if workflow.source != WorkflowSource::Run {
         return Err(SayukiError::new(format!(
-            "stage {} uses workflow source {}; status/failed/retry/stop only apply to source = \"run\"",
+            "stage {} uses workflow source {}; status/failed/retry/stop/clean/archive only apply to source = \"run\"",
             stage.name,
             workflow.source.as_str()
         )));
     }
     if workflow.run_options.work_root.is_none() {
         return Err(SayukiError::new(format!(
-            "stage {} needs [run].workdir for status/failed/retry/stop recovery",
+            "stage {} needs [run].workdir for status/failed/retry/stop/clean/archive recovery",
             stage.name
         )));
     }
@@ -737,6 +931,90 @@ fn stage_status(
         println!("Retry with: sayukiclus stage retry {} --failed", stage.name);
     }
     Ok(())
+}
+
+fn stage_cleanup(
+    stage: &ProjectStage,
+    config: &str,
+    action: RunCleanupAction,
+    force: bool,
+    statuses: &BTreeSet<RunCleanupStatus>,
+    archive_dir: Option<&Path>,
+    older_than: Option<Duration>,
+    include_active: bool,
+) -> Result<()> {
+    let workflow = workflow_run_args_for_stage(stage, config)?;
+    let work_root = workflow
+        .run_options
+        .work_root
+        .as_ref()
+        .expect("work root checked above");
+    let summary = inspect_run(work_root)?;
+    let options = RunCleanupOptions {
+        action,
+        statuses: statuses.clone(),
+        archive_root: match action {
+            RunCleanupAction::Remove => None,
+            RunCleanupAction::Archive => Some(
+                archive_dir
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| default_stage_archive_dir(&stage.name)),
+            ),
+        },
+        older_than,
+        include_active,
+        force,
+    };
+    let report = cleanup_run_workdirs(&summary, &options)?;
+    print_cleanup_report(&report);
+    Ok(())
+}
+
+fn default_stage_archive_dir(stage_name: &str) -> PathBuf {
+    PathBuf::from(".sayukiclus").join("archive").join(format!(
+        "{}-{}",
+        stage_name,
+        archive_timestamp()
+    ))
+}
+
+fn archive_timestamp() -> String {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    format!("{}-{}", seconds, std::process::id())
+}
+
+fn print_cleanup_report(report: &sayuki_clus::run::RunCleanupReport) {
+    let mode = if report.force { "apply" } else { "dry-run" };
+    println!("Cleanup action: {} ({})", report.action.as_str(), mode);
+    println!("Run root: {}", report.root.display());
+    if !report.force {
+        println!("Preview only; add --force to apply changes.");
+    }
+    println!("Selected frame dirs: {}", report.entries.len());
+    if report.skipped_active + report.skipped_missing_dirs + report.skipped_newer > 0 {
+        println!(
+            "Skipped: active={} missing-dir={} newer-than-filter={}",
+            report.skipped_active, report.skipped_missing_dirs, report.skipped_newer
+        );
+    }
+    println!("ACTION INDEX STATUS WORKDIR TARGET");
+    for entry in &report.entries {
+        println!(
+            "{:<7} {:>5} {:<14} {} {}",
+            report.action.as_str(),
+            entry.index,
+            entry.status.as_str(),
+            entry.workdir.display(),
+            entry
+                .target
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "-".to_string())
+        );
+    }
 }
 
 fn stage_retry(stage: &ProjectStage, config: &str, retry_failed: bool) -> Result<()> {

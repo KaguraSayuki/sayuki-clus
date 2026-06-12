@@ -248,6 +248,127 @@ fn cli_stage_reports_and_retries_failed_run_frames() {
 }
 
 #[test]
+fn cli_stage_cleans_failed_frame_dirs_only_after_force() {
+    let dir = temp_dir("cli-stage-clean-failed");
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"clean-smoke\"\n\n[stage.fake]\norder = 10\ncommand = \"workflow\"\nconfig = \"fake.toml\"\nsummary = \"fake clean stage\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("fake.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"if grep -q FAIL input.xyz; then exit 2; fi; cp input.xyz result.xyz; echo E=-{index}.0\"\nresult_xyz = \"result.xyz\"\nenergy_regex = \"E=([-+0-9.]+)\"\nworkdir = \".sayukiclus/fake-clean\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nFAIL frame2\nH 0 0 1\n",
+    )
+    .unwrap();
+
+    let failed_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "run", "fake"])
+        .output()
+        .unwrap();
+    assert!(!failed_run.status.success());
+    let workdir = dir.join(".sayukiclus/fake-clean");
+    assert!(workdir.join("frame_000001").exists());
+    assert!(workdir.join("frame_000002").exists());
+
+    let preview = Command::new(bin())
+        .current_dir(&dir)
+        .args(["clean", "fake"])
+        .output()
+        .unwrap();
+    assert!(preview.status.success());
+    let preview_stdout = String::from_utf8_lossy(&preview.stdout);
+    assert!(preview_stdout.contains("Cleanup action: remove (dry-run)"));
+    assert!(preview_stdout.contains("Preview only; add --force"));
+    assert!(preview_stdout.contains("remove      2 failed"));
+    assert!(workdir.join("frame_000002").exists());
+
+    let clean = Command::new(bin())
+        .current_dir(&dir)
+        .args(["clean", "fake", "--force"])
+        .output()
+        .unwrap();
+    assert!(clean.status.success());
+    let clean_stdout = String::from_utf8_lossy(&clean.stdout);
+    assert!(clean_stdout.contains("Cleanup action: remove (apply)"));
+    assert!(workdir.join("frame_000001").exists());
+    assert!(!workdir.join("frame_000002").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_stage_archives_cancelled_and_lost_frame_dirs() {
+    let dir = temp_dir("cli-stage-archive-bad");
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"archive-smoke\"\n\n[stage.fake]\norder = 10\ncommand = \"workflow\"\nconfig = \"fake.toml\"\nsummary = \"fake archive stage\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("fake.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"cp input.xyz result.xyz\"\nresult_xyz = \"result.xyz\"\nworkdir = \".sayukiclus/fake-archive\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n1\nframe3\nH 0 0 2\n",
+    )
+    .unwrap();
+    let workdir = dir.join(".sayukiclus/fake-archive");
+    fs::create_dir_all(workdir.join("frame_000001")).unwrap();
+    fs::create_dir_all(workdir.join("frame_000002")).unwrap();
+    fs::create_dir_all(workdir.join("frame_000003")).unwrap();
+    fs::write(
+        workdir.join("frame_000001/status.json"),
+        "{\"index\":1,\"workdir\":\".sayukiclus/fake-archive/frame_000001\",\"command\":\"fake\",\"status\":130,\"result_xyz\":null,\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0}\n",
+    )
+    .unwrap();
+    fs::write(
+        workdir.join("frame_000002/status.json"),
+        "{\"index\":2,\"workdir\":\".sayukiclus/fake-archive/frame_000002\",\"command\":\"fake\",\"status\":124,\"result_xyz\":null,\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0}\n",
+    )
+    .unwrap();
+    fs::write(
+        workdir.join("frame_000003/status.json"),
+        "{\"index\":3,\"workdir\":\".sayukiclus/fake-archive/frame_000003\",\"command\":\"fake\",\"status\":-100,\"result_xyz\":null,\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0}\n",
+    )
+    .unwrap();
+    fs::write(
+        workdir.join("manifest.json"),
+        "[\n  {\"index\":1,\"workdir\":\".sayukiclus/fake-archive/frame_000001\",\"command\":\"fake\",\"status\":130,\"result_xyz\":null,\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0},\n  {\"index\":2,\"workdir\":\".sayukiclus/fake-archive/frame_000002\",\"command\":\"fake\",\"status\":124,\"result_xyz\":null,\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0},\n  {\"index\":3,\"workdir\":\".sayukiclus/fake-archive/frame_000003\",\"command\":\"fake\",\"status\":-100,\"result_xyz\":null,\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0}\n]\n",
+    )
+    .unwrap();
+
+    let archive = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "archive",
+            "fake",
+            "--archive-dir",
+            "archived-failures",
+            "--force",
+        ])
+        .output()
+        .unwrap();
+    assert!(archive.status.success());
+    let archive_stdout = String::from_utf8_lossy(&archive.stdout);
+    assert!(archive_stdout.contains("Cleanup action: archive (apply)"));
+    assert!(archive_stdout.contains("archive     1 cancelled"));
+    assert!(archive_stdout.contains("archive     2 lost"));
+    assert!(!workdir.join("frame_000001").exists());
+    assert!(!workdir.join("frame_000002").exists());
+    assert!(workdir.join("frame_000003").exists());
+    assert!(dir.join("archived-failures/frame_000001").exists());
+    assert!(dir.join("archived-failures/frame_000002").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_stage_stop_marks_prepared_pool_frame_cancelled() {
     let dir = temp_dir("cli-stage-stop-pool");
     fs::write(

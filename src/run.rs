@@ -1,4 +1,5 @@
 mod backend;
+mod cleanup;
 mod inspect;
 mod manifest;
 mod scheduler;
@@ -27,6 +28,10 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub use backend::RunBackend;
+pub use cleanup::{
+    cleanup_run_workdirs, default_cleanup_statuses, parse_cleanup_status_list, RunCleanupAction,
+    RunCleanupEntry, RunCleanupOptions, RunCleanupReport, RunCleanupStatus,
+};
 pub use inspect::{inspect_run, inspect_table, is_failed_status, RunInspectSummary};
 pub use manifest::{write_manifest, FrameRun};
 use scheduler::{backend_parallelism, effective_cpus_per_task, omp_threads_for_backend};
