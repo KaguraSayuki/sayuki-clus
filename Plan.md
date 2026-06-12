@@ -11,11 +11,12 @@ This file is the current decision source for active development after
 Prepare the codebase for maintainable post-alpha development while keeping the
 config-first workflow approachable for new users.
 
-The large internal refactor is complete. The immediate priority is now small UX
-polish and release-readiness cleanup: make the recommended `init -> workflow
---dry-run -> workflow` path obvious, keep expert options discoverable without
-overwhelming default help, and preserve config formats, default file names, and
-workflow semantics.
+The large internal refactor is complete. The immediate priority is now product
+UX cleanup before `v0.4.0-alpha.2`: make production commands short and
+memorable, separate user-facing production flows from development/testing
+building blocks, make TOML field names feel like task language rather than
+internal structs, and rewrite the documentation around quick starts and feature
+logic.
 
 ## Refactor Rules
 
@@ -172,6 +173,56 @@ Goal: make the command line friendlier without changing behavior.
 - [x] Add CLI help regression tests so future parser or help refactors do not
   accidentally re-expand the default help output.
 - [x] Document `--help-all` in the bilingual CLI reference.
+
+## Phase U2: Production Command And Config Vocabulary UX
+
+Goal: make the normal production path short enough for repeated server work
+while keeping low-level commands available for tests, wrappers, and debugging.
+
+- [x] Add short production aliases:
+  - [x] `new` for production project creation.
+  - [x] `check` for strict project/task preflight.
+  - [x] `plan` for stage or single-task dry-run review.
+  - [x] `go` for local stage or single-task execution.
+  - [x] `submit` and `collect` for scheduler-backed stages.
+  - [x] `status` and `retry` for project-stage inspection and failed-frame
+    recovery.
+  - [x] `final` for the standard final free-energy cleanup chain.
+- [x] Keep the production aliases thin wrappers over `project`, `stage`,
+  `workflow`, `doctor`, and `inspect` so behavior does not fork.
+- [x] Add regression tests for project production aliases, single-task aliases,
+  and top-level help grouping.
+- [x] Update first-entry documentation to present production commands before
+  development/testing/building-block commands.
+- [ ] Audit generated TOML files and config docs for user-facing vocabulary.
+  Prefer adding readable aliases and documenting those aliases first; keep old
+  keys working for compatibility instead of breaking existing projects.
+- [ ] Add config parser tests for any new user-facing TOML aliases, especially
+  where `[resources]`, stage inputs/outputs, scheduler settings, and backend
+  options overlap.
+
+## Phase U3: Documentation Rewrite And GitHub Wiki
+
+Goal: rewrite user documentation so it reads like a scientific software manual
+instead of developer notes. Use ORCA's manual structure as the reference style:
+start with a quickstart, then explain essential calculation elements, then
+walk through workflows, advanced controls, troubleshooting, and appendices.
+
+- [ ] Publish a GitHub Wiki home page that points users to the production quick
+  start and current release docs.
+- [ ] Add an ORCA-style documentation rewrite plan to the repository.
+- [ ] Rewrite the first user-facing docs around:
+  - Quick Start.
+  - Installation.
+  - Production projects.
+  - Essential concepts: files, stages, resources, schedulers, and provenance.
+  - Workflow chapters: quick CREST/xTB, Gaussian/ORCA standard route,
+    thermochemistry/free energy, server submission/recovery.
+  - Building-block reference for `generate`, `workflow`, `run`, `sample`,
+    `isostat`, and `thermo`.
+  - Backend chapters, troubleshooting, and appendices.
+- [ ] Keep development, testing, validation paths, fake backends, and release
+  packaging notes out of the main quickstart flow.
 
 ## Deferred, Not Current Blockers
 

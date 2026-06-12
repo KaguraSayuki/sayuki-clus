@@ -3,9 +3,9 @@
 本页记录当前 SayukiClus 的命令行接口。`sayukiclus <command> --help` 适合快速
 查选项；这里补充默认值、可选值、实际含义和建议使用场景。
 
-这是一份完整低层接口参考，不是新用户教程。日常任务建议先读
-[用户指南](user-guide.zh.md) 和 [配置说明](config.zh.md)，把稳定设置放进
-`sayuki.toml`，只用 CLI 做临时覆盖、smoke test、调试和 wrapper 脚本内部调用。
+这是一份完整命令参考。生产命令层放在前面，因为日常使用时用户应该优先输入
+这些短命令。低层命令仍然完整记录，主要用于自定义任务文件、测试、调试、
+wrapper 和实现检查。
 
 ## 通用规则
 
@@ -34,6 +34,22 @@
 | `--help-all` | 对默认短帮助的命令显示完整高级选项列表；当前用于 `run` 和 `workflow`。 |
 | `--version` | 打印 SayukiClus 版本。 |
 
+生产命令：
+
+| 命令 | 主要作用 | 常见输入 | 常见输出 | 适合场景 |
+| --- | --- | --- | --- | --- |
+| `new` | 创建生产项目目录 | 项目名或模板 | 项目目录 | 想用正常用户入口开始，不想记 `project init ...`。 |
+| `check` | 严格预检查 | 项目或任务文件 | 终端诊断 | 上服务器花时间前检查输入、配置和程序路径。 |
+| `plan` | 预览项目阶段或任务文件 | stage 名或 TOML | 计划命令 | 想审核阶段，但不写 workdir、不提交任务。 |
+| `go` | 运行本地阶段或任务文件 | stage 名或 TOML | 阶段输出 | 已确认 plan，准备真正运行本地步骤。 |
+| `submit` | 提交 scheduler 阶段 | stage 名 | scheduler job | 需要 Slurm/PBS 跑配置好的阶段。 |
+| `collect` | 收集 scheduler 阶段 | stage 名 | 阶段输出 | 已提交的任务结束，需要 SayukiClus 汇总结果。 |
+| `status` | 列阶段或失败 frame | 项目/stage | 终端表格 | 想看可用阶段或失败情况。 |
+| `retry` | 重跑失败 frame | stage 名 | 追加后的阶段输出 | 有失败 frame，需要按失败列表补跑。 |
+| `final` | 运行标准最终清理链 | 项目 | 最终 `cluster.xyz` | Gaussian 热化学和 ORCA 单点已完成，准备最终自由能排序。 |
+
+开发、测试和 building-block 命令：
+
 | 命令 | 主要作用 | 常见输入 | 常见输出 | 适合场景 |
 | --- | --- | --- | --- | --- |
 | `project` | 写入项目级流程目录 | project template 名 | `sayuki.project.toml` + 阶段文件 | 想最快生成 Gaussian/ORCA 标准生产链，而不是手动复制多份 TOML。 |
@@ -48,7 +64,41 @@
 | `sample` | 调用一个采样引擎 | `input.xyz` | `sampled.xyz` | 调用 CREST 采样，或用 ASE-MD 脚本生成构象。 |
 | `workflow` | source stage 加 `isostat` | `traj.xyz` 或 `input.xyz` | `cluster.xyz` | 一条命令完成 `run -> isostat` 或 `sample -> isostat`。 |
 | `inspect` | 查看之前的 frame jobs | `.sayukiclus` | 终端表格 | 想知道哪些 frame 成功、失败或被复用。 |
-| `doctor` | 检查环境和计划命令 | config/input | 终端表格 | 上服务器前检查程序、路径和配置。 |
+| `doctor` | 检查环境和计划命令 | config/input | 终端表格 | 测试、调试，或需要 `check` 背后的低层检查器。 |
+
+## 生产命令
+
+生产命令是低层命令的薄别名，不引入第二套执行逻辑。这样用户入口更短，同时
+stage/task 行为仍然和 `project`、`stage`、`workflow`、`doctor` 保持一致。
+
+```bash
+sayukiclus new dopamine-job
+cd dopamine-job
+sayukiclus check
+sayukiclus plan crest
+sayukiclus go crest
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+sayukiclus final --dry-run
+sayukiclus final
+```
+
+| 生产命令 | 对应低层命令 |
+| --- | --- |
+| `new dopamine-job` | `project init lab-gaussian-orca -o dopamine-job` |
+| `new --quick quick-job` | `project init lab-quick -o quick-job` |
+| `check` | 项目中等价于 `doctor --project --strict`，单任务目录中等价于 `doctor --config sayuki.toml --strict` |
+| `plan crest` | `stage dry-run crest` |
+| `plan sayuki.toml` | `workflow --config sayuki.toml --dry-run` |
+| `go crest` | `stage run crest` |
+| `go sayuki.toml` | `workflow --config sayuki.toml` |
+| `submit gaussian-optfreq` | `stage submit gaussian-optfreq` |
+| `collect gaussian-optfreq` | `stage collect gaussian-optfreq` |
+| `status` | 项目中为 `stage list`，项目外为 `inspect` |
+| `status gaussian-optfreq` | `stage failed gaussian-optfreq` |
+| `retry gaussian-optfreq` | `stage retry gaussian-optfreq --failed` |
+| `final --dry-run` | `stage dry-run final` |
+| `final` | `stage run final` |
 
 ## `project`
 
@@ -57,8 +107,9 @@
 CREST/xTB。它不会运行外部化学程序，也不会覆盖已有文件，除非传入 `--force`。
 
 ```bash
+sayukiclus new dopamine-job
+sayukiclus new --quick quick-job
 sayukiclus project init lab-gaussian-orca -o dopamine-job
-sayukiclus project init lab-quick -o quick-job
 sayukiclus project init --print
 ```
 
@@ -82,7 +133,7 @@ sayukiclus project init --print
 
 ```bash
 cd dopamine-job
-sayukiclus workflow --config 00-crest-100c.toml --dry-run
+sayukiclus plan crest
 ```
 
 quick 项目的第一阶段是 `00-crest-xtb.toml`。
@@ -96,6 +147,14 @@ quick 项目的第一阶段是 `00-crest-xtb.toml`。
 有的 `generate`、`workflow`、`thermo` 或 `isostat`，不复制底层执行逻辑。
 
 ```bash
+sayukiclus status
+sayukiclus plan crest
+sayukiclus go crest
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+sayukiclus retry gaussian-optfreq
+sayukiclus final
+
 sayukiclus stage list
 sayukiclus stage dry-run crest
 sayukiclus stage run crest
@@ -153,7 +212,8 @@ sayukiclus init ase --print
 写出模板后，先编辑路径和后端设置，再运行：
 
 ```bash
-sayukiclus workflow --config sayuki.toml --dry-run
+sayukiclus plan sayuki.toml
+sayukiclus go sayuki.toml
 ```
 
 ## `recipe`

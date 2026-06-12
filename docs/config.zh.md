@@ -6,8 +6,8 @@ SayukiClus 的推荐用法是配置文件优先。把 `sayuki.toml` 当作当前
 
 ```bash
 sayukiclus init --template xtb
-sayukiclus workflow --config sayuki.toml --dry-run
-sayukiclus workflow --config sayuki.toml
+sayukiclus plan sayuki.toml
+sayukiclus go sayuki.toml
 ```
 
 CREST 采样阶段可用 `sayukiclus init --template crest -o crest.toml`，ASE bridge
@@ -24,25 +24,28 @@ CREST 采样阶段可用 `sayukiclus init --template crest -o crest.toml`，ASE 
 模板：CREST 3 用 TOML input，xTB 用 xcontrol/input，Gaussian 用 `.gjf`
 模板，ORCA 用 `.inp` 模板。SayukiClus 只保留常用快捷键和 raw-args 逃生口。
 
+TOML 字段名也是用户界面的一部分。后续新文档和生成模板优先使用容易理解的任务
+语言字段；旧的内部风格或后端风格字段继续作为兼容输入，除非有明确迁移说明。
+
 ## 推荐项目布局
 
 标准多阶段生产链可用项目生成器起步：
 
 ```bash
-sayukiclus project init lab-gaussian-orca -o my-job
+sayukiclus new my-job
 cd my-job
-sayukiclus stage list
-sayukiclus stage dry-run crest
-sayukiclus stage submit gaussian-optfreq
-sayukiclus stage collect gaussian-optfreq
-sayukiclus stage dry-run final
-sayukiclus stage run final
+sayukiclus status
+sayukiclus plan crest
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+sayukiclus final --dry-run
+sayukiclus final
 ```
 
 只想快速做 CREST/GFN2-xTB 采样和粗筛时，用轻量模板：
 
 ```bash
-sayukiclus project init lab-quick -o quick-job
+sayukiclus new --quick quick-job
 ```
 
 这种目录有三层：
@@ -52,10 +55,9 @@ sayukiclus project init lab-quick -o quick-job
 - `templates/*`：程序原生输入模板，例如 CREST TOML、xTB xcontrol、Gaussian
   `.gjf` 和 ORCA `.inp`。
 
-日常使用时优先记住 `stage`：`stage list` 看有哪些阶段，`stage dry-run <name>`
-审核单阶段，`stage submit/collect <name>` 处理 Slurm/PBS 阵列，`stage run final`
-执行标准热化学收尾链。阶段 TOML 和原生模板仍然留在目录里，方便精修方法、基组、
-溶剂模型、核心数和内存。
+日常使用时优先记住生产命令：`status` 看有哪些阶段，`plan <name>` 审核单阶段，
+`submit/collect <name>` 处理 Slurm/PBS 阵列，`final` 执行标准热化学收尾链。阶
+段 TOML 和原生模板仍然留在目录里，方便精修方法、基组、溶剂模型、核心数和内存。
 
 单阶段或自定义流程也可以保持轻量布局：
 

@@ -8,8 +8,8 @@ one-off overrides.
 
 ```bash
 sayukiclus init --template xtb
-sayukiclus workflow --config sayuki.toml --dry-run
-sayukiclus workflow --config sayuki.toml
+sayukiclus plan sayuki.toml
+sayukiclus go sayuki.toml
 ```
 
 Use `sayukiclus init --template crest -o crest.toml` for CREST sampling or
@@ -29,25 +29,30 @@ already has a mature native input format, keep detailed chemistry there: CREST
 3 TOML input, xTB xcontrol/input, Gaussian `.gjf` templates, and ORCA `.inp`
 templates. SayukiClus keeps common shortcuts plus raw-args escape hatches.
 
+TOML names are part of the user interface. New docs and generated templates
+should prefer readable task-language names. Older internal or backend-shaped
+keys remain compatibility inputs unless a documented migration explicitly
+removes them.
+
 ## Recommended Project Layout
 
 For the standard multi-stage production route, start with a generated project:
 
 ```bash
-sayukiclus project init lab-gaussian-orca -o my-job
+sayukiclus new my-job
 cd my-job
-sayukiclus stage list
-sayukiclus stage dry-run crest
-sayukiclus stage submit gaussian-optfreq
-sayukiclus stage collect gaussian-optfreq
-sayukiclus stage dry-run final
-sayukiclus stage run final
+sayukiclus status
+sayukiclus plan crest
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+sayukiclus final --dry-run
+sayukiclus final
 ```
 
 For a quick CREST/GFN2-xTB-only prescreening job, use the lightweight template:
 
 ```bash
-sayukiclus project init lab-quick -o quick-job
+sayukiclus new --quick quick-job
 ```
 
 That directory has three layers:
@@ -59,12 +64,11 @@ That directory has three layers:
 - `templates/*`: native backend inputs such as CREST TOML, xTB xcontrol,
   Gaussian `.gjf`, and ORCA `.inp`.
 
-For day-to-day use, remember `stage` first: `stage list` shows the project
-steps, `stage dry-run <name>` reviews one stage, `stage submit/collect <name>`
-handles scheduler arrays, and `stage run final` executes the standard
-thermochemistry cleanup chain. The stage TOML files and native templates remain
-visible so users can edit methods, basis sets, solvent models, cores, and
-memory directly.
+For day-to-day use, remember the production commands first: `status` shows the
+project steps, `plan <name>` reviews one stage, `submit/collect <name>` handles
+scheduler arrays, and `final` executes the standard thermochemistry cleanup
+chain. The stage TOML files and native templates remain visible so users can
+edit methods, basis sets, solvent models, cores, and memory directly.
 
 Single-stage or custom workflows can stay lightweight:
 

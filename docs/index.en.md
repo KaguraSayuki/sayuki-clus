@@ -6,12 +6,15 @@ reviewed together with code.
 
 ## Start Here
 
+- [Quick Start](user-guide.en.md#quick-start): start a production project with
+  `new`, check it, preview it, and run stages with short production commands.
 - [User Guide](user-guide.en.md): config-first everyday workflows and a small
   set of command examples.
 - [Configuration](config.en.md): `sayuki.toml` task files, project layout, and
-  CLI precedence.
-- [CLI Reference](cli-reference.en.md): the full low-level command surface for
-  overrides, debugging, and scripts.
+  CLI precedence. This page will move toward user-facing field names while
+  preserving old compatibility keys.
+- [CLI Reference](cli-reference.en.md): production commands first, followed by
+  the lower-level command surface for overrides, debugging, tests, and scripts.
 - [Backends](backends.en.md): xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, and
   CREST behavior.
 - [Molclus Gap](molclus-gap.en.md): current coverage, gaps, and next
@@ -25,6 +28,8 @@ reviewed together with code.
   2.6.
 - [Troubleshooting](troubleshooting.en.md): common failures and diagnostics.
 - [Packaging](packaging.md): release binaries and no-Rust server installation.
+- [Documentation Redesign Plan](documentation-redesign-plan.md): ORCA-style
+  manual structure, TOML vocabulary pass, and GitHub Wiki plan.
 
 ## Current Alpha Scope
 
@@ -50,22 +55,22 @@ refactor.
 - `cluster.xyz`: final clustered ensemble from `isostat`.
 - `.sayukiclus/`: local work directories and frame logs.
 
-Treat `sayuki.toml` as the project task file. Start with
-`sayukiclus init --template xtb` or
-`sayukiclus recipe list` to see the available stage recipes. The common
-production route usually only needs `xtb-preopt`, `gaussian-optfreq`,
-`orca-final-sp`, and `standard-free-energy`; choose the ORCA opt/freq recipes
-when Gaussian is unavailable. Then use
-`sayukiclus workflow --config <task-file> --dry-run` to review the plan and
-`sayukiclus workflow --config <task-file>` for the real run. Use
-`sayukiclus script write` for Linux/POSIX wrapper scripts. Long CLI forms are
-mainly for one-off overrides, smoke tests, debugging, and wrapper internals.
+Treat the project directory as the durable task state. Start with
+`sayukiclus new dopamine-job`, put `input.xyz` in the directory, run
+`sayukiclus check`, review stages with `sayukiclus plan <stage>`, run local
+stages with `sayukiclus go <stage>`, and use `sayukiclus submit/collect` for
+scheduler stages. Single-file task mode remains available through
+`sayukiclus plan sayuki.toml` and `sayukiclus go sayuki.toml`. Long CLI forms
+are mainly for one-off overrides, smoke tests, debugging, and wrapper
+internals.
 
 ## Development Notes
 
 - [Plan](../Plan.md) tracks checked roadmap items.
 - [Agent Notes](../AGENTS.md) records implementation conventions.
 - [Release Notes](releases/v0.4.0-alpha.1.md) describe the current prerelease.
+- [Documentation Redesign Plan](documentation-redesign-plan.md) records the
+  current manual rewrite plan.
 - [Generator Design](generator-design.zh.md) records current and deferred
   generator boundaries.
 - [Thermochemistry Interop](thermochemistry-interop.zh.md) records the current

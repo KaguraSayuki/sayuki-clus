@@ -40,50 +40,67 @@ If the shell cannot find `cargo`, use the full path:
 /Users/hikarisakurai/.cargo/bin/cargo test
 ```
 
-## Recommended Usage
+## Quick Start
 
-For the lab-style Gaussian/ORCA production route, start by generating a project:
+For the lab-style Gaussian/ORCA production route, start with a production
+project:
 
 ```bash
-sayukiclus project init lab-gaussian-orca -o dopamine-job
+sayukiclus new dopamine-job
 cd dopamine-job
 cp /path/to/input.xyz input.xyz
 $EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
 $EDITOR templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
-sayukiclus stage list
-sayukiclus stage dry-run crest
+sayukiclus check
+sayukiclus plan crest
 ```
 
 The directory contains `sayuki.project.toml`, staged TOML files, native
-CREST/xTB/Gaussian/ORCA templates, and `run-fast.sh`. `sayukiclus stage ...`
-uses the project index while leaving the lower-level files visible for review
-and debugging. After Gaussian optfreq and ORCA single-point stages have been
-collected, use `sayukiclus stage dry-run final` to review the cleanup chain and
-`sayukiclus stage run final` to run Gaussian thermochemistry write-back,
-ORCA+Gaussian free-energy combination, and the final `isostat` in order.
+CREST/xTB/Gaussian/ORCA templates, and `run-fast.sh`. The production commands
+keep the daily workflow short while still using the lower-level project index
+and stage files underneath. After Gaussian optfreq and ORCA single-point stages
+have been collected, use `sayukiclus final --dry-run` to review the cleanup
+chain and `sayukiclus final` to run Gaussian thermochemistry write-back,
+ORCA+Gaussian free-energy combination, and final `isostat` sorting in order.
+
+Typical production loop:
+
+```bash
+sayukiclus go crest
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+sayukiclus submit orca-final-sp
+sayukiclus collect orca-final-sp
+sayukiclus final --dry-run
+sayukiclus final
+```
+
+If a frame job fails, use `sayukiclus status <stage>` to inspect failed frames,
+then `sayukiclus retry <stage>` to rerun only those failed frames. For
+Slurm/PBS stages, collect again after the retry jobs finish.
 
 For quick CREST/GFN2-xTB prescreening only:
 
 ```bash
-sayukiclus project init lab-quick -o quick-job
+sayukiclus new --quick quick-job
 cd quick-job
 cp /path/to/input.xyz input.xyz
-sayukiclus stage dry-run crest-xtb
-sayukiclus stage run crest-xtb
+sayukiclus check
+sayukiclus plan crest-xtb
+sayukiclus go crest-xtb
 ```
 
 The quick template stops at `outputs/cluster.crest-pop5.xyz` and does not create
 Gaussian or ORCA stages.
 
-For ordinary work, treat `sayuki.toml` as the project task file rather than
-preserving a long CLI command as the main state. The daily entry point stays
-short:
+For a single task file, treat `sayuki.toml` as the durable task state rather
+than preserving a long CLI command:
 
 ```bash
 sayukiclus init --template xtb
 # edit sayuki.toml
-sayukiclus workflow --config sayuki.toml --dry-run
-sayukiclus workflow --config sayuki.toml
+sayukiclus plan sayuki.toml
+sayukiclus go sayuki.toml
 ```
 
 Use `sayukiclus init crest -o crest.toml` for a CREST sampling stage, or
@@ -100,11 +117,11 @@ sayukiclus recipe write crest-sample
 sayukiclus recipe write gaussian-optfreq -o gaussian-optfreq.toml
 sayukiclus recipe write orca-final-sp -o orca-final-sp.toml
 sayukiclus recipe write standard-free-energy -o standard-free-energy.toml
-sayukiclus workflow --config xtb-preopt.toml --dry-run
-sayukiclus workflow --config crest-sample.toml --dry-run
-sayukiclus workflow --config gaussian-optfreq.toml --dry-run
-sayukiclus workflow --config orca-final-sp.toml --dry-run
-sayukiclus workflow --config standard-free-energy.toml --dry-run
+sayukiclus plan xtb-preopt.toml
+sayukiclus plan crest-sample.toml
+sayukiclus plan gaussian-optfreq.toml
+sayukiclus plan orca-final-sp.toml
+sayukiclus plan standard-free-energy.toml
 ```
 
 For Linux server work, write a small wrapper so the stage has one stable
@@ -118,11 +135,13 @@ sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 The generated wrapper is a Linux/POSIX shell script. Windows script generation
 is not part of the current production target.
 
-Use the same task file on servers:
+Use the same project or task file on servers:
 
 ```bash
-sayukiclus doctor --config sayuki.toml --strict
-sayukiclus workflow --config sayuki.toml --resume
+sayukiclus check
+sayukiclus plan gaussian-optfreq
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
 ```
 
 CLI flags are best used as an override layer, for example `--jobs 32`,

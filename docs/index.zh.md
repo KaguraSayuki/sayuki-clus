@@ -5,9 +5,13 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
 
 ## 从这里开始
 
+- [快速开始](user-guide.zh.md#快速开始)：用 `new` 创建生产项目，用短生产命令检
+  查、预览和运行阶段。
 - [用户指南](user-guide.zh.md)：配置优先的日常工作流和少量命令示例。
-- [配置说明](config.zh.md)：`sayuki.toml` 任务文件、项目布局和 CLI 覆盖规则。
-- [CLI 参考](cli-reference.zh.md)：完整低层命令行选项，适合覆盖、调试和脚本。
+- [配置说明](config.zh.md)：`sayuki.toml` 任务文件、项目布局和 CLI 覆盖规则；
+  后续会优先推荐用户能看懂的字段名，并保留旧字段兼容。
+- [CLI 参考](cli-reference.zh.md)：先列生产命令，再列适合覆盖、调试、测试和脚
+  本的低层命令。
 - [后端说明](backends.zh.md)：xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE
   和 CREST 的行为边界。
 - [Molclus 差距对照](molclus-gap.zh.md)：当前能力、缺口和下一阶段优先级。
@@ -19,6 +23,8 @@ Wiki，这样文档变更可以和代码一起审查、测试、发布。
   2.6 的数值和功能差距。
 - [故障排查](troubleshooting.zh.md)：常见错误和诊断方式。
 - [打包与服务器安装](packaging.md)：release binary 和无 Rust 服务器安装。
+- [文档重写计划](documentation-redesign-plan.md)：ORCA 风格手册结构、TOML 词汇
+  梳理和 GitHub Wiki 计划。
 
 ## 当前 Alpha 范围
 
@@ -41,21 +47,19 @@ bridge、浓度标准态、`thermo ensemble`，以及面向不同账号软件路
 - `cluster.xyz`：`isostat` 输出的最终聚类集合。
 - `.sayukiclus/`：本地工作目录、frame 日志和中间文件。
 
-推荐把 `sayuki.toml` 当作项目任务文件：先用
-`sayukiclus init --template xtb` 生成起始配置，或用
-`sayukiclus recipe list` 查看可用阶段配方。常用生产路线通常只需要
-`xtb-preopt`、`gaussian-optfreq`、`orca-final-sp` 和
-`standard-free-energy`；没有 Gaussian 时再选 ORCA opt/freq 配方。写好配置后用
-`sayukiclus workflow --config <task-file> --dry-run` 审核计划，最后用
-`sayukiclus workflow --config <task-file>` 正式执行。Linux/POSIX wrapper 用
-`sayukiclus script write` 生成。CLI 长参数主要用于一次性覆盖、smoke test、调
-试和 wrapper 脚本内部调用。
+推荐把项目目录当作长期任务状态：先用 `sayukiclus new dopamine-job` 创建项目，
+把 `input.xyz` 放进去，用 `sayukiclus check` 预检查，用
+`sayukiclus plan <stage>` 审核阶段，用 `sayukiclus go <stage>` 跑本地阶段，
+需要队列时用 `sayukiclus submit/collect`。单文件任务模式仍可用
+`sayukiclus plan sayuki.toml` 和 `sayukiclus go sayuki.toml`。CLI 长参数主要
+用于一次性覆盖、smoke test、调试和 wrapper 脚本内部调用。
 
 ## 开发说明
 
 - [Plan](../Plan.md) 记录路线图和已完成事项。
 - [AGENTS](../AGENTS.md) 记录实现约定。
 - [Release Notes](releases/v0.4.0-alpha.1.md) 记录当前 prerelease。
+- [文档重写计划](documentation-redesign-plan.md) 记录当前手册重写方案。
 - [gentor/genmer 设计草案](generator-design.zh.md) 记录当前和未来生成器边界。
 - [热化学互操作设计草案](thermochemistry-interop.zh.md) 记录当前
   ORCA/Gaussian RRHO/qRRHO 回写路径和剩余 Shermo/free-energy 边界。

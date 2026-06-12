@@ -39,51 +39,64 @@ cargo run -- isostat -i examples/isomers.xyz -o /tmp/cluster.xyz
 /Users/hikarisakurai/.cargo/bin/cargo test
 ```
 
-## 推荐使用方式
+## 快速开始
 
-如果要走组内常见的 Gaussian/ORCA 标准生产链，最快入口是先生成项目目录：
+如果要走组内常见的 Gaussian/ORCA 标准生产链，最快入口是生产项目：
 
 ```bash
-sayukiclus project init lab-gaussian-orca -o dopamine-job
+sayukiclus new dopamine-job
 cd dopamine-job
 cp /path/to/input.xyz input.xyz
 $EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
 $EDITOR templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
-sayukiclus stage list
-sayukiclus stage dry-run crest
+sayukiclus check
+sayukiclus plan crest
 ```
 
 这个目录会包含 `sayuki.project.toml`、多个阶段 TOML、CREST/xTB/Gaussian/ORCA
-原生模板和 `run-fast.sh`。`sayukiclus stage ...` 会读取项目索引并调用底层
-`workflow`、`thermo` 或 `isostat`；阶段文件和 wrapper 仍保留，方便检查和手动调试。
-逐帧阶段失败后，优先用 `sayukiclus stage failed <阶段名>` 看失败帧，再用
-`sayukiclus stage retry <阶段名> --failed` 回炉；Slurm/PBS 阶段回炉完成后继续
-`sayukiclus stage collect <阶段名>`。Gaussian optfreq 和 ORCA single-point 都收集
-完成后，用 `sayukiclus stage dry-run final` 审核收尾链，再用
-`sayukiclus stage run final` 顺序执行 Gaussian 热化学回写、ORCA+Gaussian 自由能拼接
-和最终 `isostat`。
+原生模板和 `run-fast.sh`。生产命令让日常工作流短一些，但底层仍然使用项目索引
+和阶段文件。Gaussian optfreq 和 ORCA single-point 都收集完成后，用
+`sayukiclus final --dry-run` 审核收尾链，再用 `sayukiclus final` 顺序执行
+Gaussian 热化学回写、ORCA+Gaussian 自由能拼接和最终 `isostat`。
+
+典型生产循环：
+
+```bash
+sayukiclus go crest
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+sayukiclus submit orca-final-sp
+sayukiclus collect orca-final-sp
+sayukiclus final --dry-run
+sayukiclus final
+```
+
+逐帧阶段失败后，优先用 `sayukiclus status <阶段名>` 看失败帧，再用
+`sayukiclus retry <阶段名>` 只重跑失败帧；Slurm/PBS 阶段回炉完成后继续
+`sayukiclus collect <阶段名>`。
 
 只想快速做 CREST/GFN2-xTB 粗筛时，用 quick 模板：
 
 ```bash
-sayukiclus project init lab-quick -o quick-job
+sayukiclus new --quick quick-job
 cd quick-job
 cp /path/to/input.xyz input.xyz
-sayukiclus stage dry-run crest-xtb
-sayukiclus stage run crest-xtb
+sayukiclus check
+sayukiclus plan crest-xtb
+sayukiclus go crest-xtb
 ```
 
 quick 模板只生成 `00-crest-xtb.toml`、CREST/xTB 原生输入和 `run-quick.sh`，结果
 停在 `outputs/cluster.crest-pop5.xyz`。
 
-普通单阶段用户建议把 `sayuki.toml` 当作任务文件，而不是把一长串 CLI 参数当作主
-状态保存。日常入口保持很短：
+单文件任务建议把 `sayuki.toml` 当作长期任务状态，而不是把一长串 CLI 参数当作主
+状态保存：
 
 ```bash
 sayukiclus init --template xtb
 # edit sayuki.toml
-sayukiclus workflow --config sayuki.toml --dry-run
-sayukiclus workflow --config sayuki.toml
+sayukiclus plan sayuki.toml
+sayukiclus go sayuki.toml
 ```
 
 CREST 采样阶段可用 `sayukiclus init crest -o crest.toml`，ASE bridge 阶段可用
@@ -99,11 +112,11 @@ sayukiclus recipe write crest-sample
 sayukiclus recipe write gaussian-optfreq -o gaussian-optfreq.toml
 sayukiclus recipe write orca-final-sp -o orca-final-sp.toml
 sayukiclus recipe write standard-free-energy -o standard-free-energy.toml
-sayukiclus workflow --config xtb-preopt.toml --dry-run
-sayukiclus workflow --config crest-sample.toml --dry-run
-sayukiclus workflow --config gaussian-optfreq.toml --dry-run
-sayukiclus workflow --config orca-final-sp.toml --dry-run
-sayukiclus workflow --config standard-free-energy.toml --dry-run
+sayukiclus plan xtb-preopt.toml
+sayukiclus plan crest-sample.toml
+sayukiclus plan gaussian-optfreq.toml
+sayukiclus plan orca-final-sp.toml
+sayukiclus plan standard-free-energy.toml
 ```
 
 上 Linux 服务器时，可以生成一个小 wrapper，把阶段固定成一个项目命令：
@@ -116,11 +129,13 @@ sayukiclus script write --config xtb-preopt.toml --output run-xtb.sh
 生成的是 Linux/POSIX shell 脚本；当前生产目标固定为 Linux，不生成 Windows 脚
 本。
 
-上服务器时同样使用配置文件：
+上服务器时同样使用项目或任务文件：
 
 ```bash
-sayukiclus doctor --config sayuki.toml --strict
-sayukiclus workflow --config sayuki.toml --resume
+sayukiclus check
+sayukiclus plan gaussian-optfreq
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
 ```
 
 CLI 参数适合作为一次性覆盖层，例如 `--jobs 32`、`--first 1 --dry-run`、

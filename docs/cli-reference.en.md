@@ -4,10 +4,10 @@ This page documents the current SayukiClus command line surface. It is meant
 to complement `sayukiclus <command> --help`: help output is compact, while this
 page explains defaults, accepted values, and when an option is useful.
 
-This is the complete low-level interface reference, not the new-user tutorial.
-For daily work, start with the [User Guide](user-guide.en.md) and
-[Configuration](config.en.md), put stable settings in `sayuki.toml`, and use
-CLI flags for temporary overrides, smoke tests, debugging, and wrapper scripts.
+This is the complete command reference. The production command layer comes
+first because it is what users should type during normal work. Lower-level
+commands are still documented because they are useful for custom task files,
+tests, debugging, wrappers, and implementation checks.
 
 ## General Rules
 
@@ -37,6 +37,22 @@ Top-level and common help options:
 | `--help-all` | Show the full advanced option list for commands that keep compact default help, currently `run` and `workflow`. |
 | `--version` | Print the SayukiClus version. |
 
+Production commands:
+
+| Command | Main purpose | Typical input | Typical output | Use when |
+| --- | --- | --- | --- | --- |
+| `new` | Create a production project directory | project name or template | project directory | You want the normal user-facing start instead of remembering `project init ...`. |
+| `check` | Run strict preflight checks | project or task file | terminal diagnostics | You want to catch missing inputs, bad configs, and missing programs before spending server time. |
+| `plan` | Preview a project stage or task file | stage name or TOML | planned commands | You want to review a stage without writing work directories or submitting jobs. |
+| `go` | Run a local stage or task file | stage name or TOML | stage outputs | You reviewed the plan and want the local step to run now. |
+| `submit` | Submit a scheduler-backed stage | stage name | scheduler job | You want Slurm/PBS to run a configured stage. |
+| `collect` | Collect a scheduler-backed stage | stage name | stage outputs | Submitted jobs have finished and you want SayukiClus to gather results. |
+| `status` | List stages or failed frame jobs | project/stage | terminal table | You need to see what is available or what failed. |
+| `retry` | Retry failed frame jobs | stage name | appended stage output | A submitted or local run has failed frames that should be rerun. |
+| `final` | Run the standard final cleanup chain | project | final `cluster.xyz` | Gaussian thermochemistry and ORCA single points are ready for the final free-energy sorting chain. |
+
+Development, testing, and building-block commands:
+
 | Command | Main purpose | Typical input | Typical output | Use when |
 | --- | --- | --- | --- | --- |
 | `project` | Write a project-level workflow directory | project template name | `sayuki.project.toml` plus stage files | You want the fastest Gaussian/ORCA standard production scaffold instead of copying many TOML files by hand. |
@@ -51,7 +67,43 @@ Top-level and common help options:
 | `sample` | Run one sampling engine | `input.xyz` | `sampled.xyz` | You want CREST conformers/rotamers or an ASE-MD sampling script. |
 | `workflow` | Source stage plus `isostat` | `traj.xyz` or `input.xyz` | `cluster.xyz` | You want one command for `run -> isostat` or `sample -> isostat`. |
 | `inspect` | Summarize prior frame jobs | `.sayukiclus` | terminal table | You need to see which frames failed or were reused. |
-| `doctor` | Check environment and planned commands | config/input paths | terminal table | You want to catch missing binaries or bad plans before server time is spent. |
+| `doctor` | Check environment and planned commands | config/input paths | terminal table | You are testing, debugging, or need the lower-level checker behind `check`. |
+
+## Production Commands
+
+The production verbs are thin aliases over the lower-level commands. They do
+not introduce a separate execution path; they make the user-facing path shorter
+and keep stage/task behavior aligned with `project`, `stage`, `workflow`, and
+`doctor`.
+
+```bash
+sayukiclus new dopamine-job
+cd dopamine-job
+sayukiclus check
+sayukiclus plan crest
+sayukiclus go crest
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+sayukiclus final --dry-run
+sayukiclus final
+```
+
+| Production command | Lower-level equivalent |
+| --- | --- |
+| `new dopamine-job` | `project init lab-gaussian-orca -o dopamine-job` |
+| `new --quick quick-job` | `project init lab-quick -o quick-job` |
+| `check` | `doctor --project --strict` in projects, or `doctor --config sayuki.toml --strict` in single-task directories |
+| `plan crest` | `stage dry-run crest` |
+| `plan sayuki.toml` | `workflow --config sayuki.toml --dry-run` |
+| `go crest` | `stage run crest` |
+| `go sayuki.toml` | `workflow --config sayuki.toml` |
+| `submit gaussian-optfreq` | `stage submit gaussian-optfreq` |
+| `collect gaussian-optfreq` | `stage collect gaussian-optfreq` |
+| `status` | `stage list` in projects, or `inspect` outside projects |
+| `status gaussian-optfreq` | `stage failed gaussian-optfreq` |
+| `retry gaussian-optfreq` | `stage retry gaussian-optfreq --failed` |
+| `final --dry-run` | `stage dry-run final` |
+| `final` | `stage run final` |
 
 ## `project`
 
@@ -62,8 +114,9 @@ CREST/xTB. It does not run external chemistry programs and does not overwrite
 existing files unless `--force` is passed.
 
 ```bash
+sayukiclus new dopamine-job
+sayukiclus new --quick quick-job
 sayukiclus project init lab-gaussian-orca -o dopamine-job
-sayukiclus project init lab-quick -o quick-job
 sayukiclus project init --print
 ```
 
@@ -88,7 +141,7 @@ stage:
 
 ```bash
 cd dopamine-job
-sayukiclus workflow --config 00-crest-100c.toml --dry-run
+sayukiclus plan crest
 ```
 
 Quick projects start from `00-crest-xtb.toml`.
@@ -104,6 +157,14 @@ transparent lower-level files and wrappers.
 `thermo`, or `isostat` command instead of duplicating execution logic.
 
 ```bash
+sayukiclus status
+sayukiclus plan crest
+sayukiclus go crest
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+sayukiclus retry gaussian-optfreq
+sayukiclus final
+
 sayukiclus stage list
 sayukiclus stage dry-run crest
 sayukiclus stage run crest
@@ -161,7 +222,8 @@ sayukiclus init ase --print
 After writing a template, edit paths and backend settings, then run:
 
 ```bash
-sayukiclus workflow --config sayuki.toml --dry-run
+sayukiclus plan sayuki.toml
+sayukiclus go sayuki.toml
 ```
 
 ## `recipe`

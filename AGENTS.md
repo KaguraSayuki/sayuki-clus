@@ -22,10 +22,16 @@ post-release refactoring and new work. Completed historical roadmap snapshots
 live under `docs/archive/`; the v0.4 alpha roadmap was archived as
 `docs/archive/roadmap-v0.4-alpha.md`.
 
-The current user-facing UX direction is config-first: present `sayuki.toml` as
-the durable task file, use `workflow --config sayuki.toml --dry-run` as the
-primary review step, and treat long CLI forms as overrides, smoke tests,
-debugging aids, or wrapper internals.
+The current user-facing UX direction is production-command first and
+config-first underneath: present project directories and TOML files as the
+durable task state, but teach users the short production commands first:
+`new`, `check`, `plan`, `go`, `submit`, `collect`, `status`, `retry`, and
+`final`. Treat `project`, `stage`, `workflow`, `doctor`, `init`, `recipe`, and
+long CLI forms as lower-level building blocks for development, testing,
+debugging, wrappers, and custom automation. TOML field names are also part of
+the user interface; prefer readable user-facing aliases in new docs and
+generated templates while keeping older/internal keys compatible unless an
+explicit migration is planned.
 
 ## Rust Module Layout
 
@@ -179,6 +185,19 @@ or compatibility intent.
 
 ## Current Capabilities
 
+- `sayukiclus new`: short production entry point for project scaffolds. By
+  default it writes the full Gaussian/ORCA production project; `--quick` writes
+  the CREST/xTB prescreening project. It is a thin wrapper over `project init`
+  and should not grow a separate execution model.
+- `sayukiclus check`: short strict preflight. In a project directory it checks
+  `sayuki.project.toml`; in a single-task directory it checks `sayuki.toml`.
+- `sayukiclus plan`: short dry-run review. In project mode it previews a stage
+  via `stage dry-run`; in single-task mode it previews a TOML task via
+  `workflow --config ... --dry-run`.
+- `sayukiclus go`, `submit`, `collect`, `status`, `retry`, and `final`: short
+  production aliases over `stage run`, `stage submit`, `stage collect`,
+  `stage list/failed`, `stage retry --failed`, and the standard final
+  free-energy cleanup chain.
 - `sayukiclus init`: writes starter config-first task files. `--template`
   accepts `xtb`, `crest`, and `ase`; `-o/--output` selects the target path;
   existing files are not overwritten unless `--force` is passed; `--print`

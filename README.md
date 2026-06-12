@@ -33,21 +33,39 @@ gh auth login
 scripts/install-release.sh v0.4.0-alpha.1 --prefix ~/.local --force
 ```
 
-Create a project-local task file:
+Create a production project:
 
 ```bash
-sayukiclus init --template xtb
-# Or discover and write a named stage recipe:
-sayukiclus recipe list
-sayukiclus recipe write xtb-preopt
-# Common production-route stages:
-sayukiclus recipe write gaussian-optfreq
-sayukiclus recipe write orca-final-sp
-sayukiclus recipe write standard-free-energy
+sayukiclus new dopamine-job
+cd dopamine-job
 ```
 
-Edit `sayuki.toml` for the current stage. Resource settings start
-backend-neutral and can be overridden per program:
+Put `input.xyz` in that directory, then run the production loop:
+
+```bash
+sayukiclus check
+sayukiclus plan crest
+sayukiclus go crest
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+sayukiclus submit orca-final-sp
+sayukiclus collect orca-final-sp
+sayukiclus final --dry-run
+sayukiclus final
+```
+
+Use the quick CREST/xTB route when you only need a first prescreen:
+
+```bash
+sayukiclus new --quick quick-job
+cd quick-job
+sayukiclus check
+sayukiclus plan crest-xtb
+sayukiclus go crest-xtb
+```
+
+Edit the generated TOML files for project settings. Resource settings start
+from user-facing `[resources]` values and can be overridden per program:
 
 ```toml
 [resources]
@@ -70,21 +88,13 @@ memory_per_job = "32G"
 walltime = "04:00:00"
 ```
 
-Review the planned commands before spending compute time:
+Single task files and wrapper scripts remain available for development,
+testing, and custom automation:
 
 ```bash
-sayukiclus workflow --config sayuki.toml --dry-run
-```
-
-Run the workflow after the dry-run looks correct:
-
-```bash
-sayukiclus workflow --config sayuki.toml
-```
-
-Write a Linux/POSIX wrapper when you want a repeatable project command:
-
-```bash
+sayukiclus init --template xtb
+sayukiclus plan sayuki.toml
+sayukiclus go sayuki.toml
 sayukiclus script write --config sayuki.toml --output run-sayuki.sh
 ./run-sayuki.sh --dry-run
 ```
@@ -101,15 +111,18 @@ sayukiclus generate gentor -i input.xyz -o traj.xyz \
   --report gentor-report.txt
 ```
 
-On a server, use the same task file as the durable state:
+On a server, use `check`, `plan`, scheduler submission, and collection as the
+durable project controls:
 
 ```bash
-sayukiclus doctor --config sayuki.toml --strict
-sayukiclus workflow --config sayuki.toml --resume
+sayukiclus check
+sayukiclus plan gaussian-optfreq
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
 ```
 
-Long CLI commands are still supported, but they are mainly for temporary
-overrides, smoke tests, debugging, or wrapper scripts:
+Long CLI commands are still supported, but they are development, testing,
+debugging, wrapper-internal, or one-off override tools:
 
 ```bash
 sayukiclus workflow --config sayuki.toml --jobs 32
@@ -137,6 +150,7 @@ Wiki-style user docs live in `docs/` and are versioned with the code.
 Additional developer and roadmap notes:
 
 - [Packaging](docs/packaging.md)
+- [Documentation Redesign Plan](docs/documentation-redesign-plan.md)
 - [MLFF Roadmap](docs/mlff-roadmap.md)
 - [Generator Design](docs/generator-design.zh.md)
 - [Thermochemistry Interop](docs/thermochemistry-interop.zh.md)
@@ -147,8 +161,25 @@ Additional developer and roadmap notes:
 
 ## Main Commands
 
+Production commands:
+
+- `new`: create a production project directory.
+- `check`: run strict preflight checks before spending server time.
+- `plan`: preview a project stage or single task file.
+- `go`: run a project stage or single task file.
+- `submit`: submit a scheduler-backed project stage.
+- `collect`: collect a finished scheduler-backed project stage.
+- `status`: list stages or inspect failed frame jobs.
+- `retry`: retry failed frame jobs for a stage.
+- `final`: run or preview the standard final free-energy cleanup chain.
+
+Development, testing, and building-block commands:
+
 - `init`: write a starter `sayuki.toml` task file from an xTB, CREST, or ASE
   template.
+- `project`: create the lower-level project templates used by `new`.
+- `stage`: run the lower-level project stage actions used by production
+  aliases.
 - `recipe`: list and write named multi-stage workflow recipes.
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
 - `generate`: write initial `traj.xyz` structures; `generate gentor` supports
