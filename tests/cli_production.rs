@@ -38,7 +38,9 @@ fn cli_production_new_and_stage_shortcuts_work() {
         .unwrap();
     assert!(status.status.success());
     let status_stdout = String::from_utf8_lossy(&status.stdout);
-    assert!(status_stdout.contains("crest 00-crest-100c.toml workflow"));
+    assert!(status_stdout.contains("STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT"));
+    assert!(status_stdout.contains("crest                  workflow"));
+    assert!(status_stdout.contains("gaussian-optfreq       workflow"));
 
     let project_plan = Command::new(bin())
         .current_dir(&project)
@@ -117,4 +119,58 @@ fn cli_production_quick_new_and_task_plan_work() {
 
     let _ = fs::remove_dir_all(dir);
     let _ = fs::remove_dir_all(task_dir);
+}
+
+#[test]
+fn cli_production_status_summarizes_mixed_run_stage_frames() {
+    let dir = temp_dir("cli-production-status-summary");
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"status-smoke\"\n\n[stage.fake]\norder = 10\ncommand = \"workflow\"\nconfig = \"fake.toml\"\nsummary = \"fake status stage\"\nscheduler = \"slurm\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("fake.toml"),
+        "[workflow]\nsource = \"run\"\nensemble_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"true\"\nresult_xyz = \"result.xyz\"\nworkdir = \".sayukiclus/fake\"\n\n[scheduler]\nkind = \"slurm\"\n",
+    )
+    .unwrap();
+    let workdir = dir.join(".sayukiclus/fake");
+    fs::create_dir_all(&workdir).unwrap();
+    fs::write(workdir.join("ok.xyz"), "1\n\nH 0 0 0\n").unwrap();
+    fs::write(
+        workdir.join("manifest.json"),
+        format!(
+            "[\n  {{\"index\":1,\"workdir\":\"{}\",\"command\":\"true\",\"status\":0,\"result_xyz\":\"{}\",\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0}},\n  {{\"index\":2,\"workdir\":\"{}\",\"command\":\"false\",\"status\":1,\"result_xyz\":null,\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0}},\n  {{\"index\":3,\"workdir\":\"{}\",\"command\":\"wait\",\"status\":-101,\"result_xyz\":null,\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0}},\n  {{\"index\":4,\"workdir\":\"{}\",\"command\":\"queued\",\"status\":-100,\"result_xyz\":null,\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0}},\n  {{\"index\":5,\"workdir\":\"{}\",\"command\":\"cancel\",\"status\":130,\"result_xyz\":null,\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0}},\n  {{\"index\":6,\"workdir\":\"{}\",\"command\":\"lost\",\"status\":124,\"result_xyz\":null,\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0}},\n  {{\"index\":7,\"workdir\":\"{}\",\"command\":\"missing\",\"status\":0,\"result_xyz\":\"{}\",\"reused\":false,\"charge\":0,\"multiplicity\":1,\"uhf\":0}}\n]\n",
+            workdir.join("frame_000001").display(),
+            workdir.join("ok.xyz").display(),
+            workdir.join("frame_000002").display(),
+            workdir.join("frame_000003").display(),
+            workdir.join("frame_000004").display(),
+            workdir.join("frame_000005").display(),
+            workdir.join("frame_000006").display(),
+            workdir.join("frame_000007").display(),
+            workdir.join("missing.xyz").display()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        workdir.join("scheduler.json"),
+        "{\n  \"scheduler\":\"slurm\",\n  \"mode\":\"array\",\n  \"frame_count\":7,\n  \"job_id\":\"4242\"\n}\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .current_dir(&dir)
+        .arg("status")
+        .output()
+        .unwrap();
+    assert!(status.status.success());
+    let stdout = String::from_utf8_lossy(&status.stdout);
+    assert!(stdout.contains("fake                   workflow"));
+    assert!(stdout.contains("slurm   4242"));
+    assert!(
+        stdout.contains("ok=2/7,failed=1,running=1,pending=1,cancelled=1,lost=1,missing-result=1")
+    );
+    assert!(stdout.contains("missing  retry"));
+    let _ = fs::remove_dir_all(dir);
 }

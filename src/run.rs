@@ -14,8 +14,7 @@ use backend::{
 use manifest::write_frame_status;
 use regex::Regex;
 use scheduler_state::{
-    collect_summary_from_runs, parse_scheduler_job_id, read_scheduler_state, write_scheduler_state,
-    SchedulerState,
+    collect_summary_from_runs, parse_scheduler_job_id, write_scheduler_state, SchedulerState,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, OpenOptions};
@@ -35,7 +34,8 @@ pub use scheduler::{
     RunSchedulerMode,
 };
 pub use scheduler_state::{
-    scheduler_state_path, SchedulerCollectSummary, SchedulerState as RunSchedulerState,
+    read_scheduler_state, scheduler_state_path, SchedulerCollectSummary,
+    SchedulerState as RunSchedulerState,
 };
 
 const KCAL_MOL_TO_HARTREE: f64 = 1.0 / 627.5094740631;
@@ -1277,7 +1277,7 @@ fn write_scheduler_collect_state(
     options: &RunOptions,
     runs: &[FrameRun],
 ) -> Result<()> {
-    let mut state = read_scheduler_state(root)?.unwrap_or_else(|| {
+    let mut state = scheduler_state::read_scheduler_state(root)?.unwrap_or_else(|| {
         SchedulerState::collect_only(options.scheduler, options.scheduler_mode, runs.len())
     });
     if state.scheduler.is_empty() {

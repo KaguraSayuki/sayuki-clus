@@ -1,5 +1,5 @@
 use crate::cli::commands::doctor::cmd_doctor;
-use crate::cli::commands::stage::cmd_stage;
+use crate::cli::commands::stage::{cmd_project_status, cmd_stage};
 use crate::cli::commands::utility::cmd_inspect;
 use crate::cli::commands::workflow::cmd_workflow;
 use crate::cli::help::{
@@ -131,7 +131,7 @@ pub(crate) fn cmd_status(args: &[String]) -> Result<()> {
     }
     if args.is_empty() {
         if Path::new("sayuki.project.toml").exists() {
-            return cmd_stage(&["list".to_string()]);
+            return cmd_project_status(PathBuf::from("sayuki.project.toml"));
         }
         return cmd_inspect(&[]);
     }

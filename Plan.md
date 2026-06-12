@@ -49,16 +49,16 @@ single user-facing status view.
     `pending`, `completed`, `not-in-queue`, `query-unavailable`, and `unknown`.
   - [ ] Add `--no-query` to `sayukiclus status`, `sayukiclus status <stage>`,
     and `sayukiclus stage status <stage>`.
-- [ ] Add a project-level status overview.
-  - [ ] `sayukiclus status` in a project directory prints:
+- [x] Add a project-level status overview.
+  - [x] `sayukiclus status` in a project directory prints:
     `STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT`.
-  - [ ] Workflow run stages summarize ok, failed, running, pending, cancelled,
+  - [x] Workflow run stages summarize ok, failed, running, pending, cancelled,
     lost, and missing-result frames from `[run].work_dir` / `[run].workdir`.
-  - [ ] Non-run stages check the main configured output where available and use
+  - [x] Non-run stages check the main configured output where available and use
     `unknown` when no reliable state can be inferred.
-  - [ ] `NEXT` suggests one of `plan`, `submit`, `collect`, `retry`, `inspect`,
+  - [x] `NEXT` suggests one of `plan`, `submit`, `collect`, `retry`, `inspect`,
     or `done`.
-  - [ ] `sayukiclus stage list` keeps the existing simple stage list.
+  - [x] `sayukiclus stage list` keeps the existing simple stage list.
 - [ ] Enhance single-stage status.
   - [ ] `status <stage>` and `stage status <stage>` print scheduler/job summary
     before the existing frame table.

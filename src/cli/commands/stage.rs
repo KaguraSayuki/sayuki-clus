@@ -4,15 +4,19 @@ use crate::cli::commands::thermo::cmd_thermo;
 use crate::cli::commands::workflow::{cmd_workflow, parse_workflow_args, WorkflowArgs};
 use crate::cli::help::print_stage_help;
 use crate::cli::output::format_frame_indices;
-use crate::cli::parse::{parse_value, WorkflowSource};
+use crate::cli::parse::{parse_value, parse_workflow_source, WorkflowSource};
+use sayuki_clus::config::SayukiConfig;
+use sayuki_clus::generate::{GenmerOptions, GentorOptions};
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{
-    inspect_run, inspect_table, is_failed_status, parse_frame_list, request_frame_cancellation,
-    RunScheduler,
+    inspect_run, inspect_table, is_failed_status, parse_frame_list, read_scheduler_state,
+    request_frame_cancellation, RunInspectSummary, RunScheduler, CANCELLED_STATUS, LOST_STATUS,
+    PENDING_STATUS, RUNNING_STATUS,
 };
+use sayuki_clus::thermo::ThermoOptions;
 use sayuki_clus::{Result, SayukiError};
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 // Stage commands are a project-file orchestration layer. They translate
 // `sayuki.project.toml` stage entries into existing command wrappers, but they
@@ -226,6 +230,309 @@ fn print_stage_list(stages: &[ProjectStage]) {
             stage.summary
         );
     }
+}
+
+#[derive(Clone, Debug)]
+struct ProjectStatusRow {
+    stage: String,
+    command: String,
+    scheduler: String,
+    job: String,
+    queue: String,
+    frames: String,
+    output: String,
+    next: String,
+}
+
+// Project status is the production overview surface. It intentionally reads
+// durable project/task files plus local run records, but it does not execute
+// stages and it does not require users to know the nested `.sayukiclus/...`
+// layout. `stage list` remains the plain index; this view answers "what should
+// I do next?" for every stage in one screen.
+pub(crate) fn cmd_project_status(project_path: PathBuf) -> Result<()> {
+    let project = load_project(&project_path)?;
+    let previous_dir = env::current_dir()?;
+    env::set_current_dir(&project.root_dir)?;
+    let result = {
+        print_project_status(&project);
+        Ok(())
+    };
+    let restore = env::set_current_dir(previous_dir);
+    match (result, restore) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(err), _) => Err(err),
+        (Ok(()), Err(err)) => Err(err.into()),
+    }
+}
+
+fn print_project_status(project: &ProjectDefinition) {
+    println!("STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT");
+    for stage in &project.stages {
+        let row = project_status_row(stage);
+        println!(
+            "{:<22} {:<16} {:<7} {:<12} {:<8} {:<42} {:<8} {}",
+            row.stage,
+            row.command,
+            row.scheduler,
+            row.job,
+            row.queue,
+            row.frames,
+            row.output,
+            row.next
+        );
+    }
+}
+
+fn project_status_row(stage: &ProjectStage) -> ProjectStatusRow {
+    match project_status_row_inner(stage) {
+        Ok(row) => row,
+        Err(_) => ProjectStatusRow {
+            stage: stage.name.clone(),
+            command: stage.command.clone(),
+            scheduler: stage.scheduler.clone().unwrap_or_else(|| "-".to_string()),
+            job: "-".to_string(),
+            queue: "-".to_string(),
+            frames: "unknown".to_string(),
+            output: "unknown".to_string(),
+            next: "inspect".to_string(),
+        },
+    }
+}
+
+fn project_status_row_inner(stage: &ProjectStage) -> Result<ProjectStatusRow> {
+    let config = SayukiConfig::load(&stage.config_path)?;
+    let command = stage.command.split_whitespace().collect::<Vec<_>>();
+    let source = if command.as_slice() == ["workflow"] {
+        parse_workflow_source(
+            &config
+                .workflow_source()?
+                .unwrap_or_else(|| "run".to_string()),
+        )?
+    } else {
+        WorkflowSource::Isostat
+    };
+    if command.as_slice() == ["workflow"] && source == WorkflowSource::Run {
+        return workflow_run_project_status(stage, &config);
+    }
+
+    let output_path = primary_output_path(stage, &config, source)?;
+    let output = output_state(output_path.as_deref()).to_string();
+    let next = if output == "ok" { "done" } else { "plan" };
+    Ok(ProjectStatusRow {
+        stage: stage.name.clone(),
+        command: stage.command.clone(),
+        scheduler: configured_scheduler(stage, &config)?.unwrap_or_else(|| "-".to_string()),
+        job: "-".to_string(),
+        queue: "-".to_string(),
+        frames: "-".to_string(),
+        output,
+        next: next.to_string(),
+    })
+}
+
+fn workflow_run_project_status(
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+) -> Result<ProjectStatusRow> {
+    let scheduler = configured_scheduler(stage, config)?.unwrap_or_else(|| "local".to_string());
+    let output_path = primary_output_path(stage, config, WorkflowSource::Run)?;
+    let work_root = config_path_value(config, "run", &["work_dir", "workdir", "work_root"])?;
+    let Some(work_root) = work_root else {
+        return Ok(ProjectStatusRow {
+            stage: stage.name.clone(),
+            command: stage.command.clone(),
+            scheduler,
+            job: "-".to_string(),
+            queue: "-".to_string(),
+            frames: "not-started".to_string(),
+            output: output_state(output_path.as_deref()).to_string(),
+            next: "plan".to_string(),
+        });
+    };
+
+    let scheduler_state = read_scheduler_state(&work_root)?;
+    let job = scheduler_state
+        .as_ref()
+        .and_then(|state| state.job_id.clone())
+        .unwrap_or_else(|| "-".to_string());
+    let scheduler = scheduler_state
+        .as_ref()
+        .map(|state| state.scheduler.trim())
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .unwrap_or(scheduler);
+    let output = output_state(output_path.as_deref()).to_string();
+
+    let Ok(summary) = inspect_run(&work_root) else {
+        let next = if scheduler == "local" {
+            "plan"
+        } else {
+            "submit"
+        };
+        return Ok(ProjectStatusRow {
+            stage: stage.name.clone(),
+            command: stage.command.clone(),
+            scheduler,
+            job,
+            queue: "-".to_string(),
+            frames: "not-started".to_string(),
+            output,
+            next: next.to_string(),
+        });
+    };
+    let counts = frame_status_counts(&summary);
+    Ok(ProjectStatusRow {
+        stage: stage.name.clone(),
+        command: stage.command.clone(),
+        scheduler,
+        job,
+        queue: "-".to_string(),
+        frames: frame_counts_text(&counts),
+        output: output.clone(),
+        next: next_for_run_stage(&counts, &output),
+    })
+}
+
+#[derive(Clone, Debug, Default)]
+struct FrameStatusCounts {
+    total: usize,
+    ok: usize,
+    failed: usize,
+    running: usize,
+    pending: usize,
+    cancelled: usize,
+    lost: usize,
+    missing_result: usize,
+}
+
+fn frame_status_counts(summary: &RunInspectSummary) -> FrameStatusCounts {
+    let mut counts = FrameStatusCounts {
+        total: summary.runs.len(),
+        ..FrameStatusCounts::default()
+    };
+    for run in &summary.runs {
+        match run.status {
+            0 => counts.ok += 1,
+            PENDING_STATUS => counts.pending += 1,
+            RUNNING_STATUS => counts.running += 1,
+            CANCELLED_STATUS => counts.cancelled += 1,
+            LOST_STATUS => counts.lost += 1,
+            _ => counts.failed += 1,
+        }
+    }
+    counts.missing_result = summary.missing_results();
+    counts
+}
+
+fn frame_counts_text(counts: &FrameStatusCounts) -> String {
+    if counts.total == 0 {
+        return "unknown".to_string();
+    }
+    let mut parts = vec![format!("ok={}/{}", counts.ok, counts.total)];
+    push_nonzero_count(&mut parts, "failed", counts.failed);
+    push_nonzero_count(&mut parts, "running", counts.running);
+    push_nonzero_count(&mut parts, "pending", counts.pending);
+    push_nonzero_count(&mut parts, "cancelled", counts.cancelled);
+    push_nonzero_count(&mut parts, "lost", counts.lost);
+    push_nonzero_count(&mut parts, "missing-result", counts.missing_result);
+    parts.join(",")
+}
+
+fn push_nonzero_count(parts: &mut Vec<String>, label: &str, value: usize) {
+    if value > 0 {
+        parts.push(format!("{}={}", label, value));
+    }
+}
+
+fn next_for_run_stage(counts: &FrameStatusCounts, output: &str) -> String {
+    if counts.failed + counts.cancelled + counts.lost > 0 {
+        return "retry".to_string();
+    }
+    if counts.missing_result > 0 {
+        return "inspect".to_string();
+    }
+    if counts.running + counts.pending > 0 {
+        return "collect".to_string();
+    }
+    if counts.total > 0 && counts.ok == counts.total && output == "ok" {
+        return "done".to_string();
+    }
+    if counts.total > 0 && counts.ok == counts.total {
+        return "collect".to_string();
+    }
+    "inspect".to_string()
+}
+
+fn output_state(path: Option<&Path>) -> &'static str {
+    match path {
+        Some(path) if path.exists() => "ok",
+        Some(_) => "missing",
+        None => "unknown",
+    }
+}
+
+fn primary_output_path(
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+    workflow_source: WorkflowSource,
+) -> Result<Option<PathBuf>> {
+    let command = stage.command.split_whitespace().collect::<Vec<_>>();
+    match command.as_slice() {
+        ["workflow"] => workflow_primary_output_path(config, workflow_source),
+        ["isostat"] => Ok(config
+            .isostat_output()?
+            .or_else(|| Some(PathBuf::from("cluster.xyz")))),
+        ["thermo", _] | ["shermo", _] => {
+            let mut options = ThermoOptions::default();
+            config.apply_thermo(&mut options)?;
+            Ok(Some(options.output_path))
+        }
+        ["generate", "gentor"] => {
+            let mut options = GentorOptions::default();
+            config.apply_gentor(&mut options)?;
+            Ok(Some(options.output_path))
+        }
+        ["generate", "genmer"] => {
+            let mut options = GenmerOptions::default();
+            config.apply_genmer(&mut options)?;
+            Ok(Some(options.output_path))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn workflow_primary_output_path(
+    config: &SayukiConfig,
+    source: WorkflowSource,
+) -> Result<Option<PathBuf>> {
+    if let Some(path) = config.workflow_output()? {
+        return Ok(Some(path));
+    }
+    if let Some(path) = config.isostat_output()? {
+        return Ok(Some(path));
+    }
+    match source {
+        WorkflowSource::Run | WorkflowSource::Sample | WorkflowSource::Thermo => {
+            Ok(Some(PathBuf::from("cluster.xyz")))
+        }
+        WorkflowSource::Isostat => Ok(config
+            .isostat_output()?
+            .or_else(|| Some(PathBuf::from("cluster.xyz")))),
+    }
+}
+
+fn configured_scheduler(stage: &ProjectStage, config: &SayukiConfig) -> Result<Option<String>> {
+    Ok(config
+        .get_string_value("scheduler", &["kind", "scheduler"])?
+        .or_else(|| stage.scheduler.clone()))
+}
+
+fn config_path_value(
+    config: &SayukiConfig,
+    section: &str,
+    keys: &[&str],
+) -> Result<Option<PathBuf>> {
+    Ok(config.get_string_value(section, keys)?.map(PathBuf::from))
 }
 
 fn run_project_stage(
