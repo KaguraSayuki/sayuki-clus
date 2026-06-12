@@ -84,7 +84,13 @@ sayukiclus collect <stage>
 sayukiclus status <stage>
 ```
 
-如果 `status` 显示失败 frame：
+如果阶段仍在运行，但某个帧卡住：
+
+```bash
+sayukiclus stop <stage> --frame 12
+```
+
+如果 `status` 显示失败帧：
 
 ```bash
 sayukiclus retry <stage>

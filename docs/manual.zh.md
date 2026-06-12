@@ -128,11 +128,12 @@ SayukiClus 把流程编排和科学模型定义分开，这是有意设计：
 | --- | --- |
 | `new` | 从已知项目形状开始，而不是记长命令。 |
 | `check` | 花队列时间前尽早失败。 |
-| `status` | 显示有哪些阶段或失败帧。 |
+| `status` | 显示阶段和帧状态。 |
 | `plan` | 把配置转换成可读 dry-run。 |
 | `go` | plan 正确后运行本地阶段。 |
 | `submit` | 把调度器阶段交给 Slurm/PBS。 |
 | `collect` | 外部队列任务结束后收集结果。 |
+| `stop` | 请求停止选定的运行中或等待中帧。 |
 | `retry` | 只恢复失败帧。 |
 | `final` | 执行标准自由能收尾链。 |
 
@@ -223,17 +224,29 @@ SayukiClus 会把这层意图映射成本地并发、后端并行和 Slurm/PBS �
 
 ### 3.4. 调度器模型
 
-调度器脚本不是化学脚本。它准备队列任务并调用 `sayukiclus run-worker`；后端适
-配器仍然负责创建输入文件、运行外部程序和解析输出。
+调度器脚本不是化学脚本。它准备队列执行；后端适配器仍然负责创建输入文件、运
+行外部程序和解析输出。
 
 这个设计让续跑、重试和收集语义保持一致：
 
 ```text
-submit -> 调度器数组作业 -> 每帧 run-worker -> 状态文件 -> collect
+数组模式：submit -> 调度器数组作业 -> 每帧 run-worker -> 状态文件 -> collect
+池模式：  submit -> 一个调度器分配 -> run-pool -> 帧 worker -> 状态文件 -> collect
 ```
 
-用户层面的结果很简单：提交调度器阶段后，队列任务结束时运行 `collect`。如果只
-有部分帧失败，运行 `retry`，然后再次 `collect`。
+数组模式是默认值，对应传统的“一个帧一个数组任务”模型。池模式只提交一个阶段
+级 Slurm/PBS 任务，由 `sayukiclus run-pool` 在这个分配内决定下一步启动哪个帧。
+共享集群排队繁忙时，这能避免每个 Gaussian 或 ORCA 帧都重新付一次排队成本。
+
+核心隔离仍然是调度器的职责。Slurm/PBS 应通过正常的控制组或 CPU 集合机制分配
+CPU；SayukiClus 只限制自己在这个分配内启动多少帧 worker，并把每个帧的 CPU 预
+算传给后端适配器。
+
+用户层面的结果很简单：提交调度器阶段后，队列任务结束时运行 `collect`。用
+`status` 查看运行中、等待中、已取消、失联和失败帧。如果某个帧卡住，
+`stop STAGE --frame N` 会给这个帧写入取消标记，不取消整个阶段；worker 默认每
+30 秒低频检查一次这些标记，避免频繁访问共享文件系统。如果只有部分帧失败或被
+取消，运行 `retry`，然后再次 `collect`。
 
 ## 4. 计算元素
 
@@ -635,6 +648,7 @@ sayukiclus collect gaussian-optfreq
 | 缺少可执行程序或路径错误 | `sayukiclus check` |
 | 调度器任务结束但没有输出 | `sayukiclus collect <stage>` |
 | 有帧失败 | `sayukiclus status <stage>` |
+| 某个运行中的帧卡住 | `sayukiclus stop <stage> --frame N` |
 | 需要重跑失败帧 | `sayukiclus retry <stage>` |
 | 需要后端细节 | 读 `.sayukiclus/.../frame_XXXXXX/run.log` |
 

@@ -40,8 +40,22 @@ sayukiclus collect <stage>
 ```
 
 Then inspect the scheduler work directory under `.sayukiclus/`. For Slurm/PBS,
-the generated array job should call `sayukiclus run-worker`; backend chemistry
-should appear in frame logs, not in the scheduler script itself.
+array mode should call `sayukiclus run-worker` and pool mode should call
+`sayukiclus run-pool`; backend chemistry should appear in frame logs, not in
+the scheduler script itself.
+
+## A Running Frame Is Stuck
+
+Check status and stop only the bad frame:
+
+```bash
+sayukiclus status <stage>
+sayukiclus stop <stage> --frame 12
+```
+
+`stop` writes a frame-local cancellation marker. The running worker checks it
+at a low shared-filesystem frequency, defaulting to 30 seconds. In pool mode,
+the rest of the stage allocation can continue working on other frames.
 
 ## Some Frames Failed
 

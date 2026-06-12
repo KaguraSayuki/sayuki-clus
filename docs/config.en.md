@@ -56,7 +56,7 @@ templates.
 | --- | --- |
 | `[workflow]` | Selects the source operation and final output. |
 | `[resources]` | Expresses jobs, cores, memory, walltime, and queue limits in user terms. |
-| `[scheduler]` | Chooses local, Slurm, or PBS behavior. |
+| `[scheduler]` | Chooses local, Slurm, or PBS behavior and the scheduler execution mode. |
 | `[run]` | Runs one backend job per frame in `traj.xyz`. |
 | `[sample]` | Runs CREST or ASE-MD sampling from one input structure. |
 | `[isostat]` | Clusters, filters, sorts, and reports an ensemble. |
@@ -152,9 +152,9 @@ Meaning:
 
 | Key | Meaning |
 | --- | --- |
-| `jobs` | Local frame concurrency or number of array tasks allowed to run. |
-| `cores_per_job` | CPU cores per frame job or scheduler task. |
-| `max_queue_jobs` | Limit for active scheduler array tasks. |
+| `jobs` | Local frame concurrency, or pool-mode frame workers inside one scheduler allocation. |
+| `cores_per_job` | CPU cores per frame job. In pool mode, the scheduler request is `jobs * cores_per_job`. |
+| `max_queue_jobs` | Limit for active scheduler array tasks. Pool mode ignores this and uses `jobs`. |
 | `memory_per_job` | Memory request per frame job or scheduler task. |
 | `walltime` | Scheduler walltime request. |
 
@@ -177,15 +177,28 @@ Use Slurm or PBS for queue-backed stages:
 ```toml
 [scheduler]
 kind = "slurm"
+mode = "array"
 queue = "cpu"
 account = "project"
 job_name = "sayuki-gaussian"
 prelude = "module load gaussian"
 ```
 
-Array jobs call `sayukiclus run-worker` internally. Backend chemistry stays in
-the SayukiClus backend adapter and native input templates, not in generated
-scheduler scripts.
+`mode = "array"` is the default: one scheduler array task handles one frame and
+calls `sayukiclus run-worker`. `mode = "pool"` submits one stage-level job and
+calls `sayukiclus run-pool`; the pool supervisor then runs the frame queue
+inside that allocation. Pool mode is useful when new cluster submissions spend
+long periods waiting in the queue and you want `sayukiclus stop STAGE --frame N`
+to cancel a bad frame without creating a new scheduler job.
+
+SayukiClus does not reserve physical cores by itself. Core isolation belongs to
+the Slurm/PBS allocation, usually through cgroups or cpusets. SayukiClus only
+keeps active frame workers within the requested allocation and passes each frame
+its backend CPU budget through `cores_per_job`, Gaussian `%NProcShared`, or
+ORCA `%pal`.
+
+Backend chemistry stays in the SayukiClus backend adapter and native input
+templates, not in generated scheduler scripts.
 
 ## Backend Setup
 

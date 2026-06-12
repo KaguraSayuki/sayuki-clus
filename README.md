@@ -132,6 +132,7 @@ sayukiclus check
 sayukiclus plan gaussian-optfreq
 sayukiclus submit gaussian-optfreq
 sayukiclus collect gaussian-optfreq
+sayukiclus status gaussian-optfreq
 ```
 
 Long CLI commands are still supported, but they are development, testing,
@@ -183,7 +184,8 @@ Production commands:
 - `go`: run a project stage or single task file.
 - `submit`: submit a scheduler-backed project stage.
 - `collect`: collect a finished scheduler-backed project stage.
-- `status`: list stages or inspect failed frame jobs.
+- `status`: list stages or inspect frame job status.
+- `stop`: request cancellation of selected running or pending frame jobs.
 - `retry`: retry failed frame jobs for a stage.
 - `final`: run or preview the standard final free-energy cleanup chain.
 

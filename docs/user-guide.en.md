@@ -86,6 +86,12 @@ sayukiclus collect <stage>
 sayukiclus status <stage>
 ```
 
+If one frame is stuck while the stage is still running:
+
+```bash
+sayukiclus stop <stage> --frame 12
+```
+
 If `status` reports failed frames:
 
 ```bash

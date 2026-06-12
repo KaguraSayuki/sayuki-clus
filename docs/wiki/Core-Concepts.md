@@ -106,8 +106,10 @@ walltime = "12:00:00"
 ```
 
 SayukiClus maps this intent onto local concurrency, backend parallelism, and
-Slurm/PBS resources. If a backend-native key conflicts with `[resources]`,
-SayukiClus reports a config error instead of silently choosing one.
+Slurm/PBS resources. In scheduler pool mode, `jobs` is the number of active
+frame workers inside one allocation, and `cores_per_job` is the CPU budget per
+frame. If a backend-native key conflicts with `[resources]`, SayukiClus reports
+a config error instead of silently choosing one.
 
 ## Command Layers
 
@@ -117,11 +119,12 @@ Production commands are short because they operate project state:
 | --- | --- |
 | `new` | Create a production project. |
 | `check` | Validate project or task inputs before running. |
-| `status` | List stages or failed frames. |
+| `status` | List stages or frame status. |
 | `plan` | Print a dry-run plan. |
 | `go` | Run a local stage or single task. |
 | `submit` | Submit a scheduler-backed stage. |
 | `collect` | Collect completed scheduler work. |
+| `stop` | Request cancellation for selected running or pending frames. |
 | `retry` | Re-run failed frames. |
 | `final` | Run the standard final free-energy cleanup chain. |
 

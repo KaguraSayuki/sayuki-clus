@@ -96,8 +96,10 @@ memory_per_job = "24G"
 walltime = "12:00:00"
 ```
 
-SayukiClus 会把这层意图映射成本地并发、后端并行和 Slurm/PBS 资源。如果后端原
-生键与 `[resources]` 冲突，SayukiClus 会报配置错误，而不是静默选择一个。
+SayukiClus 会把这层意图映射成本地并发、后端并行和 Slurm/PBS 资源。在调度器
+池模式中，`jobs` 表示同一个分配内活动帧 worker 的数量，`cores_per_job` 表示
+每个帧的 CPU 预算。如果后端原生键与 `[resources]` 冲突，SayukiClus 会报配置错
+误，而不是静默选择一个。
 
 ## 命令层
 
@@ -107,11 +109,12 @@ SayukiClus 会把这层意图映射成本地并发、后端并行和 Slurm/PBS �
 | --- | --- |
 | `new` | 创建生产项目。 |
 | `check` | 运行前验证项目或任务输入。 |
-| `status` | 列出阶段或失败帧。 |
+| `status` | 列出阶段或帧状态。 |
 | `plan` | 打印预览计划。 |
 | `go` | 运行本地阶段或单任务。 |
 | `submit` | 提交调度器阶段。 |
 | `collect` | 收集已完成的调度器任务。 |
+| `stop` | 请求停止选定的运行中或等待中帧。 |
 | `retry` | 重跑失败帧。 |
 | `final` | 运行标准最终自由能清理链。 |
 

@@ -52,8 +52,9 @@ wrapper 和实现检查。
 | `go` | 运行本地阶段或任务文件 | stage 名或 TOML | 阶段输出 | 已确认 plan，准备真正运行本地步骤。 |
 | `submit` | 提交 scheduler 阶段 | stage 名 | scheduler job | 需要 Slurm/PBS 跑配置好的阶段。 |
 | `collect` | 收集 scheduler 阶段 | stage 名 | 阶段输出 | 已提交的任务结束，需要 SayukiClus 汇总结果。 |
-| `status` | 列阶段或失败 frame | 项目/stage | 终端表格 | 想看可用阶段或失败情况。 |
-| `retry` | 重跑失败 frame | stage 名 | 追加后的阶段输出 | 有失败 frame，需要按失败列表补跑。 |
+| `status` | 列阶段或帧状态 | 项目/stage | 终端表格 | 想看可用阶段、正在运行、已取消或失败情况。 |
+| `stop` | 请求停止指定帧 | stage 名和帧列表 | 取消标记 | 某个排队或运行中的帧卡住，但不想重提交整个阶段。 |
+| `retry` | 重跑失败帧 | stage 名 | 追加后的阶段输出 | 有失败帧，需要按失败列表补跑。 |
 | `final` | 运行标准最终清理链 | 项目 | 最终 `cluster.xyz` | Gaussian 热化学和 ORCA 单点已完成，准备最终自由能排序。 |
 
 开发、测试和 building-block 命令：
@@ -87,6 +88,7 @@ sayukiclus plan crest
 sayukiclus go crest
 sayukiclus submit gaussian-optfreq
 sayukiclus collect gaussian-optfreq
+sayukiclus stop gaussian-optfreq --frame 12
 sayukiclus final --dry-run
 sayukiclus final
 ```
@@ -103,7 +105,8 @@ sayukiclus final
 | `submit gaussian-optfreq` | `stage submit gaussian-optfreq` |
 | `collect gaussian-optfreq` | `stage collect gaussian-optfreq` |
 | `status` | 项目中为 `stage list`，项目外为 `inspect` |
-| `status gaussian-optfreq` | `stage failed gaussian-optfreq` |
+| `status gaussian-optfreq` | `stage status gaussian-optfreq` |
+| `stop gaussian-optfreq --frame 12` | `stage stop gaussian-optfreq --frame 12` |
 | `retry gaussian-optfreq` | `stage retry gaussian-optfreq --failed` |
 | `final --dry-run` | `stage dry-run final` |
 | `final` | `stage run final` |
@@ -170,7 +173,9 @@ sayukiclus stage dry-run crest
 sayukiclus stage run crest
 sayukiclus stage submit gaussian-optfreq
 sayukiclus stage collect gaussian-optfreq
+sayukiclus stage status gaussian-optfreq
 sayukiclus stage failed gaussian-optfreq
+sayukiclus stage stop gaussian-optfreq --frame 12
 sayukiclus stage retry gaussian-optfreq --failed
 sayukiclus stage run gaussian-thermo
 sayukiclus stage run combine-free-energy
@@ -185,8 +190,10 @@ sayukiclus stage run final
 | `run` | 运行本地阶段，或运行不需要 submit/collect 的阶段。 |
 | `submit` | 给 `workflow` scheduler 阶段追加 `--scheduler-submit`。 |
 | `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。 |
-| `failed` | 对 `workflow` 且 `source = "run"` 的阶段读取 `[run].workdir`，只显示失败 frame。 |
-| `retry --failed` | 读取失败 frame 并追加 `--frames ... --append --resume`；Slurm/PBS 阶段会重新提交这些失败 frame，完成后再 `stage collect`。 |
+| `status` | 对 `workflow` 且 `source = "run"` 的阶段读取 `[run].workdir`，显示全部帧状态，包括失败、已取消、失联、运行中和等待中。 |
+| `failed` | 只显示失败、已取消和失联的帧任务，供重试规划使用。 |
+| `stop`, `cancel` | 在调度器支撑的 `run` 工作目录中为选定帧写入取消标记。 |
+| `retry --failed` | 读取失败帧并追加 `--frames ... --append --resume`；Slurm/PBS 阶段会重新提交这些失败帧，完成后再 `stage collect`。 |
 
 内置链：
 
@@ -200,6 +207,8 @@ sayukiclus stage run final
 | --- | --- | --- |
 | `-p`, `--project <PATH>` | `sayuki.project.toml` | 项目索引文件；阶段配置相对项目文件所在目录执行。 |
 | `--failed` | false | `retry` 必须显式传入；表示从 stage workdir 的失败记录生成 frame 列表。 |
+| `--frame <N>` | 无 | `stop` 使用；请求停止一个从 1 开始编号的帧。 |
+| `--frames <LIST>` | 无 | `stop` 使用；请求停止多个从 1 开始编号的帧或范围，例如 `1,5,9-12`。 |
 
 ## `init`
 
@@ -642,23 +651,24 @@ sayukiclus run -i traj.xyz -o isomers.xyz --backend xtb --jobs 8
 | `--uhf <N>` | `multiplicity - 1` | 覆盖未成对电子数。 | xTB/CREST 的 UHF 计数和 multiplicity 约定不同，必要时单独给。 |
 | `--result-xyz <PATH>` | generic 为 `input.xyz`；preset 可覆盖 | 每个 frame 目录中产生的结果 XYZ。 | generic 命令通常需要显式指定。 |
 | `--workdir <PATH>` | `.sayukiclus/run-*` | frame 工作根目录。 | 配合 `--resume` 使用固定目录。 |
-| `--first <N>` | 全部 | 只处理前 `N` 个 frame。 | 后端 smoke test。 |
-| `--frames <LIST>` | 全部 | 只处理指定的 1-based frame 和范围，例如 `1,5,9-12`。 | 回炉 `inspect --failed` 报告的失败 frame。 |
-| `--append` | false | 把本次成功的新 frame 追加到已有输出 XYZ。 | 将回炉结果合并进已有 `isomers.xyz`。 |
-| `--jobs <N>` | `1` | local scheduler 的并行 frame 数，必须为正。 | 本机/单节点测试；Slurm/PBS 用 array throttle。 |
-| `--scheduler <NAME>` | `local` | frame 执行层：`local`, `slurm`, `pbs`。 | 上服务器时用 `slurm` 或 `pbs` 生成 array job。 |
+| `--first <N>` | 全部 | 只处理前 `N` 个帧。 | 后端 smoke test。 |
+| `--frames <LIST>` | 全部 | 只处理指定的一基帧编号和范围，例如 `1,5,9-12`。 | 回炉 `inspect --failed` 报告的失败帧。 |
+| `--append` | false | 把本次成功的新帧追加到已有输出 XYZ。 | 将回炉结果合并进已有 `isomers.xyz`。 |
+| `--jobs <N>` | `1` | 本地并行帧数，或池模式里同一个调度器分配内的帧 worker 数，必须为正。 | 本机/单节点测试；调度器池模式中表示同时运行多少帧。 |
+| `--scheduler <NAME>` | `local` | 帧执行层：`local`, `slurm`, `pbs`。 | 上服务器时用 `slurm` 或 `pbs` 生成调度器任务。 |
+| `--scheduler-mode <MODE>`, `--scheduler-strategy` | `array` | 调度器执行模式：数组模式（`array`）或池模式（`pool`）。 | 整个阶段只想提交一个 Slurm/PBS 任务时用池模式。 |
 | `--scheduler-submit` | false | 准备脚本后立即调用 `sbatch`/`qsub`。 | 确认 dry-run 和脚本后再用。 |
-| `--scheduler-collect` | false | 从已完成 Slurm/PBS frame 目录收集输出。 | array job 全部结束后生成 `isomers.xyz`。 |
-| `--scheduler-array-throttle <N>`, `--array-throttle` | 关闭 | 限制 Slurm/PBS array 同时运行任务数。 | 防止一次性占满队列或许可证。 |
+| `--scheduler-collect` | false | 从已完成 Slurm/PBS 帧目录收集输出。 | 调度器任务结束后生成 `isomers.xyz`。 |
+| `--scheduler-array-throttle <N>`, `--array-throttle` | 关闭 | 限制 Slurm/PBS 数组任务的同时运行数量；池模式会忽略它。 | 数组模式中防止一次性占满队列或许可证。 |
 | `--scheduler-queue <NAME>`, `--scheduler-partition` | 无 | Slurm partition 或 PBS queue。 | 按服务器队列设置。 |
 | `--scheduler-account <NAME>` | 无 | Slurm account 或 PBS project/account。 | 需要项目账号的集群。 |
-| `--scheduler-time <TIME>` | 无 | 单个 array task walltime。 | 例如 `02:00:00`。 |
-| `--scheduler-mem <SIZE>` | 无 | 单个 array task 内存。 | 例如 `8G`。 |
-| `--scheduler-cpus-per-task <N>`, `--cpus-per-task` | 后端并行数 | 单个 array task CPU 数。 | 不能小于 `--xtb-parallel`、`--gaussian-nprocshared` 或 `--orca-pal`。 |
-| `--scheduler-nodes <N>` | 无 | 单个 array task 节点数。 | 多节点任务或站点要求。 |
+| `--scheduler-time <TIME>` | 无 | 单个调度器任务或池分配的运行时间。 | 例如 `02:00:00`。 |
+| `--scheduler-mem <SIZE>` | 无 | 单个调度器任务或池分配的内存。 | 例如 `8G`。 |
+| `--scheduler-cpus-per-task <N>`, `--cpus-per-task` | 后端并行数 | 每个帧任务使用的 CPU 数；池模式生成的总申请为 `jobs * cpus_per_task`。 | 不能小于 `--xtb-parallel`、`--gaussian-nprocshared` 或 `--orca-pal`。 |
+| `--scheduler-nodes <N>` | 无 | 单个调度器任务或池分配的节点数。 | 多节点任务或站点要求。 |
 | `--scheduler-prelude <TEXT>` | 空 | worker 前执行的 shell 片段。 | `module load xtb`、激活环境等。 |
 | `--scheduler-job-name <NAME>` | `sayukiclus` | Slurm/PBS job name。 | 区分不同阶段。 |
-| `--scheduler-bin <COMMAND>` | 当前可执行文件 | array task 内调用的 SayukiClus binary。 | release binary 路径和登录/计算节点路径不一致时设置。 |
+| `--scheduler-bin <COMMAND>` | 当前可执行文件 | 调度器 worker 内调用的 SayukiClus 可执行文件。 | release binary 路径和登录/计算节点路径不一致时设置。 |
 | `--resume` | false | 复用 `--workdir` 中已成功的 frame。 | 中断后继续，不重复成功 frame。 |
 | `--energy-regex <REGEX>` | 由 backend preset 决定 | 从 `run.log` 抽取能量，第一个捕获组为能量值。 | 非标准日志、激发态、热化学、ONIOM 等需要自定义。 |
 | `--energy-unit <UNIT>` | generic 为 `hartree`；preset 可覆盖 | 捕获能量单位：`hartree`, `kcal/mol`, `kj/mol`, `ev`。 | 自定义 regex 捕获的不是 Hartree 时必须设。 |
@@ -676,7 +686,7 @@ sayukiclus run -i traj.xyz -o isomers.xyz --backend xtb --jobs 8
 | `{multiplicity}`, `{mult}` | 解析后的多重度 |
 | `{uhf}` | 解析后的 UHF 数 |
 
-Slurm/PBS 调度模式：
+Slurm/PBS 默认数组模式：
 
 ```bash
 sayukiclus run --config sayuki.toml --scheduler slurm --dry-run
@@ -684,9 +694,30 @@ sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-submit
 sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-collect --workdir .sayukiclus/xtb-prod
 ```
 
-SayukiClus 会生成 array script；每个 array task 调用隐藏的
-`sayukiclus run-worker --frame-dir ...`。不要手写包含化学后端逻辑的 Slurm/PBS
-脚本，除非是在调试 SayukiClus 本身。
+数组模式（`array`）会为每个帧生成一个调度器数组任务；每个数组任务调用隐藏命
+令 `sayukiclus run-worker --frame-dir ...`。不要手写包含化学后端逻辑的
+Slurm/PBS 脚本，除非是在调试 SayukiClus 本身。
+
+池模式（`pool`）让整个阶段只提交一个调度器任务：
+
+```bash
+sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-mode pool --dry-run
+sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-mode pool --scheduler-submit
+sayukiclus status gaussian-optfreq
+sayukiclus stop gaussian-optfreq --frame 12
+sayukiclus collect gaussian-optfreq
+```
+
+池模式生成的 Slurm/PBS 脚本会一次申请 `jobs * scheduler_cpus_per_task` 个 CPU，
+然后运行 `sayukiclus run-pool`。池监督器最多同时启动 `jobs` 个帧 worker。共享
+集群上的真实核心隔离由 Slurm/PBS 的控制组或 CPU 集合负责；SayukiClus 不在用
+户态抢占或锁定物理核心。它负责控制自己在分配内启动多少后端进程，避免超过已
+申请的 CPU。
+
+停止帧使用标记文件。`stop` 会在选定帧目录写入 `cancel` 文件；正在运行的后端
+按低频共享文件系统检查来响应，环境变量 `SAYUKICLUS_CANCEL_POLL_SECONDS` 可调
+整间隔，默认 30 秒。这样能停止卡住的帧，又不会频繁读写网络存储。尚未开始的
+帧会在 worker 打开它时立即取消。
 
 并行/锁核规则：
 
@@ -695,6 +726,8 @@ SayukiClus 会生成 array script；每个 array task 调用隐藏的
 - ORCA：`--orca-pal` 用于 scheduler CPU 推断；OMP/MKL/OpenBLAS 默认设为 `1`，
   避免每个 `%pal` rank 额外开线程。
 - 显式 `--scheduler-cpus-per-task` 小于后端并行数时会报错。
+- 池模式中总 CPU 申请数是 `jobs * scheduler_cpus_per_task`；`jobs` 表示同时
+  运行的帧数，不是该阶段的总帧数。
 
 ### xTB 选项
 

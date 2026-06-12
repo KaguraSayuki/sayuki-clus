@@ -54,7 +54,7 @@ summary = "Gaussian optfreq for selected conformers"
 | --- | --- |
 | `[workflow]` | 选择 source 操作和最终输出。 |
 | `[resources]` | 用用户语言描述任务数、核心、内存、时间和队列限制。 |
-| `[scheduler]` | 选择本地、Slurm 或 PBS。 |
+| `[scheduler]` | 选择本地、Slurm 或 PBS，以及调度器执行模式。 |
 | `[run]` | 对 `traj.xyz` 的每个 frame 跑一个后端任务。 |
 | `[sample]` | 从一个输入结构调用 CREST 或 ASE-MD 采样。 |
 | `[isostat]` | 对构象集聚类、筛选、排序和报告。 |
@@ -146,9 +146,9 @@ walltime = "12:00:00"
 
 | Key | 含义 |
 | --- | --- |
-| `jobs` | 本地 frame 并发数，或允许同时运行的 array task 数。 |
-| `cores_per_job` | 每个 frame job 或 scheduler task 的核心数。 |
-| `max_queue_jobs` | scheduler array 同时运行上限。 |
+| `jobs` | 本地并行帧数，或池模式中同一个调度器分配内的帧 worker 数。 |
+| `cores_per_job` | 每个帧任务的核心数；池模式总 CPU 申请为 `jobs * cores_per_job`。 |
+| `max_queue_jobs` | 调度器数组任务的同时运行上限；池模式忽略它并使用 `jobs`。 |
 | `memory_per_job` | 每个 frame job 或 scheduler task 的内存请求。 |
 | `walltime` | scheduler walltime 请求。 |
 
@@ -170,14 +170,26 @@ kind = "local"
 ```toml
 [scheduler]
 kind = "slurm"
+mode = "array"
 queue = "cpu"
 account = "project"
 job_name = "sayuki-gaussian"
 prelude = "module load gaussian"
 ```
 
-Array job 内部会调用 `sayukiclus run-worker`。后端化学逻辑留在 SayukiClus adapter
-和原生输入模板里，不塞进生成的 scheduler 脚本。
+数组模式（`mode = "array"`）是默认值：一个调度器数组任务处理一个帧，并调用
+`sayukiclus run-worker`。池模式（`mode = "pool"`）只提交一个阶段级任务，并调
+用 `sayukiclus run-pool`；池监督器在这个调度器分配内自己推进帧队列。池模式
+适合新任务排队时间很长的共享集群，也适合用
+`sayukiclus stop STAGE --frame N` 停止坏帧而不创建新的调度器任务。
+
+SayukiClus 自己不保留物理核心。核心隔离属于 Slurm/PBS 的任务分配，通常由控
+制组或 CPU 集合完成。SayukiClus 只保证自己启动的活动帧 worker 不超过申请的
+资源，并通过 `cores_per_job`、Gaussian 的 `%NProcShared` 或 ORCA 的 `%pal` 把每
+个帧的后端 CPU 预算传下去。
+
+后端化学逻辑留在 SayukiClus 后端适配器和原生输入模板里，不塞进生成的调度器
+脚本。
 
 ## 后端环境
 

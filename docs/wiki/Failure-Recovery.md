@@ -23,8 +23,15 @@ large job. A failed dry run is much cheaper than a failed scheduler allocation.
 Scheduler stages are asynchronous:
 
 ```text
-submit -> scheduler array -> run-worker per frame -> status files -> collect
+array mode -> scheduler array -> run-worker per frame -> status files -> collect
+pool mode  -> one scheduler job -> run-pool -> frame workers -> status files -> collect
 ```
+
+Array mode is the default. Pool mode is usually better for long Gaussian or
+ORCA stages on shared clusters where every new submission may wait in the
+queue. In pool mode, one Slurm/PBS job requests the stage allocation and
+SayukiClus starts only the configured number of frame workers inside that
+allocation.
 
 Submit the stage:
 
@@ -41,6 +48,31 @@ sayukiclus status gaussian-optfreq
 
 `collect` reads per-frame status and writes the stage output ensemble. It does
 not submit new queue jobs by itself.
+
+## Watching And Stopping Stuck Frames
+
+Use `status` while the scheduler job is still active:
+
+```bash
+sayukiclus status gaussian-optfreq
+```
+
+Running frames have a heartbeat file in their frame directory. If a backend is
+oscillating, failing to converge, or otherwise stuck, stop only that frame:
+
+```bash
+sayukiclus stop gaussian-optfreq --frame 123
+```
+
+`stop` writes a cancellation marker rather than submitting or deleting a queue
+job. A running worker checks the marker at a low shared-filesystem frequency,
+defaulting to 30 seconds through `SAYUKICLUS_CANCEL_POLL_SECONDS`. A frame that
+has not started yet is cancelled immediately when the pool reaches it.
+
+Stopping a frame does not throw away successful frames and does not cancel the
+whole pool allocation. After the scheduler job exits, run `collect`, then
+`retry` only the cancelled or failed frames if they are still scientifically
+worth recovering.
 
 ## Inspecting Failures
 
@@ -84,6 +116,7 @@ frame numbers. Successful frames do not need to be recomputed.
 | Missing output ensemble | Did `collect` run after scheduler completion? |
 | Many frames failed immediately | Missing executable, bad PATH, or broken template. |
 | One frame fails repeatedly | Inspect that frame's `run.log` and native input. |
+| One frame appears stuck | Use `status`, inspect `heartbeat.json` and `run.log`, then `stop STAGE --frame N`. |
 | Energy missing | Backend output did not contain the expected energy pattern. |
 | Geometry missing | Backend did not write the configured result XYZ. |
 | Scheduler job ran but no frame status exists | Scheduler script or worker path is wrong. |

@@ -223,6 +223,31 @@ renaming everything to `input.xyz`.
 - [x] Add parser, TOML write-back, and CLI regression tests for the new input
   path behavior.
 
+## Phase U5: Scheduler Pool Supervision And Frame Control
+
+Goal: support shared-cluster Gaussian/ORCA stages that should be submitted once
+and controlled inside the allocation instead of re-queuing every troubled frame.
+
+- [x] Add scheduler execution modes: default `array` keeps the existing
+  one-array-task-per-frame behavior, while `pool` submits one stage supervisor
+  job.
+- [x] Generate Slurm/PBS pool scripts that request `jobs * cores_per_job` CPUs
+  once and run `sayukiclus run-pool` inside the scheduler allocation.
+- [x] Keep CPU ownership honest: SayukiClus does not reserve physical cores by
+  itself; Slurm/PBS cgroups/cpuset allocation owns isolation, and the pool only
+  limits active frame workers inside that allocation.
+- [x] Add pool worker supervision over prepared frame directories, preserving
+  per-frame backend inputs, status files, logs, and manifest collection.
+- [x] Add low-frequency cancellation markers and heartbeat files for running
+  frames. Child process completion is checked quickly; shared-filesystem control
+  checks default to `SAYUKICLUS_CANCEL_POLL_SECONDS=30`.
+- [x] Add `stop` / `stage stop` to request cancellation for selected frame
+  numbers without resubmitting the stage.
+- [x] Make `status`/`inspect` distinguish pending, running, cancelled, lost,
+  failed, and ok frames so users can identify the problematic frame without
+  browsing deep work directories.
+- [x] Add scheduler pool, run-pool, and stage stop regression tests.
+
 ## Phase U3: Documentation Rewrite And GitHub Wiki
 
 Goal: rewrite user documentation so it reads like a scientific software manual

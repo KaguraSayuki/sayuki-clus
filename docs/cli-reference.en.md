@@ -57,7 +57,8 @@ Production commands:
 | `go` | Run a local stage or task file | stage name or TOML | stage outputs | You reviewed the plan and want the local step to run now. |
 | `submit` | Submit a scheduler-backed stage | stage name | scheduler job | You want Slurm/PBS to run a configured stage. |
 | `collect` | Collect a scheduler-backed stage | stage name | stage outputs | Submitted jobs have finished and you want SayukiClus to gather results. |
-| `status` | List stages or failed frame jobs | project/stage | terminal table | You need to see what is available or what failed. |
+| `status` | List stages or frame job status | project/stage | terminal table | You need to see what is available, running, cancelled, or failed. |
+| `stop` | Request frame cancellation | stage name plus frame list | cancel markers | A queued or running frame is stuck and should stop without resubmitting the whole stage. |
 | `retry` | Retry failed frame jobs | stage name | appended stage output | A submitted or local run has failed frames that should be rerun. |
 | `final` | Run the standard final cleanup chain | project | final `cluster.xyz` | Gaussian thermochemistry and ORCA single points are ready for the final free-energy sorting chain. |
 
@@ -94,6 +95,7 @@ sayukiclus plan crest
 sayukiclus go crest
 sayukiclus submit gaussian-optfreq
 sayukiclus collect gaussian-optfreq
+sayukiclus stop gaussian-optfreq --frame 12
 sayukiclus final --dry-run
 sayukiclus final
 ```
@@ -110,7 +112,8 @@ sayukiclus final
 | `submit gaussian-optfreq` | `stage submit gaussian-optfreq` |
 | `collect gaussian-optfreq` | `stage collect gaussian-optfreq` |
 | `status` | `stage list` in projects, or `inspect` outside projects |
-| `status gaussian-optfreq` | `stage failed gaussian-optfreq` |
+| `status gaussian-optfreq` | `stage status gaussian-optfreq` |
+| `stop gaussian-optfreq --frame 12` | `stage stop gaussian-optfreq --frame 12` |
 | `retry gaussian-optfreq` | `stage retry gaussian-optfreq --failed` |
 | `final --dry-run` | `stage dry-run final` |
 | `final` | `stage run final` |
@@ -182,7 +185,9 @@ sayukiclus stage dry-run crest
 sayukiclus stage run crest
 sayukiclus stage submit gaussian-optfreq
 sayukiclus stage collect gaussian-optfreq
+sayukiclus stage status gaussian-optfreq
 sayukiclus stage failed gaussian-optfreq
+sayukiclus stage stop gaussian-optfreq --frame 12
 sayukiclus stage retry gaussian-optfreq --failed
 sayukiclus stage run gaussian-thermo
 sayukiclus stage run combine-free-energy
@@ -197,7 +202,9 @@ sayukiclus stage run final
 | `run` | Run a local stage or a stage that does not need submit/collect. |
 | `submit` | Add `--scheduler-submit` for a `workflow` scheduler stage. |
 | `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. |
-| `failed` | For a `workflow` stage with `source = "run"`, read `[run].workdir` and show failed frames only. |
+| `status` | For a `workflow` stage with `source = "run"`, read `[run].workdir` and show all frame status, including failed, cancelled, lost, running, and pending frames. |
+| `failed` | Show only failed, cancelled, and lost frame jobs for retry planning. |
+| `stop`, `cancel` | Write cancellation markers for selected frames in a scheduler-backed `run` workdir. |
 | `retry --failed` | Read failed frames and add `--frames ... --append --resume`; Slurm/PBS stages resubmit those failed frames, then use `stage collect`. |
 
 Built-in chains:
@@ -212,6 +219,8 @@ Common options:
 | --- | --- | --- |
 | `-p`, `--project <PATH>` | `sayuki.project.toml` | Project index file; stages execute relative to the project file directory. |
 | `--failed` | false | Required by `retry`; builds the frame list from failed records in the stage workdir. |
+| `--frame <N>` | none | For `stop`, request cancellation of one 1-based frame. |
+| `--frames <LIST>` | none | For `stop`, request cancellation of several 1-based frames or ranges, for example `1,5,9-12`. |
 
 ## `init`
 
@@ -701,20 +710,21 @@ checks.
 | `--first <N>` | all frames | Process only first `N` frames. | Smoke test a backend before launching all frames. |
 | `--frames <LIST>` | all frames | Process selected 1-based frames and ranges, for example `1,5,9-12`. | Rerun failed frames reported by `inspect --failed`. |
 | `--append` | false | Append successful new frames to the existing output XYZ. | Merge recovered frames into a previous `isomers.xyz`. |
-| `--jobs <N>` | `1` | Number of concurrent local frame jobs. Must be positive. | Workstation/single-node tests; use array throttle for Slurm/PBS. |
-| `--scheduler <NAME>` | `local` | Frame executor: `local`, `slurm`, `pbs`. | Generate array jobs on servers. |
+| `--jobs <N>` | `1` | Number of concurrent local frame jobs, or pool-mode frame workers inside one scheduler allocation. Must be positive. | Workstation/single-node tests; in scheduler pool mode this is the number of active frames. |
+| `--scheduler <NAME>` | `local` | Frame executor: `local`, `slurm`, `pbs`. | Generate scheduler jobs on servers. |
+| `--scheduler-mode <MODE>`, `--scheduler-strategy` | `array` | Scheduler execution mode: `array` or `pool`. | Use `pool` when a whole stage should be one Slurm/PBS submission. |
 | `--scheduler-submit` | false | Call `sbatch`/`qsub` after preparing scripts. | Use after dry-run and script review. |
-| `--scheduler-collect` | false | Collect finished Slurm/PBS frame directories. | Build `isomers.xyz` after the array finishes. |
-| `--scheduler-array-throttle <N>`, `--array-throttle` | off | Limit simultaneously running Slurm/PBS array tasks. | Avoid queue or license floods. |
+| `--scheduler-collect` | false | Collect finished Slurm/PBS frame directories. | Build `isomers.xyz` after the scheduler job finishes. |
+| `--scheduler-array-throttle <N>`, `--array-throttle` | off | Limit simultaneously running Slurm/PBS array tasks. Ignored in pool mode. | Avoid queue or license floods in array mode. |
 | `--scheduler-queue <NAME>`, `--scheduler-partition` | none | Slurm partition or PBS queue. | Match server policy. |
 | `--scheduler-account <NAME>` | none | Slurm account or PBS project/account. | Clusters requiring project accounting. |
-| `--scheduler-time <TIME>` | none | Walltime for each array task. | Example: `02:00:00`. |
-| `--scheduler-mem <SIZE>` | none | Memory for each array task. | Example: `8G`. |
-| `--scheduler-cpus-per-task <N>`, `--cpus-per-task` | backend parallelism | CPUs for each array task. | Must not be smaller than `--xtb-parallel`, `--gaussian-nprocshared`, or `--orca-pal`. |
-| `--scheduler-nodes <N>` | none | Nodes for each array task. | Multi-node tasks or site policy. |
+| `--scheduler-time <TIME>` | none | Walltime for each scheduler task or pool allocation. | Example: `02:00:00`. |
+| `--scheduler-mem <SIZE>` | none | Memory for each scheduler task or pool allocation. | Example: `8G`. |
+| `--scheduler-cpus-per-task <N>`, `--cpus-per-task` | backend parallelism | CPUs for each frame job. In pool mode the generated request is `jobs * cpus_per_task`. | Must not be smaller than `--xtb-parallel`, `--gaussian-nprocshared`, or `--orca-pal`. |
+| `--scheduler-nodes <N>` | none | Nodes for each scheduler task or pool allocation. | Multi-node tasks or site policy. |
 | `--scheduler-prelude <TEXT>` | empty | Shell snippet before worker execution. | `module load xtb`, environment activation, etc. |
 | `--scheduler-job-name <NAME>` | `sayukiclus` | Slurm/PBS job name. | Distinguish stages. |
-| `--scheduler-bin <COMMAND>` | current executable | SayukiClus binary called inside array tasks. | Use when login and compute node paths differ. |
+| `--scheduler-bin <COMMAND>` | current executable | SayukiClus binary called inside scheduler workers. | Use when login and compute node paths differ. |
 | `--resume` | false | Reuse successful frame directories in `--workdir`. | Continue interrupted runs without rerunning completed frames. |
 | `--energy-regex <REGEX>` | chosen backend preset decides | Regex with first capture group extracting energy from `run.log`. | Override for nonstandard logs, excited states, thermochemistry, or ONIOM. |
 | `--energy-unit <UNIT>` | generic: `hartree`; presets may override | Captured energy unit: `hartree`, `kcal/mol`, `kj/mol`, `ev`. | Required when custom regex does not capture Hartree. |
@@ -732,7 +742,7 @@ Command placeholders for generic commands and presets:
 | `{multiplicity}`, `{mult}` | resolved multiplicity |
 | `{uhf}` | resolved unpaired electron count |
 
-Slurm/PBS scheduler flow:
+Slurm/PBS scheduler flow with the default array mode:
 
 ```bash
 sayukiclus run --config sayuki.toml --scheduler slurm --dry-run
@@ -740,10 +750,35 @@ sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-submit
 sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-collect --workdir .sayukiclus/xtb-prod
 ```
 
-SayukiClus generates the array script. Each array task calls the hidden
-`sayukiclus run-worker --frame-dir ...` command. Avoid writing Slurm/PBS
-scripts that duplicate backend chemistry logic unless you are debugging
-SayukiClus itself.
+Array mode generates one scheduler array task per frame. Each array task calls
+the hidden `sayukiclus run-worker --frame-dir ...` command. Avoid writing
+Slurm/PBS scripts that duplicate backend chemistry logic unless you are
+debugging SayukiClus itself.
+
+Pool mode uses one scheduler submission for the whole stage:
+
+```bash
+sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-mode pool --dry-run
+sayukiclus run --config sayuki.toml --scheduler slurm --scheduler-mode pool --scheduler-submit
+sayukiclus status gaussian-optfreq
+sayukiclus stop gaussian-optfreq --frame 12
+sayukiclus collect gaussian-optfreq
+```
+
+In pool mode, the generated Slurm/PBS script requests one allocation with
+`jobs * scheduler_cpus_per_task` CPUs and runs `sayukiclus run-pool`. The pool
+supervisor starts at most `jobs` frame workers at a time. Slurm/PBS cgroups or
+cpusets own actual core isolation on a shared cluster; SayukiClus does not try
+to lock physical cores from user space. It controls how many backend processes
+it starts inside the allocation, which prevents SayukiClus itself from
+oversubscribing the CPUs it requested.
+
+Frame cancellation is marker-based. `stop` writes a `cancel` file into the
+selected frame directory; a running backend is checked at a low shared-filesystem
+frequency, controlled by `SAYUKICLUS_CANCEL_POLL_SECONDS` and defaulting to 30
+seconds. This keeps status/stop responsive enough for stuck frames without
+hammering network storage. A frame that has not started yet is cancelled as
+soon as the worker opens it.
 
 Parallelism and CPU binding policy:
 
@@ -751,6 +786,9 @@ Parallelism and CPU binding policy:
 - Gaussian: `--gaussian-nprocshared` is used for scheduler CPU inference and OMP/MKL/OpenBLAS thread variables.
 - ORCA: `--orca-pal` is used for scheduler CPU inference; OMP/MKL/OpenBLAS thread variables default to `1` so each `%pal` rank does not spawn extra threaded work.
 - Explicit `--scheduler-cpus-per-task` errors when smaller than backend parallelism.
+- In pool mode, total requested CPUs are `jobs * scheduler_cpus_per_task`; set
+  `jobs` to the number of frames that may run at once, not the total number of
+  frames in the stage.
 
 ### xTB Options
 

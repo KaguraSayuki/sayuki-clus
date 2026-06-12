@@ -23,8 +23,13 @@ sayukiclus plan <stage>
 调度器阶段是异步的：
 
 ```text
-submit -> 调度器数组作业 -> 每帧 run-worker -> 状态文件 -> collect
+数组模式 -> 调度器数组作业 -> 每帧 run-worker -> 状态文件 -> collect
+池模式   -> 一个调度器任务 -> run-pool -> 帧 worker -> 状态文件 -> collect
 ```
+
+数组模式是默认值。共享集群上每次新提交都可能长时间排队时，池模式通常更适合
+Gaussian 或 ORCA 这类长阶段。池模式中，一个 Slurm/PBS 任务申请整个阶段的资
+源，SayukiClus 只在这个分配内启动配置允许数量的帧 worker。
 
 提交阶段：
 
@@ -40,6 +45,29 @@ sayukiclus status gaussian-optfreq
 ```
 
 `collect` 读取每帧状态并写出阶段输出构象集。它不会自己提交新的队列任务。
+
+## 观察和停止卡住的帧
+
+调度器任务仍在运行时，用状态命令查看：
+
+```bash
+sayukiclus status gaussian-optfreq
+```
+
+运行中的帧目录里会有心跳文件。如果某个后端优化震荡、难以收敛或明显卡住，只
+停止这个帧：
+
+```bash
+sayukiclus stop gaussian-optfreq --frame 123
+```
+
+停止命令（`stop`）写入取消标记，不提交新任务，也不删除队列任务。运行中的
+worker 会按低频共享文件系统检查来响应这个标记，默认间隔由
+`SAYUKICLUS_CANCEL_POLL_SECONDS` 控制，为 30 秒。尚未开始的帧会在池监督器轮
+到它时立即取消。
+
+停止单个帧不会丢掉已经成功的帧，也不会取消整个池分配。调度器任务退出后，先
+运行 `collect`；如果这些已取消或失败帧仍值得恢复，再只对它们运行 `retry`。
 
 ## 检查失败
 
@@ -82,6 +110,7 @@ sayukiclus collect gaussian-optfreq
 | 缺少输出构象集 | 调度器结束后是否运行了 `collect`？ |
 | 大量帧立刻失败 | 可执行程序缺失、`PATH` 错误或模板损坏。 |
 | 单个帧反复失败 | 检查该帧的 `run.log` 和原生输入。 |
+| 单个帧疑似卡住 | 用 `status` 查看，检查 `heartbeat.json` 和 `run.log`，然后运行 `stop STAGE --frame N`。 |
 | 能量缺失 | 后端输出中没有预期能量模式。 |
 | 几何缺失 | 后端没有写出配置指定的结果 XYZ。 |
 | 调度器任务运行了但没有帧状态 | 调度器脚本或 worker 路径错误。 |

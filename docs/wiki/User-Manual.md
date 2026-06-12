@@ -251,7 +251,7 @@ XYZ and evaluates each frame independently.
 `run` splits `traj.xyz` into independent frame directories. Each frame gets an
 `input.xyz`, a backend command, a `run.log`, a status file, and optionally a
 collected energy. Frame independence is what makes local parallelism,
-Slurm/PBS arrays, resume, retry, and append safe.
+Slurm/PBS array mode, Slurm/PBS pool mode, resume, retry, stop, and append safe.
 
 ### Isostat
 
@@ -379,6 +379,12 @@ After scheduler jobs:
 ```bash
 sayukiclus collect <stage>
 sayukiclus status <stage>
+```
+
+For a stuck running frame:
+
+```bash
+sayukiclus stop <stage> --frame 12
 ```
 
 For failed frames:

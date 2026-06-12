@@ -227,8 +227,8 @@ sayukiclus generate genmer \
 ### 逐帧计算
 
 逐帧计算命令（`run`）把 `traj.xyz` 拆成独立帧目录。每个帧都有 `input.xyz`、后
-端命令、`run.log`、状态文件和可选能量。帧独立性让本地并行、Slurm/PBS 数组作
-业、续跑、重试和追加收集成为可能。
+端命令、`run.log`、状态文件和可选能量。帧独立性让本地并行、Slurm/PBS 数组模
+式、Slurm/PBS 池模式、续跑、重试、停止帧和追加收集成为可能。
 
 ### Isostat
 
@@ -344,6 +344,12 @@ sayukiclus plan <stage>
 ```bash
 sayukiclus collect <stage>
 sayukiclus status <stage>
+```
+
+运行中的帧卡住时：
+
+```bash
+sayukiclus stop <stage> --frame 12
 ```
 
 失败帧：

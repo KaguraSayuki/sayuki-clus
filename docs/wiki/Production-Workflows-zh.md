@@ -73,11 +73,17 @@ sayukiclus final
 调度器阶段是异步的：
 
 ```text
-submit -> Slurm/PBS 数组作业 -> 每帧 run-worker -> 状态文件 -> collect
+数组模式 -> Slurm/PBS 数组作业 -> 每帧 run-worker -> 状态文件 -> collect
+池模式   -> 一个 Slurm/PBS 任务 -> run-pool -> 帧 worker -> 状态文件 -> collect
 ```
 
 生成的调度器脚本不应该包含后端化学逻辑。它只准备队列执行并调用
-`sayukiclus run-worker`；后端适配器仍负责创建输入、运行外部程序和解析输出。
+数组模式的 `sayukiclus run-worker`，或池模式的 `sayukiclus run-pool`；后端适
+配器仍负责创建输入、运行外部程序和解析输出。
+
+站点适合数组任务且调度很快时，用数组模式。希望整个阶段只提交一次调度器任务
+时，用池模式。池模式一次申请资源，最多启动配置允许数量的帧 worker，真实核心
+隔离仍由 Slurm/PBS 的正常资源分配机制负责。
 
 长阶段：
 
@@ -87,6 +93,14 @@ sayukiclus submit gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 sayukiclus status gaussian-optfreq
 ```
+
+如果某个正在运行的帧卡住：
+
+```bash
+sayukiclus stop gaussian-optfreq --frame 123
+```
+
+这个命令只给该帧写入取消标记，不取消整个调度器分配，也不提交替代任务。
 
 如果部分帧失败：
 

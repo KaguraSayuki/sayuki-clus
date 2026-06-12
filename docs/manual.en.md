@@ -142,11 +142,12 @@ production commands operate that state:
 | --- | --- |
 | `new` | Start from a known project shape instead of a long command. |
 | `check` | Fail early before spending queue time. |
-| `status` | Show what stages or failed frames exist. |
+| `status` | Show stages and frame status. |
 | `plan` | Convert configuration into a readable dry-run. |
 | `go` | Run a local stage after the plan looks right. |
 | `submit` | Hand a scheduler-backed stage to Slurm/PBS. |
 | `collect` | Gather scheduler results when external jobs finish. |
+| `stop` | Request cancellation for selected running or pending frames. |
 | `retry` | Recover only failed frames. |
 | `final` | Execute the standard free-energy cleanup chain. |
 
@@ -242,19 +243,35 @@ Slurm/PBS task resources. If a backend-native key conflicts with
 
 ### 3.4. Scheduler Model
 
-Scheduler scripts are not chemistry scripts. They prepare the queue job and
-call `sayukiclus run-worker`; the backend adapter still creates input files,
-runs the external program, and parses outputs.
+Scheduler scripts are not chemistry scripts. They prepare queue execution; the
+backend adapter still creates input files, runs the external program, and
+parses outputs.
 
 This design keeps resume, retry, and collect semantics consistent:
 
 ```text
-submit -> scheduler array -> run-worker per frame -> status files -> collect
+array mode: submit -> scheduler array -> run-worker per frame -> status files -> collect
+pool mode:  submit -> one scheduler allocation -> run-pool -> frame workers -> status files -> collect
 ```
 
+Array mode is the default and matches the traditional one-frame-per-array-task
+model. Pool mode submits one stage-level Slurm/PBS job and lets
+`sayukiclus run-pool` decide which frame to start next inside that allocation.
+This avoids paying scheduler queue latency for every Gaussian or ORCA frame
+when a shared cluster is busy.
+
+Core isolation is still the scheduler's job. Slurm/PBS should allocate the CPU
+set through its normal cgroup or cpuset mechanism; SayukiClus limits how many
+frame workers it starts inside that allocation and passes each frame's CPU
+budget to the backend adapter.
+
 The user-facing consequence is simple: after submitting a scheduler stage, run
-`collect` when the queue jobs finish. If only some frames failed, run `retry`
-and then `collect` again.
+`collect` when the queue job finishes. Use `status` to see running, pending,
+cancelled, lost, and failed frames. If a frame is stuck, `stop STAGE --frame N`
+writes a cancellation marker for that frame without cancelling the whole stage;
+the worker checks those markers at a low shared-filesystem frequency, defaulting
+to 30 seconds. If only some frames failed or were cancelled, run `retry` and
+then `collect` again.
 
 ## 4. Calculation Elements
 
@@ -739,6 +756,7 @@ native input file generated in the frame directory.
 | Missing executable or bad path | `sayukiclus check` |
 | Scheduler jobs finished but no output | `sayukiclus collect <stage>` |
 | Some frames failed | `sayukiclus status <stage>` |
+| One running frame is stuck | `sayukiclus stop <stage> --frame N` |
 | Need to rerun failed frames | `sayukiclus retry <stage>` |
 | Need backend details | read `.sayukiclus/.../frame_XXXXXX/run.log` |
 

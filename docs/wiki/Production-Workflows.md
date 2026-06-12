@@ -76,12 +76,20 @@ checking before writing the final cluster.
 Scheduler stages are asynchronous:
 
 ```text
-submit -> Slurm/PBS array -> run-worker per frame -> status files -> collect
+array mode -> Slurm/PBS array -> run-worker per frame -> status files -> collect
+pool mode  -> one Slurm/PBS job -> run-pool -> frame workers -> status files -> collect
 ```
 
 The generated scheduler script should not contain backend chemistry logic. It
-only prepares queue execution and calls `sayukiclus run-worker`; backend
-adapters still create inputs, run external programs, and parse outputs.
+only prepares queue execution and calls either `sayukiclus run-worker` in
+array mode or `sayukiclus run-pool` in pool mode; backend adapters still create
+inputs, run external programs, and parse outputs.
+
+Use array mode when your site likes array jobs and can schedule them quickly.
+Use pool mode when a whole stage should be one scheduler submission. Pool mode
+requests one allocation, starts at most the configured number of frame workers,
+and lets Slurm/PBS provide actual core isolation through its normal allocation
+mechanism.
 
 For long stages:
 
@@ -91,6 +99,15 @@ sayukiclus submit gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 sayukiclus status gaussian-optfreq
 ```
+
+If a running frame is stuck:
+
+```bash
+sayukiclus stop gaussian-optfreq --frame 123
+```
+
+The command writes a cancellation marker for that frame. It does not cancel the
+whole scheduler allocation and does not submit a replacement job.
 
 If some frames failed:
 

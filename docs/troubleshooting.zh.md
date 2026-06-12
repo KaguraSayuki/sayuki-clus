@@ -39,11 +39,24 @@ sayukiclus status <stage>
 sayukiclus collect <stage>
 ```
 
-再看 `.sayukiclus/` 下的 scheduler 工作目录。Slurm/PBS 生成的 array job 应该调
-用 `sayukiclus run-worker`；后端化学命令应该出现在 frame 日志里，而不是塞进
-scheduler 脚本。
+再看 `.sayukiclus/` 下的调度器工作目录。Slurm/PBS 数组模式应该调用
+`sayukiclus run-worker`，池模式应该调用 `sayukiclus run-pool`；后端化学命令
+应该出现在帧日志里，而不是塞进调度器脚本。
 
-## 有失败 frame
+## 运行中的帧卡住
+
+先看状态，然后只停止坏帧：
+
+```bash
+sayukiclus status <stage>
+sayukiclus stop <stage> --frame 12
+```
+
+停止命令（`stop`）写入帧本地取消标记。运行中的 worker 会低频检查它，默认间
+隔为 30 秒，避免频繁访问共享文件系统。池模式中，阶段分配里的其他帧可以继续
+运行。
+
+## 有失败帧
 
 使用：
 
@@ -53,7 +66,7 @@ sayukiclus retry <stage>
 sayukiclus collect <stage>
 ```
 
-如果 retry 仍失败，检查具体 frame：
+如果重试仍失败，检查具体帧：
 
 ```bash
 cat .sayukiclus/<stage-workdir>/frame_000001/run.log
@@ -69,11 +82,11 @@ cat .sayukiclus/<stage-workdir>/frame_000001/run.log
 
 ## Result XYZ Not Found
 
-frame 命令结束了，但没有写出配置的结果文件。
+帧命令结束了，但没有写出配置的结果文件。
 
 检查：
 
-- 失败 frame 目录里的 `run.log`；
+- 失败帧目录里的 `run.log`；
 - 后端默认结果名，例如 `xtbopt.xyz`、`orca.xyz`、`gaussian.xyz`、`mopac.xyz`、
   `ase.xyz`、`obabel.xyz`；
 - 自定义 `result` 或 `result_xyz` 设置。
