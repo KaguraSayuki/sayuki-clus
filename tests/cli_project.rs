@@ -4,6 +4,8 @@ use common::{bin, temp_dir};
 use std::fs;
 use std::process::Command;
 
+const WATER_XYZ: &str = "3\nwater\nO 0.0 0.0 0.0\nH 0.0 0.0 0.9\nH 0.8 0.0 -0.3\n";
+
 #[test]
 fn cli_project_init_writes_lab_gaussian_orca_project() {
     let dir = temp_dir("cli-project-init");
@@ -31,6 +33,7 @@ fn cli_project_init_writes_lab_gaussian_orca_project() {
         .join("templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp")
         .exists());
     assert!(project.join("templates/xtb-preopt.xcontrol").exists());
+    fs::write(project.join("input.xyz"), WATER_XYZ).unwrap();
 
     let dry_run = Command::new(bin())
         .current_dir(&project)
@@ -104,6 +107,7 @@ fn cli_project_init_writes_lab_quick_project() {
     assert!(!project
         .join("templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp")
         .exists());
+    fs::write(project.join("input.xyz"), WATER_XYZ).unwrap();
 
     let dry_run = Command::new(bin())
         .current_dir(&project)
