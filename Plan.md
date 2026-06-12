@@ -108,9 +108,9 @@ without turning SayukiClus into a full cheminformatics toolkit.
     bond was accepted or rejected.
   - [x] Emit no-torsion diagnostic errors and zero-frame reports when auto
     rotor rules reject every candidate.
-  - [ ] Improve aromatic-boundary, amide-like, conjugated-bridge, and
+  - [x] Improve aromatic-boundary, amide-like, conjugated-bridge, and
     metal-donor exclusions with explicit tests and comments.
-  - [ ] Keep current deterministic RNG and 1-based user labels stable.
+  - [x] Keep current deterministic RNG and 1-based user labels stable.
 - [ ] Strengthen `genmer` assembly controls.
   - [x] Add named placement presets for common host/guest, cluster, and
     surface-like starts.

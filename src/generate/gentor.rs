@@ -662,6 +662,16 @@ fn chemical_rotor_restriction_reason(
     left: usize,
     right: usize,
 ) -> Option<&'static str> {
+    // Chemical mode is a conservative guardrail over the simple graph rotor
+    // heuristic, not a SMARTS engine. The checks below intentionally reject
+    // central bonds that usually have partial multiple-bond, coordination, or
+    // aromatic-boundary character. Explicit `--torsion` entries remain the
+    // user's escape hatch when this lightweight chemistry is too conservative.
+    //
+    // Keep the order stable because the first matching reason becomes the
+    // user-visible report label. Short bonds and metal coordination are broad
+    // structural signals, so they run before more specific acyl/conjugation
+    // labels that would otherwise produce noisier diagnostics.
     if is_short_bond(frame, left, right) {
         return Some("short-bond");
     }
@@ -702,6 +712,11 @@ fn is_metal_adjacent_coordination_bond(
     left: usize,
     right: usize,
 ) -> bool {
+    // A ligand donor atom bound to a metal often makes the adjacent donor-C/P/S
+    // bond a poor blind rotor even when the tested central bond itself does
+    // not include the metal. This first-pass rule prevents auto torsion from
+    // tearing apart obvious coordination motifs; users can still force a
+    // chemically meaningful ligand torsion explicitly.
     is_metal_bound_donor_atom(frame, bonds, left) || is_metal_bound_donor_atom(frame, bonds, right)
 }
 
@@ -721,6 +736,11 @@ fn is_coordination_donor_atom(atom: &Atom) -> bool {
 }
 
 fn is_acyl_hetero_bond(frame: &Frame, bonds: &[HashSet<usize>], left: usize, right: usize) -> bool {
+    // Approximate amide/ester/thioester protection without a bond-order model:
+    // if a carbon is close enough to an oxygen to look like C=O, do not auto
+    // rotate its neighboring N/O/S bond. This catches the common partial
+    // double-bond case while leaving explicit torsions available for unusual
+    // chemistry.
     is_carbonyl_carbon_to_hetero(frame, bonds, left, right)
         || is_carbonyl_carbon_to_hetero(frame, bonds, right, left)
 }
@@ -751,6 +771,11 @@ fn is_conjugated_bridge(
     left: usize,
     right: usize,
 ) -> bool {
+    // Butadiene-like single bonds are inferred by asking whether both atoms on
+    // the central bond have a short pi-like neighbor outside the central bond.
+    // This is intentionally cheaper than aromaticity/bond-order assignment and
+    // prefers rejecting suspicious automatic rotors over creating many poor
+    // conjugation-breaking seeds.
     has_pi_neighbor(frame, bonds, left, right) && has_pi_neighbor(frame, bonds, right, left)
 }
 
@@ -764,6 +789,12 @@ fn is_aromatic_boundary_bond(
     left: usize,
     right: usize,
 ) -> bool {
+    // Aromatic-boundary protection is deliberately directional. It rejects an
+    // aromatic atom bonded to a hetero atom or another pi-capable substituent,
+    // but it keeps ordinary aryl-alkyl single bonds as useful conformer
+    // rotors. That boundary is important for user trust: anisole-like C-O and
+    // aryl-vinyl bonds are usually bad blind rotors, while ethylbenzene-like
+    // C-C bonds are often exactly what users expect gentor to vary.
     is_aromatic_boundary_direction(frame, bonds, left, right)
         || is_aromatic_boundary_direction(frame, bonds, right, left)
 }
@@ -783,6 +814,10 @@ fn is_aromatic_boundary_direction(
 }
 
 fn is_aromatic_ring_atom(frame: &Frame, bonds: &[HashSet<usize>], atom: usize) -> bool {
+    // This is a geometry-only aromatic-ring approximation. We look for a
+    // 5/6-membered pi-capable cycle with short pi-like edges, then fall back to
+    // a looser stretched-ring check below. The goal is stable rotor filtering
+    // for common hand-built structures, not complete aromatic perception.
     if !is_pi_capable_atom(&frame.atoms[atom]) {
         return false;
     }

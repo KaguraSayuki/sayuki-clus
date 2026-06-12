@@ -1,7 +1,8 @@
 mod common;
 
 use common::generate::{
-    amide_xyz, anisole_xyz, chain_xyz, collinear_xyz, five_atom_chain_xyz, metal_ligand_xyz,
+    amide_xyz, anisole_xyz, chain_xyz, collinear_xyz, conjugated_diene_xyz, ethylbenzene_xyz,
+    five_atom_chain_xyz, metal_ligand_xyz,
 };
 use common::{bin, temp_dir};
 use std::fs;
@@ -501,6 +502,109 @@ fn cli_generate_gentor_chemical_rotor_mode_skips_aromatic_hetero_bonds() {
     assert!(stdout.contains("Torsions:"));
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert!(traj.contains("gentor_rotor_mode=simple"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_gentor_chemical_rotor_mode_skips_conjugated_bridges() {
+    let dir = temp_dir("cli-generate-gentor-conjugated-bridge");
+    fs::write(dir.join("input.xyz"), conjugated_diene_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--auto-torsions",
+            "--rotor-mode",
+            "chemical",
+            "--count",
+            "1",
+            "--report",
+            "diene-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("found no torsions"));
+    assert!(stderr.contains("chemical-conjugated-bridge=1"));
+    let report = fs::read_to_string(dir.join("diene-report.txt")).unwrap();
+    assert!(report.contains(
+        "bond=2-3 elements=C-C status=rejected reason=chemical-conjugated-bridge torsion=-"
+    ));
+
+    let simple = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--auto-torsions",
+            "--rotor-mode",
+            "simple",
+            "--count",
+            "1",
+            "--angle-step",
+            "180",
+            "--collision-min-distance",
+            "0.0",
+        ])
+        .output()
+        .unwrap();
+    assert!(simple.status.success());
+    let stdout = String::from_utf8_lossy(&simple.stdout);
+    assert!(stdout.contains("Torsions: 1-2-3-4"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_gentor_chemical_rotor_mode_keeps_aryl_alkyl_bonds() {
+    let dir = temp_dir("cli-generate-gentor-aryl-alkyl");
+    fs::write(dir.join("input.xyz"), ethylbenzene_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "generate",
+            "gentor",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--auto-torsions",
+            "--rotor-mode",
+            "chemical",
+            "--count",
+            "1",
+            "--angle-step",
+            "180",
+            "--collision-min-distance",
+            "0.0",
+            "--report",
+            "ethylbenzene-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Rotor mode: chemical"));
+    assert!(stdout.contains("Torsions: 2-1-7-8"));
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("gentor_torsions='2-1-7-8'"));
+    assert!(traj.contains("gentor_rotor_mode=chemical"));
+    let report = fs::read_to_string(dir.join("ethylbenzene-report.txt")).unwrap();
+    assert!(
+        report.contains("bond=1-7 elements=C-C status=accepted reason=accepted torsion=2-1-7-8")
+    );
+    assert!(!report.contains("bond=1-7 elements=C-C status=rejected"));
     let _ = fs::remove_dir_all(dir);
 }
 
