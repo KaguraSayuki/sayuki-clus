@@ -51,8 +51,14 @@ cargo run -- --help
 ```bash
 sayukiclus new molecule-job
 cd molecule-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-100c.toml   # 设置 [sample].input = "molecule.gjf"
 ```
+
+第一个坐标文件可以是 XYZ 文件、标准 Gaussian/GaussView 的 `.gjf` 笛卡尔坐
+标输入，或含内联 `* xyz charge multiplicity` 坐标块的 ORCA `.inp` 文件。交
+互式 `check` 和 `plan` 也可以列出顶层候选坐标文件，并把选择写入任务文件的
+`input` 字段。
 
 生产前编辑原生程序输入：
 
@@ -88,7 +94,8 @@ sayukiclus final
 ```bash
 sayukiclus new --quick quick-job
 cd quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-xtb.toml   # 设置 [sample].input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
@@ -178,7 +185,7 @@ SayukiClus 使用稳定文件名，方便串联和检查阶段：
 
 | 文件 | 角色 |
 | --- | --- |
-| `input.xyz` | 采样或项目模板的单结构输入。 |
+| `input.xyz` | 采样或逐帧目录中的规范单结构工作文件；用户任务输入可以是 `.xyz`、`.gjf` 或内联 ORCA `.inp`。 |
 | `traj.xyz` | 逐帧 `run` 的候选结构。 |
 | `sampled.xyz` | `sample` 收集出的结构。 |
 | `isomers.xyz` | `run` 收集出的计算或优化构象集。 |
@@ -250,7 +257,9 @@ submit -> 调度器数组作业 -> 每帧 run-worker -> 状态文件 -> collect
 #### 4.1.1. `gentor`：扭转角种子
 
 扭转生成命令（`generate gentor`）适合构象差异主要来自扭转角的分子。它从一个
-XYZ 帧出发，围绕选择的中心键旋转生成候选构象。
+受支持的坐标帧出发，围绕选择的中心键旋转生成候选构象。输入可以是 XYZ 文件、
+Gaussian/GaussView 输入文件（`.gjf`），或含内联 `* xyz charge multiplicity`
+坐标块的 ORCA 输入文件（`.inp`）。
 
 核心思想是可控扭转角网格，而不是完整构象搜索。用户看到的扭转角使用一基原子
 编号，因为用户读写 XYZ 时也是这样；实现内部会在入口转换成零基索引，并在生成
@@ -276,7 +285,7 @@ XYZ 帧出发，围绕选择的中心键旋转生成候选构象。
 
 ```bash
 sayukiclus generate gentor \
-  -i input.xyz \
+  -i molecule.gjf \
   -o traj.xyz \
   --auto-torsions \
   --rotor-mode chemical \
@@ -315,7 +324,7 @@ sayukiclus generate gentor \
 
 算法过程：
 
-1. 读取一个或多个单帧片段 XYZ。
+1. 读取一个或多个单帧片段文件，可以是 XYZ、Gaussian/GaussView，或内联 ORCA 输入格式。
 2. 按副本数（`--copies`）展开每种片段。
 3. 用固定片段选项（`--fixed-fragment` 或 `--fixed-fragments`）固定主体、表面
    或骨架。
@@ -549,7 +558,8 @@ MAPLE 是命令行适配器，支持单点、优化和频率任务。过渡态�
 ```bash
 sayukiclus new --quick quick-job
 cd quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR tasks/quick.toml       # 设置 input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
@@ -569,7 +579,8 @@ outputs/cluster.crest-pop5.xyz
 ```bash
 sayukiclus new molecule-job
 cd molecule-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR stages/00-crest.toml   # 设置 input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest
 sayukiclus go crest

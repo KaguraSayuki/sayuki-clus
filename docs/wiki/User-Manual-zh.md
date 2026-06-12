@@ -36,7 +36,8 @@ sayukiclus --version
 ```bash
 sayukiclus new molecule-job
 cd molecule-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR stages/00-crest.toml   # 设置 input = "molecule.gjf"
 sayukiclus check
 sayukiclus status
 sayukiclus plan crest
@@ -59,11 +60,20 @@ sayukiclus final
 ```bash
 sayukiclus new --quick quick-job
 cd quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR tasks/quick.toml       # 设置 input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
 ```
+
+初始坐标输入可以是 XYZ 文件、Gaussian/GaussView 输入文件（`.gjf`），或含内联
+`* xyz charge multiplicity` 坐标块的 ORCA 输入文件（`.inp`）。配置优先命令，
+例如检查（`check`）、计划（`plan`）、执行（`go`）、带配置文件的工作流
+（`workflow --config`），以及带配置文件的运行、采样和生成命令（`run`、`sample`、
+`generate --config`），也可以在当前任务目录顶层寻找候选坐标文件，并把选择的
+输入路径写回任务 TOML。后端工作目录里仍会得到规范化的 `input.xyz`，因此外部
+程序和调度器不需要分别处理不同输入格式。
 
 ## 2. 设计理念
 
@@ -105,7 +115,7 @@ SayukiClus 负责：
 
 | 文件 | 角色 |
 | --- | --- |
-| `input.xyz` | 采样或生成项目的单结构输入。 |
+| `input.xyz` | 生成任务内部使用的规范化工作文件名；用户任务输入可以是 `.xyz`、`.gjf`，或内联 ORCA `.inp`。 |
 | `traj.xyz` | 逐帧计算的候选结构。 |
 | `sampled.xyz` | 采样收集出的构象集。 |
 | `isomers.xyz` | 优化或计算后的构象集。 |
@@ -140,7 +150,7 @@ xTB、CREST、ORCA、Gaussian、MAPLE、ASE 或其他后端阶段判断。
 
 ```bash
 sayukiclus generate gentor \
-  -i input.xyz \
+  -i molecule.gjf \
   -o traj.xyz \
   --auto-torsions \
   --rotor-mode chemical \
@@ -162,7 +172,7 @@ sayukiclus generate gentor \
 
 片段装配命令（`generate genmer`）把刚性片段装配成团簇或主客体起始结构。算法是：
 
-1. 读取单帧片段 XYZ。
+1. 读取一个或多个单帧片段文件，可以是 XYZ、Gaussian/GaussView，或内联 ORCA 输入格式。
 2. 按副本数（`--copies`）展开片段类型。
 3. 固定选中的主体、表面或骨架。
 4. 用确定性随机刚体旋转和平移放置非固定片段。

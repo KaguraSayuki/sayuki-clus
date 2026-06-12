@@ -15,7 +15,8 @@
 ```bash
 cp -R examples/lab-production my-job
 cd my-job
-cp /path/to/your/input.xyz input.xyz
+cp /path/to/your/molecule.gjf .
+$EDITOR 00-crest-100c.toml   # 设置 [sample].input = "molecule.gjf"
 
 # 必看：按你的体系确认 Gaussian 模板；多巴胺默认模板不用改基组分组。
 $EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
@@ -48,6 +49,10 @@ Slurm 包一层，可以用 `srun -c 96 bash run-fast.sh crest` 或把 `[crest].
 
 注意事项：
 
+- 初始坐标文件可以是 XYZ、Gaussian/GaussView 输入文件(`.gjf`)，或含内联
+  `* xyz charge multiplicity` 坐标块的 ORCA 输入文件(`.inp`)。如果你没有手
+  动改 `00-crest-100c.toml`，交互式 `sayukiclus check` 或 `sayukiclus plan
+  crest` 会列出顶层候选坐标文件并写回 `[sample].input`。
 - 这套示例故意让 SayukiClus 只管流程、路径、资源和收集，让 CREST/xTB/Gaussian/
   ORCA 尽量读自己的原生输入文件。CREST 3 细节在
   `templates/crest-imtd-gc-100c.toml`；如果你另设 xTB 预优化阶段，可用

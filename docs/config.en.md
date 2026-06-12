@@ -63,6 +63,38 @@ templates.
 | `[thermo]` | Reads frequency logs, imports tables, combines energies, or writes ensemble summaries. |
 | Backend sections | Program-specific shortcuts and native template references. |
 
+## Initial Coordinate Inputs
+
+The first structure in a project does not have to be renamed to `input.xyz`.
+For initial structure stages, set the relevant task field:
+
+```toml
+[sample]
+input = "molecule.gjf"
+
+[run]
+input = "traj.xyz"
+
+[gentor]
+input = "seed.inp"
+```
+
+Supported initial coordinate formats are XYZ, standard Gaussian/GaussView
+`.gjf` Cartesian coordinate blocks, and ORCA `.inp` files with inline
+`* xyz charge multiplicity` blocks. ORCA `xyzfile` inputs point at another file;
+use the referenced XYZ directly or replace the block with inline coordinates.
+
+This import layer is only for starting structures and generator fragments.
+`isostat`, `thermo`, and staged intermediate files still consume SayukiClus XYZ
+outputs because they rely on frame comments, energy labels, and provenance
+metadata.
+
+When a config-first command sees a missing template default such as
+`input.xyz`, an interactive terminal can choose from top-level
+`.xyz`/`.gjf`/`.inp` files beside the task file and write the chosen `input`
+value into TOML. Non-interactive runs print the suggested TOML line instead of
+guessing.
+
 ## Minimal Single-Task Example
 
 ```toml

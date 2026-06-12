@@ -11,11 +11,18 @@ Use this when you want a cheap first conformer set.
 ```bash
 sayukiclus new --quick quick-job
 cd quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-xtb.toml   # set [sample].input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
 ```
+
+Initial coordinate inputs may be `.xyz`, standard Gaussian/GaussView `.gjf`
+Cartesian inputs, or ORCA `.inp` files with inline `* xyz charge multiplicity`
+blocks. If the default `input.xyz` is missing, interactive `check`, `plan`, and
+`go` can offer top-level coordinate candidates and write the selected
+`[sample].input` value into the task file.
 
 Check:
 
@@ -41,7 +48,8 @@ Use this for the default production route:
 ```bash
 sayukiclus new molecule-job
 cd molecule-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-100c.toml   # set [sample].input = "molecule.gjf"
 $EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
 $EDITOR templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
 sayukiclus check

@@ -21,7 +21,9 @@ Gaussian、MAPLE、ASE 或其他后端。
 ## `gentor`：扭转角种子
 
 扭转生成命令（`generate gentor`）适合构象差异主要来自扭转角的分子。它从一个
-XYZ 帧开始，围绕选定中心键旋转。
+受支持的坐标帧开始，围绕选定中心键旋转。输入可以是 XYZ 文件、Gaussian/GaussView
+输入文件（`.gjf`），或含内联 `* xyz charge multiplicity` 坐标块的 ORCA 输入文
+件（`.inp`）。
 
 算法：
 
@@ -39,7 +41,7 @@ XYZ 帧开始，围绕选定中心键旋转。
 
 ```bash
 sayukiclus generate gentor \
-  -i input.xyz \
+  -i molecule.gjf \
   -o traj.xyz \
   --auto-torsions \
   --rotor-mode chemical \
@@ -76,7 +78,7 @@ chemical`）。
 
 算法：
 
-1. 读取一个或多个单帧片段 XYZ。
+1. 读取一个或多个单帧片段文件，可以是 XYZ、Gaussian/GaussView，或内联 ORCA 输入格式。
 2. 按副本数展开片段类型。
 3. 保持选定主体或骨架固定。
 4. 从原点、显式中心或固定主体质心选择放置中心。
@@ -91,7 +93,7 @@ chemical`）。
 ```bash
 sayukiclus generate genmer \
   --fragment host.xyz \
-  --fragment guest.xyz \
+  --fragment guest.gjf \
   --copies 1,4 \
   --fixed-fragment 1 \
   --box-size 12 \

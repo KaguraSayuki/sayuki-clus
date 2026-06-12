@@ -10,11 +10,17 @@
 ```bash
 sayukiclus new --quick quick-job
 cd quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-xtb.toml   # 设置 [sample].input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
 ```
+
+初始坐标输入可以是 XYZ 文件、Gaussian/GaussView 输入文件(`.gjf`)，或含内联
+`* xyz charge multiplicity` 坐标块的 ORCA 输入文件(`.inp`)。如果默认的
+`input.xyz` 不存在，交互式 `check`、`plan` 和 `go` 会列出顶层候选坐标文件，
+并把选择结果写入任务文件中的 `[sample].input`。
 
 检查：
 
@@ -40,7 +46,8 @@ sayukiclus go crest-xtb
 ```bash
 sayukiclus new molecule-job
 cd molecule-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-100c.toml   # 设置 [sample].input = "molecule.gjf"
 $EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
 $EDITOR templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp
 sayukiclus check

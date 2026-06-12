@@ -7,7 +7,8 @@
 ```bash
 cp -R examples/lab-quick my-quick-job
 cd my-quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-xtb.toml   # 设置 [sample].input = "molecule.gjf"
 
 $EDITOR templates/crest-imtd-gc-100c.toml
 $EDITOR 00-crest-xtb.toml
@@ -15,6 +16,11 @@ $EDITOR 00-crest-xtb.toml
 bash run-quick.sh dry-run
 bash run-quick.sh run
 ```
+
+初始坐标文件可以是 XYZ、Gaussian/GaussView 输入文件(`.gjf`)，或含内联
+`* xyz charge multiplicity` 坐标块的 ORCA 输入文件(`.inp`)。如果你没有手动
+修改 `00-crest-xtb.toml`，交互式 `sayukiclus check` 或 `sayukiclus plan
+crest-xtb` 会列出顶层候选坐标文件并写回 `[sample].input`。
 
 结果：
 

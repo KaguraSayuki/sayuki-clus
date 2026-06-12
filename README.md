@@ -40,7 +40,20 @@ sayukiclus new dopamine-job
 cd dopamine-job
 ```
 
-Put `input.xyz` in that directory, then run the production loop:
+Put a starting coordinate file in that directory. SayukiClus accepts XYZ,
+standard Gaussian/GaussView `.gjf` Cartesian blocks, and ORCA `.inp` files with
+inline `* xyz charge multiplicity` coordinates. If the file is not already the
+template default `input.xyz`, set the first stage input, for example:
+
+```toml
+[sample]
+input = "dopamine.gjf"
+```
+
+When `check`, `plan`, or `go` runs in an interactive terminal and the default
+input is missing, SayukiClus can offer a numbered list of top-level
+`.xyz`/`.gjf`/`.inp` coordinate files, write the selected value into the task
+TOML, and continue. Then run the production loop:
 
 ```bash
 sayukiclus check
@@ -183,11 +196,13 @@ Development, testing, and building-block commands:
   aliases.
 - `recipe`: list and write named multi-stage workflow recipes.
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
-- `generate`: write initial `traj.xyz` structures; `generate gentor` supports
+- `generate`: write initial `traj.xyz` structures from `.xyz`, `.gjf`, or
+  inline ORCA `.inp` coordinate inputs; `generate gentor` supports
   explicit or auto-detected torsion lists, fixed seeds, collision filtering,
   optional chemical rotor filtering, optional distance-fingerprint duplicate
   filtering, and reports; `generate genmer` assembles first cluster/multimer
-  seeds from fragment XYZ files with fixed seed replay and collision filtering.
+  seeds from fragment coordinate files with fixed seed replay and collision
+  filtering.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and

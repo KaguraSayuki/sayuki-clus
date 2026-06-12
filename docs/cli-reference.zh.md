@@ -11,6 +11,14 @@ wrapper 和实现检查。
 
 - `--config <PATH>` 会先读取 `sayuki.toml`，然后再应用 CLI 参数；CLI 总是覆盖
   配置。
+- `run`、`sample`、`generate gentor` 和 `generate genmer` 片段的初始结构输入
+  可以是 XYZ 文件、标准 Gaussian/GaussView 笛卡尔坐标输入文件(`.gjf`)，或含
+  内联 `* xyz charge multiplicity` 坐标块的 ORCA 输入文件(`.inp`)。
+  `isostat` 和 `thermo` 仍然是基于 XYZ 产物的后处理命令。
+- 配置优先入口可以帮助补齐缺失的初始输入。如果 `[run].input`、
+  `[sample].input` 或 `[gentor].input` 缺失，或仍指向不存在的模板默认文件，
+  交互式终端会列出顶层 `.xyz`、`.gjf`、`.inp` 候选文件，并把选择写回任务
+  TOML。非交互运行会打印准确的 `[section].input = "..."` 建议。
 - 主输入/输出路径可以是相对路径或绝对路径。`--gaussian-input-name` 这类 frame
   内生成文件名必须是相对路径，且不能包含 `..`。
 - 工作目录默认在当前目录下的 `.sayukiclus/run-*` 或 `.sayukiclus/sample-*`，
@@ -57,12 +65,12 @@ wrapper 和实现检查。
 | `init` | 写入起始任务文件 | template 名 | `sayuki.toml` | 想从配置模板开始，而不是手写长 CLI 命令。 |
 | `recipe` | 列出或写入命名配方 | recipe 名 | 阶段 TOML | 想使用带阶段命名的起始流程，例如 xTB 预优化或 CREST 采样。 |
 | `script` | 写入 Linux/POSIX wrapper 脚本 | 任务文件 | shell 脚本 | 想把 `workflow --config` 固定成一个项目命令。 |
-| `generate` | 生成初始结构 | `input.xyz` | `traj.xyz` | 想在 `run` 前得到可复现的 Molclus `gentor` 风格初始构象。 |
+| `generate` | 生成初始结构 | `.xyz`、`.gjf` 或内联 `.inp` | `traj.xyz` | 想在 `run` 前得到可复现的 Molclus `gentor` 风格初始构象。 |
 | `isostat` | 对构象集合聚类、排序、筛选 | `isomers.xyz` | `cluster.xyz` | 已经有优化或采样后的 multi-frame XYZ。 |
 | `thermo` | 写回热化学标签 | ORCA/Gaussian 频率 XYZ/log | `isomers.free-energy.xyz` | 需要内置的第一版 Shermo-like RRHO/qRRHO 自由能回写。 |
 | `run` | 对每个 XYZ frame 跑一次外部程序 | `traj.xyz` | `isomers.xyz` | 逐帧调用 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE 或自定义命令。 |
-| `sample` | 调用一个采样引擎 | `input.xyz` | `sampled.xyz` | 调用 CREST 采样，或用 ASE-MD 脚本生成构象。 |
-| `workflow` | source stage 加 `isostat` | `traj.xyz` 或 `input.xyz` | `cluster.xyz` | 一条命令完成 `run -> isostat` 或 `sample -> isostat`。 |
+| `sample` | 调用一个采样引擎 | `.xyz`、`.gjf` 或内联 `.inp` | `sampled.xyz` | 调用 CREST 采样，或用 ASE-MD 脚本生成构象。 |
+| `workflow` | source stage 加 `isostat` | `traj.xyz`、`.gjf`、`.inp` 或下游 XYZ | `cluster.xyz` | 一条命令完成 `run -> isostat` 或 `sample -> isostat`。 |
 | `inspect` | 查看之前的 frame jobs | `.sayukiclus` | 终端表格 | 想知道哪些 frame 成功、失败或被复用。 |
 | `doctor` | 检查环境和计划命令 | config/input | 终端表格 | 测试、调试，或需要 `check` 背后的低层检查器。 |
 
@@ -129,7 +137,9 @@ sayukiclus project init --print
 | `--force` | false | 覆盖已生成文件。 | 只在确认本地修改不需要保留后使用。 |
 | `--print`, `--stdout` | false | 只打印 `sayuki.project.toml`，不写文件。 | 预览项目索引。 |
 
-生成后先进入目录、放入 `input.xyz`，再审核第一阶段：
+生成后先进入目录、放入初始坐标文件，再审核第一阶段。如果文件不叫
+`input.xyz`，请在第一阶段 TOML 中设置 `[sample].input`，或让交互式
+`check`/`plan` 帮你写入：
 
 ```bash
 cd dopamine-job
@@ -327,7 +337,7 @@ sayukiclus generate gentor \
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 先加载 `[generate]` 和 `[gentor]` 配置，再用 CLI 覆盖。 | 把 generator 作为项目 stage 或可复现任务文件。 |
-| `-i`, `--input <PATH>` | `input.xyz` | 单帧起始结构。 | 使用原子顺序已经整理好的大致合理 3D 结构。 |
+| `-i`, `--input <PATH>` | `input.xyz` | 单帧起始结构；接受 `.xyz`、`.gjf` 和内联 ORCA `.inp`。 | 使用原子顺序已经整理好的大致合理 3D 结构。 |
 | `-o`, `--output <PATH>` | `traj.xyz` | 生成的 multi-frame XYZ。 | 交给 `run`、xTB 预筛或其他 workflow 阶段。 |
 | `--torsion <A-B-C-D>`, `--torsions` | 未设置 `--auto-torsions` 时必填 | 显式 1-based torsion；可重复，也可传逗号分隔列表。 | 从 Molclus/gentor 教程或自己的化学判断列出关键转子。 |
 | `--auto-torsions`, `--auto`, `--detect-torsions` | false | 从输入几何自动识别简单非环 rotatable bond，并追加到显式 torsion 列表后。 | 快速生成种子时使用；正式生产前检查 report。 |
@@ -859,7 +869,7 @@ sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 保存 CREST 或 ASE 采样默认值。 |
-| `-i`, `--input <PATH>` | `input.xyz` | 输入 XYZ，会复制到 workdir 中并命名为 `input.xyz`。 | 单个起始结构采样。 |
+| `-i`, `--input <PATH>` | `input.xyz` | 起始结构；接受 `.xyz`、`.gjf` 和内联 ORCA `.inp`，随后在采样 workdir 中写成规范 `input.xyz`。 | 单个起始结构采样。 |
 | `-o`, `--output <PATH>` | `sampled.xyz` | 收集后的采样集合。 | 后续交给 `isostat`。 |
 | `--engine <ENGINE>` | `crest` | 采样引擎；可选值：`crest`、`ase-md`；ASE 别名包括 `ase`, `ase-sample`, `ase-sampling`。 | CREST 做成熟 iMTD-GC 风格采样；ASE-MD 做自定义 MLFF/MD。 |
 | `--sample-stride <N>`, `--trajectory-stride`, `--stride` | `1` | 保留第一帧，然后每 N 帧保留一帧。 | MD 轨迹很密时，进入 `isostat` 前先抽帧。 |
@@ -936,7 +946,7 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 | --- | --- | --- | --- |
 | `--config <PATH>` | 无 | 先加载配置，再用 CLI 覆盖。 | 可复用生产流程建议用配置。 |
 | `--source <SOURCE>` | `run` | source stage；可选值：`run`、`sample`、`thermo`、`isostat`；别名包括 `runner`, `frames`, `sampling`, `crest`, `shermo`, `free-energy`, `cluster`, `sort`。 | 逐帧优化用 `run`，CREST/ASE-MD 采样用 `sample`，RRHO/qRRHO 回写用 `thermo`，纯后处理用 `isostat`。 |
-| `-i`, `--input <PATH>` | run 为 `traj.xyz`，sample 为 `input.xyz`，thermo 为 `outputs/isomers.orca-freq.xyz`，isostat 为 `isomers.xyz` | source 输入 XYZ。 | 不改后处理参数即可切换 source。 |
+| `-i`, `--input <PATH>` | run 为 `traj.xyz`，sample 为 `input.xyz`，thermo 为 `outputs/isomers.orca-freq.xyz`，isostat 为 `isomers.xyz` | source 输入；初始 `run`/`sample` source 接受 `.xyz`、`.gjf` 和内联 ORCA `.inp`，`thermo`/`isostat` 消费 XYZ 产物。 | 不改后处理参数即可切换 source。 |
 | `-o`, `--output <PATH>` | `cluster.xyz` | 最终聚类输出，不是中间集合。 | 正式结果文件。 |
 | `--report <PATH>`, `--report-output <PATH>` | 无 | 写 `isostat` 报告。 | 正式工作流建议开启。 |
 | `--isomers-output <PATH>` | run 为 `isomers.xyz`；thermo 为 `outputs/isomers.free-energy.xyz` | `--source run` 或 `--source thermo` 的中间输出。 | 保留优化后结构，或保留写回自由能标签的结构。 |

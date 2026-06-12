@@ -11,12 +11,11 @@ This file is the current decision source for active development after
 Prepare the codebase for maintainable post-alpha development while keeping the
 config-first workflow approachable for new users.
 
-The large internal refactor is complete. The immediate priority is now product
-UX cleanup before `v0.4.0-alpha.2`: make production commands short and
-memorable, separate user-facing production flows from development/testing
-building blocks, make TOML field names feel like task language rather than
-internal structs, and rewrite the documentation around quick starts and feature
-logic.
+The large internal refactor and first documentation rewrite are complete. The
+immediate priority is now post-alpha product UX cleanup: keep the config-first
+workflow approachable, remove unnecessary filename assumptions, and continue
+making TOML task files read like user-facing workflow descriptions rather than
+internal structs.
 
 ## Refactor Rules
 
@@ -200,6 +199,29 @@ while keeping low-level commands available for tests, wrappers, and debugging.
 - [ ] Add config parser tests for any new user-facing TOML aliases, especially
   where `[resources]`, stage inputs/outputs, scheduler settings, and backend
   options overlap.
+
+## Phase U4: Flexible Initial Coordinate Inputs
+
+Goal: let users start from common modelling-program coordinate files without
+renaming everything to `input.xyz`.
+
+- [x] Add a coordinate input importer for `.xyz`, standard Gaussian/GaussView
+  `.gjf` Cartesian blocks, and ORCA `.inp` inline `* xyz charge multiplicity`
+  blocks.
+- [x] Route initial structure readers through the importer for `run`, `sample`,
+  `generate gentor`, and `generate genmer` fragments while keeping `isostat`
+  and `thermo` XYZ-only.
+- [x] Keep external-program work directories canonical: samplers and frame jobs
+  still receive `input.xyz` after import.
+- [x] Add config-first input discovery for project stages, production commands,
+  and `--config` workflows. Non-interactive runs now explain which
+  `[section].input` value to set; interactive terminals can select a candidate
+  and have the task TOML updated immediately.
+- [x] Keep candidate discovery conservative: only top-level `.xyz`, `.gjf`, and
+  `.inp` files beside the active task/project file are considered, and files
+  must parse as coordinates.
+- [x] Add parser, TOML write-back, and CLI regression tests for the new input
+  path behavior.
 
 ## Phase U3: Documentation Rewrite And GitHub Wiki
 

@@ -12,6 +12,16 @@ tests, debugging, wrappers, and implementation checks.
 ## General Rules
 
 - `--config <PATH>` loads `sayuki.toml` first. CLI options override config.
+- Initial structure inputs for `run`, `sample`, `generate gentor`, and
+  `generate genmer` fragments may be `.xyz`, standard Gaussian/GaussView
+  `.gjf` Cartesian inputs, or ORCA `.inp` files with inline `* xyz charge
+  multiplicity` coordinate blocks. `isostat` and `thermo` remain XYZ-based
+  post-processing commands.
+- Config-first entry points can help fill missing initial inputs. If
+  `[run].input`, `[sample].input`, or `[gentor].input` is missing or still
+  points at a missing template default, an interactive terminal can choose a
+  top-level `.xyz`/`.gjf`/`.inp` candidate and write it back to the task TOML.
+  Non-TTY runs print the exact `[section].input = "..."` suggestion instead.
 - Main paths may be relative or absolute. Frame-local generated filenames such
   as `--gaussian-input-name` must be relative and must not contain `..`.
 - Work directories default to `.sayukiclus/run-*` or `.sayukiclus/sample-*`
@@ -60,12 +70,12 @@ Development, testing, and building-block commands:
 | `init` | Write a starter task file | template name | `sayuki.toml` | You want to start from config-first templates instead of a long CLI command. |
 | `recipe` | List or write named recipes | recipe name | stage TOML | You want a named multi-stage starting point such as xTB preoptimization or CREST sampling. |
 | `script` | Write Linux/POSIX wrapper scripts | task file | shell script | You want a repeatable project command around `workflow --config`. |
-| `generate` | Generate initial structures | `input.xyz` | `traj.xyz` | You want reproducible Molclus `gentor`-style starting conformers before `run`. |
+| `generate` | Generate initial structures | `.xyz`, `.gjf`, or inline `.inp` | `traj.xyz` | You want reproducible Molclus `gentor`-style starting conformers before `run`. |
 | `isostat` | Cluster and sort an ensemble | `isomers.xyz` | `cluster.xyz` | You already have optimized or sampled structures. |
 | `thermo` | Write thermochemistry labels | ORCA/Gaussian frequency XYZ/logs, external tables, or SP+correction XYZ files | `isomers.free-energy.xyz` | You want built-in RRHO/qRRHO write-back, table import, or high-level SP plus frequency-correction combination. |
 | `run` | Run one job per XYZ frame | `traj.xyz` | `isomers.xyz` | You need xTB, ORCA, Gaussian, MOPAC, Open Babel, ASE, or a custom command per frame. |
-| `sample` | Run one sampling engine | `input.xyz` | `sampled.xyz` | You want CREST conformers/rotamers or an ASE-MD sampling script. |
-| `workflow` | Source stage plus `isostat` | `traj.xyz` or `input.xyz` | `cluster.xyz` | You want one command for `run -> isostat` or `sample -> isostat`. |
+| `sample` | Run one sampling engine | `.xyz`, `.gjf`, or inline `.inp` | `sampled.xyz` | You want CREST conformers/rotamers or an ASE-MD sampling script. |
+| `workflow` | Source stage plus `isostat` | `traj.xyz`, `.gjf`, `.inp`, or downstream XYZ | `cluster.xyz` | You want one command for `run -> isostat` or `sample -> isostat`. |
 | `inspect` | Summarize prior frame jobs | `.sayukiclus` | terminal table | You need to see which frames failed or were reused. |
 | `doctor` | Check environment and planned commands | config/input paths | terminal table | You are testing, debugging, or need the lower-level checker behind `check`. |
 
@@ -136,8 +146,10 @@ Write options:
 | `--force` | false | Overwrite generated files. | Use only after reviewing local edits. |
 | `--print`, `--stdout` | false | Print only `sayuki.project.toml` instead of writing files. | Preview the project index. |
 
-After generation, enter the directory, add `input.xyz`, and review the first
-stage:
+After generation, enter the directory, add an initial coordinate file, and
+review the first stage. If the file is not named `input.xyz`, set
+`[sample].input` in the first stage TOML or let an interactive `check`/`plan`
+write it for you:
 
 ```bash
 cd dopamine-job
@@ -347,7 +359,7 @@ it is not a replacement for the final `isostat` energy/RMSD clustering step.
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load `[generate]` and `[gentor]` before CLI overrides. | Use the generator as a project stage or reproducible task file. |
-| `-i`, `--input <PATH>` | `input.xyz` | Single-frame starting structure. | Use a roughly reasonable 3D structure with the atom order you want to preserve. |
+| `-i`, `--input <PATH>` | `input.xyz` | Single-frame starting structure; accepts `.xyz`, `.gjf`, and inline ORCA `.inp`. | Use a roughly reasonable 3D structure with the atom order you want to preserve. |
 | `-o`, `--output <PATH>` | `traj.xyz` | Generated multi-frame XYZ. | Feed this into `run`, xTB prescreening, or another workflow stage. |
 | `--torsion <A-B-C-D>`, `--torsions` | required unless `--auto-torsions` is set | Explicit 1-based torsion. Repeat the flag or pass comma-separated entries. | Start with known rotors from a Molclus/gentor tutorial or your own chemical judgment. |
 | `--auto-torsions`, `--auto`, `--detect-torsions` | false | Detect simple non-ring rotatable bonds from the input geometry and append them to any explicit torsions. | Useful for quick seeds; inspect the report before production. |
@@ -925,7 +937,7 @@ temporary sampling controls.
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config before CLI overrides. | Store CREST or ASE sampling defaults. |
-| `-i`, `--input <PATH>` | `input.xyz` | Input XYZ copied into the sample workdir as `input.xyz`. | Use one starting structure for CREST or ASE-MD sampling. |
+| `-i`, `--input <PATH>` | `input.xyz` | Starting structure; accepts `.xyz`, `.gjf`, and inline ORCA `.inp`, then writes canonical `input.xyz` inside the sample workdir. | Use one starting structure for CREST or ASE-MD sampling. |
 | `-o`, `--output <PATH>` | `sampled.xyz` | Collected sampled ensemble. | Feed this into `isostat` or `workflow`. |
 | `--engine <ENGINE>` | `crest` | Sampling engine. Accepted values: `crest`, `ase-md`. Aliases for ASE include `ase`, `ase-sample`, `ase-sampling`. | Use CREST for established iMTD-GC style sampling; ASE-MD for custom MLFF/MD scripts. |
 | `--sample-stride <N>`, `--trajectory-stride`, `--stride` | `1` | Keep the first collected frame and then every Nth frame. | Thin dense MD trajectories before `isostat`. |
@@ -1003,7 +1015,7 @@ output, or resource overrides.
 | --- | --- | --- | --- |
 | `--config <PATH>` | none | Load config before CLI overrides. | Preferred for repeatable production runs. |
 | `--source <SOURCE>` | `run` | Select source stage. Accepted values: `run`, `sample`, `thermo`, `isostat`. Aliases include `runner`, `frames`, `sampling`, `crest`, `shermo`, `free-energy`, `cluster`, `sort`. | Use `run` for per-frame optimizers; `sample` for CREST/ASE-MD; `thermo` for RRHO/qRRHO write-back; `isostat` for pure post-processing. |
-| `-i`, `--input <PATH>` | `traj.xyz` for `run`, `input.xyz` for `sample`, `outputs/isomers.orca-freq.xyz` for `thermo`, `isomers.xyz` for `isostat` | Source input XYZ. | One command can switch source without changing downstream isostat options. |
+| `-i`, `--input <PATH>` | `traj.xyz` for `run`, `input.xyz` for `sample`, `outputs/isomers.orca-freq.xyz` for `thermo`, `isomers.xyz` for `isostat` | Source input; initial `run`/`sample` sources accept `.xyz`, `.gjf`, and inline ORCA `.inp`, while `thermo`/`isostat` consume XYZ outputs. | One command can switch source without changing downstream isostat options. |
 | `-o`, `--output <PATH>` | `cluster.xyz` | Final clustered XYZ. | This is not the intermediate ensemble. |
 | `--report <PATH>`, `--report-output <PATH>` | none | Write isostat report. | Recommended for production workflows. |
 | `--isomers-output <PATH>` | `isomers.xyz` for `run`; `outputs/isomers.free-energy.xyz` for `thermo` | Intermediate output for `--source run` or `--source thermo`. | Keep optimized structures or free-energy-labelled structures for later stages. |

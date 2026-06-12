@@ -61,6 +61,34 @@ summary = "Gaussian optfreq for selected conformers"
 | `[thermo]` | 读取频率日志、导入表格、组合能量或写 ensemble summary。 |
 | 后端 section | 程序快捷设置和原生模板引用。 |
 
+## 初始坐标输入
+
+项目的第一个结构不必改名为 `input.xyz`。对于初始结构阶段，在对应任务字段中
+指定即可：
+
+```toml
+[sample]
+input = "molecule.gjf"
+
+[run]
+input = "traj.xyz"
+
+[gentor]
+input = "seed.inp"
+```
+
+支持的初始坐标格式包括 XYZ、标准 Gaussian/GaussView 的 `.gjf` 笛卡尔坐标块，
+以及含内联 `* xyz charge multiplicity` 坐标块的 ORCA `.inp` 文件。ORCA 的
+`xyzfile` 输入只是引用另一个文件；请直接使用被引用的 XYZ，或把坐标改成内联
+块。
+
+这层导入只服务起始结构和生成器片段。`isostat`、`thermo` 和阶段中间文件仍然
+消费 SayukiClus 写出的 XYZ，因为它们依赖 frame 注释、能量标签和来源元数据。
+
+配置优先命令发现 `input.xyz` 这类模板默认文件不存在时，交互式终端会列出任务
+文件旁边顶层的 `.xyz`、`.gjf`、`.inp` 候选文件，并把选择写入 TOML。非交互运
+行不会猜测，只会打印建议写入的 TOML 行。
+
 ## 最小单任务示例
 
 ```toml

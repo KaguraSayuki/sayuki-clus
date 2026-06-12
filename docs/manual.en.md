@@ -58,8 +58,15 @@ Create a standard Gaussian/ORCA project:
 ```bash
 sayukiclus new molecule-job
 cd molecule-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-100c.toml   # set [sample].input = "molecule.gjf"
 ```
+
+The first coordinate file may be an XYZ file, a standard Gaussian/GaussView
+`.gjf` Cartesian input, or an ORCA `.inp` file with an inline
+`* xyz charge multiplicity` block. Interactive `check` and `plan` can also
+offer top-level coordinate candidates and write the selected `input` value into
+the task file.
 
 Edit the native program inputs before production:
 
@@ -96,7 +103,8 @@ CREST/xTB prescreen:
 ```bash
 sayukiclus new --quick quick-job
 cd quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-xtb.toml   # set [sample].input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
@@ -193,7 +201,7 @@ SayukiClus uses stable file names so stages can be chained and inspected:
 
 | File | Role |
 | --- | --- |
-| `input.xyz` | A single starting structure for sampling or project templates. |
+| `input.xyz` | Canonical single-structure work file inside sampling/frame directories; user task inputs may be `.xyz`, `.gjf`, or inline ORCA `.inp`. |
 | `traj.xyz` | Candidate structures for per-frame `run`. |
 | `sampled.xyz` | Structures collected from `sample`. |
 | `isomers.xyz` | Evaluated or optimized ensemble collected from `run`. |
@@ -276,8 +284,10 @@ rules?"
 #### 4.1.1. `gentor`: torsion seeds
 
 `generate gentor` is for molecules whose conformer diversity is mostly
-torsional. It starts from one XYZ frame and builds candidate conformers by
-rotating around selected central bonds.
+torsional. It starts from one supported coordinate frame and builds candidate
+conformers by rotating around selected central bonds. The input can be XYZ, a
+Gaussian/GaussView `.gjf`, or an ORCA `.inp` file with inline `* xyz charge
+multiplicity` coordinates.
 
 The central idea is a controlled torsion grid rather than a full conformer
 search. User-facing torsions use 1-based atom labels because users read and
@@ -311,7 +321,7 @@ Example torsion seed generation:
 
 ```bash
 sayukiclus generate gentor \
-  -i input.xyz \
+  -i molecule.gjf \
   -o traj.xyz \
   --auto-torsions \
   --rotor-mode chemical \
@@ -362,7 +372,8 @@ model has seen them.
 
 The algorithm is:
 
-1. Read one or more single-frame fragment XYZ files.
+1. Read one or more single-frame fragment files in XYZ, Gaussian/GaussView, or
+   inline ORCA input format.
 2. Expand each fragment type by its requested `--copies`.
 3. Keep selected fragment types fixed with `--fixed-fragment` or
    `--fixed-fragments` when they represent hosts, surfaces, or scaffolds.
@@ -646,7 +657,8 @@ TS, IRC, scan, and NEB are not supported or planned SayukiClus MAPLE targets.
 ```bash
 sayukiclus new --quick quick-job
 cd quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR tasks/quick.toml       # set input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
@@ -666,7 +678,8 @@ screening result and a useful input for more expensive stages.
 ```bash
 sayukiclus new molecule-job
 cd molecule-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR stages/00-crest.toml   # set input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest
 sayukiclus go crest

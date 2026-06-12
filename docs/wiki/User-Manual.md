@@ -38,7 +38,8 @@ Create a standard production project:
 ```bash
 sayukiclus new molecule-job
 cd molecule-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR stages/00-crest.toml   # set input = "molecule.gjf"
 sayukiclus check
 sayukiclus status
 sayukiclus plan crest
@@ -61,11 +62,21 @@ For a quick CREST/xTB prescreen:
 ```bash
 sayukiclus new --quick quick-job
 cd quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR tasks/quick.toml       # set input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
 ```
+
+Initial coordinate input can be an XYZ file, a Gaussian/GaussView input file
+(`.gjf`), or an ORCA input file (`.inp`) with an inline `* xyz charge
+multiplicity` coordinate block. Config-first commands such as `check`, `plan`,
+`go`, `workflow --config`, and `run`/`sample`/`generate --config` can also find
+top-level coordinate candidates and write the selected `input` path back into
+the task TOML. The backend work directories still receive a canonical
+`input.xyz`, so external programs and schedulers do not each need their own
+file-format branch.
 
 ## 2. Design Philosophy
 
@@ -109,7 +120,7 @@ Stable files:
 
 | File | Role |
 | --- | --- |
-| `input.xyz` | Single input structure for sampling or generated projects. |
+| `input.xyz` | Canonical work-file name inside generated jobs; user task inputs may be `.xyz`, `.gjf`, or inline ORCA `.inp`. |
 | `traj.xyz` | Candidate structures for per-frame runs. |
 | `sampled.xyz` | Ensemble collected from sampling. |
 | `isomers.xyz` | Optimized or evaluated ensemble. |
@@ -150,7 +161,7 @@ Example:
 
 ```bash
 sayukiclus generate gentor \
-  -i input.xyz \
+  -i molecule.gjf \
   -o traj.xyz \
   --auto-torsions \
   --rotor-mode chemical \
@@ -176,7 +187,7 @@ threshold is pruning candidates aggressively.
 `generate genmer` assembles rigid fragments into clusters or host-guest
 starting structures. Its algorithm is:
 
-1. Read single-frame fragment XYZ files.
+1. Read single-frame fragment files in XYZ, Gaussian/GaussView, or inline ORCA input format.
 2. Expand fragment types by copy counts.
 3. Keep selected hosts or scaffolds fixed.
 4. Place non-fixed fragments by deterministic random rigid rotations and

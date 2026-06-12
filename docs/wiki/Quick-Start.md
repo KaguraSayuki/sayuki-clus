@@ -31,8 +31,15 @@ GitHub CLI session or `GH_TOKEN`.
 ```bash
 sayukiclus new molecule-job
 cd molecule-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-100c.toml   # set [sample].input = "molecule.gjf"
 ```
+
+The starting coordinate may be `.xyz`, a standard Gaussian/GaussView `.gjf`
+Cartesian input, or an ORCA `.inp` file with inline `* xyz charge multiplicity`
+coordinates. If the generated task still points at a missing `input.xyz`,
+interactive `check` or `plan` can list top-level coordinate candidates and write
+the selected input into the TOML file.
 
 The standard project is meant for a production route:
 
@@ -96,7 +103,8 @@ Use the quick template when you only need a first CREST/xTB ensemble reduction:
 ```bash
 sayukiclus new --quick quick-job
 cd quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-xtb.toml
 sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb

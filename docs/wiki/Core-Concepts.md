@@ -56,7 +56,7 @@ audited:
 
 | File | Role |
 | --- | --- |
-| `input.xyz` | Single input structure for sampling or generated projects. |
+| `input.xyz` | Canonical single-structure work file inside sampling/frame directories; user task inputs may be `.xyz`, `.gjf`, or inline ORCA `.inp`. |
 | `traj.xyz` | Candidate structures for per-frame calculations. |
 | `sampled.xyz` | Ensemble collected from sampling. |
 | `isomers.xyz` | Optimized or evaluated ensemble. |

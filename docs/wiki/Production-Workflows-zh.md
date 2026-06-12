@@ -20,7 +20,8 @@
 ```bash
 sayukiclus new --quick quick-job
 cd quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-xtb.toml   # 设置 [sample].input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
@@ -51,7 +52,8 @@ isostat --energy-key G
 ```bash
 sayukiclus new molecule-job
 cd molecule-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-100c.toml   # 设置 [sample].input = "molecule.gjf"
 sayukiclus check
 sayukiclus plan crest
 sayukiclus go crest

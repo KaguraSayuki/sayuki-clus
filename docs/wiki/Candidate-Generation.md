@@ -23,7 +23,9 @@ question belongs to xTB, CREST, ORCA, Gaussian, MAPLE, ASE, or another backend.
 ## `gentor`: Torsion Seeds
 
 `generate gentor` is for molecules whose conformer diversity is mostly
-torsional. It starts from one XYZ frame and rotates selected central bonds.
+torsional. It starts from one supported coordinate frame and rotates selected
+central bonds. The input can be XYZ, a Gaussian/GaussView `.gjf`, or an ORCA
+`.inp` file with inline `* xyz charge multiplicity` coordinates.
 
 Algorithm:
 
@@ -43,7 +45,7 @@ Example:
 
 ```bash
 sayukiclus generate gentor \
-  -i input.xyz \
+  -i molecule.gjf \
   -o traj.xyz \
   --auto-torsions \
   --rotor-mode chemical \
@@ -83,7 +85,8 @@ copies by deterministic random rotations and translations.
 
 Algorithm:
 
-1. Read one or more single-frame fragment XYZ files.
+1. Read one or more single-frame fragment files in XYZ, Gaussian/GaussView, or
+   inline ORCA input format.
 2. Expand fragment types by copy counts.
 3. Keep selected hosts or scaffolds fixed.
 4. Choose a placement center from the origin, explicit center, or fixed-host
@@ -100,7 +103,7 @@ Example:
 ```bash
 sayukiclus generate genmer \
   --fragment host.xyz \
-  --fragment guest.xyz \
+  --fragment guest.gjf \
   --copies 1,4 \
   --fixed-fragment 1 \
   --box-size 12 \

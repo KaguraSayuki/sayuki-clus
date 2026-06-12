@@ -29,8 +29,14 @@ scripts/install-release.sh v0.4.0-alpha.2 --prefix ~/.local --force
 ```bash
 sayukiclus new molecule-job
 cd molecule-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-100c.toml   # 设置 [sample].input = "molecule.gjf"
 ```
+
+起始坐标可以是 `.xyz`、标准 Gaussian/GaussView 的 `.gjf` 笛卡尔坐标输入，或
+含内联 `* xyz charge multiplicity` 坐标的 ORCA `.inp` 文件。如果生成的任务
+仍指向不存在的 `input.xyz`，交互式 `check` 或 `plan` 会列出顶层候选坐标文
+件，并把选择写入 TOML。
 
 标准项目面向生产路线：
 
@@ -91,7 +97,8 @@ outputs/cluster.final-free-energy.xyz
 ```bash
 sayukiclus new --quick quick-job
 cd quick-job
-cp /path/to/input.xyz input.xyz
+cp /path/to/molecule.gjf .
+$EDITOR 00-crest-xtb.toml
 sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
