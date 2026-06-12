@@ -4,6 +4,18 @@
 
 https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/manual.zh.md
 
+拆分后的 Wiki 主题页从这里开始：
+
+| 主题 | 页面 |
+| --- | --- |
+| 第一次运行 | [快速开始](Quick-Start-zh) |
+| 项目模型 | [核心概念](Core-Concepts-zh) |
+| 生产路线 | [生产工作流](Production-Workflows-zh) |
+| `gentor` 和 `genmer` | [候选结构生成](Candidate-Generation-zh) |
+| 构象集清理 | [Isostat 构象集清理](Isostat-zh) |
+| 外部程序 | [后端](Backends-zh) |
+| 失败任务 | [失败恢复](Failure-Recovery-zh) |
+
 SayukiClus 是构象和团簇计算的工作流协调器。它不替代 xTB、CREST、ORCA、
 Gaussian、MOPAC、Open Babel、ASE、MAPLE 或 Shermo；它给这些程序提供可复现的
 操作层：项目阶段、稳定文件、资源计划、调度器提交、结果收集、来源记录标签和

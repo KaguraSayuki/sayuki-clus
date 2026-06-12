@@ -17,8 +17,10 @@ this structure. `manual.*.md` is now the main teaching document; `user-guide`,
 around user tasks. The Manual and Wiki now give deeper `generate` and
 `isostat` design explanations, including why the features exist, how their
 algorithms make decisions, how to read reports, and where the current
-approximations end. The remaining follow-up is implementation work for any new
-TOML aliases, with compatibility tests.
+approximations end. The GitHub Wiki source is now split into navigable topic
+pages with a sidebar instead of being only a long copied manual. The remaining
+follow-up is implementation work for any new TOML aliases, with compatibility
+tests.
 
 ## Documentation Principles
 
@@ -125,6 +127,9 @@ them in place. Instead:
   structure: quickstart first, then concepts, calculation elements, workflows,
   troubleshooting, and feature design notes. The Chinese wiki page is a
   readable translation of that page, not a developer shorthand.
+- Split major wiki topics into separate pages so the wiki behaves like a
+  navigable knowledge base: quick start, concepts, workflows, generators,
+  isostat, backends, and failure recovery.
 - Link to release notes, repository docs, installation, quickstart, and the
   documentation redesign plan.
 - Keep canonical versioned docs in this repository so doc changes can be

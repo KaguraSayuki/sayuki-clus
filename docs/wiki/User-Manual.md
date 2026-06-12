@@ -11,6 +11,18 @@ translation. The canonical versioned manual lives in the repository:
 
 https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/manual.en.md
 
+For the split wiki pages, start here:
+
+| Topic | Page |
+| --- | --- |
+| First run | [Quick Start](Quick-Start) |
+| Project model | [Core Concepts](Core-Concepts) |
+| Production routes | [Production Workflows](Production-Workflows) |
+| `gentor` and `genmer` | [Candidate Generation](Candidate-Generation) |
+| Ensemble cleanup | [Isostat](Isostat) |
+| External programs | [Backends](Backends) |
+| Failed jobs | [Failure Recovery](Failure-Recovery) |
+
 ## 1. Quickstart
 
 Install a release binary:

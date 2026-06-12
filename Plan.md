@@ -229,6 +229,9 @@ walk through workflows, advanced controls, troubleshooting, and appendices.
 - [x] Expand the Manual and Wiki `generate` and `isostat` chapters with
   design goals, algorithm flow, report interpretation, tuning guidance, and
   implementation limits instead of only listing commands.
+- [x] Split the GitHub Wiki source into navigable topic pages with a sidebar:
+  quick start, core concepts, production workflows, candidate generation,
+  isostat, backends, and failure recovery, with matching Chinese translations.
 - [x] Polish Chinese Manual/Wiki terminology so Chinese prose uses Chinese
   concepts first and keeps command names, flags, file names, and unavoidable
   technical identifiers as code or parenthetical annotations.

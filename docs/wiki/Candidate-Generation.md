@@ -1,0 +1,151 @@
+# Candidate Generation
+
+Candidate generation creates plausible starting structures before expensive
+chemistry. It is not an optimizer and it is not an energy model. Its job is to
+make deterministic, inspectable seeds for later `run`, `sample`, or `isostat`
+stages.
+
+Related pages: [Production Workflows](Production-Workflows), [Isostat](Isostat),
+[Backends](Backends).
+
+## Design Goal
+
+The design goal is controlled diversity:
+
+- cover meaningful starting-structure space;
+- avoid obvious collisions;
+- avoid handing repeated copies to expensive backends;
+- record enough metadata to reproduce and audit the generation.
+
+Generated candidates are hypotheses, not final structures. The chemical
+question belongs to xTB, CREST, ORCA, Gaussian, MAPLE, ASE, or another backend.
+
+## `gentor`: Torsion Seeds
+
+`generate gentor` is for molecules whose conformer diversity is mostly
+torsional. It starts from one XYZ frame and rotates selected central bonds.
+
+Algorithm:
+
+1. Read exactly one input frame.
+2. Resolve explicit 1-based torsions and/or automatic torsions.
+3. Infer a lightweight bond graph from geometry.
+4. Skip ring bonds; in `chemical` rotor mode also skip short, acyl-hetero,
+   conjugated, biaryl, aromatic-boundary, metal-ligand, and metal-bound donor
+   central bonds.
+5. Choose the rotating side from the bond graph.
+6. Draw deterministic angle bins from `--angle-step` and `--seed`.
+7. Reject duplicate angle signatures, close contacts, and optional
+   distance-fingerprint duplicates.
+8. Write `traj.xyz`, XYZ comment metadata, and an optional report.
+
+Example:
+
+```bash
+sayukiclus generate gentor \
+  -i input.xyz \
+  -o traj.xyz \
+  --auto-torsions \
+  --rotor-mode chemical \
+  --count 24 \
+  --seed 1 \
+  --dedup-thresh 0.05 \
+  --report gentor-report.txt
+```
+
+Use explicit `--torsion A-B-C-D` entries when the chemistry is important and
+known. Use `--auto-torsions --rotor-mode chemical` for a fast first pass over
+ordinary rotatable bonds.
+
+## Reading A `gentor` Report
+
+The report is a pre-backend audit:
+
+| Field | Meaning |
+| --- | --- |
+| `torsions` | Which central bonds and terminal atoms were used. |
+| `attempts` | How many candidate angle sets were tried. |
+| `rejected_collision` | Candidates rejected by close contacts. |
+| `rejected_duplicate` | Repeated angle signatures. |
+| `rejected_geometry_duplicate` | Candidates pruned by distance-fingerprint deduplication. |
+| `angles_deg` | The accepted torsion angles for each output frame. |
+
+High duplicate counts usually mean `--count` is too high for the grid. High
+collision counts mean the selected rotors or starting geometry need attention.
+High geometry-duplicate counts mean `--dedup-thresh` may be too strict for the
+system.
+
+## `genmer`: Rigid-Fragment Assembly
+
+`generate genmer` is for clusters, multimers, host-guest systems, and surface
+or scaffold placement. It treats each fragment as a rigid body and places
+copies by deterministic random rotations and translations.
+
+Algorithm:
+
+1. Read one or more single-frame fragment XYZ files.
+2. Expand fragment types by copy counts.
+3. Keep selected hosts or scaffolds fixed.
+4. Choose a placement center from the origin, explicit center, or fixed-host
+   centroid.
+5. Place non-fixed fragments inside a box or shell.
+6. Reject global inter-fragment collisions.
+7. Apply host/guest, pair-distance, region, axis, plane, quota, and occupancy
+   rules.
+8. Deduplicate accepted assemblies.
+9. Write `traj.xyz`, provenance, diagnostics, adaptive hints, and a report.
+
+Example:
+
+```bash
+sayukiclus generate genmer \
+  --fragment host.xyz \
+  --fragment guest.xyz \
+  --copies 1,4 \
+  --fixed-fragment 1 \
+  --box-size 12 \
+  --count 50 \
+  --seed 1 \
+  -o traj.xyz \
+  --report genmer-report.txt
+```
+
+## Deduplication Modes
+
+| Mode | Meaning |
+| --- | --- |
+| `distance` | Global sorted atom-distance fingerprint. |
+| `fragment` | Distances grouped by fragment-type pairs. |
+| `centroid` | Fragment-centroid topology, ignoring rigid-fragment orientation. |
+| `symmetry` | Copy-pair signatures grouped by type or user labels. |
+
+Choose `centroid` when rigid-fragment orientation should not create a distinct
+seed. Choose `symmetry` when equivalent copies or declared region labels should
+be treated as exchangeable.
+
+## Host/Guest And Region Logic
+
+`genmer` is best understood as rigid fragments plus geometric language. It does
+not dock or rank binding energies. Instead, it lets the user state what should
+be geometrically plausible before optimization:
+
+- fixed hosts or scaffolds;
+- shell placement around a center;
+- atom-distance or centroid-distance contact windows;
+- pair-specific distance windows;
+- region centers;
+- axis and plane filters;
+- occupancy requirements;
+- accepted-frame quotas.
+
+Start loose and inspect the report. Collision rejection points to box, shell,
+copy-count, or minimum-distance problems. Host/guest rejection points to pocket
+or region definitions. Pair-window rejection points to incompatible fragment
+pair geometry. Duplicate rejection points to the selected dedup mode or
+threshold.
+
+## Current Limits
+
+`gentor` and `genmer` are reproducible initial-seed generators. They do not
+replace CREST sampling, docking, graph isomorphism, SMARTS/RDKit-level chemical
+perception, or energy ranking. Those remain future or external-tool concerns.

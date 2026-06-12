@@ -1,0 +1,126 @@
+# Production Workflows
+
+This page describes the main SayukiClus workflow shapes and when to use them.
+For exact command syntax, use the versioned CLI reference; the wiki focuses on
+the logic of the stages.
+
+Related pages: [Quick Start](Quick-Start), [Backends](Backends), [Isostat](Isostat).
+
+## Choosing A Route
+
+| Route | Use when |
+| --- | --- |
+| Quick CREST/xTB | You need a cheap prescreen or method-test ensemble. |
+| Standard Gaussian/ORCA | You want Gaussian opt/freq corrections plus ORCA high-level single points. |
+| ORCA-only | You prefer ORCA for both optimization/frequency and single-point stages. |
+| Existing ensemble cleanup | You already have a multi-frame XYZ with energy labels. |
+| Generated candidate route | You need `gentor` or `genmer` seeds before external optimization. |
+
+## Quick CREST/xTB Prescreen
+
+```bash
+sayukiclus new --quick quick-job
+cd quick-job
+cp /path/to/input.xyz input.xyz
+sayukiclus check
+sayukiclus plan crest-xtb
+sayukiclus go crest-xtb
+```
+
+This route is useful before expensive DFT work. It produces:
+
+```text
+outputs/cluster.crest-pop5.xyz
+```
+
+The result is not a final free-energy answer. It is a reduced ensemble based on
+the cheap model used by the quick route.
+
+## Standard Gaussian/ORCA Route
+
+The standard production route is:
+
+```text
+CREST/GFN2-xTB sampling
+Gaussian Opt Freq
+ORCA final single points
+thermo combine
+isostat --energy-key G
+```
+
+Commands:
+
+```bash
+sayukiclus new molecule-job
+cd molecule-job
+cp /path/to/input.xyz input.xyz
+sayukiclus check
+sayukiclus plan crest
+sayukiclus go crest
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+sayukiclus submit orca-final-sp
+sayukiclus collect orca-final-sp
+sayukiclus final --dry-run
+sayukiclus final
+```
+
+The final cleanup uses `G` labels from combined high-level single-point energy
+and lower-level frequency correction. This is why `final --dry-run` is worth
+checking before writing the final cluster.
+
+## Scheduler Stages
+
+Scheduler stages are asynchronous:
+
+```text
+submit -> Slurm/PBS array -> run-worker per frame -> status files -> collect
+```
+
+The generated scheduler script should not contain backend chemistry logic. It
+only prepares queue execution and calls `sayukiclus run-worker`; backend
+adapters still create inputs, run external programs, and parse outputs.
+
+For long stages:
+
+```bash
+sayukiclus submit gaussian-optfreq
+# wait for queue jobs
+sayukiclus collect gaussian-optfreq
+sayukiclus status gaussian-optfreq
+```
+
+If some frames failed:
+
+```bash
+sayukiclus retry gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+```
+
+## Existing Ensemble Cleanup
+
+If another program already produced a multi-frame XYZ with energy labels, use
+`isostat` directly or through a task file:
+
+```bash
+sayukiclus isostat \
+  -i isomers.xyz \
+  -o cluster.xyz \
+  --energy-key E \
+  --report isostat.txt
+```
+
+Use `--energy-key G` only when the input really has comparable free-energy
+labels.
+
+## Generated Candidate Route
+
+Use [Candidate Generation](Candidate-Generation) when the starting ensemble
+does not exist yet:
+
+```text
+generate gentor/genmer -> traj.xyz -> run/sample/workflow -> isostat
+```
+
+Generators do not optimize or rank structures. They create reproducible seeds
+for later chemistry.
