@@ -81,10 +81,10 @@ single user-facing status view.
     correctly in project and single-stage status.
   - [x] `inspect` still passes with a failing fake scheduler command in `PATH`.
 - Validation commands:
-  - [ ] `cargo fmt -- --check`
-  - [ ] `cargo clippy --all-targets -- -D warnings`
-  - [ ] `cargo test`
-  - [ ] `cargo test --test cli_stage --test cli_production --test cli_run`
+  - [x] `cargo fmt -- --check`
+  - [x] `cargo clippy --all-targets -- -D warnings`
+  - [x] `cargo test`
+  - [x] `cargo test --test cli_stage --test cli_production --test cli_run`
 
 ## Deferred, Not Current Blockers
 
