@@ -344,15 +344,14 @@ SAYUKICLUS_SKIP_DOCTOR=1 ./run-sayuki.sh --dry-run
 
 ## `generate`
 
-`generate` 用来在昂贵的后端计算前生成初始 multi-frame XYZ。`gentor` 是一个
-小型 Molclus 风格扭转构象生成器，支持用户显式给出的 torsion 列表，也支持
-opt-in 的自动 torsion 识别。`genmer` 是第一版 Molclus 风格片段/团簇种子装配器。
-这些 generator 不会调用 xTB、ORCA、Gaussian、CREST 或 ASE；生成的 `traj.xyz`
+`generate` 用来在昂贵的后端计算前生成初始多帧 XYZ。`gentor` 是一个
+小型 Molclus 风格扭转构象生成器，支持用户显式给出的扭转列表，也支持需要时
+开启的自动扭转识别。`genmer` 是第一版 Molclus 风格片段/团簇种子装配器。
+这些生成器不会调用 xTB、ORCA、Gaussian、CREST 或 ASE；生成的 `traj.xyz`
 后续交给 `run` 或 `workflow --source run`。两个子命令都支持 `--config`，也可以
-作为项目 stage 使用，例如 `command = "generate gentor"`；下游 `workflow` 或
-`isostat` stage 可直接读取它写出的 `traj.xyz`。
-更短的生产别名是 `seed`：扭转生成用 `seed torsion`，片段装配用
-`seed assemble`。旧形式 `generate gentor` / `generate genmer` 会继续保持脚本兼容。
+作为项目阶段使用。推荐写法是 `command = "seed torsion"` 或
+`command = "seed assemble"`；下游 `workflow` 或 `isostat` 阶段可直接读取它写出的
+`traj.xyz`。旧形式 `generate gentor` / `generate genmer` 会继续保持脚本兼容。
 
 ```toml
 [gentor]

@@ -99,6 +99,9 @@ without turning SayukiClus into a full cheminformatics toolkit.
 - [x] Improve generator command UX.
   - [x] Add short production aliases or clearer subcommands if user testing
     shows `generate gentor` / `generate genmer` remains too awkward.
+  - [x] Make `seed torsion` / `seed assemble` work as project stage commands,
+    including stage dispatch, project doctor, status output, and config-first
+    input resolution.
   - [x] Add config-first examples for common torsion scan and host/guest
     assembly tasks.
   - [x] Keep long expert flags available, but group them in docs by intent:

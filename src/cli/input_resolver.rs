@@ -1,4 +1,6 @@
-use crate::cli::parse::{parse_workflow_source, WorkflowSource};
+use crate::cli::parse::{
+    parse_generate_stage_command, parse_workflow_source, GenerateStageKind, WorkflowSource,
+};
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::coordinates::read_coordinate_frames;
 use sayuki_clus::generate::GentorOptions;
@@ -145,7 +147,18 @@ fn resolve_project_stage_initial_input(command: &str, config_path: &Path) -> Res
         return Ok(());
     }
     let config = SayukiConfig::load(config_path)?;
-    match command.split_whitespace().collect::<Vec<_>>().as_slice() {
+    let words = command.split_whitespace().collect::<Vec<_>>();
+    if let Some(GenerateStageKind::Gentor) = parse_generate_stage_command(&words) {
+        let mut options = GentorOptions::default();
+        config.apply_gentor(&mut options)?;
+        return resolve_initial_input(
+            Some(config_path),
+            InitialInputSection::Gentor,
+            &mut options.input_path,
+            false,
+        );
+    }
+    match words.as_slice() {
         ["workflow"] => {
             let source = config
                 .workflow_source()?
@@ -176,16 +189,6 @@ fn resolve_project_stage_initial_input(command: &str, config_path: &Path) -> Res
                 }
                 WorkflowSource::Isostat | WorkflowSource::Thermo => Ok(()),
             }
-        }
-        ["generate", subcommand] if matches!(*subcommand, "gentor" | "torsion" | "torsions") => {
-            let mut options = GentorOptions::default();
-            config.apply_gentor(&mut options)?;
-            resolve_initial_input(
-                Some(config_path),
-                InitialInputSection::Gentor,
-                &mut options.input_path,
-                false,
-            )
         }
         _ => Ok(()),
     }

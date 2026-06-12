@@ -128,7 +128,7 @@ fn cli_stage_runs_generate_stage_and_doctor_links_output() {
     .unwrap();
     fs::write(
         dir.join("sayuki.project.toml"),
-        "[project]\nname = \"generate-smoke\"\n\n[stage.gentor]\norder = 10\ncommand = \"generate gentor\"\nconfig = \"00-gentor.toml\"\nsummary = \"make torsion seeds\"\n\n[stage.cleanup]\norder = 20\ncommand = \"workflow\"\nconfig = \"01-isostat.toml\"\nsummary = \"cluster generated seeds\"\n",
+        "[project]\nname = \"generate-smoke\"\n\n[stage.gentor]\norder = 10\ncommand = \"seed torsion\"\nconfig = \"00-gentor.toml\"\nsummary = \"make torsion seeds\"\n\n[stage.cleanup]\norder = 20\ncommand = \"workflow\"\nconfig = \"01-isostat.toml\"\nsummary = \"cluster generated seeds\"\n",
     )
     .unwrap();
     fs::write(
@@ -160,7 +160,7 @@ fn cli_stage_runs_generate_stage_and_doctor_links_output() {
         .unwrap();
     assert!(dry_run.status.success());
     let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
-    assert!(dry_stdout.contains("Stage gentor: generate gentor --config 00-gentor.toml"));
+    assert!(dry_stdout.contains("Stage gentor: seed torsion --config 00-gentor.toml"));
     assert!(dry_stdout.contains("Dry run only; gentor output would write traj.xyz"));
     assert!(!dir.join("traj.xyz").exists());
 
@@ -172,6 +172,85 @@ fn cli_stage_runs_generate_stage_and_doctor_links_output() {
     assert!(run.status.success());
     assert_eq!(read_xyz(dir.join("traj.xyz"), None).unwrap().len(), 2);
     assert!(dir.join("gentor-report.txt").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_stage_runs_seed_assemble_stage() {
+    let dir = temp_dir("cli-stage-seed-assemble");
+    fs::write(dir.join("h.xyz"), "1\nH\nH 0.0 0.0 0.0\n").unwrap();
+    fs::write(dir.join("cl.xyz"), "1\nCl\nCl 0.0 0.0 0.0\n").unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"assemble-smoke\"\n\n[stage.assemble]\norder = 10\ncommand = \"seed assemble\"\nconfig = \"00-genmer.toml\"\nsummary = \"make cluster seeds\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("00-genmer.toml"),
+        "[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\noutput = \"traj.xyz\"\ncount = 1\nseed = 5\nbox_size = 4.0\nmin_distance = 0.1\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    let doctor_stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(doctor_stdout.contains("stage:assemble"));
+    assert!(doctor_stdout.contains("generator_output will write"));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "dry-run", "assemble"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let dry_stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(dry_stdout.contains("Stage assemble: seed assemble --config 00-genmer.toml"));
+    assert!(dry_stdout.contains("Dry run only; genmer output would write traj.xyz"));
+
+    let run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "run", "assemble"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    assert_eq!(read_xyz(dir.join("traj.xyz"), None).unwrap().len(), 1);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_seed_torsion_suggests_coordinate_candidate() {
+    let dir = temp_dir("cli-doctor-seed-torsion-input-candidate");
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"seed-input-smoke\"\n\n[stage.gentor]\norder = 10\ncommand = \"seed torsion\"\nconfig = \"00-gentor.toml\"\nsummary = \"make torsion seeds\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("00-gentor.toml"),
+        "[gentor]\ninput = \"input.xyz\"\noutput = \"traj.xyz\"\nauto_torsions = true\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("molecule.gjf"),
+        "#p pm6\n\nM\n\n0 1\nH 0.0 0.0 0.0\n\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project"])
+        .output()
+        .unwrap();
+    assert!(!doctor.status.success());
+    let stderr = String::from_utf8_lossy(&doctor.stderr);
+    assert!(stderr.contains("not an interactive terminal"));
+    assert!(stderr.contains("[gentor].input = \"molecule.gjf\""));
+    let task = fs::read_to_string(dir.join("00-gentor.toml")).unwrap();
+    assert!(task.contains("input = \"input.xyz\""));
     let _ = fs::remove_dir_all(dir);
 }
 

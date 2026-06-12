@@ -138,7 +138,7 @@ Use [Candidate Generation](Candidate-Generation) when the starting ensemble
 does not exist yet:
 
 ```text
-generate gentor/genmer -> traj.xyz -> run/sample/workflow -> isostat
+seed torsion/assemble -> traj.xyz -> run/sample/workflow -> isostat
 ```
 
 Generators do not optimize or rank structures. They create reproducible seeds

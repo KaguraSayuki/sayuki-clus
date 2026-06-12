@@ -364,11 +364,10 @@ explicit torsions or opt-in auto-detected torsions. `genmer` is a first
 Molclus-style fragment assembler for cluster/multimer seeds. These generators
 do not call xTB, ORCA, Gaussian, CREST, or ASE; feed their `traj.xyz` into
 `run` or `workflow --source run`. Both subcommands support `--config`, and can
-be used as project stages such as `command = "generate gentor"`; downstream
-`workflow` or `isostat` stages can read the generated `traj.xyz`.
-The shorter production alias is `seed`: use `seed torsion` for `gentor` and
-`seed assemble` for `genmer`. The older `generate gentor` / `generate genmer`
-forms remain stable for scripts.
+be used as project stages. Prefer project commands such as
+`command = "seed torsion"` or `command = "seed assemble"`; downstream
+`workflow` or `isostat` stages can read the generated `traj.xyz`. The older
+`generate gentor` / `generate genmer` forms remain stable for scripts.
 
 ```toml
 [gentor]

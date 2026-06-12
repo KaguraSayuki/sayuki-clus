@@ -1,4 +1,4 @@
-use crate::cli::parse::{parse_workflow_source, WorkflowSource};
+use crate::cli::parse::{parse_generate_stage_command, parse_workflow_source, WorkflowSource};
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{CheckStatus, DoctorCheck};
 use sayuki_clus::generate::{GenmerOptions, GentorOptions};
@@ -408,6 +408,11 @@ fn project_stage_doctor_checks(
     checks: &mut Vec<DoctorCheck>,
 ) -> Result<()> {
     let command = stage.command.split_whitespace().collect::<Vec<_>>();
+    if parse_generate_stage_command(&command).is_some() {
+        return check_project_generate_stage(
+            root, stage, command[1], config, produced, outputs, checks,
+        );
+    }
     match command.as_slice() {
         ["workflow"] => check_project_workflow_stage(
             root,
@@ -426,9 +431,6 @@ fn project_stage_doctor_checks(
             check_project_thermo_stage(root, stage, config, produced, outputs, checks)
         }
         ["isostat"] => check_project_isostat_stage(root, stage, config, produced, outputs, checks),
-        ["generate", subcommand] => {
-            check_project_generate_stage(root, stage, subcommand, config, produced, outputs, checks)
-        }
         _ => {
             checks.push(doctor_check(
                 CheckStatus::Fail,

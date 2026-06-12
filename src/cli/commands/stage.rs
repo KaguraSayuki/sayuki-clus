@@ -4,7 +4,10 @@ use crate::cli::commands::thermo::cmd_thermo;
 use crate::cli::commands::workflow::{cmd_workflow, parse_workflow_args, WorkflowArgs};
 use crate::cli::help::print_stage_help;
 use crate::cli::output::format_frame_indices;
-use crate::cli::parse::{parse_value, parse_workflow_source, WorkflowSource};
+use crate::cli::parse::{
+    parse_generate_stage_command, parse_value, parse_workflow_source, GenerateStageKind,
+    WorkflowSource,
+};
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::generate::{GenmerOptions, GentorOptions};
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
@@ -595,6 +598,20 @@ fn primary_output_path(
     workflow_source: WorkflowSource,
 ) -> Result<Option<PathBuf>> {
     let command = stage.command.split_whitespace().collect::<Vec<_>>();
+    if let Some(kind) = parse_generate_stage_command(&command) {
+        return match kind {
+            GenerateStageKind::Gentor => {
+                let mut options = GentorOptions::default();
+                config.apply_gentor(&mut options)?;
+                Ok(Some(options.output_path))
+            }
+            GenerateStageKind::Genmer => {
+                let mut options = GenmerOptions::default();
+                config.apply_genmer(&mut options)?;
+                Ok(Some(options.output_path))
+            }
+        };
+    }
     match command.as_slice() {
         ["workflow"] => workflow_primary_output_path(config, workflow_source),
         ["isostat"] => Ok(config
@@ -603,16 +620,6 @@ fn primary_output_path(
         ["thermo", _] | ["shermo", _] => {
             let mut options = ThermoOptions::default();
             config.apply_thermo(&mut options)?;
-            Ok(Some(options.output_path))
-        }
-        ["generate", "gentor"] => {
-            let mut options = GentorOptions::default();
-            config.apply_gentor(&mut options)?;
-            Ok(Some(options.output_path))
-        }
-        ["generate", "genmer"] => {
-            let mut options = GenmerOptions::default();
-            config.apply_genmer(&mut options)?;
             Ok(Some(options.output_path))
         }
         _ => Ok(None),
@@ -706,6 +713,7 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
     let config = stage.config_path.to_string_lossy().to_string();
     let command = stage.command.split_whitespace().collect::<Vec<_>>();
     let action = options.action;
+    let generate_stage = parse_generate_stage_command(&command);
     match command.as_slice() {
         ["workflow"] => {
             let mut args = vec!["--config".to_string(), config.clone()];
@@ -778,7 +786,7 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
             }
             cmd_isostat(&args)
         }
-        ["generate", subcommand] => {
+        _ if generate_stage.is_some() => {
             if matches!(
                 action,
                 StageAction::Submit
@@ -795,7 +803,8 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
                     stage.name, stage.command
                 )));
             }
-            let mut args = vec![(*subcommand).to_string(), "--config".to_string(), config];
+            let subcommand = command[1];
+            let mut args = vec![subcommand.to_string(), "--config".to_string(), config];
             if action == StageAction::DryRun {
                 args.push("--dry-run".to_string());
             }

@@ -152,6 +152,33 @@ pub(crate) fn parse_workflow_source(raw: &str) -> Result<WorkflowSource> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum GenerateStageKind {
+    Gentor,
+    Genmer,
+}
+
+// Project stage commands are stored as short strings in `sayuki.project.toml`,
+// so they need the same compatibility layer as the interactive CLI. The docs
+// now teach `seed torsion` and `seed assemble`, but older projects may still
+// contain `generate gentor` / `generate genmer`, and some users naturally write
+// the shorter `gen` family alias. Keep this parser intentionally narrow:
+// project stages can dispatch the generator family, while all generator
+// options continue to live in the referenced task TOML.
+pub(crate) fn parse_generate_stage_command(words: &[&str]) -> Option<GenerateStageKind> {
+    let [family, subcommand] = words else {
+        return None;
+    };
+    if !matches!(*family, "seed" | "gen" | "generate") {
+        return None;
+    }
+    match *subcommand {
+        "torsion" | "gentor" | "torsions" => Some(GenerateStageKind::Gentor),
+        "assemble" | "genmer" | "cluster" => Some(GenerateStageKind::Genmer),
+        _ => None,
+    }
+}
+
 // XYZ comment metadata is often typed by hand in examples and shell wrappers.
 // Accept both comma and whitespace separators so `--energy-key E,G` and
 // `--energy-key "E G"` stay equivalent.

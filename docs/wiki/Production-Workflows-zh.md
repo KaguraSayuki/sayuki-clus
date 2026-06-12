@@ -128,7 +128,7 @@ sayukiclus isostat \
 起始构象集还不存在时，使用 [候选结构生成](Candidate-Generation-zh)：
 
 ```text
-generate gentor/genmer -> traj.xyz -> run/sample/workflow -> isostat
+seed torsion/assemble -> traj.xyz -> run/sample/workflow -> isostat
 ```
 
 生成器不优化，也不排序能量。它们为后续化学计算创建可复现种子。
