@@ -30,16 +30,20 @@ For an installed release binary, use `sayukiclus` directly.
 
 Generate a reproducible torsion seed ensemble before frame jobs:
 
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
+```
+
 ```bash
-sayukiclus generate gentor \
-  -i input.xyz \
-  -o traj.xyz \
-  --auto-torsions \
-  --rotor-mode chemical \
-  --count 24 \
-  --seed 1 \
-  --dedup-thresh 0.05 \
-  --report gentor-report.txt
+sayukiclus generate gentor --config gentor.toml
 ```
 
 `generate gentor` also accepts explicit 1-based torsion lists such as
@@ -52,14 +56,20 @@ central bonds that match light element patterns such as `C-N` / `C-*`, or
 central bonds that touch selected atoms. `generate genmer` can assemble first
 rigid-fragment cluster seeds:
 
+```toml
+[genmer]
+fragments = ["water.xyz"]
+copies = [6]
+placement_preset = "cluster"
+output = "traj.xyz"
+count = 24
+seed = 1
+dedup_thresh = 0.05
+report = "outputs/genmer-report.txt"
+```
+
 ```bash
-sayukiclus generate genmer \
-  --fragment water.xyz --copies 6 \
-  -o traj.xyz \
-  --count 24 \
-  --seed 1 \
-  --dedup-thresh 0.05 \
-  --report genmer-report.txt
+sayukiclus generate genmer --config genmer-cluster.toml
 ```
 
 Complex coordination / complete SMARTS-level aromatic and rotor edge cases, and

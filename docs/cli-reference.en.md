@@ -367,19 +367,23 @@ do not call xTB, ORCA, Gaussian, CREST, or ASE; feed their `traj.xyz` into
 be used as project stages such as `command = "generate gentor"`; downstream
 `workflow` or `isostat` stages can read the generated `traj.xyz`.
 
-```bash
-sayukiclus generate gentor \
-  -i input.xyz \
-  -o traj.xyz \
-  --auto-torsions \
-  --rotor-mode chemical \
-  --count 24 \
-  --seed 1 \
-  --dedup-thresh 0.05 \
-  --report gentor-report.txt
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
 ```
 
-`gentor` currently expects a single-frame input XYZ. Atom indices are 1-based.
+```bash
+sayukiclus generate gentor --config gentor.toml
+```
+
+`gentor` currently expects one supported coordinate frame. Atom indices are 1-based.
 For explicit torsions, the central bond is the second-third atom and
 SayukiClus rotates the side containing the fourth atom. With `--auto-torsions`,
 SayukiClus infers a simple covalent graph, skips ring bonds, picks one torsion
@@ -416,6 +420,11 @@ less restrictive include/exclude filters.
 `--dedup-thresh` is an optional light prefilter based on sorted interatomic
 distance fingerprints. It is useful for avoiding obvious duplicate seeds, but
 it is not a replacement for the final `isostat` energy/RMSD clustering step.
+
+Read the options by intent: input/output options choose files; torsion
+selection options decide which central bonds may move; sampling options decide
+count, seed, and angle grid; rejection options handle collisions and duplicate
+prefiltering; reporting options make the result auditable.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
@@ -520,19 +529,27 @@ writes a diagnostic report before returning an error. The report has zero
 accepted frames but preserves the rejection counters, preset/default expansion,
 fragment list, and adaptive hints.
 
-```bash
-sayukiclus generate genmer \
-  --fragment water.xyz --copies 6 \
-  -o traj.xyz \
-  --count 24 \
-  --box-size 10.0 \
-  --min-radius 2.5 \
-  --max-radius 6.0 \
-  --min-distance 1.2 \
-  --dedup-thresh 0.05 \
-  --seed 1 \
-  --report genmer-report.txt
+```toml
+[genmer]
+fragments = ["host.xyz", "guest.gjf"]
+copies = [1, 4]
+placement_preset = "host-guest"
+box_size = 12.0
+count = 50
+seed = 1
+output = "traj.xyz"
+report = "outputs/genmer-report.txt"
 ```
+
+```bash
+sayukiclus generate genmer --config genmer-host-guest.toml
+```
+
+Read the options by intent: input options define fragment types and copies;
+placement options choose fixed hosts, centers, shells, presets, axes, and
+planes; rejection options define collisions, host/guest windows, pair windows,
+region occupancy, and quotas; deduplication options decide what counts as the
+same assembly; reporting options preserve diagnostics for later review.
 
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |

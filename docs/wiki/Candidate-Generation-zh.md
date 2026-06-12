@@ -37,18 +37,24 @@ Gaussian、MAPLE、ASE 或其他后端。
 7. 拒绝重复角度签名、近距离接触和可选距离指纹重复。
 8. 写出 `traj.xyz`、XYZ 注释元数据和可选报告。
 
-示例：
+配置优先的生产示例：
+
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+angle_step = 60
+collision_min_distance = 0.75
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
+```
 
 ```bash
-sayukiclus generate gentor \
-  -i molecule.gjf \
-  -o traj.xyz \
-  --auto-torsions \
-  --rotor-mode chemical \
-  --count 24 \
-  --seed 1 \
-  --dedup-thresh 0.05 \
-  --report gentor-report.txt
+sayukiclus generate gentor --config gentor.toml
 ```
 
 化学含义明确时，使用显式扭转角（`--torsion A-B-C-D`）。需要对普通可旋转键做
@@ -102,18 +108,22 @@ chemical`）。
 接触限制；表面预设（`surface`）为表面类起点增加正侧 `0,0,1` 平面。显式设置
 会覆盖预设默认值。
 
-示例：
+配置优先的主客体示例：
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest.gjf"]
+copies = [1, 4]
+placement_preset = "host-guest"
+box_size = 12.0
+count = 50
+seed = 1
+output = "traj.xyz"
+report = "outputs/genmer-report.txt"
+```
 
 ```bash
-sayukiclus generate genmer \
-  --fragment host.xyz --copies 1 \
-  --fragment guest.gjf --copies 4 \
-  --placement-preset host-guest \
-  --box-size 12 \
-  --count 50 \
-  --seed 1 \
-  -o traj.xyz \
-  --report genmer-report.txt
+sayukiclus generate genmer --config genmer-host-guest.toml
 ```
 
 ## 去重模式
@@ -145,6 +155,30 @@ sayukiclus generate genmer \
 建议从宽松约束开始，并阅读报告。碰撞拒绝通常指向盒子、壳层、副本数或最小距
 离问题。主客体拒绝通常指向口袋或区域定义。片段对窗口拒绝通常说明片段对几何
 与全局放置区域不兼容。重复拒绝通常指向所选去重模式或阈值。
+
+如果主体有多个等价口袋，建议把口袋显式写成区域。下面的任务文件固定主体，允
+许客体进入两个口袋中的任意一个，把两个口袋标为等价结合位点，并告诉对称去重
+模式（`dedup_mode = "symmetry"`）：第二类和第三类片段都是同一种客体身份。
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest-a.xyz", "guest-b.xyz"]
+copies = [1, 2, 2]
+placement_preset = "host-guest"
+fixed_fragment = 1
+host_guest_regions = [
+  "2.0,0.0,1.0:1.5-3.0",
+  "-2.0,0.0,1.0:1.5-3.0",
+]
+host_guest_region_labels = ["1:pocket", "2:pocket"]
+host_guest_region_requirements = ["site:pocket=1"]
+fragment_labels = ["2:guest", "3:guest"]
+dedup_mode = "symmetry"
+count = 40
+allow_partial = true
+output = "traj.xyz"
+report = "outputs/genmer-pocket-report.txt"
+```
 
 ## 当前边界
 

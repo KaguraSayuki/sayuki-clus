@@ -157,18 +157,22 @@ stages.
    fingerprint duplicates.
 8. Write `traj.xyz` plus generator metadata and an optional report.
 
-Example:
+Config-first example:
+
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
+```
 
 ```bash
-sayukiclus generate gentor \
-  -i molecule.gjf \
-  -o traj.xyz \
-  --auto-torsions \
-  --rotor-mode chemical \
-  --count 24 \
-  --seed 1 \
-  --dedup-thresh 0.05 \
-  --report gentor-report.txt
+sayukiclus generate gentor --config gentor.toml
 ```
 
 Use explicit torsions when the chemically important rotors are known. Use
@@ -198,19 +202,22 @@ starting structures. Its algorithm is:
 8. Deduplicate accepted assemblies.
 9. Write `traj.xyz`, provenance, diagnostics, adaptive hints, and a report.
 
-Example:
+Config-first example:
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest.xyz"]
+copies = [1, 4]
+placement_preset = "host-guest"
+box_size = 12.0
+count = 50
+seed = 1
+output = "traj.xyz"
+report = "outputs/genmer-report.txt"
+```
 
 ```bash
-sayukiclus generate genmer \
-  --fragment host.xyz \
-  --fragment guest.xyz \
-  --copies 1,4 \
-  --fixed-fragment 1 \
-  --box-size 12 \
-  --count 50 \
-  --seed 1 \
-  -o traj.xyz \
-  --report genmer-report.txt
+sayukiclus generate genmer --config genmer-host-guest.toml
 ```
 
 Deduplication modes define what "same assembly" means:

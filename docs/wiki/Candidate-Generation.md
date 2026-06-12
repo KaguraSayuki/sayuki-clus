@@ -41,18 +41,24 @@ Algorithm:
    distance-fingerprint duplicates.
 8. Write `traj.xyz`, XYZ comment metadata, and an optional report.
 
-Example:
+Config-first production example:
+
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+angle_step = 60
+collision_min_distance = 0.75
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
+```
 
 ```bash
-sayukiclus generate gentor \
-  -i molecule.gjf \
-  -o traj.xyz \
-  --auto-torsions \
-  --rotor-mode chemical \
-  --count 24 \
-  --seed 1 \
-  --dedup-thresh 0.05 \
-  --report gentor-report.txt
+sayukiclus generate gentor --config gentor.toml
 ```
 
 Use explicit `--torsion A-B-C-D` entries when the chemistry is important and
@@ -115,18 +121,22 @@ fragment to a fixed host and adds loose host-contact limits, and `surface`
 adds a positive-side `0,0,1` plane for surface-like starts. Explicit settings
 override preset defaults.
 
-Example:
+Config-first host/guest example:
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest.gjf"]
+copies = [1, 4]
+placement_preset = "host-guest"
+box_size = 12.0
+count = 50
+seed = 1
+output = "traj.xyz"
+report = "outputs/genmer-report.txt"
+```
 
 ```bash
-sayukiclus generate genmer \
-  --fragment host.xyz --copies 1 \
-  --fragment guest.gjf --copies 4 \
-  --placement-preset host-guest \
-  --box-size 12 \
-  --count 50 \
-  --seed 1 \
-  -o traj.xyz \
-  --report genmer-report.txt
+sayukiclus generate genmer --config genmer-host-guest.toml
 ```
 
 ## Deduplication Modes
@@ -162,6 +172,31 @@ copy-count, or minimum-distance problems. Host/guest rejection points to pocket
 or region definitions. Pair-window rejection points to incompatible fragment
 pair geometry. Duplicate rejection points to the selected dedup mode or
 threshold.
+
+For hosts with several equivalent pockets, describe those pockets explicitly.
+The example below keeps the host fixed, accepts guests in either of two pocket
+regions, treats the two pockets as equivalent sites, and tells symmetry
+deduplication that fragment types 2 and 3 are equivalent guest identities:
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest-a.xyz", "guest-b.xyz"]
+copies = [1, 2, 2]
+placement_preset = "host-guest"
+fixed_fragment = 1
+host_guest_regions = [
+  "2.0,0.0,1.0:1.5-3.0",
+  "-2.0,0.0,1.0:1.5-3.0",
+]
+host_guest_region_labels = ["1:pocket", "2:pocket"]
+host_guest_region_requirements = ["site:pocket=1"]
+fragment_labels = ["2:guest", "3:guest"]
+dedup_mode = "symmetry"
+count = 40
+allow_partial = true
+output = "traj.xyz"
+report = "outputs/genmer-pocket-report.txt"
+```
 
 ## Current Limits
 

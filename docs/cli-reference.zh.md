@@ -352,22 +352,27 @@ opt-in 的自动 torsion 识别。`genmer` 是第一版 Molclus 风格片段/团
 作为项目 stage 使用，例如 `command = "generate gentor"`；下游 `workflow` 或
 `isostat` stage 可直接读取它写出的 `traj.xyz`。
 
-```bash
-sayukiclus generate gentor \
-  -i input.xyz \
-  -o traj.xyz \
-  --auto-torsions \
-  --rotor-mode chemical \
-  --count 24 \
-  --seed 1 \
-  --dedup-thresh 0.05 \
-  --report gentor-report.txt
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
 ```
 
-`gentor` 目前要求输入是单帧 XYZ。原子编号为 1-based。显式 torsion 的第二、
-第三个原子是中心键，SayukiClus 会旋转包含第四个原子的那一侧。使用
+```bash
+sayukiclus generate gentor --config gentor.toml
+```
+
+扭转生成命令（`gentor`）目前要求输入是一个受支持的坐标帧。原子编号按 1 起
+始。显式扭转角（`--torsion`）的第二、第三个原子是中心键，SayukiClus 会旋转
+包含第四个原子的那一侧。使用
 `--auto-torsions` 时，SayukiClus 会从输入几何推断简单共价图，跳过环键，为每
-条非环重原子桥键选择一个 torsion，并优先用重原子作为 torsion 端点。
+条非环重原子桥键选择一个扭转角，并优先用重原子作为端点。
 `--rotor-mode chemical` 会进一步跳过短中心键、acyl-hetero C(=O)-N/O/S 键、简单共轭桥
 键、中心键包含金属原子的直接 metal-ligand 边界、metal-bound N/O/P/S donor
 原子参与的相邻中心键、直接 biaryl 桥键，以及第一版 aryl-hetero / aryl-vinyl
@@ -393,6 +398,10 @@ sayukiclus generate gentor \
 simple`），还是放宽包含/排除过滤规则。
 `--dedup-thresh` 是可选的轻量预过滤：它按排序的原子间距离指纹比较候选结构，
 适合提前丢掉明显重复的种子，但不能替代最终 `isostat` 的能量/RMSD 聚类。
+
+按意图理解参数会更容易：输入/输出参数决定文件；扭转选择参数决定哪些中心键可
+以动；采样参数决定数量、随机种子和角度网格；拒绝参数处理碰撞和重复预过滤；
+报告参数负责保留可审计记录。
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
@@ -474,19 +483,25 @@ simple`），还是放宽包含/排除过滤规则。
 先写出诊断报告再返回错误。这个报告的接受帧数为零，但会保留拒绝计数、预设/默认值
 展开结果、片段列表和自适应提示。
 
-```bash
-sayukiclus generate genmer \
-  --fragment water.xyz --copies 6 \
-  -o traj.xyz \
-  --count 24 \
-  --box-size 10.0 \
-  --min-radius 2.5 \
-  --max-radius 6.0 \
-  --min-distance 1.2 \
-  --dedup-thresh 0.05 \
-  --seed 1 \
-  --report genmer-report.txt
+```toml
+[genmer]
+fragments = ["host.xyz", "guest.gjf"]
+copies = [1, 4]
+placement_preset = "host-guest"
+box_size = 12.0
+count = 50
+seed = 1
+output = "traj.xyz"
+report = "outputs/genmer-report.txt"
 ```
+
+```bash
+sayukiclus generate genmer --config genmer-host-guest.toml
+```
+
+按意图理解参数会更容易：输入参数定义片段类型和副本数；放置参数选择固定主体、
+中心、壳层、预设、轴向和平面；拒绝参数定义碰撞、主客体窗口、片段对窗口、区
+域占据和配额；去重参数决定什么算同一个装配；报告参数保留后续检查用的诊断。
 
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |

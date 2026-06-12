@@ -148,31 +148,38 @@ sayukiclus script write --config sayuki.toml --output run-sayuki.sh
 
 Use `gentor` when torsions define the conformer space:
 
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
+```
+
 ```bash
-sayukiclus generate gentor \
-  -i input.xyz \
-  -o traj.xyz \
-  --auto-torsions \
-  --rotor-mode chemical \
-  --count 24 \
-  --seed 1 \
-  --dedup-thresh 0.05 \
-  --report gentor-report.txt
+sayukiclus generate gentor --config gentor.toml
 ```
 
 Use `genmer` when you need fragment assemblies:
 
+```toml
+[genmer]
+fragments = ["host.xyz", "guest.xyz"]
+copies = [1, 4]
+placement_preset = "host-guest"
+box_size = 12.0
+count = 50
+seed = 1
+output = "traj.xyz"
+report = "outputs/genmer-report.txt"
+```
+
 ```bash
-sayukiclus generate genmer \
-  --fragment host.xyz \
-  --fragment guest.xyz \
-  --copies 1,4 \
-  --fixed-fragment 1 \
-  --box-size 12 \
-  --count 50 \
-  --seed 1 \
-  -o traj.xyz \
-  --report genmer-report.txt
+sayukiclus generate genmer --config genmer-host-guest.toml
 ```
 
 Then run a backend stage on the generated `traj.xyz`.

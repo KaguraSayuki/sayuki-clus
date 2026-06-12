@@ -95,6 +95,55 @@ When a config-first command sees a missing template default such as
 value into TOML. Non-interactive runs print the suggested TOML line instead of
 guessing.
 
+## Generator Task Examples
+
+Torsion generation normally lives in `[gentor]`. The generated `traj.xyz` can
+then feed a later `run` or `workflow --source run` stage:
+
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
+```
+
+Fragment assembly normally lives in `[genmer]`. Use arrays for fragments and
+copy counts so the task file stays readable:
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest.gjf"]
+copies = [1, 4]
+placement_preset = "host-guest"
+box_size = 12.0
+count = 50
+seed = 1
+output = "traj.xyz"
+report = "outputs/genmer-report.txt"
+```
+
+Advanced host/guest tasks can name regions and equivalent labels in the same
+section:
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest-a.xyz", "guest-b.xyz"]
+copies = [1, 2, 2]
+placement_preset = "host-guest"
+fixed_fragment = 1
+host_guest_regions = ["2.0,0.0,1.0:1.5-3.0", "-2.0,0.0,1.0:1.5-3.0"]
+host_guest_region_labels = ["1:pocket", "2:pocket"]
+host_guest_region_requirements = ["site:pocket=1"]
+fragment_labels = ["2:guest", "3:guest"]
+dedup_mode = "symmetry"
+allow_partial = true
+```
+
 ## Minimal Single-Task Example
 
 ```toml

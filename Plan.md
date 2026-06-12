@@ -99,9 +99,9 @@ without turning SayukiClus into a full cheminformatics toolkit.
 - [ ] Improve generator command UX.
   - [ ] Add short production aliases or clearer subcommands if user testing
     shows `generate gentor` / `generate genmer` remains too awkward.
-  - [ ] Add config-first examples for common torsion scan and host/guest
+  - [x] Add config-first examples for common torsion scan and host/guest
     assembly tasks.
-  - [ ] Keep long expert flags available, but group them in docs by intent:
+  - [x] Keep long expert flags available, but group them in docs by intent:
     input, selection, placement, rejection, deduplication, and reporting.
 - [ ] Strengthen `gentor` rotor perception within the Rust core.
   - [x] Add a clearer rotor report that explains why each candidate central
@@ -116,7 +116,7 @@ without turning SayukiClus into a full cheminformatics toolkit.
     surface-like starts.
   - [x] Improve rejection diagnostics so reports explain whether failures are
     dominated by collision, pair windows, region occupancy, quota, or dedup.
-  - [ ] Add more examples for fixed hosts, multi-region pockets, and fragment
+  - [x] Add more examples for fixed hosts, multi-region pockets, and fragment
     equivalence labels.
 - [ ] Evaluate optional external cheminformatics support.
   - [ ] SMARTS/RDKit rotor perception remains optional/future, not a core
@@ -149,7 +149,7 @@ without turning SayukiClus into a full cheminformatics toolkit.
   - [x] `cargo fmt -- --check`
   - [x] `cargo test --test cli_stage`
 - Next generator validation:
-  - [ ] `cargo test --test cli_generate_gentor --test cli_generate_genmer`
+  - [x] `cargo test --test cli_generate_gentor --test cli_generate_genmer`
   - [ ] Add focused unit tests before changing rotor or assembly acceptance
     behavior.
 

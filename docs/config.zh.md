@@ -89,6 +89,54 @@ input = "seed.inp"
 文件旁边顶层的 `.xyz`、`.gjf`、`.inp` 候选文件，并把选择写入 TOML。非交互运
 行不会猜测，只会打印建议写入的 TOML 行。
 
+## 生成器任务示例
+
+扭转生成通常写在 `[gentor]` 里。生成的 `traj.xyz` 可以继续交给后续 `run` 或
+`workflow --source run` 阶段：
+
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
+```
+
+片段装配通常写在 `[genmer]` 里。片段和副本数建议用数组表达，这样任务文件比
+长命令更容易检查：
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest.gjf"]
+copies = [1, 4]
+placement_preset = "host-guest"
+box_size = 12.0
+count = 50
+seed = 1
+output = "traj.xyz"
+report = "outputs/genmer-report.txt"
+```
+
+复杂主客体任务也可以在同一个 section 中声明区域和等价标签：
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest-a.xyz", "guest-b.xyz"]
+copies = [1, 2, 2]
+placement_preset = "host-guest"
+fixed_fragment = 1
+host_guest_regions = ["2.0,0.0,1.0:1.5-3.0", "-2.0,0.0,1.0:1.5-3.0"]
+host_guest_region_labels = ["1:pocket", "2:pocket"]
+host_guest_region_requirements = ["site:pocket=1"]
+fragment_labels = ["2:guest", "3:guest"]
+dedup_mode = "symmetry"
+allow_partial = true
+```
+
 ## 最小单任务示例
 
 ```toml

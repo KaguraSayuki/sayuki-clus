@@ -334,18 +334,25 @@ The algorithm is:
 8. Write `traj.xyz` plus metadata such as generator name, seed, torsions,
    angles, and rotor mode.
 
-Example torsion seed generation:
+For production, keep the generator settings in a task file. This makes the
+seed set reproducible and lets the same file become a project stage later:
+
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+angle_step = 60
+collision_min_distance = 0.75
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
+```
 
 ```bash
-sayukiclus generate gentor \
-  -i molecule.gjf \
-  -o traj.xyz \
-  --auto-torsions \
-  --rotor-mode chemical \
-  --count 24 \
-  --seed 1 \
-  --dedup-thresh 0.05 \
-  --report gentor-report.txt
+sayukiclus generate gentor --config gentor.toml
 ```
 
 The report is part of the scientific record. It tells you which torsions were
@@ -428,18 +435,50 @@ The algorithm is:
 11. Write `traj.xyz`, provenance labels, diagnostics, adaptive hints, and an
     optional report.
 
-Example host/guest assembly:
+For production, prefer a small config file over a very long command. The
+host/guest preset keeps the first single-copy fragment fixed by default and
+fills in a reasonable host-centered shell. The explicit settings remain visible
+and can be tightened after reading the report:
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest.gjf"]
+copies = [1, 4]
+placement_preset = "host-guest"
+box_size = 12.0
+count = 50
+seed = 1
+output = "traj.xyz"
+report = "outputs/genmer-report.txt"
+```
 
 ```bash
-sayukiclus generate genmer \
-  --fragment host.xyz --copies 1 \
-  --fragment guest.xyz --copies 4 \
-  --placement-preset host-guest \
-  --box-size 12 \
-  --count 50 \
-  --seed 1 \
-  -o traj.xyz \
-  --report genmer-report.txt
+sayukiclus generate genmer --config genmer-host-guest.toml
+```
+
+When the host has several known equivalent pockets, describe those pockets as
+regions instead of hiding them in a single distance cutoff. Fragment and region
+labels tell `symmetry` deduplication that two guest types or two pockets should
+be treated as exchangeable for seed cleanup:
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest-a.xyz", "guest-b.xyz"]
+copies = [1, 2, 2]
+placement_preset = "host-guest"
+fixed_fragment = 1
+host_guest_regions = [
+  "2.0,0.0,1.0:1.5-3.0",
+  "-2.0,0.0,1.0:1.5-3.0",
+]
+host_guest_region_labels = ["1:pocket", "2:pocket"]
+host_guest_region_requirements = ["site:pocket=1"]
+fragment_labels = ["2:guest", "3:guest"]
+dedup_mode = "symmetry"
+count = 40
+allow_partial = true
+output = "traj.xyz"
+report = "outputs/genmer-pocket-report.txt"
 ```
 
 The deduplication mode changes what "same assembly" means:

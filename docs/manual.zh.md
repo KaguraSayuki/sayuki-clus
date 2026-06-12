@@ -294,18 +294,25 @@ Gaussian/GaussView 输入文件（`.gjf`），或含内联 `* xyz charge multipl
 7. 拒绝重复角度签名、近距离碰撞和可选的距离指纹重复。
 8. 写出 `traj.xyz`，并记录生成器名、随机种子、扭转角、角度和转子模式。
 
-扭转角种子示例：
+生产任务建议把生成器设置放进任务文件。这样种子集合可复现，也方便以后直接把
+同一个文件挂到项目阶段里：
+
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+angle_step = 60
+collision_min_distance = 0.75
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
+```
 
 ```bash
-sayukiclus generate gentor \
-  -i molecule.gjf \
-  -o traj.xyz \
-  --auto-torsions \
-  --rotor-mode chemical \
-  --count 24 \
-  --seed 1 \
-  --dedup-thresh 0.05 \
-  --report gentor-report.txt
+sayukiclus generate gentor --config gentor.toml
 ```
 
 报告是科学记录的一部分。它说明使用了哪些扭转角、尝试次数、多少候选因为碰撞
@@ -366,18 +373,49 @@ sayukiclus generate gentor \
 10. 用选择的指纹模式对已接受装配去重。
 11. 写出 `traj.xyz`、来源记录标签、诊断信息、自适应提示和可选报告。
 
-主客体装配示例：
+生产任务建议使用一个短配置文件，而不是复制很长的命令。主客体预设
+（`host-guest`）默认固定第一个单拷贝片段，并给出合理的主体中心壳层；真正需
+要调整的距离、半径和报告路径仍然清楚地留在任务文件里：
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest.gjf"]
+copies = [1, 4]
+placement_preset = "host-guest"
+box_size = 12.0
+count = 50
+seed = 1
+output = "traj.xyz"
+report = "outputs/genmer-report.txt"
+```
 
 ```bash
-sayukiclus generate genmer \
-  --fragment host.xyz --copies 1 \
-  --fragment guest.xyz --copies 4 \
-  --placement-preset host-guest \
-  --box-size 12 \
-  --count 50 \
-  --seed 1 \
-  -o traj.xyz \
-  --report genmer-report.txt
+sayukiclus generate genmer --config genmer-host-guest.toml
+```
+
+如果主体有多个已知等价口袋，建议把这些口袋写成显式区域，而不是把全部几何意
+图藏进一个距离阈值里。片段标签（`fragment_labels`）和区域标签
+（`host_guest_region_labels`）告诉对称去重模式（`dedup_mode = "symmetry"`）：
+某些客体类型或结合口袋在清理种子时可以视为等价。
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest-a.xyz", "guest-b.xyz"]
+copies = [1, 2, 2]
+placement_preset = "host-guest"
+fixed_fragment = 1
+host_guest_regions = [
+  "2.0,0.0,1.0:1.5-3.0",
+  "-2.0,0.0,1.0:1.5-3.0",
+]
+host_guest_region_labels = ["1:pocket", "2:pocket"]
+host_guest_region_requirements = ["site:pocket=1"]
+fragment_labels = ["2:guest", "3:guest"]
+dedup_mode = "symmetry"
+count = 40
+allow_partial = true
+output = "traj.xyz"
+report = "outputs/genmer-pocket-report.txt"
 ```
 
 去重模式决定“同一个装配”是什么意思：

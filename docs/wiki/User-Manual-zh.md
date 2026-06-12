@@ -146,18 +146,22 @@ xTB、CREST、ORCA、Gaussian、MAPLE、ASE 或其他后端阶段判断。
 7. 拒绝重复角度签名、碰撞结构和可选的距离指纹重复结构。
 8. 写出 `traj.xyz`、生成器元数据和可选报告。
 
-示例：
+配置优先示例：
+
+```toml
+[gentor]
+input = "molecule.gjf"
+output = "traj.xyz"
+auto_torsions = true
+rotor_mode = "chemical"
+count = 24
+seed = 1
+dedup_thresh = 0.05
+report = "outputs/gentor-report.txt"
+```
 
 ```bash
-sayukiclus generate gentor \
-  -i molecule.gjf \
-  -o traj.xyz \
-  --auto-torsions \
-  --rotor-mode chemical \
-  --count 24 \
-  --seed 1 \
-  --dedup-thresh 0.05 \
-  --report gentor-report.txt
+sayukiclus generate gentor --config gentor.toml
 ```
 
 化学上重要的转子已知时，应使用显式扭转角。只想对常规可旋转键做快速初筛时，
@@ -182,19 +186,22 @@ sayukiclus generate gentor \
 8. 对接受的装配去重。
 9. 写出 `traj.xyz`、来源记录、诊断信息、自适应提示和报告。
 
-示例：
+配置优先示例：
+
+```toml
+[genmer]
+fragments = ["host.xyz", "guest.xyz"]
+copies = [1, 4]
+placement_preset = "host-guest"
+box_size = 12.0
+count = 50
+seed = 1
+output = "traj.xyz"
+report = "outputs/genmer-report.txt"
+```
 
 ```bash
-sayukiclus generate genmer \
-  --fragment host.xyz \
-  --fragment guest.xyz \
-  --copies 1,4 \
-  --fixed-fragment 1 \
-  --box-size 12 \
-  --count 50 \
-  --seed 1 \
-  -o traj.xyz \
-  --report genmer-report.txt
+sayukiclus generate genmer --config genmer-host-guest.toml
 ```
 
 去重模式定义“同一个装配”的含义：
