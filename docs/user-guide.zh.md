@@ -105,6 +105,16 @@ sayukiclus retry <stage>
 sayukiclus collect <stage>
 ```
 
+收集到有用证据或确认重试路径后，可以用归档命令或清理命令管理生成的帧沙箱：
+
+```bash
+sayukiclus archive <stage>
+sayukiclus clean <stage>
+```
+
+两个命令默认只预览，并且必须传入强制执行选项（`--force`）才会移动或删除帧目
+录。
+
 ## 流程 3：单 TOML 任务文件
 
 小型方法测试或自定义单阶段任务可以这样跑：
@@ -186,7 +196,7 @@ sayukiclus isostat \
 
 | 任务 | 使用 |
 | --- | --- |
-| 正常生产项目 | `new`, `check`, `plan`, `go`, `submit`, `collect`, `final` |
+| 正常生产项目 | `new`, `check`, `plan`, `go`, `submit`, `collect`, `archive`, `clean`, `final` |
 | 单任务文件 | `init`，然后 `plan sayuki.toml` 和 `go sayuki.toml` |
 | 调试生成的项目 | `stage`, `workflow`, `doctor`, `inspect` |
 | 生成候选结构 | `generate gentor` 或 `generate genmer` |

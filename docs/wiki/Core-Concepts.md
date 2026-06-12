@@ -126,6 +126,8 @@ Production commands are short because they operate project state:
 | `collect` | Collect completed scheduler work. |
 | `stop` | Request cancellation for selected running or pending frames. |
 | `retry` | Re-run failed frames. |
+| `archive` | Move failed/cancelled/lost frame sandboxes aside. |
+| `clean` | Remove selected frame sandboxes after preview. |
 | `final` | Run the standard final free-energy cleanup chain. |
 
 Lower-level commands such as `workflow`, `run`, `sample`, `isostat`, `thermo`,

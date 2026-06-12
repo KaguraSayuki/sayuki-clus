@@ -110,6 +110,22 @@ sayukiclus collect gaussian-optfreq
 
 重试路径复用项目阶段定义，并针对失败的原始帧编号。成功帧不需要重新计算。
 
+## 归档或清理帧沙箱
+
+失败帧目录里经常有有用证据：原生输入文件、后端日志和调度器 worker 状态。移
+动或删除前先预览：
+
+```bash
+sayukiclus archive gaussian-optfreq
+sayukiclus clean gaussian-optfreq
+```
+
+归档命令（`archive`）会把选定的帧沙箱移动到归档目录。清理命令（`clean`）会
+删除它们。两个命令默认选择失败、已取消和失联帧，并且都必须传入强制执行选项
+（`--force`）才会修改文件系统。若状态记录成功但配置的结果文件已经消失，使用
+缺少结果选项（`--missing-result`）。只有在收集完成并且确实想释放旧成功帧目录
+占用的磁盘空间时，才使用成功状态选项和时间过滤，例如 `--ok --older-than N`。
+
 ## 常见原因
 
 | 现象 | 先检查 |
@@ -124,7 +140,8 @@ sayukiclus collect gaussian-optfreq
 
 ## 不建议的做法
 
-不要把手动编辑帧目录当作主要恢复策略。使用 `status`、`retry` 和 `collect`，
-这样清单和来源记录才能保持一致。
+不要把手动编辑帧目录当作主要恢复策略。使用状态命令（`status`）、重试命令
+（`retry`）、收集命令（`collect`）、归档命令（`archive`）和清理命令
+（`clean`），这样清单和来源记录才能保持一致。
 
 如果原生输入模板错误，先修正模板或任务文件，跑一个小测试，再重试受影响阶段。

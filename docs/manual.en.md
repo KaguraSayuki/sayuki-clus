@@ -749,6 +749,20 @@ you want a purely local read of SayukiClus files.
 If the same frame fails repeatedly, inspect that frame's `run.log` and the
 native input file generated in the frame directory.
 
+When failed or cancelled frame directories are no longer useful, preview the
+cleanup first:
+
+```bash
+sayukiclus archive gaussian-optfreq
+sayukiclus clean gaussian-optfreq
+```
+
+`archive` moves selected frame sandboxes under an archive directory, while
+`clean` removes them. Both commands default to failed, cancelled, and lost
+frames, and both require `--force` before moving or deleting anything. They do
+not edit `manifest.json`; they are disk-space and evidence-management tools,
+not a way to mark a failed frame as successful.
+
 ## 7. Practical Recommendations
 
 - Always run `check` and `plan` before a large job.
@@ -756,6 +770,8 @@ native input file generated in the frame directory.
 - Keep resource intent in `[resources]`.
 - Use `status`, `retry`, and `collect` rather than manually editing frame
   directories.
+- Use `archive` before `clean` when a failed frame may still contain useful
+  native input, logs, or scheduler evidence.
 - Treat `G` as the final free-energy sorting key only after thermochemistry
   labels have been written or imported.
 - Use one-frame tests for new Gaussian/ORCA templates before submitting a full
@@ -773,6 +789,8 @@ native input file generated in the frame directory.
 | Some frames failed | `sayukiclus status <stage>` |
 | One running frame is stuck | `sayukiclus stop <stage> --frame N` |
 | Need to rerun failed frames | `sayukiclus retry <stage>` |
+| Need to move failed frame sandboxes aside | `sayukiclus archive <stage>` |
+| Need to delete known-bad frame sandboxes | `sayukiclus clean <stage>` |
 | Need backend details | read `.sayukiclus/.../frame_XXXXXX/run.log` |
 
 ## 9. Reference Pages

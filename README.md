@@ -129,6 +129,7 @@ sayukiclus plan gaussian-optfreq
 sayukiclus submit gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 sayukiclus status gaussian-optfreq
+sayukiclus archive gaussian-optfreq
 ```
 
 Long CLI commands are still supported, but they are development, testing,
@@ -183,6 +184,8 @@ Production commands:
 - `status`: list stages or inspect frame job status.
 - `stop`: request cancellation of selected running or pending frame jobs.
 - `retry`: retry failed frame jobs for a stage.
+- `archive`: move failed/cancelled/lost frame work directories aside.
+- `clean`: remove selected frame work directories after preview.
 - `final`: run or preview the standard final free-energy cleanup chain.
 
 Development, testing, and building-block commands:

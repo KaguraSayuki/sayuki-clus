@@ -191,6 +191,8 @@ sayukiclus stage status gaussian-optfreq --no-query
 sayukiclus stage failed gaussian-optfreq
 sayukiclus stage stop gaussian-optfreq --frame 12
 sayukiclus stage retry gaussian-optfreq --failed
+sayukiclus stage archive gaussian-optfreq --force
+sayukiclus stage clean gaussian-optfreq --force
 sayukiclus stage run gaussian-thermo
 sayukiclus stage run combine-free-energy
 sayukiclus stage run final-isostat
@@ -208,6 +210,8 @@ sayukiclus stage run final
 | `failed` | Print the same scheduler/job summary, then show only failed, cancelled, and lost frame jobs for retry planning. |
 | `stop`, `cancel` | Write cancellation markers for selected frames in a scheduler-backed `run` workdir. |
 | `retry --failed` | Read failed frames and add `--frames ... --append --resume`; Slurm/PBS stages resubmit those failed frames, then use `stage collect`. |
+| `clean` | Preview or remove selected frame work directories. By default it selects failed, cancelled, and lost frames and requires `--force` before deleting anything. |
+| `archive` | Preview or move selected frame work directories into an archive directory. By default it selects failed, cancelled, and lost frames and requires `--force` before moving anything. |
 
 Built-in chains:
 
@@ -224,6 +228,17 @@ Common options:
 | `--failed` | false | Required by `retry`; builds the frame list from failed records in the stage workdir. |
 | `--frame <N>` | none | For `stop`, request cancellation of one 1-based frame. |
 | `--frames <LIST>` | none | For `stop`, request cancellation of several 1-based frames or ranges, for example `1,5,9-12`. |
+| `--force` | false | For `clean` and `archive`, apply the filesystem change. Without it the command is a preview. |
+| `--status <LIST>` | `failed,cancelled,lost` | For `clean` and `archive`, choose statuses: `failed`, `cancelled`, `lost`, `missing-result`, `ok`, `bad`, or `all`. |
+| `--archive-dir <DIR>` | `.sayukiclus/archive/<stage>-<timestamp>` | Archive root used by `stage archive`. |
+| `--older-than <DAYS>` | none | For `clean` and `archive`, only select frame directories last modified at least this many days ago. |
+| `--include-active` | false | Allows explicitly selected `pending` or `running` frames; by default active frames are protected. |
+
+Cleanup and archive commands do not rewrite `manifest.json` or per-frame
+`status.json`; they only remove or move generated frame sandboxes. Use them
+after `status` has shown failed/cancelled/lost frames, or after successful
+collection when you want to free disk space with an explicit selector such as
+`--ok --older-than 14`.
 
 ### Project Status Table
 

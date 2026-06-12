@@ -9,6 +9,7 @@ sayukiclus status
 sayukiclus status <stage>
 sayukiclus retry <stage>
 sayukiclus collect <stage>
+sayukiclus archive <stage>
 ```
 
 Use lower-level commands only after these show where the problem is.
@@ -93,6 +94,24 @@ Common causes:
 - Gaussian or ORCA license/environment setup is missing;
 - SCF or geometry optimization failed;
 - result XYZ was not produced.
+
+After you have either fixed the setup or decided that the failed frame
+sandbox is only evidence, use `archive` or `clean` instead of manually moving
+directories:
+
+```bash
+sayukiclus archive <stage>
+sayukiclus archive <stage> --force
+sayukiclus clean <stage>
+sayukiclus clean <stage> --force
+```
+
+Both commands preview by default. The default selection is failed, cancelled,
+and lost frames. Add `--missing-result` for successful frame records whose
+result file disappeared, or `--ok --older-than 14` after collection when you
+are intentionally freeing disk space from old successful frame sandboxes.
+Pending and running frames are protected unless explicitly selected with
+`--include-active`.
 
 ## Result XYZ Not Found
 

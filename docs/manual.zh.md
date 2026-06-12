@@ -642,12 +642,26 @@ sayukiclus collect gaussian-optfreq
 如果同一个帧反复失败，检查该帧的 `run.log` 和帧目录中生成的原生
 输入文件。
 
+如果失败或已取消的帧目录已经不再需要，先预览清理：
+
+```bash
+sayukiclus archive gaussian-optfreq
+sayukiclus clean gaussian-optfreq
+```
+
+归档命令（`archive`）会把选定的帧沙箱移动到归档目录；清理命令（`clean`）会
+删除它们。两个命令默认只选择失败、已取消和失联帧，并且必须传入强制执行选项
+（`--force`）才会真正移动或删除。它们不会编辑清单文件（`manifest.json`）；
+它们用于释放磁盘空间或保留故障证据，不用于把失败帧标记为成功。
+
 ## 7. 实用建议
 
 - 大任务前总是运行 `check` 和 `plan`。
 - 方法细节放在原生模板。
 - 资源意图放在 `[resources]`。
 - 使用 `status`、`retry` 和 `collect`，不要手动编辑帧目录。
+- 如果失败帧里可能还有原生输入、日志或调度器证据，先用归档命令
+  （`archive`），再考虑清理命令（`clean`）。
 - 只有在热化学标签已经写入或导入后，才把 `G` 当成最终自由能排序键。
 - 新 Gaussian/ORCA 模板大规模提交前，先跑一个帧测试。
 - 重要计算应把生成的项目文件纳入版本控制。
@@ -662,6 +676,8 @@ sayukiclus collect gaussian-optfreq
 | 有帧失败 | `sayukiclus status <stage>` |
 | 某个运行中的帧卡住 | `sayukiclus stop <stage> --frame N` |
 | 需要重跑失败帧 | `sayukiclus retry <stage>` |
+| 需要把失败帧沙箱移到一边 | `sayukiclus archive <stage>` |
+| 需要删除确认无用的坏帧沙箱 | `sayukiclus clean <stage>` |
 | 需要后端细节 | 读 `.sayukiclus/.../frame_XXXXXX/run.log` |
 
 ## 9. 参考页面

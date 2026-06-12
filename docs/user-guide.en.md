@@ -107,6 +107,17 @@ sayukiclus retry <stage>
 sayukiclus collect <stage>
 ```
 
+After you have collected useful evidence or confirmed the retry path, use
+`archive` or `clean` to manage generated frame sandboxes:
+
+```bash
+sayukiclus archive <stage>
+sayukiclus clean <stage>
+```
+
+Both commands preview by default and require `--force` before moving or
+deleting frame directories.
+
 ## Workflow 3: One TOML Task File
 
 Use this for small method tests or custom single-stage jobs:
@@ -190,7 +201,7 @@ In generated projects, `sayukiclus final` already performs this final chain.
 
 | If you are doing this | Use |
 | --- | --- |
-| Normal production project | `new`, `check`, `plan`, `go`, `submit`, `collect`, `final` |
+| Normal production project | `new`, `check`, `plan`, `go`, `submit`, `collect`, `archive`, `clean`, `final` |
 | Single task file | `init`, then `plan sayuki.toml` and `go sayuki.toml` |
 | Debugging a generated project | `stage`, `workflow`, `doctor`, `inspect` |
 | Generating candidates | `generate gentor` or `generate genmer` |

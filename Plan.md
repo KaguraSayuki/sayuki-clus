@@ -8,10 +8,10 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Improve production observability for config-first server workflows. A user
-should be able to run one command in a project directory and understand which
-stage is planned, queued, running, stuck, failed, ready to collect, ready to
-retry, or done.
+Finish the first production recovery loop after scheduler status visibility:
+users should be able to see failed/cancelled/lost frame sandboxes, stop bad
+frames, retry selected frames, and then archive or remove stale work
+directories without manually editing `.sayukiclus/`.
 
 ## Development Rules
 
@@ -20,14 +20,15 @@ retry, or done.
 - Keep `stage list` as a simple project index view; make `status` the
   production state overview.
 - Keep `inspect` offline: it must read manifests and status files only, without
-  querying Slurm/PBS.
+  querying Slurm/PBS or mutating work directories.
 - Treat scheduler queue queries as best-effort. Missing `squeue`/`qstat`,
   completed jobs that have left the queue, and parse failures must not make
   `status` fail.
-- Add enough comments around scheduler state files and status-query boundaries
-  that future maintainers do not need to reconstruct the design from commits.
+- Add enough comments around scheduler state files, status-query boundaries,
+  cleanup safety checks, and generator approximation limits that future
+  maintainers do not need to reconstruct the design from commits.
 
-## Phase U6: Project Status And Scheduler Job Visibility
+## Completed Phase U6: Project Status And Scheduler Job Visibility
 
 Goal: connect scheduler submissions, frame status, and project stages into a
 single user-facing status view.
@@ -66,6 +67,63 @@ single user-facing status view.
     scheduler/job summary.
   - [x] `inspect` remains offline and does not read or query scheduler state.
 
+## Completed Phase U7: Work Directory Cleanup And Archiving
+
+Goal: let users manage failed/cancelled/lost frame sandboxes after status,
+stop, retry, and collect reveal what happened.
+
+- [x] Add safe cleanup primitives in the run layer.
+  - [x] Default selection is failed, cancelled, and lost frame directories.
+  - [x] Protect pending/running frames unless `--include-active` is explicit.
+  - [x] Validate that selected paths are generated `frame_XXXXXX` directories
+    under the run root before removing or moving anything.
+  - [x] Keep cleanup/archiving from rewriting `manifest.json` or `status.json`;
+    these files remain provenance records, not cleanup state.
+- [x] Add user-facing commands.
+  - [x] `sayukiclus clean <stage>` and `sayukiclus stage clean <stage>`.
+  - [x] `sayukiclus archive <stage>` and `sayukiclus stage archive <stage>`.
+  - [x] Dry-run by default; require `--force` to modify the filesystem.
+  - [x] Support status selectors such as `--failed`, `--cancelled`, `--lost`,
+    `--missing-result`, `--ok`, `--status`, `--all`, and `--bad`.
+  - [x] Support `--older-than <DAYS>` and `--archive-dir <DIR>`.
+- [x] Add tests.
+  - [x] `clean` previews before deleting and only removes after `--force`.
+  - [x] `archive` moves cancelled/lost frame directories and leaves pending
+    frames untouched by default.
+
+## Planned Phase G1: Generator Usability And Chemistry Enhancements
+
+Goal: make `gentor` and `genmer` easier to trust for real seed generation
+without turning SayukiClus into a full cheminformatics toolkit.
+
+- [ ] Improve generator command UX.
+  - [ ] Add short production aliases or clearer subcommands if user testing
+    shows `generate gentor` / `generate genmer` remains too awkward.
+  - [ ] Add config-first examples for common torsion scan and host/guest
+    assembly tasks.
+  - [ ] Keep long expert flags available, but group them in docs by intent:
+    input, selection, placement, rejection, deduplication, and reporting.
+- [ ] Strengthen `gentor` rotor perception within the Rust core.
+  - [ ] Add a clearer rotor report that explains why each candidate central
+    bond was accepted or rejected.
+  - [ ] Improve aromatic-boundary, amide-like, conjugated-bridge, and
+    metal-donor exclusions with explicit tests and comments.
+  - [ ] Keep current deterministic RNG and 1-based user labels stable.
+- [ ] Strengthen `genmer` assembly controls.
+  - [ ] Add named placement presets for common host/guest, cluster, and
+    surface-like starts.
+  - [ ] Improve rejection diagnostics so reports explain whether failures are
+    dominated by collision, pair windows, region occupancy, quota, or dedup.
+  - [ ] Add more examples for fixed hosts, multi-region pockets, and fragment
+    equivalence labels.
+- [ ] Evaluate optional external cheminformatics support.
+  - [ ] SMARTS/RDKit rotor perception remains optional/future, not a core
+    dependency requirement.
+  - [ ] If added, keep it behind an external bridge or feature boundary so
+    release binaries remain useful on plain Linux servers.
+  - [ ] Establish regression fixtures before any graph-isomorphism or SMARTS
+    migration changes accepted/rejected seed sets.
+
 ## Test Plan
 
 - Unit tests:
@@ -85,12 +143,17 @@ single user-facing status view.
   - [x] `cargo clippy --all-targets -- -D warnings`
   - [x] `cargo test`
   - [x] `cargo test --test cli_stage --test cli_production --test cli_run`
+- Cleanup validation:
+  - [x] `cargo fmt -- --check`
+  - [x] `cargo test --test cli_stage`
+- Next generator validation:
+  - [ ] `cargo test --test cli_generate_gentor --test cli_generate_genmer`
+  - [ ] Add focused unit tests before changing rotor or assembly acceptance
+    behavior.
 
 ## Deferred, Not Current Blockers
 
-- Clean/archive commands for old, failed, cancelled, or lost work directories.
 - Real MAPLE CLI/server smoke until a machine with usable MAPLE is available.
 - Real PBS submit validation until a suitable PBS site is available.
-- SMARTS/RDKit rotor perception, full graph-isomorphism deduplication, richer
-  host/guest region expressions, active-learning selection, and GPU-specific
-  MLFF setup docs.
+- Full graph-isomorphism deduplication, active-learning selection, and
+  GPU-specific MLFF setup docs.

@@ -9,6 +9,7 @@ sayukiclus status
 sayukiclus status <stage>
 sayukiclus retry <stage>
 sayukiclus collect <stage>
+sayukiclus archive <stage>
 ```
 
 这些命令说明问题位置后，再使用低层命令深入检查。
@@ -92,6 +93,22 @@ cat .sayukiclus/<stage-workdir>/frame_000001/run.log
 - Gaussian 或 ORCA license/environment setup 缺失；
 - SCF 或几何优化失败；
 - 没有写出 result XYZ。
+
+修好设置以后，或者确认失败帧沙箱只需要作为证据保留以后，使用归档命令或清理
+命令，而不是手动移动目录：
+
+```bash
+sayukiclus archive <stage>
+sayukiclus archive <stage> --force
+sayukiclus clean <stage>
+sayukiclus clean <stage> --force
+```
+
+两个命令默认只预览。默认选择失败、已取消和失联帧。若成功状态记录对应的结果
+文件已经消失，可以加缺少结果选项（`--missing-result`）；如果收集已经完成并且
+只是想释放旧成功帧沙箱的磁盘空间，可以使用成功状态选项和时间过滤，例如
+`--ok --older-than 14`。等待中（`pending`）和运行中（`running`）帧默认受保护，
+除非显式传入活动帧选项（`--include-active`）。
 
 ## Result XYZ Not Found
 

@@ -117,6 +117,24 @@ sayukiclus collect gaussian-optfreq
 The retry path reuses the project stage definition and targets failed original
 frame numbers. Successful frames do not need to be recomputed.
 
+## Archiving Or Cleaning Frame Sandboxes
+
+Failed frame directories often contain useful evidence: native input files,
+backend logs, and scheduler worker state. Preview before moving or deleting
+them:
+
+```bash
+sayukiclus archive gaussian-optfreq
+sayukiclus clean gaussian-optfreq
+```
+
+`archive` moves selected frame sandboxes into an archive directory. `clean`
+removes them. Both commands default to failed, cancelled, and lost frames, and
+both require `--force` before changing the filesystem. Use `--missing-result`
+when the status record is successful but the configured result file is gone.
+Use `--ok --older-than N` only after collection when you intentionally want to
+free disk from old successful frame directories.
+
 ## Common Causes
 
 | Symptom | First check |
@@ -132,7 +150,8 @@ frame numbers. Successful frames do not need to be recomputed.
 ## What Not To Do
 
 Avoid manually editing frame directories as the primary recovery strategy. Use
-`status`, `retry`, and `collect` so manifests and provenance remain consistent.
+`status`, `retry`, `collect`, `archive`, and `clean` so manifests and
+provenance remain consistent.
 
 If a native input template is wrong, fix the template or task file, rerun a
 small test, then retry the affected stage.

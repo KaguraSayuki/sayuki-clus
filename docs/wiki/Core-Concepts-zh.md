@@ -116,6 +116,8 @@ SayukiClus 会把这层意图映射成本地并发、后端并行和 Slurm/PBS �
 | `collect` | 收集已完成的调度器任务。 |
 | `stop` | 请求停止选定的运行中或等待中帧。 |
 | `retry` | 重跑失败帧。 |
+| `archive` | 把失败、已取消或失联的帧沙箱移动到归档目录。 |
+| `clean` | 预览后删除选定的帧沙箱。 |
 | `final` | 运行标准最终自由能清理链。 |
 
 `workflow`、`run`、`sample`、`isostat`、`thermo`、`generate`、`project` 和

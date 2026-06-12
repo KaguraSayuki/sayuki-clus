@@ -45,6 +45,10 @@ explicit migration is planned.
 - `src/run/manifest.rs`: `status.json` and `manifest.json` read/write.
 - `src/run/inspect.rs`: offline inspection of completed or failed run
   directories.
+- `src/run/cleanup.rs`: safe cleanup/archive selection for generated
+  `frame_XXXXXX` work directories. Keep path safety checks, active-frame
+  protection, and the rule that cleanup must not rewrite `manifest.json` or
+  `status.json` here rather than in project/stage command code.
 - `src/run/scheduler.rs`: Slurm/PBS/local scheduler planning. Keep scheduler
   script generation here, and keep backend chemistry out of generated shell
   scripts. Array jobs should call `sayukiclus run-worker` for frame execution.
@@ -404,6 +408,11 @@ or compatibility intent.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files. It intentionally stays offline and does not
   query Slurm/PBS, even when `scheduler.json` exists beside the manifest.
+- `sayukiclus clean <stage>` and `sayukiclus archive <stage>`: production
+  recovery helpers for workflow run stages. They preview by default, require
+  `--force` before changing the filesystem, default to failed/cancelled/lost
+  frame directories, protect pending/running frames unless `--include-active`
+  is explicit, and do not rewrite run manifests or frame status records.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
   availability/version, ORCA availability/version, Gaussian
   availability/version, MOPAC availability/version, Open Babel

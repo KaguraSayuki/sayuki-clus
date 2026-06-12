@@ -179,6 +179,8 @@ sayukiclus stage status gaussian-optfreq --no-query
 sayukiclus stage failed gaussian-optfreq
 sayukiclus stage stop gaussian-optfreq --frame 12
 sayukiclus stage retry gaussian-optfreq --failed
+sayukiclus stage archive gaussian-optfreq --force
+sayukiclus stage clean gaussian-optfreq --force
 sayukiclus stage run gaussian-thermo
 sayukiclus stage run combine-free-energy
 sayukiclus stage run final-isostat
@@ -196,6 +198,8 @@ sayukiclus stage run final
 | `failed` | 先显示同样的调度器/任务摘要，再只显示失败、已取消和失联的帧任务，供重试规划使用。 |
 | `stop`, `cancel` | 在调度器支撑的 `run` 工作目录中为选定帧写入取消标记。 |
 | `retry --failed` | 读取失败帧并追加 `--frames ... --append --resume`；Slurm/PBS 阶段会重新提交这些失败帧，完成后再 `stage collect`。 |
+| `clean` | 预览或删除选定的帧工作目录。默认只选择失败、已取消和失联帧；真正删除前必须传入强制执行选项（`--force`）。 |
+| `archive` | 预览或移动选定的帧工作目录到归档目录。默认只选择失败、已取消和失联帧；真正移动前必须传入强制执行选项（`--force`）。 |
 
 内置链：
 
@@ -212,6 +216,16 @@ sayukiclus stage run final
 | `--failed` | false | `retry` 必须显式传入；表示从 stage workdir 的失败记录生成 frame 列表。 |
 | `--frame <N>` | 无 | `stop` 使用；请求停止一个从 1 开始编号的帧。 |
 | `--frames <LIST>` | 无 | `stop` 使用；请求停止多个从 1 开始编号的帧或范围，例如 `1,5,9-12`。 |
+| `--force` | false | `clean` 和 `archive` 使用；真正执行文件系统修改。不传入时只预览。 |
+| `--status <LIST>` | `failed,cancelled,lost` | `clean` 和 `archive` 使用；选择状态：失败（`failed`）、已取消（`cancelled`）、失联（`lost`）、缺少结果（`missing-result`）、成功（`ok`）、异常集合（`bad`）或全部（`all`）。 |
+| `--archive-dir <DIR>` | `.sayukiclus/archive/<stage>-<timestamp>` | `stage archive` 使用的归档根目录。 |
+| `--older-than <DAYS>` | 无 | `clean` 和 `archive` 使用；只选择最后修改时间至少达到指定天数的帧目录。 |
+| `--include-active` | false | 允许显式选择等待中（`pending`）或运行中（`running`）帧；默认保护活动帧。 |
+
+清理和归档命令不会重写清单文件（`manifest.json`）或单帧状态文件
+（`status.json`）；它们只删除或移动生成的帧沙箱。适合在 `status` 已经显示失
+败、已取消或失联帧之后使用，也适合在收集完成后用明确选择器释放磁盘空间，例
+如 `--ok --older-than 14`。
 
 ### 项目状态表
 
