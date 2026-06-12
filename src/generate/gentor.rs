@@ -630,7 +630,7 @@ fn auto_rotor_decisions_from_bonds(
                 ));
                 continue;
             }
-            if rotor_mode == RotorMode::RdkitLike
+            if matches!(rotor_mode, RotorMode::RdkitLike | RotorMode::RdkitStrict)
                 && !has_heavy_torsion_endpoint_on_both_sides(frame, bonds, b, c)
             {
                 torsions.push(auto_rotor_decision(
@@ -641,6 +641,18 @@ fn auto_rotor_decisions_from_bonds(
                     None,
                 ));
                 continue;
+            }
+            if rotor_mode == RotorMode::RdkitStrict {
+                if let Some(reason) = rdkit_strict_rotor_restriction_reason(frame, bonds, b, c) {
+                    torsions.push(auto_rotor_decision(
+                        frame,
+                        central_bond,
+                        false,
+                        &format!("rdkit-strict-{}", reason),
+                        None,
+                    ));
+                    continue;
+                }
             }
             if rotor_mode == RotorMode::Chemical {
                 if let Some(reason) = chemical_rotor_restriction_reason(frame, bonds, b, c) {
@@ -720,6 +732,97 @@ fn has_heavy_torsion_endpoint(
         .iter()
         .copied()
         .any(|neighbor| neighbor != excluded && !is_hydrogen(&frame.atoms[neighbor]))
+}
+
+fn rdkit_strict_rotor_restriction_reason(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    left: usize,
+    right: usize,
+) -> Option<&'static str> {
+    // RDKit is BSD-3-Clause open source, but SayukiClus keeps this path as an
+    // original Rust implementation rather than vendoring RDKit code. RDKit's
+    // strict rotatable-bond counter starts from the same non-terminal heavy-atom
+    // idea as the common Lipinski SMARTS, then subtracts several
+    // medicinal-chemistry patterns such as amide C-N, haloalkyl caps, and
+    // tert-butyl caps. SayukiClus only has Cartesian coordinates and an
+    // inferred graph here, not RDKit's SMARTS engine, implicit hydrogen model,
+    // formal charges, aromatic flags, or bond-order table. The checks below
+    // therefore preserve the user-visible intent where it is stable in a
+    // geometry-only graph, and deliberately leave harder SMARTS-only details to
+    // explicit torsion files produced by RDKit itself.
+    if is_acyl_hetero_bond(frame, bonds, left, right) {
+        return Some("amide-like");
+    }
+    if is_trihalomethyl_cap(frame, bonds, left, right)
+        || is_trihalomethyl_cap(frame, bonds, right, left)
+    {
+        return Some("trihalomethyl-cap");
+    }
+    if is_tert_butyl_cap(frame, bonds, left, right) || is_tert_butyl_cap(frame, bonds, right, left)
+    {
+        return Some("tert-butyl-cap");
+    }
+    None
+}
+
+fn is_trihalomethyl_cap(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    center: usize,
+    excluded: usize,
+) -> bool {
+    if !is_element(&frame.atoms[center], "C") {
+        return false;
+    }
+    let mut fluorine = 0usize;
+    let mut chlorine = 0usize;
+    let mut bromine = 0usize;
+    for neighbor in bonds[center].iter().copied().filter(|idx| *idx != excluded) {
+        if is_element(&frame.atoms[neighbor], "F") {
+            fluorine += 1;
+        } else if is_element(&frame.atoms[neighbor], "Cl") {
+            chlorine += 1;
+        } else if is_element(&frame.atoms[neighbor], "Br") {
+            bromine += 1;
+        }
+    }
+    fluorine >= 3 || chlorine >= 3 || bromine >= 3
+}
+
+fn is_tert_butyl_cap(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    center: usize,
+    excluded: usize,
+) -> bool {
+    if !is_element(&frame.atoms[center], "C") {
+        return false;
+    }
+    let terminal_methyl_neighbors = bonds[center]
+        .iter()
+        .copied()
+        .filter(|idx| *idx != excluded)
+        .filter(|idx| is_terminal_methyl_like(frame, bonds, *idx, center))
+        .count();
+    terminal_methyl_neighbors >= 3
+}
+
+fn is_terminal_methyl_like(
+    frame: &Frame,
+    bonds: &[HashSet<usize>],
+    atom: usize,
+    parent: usize,
+) -> bool {
+    // RDKit can ask directly for CH3 in a valence-aware molecule. Coordinate
+    // inputs frequently omit hydrogens or contain slightly stretched bonds, so
+    // the native approximation treats a carbon with no other heavy continuation
+    // as a terminal methyl-like substituent. This is intentionally used only
+    // inside the tert-butyl cap rule, where the three-terminal-carbon pattern is
+    // more reliable than a single isolated methyl guess.
+    is_element(&frame.atoms[atom], "C")
+        && !has_heavy_torsion_endpoint(frame, bonds, atom, parent)
+        && bonds[atom].contains(&parent)
 }
 
 fn chemical_rotor_restriction_reason(

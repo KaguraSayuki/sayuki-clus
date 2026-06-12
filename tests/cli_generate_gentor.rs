@@ -2,7 +2,7 @@ mod common;
 
 use common::generate::{
     amide_xyz, anisole_xyz, chain_xyz, collinear_xyz, conjugated_diene_xyz, ethylbenzene_xyz,
-    five_atom_chain_xyz, metal_ligand_xyz, terminal_methyl_chain_xyz,
+    five_atom_chain_xyz, metal_ligand_xyz, terminal_methyl_chain_xyz, tert_butyl_cap_xyz,
 };
 use common::{bin, temp_dir};
 use std::fs;
@@ -399,6 +399,70 @@ fn cli_generate_gentor_rdkit_like_rotor_mode_skips_terminal_heavy_degree() {
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert!(traj.contains("gentor_rotor_mode=simple"));
     assert!(traj.contains("gentor_torsions='4-1-2-3'"));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_generate_gentor_rdkit_strict_rotor_mode_skips_rdkit_style_caps() {
+    let dir = temp_dir("cli-generate-gentor-rdkit-strict-rotors");
+    fs::write(dir.join("input.xyz"), amide_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "seed",
+            "torsion",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--auto-torsions",
+            "--rotor-mode",
+            "rdkit-strict",
+            "--count",
+            "1",
+            "--report",
+            "gentor-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("found no torsions"));
+    assert!(stderr.contains("rdkit-strict-amide-like=1"));
+    assert!(!dir.join("traj.xyz").exists());
+
+    let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
+    assert!(report.contains("rotor_mode: rdkit-strict"));
+    assert!(report.contains("reason=rdkit-strict-amide-like"));
+
+    fs::write(dir.join("input.xyz"), tert_butyl_cap_xyz()).unwrap();
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "seed",
+            "torsion",
+            "-i",
+            "input.xyz",
+            "-o",
+            "traj.xyz",
+            "--auto-torsions",
+            "--rdkit-strict-rotors",
+            "--count",
+            "1",
+            "--report",
+            "gentor-report.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("rdkit-strict-tert-butyl-cap=1"));
+
+    let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
+    assert!(report.contains("rotor_mode: rdkit-strict"));
+    assert!(report.contains("reason=rdkit-strict-tert-butyl-cap"));
 
     let _ = fs::remove_dir_all(dir);
 }

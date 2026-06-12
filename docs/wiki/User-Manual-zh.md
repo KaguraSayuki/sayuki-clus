@@ -140,8 +140,11 @@ xTB、CREST、ORCA、Gaussian、MAPLE、ASE 或其他后端阶段判断。
 1. 读取一个输入帧。
 2. 解析显式的一基原子编号扭转角（`--torsion A-B-C-D`）和/或自动扭转角。
 3. 从几何推断轻量键连图。
-4. 跳过环键；化学转子模式（`--rotor-mode chemical`）还会跳过短键、酰基-杂原子键、
-   共轭桥键、联芳基桥键、芳香边界键、金属-配体中心键和金属配位供体邻近中心键。
+4. 跳过环键。RDKit 风格模式（`--rotor-mode rdkit-like`）还要求中心键两侧都
+   有重原子延伸。RDKit 严格模式（`--rotor-mode rdkit-strict`）还会近似
+   RDKit strict 中的酰胺样键、三卤甲基端帽和叔丁基端帽排除。化学转子模式
+   （`--rotor-mode chemical`）还会跳过短键、酰基-杂原子键、共轭桥键、联芳基
+   桥键、芳香边界键、金属-配体中心键和金属配位供体邻近中心键。
 5. 根据扭转角定义和键连图旋转对应一侧。
 6. 根据角度步长（`--angle-step`）和随机种子（`--seed`）确定性抽取角度格点。
 7. 拒绝重复角度签名、碰撞结构和可选的距离指纹重复结构。
@@ -165,10 +168,12 @@ report = "outputs/gentor-report.txt"
 sayukiclus seed torsion --config gentor.toml
 ```
 
-化学上重要的转子已知时，应使用显式扭转角。只想对常规可旋转键做快速初筛时，
-可以使用自动扭转角和化学转子模式（`--auto-torsions --rotor-mode chemical`）。
-自动模式偏保守：它会尽量避开环、共轭、酰基-杂原子、芳香边界和简单金属配位
-情形，因为盲目旋转这些键往往会生成质量很差的种子。
+化学上重要的转子已知时，应使用显式扭转角。只需要端点过滤时，可以使用自动扭
+转角和 RDKit 风格模式（`--auto-torsions --rotor-mode rdkit-like`）；需要
+RDKit strict 风格端帽排除时，可以使用 RDKit 严格模式（`--auto-torsions
+--rotor-mode rdkit-strict`）；想对常规可旋转键做更保守初筛时，可以使用化学
+转子模式（`--auto-torsions --rotor-mode chemical`）。这些 RDKit 原生模式是
+Rust 坐标图近似；完整 SMARTS 级识别仍可以通过外部扭转角文件提供。
 
 启动大型后端计算前应先看扭转生成报告。重复角度很多，通常说明请求数量超过了
 角度格点能提供的唯一组合。碰撞很多，说明选中的转子或起始几何会制造近距离接

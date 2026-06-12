@@ -35,7 +35,7 @@ Generate a reproducible torsion seed ensemble before frame jobs:
 input = "molecule.gjf"
 output = "traj.xyz"
 auto_torsions = true
-rotor_mode = "chemical"  # simple, rdkit-like, or chemical
+rotor_mode = "chemical"  # simple, rdkit-like, rdkit-strict, or chemical
 count = 24
 seed = 1
 dedup_thresh = 0.05
@@ -50,9 +50,11 @@ sayukiclus seed torsion --config gentor.toml
 `--torsion 1-2-3-4`. It writes `traj.xyz` for `run` or
 `workflow --source run`; `--dedup-thresh` can reject obvious distance-fingerprint
 duplicates before expensive optimization. `--rotor-mode rdkit-like` adds native
-RDKit-style heavy-endpoint filtering without Python; `--rotor-mode chemical`
-skips short, acyl-hetero C(=O)-N/O/S, and simple conjugated central bonds
-during automatic torsion detection. Auto torsion filters can include/exclude central bonds directly, or
+RDKit-style heavy-endpoint filtering without Python; `--rotor-mode
+rdkit-strict` adds native approximations of RDKit strict amide-like,
+trihalomethyl, and tert-butyl exclusions; `--rotor-mode chemical` skips short,
+acyl-hetero, conjugated, metal, and aromatic-boundary central bonds during
+automatic torsion detection. Auto torsion filters can include/exclude central bonds directly, or
 central bonds that match light element patterns such as `C-N` / `C-*`, or
 central bonds that touch selected atoms. `seed assemble` can assemble first
 rigid-fragment cluster seeds; `generate gentor` and `generate genmer` remain

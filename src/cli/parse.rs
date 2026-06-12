@@ -77,17 +77,22 @@ pub(crate) fn parse_backend(raw: &str) -> Result<RunBackend> {
 }
 
 // These rotor aliases are CLI compatibility shims for early gentor builds. The
-// public documentation should prefer "simple", "rdkit-like", and "chemical";
-// the extra names remain accepted so older wrapper scripts keep working.
+// public documentation should prefer "simple", "rdkit-like", "rdkit-strict",
+// and "chemical"; the extra names remain accepted so older wrapper scripts keep
+// working. Keep "strict" mapped to the historical SayukiClus chemical mode
+// rather than RDKit strict, because some private wrappers used it before
+// `rdkit-strict` existed.
 pub(crate) fn parse_rotor_mode(raw: &str) -> Result<RotorMode> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "simple" | "legacy" | "loose" => Ok(RotorMode::Simple),
         "rdkit-like" | "rdkit" | "rdkitlike" | "smarts-like" | "smartslike" => {
             Ok(RotorMode::RdkitLike)
         }
+        "rdkit-strict" | "rdkitstrict" | "strict-rdkit" | "strict-rdkit-like"
+        | "rdkit-strict-like" => Ok(RotorMode::RdkitStrict),
         "chemical" | "chem" | "strict" => Ok(RotorMode::Chemical),
         other => Err(SayukiError::new(format!(
-            "--rotor-mode expects simple, rdkit-like, or chemical, got {}",
+            "--rotor-mode expects simple, rdkit-like, rdkit-strict, or chemical, got {}",
             other
         ))),
     }

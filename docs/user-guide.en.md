@@ -153,7 +153,7 @@ Use `gentor` when torsions define the conformer space:
 input = "molecule.gjf"
 output = "traj.xyz"
 auto_torsions = true
-rotor_mode = "chemical"  # simple, rdkit-like, or chemical
+rotor_mode = "chemical"  # simple, rdkit-like, rdkit-strict, or chemical
 count = 24
 seed = 1
 dedup_thresh = 0.05

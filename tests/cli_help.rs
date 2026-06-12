@@ -34,6 +34,17 @@ fn cli_seed_help_shows_user_friendly_aliases() {
 }
 
 #[test]
+fn cli_seed_torsion_help_lists_rdkit_strict_rotor_mode() {
+    let output = Command::new(bin())
+        .args(["seed", "torsion", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("simple, rdkit-like, rdkit-strict, chemical"));
+}
+
+#[test]
 fn cli_workflow_help_is_compact_but_help_all_keeps_advanced_options() {
     let compact = Command::new(bin())
         .args(["workflow", "--help"])

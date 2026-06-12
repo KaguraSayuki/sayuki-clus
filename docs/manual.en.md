@@ -325,9 +325,12 @@ The algorithm is:
 4. For automatic torsions, skip ring bonds. In `rdkit-like` rotor mode, also
    require a non-hydrogen continuation on both sides of the central bond,
    approximating RDKit-style rotatable-bond endpoint filtering without Python.
-   In `chemical` rotor mode, also skip short central bonds, acyl-hetero
-   C(=O)-N/O/S bonds, simple conjugated bridges, direct metal-ligand central
-   bonds, metal-bound donor-adjacent central bonds, direct biaryl bridges, and
+   In `rdkit-strict` rotor mode, keep that endpoint rule and add native
+   coordinate-graph approximations of RDKit strict exclusions for amide-like
+   C(=O)-N/O/S bonds, trihalomethyl caps, and tert-butyl caps. In `chemical`
+   rotor mode, also skip short central bonds, acyl-hetero C(=O)-N/O/S bonds,
+   simple conjugated bridges, direct metal-ligand central bonds,
+   metal-bound donor-adjacent central bonds, direct biaryl bridges, and
    first-pass aromatic boundary bonds.
 5. Choose the rotating side from the bond graph. For explicit torsions, the
    central bond is `B-C` and the side containing `D` is rotated.
@@ -359,8 +362,11 @@ sayukiclus seed torsion --config gentor.toml
 ```
 
 When you want native RDKit-style endpoint filtering without adding a Python
-dependency to the workflow, use `rotor_mode = "rdkit-like"`. This is a
-coordinate-graph approximation, not a full SMARTS or aromaticity engine.
+dependency to the workflow, use `rotor_mode = "rdkit-like"`. Use
+`rotor_mode = "rdkit-strict"` for the closer native approximation of RDKit
+strict rotatable-bond exclusions. RDKit is BSD-3-Clause open source, but this
+path stays a Rust coordinate-graph implementation rather than bundling RDKit,
+SMARTS matching, implicit hydrogens, formal charges, or aromaticity.
 
 If you want RDKit or SMARTS-level rotor perception, keep it as an external
 preparation step and feed SayukiClus an explicit torsion file:

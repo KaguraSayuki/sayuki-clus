@@ -789,9 +789,11 @@ fn parse_config_rotor_mode(raw: &str) -> Result<RotorMode> {
         "rdkit-like" | "rdkit" | "rdkitlike" | "smarts-like" | "smartslike" => {
             Ok(RotorMode::RdkitLike)
         }
+        "rdkit-strict" | "rdkitstrict" | "strict-rdkit" | "strict-rdkit-like"
+        | "rdkit-strict-like" => Ok(RotorMode::RdkitStrict),
         "chemical" | "chem" | "strict" => Ok(RotorMode::Chemical),
         other => Err(SayukiError::new(format!(
-            "rotor_mode expects simple, rdkit-like, or chemical, got {}",
+            "rotor_mode expects simple, rdkit-like, rdkit-strict, or chemical, got {}",
             other
         ))),
     }

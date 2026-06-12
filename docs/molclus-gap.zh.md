@@ -26,7 +26,7 @@ SayukiClus 的目标不是把 Molclus 的交互方式逐字重做一遍，而是
 | --- | --- | --- | --- |
 | 任意目录运行 | 传统工作流常要求文件放在 Molclus 工作目录或按其目录约定组织。 | 已实现。工作文件默认在当前目录 `.sayukiclus/`。 | 保持。 |
 | 主循环 | `traj.xyz -> isomers.xyz -> cluster.xyz`。 | 已实现：`run -> isostat` 或 `workflow --source run`，并已在 `sayuki` 服务器 fake/xTB/ORCA/Gaussian 任务中验证。 | 保持。 |
-| 构象生成 | `gentor` 生成构象，`genmer` 生成团簇/多聚体。 | 已有 `generate gentor`，支持显式 torsion、简单自动 torsion detection、含直接 metal-ligand、biaryl 和芳香边界 guard 的第一版 chemical rotor 过滤、轻量元素 pattern 过滤和轻量去重。`generate genmer` 已有第一版刚体片段装配 MVP、单/多 fragment fixed-host 放置、显式中心/球壳放置、host/guest 最近距离和质心距离窗口、host/guest 离散窗口和选择器、host/guest 多显式质心区域中心、center-specific host/guest 质心区域窗口、第一版 axis/plane 区域过滤、带 adaptive attempt hints 的第一版 host/guest region occupancy requirements 和 rejection diagnostics、第一版 partial output mode、fragment-pair 最近原子/质心距离窗口、第一版 pair 离散多区域窗口、第一版 fragment type 等价标签、第一版 binding-site region 标签、第一版 acceptance quotas、第一版 symmetry copy-pair 签名，以及轻量 distance/fragment/centroid/symmetry 指纹装配去重。当前 release scope 已冻结为可复现初始种子生成。 | SMARTS/RDKit 级转子识别和更强图同构去重仅作为 future/optional 方向保留。 |
+| 构象生成 | `gentor` 生成构象，`genmer` 生成团簇/多聚体。 | 已有 `generate gentor`，支持显式扭转角、简单自动扭转角识别、RDKit 风格端点过滤、RDKit strict 风格端帽排除近似、含直接金属-配体、联芳基和芳香边界保护的第一版化学转子过滤、轻量元素模式过滤和轻量去重。`generate genmer` 已有第一版刚体片段装配 MVP、单/多 fragment fixed-host 放置、显式中心/球壳放置、host/guest 最近距离和质心距离窗口、host/guest 离散窗口和选择器、host/guest 多显式质心区域中心、center-specific host/guest 质心区域窗口、第一版 axis/plane 区域过滤、带 adaptive attempt hints 的第一版 host/guest region occupancy requirements 和 rejection diagnostics、第一版 partial output mode、fragment-pair 最近原子/质心距离窗口、第一版 pair 离散多区域窗口、第一版 fragment type 等价标签、第一版 binding-site region 标签、第一版 acceptance quotas、第一版 symmetry copy-pair 签名，以及轻量 distance/fragment/centroid/symmetry 指纹装配去重。当前 release scope 已冻结为可复现初始种子生成。 | 完整 SMARTS/RDKit 芳香性、隐式氢、电荷和键级语义，以及更强图同构去重仍作为 future/optional 方向保留。 |
 | 逐帧外部程序 | 可调用 Gaussian、ORCA、MOPAC、xTB、Open Babel 等。 | 已有 xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE bridge、MAPLE CLI `sp`/`opt`/`freq` 和 generic command；xTB/ORCA/Gaussian/ASE CPU smoke 已在 `sayuki` 验证，MAPLE 目前只有 fake-backend tests。 | 补真实 MAPLE/MLFF calculator 验证和 GPU setup 说明；MAPLE TS/IRC/NEB/scan 不规划。 |
 | 采样 | Molclus 可接受第三方采样结果；CREST 负责自己的采样逻辑。 | `sample` 可调用 CREST 或 ASE-MD 并收集 multi-frame XYZ；已有 CREST 约束透传和生成 `$fix`/`$constrain`/wall helper；CREST 与 ASE-MD CPU smoke 均已在 dopamine 复测/服务器 smoke 中验证。 | 继续补真实 MLFF 采样脚本和更丰富报告。 |
 | `isostat` / CREGEN-like 后处理 | 按能量和结构差异去重、排序、输出 cluster。 | 已有能量阈值、能量窗口、RMSD、转动常数、Boltzmann、拓扑过滤、距离 PCA，以及显式二面角 PCA/k-means 报告。 | 补更完整的分析报告和回炉文档。 |
@@ -63,12 +63,14 @@ SayukiClus 的目标不是把 Molclus 的交互方式逐字重做一遍，而是
 ### 2. `gentor` / `genmer` 生成器
 
 SayukiClus 现在已有第一版 `generate gentor` 原型，可生成 torsion scan 初始
-构象。它支持显式 torsion，也支持 opt-in 的简单非环 rotatable-bond 自动识别，
-并可选用 chemical rotor 过滤和轻量距离指纹过滤明显重复种子。自动 torsion
-也能按中心键编号、中心键触碰的原子，或 `C-N` / `C-*` 这类轻量元素 pattern
-include/exclude。第一版 chemical 模式会跳过短中心键、直接 metal-ligand 中心键、metal-bound donor
-相邻中心键、直接 biaryl 桥键、acyl-hetero C(=O)-N/O/S 键、简单共轭桥键，以及轻微拉长/粗糙几何的 5/6 元
-芳香环边界；但复杂配位/完整 SMARTS 级芳香边界仍未深入处理。
+构象。它支持显式扭转角，也支持 opt-in 的简单非环可旋转键自动识别，并可选用
+RDKit 风格端点过滤、RDKit strict 风格端帽排除近似、chemical rotor 过滤和轻量
+距离指纹过滤明显重复种子。自动扭转角也能按中心键编号、中心键触碰的原子，或
+`C-N` / `C-*` 这类轻量元素模式 include/exclude。第一版 chemical 模式会跳过短
+中心键、直接 metal-ligand 中心键、metal-bound donor 相邻中心键、直接 biaryl
+桥键、acyl-hetero C(=O)-N/O/S 键、简单共轭桥键，以及轻微拉长/粗糙几何的
+5/6 元芳香环边界；但复杂配位、完整 SMARTS 芳香性、隐式氢、电荷和键级语义仍
+未深入处理。
 `generate genmer` 现在已有第一版刚体片段装配 MVP，可生成团簇/多聚体初始结构，
 并可用 `--dedup-thresh` 做轻量距离指纹装配去重，也支持单/多 fragment fixed-host
 放置、显式放置中心、球壳放置、host/guest 最近距离窗口、host/guest 离散窗口和选择器、
@@ -86,6 +88,8 @@ copy-pair 签名和片段质心拓扑装配去重。
 - [x] 为 `generate gentor` 增加简单自动 rotatable-bond detection。
 - [x] 为生成种子增加可选轻量距离指纹去重。
 - [x] 增加第一版 chemical rotor mode，处理短键、acyl-hetero 键和简单共轭中心键。
+- [x] 增加第一版 RDKit 风格端点过滤和 RDKit strict 风格端帽排除近似，不把
+  RDKit/Python 作为默认运行依赖。
 - [x] 为 chemical rotor mode 增加第一版直接 metal-ligand 中心键 guard。
 - [x] 为 chemical rotor mode 增加第一版 metal-bound donor 相邻中心键 guard。
 - [x] 为 chemical rotor mode 增加第一版直接 biaryl 桥键 guard。

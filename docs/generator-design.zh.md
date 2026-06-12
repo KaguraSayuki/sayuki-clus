@@ -1,14 +1,15 @@
 # gentor / genmer 风格生成器设计草案
 
-更新日期：2026-06-11。
+更新日期：2026-06-12。
 
 生成器应该是独立模块，不能塞进 `run.rs` 或 backend adapter。当前 release
 scope 已冻结为“可复现初始种子生成器”：`gentor` 负责生成 torsion seed，
 `genmer` 负责刚体片段装配 seed；后续 cleanup、优化和采样交给 xTB/CREST/DFT/MLFF
 等外部 backend。
 
-复杂配位、完整 SMARTS/RDKit 级转子识别、完整芳香/共轭边界、片段图同构和更强
-binding-site 等价性是 future/optional 方向，不作为当前 release blocker。
+复杂配位、完整 SMARTS/RDKit 化学模型、完整芳香/共轭边界、片段图同构和更强
+binding-site 等价性是 future/optional 方向，不作为当前 release blocker；当前
+Rust 核心只提供 RDKit 风格和 RDKit strict 风格的坐标图近似。
 
 ## 总目标
 
@@ -35,7 +36,9 @@ binding-site 等价性是 future/optional 方向，不作为当前 release block
 - [x] `input.xyz`
 - [x] 显式 torsion 列表，例如 `1-2-3-4`
 - [x] 简单自动 torsion 识别：`--auto-torsions`。
-- [x] 自动 torsion 模式：`--rotor-mode simple|rdkit-like|chemical`。
+- [x] 自动扭转角模式：简单模式（`--rotor-mode simple`）、RDKit 风格模式
+  （`--rotor-mode rdkit-like`）、RDKit 严格模式（`--rotor-mode rdkit-strict`）和
+  化学模式（`--rotor-mode chemical`）。
 - [x] 每个 torsion 的角度步长
 - [x] 第一版自动 torsion 元素 pattern include/exclude 列表：按中心键元素模式
   例如 `C-N`、`C-*` 筛选。

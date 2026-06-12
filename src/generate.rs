@@ -196,6 +196,7 @@ fn gentor_pattern_side_matches(pattern: &Option<String>, atom: &Atom) -> bool {
 pub enum RotorMode {
     Simple,
     RdkitLike,
+    RdkitStrict,
     Chemical,
 }
 
@@ -204,6 +205,7 @@ impl RotorMode {
         match self {
             Self::Simple => "simple",
             Self::RdkitLike => "rdkit-like",
+            Self::RdkitStrict => "rdkit-strict",
             Self::Chemical => "chemical",
         }
     }
@@ -971,6 +973,10 @@ mod tests {
         "4\n0 1\nO 0.0 0.0 0.0\nC 1.23 0.0 0.0\nN 2.56 0.0 0.0\nC 3.98 0.3 0.0\n"
     }
 
+    fn tert_butyl_cap_xyz() -> &'static str {
+        "6\n0 1\nC 0.000 0.000 0.000\nC 1.540 0.000 0.000\nC -0.513 1.451 0.000\nC -0.513 -0.725 1.256\nC -0.513 -0.725 -1.256\nC 3.080 0.000 0.000\n"
+    }
+
     fn ester_xyz() -> &'static str {
         "4\n0 1\nO 0.0 0.0 0.0\nC 1.24 0.0 0.0\nO 2.58 0.0 0.0\nC 3.98 0.3 0.0\n"
     }
@@ -1302,6 +1308,59 @@ mod tests {
 
         let _ = fs::remove_file(internal);
         let _ = fs::remove_file(terminal);
+    }
+
+    #[test]
+    fn rdkit_strict_rotor_mode_adds_rdkit_style_caps() {
+        let chain = temp_path("rdkit-strict-chain.xyz");
+        fs::write(&chain, chain_xyz()).unwrap();
+        let chain_frame = read_xyz(&chain, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&chain_frame, RotorMode::RdkitStrict)
+                .unwrap()
+                .iter()
+                .map(Torsion::one_based_label)
+                .collect::<Vec<_>>(),
+            ["1-2-3-4"]
+        );
+
+        let amide = temp_path("rdkit-strict-amide.xyz");
+        fs::write(&amide, amide_xyz()).unwrap();
+        let amide_frame = read_xyz(&amide, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&amide_frame, RotorMode::RdkitLike)
+                .unwrap()
+                .iter()
+                .map(Torsion::one_based_label)
+                .collect::<Vec<_>>(),
+            ["1-2-3-4"]
+        );
+        assert!(
+            detect_rotatable_torsions_with_mode(&amide_frame, RotorMode::RdkitStrict)
+                .unwrap()
+                .is_empty()
+        );
+
+        let tert_butyl = temp_path("rdkit-strict-tert-butyl.xyz");
+        fs::write(&tert_butyl, tert_butyl_cap_xyz()).unwrap();
+        let tert_butyl_frame = read_xyz(&tert_butyl, None).unwrap().remove(0);
+        assert_eq!(
+            detect_rotatable_torsions_with_mode(&tert_butyl_frame, RotorMode::RdkitLike)
+                .unwrap()
+                .iter()
+                .map(Torsion::one_based_label)
+                .collect::<Vec<_>>(),
+            ["3-1-2-6"]
+        );
+        assert!(
+            detect_rotatable_torsions_with_mode(&tert_butyl_frame, RotorMode::RdkitStrict)
+                .unwrap()
+                .is_empty()
+        );
+
+        let _ = fs::remove_file(chain);
+        let _ = fs::remove_file(amide);
+        let _ = fs::remove_file(tert_butyl);
     }
 
     #[test]

@@ -150,9 +150,12 @@ older scripts. Its algorithm is:
 1. Read one input frame.
 2. Resolve explicit 1-based torsions and/or automatic torsions.
 3. Infer a lightweight bond graph from geometry.
-4. Skip ring bonds; in `chemical` rotor mode also skip short, acyl-hetero,
-   conjugated, biaryl, aromatic-boundary, metal-ligand, and metal-bound donor
-   central bonds.
+4. Skip ring bonds. In `rdkit-like` rotor mode, also require heavy-atom
+   continuation on both sides of the central bond. In `rdkit-strict` rotor
+   mode, also approximate RDKit strict exclusions for amide-like bonds,
+   trihalomethyl caps, and tert-butyl caps. In `chemical` rotor mode, also
+   skip short, acyl-hetero, conjugated, biaryl, aromatic-boundary,
+   metal-ligand, and metal-bound donor central bonds.
 5. Rotate the side selected by the torsion definition and bond graph.
 6. Draw deterministic angle bins from `--angle-step` and `--seed`.
 7. Reject duplicate angle signatures, collisions, and optional distance
@@ -178,10 +181,12 @@ sayukiclus seed torsion --config gentor.toml
 ```
 
 Use explicit torsions when the chemically important rotors are known. Use
-`--auto-torsions --rotor-mode chemical` when you want a fast first pass over
-ordinary rotatable bonds. The automatic mode is deliberately conservative: it
-tries to skip ring, conjugated, acyl-hetero, aromatic-boundary, and simple
-metal-coordination cases where blind rotation often creates poor seeds.
+`--auto-torsions --rotor-mode rdkit-like` when endpoint filtering is enough,
+`--auto-torsions --rotor-mode rdkit-strict` when RDKit strict-style cap
+exclusions matter, and `--auto-torsions --rotor-mode chemical` when you want a
+more conservative first pass over ordinary rotatable bonds. The native RDKit
+modes are Rust coordinate-graph approximations; full SMARTS-level perception
+can still be supplied through an external torsion file.
 
 The `gentor` report should be read before launching a large backend run. Many
 `rejected_duplicate` attempts mean the requested count is too high for the

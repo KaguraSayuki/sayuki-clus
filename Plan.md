@@ -10,8 +10,9 @@ This file is the current decision source for active development after
 
 Keep `dev` ready for the next alpha validation pass. The current U6/U7
 production status/recovery work and the G1 generator usability pass are
-complete; remaining MAPLE/PBS/RDKit-style items are deferred until a suitable
-machine, site, or explicit user request makes them actionable.
+complete; remaining MAPLE/PBS and full SMARTS/RDKit integration items are
+deferred until a suitable machine, site, or explicit user request makes them
+actionable.
 
 ## Development Rules
 
@@ -116,6 +117,9 @@ without turning SayukiClus into a full cheminformatics toolkit.
   - [x] Add native `rdkit-like` rotor mode as a coordinate-graph approximation
     of common RDKit rotatable-bond selection, without importing RDKit or
     requiring Python for normal seed generation.
+  - [x] Add native `rdkit-strict` rotor mode that approximates the RDKit strict
+    amide-like, trihalomethyl, and tert-butyl exclusions in Rust while keeping
+    full SMARTS matching as an optional external preparation path.
   - [x] Improve aromatic-boundary, amide-like, conjugated-bridge, and
     metal-donor exclusions with explicit tests and comments.
   - [x] Keep current deterministic RNG and 1-based user labels stable.

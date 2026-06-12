@@ -63,8 +63,12 @@ sayukiclus seed torsion --config gentor.toml
 ```
 
 Use `rotor_mode = "rdkit-like"` when you want native RDKit-style endpoint
-filtering without adding Python to the workflow. It is a coordinate-graph
-approximation, not a full SMARTS engine.
+filtering without adding Python to the workflow. Use
+`rotor_mode = "rdkit-strict"` when you want a closer native approximation of
+RDKit strict rotatable-bond exclusions for amide-like bonds, trihalomethyl
+caps, and tert-butyl caps. RDKit is BSD-3-Clause open source, but this path
+remains a Rust coordinate-graph implementation rather than a full SMARTS
+engine.
 
 RDKit/SMARTS perception is an optional external bridge. For example:
 
@@ -86,8 +90,9 @@ order against the SayukiClus coordinate input before writing the torsion file.
 
 Use explicit `--torsion A-B-C-D` entries when the chemistry is important and
 known. Use `--auto-torsions --rotor-mode rdkit-like` when terminal endpoint
-filtering matters, or `--auto-torsions --rotor-mode chemical` for a more
-conservative first pass over ordinary rotatable bonds.
+filtering matters, `--auto-torsions --rotor-mode rdkit-strict` when RDKit
+strict-style caps matter, or `--auto-torsions --rotor-mode chemical` for a
+more conservative first pass over ordinary rotatable bonds.
 
 ## Reading A `gentor` Report
 

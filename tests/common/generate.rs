@@ -24,6 +24,10 @@ pub fn amide_xyz() -> &'static str {
     "4\n0 1\nO 0.0 0.0 0.0\nC 1.23 0.0 0.0\nN 2.56 0.0 0.0\nC 3.98 0.3 0.0\n"
 }
 
+pub fn tert_butyl_cap_xyz() -> &'static str {
+    "6\n0 1\nC 0.000 0.000 0.000\nC 1.540 0.000 0.000\nC -0.513 1.451 0.000\nC -0.513 -0.725 1.256\nC -0.513 -0.725 -1.256\nC 3.080 0.000 0.000\n"
+}
+
 pub fn metal_ligand_xyz() -> &'static str {
     "4\n0 1\nC 0.0 0.0 0.0\nFe 1.6 0.0 0.0\nN 3.2 0.0 0.0\nC 4.4 0.4 0.0\n"
 }

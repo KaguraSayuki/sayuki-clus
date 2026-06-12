@@ -57,8 +57,11 @@ report = "outputs/gentor-report.txt"
 sayukiclus seed torsion --config gentor.toml
 ```
 
-希望使用 RDKit 风格端点过滤但不想把 Python 放进 workflow 时，可以用
-`rotor_mode = "rdkit-like"`。它是坐标图近似，不是完整 SMARTS 引擎。
+希望使用 RDKit 风格端点过滤但不想把 Python 放进工作流时，可以用 RDKit 风格模
+式（`rotor_mode = "rdkit-like"`）。希望更接近 RDKit strict 对酰胺样键、三
+卤甲基端帽和叔丁基端帽的排除时，可以用 RDKit 严格模式
+（`rotor_mode = "rdkit-strict"`）。RDKit 是 BSD-3-Clause 开源项目，但这条路
+径仍是 Rust 原生坐标图实现，不是完整 SMARTS 引擎。
 
 RDKit/SMARTS 识别是可选外部桥。例如：
 
@@ -79,6 +82,8 @@ sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
 
 化学含义明确时，使用显式扭转角（`--torsion A-B-C-D`）。端点过滤重要时，使用
 自动扭转角和 RDKit 风格模式（`--auto-torsions --rotor-mode rdkit-like`）；
+需要 RDKit strict 风格端帽排除时，使用 RDKit 严格模式（`--auto-torsions
+--rotor-mode rdkit-strict`）；
 需要更保守地初筛普通可旋转键时，使用化学转子模式（`--auto-torsions
 --rotor-mode chemical`）。
 

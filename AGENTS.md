@@ -328,11 +328,14 @@ or compatibility intent.
   and can write a generator report. `--auto-torsions` detects simple non-ring
   rotatable bonds from the input geometry; `--rotor-mode rdkit-like` adds a
   native coordinate-graph approximation of RDKit-style heavy-endpoint filtering
-  without importing RDKit or Python; `--rotor-mode chemical` skips short
-  central bonds, acyl-hetero C(=O)-N/O/S bonds, simple conjugated bridge bonds, and
-  direct metal-ligand central bonds, central bonds involving metal-bound
-  N/O/P/S donor atoms, direct biaryl bridges, and first-pass aryl-hetero /
-  aryl-vinyl aromatic boundary bonds while retaining aryl-alkyl single bonds;
+  without importing RDKit or Python; `--rotor-mode rdkit-strict` adds native
+  approximations of RDKit strict amide-like, trihalomethyl, and tert-butyl
+  exclusions while leaving full SMARTS matching to optional external torsion
+  files; `--rotor-mode chemical` skips short central bonds, acyl-hetero
+  C(=O)-N/O/S bonds, simple conjugated bridge bonds, direct metal-ligand
+  central bonds, central bonds involving metal-bound N/O/P/S donor atoms,
+  direct biaryl bridges, and first-pass aryl-hetero / aryl-vinyl aromatic
+  boundary bonds while retaining aryl-alkyl single bonds;
   the aromatic-boundary guard tolerates mildly stretched
   5/6-membered ring geometries.
   `--auto-include-bonds` / `--auto-exclude-bonds`,
