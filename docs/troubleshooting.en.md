@@ -1,82 +1,138 @@
 # Troubleshooting
 
-## `cargo: command not found`
-
-Use the installed Rust path:
+Start with the production recovery commands:
 
 ```bash
-/Users/hikarisakurai/.cargo/bin/cargo test
+sayukiclus check
+sayukiclus plan <stage>
+sayukiclus status
+sayukiclus status <stage>
+sayukiclus retry <stage>
+sayukiclus collect <stage>
 ```
 
-Release binaries do not require Cargo on servers.
+Use lower-level commands only after these show where the problem is.
 
-## `--command is required unless a backend preset supplies one`
+## Before A Large Job
 
-You selected `run` without a generic command or known backend preset. Add
-`--command`, or set `--backend` to `xtb`, `orca`, `gaussian`, `mopac`, `ase`,
-or `openbabel`.
+Run:
 
-## `expected sample output not found`
+```bash
+sayukiclus check
+sayukiclus plan <stage>
+```
 
-The sampler command ran, but the expected output file was not created.
+Confirm:
 
-Check:
+- the input path exists;
+- the backend executable is found;
+- the native template path is correct;
+- resource requests match the queue;
+- the planned command is the method you intended.
 
-- `sample.log` inside `.sayukiclus/sample-*`
-- CREST output name: `crest_conformers.xyz` or `crest_rotamers.xyz`
-- ASE output path: `SAYUKICLUS_OUTPUT` or `--ase-output`
+## A Scheduler Stage Did Not Produce Outputs
 
-## `result XYZ not found`
+Check the stage:
+
+```bash
+sayukiclus status <stage>
+sayukiclus collect <stage>
+```
+
+Then inspect the scheduler work directory under `.sayukiclus/`. For Slurm/PBS,
+the generated array job should call `sayukiclus run-worker`; backend chemistry
+should appear in frame logs, not in the scheduler script itself.
+
+## Some Frames Failed
+
+Use:
+
+```bash
+sayukiclus status <stage>
+sayukiclus retry <stage>
+sayukiclus collect <stage>
+```
+
+If retry still fails, inspect the specific frame:
+
+```bash
+cat .sayukiclus/<stage-workdir>/frame_000001/run.log
+```
+
+Common causes:
+
+- backend executable not visible inside the scheduler environment;
+- native input template path is wrong;
+- Gaussian or ORCA license/environment setup is missing;
+- SCF or geometry optimization failed;
+- result XYZ was not produced.
+
+## Result XYZ Not Found
 
 A frame command completed but did not write the configured result file.
 
 Check:
 
-- `run.log` in the failed `frame_XXXXXX` directory
-- `--result-xyz`
+- `run.log` in the failed frame directory;
 - backend default result names such as `xtbopt.xyz`, `orca.xyz`,
-  `gaussian.xyz`, `mopac.xyz`, `ase.xyz`, or `obabel.xyz`
+  `gaussian.xyz`, `mopac.xyz`, `ase.xyz`, or `obabel.xyz`;
+- custom `result` or `result_xyz` settings.
+
+Single-point ORCA, Gaussian, MAPLE, and ASE stages may fall back to input
+geometry if the adapter successfully parses energy but no optimized geometry is
+expected.
 
 ## Energies Are Missing Or Wrong
 
-Use `--energy-regex` with a capture group:
+Check whether the adapter parses the quantity you want. If not, use a custom
+energy regex:
 
-```bash
---energy-regex 'FINAL ENERGY = ([-+0-9.EeDd]+)'
+```toml
+[run]
+energy_regex = "FINAL ENERGY = ([-+0-9.EeDd]+)"
+energy_unit = "hartree"
 ```
 
-Set `--energy-unit` to `hartree`, `kcal/mol`, `kj/mol`, or `ev` if the captured
-value is not Hartree.
+Accepted units include `hartree`, `kcal/mol`, `kj/mol`, and `ev`.
 
-The SayukiClus Gaussian adapter has built-in patterns for common post-HF and
-TDDFT outputs, but method-specific energies may still need custom regexes.
+For final free-energy sorting, ensure the final XYZ comments contain `G=` and
+run `isostat` with `energy_key = "G"` or `--energy-key G`.
 
 ## Gaussian Frame Fails
 
-Logs containing `Error termination` fail the frame. Inspect:
+Gaussian logs containing `Error termination` fail the frame. Check:
 
-```bash
-sayukiclus inspect .sayukiclus/run-... --failed
-cat .sayukiclus/run-.../frame_000001/run.log
-```
+- route section;
+- `%Mem` and `%NProcShared`;
+- `%Chk` path and storage policy;
+- scheduler environment setup;
+- the final part of `run.log`.
 
-Checkpoint files are kept according to Gaussian behavior and the selected
-`%Chk` line; use `--gaussian-no-chk` when no checkpoint is desired.
+Use a one-frame test before submitting a large Gaussian stage.
 
-## Topology Filter Removes Too Much
+## ORCA Frame Fails
 
-`--topology-check filter` compares bond graphs. For flexible systems,
-coordination changes, or unusual covalent radii, use:
+Check:
 
-```bash
---topology-check off
---topology-scale 1.35
---topology-reference input.xyz
-```
+- `orca` executable and license/environment;
+- `%pal` versus allocated cores;
+- memory blocks in the `.inp` template;
+- convergence messages in `run.log`;
+- whether the calculation should produce `orca.xyz`.
+
+## CREST Sampling Output Is Missing
+
+Check:
+
+- `sample.log` in `.sayukiclus/sample-*`;
+- whether CREST wrote `crest_conformers.xyz` or `crest_rotamers.xyz`;
+- `[sample].collect`;
+- `[crest].input` and `[crest].cinp` paths;
+- CREST version-specific constraint parsing.
 
 ## Private Release Download Fails
 
-For private repositories, authenticate first:
+Authenticate first:
 
 ```bash
 gh auth login
@@ -87,7 +143,7 @@ Or use a token:
 
 ```bash
 export GH_TOKEN=...
-scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh latest --prefix ~/.local --force
 ```
 
 ## Server Has No Rust
@@ -95,29 +151,38 @@ scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
 Use release binaries:
 
 ```bash
-scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh latest --prefix ~/.local --force
 sayukiclus --version
 ```
 
-Do not run `cargo` on the server unless you intentionally want a source build.
+Do not run `cargo` on production servers unless you intentionally want a source
+build.
 
-## When To Stop And Inspect
+## Topology Filter Removes Too Much
 
-Before spending server time, run:
+Topology filtering compares inferred bond graphs. For flexible systems,
+coordination changes, or unusual covalent radii, relax or disable it:
 
-```bash
-sayukiclus workflow --config sayuki.toml --dry-run
-sayukiclus doctor --config sayuki.toml --strict
+```toml
+[isostat]
+topology_check = "off"
+# or
+topology_check = "filter"
+topology_scale = 1.35
+topology_reference = "input.xyz"
 ```
 
-The dry run should show the exact planned command and work directory.
+## Still Stuck
 
-If you only want to check server executables and do not have input files yet,
-use:
+Collect these before debugging deeper:
 
-```bash
-sayukiclus doctor --backend xtb --no-plan --strict
-sayukiclus doctor --crest --no-plan --strict
-```
+- `sayukiclus --version`
+- `sayukiclus check` output
+- `sayukiclus plan <stage>` output
+- the relevant stage TOML
+- the native backend input template
+- `run.log` or `sample.log`
+- scheduler stdout/stderr if applicable
 
-For full acceptance steps, see the [Server Validation Guide](server-validation.en.md).
+For release and server acceptance procedures, see
+[Server Validation](server-validation.en.md).

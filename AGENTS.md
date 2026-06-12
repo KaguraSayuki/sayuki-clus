@@ -86,17 +86,27 @@ explicit migration is planned.
   generic scheduler.
 - `docs/backend-research.md`: notes from official xTB/CREST docs and the
   current backend roadmap.
+- `docs/manual.en.md` and `docs/manual.zh.md`: primary user-facing manual.
+  Keep the ORCA-style teaching order here: quickstart, essential concepts,
+  production workflows, configuration, backends, generators, thermochemistry,
+  troubleshooting, and appendices. Do not put developer validation logs or fake
+  backend smoke details in the first user path.
+- `docs/index.en.md` and `docs/index.zh.md`: documentation front doors. Keep
+  these short and point first to the manual.
+- `docs/user-guide.en.md` and `docs/user-guide.zh.md`: scenario-driven workflow
+  guide. Keep practical recommendations here, but avoid duplicating the full
+  reference tables.
 - `docs/cli-reference.en.md` and `docs/cli-reference.zh.md`: complete
   user-facing option reference. Keep these aligned with `sayukiclus --help`
   whenever CLI flags change.
-- `docs/user-guide.en.md` and `docs/user-guide.zh.md`: primary scenario-driven
-  user guides. Keep practical recommendations here.
+- `docs/config.en.md` and `docs/config.zh.md`: primary TOML reference. Keep
+  user-facing vocabulary first and compatibility/internal key notes later.
 - `docs/backends.en.md` and `docs/backends.zh.md`: primary backend behavior
   guides for xTB, ORCA, Gaussian, MOPAC, Open Babel, CREST sampling, ASE, and
   deferred MLFF backends.
 - `docs/usage.md` and `docs/backends.md`: older supplemental English examples.
-  Keep them consistent enough to avoid contradiction, but prefer the bilingual
-  docs for new content.
+  Keep them consistent enough to avoid contradiction, but prefer the manual and
+  bilingual docs for new content.
 - `docs/packaging.md`: release artifact and private-repository installation
   notes.
 - `docs/mlff-roadmap.md`: ASE/MAPLE MLFF integration plan.

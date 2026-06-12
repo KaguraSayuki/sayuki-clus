@@ -11,6 +11,12 @@ history or implementation details first.
 
 Reference: https://www.faccts.de/docs/orca/6.1/manual/
 
+Status on 2026-06-12: the primary user-facing docs have been rewritten around
+this structure. `manual.*.md` is now the main teaching document; `user-guide`,
+`config`, `backends`, and `troubleshooting` have been shortened and reorganized
+around user tasks. The remaining follow-up is implementation work for any new
+TOML aliases, with compatibility tests.
+
 ## Documentation Principles
 
 - Put the first runnable workflow before the reference material.
@@ -120,10 +126,10 @@ email because repository push protection rejects private author emails.
 
 ## Alpha2 Acceptance
 
-- Production commands are available and tested.
-- README and CLI reference distinguish production commands from
+- [x] Production commands are available and tested.
+- [x] README and CLI reference distinguish production commands from
   development/testing/building blocks.
-- The active plan includes the TOML vocabulary pass.
-- A GitHub Wiki home page is published or a clear blocker is recorded.
-- `v0.4.0-alpha.2` release notes mention that this is a UX/docs alpha, not a
+- [x] The active plan includes the TOML vocabulary pass.
+- [x] A GitHub Wiki home page is published.
+- [ ] `v0.4.0-alpha.2` release notes mention that this is a UX/docs alpha, not a
   chemistry-method expansion.

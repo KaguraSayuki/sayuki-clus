@@ -1,60 +1,68 @@
 # SayukiClus Wiki
 
-SayukiClus is a Rust CLI for conformer and cluster workflows. The normal user
-path is production-command first:
+SayukiClus coordinates conformer and cluster workflows around external
+chemistry programs. The normal user path is production-command first; low-level
+commands remain available for tests, wrappers, and custom automation.
+
+## Quick Start
 
 ```bash
-sayukiclus new dopamine-job
-cd dopamine-job
+sayukiclus new molecule-job
+cd molecule-job
+cp /path/to/input.xyz input.xyz
 sayukiclus check
 sayukiclus plan crest
 sayukiclus go crest
 sayukiclus submit gaussian-optfreq
 sayukiclus collect gaussian-optfreq
+sayukiclus submit orca-final-sp
+sayukiclus collect orca-final-sp
 sayukiclus final --dry-run
 sayukiclus final
 ```
 
-Use `sayukiclus new --quick quick-job` for a CREST/xTB-only prescreen.
+For a quick CREST/xTB prescreen:
 
-## Start Here
+```bash
+sayukiclus new --quick quick-job
+cd quick-job
+cp /path/to/input.xyz input.xyz
+sayukiclus check
+sayukiclus plan crest-xtb
+sayukiclus go crest-xtb
+```
 
-- README: https://github.com/KaguraSayuki/sayuki-clus
-- User guide: https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/user-guide.en.md
-- Chinese user guide: https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/user-guide.zh.md
-- CLI reference: https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/cli-reference.en.md
-- Configuration: https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/config.en.md
-- Backends: https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/backends.en.md
-- Troubleshooting: https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/troubleshooting.en.md
-- Documentation redesign plan: https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/documentation-redesign-plan.md
+## Wiki Pages
 
-## Current Documentation Direction
+- [User Manual](User-Manual)
 
-The wiki is a front door, not a second complete manual. Canonical docs stay in
-the repository so documentation changes can be reviewed with code.
+## Versioned Repository Docs
 
-The next docs pass will follow the shape of mature scientific software
-manuals: quickstart first, then essential concepts, workflows, backends,
-building blocks, troubleshooting, and appendices. Development, validation,
-fake-backend, and release-packaging details should not interrupt the first user
-path.
+The repository docs are canonical because they are reviewed with code:
 
-## Production Vs Development Commands
+- [Manual](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/manual.en.md)
+- [Chinese Manual](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/manual.zh.md)
+- [User Guide](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/user-guide.en.md)
+- [Configuration](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/config.en.md)
+- [CLI Reference](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/cli-reference.en.md)
+- [Backend Guide](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/backends.en.md)
+- [Troubleshooting](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/troubleshooting.en.md)
 
-Use production commands during normal work:
+## Command Layers
+
+Production commands:
 
 - `new`
 - `check`
+- `status`
 - `plan`
 - `go`
 - `submit`
 - `collect`
-- `status`
 - `retry`
 - `final`
 
-Use lower-level commands for development, tests, wrappers, and custom
-automation:
+Lower-level development, testing, and automation commands:
 
 - `project`
 - `stage`

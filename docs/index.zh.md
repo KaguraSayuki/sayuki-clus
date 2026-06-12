@@ -1,67 +1,53 @@
-# SayukiClus 文档首页
+# SayukiClus 文档
 
-这里是 SayukiClus 的版本化用户文档。文档放在仓库内，而不是只放 GitHub
-Wiki，这样文档变更可以和代码一起审查、测试、发布。
+先读手册。这个目录里的其他文件是参考资料、附录、验证记录和开发背景。
 
 ## 从这里开始
 
-- [快速开始](user-guide.zh.md#快速开始)：用 `new` 创建生产项目，用短生产命令检
-  查、预览和运行阶段。
-- [用户指南](user-guide.zh.md)：配置优先的日常工作流和少量命令示例。
-- [配置说明](config.zh.md)：`sayuki.toml` 任务文件、项目布局和 CLI 覆盖规则；
-  后续会优先推荐用户能看懂的字段名，并保留旧字段兼容。
-- [CLI 参考](cli-reference.zh.md)：先列生产命令，再列适合覆盖、调试、测试和脚
-  本的低层命令。
-- [后端说明](backends.zh.md)：xTB、ORCA、Gaussian、MOPAC、Open Babel、ASE
-  和 CREST 的行为边界。
-- [Molclus 差距对照](molclus-gap.zh.md)：当前能力、缺口和下一阶段优先级。
-- [服务器验证](server-validation.zh.md)：无 Rust release binary、fake backend、
-  xTB、CREST 和 ASE smoke 验收步骤。
-- [多巴胺服务器生产验证](dopamine-production.zh.md)：`sayuki` 上的 Slurm+xTB+
-  Gaussian optfreq+ORCA single-point 小体系生产 smoke 记录。
-- [Shermo 对照](shermo-comparison.zh.md)：SayukiClus 当前热化学子集与 Shermo
-  2.6 的数值和功能差距。
-- [故障排查](troubleshooting.zh.md)：常见错误和诊断方式。
-- [打包与服务器安装](packaging.md)：release binary 和无 Rust 服务器安装。
-- [文档重写计划](documentation-redesign-plan.md)：ORCA 风格手册结构、TOML 词汇
-  梳理和 GitHub Wiki 计划。
+| 需求 | 页面 |
+| --- | --- |
+| 第一次运行、生产流程、核心概念 | [SayukiClus 手册](manual.zh.md) |
+| 不看完整表格，只看流程例子 | [用户指南](user-guide.zh.md) |
+| 完整 TOML 参考和兼容说明 | [配置说明](config.zh.md) |
+| 完整命令和选项表 | [CLI 参考](cli-reference.zh.md) |
+| 外部程序行为和限制 | [后端说明](backends.zh.md) |
+| 常见错误和恢复命令 | [故障排查](troubleshooting.zh.md) |
 
-## 当前 Alpha 范围
+## 推荐阅读顺序
 
-`v0.4.0-alpha.1` 是当前 prerelease，用于配置优先项目工作流、服务器 smoke
-test、初始结构种子生成、MLFF adapter 和小体系生产路线试跑。它已经包含
-`project init` / `stage` 项目入口、Slurm/PBS 调度、CREST/xTB 采样、
-Gaussian optfreq + ORCA single-point + `thermo combine` 标准路线、第一版
-MAPLE CLI preset、当前 release scope 的 `gentor`/`genmer` 控制、ASE CPU
-bridge、浓度标准态、`thermo ensemble`，以及面向不同账号软件路径的多行
-`setup` 环境片段。后续暂缓项包括等待合适目标环境的真实 MAPLE 验证、真实 PBS
-验证，以及计划中的内部大重构。
+1. [手册：快速开始](manual.zh.md#1-快速开始)
+2. [手册：核心概念](manual.zh.md#2-核心概念)
+3. [手册：生产工作流](manual.zh.md#4-生产工作流)
+4. [配置说明](config.zh.md)
+5. [后端说明](backends.zh.md)
+6. 需要精确 flag 时再查 [CLI 参考](cli-reference.zh.md)。
 
-## 文件约定
+## 生产命令层
 
-- `traj.xyz`：`run` 的输入轨迹或候选结构；可由 `generate gentor` 根据显式、
-  简单自动识别或第一版化学过滤 torsion 生成，也可由 `generate genmer` 根据
-  片段装配种子生成。
-- `isomers.xyz`：`run` 得到的优化/处理后构象集合。
-- `sampled.xyz`：`sample` 得到的采样集合。
-- `cluster.xyz`：`isostat` 输出的最终聚类集合。
-- `.sayukiclus/`：本地工作目录、frame 日志和中间文件。
+普通用户优先从这里开始：
 
-推荐把项目目录当作长期任务状态：先用 `sayukiclus new dopamine-job` 创建项目，
-把 `input.xyz` 放进去，用 `sayukiclus check` 预检查，用
-`sayukiclus plan <stage>` 审核阶段，用 `sayukiclus go <stage>` 跑本地阶段，
-需要队列时用 `sayukiclus submit/collect`。单文件任务模式仍可用
-`sayukiclus plan sayuki.toml` 和 `sayukiclus go sayuki.toml`。CLI 长参数主要
-用于一次性覆盖、smoke test、调试和 wrapper 脚本内部调用。
+```bash
+sayukiclus new molecule-job
+cd molecule-job
+sayukiclus check
+sayukiclus plan crest
+sayukiclus go crest
+sayukiclus submit gaussian-optfreq
+sayukiclus collect gaussian-optfreq
+sayukiclus final
+```
 
-## 开发说明
+`project`、`stage`、`workflow`、`doctor`、`init`、`recipe`、`script`、`run`、
+`sample`、`isostat`、`thermo` 等低层命令主要用于自定义自动化、测试、wrapper 和
+调试。
 
-- [Plan](../Plan.md) 记录路线图和已完成事项。
-- [AGENTS](../AGENTS.md) 记录实现约定。
-- [Release Notes](releases/v0.4.0-alpha.1.md) 记录当前 prerelease。
-- [文档重写计划](documentation-redesign-plan.md) 记录当前手册重写方案。
-- [gentor/genmer 设计草案](generator-design.zh.md) 记录当前和未来生成器边界。
-- [热化学互操作设计草案](thermochemistry-interop.zh.md) 记录当前
-  ORCA/Gaussian RRHO/qRRHO 回写路径和剩余 Shermo/free-energy 边界。
-- [Shermo 对照](shermo-comparison.zh.md) 记录 dopamine 真实日志上的 Shermo
-  2.6 数值比较和未实现项。
+## 参考资料和附录
+
+- [Molclus 差距对照](molclus-gap.zh.md)：当前覆盖和延期 parity 工作。
+- [服务器验证](server-validation.zh.md)：无 Rust binary 和真实服务器验证流程。
+- [打包与服务器安装](packaging.md)：release archive 和私有仓库安装。
+- [MLFF Roadmap](mlff-roadmap.md)：ASE/MAPLE adapter 方向。
+- [文档重写计划](documentation-redesign-plan.md)：手册结构和 TOML 词汇计划。
+- [Release Notes](releases/v0.4.0-alpha.1.md)：当前 prerelease 说明。
+
+历史资料和开发者材料继续保留，但不再作为新用户第一路径。

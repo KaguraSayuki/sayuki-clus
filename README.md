@@ -139,6 +139,7 @@ Wiki-style user docs live in `docs/` and are versioned with the code.
 | English | 中文 |
 | --- | --- |
 | [Wiki Home](docs/index.en.md) | [文档首页](docs/index.zh.md) |
+| [Manual](docs/manual.en.md) | [手册](docs/manual.zh.md) |
 | [User Guide](docs/user-guide.en.md) | [用户指南](docs/user-guide.zh.md) |
 | [Configuration](docs/config.en.md) | [配置说明](docs/config.zh.md) |
 | [CLI Reference](docs/cli-reference.en.md) | [CLI 参考](docs/cli-reference.zh.md) |

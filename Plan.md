@@ -215,17 +215,18 @@ walk through workflows, advanced controls, troubleshooting, and appendices.
   - [x] Resolved after initializing the first wiki page through GitHub's web
     UI. Wiki commit authors must use GitHub noreply email because repository
     push protection rejects private author emails.
-- [ ] Rewrite the first user-facing docs around:
-  - Quick Start.
-  - Installation.
-  - Production projects.
-  - Essential concepts: files, stages, resources, schedulers, and provenance.
-  - Workflow chapters: quick CREST/xTB, Gaussian/ORCA standard route,
+- [x] Rewrite the first user-facing docs around:
+  - [x] Quick Start.
+  - [x] Installation.
+  - [x] Production projects.
+  - [x] Essential concepts: files, stages, resources, schedulers, and
+    provenance.
+  - [x] Workflow chapters: quick CREST/xTB, Gaussian/ORCA standard route,
     thermochemistry/free energy, server submission/recovery.
-  - Building-block reference for `generate`, `workflow`, `run`, `sample`,
+  - [x] Building-block reference for `generate`, `workflow`, `run`, `sample`,
     `isostat`, and `thermo`.
-  - Backend chapters, troubleshooting, and appendices.
-- [ ] Keep development, testing, validation paths, fake backends, and release
+  - [x] Backend chapters, troubleshooting, and appendices.
+- [x] Keep development, testing, validation paths, fake backends, and release
   packaging notes out of the main quickstart flow.
 
 ## Deferred, Not Current Blockers

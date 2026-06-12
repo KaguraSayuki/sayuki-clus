@@ -1,82 +1,136 @@
 # 故障排查
 
-## `cargo: command not found`
-
-使用本机 Rust 绝对路径：
+先用生产恢复命令定位问题：
 
 ```bash
-/Users/hikarisakurai/.cargo/bin/cargo test
+sayukiclus check
+sayukiclus plan <stage>
+sayukiclus status
+sayukiclus status <stage>
+sayukiclus retry <stage>
+sayukiclus collect <stage>
 ```
 
-服务器使用 release binary 时不需要 Cargo。
+这些命令说明问题位置后，再使用低层命令深入检查。
 
-## `--command is required unless a backend preset supplies one`
+## 大任务前
 
-你运行了 `run`，但既没有提供通用命令，也没有选择已知后端。添加 `--command`，
-或把 `--backend` 设为 `xtb`、`orca`、`gaussian`、`mopac`、`ase` 或
-`openbabel`。
+先跑：
 
-## `expected sample output not found`
+```bash
+sayukiclus check
+sayukiclus plan <stage>
+```
 
-采样命令运行了，但没有生成预期输出。
+确认：
+
+- 输入路径存在；
+- 后端可执行程序能找到；
+- 原生模板路径正确；
+- 资源请求符合队列；
+- 计划命令是你想跑的方法。
+
+## Scheduler 阶段没有产物
+
+检查阶段：
+
+```bash
+sayukiclus status <stage>
+sayukiclus collect <stage>
+```
+
+再看 `.sayukiclus/` 下的 scheduler 工作目录。Slurm/PBS 生成的 array job 应该调
+用 `sayukiclus run-worker`；后端化学命令应该出现在 frame 日志里，而不是塞进
+scheduler 脚本。
+
+## 有失败 frame
+
+使用：
+
+```bash
+sayukiclus status <stage>
+sayukiclus retry <stage>
+sayukiclus collect <stage>
+```
+
+如果 retry 仍失败，检查具体 frame：
+
+```bash
+cat .sayukiclus/<stage-workdir>/frame_000001/run.log
+```
+
+常见原因：
+
+- scheduler 环境里看不到后端可执行程序；
+- 原生输入模板路径错误；
+- Gaussian 或 ORCA license/environment setup 缺失；
+- SCF 或几何优化失败；
+- 没有写出 result XYZ。
+
+## Result XYZ Not Found
+
+frame 命令结束了，但没有写出配置的结果文件。
 
 检查：
 
-- `.sayukiclus/sample-*` 下的 `sample.log`
-- CREST 输出名：`crest_conformers.xyz` 或 `crest_rotamers.xyz`
-- ASE 输出路径：`SAYUKICLUS_OUTPUT` 或 `--ase-output`
+- 失败 frame 目录里的 `run.log`；
+- 后端默认结果名，例如 `xtbopt.xyz`、`orca.xyz`、`gaussian.xyz`、`mopac.xyz`、
+  `ase.xyz`、`obabel.xyz`；
+- 自定义 `result` 或 `result_xyz` 设置。
 
-## `result XYZ not found`
-
-某个 frame 命令结束了，但没有写出配置的结果文件。
-
-检查：
-
-- 失败 `frame_XXXXXX` 目录中的 `run.log`
-- `--result-xyz`
-- 后端默认结果名，如 `xtbopt.xyz`、`orca.xyz`、`gaussian.xyz`、
-  `mopac.xyz`、`ase.xyz`、`obabel.xyz`
+ORCA、Gaussian、MAPLE 和 ASE 的单点阶段如果成功解析能量但本来就不产生优化几
+何，adapter 可能回退到输入几何。
 
 ## 能量缺失或不对
 
-使用带捕获组的 `--energy-regex`：
+先确认 adapter 解析的是否是你想要的量。不是的话，用自定义 energy regex：
 
-```bash
---energy-regex 'FINAL ENERGY = ([-+0-9.EeDd]+)'
+```toml
+[run]
+energy_regex = "FINAL ENERGY = ([-+0-9.EeDd]+)"
+energy_unit = "hartree"
 ```
 
-如果捕获值不是 Hartree，把 `--energy-unit` 设为 `hartree`、`kcal/mol`、
-`kj/mol` 或 `ev`。
+支持单位包括 `hartree`、`kcal/mol`、`kj/mol`、`ev`。
 
-Gaussian post-HF 和 TDDFT 的常见输出已有默认覆盖，但特殊方法仍可能需要自定
-义 regex。
+最终自由能排序时，确认最终 XYZ comment 里有 `G=`，并用 `energy_key = "G"` 或
+`--energy-key G` 跑 `isostat`。
 
 ## Gaussian frame 失败
 
-日志包含 `Error termination` 时该 frame 会失败。检查：
+包含 `Error termination` 的 Gaussian 日志会让 frame 失败。检查：
 
-```bash
-sayukiclus inspect .sayukiclus/run-... --failed
-cat .sayukiclus/run-.../frame_000001/run.log
-```
+- route section；
+- `%Mem` 和 `%NProcShared`；
+- `%Chk` 路径和存储策略；
+- scheduler 环境 setup；
+- `run.log` 最后一段。
 
-checkpoint 文件按 Gaussian 行为和 `%Chk` 设置保留；如果不想写 checkpoint，
-使用 `--gaussian-no-chk`。
+大规模 Gaussian 阶段前先跑一个 frame 测试。
 
-## Topology filter 删太多结构
+## ORCA frame 失败
 
-`--topology-check filter` 会比较键连图。对于柔性体系、配位变化或特殊半径情
-况，可以尝试：
+检查：
 
-```bash
---topology-check off
---topology-scale 1.35
---topology-reference input.xyz
-```
+- `orca` 可执行程序和 license/environment；
+- `%pal` 是否匹配分配核心；
+- `.inp` 模板中的内存 block；
+- `run.log` 里的收敛信息；
+- 当前计算是否应该产生 `orca.xyz`。
+
+## CREST 采样缺输出
+
+检查：
+
+- `.sayukiclus/sample-*` 里的 `sample.log`；
+- CREST 是否写出 `crest_conformers.xyz` 或 `crest_rotamers.xyz`；
+- `[sample].collect`；
+- `[crest].input` 和 `[crest].cinp` 路径；
+- CREST 版本相关的 constraint 解析问题。
 
 ## 私有 release 下载失败
 
-私有仓库需要先认证：
+先认证：
 
 ```bash
 gh auth login
@@ -87,34 +141,44 @@ gh auth status
 
 ```bash
 export GH_TOKEN=...
-scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh latest --prefix ~/.local --force
 ```
 
 ## 服务器没有 Rust
 
-使用 release binary：
+用 release binary：
 
 ```bash
-scripts/install-release.sh v0.3.0-alpha.1 --prefix ~/.local --force
+scripts/install-release.sh latest --prefix ~/.local --force
 sayukiclus --version
 ```
 
-除非明确想源码编译，否则不要在服务器上跑 `cargo`。
+除非明确要源码构建，否则不要在生产服务器上跑 `cargo`。
 
-## 正式跑服务器前先检查
+## Topology filter 删太多
 
-```bash
-sayukiclus workflow --config sayuki.toml --dry-run
-sayukiclus doctor --config sayuki.toml --strict
+Topology filter 比较推断出的 bond graph。柔性体系、配位变化或特殊共价半径可
+以放宽或关闭：
+
+```toml
+[isostat]
+topology_check = "off"
+# or
+topology_check = "filter"
+topology_scale = 1.35
+topology_reference = "input.xyz"
 ```
 
-dry run 应该显示预期命令和工作目录。
+## 仍然卡住
 
-如果只是确认服务器有没有后端程序、暂时没有输入文件，用：
+进一步排查前先收集：
 
-```bash
-sayukiclus doctor --backend xtb --no-plan --strict
-sayukiclus doctor --crest --no-plan --strict
-```
+- `sayukiclus --version`
+- `sayukiclus check` 输出
+- `sayukiclus plan <stage>` 输出
+- 相关阶段 TOML
+- 原生后端输入模板
+- `run.log` 或 `sample.log`
+- scheduler stdout/stderr
 
-真正的验收步骤见 [服务器验证手册](server-validation.zh.md)。
+Release 和服务器验收流程见 [服务器验证](server-validation.zh.md)。
