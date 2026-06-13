@@ -8,7 +8,7 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, G8 `gentor` rotor-audit TSV export, and G9 `gentor` rotor-summary work are complete. The active work is now `genmer` report summarization so strict assembly failures reveal their dominant rejection source without requiring users to scan every detailed counter. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
+Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, G8 `gentor` rotor-audit TSV export, G9 `gentor` rotor-summary work, and G10 `genmer` report summarization are complete. The active work is now a G11 `genmer` accepted-assembly TSV export so users can inspect accepted frames without parsing the human report. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
 
 ## Development Rules
 
@@ -98,6 +98,15 @@ Goal: make strict `genmer` reports readable at a glance by summarizing accepted 
 - [x] Keep existing detailed region, pair, quota, collision, duplicate, and duplicate-match diagnostics unchanged.
 - [x] Include the same summary in failure and partial-output diagnostic reports.
 - [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Active Phase G11: Genmer Accepted Assembly Table
+
+Goal: export the accepted `genmer` frame ledger as a compact TSV so users and scripts can audit which attempts became frames without scanning the prose report.
+
+- [ ] Add `--assembly-table <PATH>` and `[genmer].assembly_table = "path.tsv"` aliases for accepted-frame table output.
+- [ ] Write a deterministic TSV with accepted frame index, source attempt, and atom count on success, partial-output paths, and report-backed diagnostic failures.
+- [ ] Keep this table as an audit/export surface only; it must not affect placement, rejection, deduplication, or output ordering.
+- [ ] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
 ## Completed Phase G7: Genmer Duplicate Summary Readability
 
