@@ -320,6 +320,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
         dedup_audit_path: options.dedup_audit_path.clone(),
+        assembly_table_path: options.assembly_table_path.clone(),
         placement_preset: options.placement_preset,
         requested_count: options.count,
         frame_count: frames_out.len(),
@@ -392,6 +393,9 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
                 &genmer_duplicate_audit_tsv_text(&result.duplicate_records),
             )?;
         }
+        if let Some(path) = &options.assembly_table_path {
+            write_report(path, &genmer_assembly_table_tsv_text(&result.records))?;
+        }
     }
 
     Ok(result)
@@ -421,18 +425,12 @@ fn write_genmer_failure_report(
     if options.dry_run {
         return Ok(String::new());
     }
-    let Some(path) = &options.report_path else {
-        if let Some(path) = &options.dedup_audit_path {
-            write_report(path, &genmer_duplicate_audit_tsv_text(duplicate_records))?;
-            return Ok(format!("; wrote duplicate audit {}", path.display()));
-        }
-        return Ok(String::new());
-    };
     let fixed_fragments = genmer_fixed_fragments(options);
     let result = GenmerResult {
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
         dedup_audit_path: options.dedup_audit_path.clone(),
+        assembly_table_path: options.assembly_table_path.clone(),
         placement_preset: options.placement_preset,
         requested_count: options.count,
         frame_count: accepted_count,
@@ -493,11 +491,18 @@ fn write_genmer_failure_report(
         duplicate_records: duplicate_records.to_vec(),
         dry_run: options.dry_run,
     };
-    write_report(path, &genmer_report_text(&result))?;
-    let mut suffix = format!("; wrote diagnostic report {}", path.display());
+    let mut suffix = String::new();
+    if let Some(path) = &options.report_path {
+        write_report(path, &genmer_report_text(&result))?;
+        suffix.push_str(&format!("; wrote diagnostic report {}", path.display()));
+    }
     if let Some(path) = &options.dedup_audit_path {
         write_report(path, &genmer_duplicate_audit_tsv_text(duplicate_records))?;
         suffix.push_str(&format!("; wrote duplicate audit {}", path.display()));
+    }
+    if let Some(path) = &options.assembly_table_path {
+        write_report(path, &genmer_assembly_table_tsv_text(records))?;
+        suffix.push_str(&format!("; wrote assembly table {}", path.display()));
     }
     Ok(suffix)
 }
@@ -867,6 +872,14 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
                 .unwrap_or_else(|| "off".to_string())
         ),
         format!(
+            "assembly_table: {}",
+            result
+                .assembly_table_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
             "dedup_duplicate_audit: showing {} of {}",
             result
                 .duplicate_records
@@ -937,6 +950,23 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
                 record.fingerprint_len
             ));
         }
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn genmer_assembly_table_tsv_text(records: &[GenmerFrameRecord]) -> String {
+    // This table is deliberately narrower than the human report. It is the
+    // stable machine-readable ledger of accepted assemblies: frame numbering is
+    // 1-based to match the output XYZ, and `attempt` links an accepted frame
+    // back to the stochastic placement loop without exposing internal geometry
+    // fingerprints that may change as dedup modes evolve.
+    let mut lines = vec!["frame\tattempt\tatom_count".to_string()];
+    for record in records {
+        lines.push(format!(
+            "{}\t{}\t{}",
+            record.output_index, record.attempt, record.atom_count
+        ));
     }
     lines.push(String::new());
     lines.join("\n")

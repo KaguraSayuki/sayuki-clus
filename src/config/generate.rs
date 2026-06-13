@@ -257,6 +257,19 @@ impl SayukiConfig {
         )? {
             options.dedup_audit_path = Some(value);
         }
+        if let Some(value) = self.path(
+            "genmer",
+            &[
+                "assembly_table",
+                "assembly_table_output",
+                "assembly_table_path",
+                "accepted_table",
+                "accepted_table_output",
+                "accepted_table_path",
+            ],
+        )? {
+            options.assembly_table_path = Some(value);
+        }
         if let Some(fragment_paths) =
             self.string_list("genmer", &["fragments", "fragment", "frag"])?
         {

@@ -282,6 +282,7 @@ pub(crate) fn print_genmer_help() {
             "      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n",
             "      --dedup-mode <MODE>         Dedup fingerprint mode: distance, fragment, centroid, symmetry, or shape [default: distance]\n",
             "      --dedup-audit <PATH>        Write full duplicate-match audit TSV\n",
+            "      --assembly-table <PATH>     Write TSV table of accepted assembly frames\n",
             "      --fragment-label <I:LABEL> Treat same-label fragment types as equivalent in fragment/centroid/symmetry/shape dedup\n",
             "      --acceptance-quota <KEY=N> Limit accepted frames for all, fragment:<I|LABEL>, or region:<I|LABEL>\n",
             "      --allow-partial             Write accepted genmer frames when max attempts are exhausted\n",

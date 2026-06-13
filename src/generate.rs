@@ -647,6 +647,10 @@ pub struct GenmerOptions {
     // not part of the dedup decision itself; keep threshold/mode as the only
     // controls that affect candidate acceptance.
     pub dedup_audit_path: Option<PathBuf>,
+    // Optional accepted-frame ledger. It intentionally mirrors the human
+    // report's `frames:` section rather than adding another placement control,
+    // so scripts can inspect accepted assemblies without parsing prose.
+    pub assembly_table_path: Option<PathBuf>,
     pub placement_preset: Option<GenmerPlacementPreset>,
     pub count: usize,
     pub seed: u64,
@@ -698,6 +702,7 @@ impl Default for GenmerOptions {
             output_path: PathBuf::from("traj.xyz"),
             report_path: None,
             dedup_audit_path: None,
+            assembly_table_path: None,
             placement_preset: None,
             count: 24,
             seed: 1,
@@ -876,6 +881,9 @@ pub struct GenmerResult {
     // Mirrors the requested audit path so CLI summaries and dry-run report
     // rendering can tell users where the full duplicate TSV would be written.
     pub dedup_audit_path: Option<PathBuf>,
+    // Mirrors the accepted-frame TSV path for dry-run summaries and reports.
+    // The records vector below is still the source of truth for table content.
+    pub assembly_table_path: Option<PathBuf>,
     pub placement_preset: Option<GenmerPlacementPreset>,
     pub requested_count: usize,
     pub frame_count: usize,
@@ -1829,6 +1837,7 @@ mod tests {
             output_path: output.clone(),
             report_path: Some(report.clone()),
             dedup_audit_path: None,
+            assembly_table_path: None,
             placement_preset: None,
             count: 3,
             seed: 17,

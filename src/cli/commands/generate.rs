@@ -283,6 +283,16 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                     "--dedup-audit",
                 )?))
             }
+            "--assembly-table"
+            | "--assembly-table-output"
+            | "--accepted-table"
+            | "--accepted-table-output" => {
+                options.assembly_table_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--assembly-table",
+                )?))
+            }
             "--fragment-label"
             | "--fragment-labels"
             | "--fragment-symmetry-label"
@@ -1044,6 +1054,12 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                             path.display()
                         );
                     }
+                    if let Some(path) = &result.assembly_table_path {
+                        println!(
+                            "Dry run only; assembly table would write {}",
+                            path.display()
+                        );
+                    }
                     if result.report_path.is_some() {
                         print!("{}", genmer_report_text(&result));
                     }
@@ -1054,6 +1070,9 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                     }
                     if let Some(path) = result.dedup_audit_path {
                         println!("Wrote duplicate audit {}", path.display());
+                    }
+                    if let Some(path) = result.assembly_table_path {
+                        println!("Wrote assembly table {}", path.display());
                     }
                 }
             }
