@@ -133,6 +133,7 @@ output = "traj.xyz"
 report = "outputs/genmer-report.txt"
 dedup_audit = "outputs/genmer-duplicates.tsv"
 assembly_table = "outputs/genmer-assemblies.tsv"
+rejection_audit = "outputs/genmer-rejections.tsv"
 ```
 
 复杂主客体任务也可以在同一个 section 中声明区域和等价标签：
@@ -166,6 +167,10 @@ SMARTS 匹配。
 如果脚本需要已接受帧台账，可设置接受装配表路径（`assembly_table`）。它会在
 成功、部分输出或诊断失败运行中写出制表符分隔文件，列为帧编号、尝试编号和原
 子数（`frame`、`attempt`、`atom_count`）。
+如果严格放置任务需要逐条查看所有被拒绝尝试，可设置拒绝审计路径
+（`rejection_audit`）。它会在成功、部分输出或诊断失败运行中写出制表符分隔文
+件，列为尝试编号、拒绝类别、拒绝原因和细节（`attempt`、`category`、`reason`、
+`detail`）。
 
 ## 最小单任务示例
 

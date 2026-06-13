@@ -187,6 +187,7 @@ output = "traj.xyz"
 report = "outputs/genmer-report.txt"
 dedup_audit = "outputs/genmer-duplicates.tsv"
 assembly_table = "outputs/genmer-assemblies.tsv"
+rejection_audit = "outputs/genmer-rejections.tsv"
 ```
 
 ```bash
@@ -269,6 +270,14 @@ report = "outputs/genmer-pocket-report.txt"
 表选项（`--assembly-table outputs/genmer-assemblies.tsv`）。该表包含帧编号、
 尝试编号和原子数三列（`frame`、`attempt`、`atom_count`），帧编号与输出的
 `traj.xyz` 一样从 1 开始；非空部分输出或零接受帧的诊断失败也会写出同样表头。
+如果需要完整的逐尝试拒绝轨迹，可加入拒绝审计文件
+（`rejection_audit = "outputs/genmer-rejections.tsv"`），或在命令行使用拒绝审计
+选项（`--rejection-audit outputs/genmer-rejections.tsv`）。该表包含尝试编号、
+拒绝类别、拒绝原因和细节四列（`attempt`、`category`、`reason`、`detail`）。
+拒绝类别对应报告中的计数；拒绝原因记录第一个拒绝候选结构的过滤器，例如主客
+体最大距离（`host_guest_max_distance`）、片段对距离窗口
+（`pair_distance_window`）、接受配额（`acceptance_quota`）或距离指纹重复
+（`distance_fingerprint`）。
 
 限制：片段装配命令（`genmer`）不做完整图同构去重、完整片段对称性感知或能量
 排序。原生形状模式（`shape`）已经覆盖许多实用的原子顺序和副本交换场景；完整

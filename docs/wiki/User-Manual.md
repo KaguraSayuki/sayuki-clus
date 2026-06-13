@@ -511,6 +511,7 @@ output = "traj.xyz"
 report = "outputs/genmer-report.txt"
 dedup_audit = "outputs/genmer-duplicates.tsv"
 assembly_table = "outputs/genmer-assemblies.tsv"
+rejection_audit = "outputs/genmer-rejections.tsv"
 ```
 
 ```bash
@@ -605,6 +606,12 @@ compact accepted-frame ledger. The table has `frame`, `attempt`, and
 `atom_count` columns, uses the same 1-based frame numbering as `traj.xyz`, and
 is also written for non-empty partial outputs or diagnostic failures with zero
 accepted frames.
+Add `rejection_audit = "outputs/genmer-rejections.tsv"` or
+`--rejection-audit outputs/genmer-rejections.tsv` when you need the complete
+attempt-level rejection trail. The TSV has `attempt`, `category`, `reason`, and
+`detail` columns. Categories follow the report counters, while reasons name the
+first filter that rejected the candidate, such as `host_guest_max_distance`,
+`pair_distance_window`, `acceptance_quota`, or `distance_fingerprint`.
 
 Limits: `genmer` does not perform full graph-isomorphism deduplication,
 complete fragment symmetry perception, or energy ranking. The native `shape`

@@ -416,9 +416,11 @@ or compatibility intent.
   `--dedup-audit` / `[genmer].dedup_audit` writes the full duplicate-match
   stream as TSV for large strict jobs, and
   `--assembly-table` / `[genmer].assembly_table` writes the accepted-frame,
-  source-attempt, and atom-count ledger as TSV. Keep these as export surfaces
-  rather than second decision paths, and do not let report truncation silently
-  truncate either TSV.
+  source-attempt, and atom-count ledger as TSV.
+  `--rejection-audit` / `[genmer].rejection_audit` writes every rejected
+  attempt with category, reason, and optional detail. Keep these as export
+  surfaces rather than second decision paths, and do not let report truncation
+  silently truncate any TSV audit.
   `--host-guest-min-distance` / `--host-guest-max-distance` constrain each
   guest copy's nearest atom-atom distance to any fixed host, and
   `--host-guest-distance-window` allows discrete host-contact shells.

@@ -139,6 +139,7 @@ output = "traj.xyz"
 report = "outputs/genmer-report.txt"
 dedup_audit = "outputs/genmer-duplicates.tsv"
 assembly_table = "outputs/genmer-assemblies.tsv"
+rejection_audit = "outputs/genmer-rejections.tsv"
 ```
 
 Advanced host/guest tasks can name regions and equivalent labels in the same
@@ -174,6 +175,9 @@ diagnostic-failure runs, while dry runs do not create files.
 Set `assembly_table` when scripts need the accepted-frame ledger. It writes a
 TSV with `frame`, `attempt`, and `atom_count` columns on successful, partial,
 and diagnostic-failure runs.
+Set `rejection_audit` when strict placement tasks need every rejected attempt.
+It writes a TSV with `attempt`, `category`, `reason`, and `detail` columns on
+successful, partial, and diagnostic-failure runs.
 
 ## Minimal Single-Task Example
 

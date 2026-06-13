@@ -75,6 +75,7 @@ seed = 1
 dedup_thresh = 0.05
 report = "outputs/genmer-report.txt"
 assembly_table = "outputs/genmer-assemblies.tsv"
+rejection_audit = "outputs/genmer-rejections.tsv"
 ```
 
 ```bash
@@ -124,6 +125,9 @@ frame, RMS delta, threshold, mode, and fingerprint length examples. Add
 duplicate-match stream as TSV for a large strict job.
 Add `--assembly-table assemblies.tsv` or `[genmer].assembly_table` when a script
 or notebook needs the accepted frame, source attempt, and atom count as TSV.
+Add `--rejection-audit rejections.tsv` or `[genmer].rejection_audit` when strict
+constraints need an attempt-level TSV of every rejected candidate category and
+reason.
 
 ## isostat
 
