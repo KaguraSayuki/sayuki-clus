@@ -3,12 +3,12 @@
 Updated: 2026-06-13.
 
 This file is the current decision source for active development after
-`v0.4.0-alpha.3`. The completed alpha3 roadmap was archived to
+`v0.4.0-alpha.4`. The completed alpha3 roadmap was archived to
 `docs/archive/roadmap-v0.4-alpha3.md`.
 
 ## Current Goal
 
-Prepare `v0.4.0-alpha.4` as a generator/docs/server-maintenance alpha. The current U6/U7 production status/recovery work, G1 generator usability pass, and G2 optional RDKit torsion bridge are complete; the active release-prep work is to consolidate repository docs and Wiki sources, record the latest server cleanup/validation state, and keep `dev` ready for the next alpha packaging pass. Remaining MAPLE/PBS and deeper SMARTS/RDKit integration items are deferred until a suitable machine, site, or explicit user request makes them actionable.
+Start the post-alpha4 usability pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, and D1 documentation/Wiki consolidation are complete and released in `v0.4.0-alpha.4`. The active work is now limited to production-command polish and lightweight generator ergonomics that do not add Python/RDKit runtime dependencies or require unavailable MAPLE/PBS validation.
 
 ## Development Rules
 
@@ -28,7 +28,7 @@ Prepare `v0.4.0-alpha.4` as a generator/docs/server-maintenance alpha. The curre
   `docs/wiki/*.md` with `scripts/sync-wiki-docs.sh` after manual, backend, or
   troubleshooting changes instead of maintaining long Wiki pages by hand.
 
-## Active Phase D1: Documentation/Wiki Consolidation And Alpha4 Prep
+## Completed Phase D1: Documentation/Wiki Consolidation And Alpha4 Prep
 
 Goal: make the user docs and GitHub Wiki one maintainable documentation system
 before preparing the next prerelease.
@@ -43,7 +43,34 @@ before preparing the next prerelease.
   packaging notes, and server-validation notes so contributors know the Wiki
   is generated and release validation starts from an explicit install.
 - [x] Add `v0.4.0-alpha.4` release notes and bump package/version references.
-- [ ] Run release-prep validation and push the prepared `dev` branch.
+- [x] Run release-prep validation, publish `v0.4.0-alpha.4`, and smoke the
+  Linux release binary on `sayuki` under `~/Work`.
+
+## Active Phase U8: Production Command Polish
+
+Goal: reduce the amount of lower-level `stage ...` knowledge users need during
+normal project recovery, while keeping scheduler polling/stalled-frame
+detection out of this pass.
+
+- [ ] Add a top-level `failed <stage>` production alias for `stage failed`.
+- [ ] Add a top-level and stage-level `log <stage> <frame>` reader that prints
+  the selected frame log path and a bounded tail of `run.log`.
+- [ ] Keep `log` offline: it must read project config and frame files only,
+  without querying Slurm/PBS or inferring stalled jobs.
+- [ ] Update help, CLI reference, manual, troubleshooting, and Wiki sync output
+  for the new production command surface.
+
+## Active Phase G3: Lightweight Generator Ergonomics
+
+Goal: make generated seed ensembles easier to audit without changing the
+accepted/rejected chemistry rules from alpha4.
+
+- [ ] Add an optional gentor angle-table output so users can inspect or reuse
+  the torsion angles selected for each generated frame.
+- [ ] Keep the angle table deterministic and keyed by one-based torsion labels
+  and frame indices.
+- [ ] Document the feature as an audit/export helper, not as a new rotor
+  perception mode.
 
 ## Completed Phase U6: Project Status And Scheduler Job Visibility
 
@@ -224,3 +251,5 @@ SayukiClus runtime dependency or changing the built-in auto-rotor heuristic.
   sets.
 - Full graph-isomorphism deduplication, active-learning selection, and
   GPU-specific MLFF setup docs.
+- Stalled-frame detection, `watch`, heartbeat-age warnings, and scheduler
+  polling UX are intentionally deferred for now.
