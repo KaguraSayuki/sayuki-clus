@@ -34,6 +34,8 @@ fn cli_generate_gentor_writes_reproducible_traj_and_report() {
             "0.6",
             "--report",
             "gentor-report.txt",
+            "--angle-table",
+            "gentor-angles.tsv",
         ])
         .output()
         .unwrap();
@@ -42,6 +44,7 @@ fn cli_generate_gentor_writes_reproducible_traj_and_report() {
     assert!(stdout.contains("Gentor generated 3 frame"));
     assert!(stdout.contains("Torsions: 1-2-3-4"));
     assert!(stdout.contains("Wrote traj.xyz"));
+    assert!(stdout.contains("Wrote angle table gentor-angles.tsv"));
 
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert_eq!(traj.matches("generator=gentor").count(), 3);
@@ -52,6 +55,14 @@ fn cli_generate_gentor_writes_reproducible_traj_and_report() {
     assert!(report.contains("SayukiClus gentor report"));
     assert!(report.contains("accepted_frames: 3"));
     assert!(report.contains("torsions: 1-2-3-4"));
+    assert!(report.contains("angle_table: gentor-angles.tsv"));
+
+    let angle_table = fs::read_to_string(dir.join("gentor-angles.tsv")).unwrap();
+    let angle_lines = angle_table.lines().collect::<Vec<_>>();
+    assert_eq!(angle_lines.len(), 4);
+    assert_eq!(angle_lines[0], "frame\tattempt\tsignature\t1-2-3-4");
+    assert!(angle_lines[1].starts_with("1\t"));
+    assert!(angle_lines[1].contains("\t"));
 
     let repeat = Command::new(bin())
         .current_dir(&dir)
@@ -177,7 +188,7 @@ fn cli_generate_gentor_loads_torsion_file_from_config() {
     .unwrap();
     fs::write(
         dir.join("gentor.toml"),
-        "[gentor]\ninput = \"input.xyz\"\noutput = \"traj.xyz\"\ntorsion_files = [\"rdkit-torsions.txt\"]\ncount = 1\nseed = 9\nangle_step = 180\ncollision_min_distance = 0.0\nreport = \"gentor-report.txt\"\n",
+        "[gentor]\ninput = \"input.xyz\"\noutput = \"traj.xyz\"\ntorsion_files = [\"rdkit-torsions.txt\"]\ncount = 1\nseed = 9\nangle_step = 180\ncollision_min_distance = 0.0\nreport = \"gentor-report.txt\"\nangle_table = \"gentor-angles.tsv\"\n",
     )
     .unwrap();
 
@@ -194,6 +205,7 @@ fn cli_generate_gentor_loads_torsion_file_from_config() {
     assert!(traj.contains("gentor_torsion_files='rdkit-torsions.txt'"));
     let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
     assert!(report.contains("torsion_files: rdkit-torsions.txt"));
+    assert!(dir.join("gentor-angles.tsv").exists());
     let _ = fs::remove_dir_all(dir);
 }
 

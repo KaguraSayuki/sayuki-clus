@@ -168,6 +168,13 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
                 options.report_path =
                     Some(PathBuf::from(parse_value(args, &mut index, "--report")?))
             }
+            "--angle-table" | "--angle-table-output" | "--angles-output" | "--angle-output" => {
+                options.angle_table_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--angle-table",
+                )?))
+            }
             "--dry-run" => options.dry_run = true,
             "-q" | "--quiet" => quiet = true,
             other => {
@@ -780,6 +787,9 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                         "Dry run only; gentor output would write {}",
                         result.output_path.display()
                     );
+                    if let Some(path) = &result.angle_table_path {
+                        println!("Dry run only; angle table would write {}", path.display());
+                    }
                     if result.report_path.is_some() {
                         print!("{}", gentor_report_text(&result));
                     }
@@ -787,6 +797,9 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                     println!("Wrote {}", result.output_path.display());
                     if let Some(path) = result.report_path {
                         println!("Wrote report {}", path.display());
+                    }
+                    if let Some(path) = result.angle_table_path {
+                        println!("Wrote angle table {}", path.display());
                     }
                 }
             }

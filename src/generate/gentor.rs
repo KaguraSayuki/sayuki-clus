@@ -29,6 +29,9 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
             if let Some(path) = &options.report_path {
                 write_report(path, &gentor_report_text(&result))?;
             }
+            if let Some(path) = &options.angle_table_path {
+                write_report(path, &gentor_angle_table_text(&result))?;
+            }
         }
         return Err(SayukiError::new(gentor_no_torsion_message(
             options,
@@ -121,6 +124,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         input_path: options.input_path.clone(),
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
+        angle_table_path: options.angle_table_path.clone(),
         requested_count: options.count,
         frame_count: frames_out.len(),
         attempts,
@@ -155,6 +159,9 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         if let Some(path) = &options.report_path {
             write_report(path, &gentor_report_text(&result))?;
         }
+        if let Some(path) = &options.angle_table_path {
+            write_report(path, &gentor_angle_table_text(&result))?;
+        }
     }
 
     Ok(result)
@@ -172,6 +179,7 @@ fn gentor_empty_result(
         input_path: options.input_path.clone(),
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
+        angle_table_path: options.angle_table_path.clone(),
         requested_count: options.count,
         frame_count: 0,
         attempts: 0,
@@ -254,6 +262,14 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
         "SayukiClus gentor report".to_string(),
         format!("input: {}", result.input_path.display()),
         format!("output: {}", result.output_path.display()),
+        format!(
+            "angle_table: {}",
+            result
+                .angle_table_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "off".to_string())
+        ),
         format!("requested_frames: {}", result.requested_count),
         format!("accepted_frames: {}", result.frame_count),
         format!("attempts: {}", result.attempts),
@@ -344,6 +360,31 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
             "  frame={} attempt={} signature={} angles_deg={}",
             record.output_index, record.attempt, record.signature, angles
         ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+pub fn gentor_angle_table_text(result: &GentorResult) -> String {
+    // The angle table is an audit/export companion to the XYZ comments. It
+    // intentionally uses one column per resolved one-based torsion label so
+    // users can compare frames, plot torsion distributions, or replay selected
+    // angle sets without parsing free-form report text.
+    let mut header = vec![
+        "frame".to_string(),
+        "attempt".to_string(),
+        "signature".to_string(),
+    ];
+    header.extend(result.torsions.iter().map(Torsion::one_based_label));
+    let mut lines = vec![header.join("\t")];
+    for record in &result.records {
+        let mut row = vec![
+            record.output_index.to_string(),
+            record.attempt.to_string(),
+            record.signature.clone(),
+        ];
+        row.extend(record.angles_deg.iter().map(|angle| format!("{angle:.6}")));
+        lines.push(row.join("\t"));
     }
     lines.push(String::new());
     lines.join("\n")

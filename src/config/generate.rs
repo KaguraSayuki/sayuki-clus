@@ -42,6 +42,18 @@ impl SayukiConfig {
         if let Some(value) = self.path("gentor", &["report", "report_output", "report_path"])? {
             options.report_path = Some(value);
         }
+        if let Some(value) = self.path(
+            "gentor",
+            &[
+                "angle_table",
+                "angle_table_output",
+                "angle_table_path",
+                "angles_output",
+                "angles_path",
+            ],
+        )? {
+            options.angle_table_path = Some(value);
+        }
         if let Some(values) = self.string_list("gentor", &["torsion", "torsions"])? {
             let mut torsions = Vec::new();
             for value in values {
