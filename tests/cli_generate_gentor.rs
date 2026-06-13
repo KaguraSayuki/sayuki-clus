@@ -526,6 +526,11 @@ fn cli_generate_gentor_filters_auto_detected_bonds() {
     let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
     assert!(report.contains("auto_include_bonds: 3-4"));
     assert!(report.contains("torsions: 2-3-4-5"));
+    assert!(report.contains("auto_rotor_summary:"));
+    assert!(report.contains("  inspected=4 accepted=1 rejected=3"));
+    assert!(report.contains(
+        "  reason_counts: accepted=1, missing-endpoint=2, not-included-bond=1"
+    ));
     assert!(report.contains("auto_rotor_decisions:"));
     assert!(report.contains(
         "bond=2-3 elements=C-C status=rejected reason=not-included-bond torsion=1-2-3-4"
@@ -617,6 +622,9 @@ fn cli_generate_gentor_chemical_rotor_mode_skips_amide_bonds() {
     assert!(!dir.join("traj.xyz").exists());
     let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
     assert!(report.contains("accepted_frames: 0"));
+    assert!(report.contains("auto_rotor_summary:"));
+    assert!(report.contains("  inspected=3 accepted=0 rejected=3"));
+    assert!(report.contains("  reason_counts: chemical-short-bond=2, missing-endpoint=1"));
     assert!(report.contains("auto_rotor_decisions:"));
     assert!(report.contains("reason=chemical-short-bond"));
     let rotor_audit = fs::read_to_string(dir.join("gentor-rotors.tsv")).unwrap();

@@ -347,6 +347,10 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
         format!("torsions: {}", torsions),
     ];
     if result.auto_torsions {
+        lines.push("auto_rotor_summary:".to_string());
+        lines.extend(gentor_auto_rotor_summary_lines(
+            &result.auto_rotor_decisions,
+        ));
         lines.push("auto_rotor_decisions:".to_string());
         if result.auto_rotor_decisions.is_empty() {
             lines.push("  none".to_string());
@@ -385,6 +389,40 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
     }
     lines.push(String::new());
     lines.join("\n")
+}
+
+fn gentor_auto_rotor_summary_lines(decisions: &[GentorAutoRotorDecision]) -> Vec<String> {
+    // The detailed decision list is the authoritative audit trail, but it is
+    // intentionally verbose for larger molecules. Keep this summary derived
+    // from the same immutable decisions so it cannot drift into a separate
+    // rotor-selection rule or hide rejected candidates from the full report.
+    let accepted = decisions
+        .iter()
+        .filter(|decision| decision.accepted)
+        .count();
+    let rejected = decisions.len().saturating_sub(accepted);
+    let mut reason_counts = BTreeMap::<&str, usize>::new();
+    for decision in decisions {
+        *reason_counts.entry(decision.reason.as_str()).or_insert(0) += 1;
+    }
+    let reason_counts = if reason_counts.is_empty() {
+        "none".to_string()
+    } else {
+        reason_counts
+            .into_iter()
+            .map(|(reason, count)| format!("{reason}={count}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    vec![
+        format!(
+            "  inspected={} accepted={} rejected={}",
+            decisions.len(),
+            accepted,
+            rejected
+        ),
+        format!("  reason_counts: {reason_counts}"),
+    ]
 }
 
 pub fn gentor_angle_table_text(result: &GentorResult) -> String {
