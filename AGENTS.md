@@ -121,6 +121,11 @@ explicit migration is planned.
   bilingual docs for new content.
 - `docs/packaging.md`: release artifact and private-repository installation
   notes.
+- `docs/wiki/`: generated GitHub Wiki source. The long Wiki pages are a
+  synchronized navigation mirror, not a second documentation source. Update
+  `docs/manual.*.md`, `docs/backends.*.md`, or `docs/troubleshooting.*.md`
+  first, then run `scripts/sync-wiki-docs.sh`; do not manually edit generated
+  Wiki pages except when changing the sync script itself.
 - `docs/mlff-roadmap.md`: ASE/MAPLE MLFF integration plan.
 - `docs/molclus-gap.en.md` and `docs/molclus-gap.zh.md`: current SayukiClus vs
   Molclus parity notes and next gaps.

@@ -1,7 +1,5 @@
 # SayukiClus Wiki
 
-## English
-
 - [Home](Home)
 - [Quick Start](Quick-Start)
 - [Core Concepts](Core-Concepts)
@@ -12,7 +10,7 @@
 - [Failure Recovery](Failure-Recovery)
 - [User Manual](User-Manual)
 
-## 中文
+---
 
 - [首页](Home)
 - [快速开始](Quick-Start-zh)

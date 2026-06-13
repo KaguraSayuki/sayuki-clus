@@ -1,6 +1,6 @@
 # SayukiClus Documentation Redesign Plan
 
-Updated: 2026-06-12.
+Updated: 2026-06-13.
 
 This plan tracks the documentation rewrite for `v0.4.0-alpha.2` and the next
 user-facing docs pass. The reference style is the official ORCA manual:
@@ -11,16 +11,7 @@ history or implementation details first.
 
 Reference: https://www.faccts.de/docs/orca/6.1/manual/
 
-Status on 2026-06-12: the primary user-facing docs have been rewritten around
-this structure. `manual.*.md` is now the main teaching document; `user-guide`,
-`config`, `backends`, and `troubleshooting` have been shortened and reorganized
-around user tasks. The Manual and Wiki now give deeper `generate` and
-`isostat` design explanations, including why the features exist, how their
-algorithms make decisions, how to read reports, and where the current
-approximations end. The GitHub Wiki source is now split into navigable topic
-pages with a sidebar instead of being only a long copied manual. The remaining
-follow-up is implementation work for any new TOML aliases, with compatibility
-tests.
+Status on 2026-06-13: the primary user-facing docs have been rewritten around this structure. `manual.*.md` is now the main teaching document; `user-guide`, `config`, `backends`, and `troubleshooting` have been shortened and reorganized around user tasks. The Manual and Wiki now give deeper `generate` and `isostat` design explanations, including why the features exist, how their algorithms make decisions, how to read reports, and where the current approximations end. The GitHub Wiki source is now generated from canonical repository docs by `scripts/sync-wiki-docs.sh`, so the Wiki behaves like a navigable public surface without becoming a second manual that can drift from `docs/`. The remaining follow-up is implementation work for any new TOML aliases, with compatibility tests.
 
 ## Documentation Principles
 
@@ -122,23 +113,13 @@ them in place. Instead:
 
 ## GitHub Wiki Plan
 
-- Publish a concise `Home.md` page in the repository wiki.
-- Publish an English-first `User-Manual.md` wiki page with ORCA-style teaching
-  structure: quickstart first, then concepts, calculation elements, workflows,
-  troubleshooting, and feature design notes. The Chinese wiki page is a
-  readable translation of that page, not a developer shorthand.
-- Split major wiki topics into separate pages so the wiki behaves like a
-  navigable knowledge base: quick start, concepts, workflows, generators,
-  isostat, backends, and failure recovery.
-- Link to release notes, repository docs, installation, quickstart, and the
-  documentation redesign plan.
-- Keep canonical versioned docs in this repository so doc changes can be
-  reviewed with code.
+- Keep canonical versioned docs in this repository so doc changes can be reviewed with code.
+- Generate `docs/wiki/Home.md`, `_Sidebar.md`, and topic pages from the canonical manual, backend guide, and troubleshooting guide with `scripts/sync-wiki-docs.sh`.
+- Publish the generated English-first Wiki pages as the public navigation layer. Chinese pages are translations generated from the versioned Chinese docs, not a separately maintained shorthand.
+- Split major wiki topics into generated pages so the wiki behaves like a navigable knowledge base: quick start, concepts, workflows, generators, isostat, backends, and failure recovery.
+- Link to release notes, repository docs, installation, quickstart, and the documentation redesign plan from generated Wiki pages.
 
-Status on 2026-06-12: the source page exists at `docs/wiki/Home.md` and has
-been published to the GitHub Wiki after the first page was initialized through
-GitHub's web UI. Future wiki commits should use the GitHub noreply author
-email because repository push protection rejects private author emails.
+Status on 2026-06-13: the source page exists at `docs/wiki/Home.md`, the sidebar and topic pages are generated from canonical docs, and the first Wiki page has been initialized through GitHub's web UI. Future wiki pushes should use generated `docs/wiki/` content and the GitHub noreply author email because repository push protection rejects private author emails.
 
 ## Alpha2 Acceptance
 
