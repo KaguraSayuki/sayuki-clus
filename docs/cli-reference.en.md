@@ -391,6 +391,7 @@ seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
 angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -439,6 +440,12 @@ Use `--angle-table` when you also want a plain TSV of accepted frame indices,
 attempt numbers, angle signatures, and one column per one-based torsion label.
 That table is an audit/export helper; it does not change rotor perception,
 collision filtering, or duplicate filtering.
+Use `--rotor-audit` when you want the full automatic rotor decision stream as
+TSV. It records central bond, element pair, accepted flag, reason label, and
+selected torsion, including rejected candidates that would otherwise only
+appear in the prose report. This is useful for comparing `simple`,
+`rdkit-like`, `rdkit-strict`, and `chemical` modes without changing generation
+behavior.
 When all automatic candidates are rejected and `--report` is enabled,
 `gentor` still writes a zero-frame diagnostic report before returning an
 error. Standard error also includes a compact count by reason label, which is
@@ -477,6 +484,7 @@ prefiltering; reporting options make the result auditable.
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase when collision filtering rejects too many frames. |
 | `--report <PATH>` | none | Write a generator report with seed, torsions, auto-rotor decisions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
 | `--angle-table <PATH>`, `--angle-table-output` | none | Write a TSV angle table for accepted frames, keyed by frame, attempt, signature, and one-based torsion labels. | Use when you want to audit, plot, or reuse the exact angle choices outside SayukiClus. |
+| `--rotor-audit <PATH>`, `--rotor-audit-output` | none | Write a TSV table for automatic rotor decisions, including rejected central bonds, reason labels, and selected torsions when available. | Use when auto detection inspects many candidate bonds or when you need to compare rotor modes outside the prose report. |
 | `--dry-run` | false | Validate and plan without writing output. | Check torsion lists and collision settings. |
 | `-q`, `--quiet` | false | Suppress summary output. | Use in scripts. |
 

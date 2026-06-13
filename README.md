@@ -123,6 +123,7 @@ seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
 angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -237,7 +238,8 @@ Development, testing, and building-block commands:
   or inline ORCA `.inp` coordinate inputs; `seed torsion` / `generate gentor`
   supports explicit or auto-detected torsion lists, fixed seeds, collision
   filtering, optional chemical rotor filtering, optional distance-fingerprint
-  duplicate filtering, reports, and optional angle tables for audit/export;
+  duplicate filtering, reports, optional angle tables, and optional automatic
+  rotor decision audits for export;
   `seed assemble` / `generate genmer` assembles first cluster/multimer seeds
   from fragment coordinate files with fixed seed replay, collision filtering,
   placement constraints, and distance/fragment/centroid/symmetry/shape

@@ -363,6 +363,7 @@ collision_min_distance = 0.75
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
 angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -412,6 +413,12 @@ candidate central bond considered by the heuristic, whether it was accepted,
 and why it was rejected when it was not. This is the first place to look when
 `--rotor-mode chemical` seems too strict or an include/exclude rule removed an
 unexpected bond.
+The optional rotor audit (`rotor_audit` in TOML or `--rotor-audit` on the CLI)
+writes the same automatic decision stream as TSV with central bond, element
+pair, accepted flag, reason label, and selected torsion. Use it when the report
+would be too large to inspect manually or when you want to compare rotor modes
+in a spreadsheet; it is observational and does not change which rotors or frames
+are accepted.
 If automatic detection rejects every candidate and `--report` is set, the
 command still writes a zero-frame diagnostic report before failing. The error
 message summarizes rejection labels such as `chemical-acyl-hetero-bond=1`, so

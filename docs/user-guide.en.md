@@ -159,6 +159,7 @@ seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
 angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash

@@ -357,7 +357,10 @@ or compatibility intent.
   automatic central bond and its reason label. `--angle-table` /
   `[gentor].angle_table` writes a deterministic TSV of accepted frame indices,
   attempts, signatures, and one-based torsion-angle columns for audit/export;
-  it must not affect rotor perception or acceptance rules. Complex metal
+  `--rotor-audit` / `[gentor].rotor_audit` writes a full TSV of automatic rotor
+  decisions, including rejected central bonds, reason labels, and selected
+  torsions when available. Both audit exports must not affect rotor perception
+  or acceptance rules. Complex metal
   coordination, complete SMARTS- or RDKit-level aromatic perception, and other
   rotor edge cases are future/optional rather than current release blockers.
 - `sayukiclus generate genmer`: first standalone Molclus `genmer`-like

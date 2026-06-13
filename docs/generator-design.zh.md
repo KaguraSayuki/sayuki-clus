@@ -47,11 +47,14 @@ Rust 核心只提供 RDKit 风格和 RDKit strict 风格的坐标图近似。
 - [x] 随机 seed
 - [x] 碰撞阈值
 - [x] 可选轻量距离指纹去重阈值：`--dedup-thresh`
+- [x] 可选转子审计文件：`--rotor-audit` / `[gentor].rotor_audit`，导出每个
+  自动转子决策但不改变生成规则。
 
 候选输出：
 
 - [x] `traj.xyz`
 - [x] `generator-report.txt`
+- [x] `gentor-rotors.tsv`：自动转子决策审计表。
 - [x] comment 中记录 `generator=gentor`、`seed`、`gentor_torsions`、
   `gentor_angles`、`gentor_rotor_mode`
 
@@ -69,7 +72,8 @@ sayukiclus generate gentor \
   --angle-step 60 \
   --collision-min-distance 0.75 \
   --dedup-thresh 0.05 \
-  --report gentor-report.txt
+  --report gentor-report.txt \
+  --rotor-audit gentor-rotors.tsv
 ```
 
 需要解决的问题：

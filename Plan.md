@@ -72,14 +72,14 @@ accepted/rejected chemistry rules from alpha4.
 - [x] Document the feature as an audit/export helper, not as a new rotor
   perception mode.
 
-## Active Phase G8: Gentor Auto-Rotor Audit Export
+## Completed Phase G8: Gentor Auto-Rotor Audit Export
 
 Goal: let users inspect automatic rotor perception outside the prose report, especially when comparing native `simple`, `rdkit-like`, `rdkit-strict`, and `chemical` modes on larger molecules.
 
-- [ ] Add `--rotor-audit <PATH>` and `[gentor].rotor_audit = "path.tsv"`.
-- [ ] Write every automatic rotor decision as TSV with central bond, accepted flag, reason label, and chosen torsion when available.
-- [ ] Keep this as an audit/export surface that does not affect explicit torsion files or candidate acceptance rules.
-- [ ] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+- [x] Add `--rotor-audit <PATH>` and `[gentor].rotor_audit = "path.tsv"`.
+- [x] Write every automatic rotor decision as TSV with central bond, accepted flag, reason label, and chosen torsion when available.
+- [x] Keep this as an audit/export surface that does not affect explicit torsion files or candidate acceptance rules.
+- [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
 ## Completed Phase G7: Genmer Duplicate Summary Readability
 

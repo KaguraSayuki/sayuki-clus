@@ -321,6 +321,7 @@ collision_min_distance = 0.75
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
 angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -365,6 +366,12 @@ sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
 过的每个候选中心键、它是否被接受，以及没有被接受时的原因。若化学转子模式
 （`--rotor-mode chemical`）看起来过严，或包含/排除规则移除了意外的键，
 应先看这里。
+可选转子审计文件（TOML 中的 `rotor_audit`，或命令行的 `--rotor-audit`）会把
+同一条自动决策流写成制表符分隔文件，包含中心键、元素对、是否接受、原因标签
+和选出的扭转角。报告太长、需要用表格比较简单模式（`simple`）、RDKit 风格模
+式（`rdkit-like`）、RDKit 严格模式（`rdkit-strict`）和化学模式（`chemical`）
+时，优先使用这个审计文件；它只负责观察和导出，不会改变转子或候选帧的接受规
+则。
 如果自动识别拒绝了所有候选中心键，并且开启了报告选项（`--report`），命令会
 先写出一个零帧诊断报告再失败。错误信息会汇总原因标签，例如“化学酰基-杂原子
 键（`chemical-acyl-hetero-bond`）=1”，便于决定是补充显式扭转角、改用简单转

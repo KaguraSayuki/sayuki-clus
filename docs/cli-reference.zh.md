@@ -375,6 +375,7 @@ seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
 angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -419,6 +420,11 @@ RDKit 是 BSD-3-Clause 开源项目，但 SayukiClus 这条路径不会导入 RD
 它会写出普通制表符分隔文件（TSV），包含帧编号、尝试编号、角度签名，以及每
 个一基扭转角标签对应的一列。角度表只是审计和外部作图/复用辅助，不改变转子
 识别、碰撞过滤或重复过滤规则。
+需要把完整自动转子决策流导出为表格时，使用转子审计文件（`--rotor-audit`）。
+它会写出制表符分隔文件，记录中心键、元素对、是否接受、原因标签和存在时选出
+的扭转角，也包含被拒绝的候选中心键。比较简单模式（`simple`）、RDKit 风格模
+式（`rdkit-like`）、RDKit 严格模式（`rdkit-strict`）和化学模式（`chemical`）
+时，这比只看长报告更方便；它不改变生成行为。
 当所有自动候选都被拒绝，并且开启报告选项时，扭转生成命令（`gentor`）仍会先
 写出一个零帧诊断报告再返回错误。标准错误输出（stderr）还会按原因标签给出紧
 凑计数，通常足以判断应补充显式扭转角、改用简单转子模式（`--rotor-mode
@@ -454,6 +460,7 @@ simple`）、RDKit 风格模式（`--rotor-mode rdkit-like`）、RDKit 严格模
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 碰撞过滤丢弃太多时增加。 |
 | `--report <PATH>` | 无 | 写入 seed、torsion、自动转子决策、尝试次数和接受角度。 | 正式可复现输入建议开启。 |
 | `--angle-table <PATH>`, `--angle-table-output` | 无 | 写入已接受帧的角度表（TSV），按帧编号、尝试编号、角度签名和一基扭转角标签记录。 | 需要审计、作图或在 SayukiClus 外复用确切角度选择时使用。 |
+| `--rotor-audit <PATH>`, `--rotor-audit-output` | 无 | 写入自动转子决策表（TSV），包含被拒绝的中心键、原因标签，以及存在时选出的扭转角。 | 自动识别检查很多候选键，或需要在报告外比较不同转子模式时使用。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 torsion 列表和碰撞阈值。 |
 | `-q`, `--quiet` | false | 不打印摘要。 | 批处理脚本。 |
 

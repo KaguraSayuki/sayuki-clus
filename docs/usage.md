@@ -41,6 +41,7 @@ seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
 angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -57,7 +58,9 @@ trihalomethyl, and tert-butyl exclusions; `--rotor-mode chemical` skips short,
 acyl-hetero, conjugated, metal, and aromatic-boundary central bonds during
 automatic torsion detection. Auto torsion filters can include/exclude central bonds directly, or
 central bonds that match light element patterns such as `C-N` / `C-*`, or
-central bonds that touch selected atoms. `seed assemble` can assemble first
+central bonds that touch selected atoms. `--rotor-audit` exports every
+automatic central-bond decision as TSV for spreadsheet inspection without
+changing generation behavior. `seed assemble` can assemble first
 rigid-fragment cluster seeds; `generate gentor` and `generate genmer` remain
 accepted compatibility spellings:
 
