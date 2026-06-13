@@ -8,7 +8,7 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, G8 `gentor` rotor-audit TSV export, G9 `gentor` rotor-summary work, G10 `genmer` report summarization, G11 `genmer` accepted-assembly TSV export, G12 `genmer` rejection-audit TSV export, and G13 `genmer` fingerprint quantization are complete. The next active generator task should keep improving native seed quality, auditability, or user-facing workflow clarity without adding RDKit or Python as a Rust runtime dependency and without requiring unavailable MAPLE/PBS validation.
+Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, G8 `gentor` rotor-audit TSV export, G9 `gentor` rotor-summary work, G10 `genmer` report summarization, G11 `genmer` accepted-assembly TSV export, G12 `genmer` rejection-audit TSV export, and G13 `genmer` fingerprint quantization are complete. The active G14 task adds accepted-attempt provenance directly to `genmer` XYZ comments so users can trace accepted seeds without opening a separate TSV, while keeping generation, filtering, and report behavior unchanged.
 
 ## Development Rules
 
@@ -128,6 +128,16 @@ Goal: add a controlled native way to make `genmer` duplicate filtering tolerate 
 - [x] Write the selected quantization step into reports and generated XYZ comments for provenance.
 - [x] Add focused tests for CLI/config parsing, report/comment provenance, invalid values, and the helper that rounds fingerprint distances.
 - [x] Update manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Active Phase G14: Genmer Accepted Attempt Provenance
+
+Goal: make each accepted `genmer` frame self-describing by recording the random attempt that produced it in the generated XYZ comment.
+
+- [ ] Add `genmer_attempt=<N>` to every accepted `genmer` frame comment.
+- [ ] Reuse the existing accepted-frame attempt counter from the assembly table; do not create a new user-facing option or change candidate filtering.
+- [ ] Keep the comment value 1-based and aligned with the `attempt` column in `--assembly-table` TSV output.
+- [ ] Add tests that compare `traj.xyz` comments against the assembly table provenance.
+- [ ] Update manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
 ## Completed Phase G7: Genmer Duplicate Summary Readability
 
