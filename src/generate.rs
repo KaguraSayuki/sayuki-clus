@@ -637,6 +637,10 @@ pub struct GenmerOptions {
     pub fragments: Vec<GenmerFragment>,
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
+    // Optional full duplicate audit output. This is an observability surface,
+    // not part of the dedup decision itself; keep threshold/mode as the only
+    // controls that affect candidate acceptance.
+    pub dedup_audit_path: Option<PathBuf>,
     pub placement_preset: Option<GenmerPlacementPreset>,
     pub count: usize,
     pub seed: u64,
@@ -687,6 +691,7 @@ impl Default for GenmerOptions {
             fragments: Vec::new(),
             output_path: PathBuf::from("traj.xyz"),
             report_path: None,
+            dedup_audit_path: None,
             placement_preset: None,
             count: 24,
             seed: 1,
@@ -862,6 +867,9 @@ impl GenmerPlaneSide {
 pub struct GenmerResult {
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
+    // Mirrors the requested audit path so CLI summaries and dry-run report
+    // rendering can tell users where the full duplicate TSV would be written.
+    pub dedup_audit_path: Option<PathBuf>,
     pub placement_preset: Option<GenmerPlacementPreset>,
     pub requested_count: usize,
     pub frame_count: usize,
@@ -915,6 +923,9 @@ pub struct GenmerResult {
     pub allow_partial: bool,
     pub fragments: Vec<GenmerFragmentRecord>,
     pub records: Vec<GenmerFrameRecord>,
+    // Complete duplicate-match stream for optional TSV export. The human
+    // report applies its own display limit, so do not truncate this vector at
+    // collection time.
     pub duplicate_records: Vec<GenmerDuplicateRecord>,
     pub dry_run: bool,
 }
@@ -1809,6 +1820,7 @@ mod tests {
             ],
             output_path: output.clone(),
             report_path: Some(report.clone()),
+            dedup_audit_path: None,
             placement_preset: None,
             count: 3,
             seed: 17,

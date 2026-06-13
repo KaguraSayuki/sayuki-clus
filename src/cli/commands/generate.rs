@@ -263,6 +263,16 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                 options.dedup_mode =
                     GenmerDedupMode::parse(&parse_value(args, &mut index, "--dedup-mode")?)?
             }
+            "--dedup-audit"
+            | "--dedup-audit-output"
+            | "--duplicate-audit"
+            | "--duplicate-audit-output" => {
+                options.dedup_audit_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--dedup-audit",
+                )?))
+            }
             "--fragment-label"
             | "--fragment-labels"
             | "--fragment-symmetry-label"
@@ -1012,6 +1022,12 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                         "Dry run only; genmer output would write {}",
                         result.output_path.display()
                     );
+                    if let Some(path) = &result.dedup_audit_path {
+                        println!(
+                            "Dry run only; duplicate audit would write {}",
+                            path.display()
+                        );
+                    }
                     if result.report_path.is_some() {
                         print!("{}", genmer_report_text(&result));
                     }
@@ -1019,6 +1035,9 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                     println!("Wrote {}", result.output_path.display());
                     if let Some(path) = result.report_path {
                         println!("Wrote report {}", path.display());
+                    }
+                    if let Some(path) = result.dedup_audit_path {
+                        println!("Wrote duplicate audit {}", path.display());
                     }
                 }
             }

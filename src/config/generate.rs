@@ -226,6 +226,19 @@ impl SayukiConfig {
         if let Some(value) = self.path("genmer", &["report", "report_output", "report_path"])? {
             options.report_path = Some(value);
         }
+        if let Some(value) = self.path(
+            "genmer",
+            &[
+                "dedup_audit",
+                "dedup_audit_output",
+                "dedup_audit_path",
+                "duplicate_audit",
+                "duplicate_audit_output",
+                "duplicate_audit_path",
+            ],
+        )? {
+            options.dedup_audit_path = Some(value);
+        }
         if let Some(fragment_paths) =
             self.string_list("genmer", &["fragments", "fragment", "frag"])?
         {

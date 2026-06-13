@@ -319,6 +319,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let result = GenmerResult {
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
+        dedup_audit_path: options.dedup_audit_path.clone(),
         placement_preset: options.placement_preset,
         requested_count: options.count,
         frame_count: frames_out.len(),
@@ -385,6 +386,12 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         if let Some(path) = &options.report_path {
             write_report(path, &genmer_report_text(&result))?;
         }
+        if let Some(path) = &options.dedup_audit_path {
+            write_report(
+                path,
+                &genmer_duplicate_audit_tsv_text(&result.duplicate_records),
+            )?;
+        }
     }
 
     Ok(result)
@@ -415,12 +422,17 @@ fn write_genmer_failure_report(
         return Ok(String::new());
     }
     let Some(path) = &options.report_path else {
+        if let Some(path) = &options.dedup_audit_path {
+            write_report(path, &genmer_duplicate_audit_tsv_text(duplicate_records))?;
+            return Ok(format!("; wrote duplicate audit {}", path.display()));
+        }
         return Ok(String::new());
     };
     let fixed_fragments = genmer_fixed_fragments(options);
     let result = GenmerResult {
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
+        dedup_audit_path: options.dedup_audit_path.clone(),
         placement_preset: options.placement_preset,
         requested_count: options.count,
         frame_count: accepted_count,
@@ -482,7 +494,12 @@ fn write_genmer_failure_report(
         dry_run: options.dry_run,
     };
     write_report(path, &genmer_report_text(&result))?;
-    Ok(format!("; wrote diagnostic report {}", path.display()))
+    let mut suffix = format!("; wrote diagnostic report {}", path.display());
+    if let Some(path) = &options.dedup_audit_path {
+        write_report(path, &genmer_duplicate_audit_tsv_text(duplicate_records))?;
+        suffix.push_str(&format!("; wrote duplicate audit {}", path.display()));
+    }
+    Ok(suffix)
 }
 
 pub fn genmer_report_text(result: &GenmerResult) -> String {
@@ -825,8 +842,19 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         ),
         format!("dedup_mode: {}", result.dedup_mode.as_str()),
         format!(
+            "dedup_audit: {}",
+            result
+                .dedup_audit_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
             "dedup_duplicate_audit: showing {} of {}",
-            result.duplicate_records.len(),
+            result
+                .duplicate_records
+                .len()
+                .min(GENMER_DUPLICATE_DIAGNOSTIC_LIMIT),
             result.rejected_geometry_duplicates
         ),
         format!(
@@ -861,7 +889,11 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
     }
     if !result.duplicate_records.is_empty() {
         lines.push("duplicate_matches:".to_string());
-        for record in &result.duplicate_records {
+        for record in result
+            .duplicate_records
+            .iter()
+            .take(GENMER_DUPLICATE_DIAGNOSTIC_LIMIT)
+        {
             lines.push(format!(
                 "  attempt={} accepted_frame={} rms_delta={:.6} threshold={:.6} mode={} fingerprint_len={}",
                 record.attempt,
@@ -877,6 +909,28 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
     lines.join("\n")
 }
 
+fn genmer_duplicate_audit_tsv_text(records: &[GenmerDuplicateRecord]) -> String {
+    // The human report intentionally shows only the first few duplicate
+    // examples, but large host/guest jobs often need the full rejection trail
+    // to tune thresholds. TSV keeps that complete audit machine-readable
+    // without changing the report into a giant log file.
+    let mut lines =
+        vec!["attempt\taccepted_frame\trms_delta\tthreshold\tmode\tfingerprint_len".to_string()];
+    for record in records {
+        lines.push(format!(
+            "{}\t{}\t{:.6}\t{:.6}\t{}\t{}",
+            record.attempt,
+            record.accepted_frame,
+            record.rms_delta,
+            record.threshold,
+            record.mode.as_str(),
+            record.fingerprint_len
+        ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
 fn record_genmer_duplicate(
     records: &mut Vec<GenmerDuplicateRecord>,
     attempt: usize,
@@ -885,13 +939,10 @@ fn record_genmer_duplicate(
     mode: GenmerDedupMode,
     fingerprint_len: usize,
 ) {
-    // Duplicate-heavy strict jobs can reject thousands of attempts. The report
-    // keeps the exact total counter separately and stores only early examples
-    // here, which is usually enough for users to see the matched accepted frame
-    // and decide whether to loosen the threshold or change the fingerprint mode.
-    if records.len() >= GENMER_DUPLICATE_DIAGNOSTIC_LIMIT {
-        return;
-    }
+    // Keep every duplicate match in memory so optional TSV export can audit a
+    // strict run completely. Report rendering remains bounded separately; do
+    // not reintroduce truncation here or `--dedup-audit` will silently lose the
+    // records users asked to preserve.
     records.push(GenmerDuplicateRecord {
         attempt,
         accepted_frame: duplicate.accepted_index + 1,
