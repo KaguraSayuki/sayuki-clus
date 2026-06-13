@@ -364,6 +364,17 @@ impl SayukiConfig {
         if let Some(value) = self.string("genmer", &["dedup_mode", "dedup", "dedup_perception"])? {
             options.dedup_mode = GenmerDedupMode::parse(&value)?;
         }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "dedup_quantize",
+                "dedup_quantum",
+                "fingerprint_quantize",
+                "fingerprint_quantum",
+            ],
+        )? {
+            options.dedup_quantize = Some(value);
+        }
         if let Some(values) = self.string_list(
             "genmer",
             &[

@@ -662,6 +662,11 @@ pub struct GenmerOptions {
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
+    // Optional post-construction quantization for duplicate fingerprints. This
+    // is deliberately separate from `dedup_mode`: mode still decides which
+    // geometric invariants are compared, while this step only rounds the final
+    // distance vector to reduce sensitivity to tiny coordinate noise.
+    pub dedup_quantize: Option<f64>,
     pub fragment_labels: Vec<GenmerFragmentLabel>,
     pub acceptance_quotas: Vec<GenmerAcceptanceQuota>,
     pub fixed_fragment: Option<usize>,
@@ -715,6 +720,7 @@ impl Default for GenmerOptions {
             min_distance: 1.2,
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
+            dedup_quantize: None,
             fragment_labels: Vec::new(),
             acceptance_quotas: Vec::new(),
             fixed_fragment: None,
@@ -918,6 +924,7 @@ pub struct GenmerResult {
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
+    pub dedup_quantize: Option<f64>,
     pub fragment_labels: Vec<GenmerFragmentLabel>,
     pub acceptance_quotas: Vec<GenmerAcceptanceQuota>,
     pub fixed_fragment: Option<usize>,
@@ -1864,6 +1871,7 @@ mod tests {
             min_distance: 0.1,
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
+            dedup_quantize: None,
             fragment_labels: Vec::new(),
             acceptance_quotas: Vec::new(),
             fixed_fragment: None,

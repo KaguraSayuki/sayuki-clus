@@ -281,6 +281,7 @@ pub(crate) fn print_genmer_help() {
             "      --min-distance <A>          Reject inter-fragment contacts below this distance [default: 1.2]\n",
             "      --dedup-thresh <A>          Reject distance-fingerprint duplicate assemblies within this RMS threshold\n",
             "      --dedup-mode <MODE>         Dedup fingerprint mode: distance, fragment, centroid, symmetry, or shape [default: distance]\n",
+            "      --dedup-quantize <A>        Round dedup fingerprint distances to this Angstrom step before comparison\n",
             "      --dedup-audit <PATH>        Write full duplicate-match audit TSV\n",
             "      --assembly-table <PATH>     Write TSV table of accepted assembly frames\n",
             "      --rejection-audit <PATH>    Write TSV table of every rejected assembly attempt\n",

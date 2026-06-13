@@ -405,6 +405,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         min_distance: options.min_distance,
         dedup_threshold: options.dedup_threshold,
         dedup_mode: options.dedup_mode,
+        dedup_quantize: options.dedup_quantize,
         fragment_labels: options.fragment_labels.clone(),
         acceptance_quotas: options.acceptance_quotas.clone(),
         fixed_fragment: genmer_fixed_fragment_primary(&fixed_fragments),
@@ -524,6 +525,7 @@ fn write_genmer_failure_report(
         min_distance: options.min_distance,
         dedup_threshold: options.dedup_threshold,
         dedup_mode: options.dedup_mode,
+        dedup_quantize: options.dedup_quantize,
         fragment_labels: options.fragment_labels.clone(),
         acceptance_quotas: options.acceptance_quotas.clone(),
         fixed_fragment: genmer_fixed_fragment_primary(&fixed_fragments),
@@ -944,6 +946,13 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
                 .unwrap_or_else(|| "off".to_string())
         ),
         format!("dedup_mode: {}", result.dedup_mode.as_str()),
+        format!(
+            "dedup_quantize: {}",
+            result
+                .dedup_quantize
+                .map(|quantize| format!("{:.6}", quantize))
+                .unwrap_or_else(|| "off".to_string())
+        ),
         format!(
             "dedup_audit: {}",
             result
@@ -1645,6 +1654,13 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
         if !threshold.is_finite() || threshold < 0.0 {
             return Err(SayukiError::new(
                 "--dedup-thresh must be a non-negative number",
+            ));
+        }
+    }
+    if let Some(quantize) = options.dedup_quantize {
+        if !quantize.is_finite() || quantize <= 0.0 {
+            return Err(SayukiError::new(
+                "--dedup-quantize must be a positive finite number",
             ));
         }
     }
@@ -2977,6 +2993,10 @@ fn genmer_comment(
         .map(|threshold| format!(" genmer_dedup_thresh={:.6}", threshold))
         .unwrap_or_default();
     let dedup_mode_comment = format!(" genmer_dedup_mode={}", options.dedup_mode.as_str());
+    let dedup_quantize_comment = options
+        .dedup_quantize
+        .map(|quantize| format!(" genmer_dedup_quantize={:.6}", quantize))
+        .unwrap_or_default();
     let preset_comment = options
         .placement_preset
         .map(|preset| format!(" genmer_placement_preset={}", preset.as_str()))
@@ -3184,7 +3204,7 @@ fn genmer_comment(
         )
     };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
         options.seed,
@@ -3196,6 +3216,7 @@ fn genmer_comment(
         preset_comment,
         dedup_comment,
         dedup_mode_comment,
+        dedup_quantize_comment,
         fragment_labels_comment,
         acceptance_quotas_comment,
         fixed_comment,
@@ -3238,7 +3259,7 @@ pub(super) fn genmer_distance_fingerprint(
     candidate: &GenmerCandidate,
     options: &GenmerOptions,
 ) -> Vec<f64> {
-    match options.dedup_mode {
+    let fingerprint = match options.dedup_mode {
         GenmerDedupMode::Distance => distance_fingerprint(&candidate.frame),
         GenmerDedupMode::Fragment => fragment_type_distance_fingerprint(
             &candidate.frame,
@@ -3247,7 +3268,22 @@ pub(super) fn genmer_distance_fingerprint(
         GenmerDedupMode::Centroid => fragment_centroid_distance_fingerprint(candidate, options),
         GenmerDedupMode::Symmetry => fragment_symmetry_distance_fingerprint(candidate, options),
         GenmerDedupMode::Shape => fragment_shape_distance_fingerprint(candidate, options),
+    };
+    quantize_genmer_fingerprint(fingerprint, options.dedup_quantize)
+}
+
+fn quantize_genmer_fingerprint(mut fingerprint: Vec<f64>, quantum: Option<f64>) -> Vec<f64> {
+    let Some(quantum) = quantum else {
+        return fingerprint;
+    };
+    // Quantization is intentionally applied after the selected fingerprint mode
+    // finishes grouping and sorting distances. That preserves each mode's
+    // chemical or assembly semantics and only changes the numerical tolerance
+    // of the final duplicate vector.
+    for value in &mut fingerprint {
+        *value = (*value / quantum).round() * quantum;
     }
+    fingerprint
 }
 
 fn genmer_labeled_fragment_type_ids(
@@ -3953,5 +3989,24 @@ where
     });
     for (_, distances) in records {
         fingerprint.extend(distances);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quantize_genmer_fingerprint;
+
+    #[test]
+    fn genmer_dedup_quantization_rounds_final_fingerprint_distances() {
+        let rounded = quantize_genmer_fingerprint(vec![1.02, 1.06, 2.24, 2.26], Some(0.1));
+        let expected = [1.0, 1.1, 2.2, 2.3];
+        for (actual, expected) in rounded.iter().zip(expected) {
+            assert!((actual - expected).abs() < 1.0e-12);
+        }
+
+        assert_eq!(
+            quantize_genmer_fingerprint(vec![1.02, 1.06], None),
+            vec![1.02, 1.06]
+        );
     }
 }

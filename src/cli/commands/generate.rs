@@ -273,6 +273,15 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                 options.dedup_mode =
                     GenmerDedupMode::parse(&parse_value(args, &mut index, "--dedup-mode")?)?
             }
+            "--dedup-quantize"
+            | "--dedup-quantum"
+            | "--fingerprint-quantize"
+            | "--fingerprint-quantum" => {
+                options.dedup_quantize = Some(parse_f64(
+                    &parse_value(args, &mut index, "--dedup-quantize")?,
+                    "--dedup-quantize",
+                )?)
+            }
             "--dedup-audit"
             | "--dedup-audit-output"
             | "--duplicate-audit"
@@ -891,8 +900,12 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                 }
                 if result.dedup_threshold.is_some()
                     || result.dedup_mode != GenmerDedupMode::Distance
+                    || result.dedup_quantize.is_some()
                 {
                     println!("Dedup mode: {}", result.dedup_mode.as_str());
+                }
+                if let Some(quantize) = result.dedup_quantize {
+                    println!("Dedup quantize: {}", quantize);
                 }
                 if !result.fragment_labels.is_empty() {
                     println!("Fragment labels: {}", result.fragment_labels.len());
