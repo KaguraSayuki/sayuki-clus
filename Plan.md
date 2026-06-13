@@ -8,7 +8,7 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, and G8 `gentor` rotor-audit TSV export are complete. The active work is now `gentor` automatic-rotor report summarization so users can see dominant accept/reject reasons without scanning the full report or TSV. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
+Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, G8 `gentor` rotor-audit TSV export, and G9 `gentor` rotor-summary work are complete. The active work is now `genmer` report summarization so strict assembly failures reveal their dominant rejection source without requiring users to scan every detailed counter. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
 
 ## Development Rules
 
@@ -89,6 +89,15 @@ Goal: make `gentor` reports readable at a glance when automatic rotor perception
 - [x] Keep the existing per-bond `auto_rotor_decisions` detail and optional `rotor_audit` TSV unchanged.
 - [x] Include the same summary in zero-frame diagnostic reports when every automatic candidate is rejected.
 - [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Active Phase G10: Genmer Rejection Summary
+
+Goal: make strict `genmer` reports readable at a glance by summarizing accepted frames, total rejected attempts, and dominant rejection categories before the detailed diagnostics.
+
+- [ ] Add a compact `generation_summary` report section with requested frames, accepted frames, attempts, total rejections, acceptance rate, and dominant rejection categories.
+- [ ] Keep existing detailed region, pair, quota, collision, duplicate, and duplicate-match diagnostics unchanged.
+- [ ] Include the same summary in failure and partial-output diagnostic reports.
+- [ ] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
 ## Completed Phase G7: Genmer Duplicate Summary Readability
 
