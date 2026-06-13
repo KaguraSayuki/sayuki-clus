@@ -617,7 +617,9 @@ Add `assembly_table = "outputs/genmer-assemblies.tsv"` or
 compact accepted-frame ledger. The table has `frame`, `attempt`, and
 `atom_count` columns, uses the same 1-based frame numbering as `traj.xyz`, and
 is also written for non-empty partial outputs or diagnostic failures with zero
-accepted frames.
+accepted frames. The same accepted-attempt number is also written into each
+generated XYZ comment as `genmer_attempt=<N>`, so a single frame copied out of
+`traj.xyz` still carries the attempt provenance that produced it.
 Add `rejection_audit = "outputs/genmer-rejections.tsv"` or
 `--rejection-audit outputs/genmer-rejections.tsv` when you need the complete
 attempt-level rejection trail. The TSV has `attempt`, `category`, `reason`, and

@@ -419,7 +419,9 @@ or compatibility intent.
   `--dedup-audit` / `[genmer].dedup_audit` writes the full duplicate-match
   stream as TSV for large strict jobs, and
   `--assembly-table` / `[genmer].assembly_table` writes the accepted-frame,
-  source-attempt, and atom-count ledger as TSV.
+  source-attempt, and atom-count ledger as TSV. Each accepted `genmer` XYZ
+  comment also carries `genmer_attempt=<N>` with the same 1-based attempt value,
+  so copied-out frames retain their generation provenance.
   `--rejection-audit` / `[genmer].rejection_audit` writes every rejected
   attempt with category, reason, and optional detail. Keep these as export
   surfaces rather than second decision paths, and do not let report truncation

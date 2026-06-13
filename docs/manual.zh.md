@@ -530,6 +530,8 @@ report = "outputs/genmer-pocket-report.txt"
 表选项（`--assembly-table outputs/genmer-assemblies.tsv`）。该表包含帧编号、
 尝试编号和原子数三列（`frame`、`attempt`、`atom_count`），帧编号与输出的
 `traj.xyz` 一样从 1 开始；非空部分输出或零接受帧的诊断失败也会写出同样表头。
+同一个接受尝试编号也会写入每帧 XYZ 注释（`genmer_attempt=<N>`），因此即使只
+从 `traj.xyz` 里复制出单个结构，也能保留生成它的尝试来源。
 如果需要完整的逐尝试拒绝轨迹，可加入拒绝审计文件
 （`rejection_audit = "outputs/genmer-rejections.tsv"`），或在命令行使用拒绝审计
 选项（`--rejection-audit outputs/genmer-rejections.tsv`）。该表包含尝试编号、
