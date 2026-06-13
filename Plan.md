@@ -8,7 +8,7 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Start the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, and G6 full duplicate-audit TSV export are complete. The active work is now limited to `genmer` duplicate-summary readability and later optional external SMARTS/RDKit preparation. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
+Start the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, and G7 duplicate-summary readability are complete. The active work is now limited to `gentor` automatic-rotor audit export and later optional external SMARTS/RDKit preparation. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
 
 ## Development Rules
 
@@ -72,7 +72,16 @@ accepted/rejected chemistry rules from alpha4.
 - [x] Document the feature as an audit/export helper, not as a new rotor
   perception mode.
 
-## Active Phase G7: Genmer Duplicate Summary Readability
+## Active Phase G8: Gentor Auto-Rotor Audit Export
+
+Goal: let users inspect automatic rotor perception outside the prose report, especially when comparing native `simple`, `rdkit-like`, `rdkit-strict`, and `chemical` modes on larger molecules.
+
+- [ ] Add `--rotor-audit <PATH>` and `[gentor].rotor_audit = "path.tsv"`.
+- [ ] Write every automatic rotor decision as TSV with central bond, accepted flag, reason label, and chosen torsion when available.
+- [ ] Keep this as an audit/export surface that does not affect explicit torsion files or candidate acceptance rules.
+- [ ] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Completed Phase G7: Genmer Duplicate Summary Readability
 
 Goal: make strict `genmer` reports useful at a glance by showing which accepted seed absorbs duplicate attempts before users inspect full TSV audit rows.
 
