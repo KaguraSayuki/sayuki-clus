@@ -28,7 +28,7 @@ use chemistry::{
 };
 #[cfg(test)]
 use fingerprint::fingerprint_rms_delta;
-use fingerprint::{distance_fingerprint, is_geometry_duplicate};
+use fingerprint::{distance_fingerprint, is_geometry_duplicate, nearest_geometry_duplicate};
 #[cfg(test)]
 use genmer::{
     fragment_type_distance_fingerprint, genmer_adaptive_attempt_hints, genmer_distance_fingerprint,
@@ -747,6 +747,16 @@ pub struct GenmerFrameRecord {
     pub atom_count: usize,
 }
 
+#[derive(Clone, Debug)]
+pub struct GenmerDuplicateRecord {
+    pub attempt: usize,
+    pub accepted_frame: usize,
+    pub rms_delta: f64,
+    pub threshold: f64,
+    pub mode: GenmerDedupMode,
+    pub fingerprint_len: usize,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GenmerDedupMode {
     Distance,
@@ -905,6 +915,7 @@ pub struct GenmerResult {
     pub allow_partial: bool,
     pub fragments: Vec<GenmerFragmentRecord>,
     pub records: Vec<GenmerFrameRecord>,
+    pub duplicate_records: Vec<GenmerDuplicateRecord>,
     pub dry_run: bool,
 }
 

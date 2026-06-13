@@ -5,6 +5,8 @@
 // maintainable.
 use super::*;
 
+const GENMER_DUPLICATE_DIAGNOSTIC_LIMIT: usize = 20;
+
 impl GenmerRegionDiagnostics {
     pub fn host_guest_distance_rejected(&self) -> usize {
         self.host_guest_distance_min_rejected
@@ -170,6 +172,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let mut rejected_geometry_duplicates = 0usize;
     let mut region_diagnostics = GenmerRegionDiagnostics::default();
     let mut rejection_diagnostics = GenmerRejectionDiagnostics::default();
+    let mut duplicate_records = Vec::<GenmerDuplicateRecord>::new();
     let mut quota_counts = HashMap::<String, usize>::new();
     let mut attempts = 0usize;
 
@@ -229,8 +232,18 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         }
         let fingerprint = genmer_distance_fingerprint(&candidate, options);
         if let Some(threshold) = options.dedup_threshold {
-            if is_geometry_duplicate(&fingerprint, &accepted_fingerprints, threshold) {
+            if let Some(duplicate) =
+                nearest_geometry_duplicate(&fingerprint, &accepted_fingerprints, threshold)
+            {
                 rejected_geometry_duplicates += 1;
+                record_genmer_duplicate(
+                    &mut duplicate_records,
+                    attempts,
+                    duplicate,
+                    threshold,
+                    options.dedup_mode,
+                    fingerprint.len(),
+                );
                 continue;
             }
         }
@@ -278,6 +291,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_geometry_duplicates,
             &region_diagnostics,
             &rejection_diagnostics,
+            &duplicate_records,
         )?;
         return Err(SayukiError::new(format!(
             "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_quota_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; region_diagnostics={}; rejection_diagnostics={}; adaptive_hints={}{}",
@@ -358,6 +372,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         allow_partial: options.allow_partial,
         fragments: fragment_records,
         records,
+        duplicate_records,
         dry_run: options.dry_run,
     };
 
@@ -390,6 +405,7 @@ fn write_genmer_failure_report(
     rejected_geometry_duplicates: usize,
     region_diagnostics: &GenmerRegionDiagnostics,
     rejection_diagnostics: &GenmerRejectionDiagnostics,
+    duplicate_records: &[GenmerDuplicateRecord],
 ) -> Result<String> {
     // Failure reports must mirror the exact state that caused the command to
     // abort. Do not recompute diagnostics from output files here: in the
@@ -462,6 +478,7 @@ fn write_genmer_failure_report(
         allow_partial: options.allow_partial,
         fragments: fragment_records.to_vec(),
         records: records.to_vec(),
+        duplicate_records: duplicate_records.to_vec(),
         dry_run: options.dry_run,
     };
     write_report(path, &genmer_report_text(&result))?;
@@ -808,6 +825,15 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         ),
         format!("dedup_mode: {}", result.dedup_mode.as_str()),
         format!(
+            "dedup_duplicate_audit: showing {} of {}",
+            result.duplicate_records.len(),
+            result.rejected_geometry_duplicates
+        ),
+        format!(
+            "dedup_duplicate_audit_limit: {}",
+            GENMER_DUPLICATE_DIAGNOSTIC_LIMIT
+        ),
+        format!(
             "fragment_labels: {}",
             genmer_fragment_label_list_label(&result.fragment_labels)
         ),
@@ -833,8 +859,47 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
             record.output_index, record.attempt, record.atom_count
         ));
     }
+    if !result.duplicate_records.is_empty() {
+        lines.push("duplicate_matches:".to_string());
+        for record in &result.duplicate_records {
+            lines.push(format!(
+                "  attempt={} accepted_frame={} rms_delta={:.6} threshold={:.6} mode={} fingerprint_len={}",
+                record.attempt,
+                record.accepted_frame,
+                record.rms_delta,
+                record.threshold,
+                record.mode.as_str(),
+                record.fingerprint_len
+            ));
+        }
+    }
     lines.push(String::new());
     lines.join("\n")
+}
+
+fn record_genmer_duplicate(
+    records: &mut Vec<GenmerDuplicateRecord>,
+    attempt: usize,
+    duplicate: super::fingerprint::GeometryDuplicateMatch,
+    threshold: f64,
+    mode: GenmerDedupMode,
+    fingerprint_len: usize,
+) {
+    // Duplicate-heavy strict jobs can reject thousands of attempts. The report
+    // keeps the exact total counter separately and stores only early examples
+    // here, which is usually enough for users to see the matched accepted frame
+    // and decide whether to loosen the threshold or change the fingerprint mode.
+    if records.len() >= GENMER_DUPLICATE_DIAGNOSTIC_LIMIT {
+        return;
+    }
+    records.push(GenmerDuplicateRecord {
+        attempt,
+        accepted_frame: duplicate.accepted_index + 1,
+        rms_delta: duplicate.rms_delta,
+        threshold,
+        mode,
+        fingerprint_len,
+    });
 }
 
 pub fn genmer_options_with_placement_preset(options: &GenmerOptions) -> Result<GenmerOptions> {

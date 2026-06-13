@@ -27,6 +27,30 @@ pub(super) fn is_geometry_duplicate(
         .any(|accepted| fingerprint_rms_delta(candidate, accepted) <= threshold)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct GeometryDuplicateMatch {
+    pub(super) accepted_index: usize,
+    pub(super) rms_delta: f64,
+}
+
+pub(super) fn nearest_geometry_duplicate(
+    candidate: &[f64],
+    accepted_fingerprints: &[Vec<f64>],
+    threshold: f64,
+) -> Option<GeometryDuplicateMatch> {
+    accepted_fingerprints
+        .iter()
+        .enumerate()
+        .filter_map(|(accepted_index, accepted)| {
+            let rms_delta = fingerprint_rms_delta(candidate, accepted);
+            (rms_delta <= threshold).then_some(GeometryDuplicateMatch {
+                accepted_index,
+                rms_delta,
+            })
+        })
+        .min_by(|left, right| left.rms_delta.total_cmp(&right.rms_delta))
+}
+
 pub(super) fn fingerprint_rms_delta(left: &[f64], right: &[f64]) -> f64 {
     if left.len() != right.len() {
         return f64::INFINITY;

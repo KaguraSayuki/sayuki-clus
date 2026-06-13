@@ -737,6 +737,56 @@ fn cli_generate_genmer_accepts_shape_dedup_mode() {
 }
 
 #[test]
+fn cli_generate_genmer_reports_duplicate_match_audit() {
+    let dir = temp_dir("cli-generate-genmer-duplicate-audit");
+    fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "seed",
+            "assemble",
+            "--fragment",
+            "h.xyz",
+            "--count",
+            "2",
+            "--max-attempts",
+            "3",
+            "--min-radius",
+            "0.0",
+            "--max-radius",
+            "0.0",
+            "--min-distance",
+            "0.0",
+            "--dedup-thresh",
+            "0.0",
+            "--allow-partial",
+            "--report",
+            "genmer-report.txt",
+            "-o",
+            "traj.xyz",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Partial output: accepted 1 of 2 requested frame"));
+    let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("rejected_geometry_duplicate: 2"));
+    assert!(report.contains("dedup_duplicate_audit: showing 2 of 2"));
+    assert!(report.contains("dedup_duplicate_audit_limit: 20"));
+    assert!(report.contains("duplicate_matches:"));
+    assert!(
+        report.contains("attempt=2 accepted_frame=1 rms_delta=0.000000 threshold=0.000000 mode=distance fingerprint_len=0")
+    );
+    assert!(
+        report.contains("attempt=3 accepted_frame=1 rms_delta=0.000000 threshold=0.000000 mode=distance fingerprint_len=0")
+    );
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_genmer_keeps_fixed_fragment_in_place() {
     let dir = temp_dir("cli-generate-genmer-fixed-host");
     fs::write(dir.join("host.xyz"), fixed_host_xyz()).unwrap();
