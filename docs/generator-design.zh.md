@@ -171,6 +171,9 @@ sayukiclus generate gentor \
   fragment type 等价标签，供 `fragment` / `centroid` / `symmetry` 去重模式共享身份。
 - [x] 第一版 `--dedup-mode symmetry`：按 fragment type/label 分组每对 fragment
   copy 的原子距离签名，忽略同种 copy 交换和简单 atom order 对称。
+- [x] 第一版形状去重模式（`--dedup-mode shape`）：按 fragment/site label 和
+  元素对分组原子距离签名，忽略简单原子顺序和同种 copy 交换，同时保留杂原子位
+  置差异。它仍是轻量近似，不是完整图同构或 SMARTS 对称性感知。
 - [x] 第一版 binding-site equivalence dedup：`--host-guest-region-label I:LABEL`
   可声明显式 host/guest region 等价标签，`symmetry` 去重使用 site-local 指纹。
 - [x] 第一版 region occupancy requirements：`--host-guest-region-requirement KEY=N`

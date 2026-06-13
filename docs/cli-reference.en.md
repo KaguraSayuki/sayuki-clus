@@ -499,6 +499,11 @@ copy labels when only the assembly topology matters.
 `--dedup-mode symmetry` uses per-fragment-copy atom-distance signatures grouped
 by fragment type or label, so same-type copy exchange and simple atom-order
 symmetry are ignored while rigid-fragment orientation can still separate seeds.
+`--dedup-mode shape` uses the same grouped-distance idea but also groups by
+atom-element pairs. It is useful when simple atom-order and same-copy exchange
+should be ignored while heteroatom placement inside otherwise equivalent
+fragments should still produce distinct seeds. It is not full graph
+isomorphism or SMARTS matching.
 `--fixed-fragment` can keep one fragment type fixed in its input coordinates,
 while `--fixed-fragments` can keep several single-copy host fragment types
 fixed. Remaining fragments are placed around the fixed host centroid by
@@ -522,8 +527,9 @@ such as `0,0,0:1.8-2.2`, so different pockets can use different radial ranges.
 filters around each selected center, and `--host-guest-plane-normal` /
 `--host-guest-plane-side` add a first one-sided half-space filter.
 `--host-guest-region-label I:LABEL` can mark explicit `--host-guest-region`
-entries as equivalent binding sites; `--dedup-mode symmetry` then compares
-matching guests with site-local atom-distance signatures for same-label regions.
+entries as equivalent binding sites; `--dedup-mode symmetry` and
+`--dedup-mode shape` then compare matching guests with site-local
+atom-distance signatures for same-label regions.
 `--host-guest-region-requirement KEY=N` requires at least `N` selected guest
 copies in a region/site key within each generated candidate. `KEY` accepts
 `all`, `region:1`, `region:pocket`, or `site:pocket`.
@@ -543,9 +549,9 @@ each pair instance must fall in one allowed window for that fragment pair. It
 is a seed generator, not a force-field optimizer; run xTB/DFT cleanup
 afterwards.
 `--fragment-label I:LABEL` can declare fragment-type equivalence labels for
-`--dedup-mode fragment`, `--dedup-mode centroid`, and `--dedup-mode symmetry`;
-same-label types share the same dedup identity without changing atom order or
-generation.
+`--dedup-mode fragment`, `--dedup-mode centroid`, `--dedup-mode symmetry`, and
+`--dedup-mode shape`; same-label types share the same dedup identity without
+changing atom order or generation.
 
 When `--report` is set, `genmer` also writes first host/guest region
 diagnostics: checked/passed counts plus separate rejection counters for
@@ -604,7 +610,7 @@ same assembly; reporting options preserve diagnostics for later review.
 | `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | off | Allowed host/guest centroid-distance window; repeat for multiple coarse allowed regions. | Seed guests into several coarse host regions while leaving atom-contact cleanup to later stages. |
 | `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | off | Add an explicit centroid region center; repeat or pass multiple triples. Centroid rules use these plus fixed-host centroids, and explicit centers can be used without fixed hosts. | Seed guest fragments around several known cavity, pocket, or grid points. |
 | `--host-guest-region <X,Y,Z:A-B>` | off | Add a center-specific guest-centroid distance window; repeat for multiple pockets or shells. | Give different cavity, pocket, or grid centers different allowed radial ranges. |
-| `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | off | Treat same-label explicit host/guest regions as equivalent binding sites in `symmetry` dedup mode. | Deduplicate equivalent pockets after declaring several region centers. |
+| `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | off | Treat same-label explicit host/guest regions as equivalent binding sites in `symmetry` and `shape` dedup modes. | Deduplicate equivalent pockets after declaring several region centers. |
 | `--host-guest-region-requirement <KEY=N>` | off | Require at least `N` selected guest copies in `all`, `region:<I\|LABEL>`, or `site:<LABEL>` for each generated candidate. | Ensure a pocket or equivalent site is occupied inside every seed structure. |
 | `--host-guest-axis <X,Y,Z>` | off | Axis vector used with projection and radial filters around each selected region center. | Keep guests along a channel, pore axis, or binding approach direction. |
 | `--host-guest-axis-min-projection <A>` / `--host-guest-axis-max-projection <A>` | off | Signed guest-centroid projection bounds along `--host-guest-axis`. | Keep guests in front of, behind, or within a segment along an axis. |
@@ -621,8 +627,8 @@ same assembly; reporting options preserve diagnostics for later review.
 | `--pair-centroid-window <I-J:A-B>`, `--pair-centroid-distance-window`, `--pair-center-window` | off | Pair-specific fragment-centroid allowed window for fragment types `I` and `J`; repeat for multiple allowed centroid regions. | Approximate several coarse spatial regions before backend cleanup. |
 | `--min-distance <A>`, `--collision` | `1.2` | Reject inter-fragment atom pairs closer than this distance. Intra-fragment contacts are ignored. | Tighten for cleaner starts; loosen for compact clusters. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Remove equivalent or near-duplicate random assemblies quickly; disable it when you want more raw random seeds. |
-| `--dedup-mode <MODE>` | `distance` | Distance-fingerprint mode: `distance` for global sorting, `fragment` for fragment-type-pair grouping, `centroid` for fragment-centroid topology, or `symmetry` for copy-pair atom-distance signatures. | Use `fragment` for multi-component clusters, `centroid` when rigid-fragment orientation should not create a distinct seed, and `symmetry` when atom order/copy exchange should be ignored but orientation should still matter. |
-| `--fragment-label <I:LABEL>` | off | Treat same-label fragment types as equivalent in `fragment`, `centroid`, and `symmetry` dedup modes. | Use for user-declared equivalent guests, sites, or fragment types before full isomorphism support. |
+| `--dedup-mode <MODE>` | `distance` | Distance-fingerprint mode: `distance` for global sorting, `fragment` for fragment-type-pair grouping, `centroid` for fragment-centroid topology, `symmetry` for copy-pair atom-distance signatures, or `shape` for element-aware grouped-distance signatures. | Use `fragment` for multi-component clusters, `centroid` when rigid-fragment orientation should not create a distinct seed, `symmetry` when atom order/copy exchange should be ignored, and `shape` when heteroatom placement should still distinguish assemblies. |
+| `--fragment-label <I:LABEL>` | off | Treat same-label fragment types as equivalent in `fragment`, `centroid`, `symmetry`, and `shape` dedup modes. | Use for user-declared equivalent guests, sites, or fragment types before full isomorphism support. |
 | `--acceptance-quota <KEY=N>` | off | Limit accepted frames matching `all`, `fragment:<I|LABEL>`, `region:<I|LABEL>`, or `site:<LABEL>`; repeat for multiple quotas. | Balance several fragment/site classes instead of letting the first easy class fill all requested frames. |
 | `--allow-partial` | off | Write the non-empty accepted subset when max attempts end before `--count` is reached. | Recover usable strict-constraint seeds for large systems instead of discarding them. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase for dense or many-copy assemblies. |

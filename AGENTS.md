@@ -374,7 +374,11 @@ or compatibility intent.
   deduplication. `--dedup-mode symmetry` compares per-fragment-copy atom-distance
   signatures grouped by fragment type or label for first atom-order/copy-exchange
   symmetry-aware deduplication while preserving rigid-fragment orientation
-  differences.
+  differences. `--dedup-mode shape` groups those atom-distance signatures by
+  fragment/site labels and element pairs so simple atom-order or same-copy
+  exchange is ignored while heteroatom placement remains visible; it is still a
+  native grouped-distance approximation, not full graph isomorphism or SMARTS
+  symmetry perception.
   `--fixed-fragment` keeps one 1-based fragment type fixed in its input
   coordinates, and `--fixed-fragments` keeps multiple single-copy fragment
   types fixed while placing the remaining fragments around the combined
@@ -384,10 +388,10 @@ or compatibility intent.
   center.
   `--fragment-label I:LABEL` declares first fragment-type equivalence labels
   used by `dedup-mode fragment`, `dedup-mode centroid`, and
-  `dedup-mode symmetry`.
+  `dedup-mode symmetry` / `dedup-mode shape`.
   `--host-guest-region-label I:LABEL` declares first binding-site equivalence
-  labels for explicit host/guest regions; `dedup-mode symmetry` uses site-local
-  signatures for same-label regions.
+  labels for explicit host/guest regions; `dedup-mode symmetry` and
+  `dedup-mode shape` use site-local signatures for same-label regions.
   `--host-guest-region-requirement KEY=N` adds first per-candidate region
   occupancy constraints for `all`, `region:<I|LABEL>`, and `site:<LABEL>` keys.
   `--acceptance-quota KEY=N` adds first accepted-frame quotas for `all`,
@@ -615,13 +619,13 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   reports, and fragment-pair nearest/centroid distance windows, including first
   host/guest and pair discrete multi-region windows, plus first host/guest
   selector controls. It also has first
-  fragment-type-aware, centroid-topology, and symmetry copy-pair assembly dedup
-  modes plus first user-declared fragment-type and binding-site region
-  equivalence labels, first region occupancy constraints, first accepted-frame
-  quotas, first partial output mode, and first rejection diagnostics with
-  adaptive attempt hints. Complex
+  fragment-type-aware, centroid-topology, symmetry copy-pair, and shape
+  assembly dedup modes plus first user-declared fragment-type and binding-site
+  region equivalence labels, first region occupancy constraints, first
+  accepted-frame quotas, first partial output mode, and first rejection
+  diagnostics with adaptive attempt hints. Complex
   metal coordination / complete SMARTS- or RDKit-level rotor edge cases, richer
-  region expressions, and stronger graph-isomorphism deduplication are
+  region expressions, and full graph-isomorphism deduplication are
   future/optional generator work. If revisited, keep them in generator modules
   with their own design docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational

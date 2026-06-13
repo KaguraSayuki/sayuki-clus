@@ -78,9 +78,12 @@ sayukiclus seed assemble --config genmer-cluster.toml
 ```
 
 Complex coordination / complete SMARTS-level aromatic and rotor edge cases, and
-stronger graph-isomorphism assembly deduplication are still separate future
-work. Genmer reports now include first host/guest region diagnostics for
-nearest-distance, centroid-distance, axis, and plane-side rules. For host/guest
+full graph-isomorphism assembly deduplication are still separate future work.
+`--dedup-mode shape` now provides a native element-aware grouped-distance
+fingerprint for `genmer` when atom order and copy exchange should be ignored
+but heteroatom placement should remain visible. Genmer reports now include
+first host/guest region diagnostics for nearest-distance, centroid-distance,
+axis, and plane-side rules. For host/guest
 or pair/quota/dedup bottlenecks, failed attempts and reports include adaptive
 attempt hints that point at likely controls to loosen. For host/guest or other
 selected fragment pairs, `genmer` can already keep one or more single-copy fragments
@@ -92,7 +95,8 @@ windows, add first axis/plane filters for coarse half-space or channel-like
 regions, and constrain nearest atom-atom or centroid distances, including
 repeated host/guest atom-contact, host/guest centroid, and pair windows for
 discrete multi-region rules. `--host-guest-region-label I:LABEL` can mark
-explicit regions as equivalent binding sites for `--dedup-mode symmetry`.
+explicit regions as equivalent binding sites for `--dedup-mode symmetry` and
+`--dedup-mode shape`.
 `--host-guest-region-requirement KEY=N` can require per-candidate occupancy of
 a declared region or site key.
 `--acceptance-quota KEY=N` can cap accepted frames for `all`, fragment, or
@@ -102,9 +106,10 @@ exhaust the attempt budget.
 `--fragment-label I:LABEL` can make user-declared
 equivalent fragment types share a dedup identity. `--dedup-mode centroid`
 compares fragment-centroid topology when rigid-fragment orientation should not
-create a distinct seed, while `--dedup-mode symmetry` compares per-copy
-atom-distance signatures when atom order and copy exchange should be ignored
-but orientation should still matter.
+create a distinct seed, `--dedup-mode symmetry` compares per-copy atom-distance
+signatures when atom order and copy exchange should be ignored but orientation
+should still matter, and `--dedup-mode shape` adds element-pair grouping to keep
+heteroatom placement distinct without importing RDKit.
 Genmer reports and failed-attempt errors include first rejection diagnostics
 for host/guest, pair min/max/window, quota, collision, and duplicate filters.
 

@@ -503,8 +503,8 @@ sayukiclus seed assemble --config genmer-host-guest.toml
 
 When the host has several known equivalent pockets, describe those pockets as
 regions instead of hiding them in a single distance cutoff. Fragment and region
-labels tell `symmetry` deduplication that two guest types or two pockets should
-be treated as exchangeable for seed cleanup:
+labels tell `symmetry` and `shape` deduplication that two guest types or two
+pockets should be treated as exchangeable for seed cleanup:
 
 ```toml
 [genmer]
@@ -534,6 +534,13 @@ The deduplication mode changes what "same assembly" means:
 | `fragment` | Group distances by fragment-type pairs so different components do not collapse into one anonymous distance list. |
 | `centroid` | Compare fragment-centroid topology; useful when rigid-fragment orientation should not create a distinct seed. |
 | `symmetry` | Use fragment-copy atom-distance signatures grouped by type or label; useful when copy exchange or declared equivalent sites should be ignored. |
+| `shape` | Group atom-distance signatures by fragment or site label and element pairs; useful when atom order and copy exchange should be ignored but heteroatom placement should still matter. |
+
+`shape` is the strongest native deduplication mode currently built into the
+Rust executable. It is still a grouped-distance approximation, not a chemical
+graph matcher: element-pair labels influence the fingerprint, but aromaticity,
+formal charge, bond orders, implicit hydrogens, and full SMARTS symmetry are
+outside the native core.
 
 Host/guest region controls are coarse geometric constraints. They are useful
 when the user knows that a guest should be near a pocket, outside a host core,
@@ -560,8 +567,10 @@ same counters and adaptive hints you would get after a successful or partial
 run, without having to dig through temporary work directories.
 
 Limits: `genmer` does not perform full graph-isomorphism deduplication,
-complete fragment symmetry perception, or energy ranking. Stronger
-SMARTS/RDKit-style perception and richer region languages are future work.
+complete fragment symmetry perception, or energy ranking. The native `shape`
+mode covers many practical atom-order/copy-exchange cases, while full
+SMARTS/RDKit-style graph semantics and richer region languages remain optional
+future work.
 
 ### 4.2. Sampling
 

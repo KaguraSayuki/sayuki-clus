@@ -471,8 +471,11 @@ simple`）、RDKit 风格模式（`--rotor-mode rdkit-like`）、RDKit 严格模
 片段自身取向和同种副本编号交换，适合只关心装配拓扑的去重。
 `--dedup-mode symmetry` 会按片段类型或标签分组每对片段副本的原子距离签名，
 忽略同种副本交换和简单原子顺序对称，但仍保留刚体片段取向差异。
+形状去重模式（`--dedup-mode shape`）使用类似的分组距离思路，但进一步按元素对
+分组。当用户希望忽略简单原子顺序和同种副本交换、但仍保留等价片段内杂原子位
+置差异时，它比对称模式更合适。它不是完整图同构或 SMARTS 匹配。
 `--fragment-label I:LABEL` 可声明片段类型等价标签；相同标签在 `fragment`、
-`centroid` 和 `symmetry` 去重模式中共享同一身份，但不改变生成和原子顺序。
+`centroid`、`symmetry` 和 `shape` 去重模式中共享同一身份，但不改变生成和原子顺序。
 `--fixed-fragment` 可固定一个片段类型的输入坐标，`--fixed-fragments` 可固定多
 个单拷贝主体片段类型；默认放置中心为固定主体原子质心，多主体时使用所有固定
 主体原子的合并质心。`--placement-center` 可显式指定
@@ -488,7 +491,8 @@ simple`）、RDKit 风格模式（`--rotor-mode rdkit-like`）、RDKit 严格模
 口袋使用不同半径范围。`--host-guest-axis` 增加第一版围绕每个选中中心的有符号投影和径向过滤；
 `--host-guest-plane-normal` / `--host-guest-plane-side` 增加第一版单侧半空间过滤。
 `--host-guest-region-label I:LABEL` 可把显式 `--host-guest-region` 标成等价结合位点；
-`--dedup-mode symmetry` 会对同标签区域中的客体使用位点局部原子距离签名。
+对称模式（`symmetry`）和形状模式（`shape`）会对同标签区域中的客体使用位点局
+部原子距离签名。
 `--host-guest-region-requirement KEY=N` 要求每个候选结构中至少有 `N` 个
 选中客体命中某个区域/位点键。`KEY` 支持 `all`、`region:1`、
 `region:pocket` 或 `site:pocket`。
@@ -556,7 +560,7 @@ sayukiclus seed assemble --config genmer-host-guest.toml
 | `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | 关闭 | 主客体质心距离允许窗口；可重复传入多个粗粒度允许区域。 | 后端清理前先把客体种子限制在多个主体区域之一。 |
 | `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | 关闭 | 增加显式质心区域中心；可重复或传多个三元组。质心规则会同时使用这些中心和固定主体质心，且显式中心可在没有固定主体时使用。 | 围绕多个已知空腔、口袋或网格点生成客体。 |
 | `--host-guest-region <X,Y,Z:A-B>` | 关闭 | 增加带独立 guest 质心距离窗口的显式中心；可重复传入多个 pocket 或壳层。 | 让不同 cavity、pocket 或网格中心使用不同允许半径。 |
-| `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | 关闭 | 在 `symmetry` 去重模式中把相同标签的显式主客体区域视为等价结合位点。 | 声明多个等价口袋后对其进行去重。 |
+| `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | 关闭 | 在对称模式（`symmetry`）和形状模式（`shape`）中，把相同标签的显式主客体区域视为等价结合位点。 | 声明多个等价口袋后对其进行去重。 |
 | `--host-guest-region-requirement <KEY=N>` | 关闭 | 要求每个候选结构中至少 `N` 个 selected guest 命中 `all`、`region:<I\|LABEL>` 或 `site:<LABEL>`。 | 确保每个种子结构都占据指定 pocket 或等价 site。 |
 | `--host-guest-axis <X,Y,Z>` | 关闭 | 围绕每个 selected region center 做投影和轴半径过滤的轴向向量。 | 让 guest 沿通道、孔道轴或 binding approach 方向分布。 |
 | `--host-guest-axis-min-projection <A>` / `--host-guest-axis-max-projection <A>` | 关闭 | guest 质心沿 `--host-guest-axis` 的有符号投影范围。 | 限定 guest 在轴向前方、后方或某个轴向区段内。 |
@@ -573,8 +577,8 @@ sayukiclus seed assemble --config genmer-host-guest.toml
 | `--pair-centroid-window <I-J:A-B>`, `--pair-centroid-distance-window`, `--pair-center-window` | 关闭 | 片段类型 `I` 和 `J` 的质心距离允许窗口；可重复传入多个允许质心区域。 | 在后端清理前粗略限定多个空间区域。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
-| `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按片段类型对分组，`centroid` 为片段质心拓扑，`symmetry` 为副本对原子距离签名。 | 多组分团簇中，不希望不同片段类型互换时使用 `fragment`；希望忽略刚体片段取向时使用 `centroid`；希望忽略原子顺序/副本交换但保留取向差异时使用 `symmetry`。 |
-| `--fragment-label <I:LABEL>` | 关闭 | 让相同标签的片段类型在 `fragment`、`centroid` 和 `symmetry` 去重模式中按同一身份处理。 | 完整同构支持前，用于声明等价客体、位点或片段类型。 |
+| `--dedup-mode <MODE>` | `distance` | 距离指纹模式：全局距离模式（`distance`）、片段分组模式（`fragment`）、质心拓扑模式（`centroid`）、对称模式（`symmetry`）或形状模式（`shape`）。 | 多组分团簇中使用片段分组模式；希望忽略刚体片段取向时使用质心拓扑模式；希望忽略原子顺序/副本交换时使用对称模式；希望同时保留杂原子位置差异时使用形状模式。 |
+| `--fragment-label <I:LABEL>` | 关闭 | 让相同标签的片段类型在片段分组模式（`fragment`）、质心拓扑模式（`centroid`）、对称模式（`symmetry`）和形状模式（`shape`）中按同一身份处理。 | 完整同构支持前，用于声明等价客体、位点或片段类型。 |
 | `--acceptance-quota <KEY=N>` | 关闭 | 限制匹配 `all`、`fragment:<I|LABEL>`、`region:<I|LABEL>` 或 `site:<LABEL>` 的 accepted frame 数；可重复。 | 平衡多个 fragment/site 类别，避免最容易生成的一类占满所有 frame。 |
 | `--allow-partial` | 关闭 | max attempts 用尽但未达到 `--count` 时，写出非空的已接受子集。 | 大体系严格约束下先保留可用种子，而不是全部丢弃。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 高密度或多复制数装配时增加。 |

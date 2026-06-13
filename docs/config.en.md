@@ -150,6 +150,10 @@ dedup_mode = "symmetry"
 allow_partial = true
 ```
 
+Use `dedup_mode = "shape"` when element placement inside otherwise equivalent
+fragments should affect duplicate filtering. `shape` is still a native
+grouped-distance approximation, not full graph-isomorphism or SMARTS matching.
+
 ## Minimal Single-Task Example
 
 ```toml

@@ -239,8 +239,9 @@ Development, testing, and building-block commands:
   filtering, optional chemical rotor filtering, optional distance-fingerprint
   duplicate filtering, reports, and optional angle tables for audit/export;
   `seed assemble` / `generate genmer` assembles first cluster/multimer seeds
-  from fragment coordinate files with fixed seed replay and collision
-  filtering.
+  from fragment coordinate files with fixed seed replay, collision filtering,
+  placement constraints, and distance/fragment/centroid/symmetry/shape
+  duplicate filtering.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and
@@ -303,8 +304,8 @@ Planned or deferred:
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
 - full Shermo parity, external comparison validation, and richer temperature
   scans or weighted-ensemble thermochemistry behavior
-- deeper `gentor` rotor perception for metal/edge cases and richer Molclus
-  `genmer`-like placement constraints and symmetry-aware duplicate filtering
+- deeper `gentor` rotor perception for metal/edge cases and full
+  SMARTS/RDKit-style graph-isomorphism deduplication for `genmer`
 
 The previous Python prototype has been removed. The maintained implementation
 is the Rust crate at the repository root; Python is only used for external

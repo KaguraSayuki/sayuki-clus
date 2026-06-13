@@ -262,7 +262,7 @@ pub(crate) fn print_genmer_help() {
             "      --host-guest-centroid-window <A-B> Allow each guest centroid in any repeated host centroid window\n",
             "      --host-guest-center <X,Y,Z> Add an explicit host/guest centroid region center; repeat for multiple centers\n",
             "      --host-guest-region <X,Y,Z:A-B> Add a center-specific guest centroid distance region\n",
-            "      --host-guest-region-label <I:LABEL> Treat same-label explicit regions as equivalent in symmetry dedup\n",
+            "      --host-guest-region-label <I:LABEL> Treat same-label explicit regions as equivalent in symmetry/shape dedup\n",
             "      --host-guest-region-requirement <KEY=N> Require at least N selected guests in a region/site key\n",
             "      --host-guest-axis <X,Y,Z> Axis vector for host/guest projection and radial filters\n",
             "      --host-guest-axis-min-projection <A> Minimum signed guest projection along --host-guest-axis\n",

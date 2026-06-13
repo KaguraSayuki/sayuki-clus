@@ -143,6 +143,10 @@ dedup_mode = "symmetry"
 allow_partial = true
 ```
 
+如果杂原子在等价片段内的位置应当影响重复过滤，可使用形状去重模式
+（`dedup_mode = "shape"`）。形状模式仍是原生分组距离近似，不是完整图同构或
+SMARTS 匹配。
+
 ## 最小单任务示例
 
 ```toml

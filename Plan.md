@@ -85,15 +85,16 @@ binary stays dependency-free and does not embed RDKit.
     skipped because terminal atoms could not be chosen.
   - [x] Preserve one-based torsion labels and atom-order checking against
     SayukiClus `.xyz` / `.gjf` / inline `.inp` coordinate inputs.
-- [ ] Add a stronger native `genmer` dedup mode.
-  - [ ] Keep the existing `distance`, `fragment`, `centroid`, and `symmetry`
+- [x] Add a stronger native `genmer` dedup mode.
+  - [x] Keep the existing `distance`, `fragment`, `centroid`, and `symmetry`
     modes stable.
-  - [ ] Add a new mode that is less sensitive to copy order and simple
-    per-fragment atom ordering than `symmetry`, but still separates different
-    rigid-fragment orientations better than centroid-only dedup.
-  - [ ] Document approximation limits clearly: this is still not full chemical
+  - [x] Add `shape`, an element-aware grouped-distance mode that is less
+    sensitive to copy order and simple per-fragment atom ordering than
+    `symmetry`, but still separates heteroatom placement better than
+    centroid-only dedup.
+  - [x] Document approximation limits clearly: this is still not full chemical
     graph isomorphism or SMARTS-level symmetry perception.
-- [ ] Update README, manual, CLI/config reference, generator design notes, Wiki
+- [x] Update README, manual, CLI/config reference, generator design notes, Wiki
   sources, and AGENTS after the behavior lands.
 
 ## Completed Phase U6: Project Status And Scheduler Job Visibility
