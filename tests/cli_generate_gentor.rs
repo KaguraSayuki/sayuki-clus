@@ -528,9 +528,7 @@ fn cli_generate_gentor_filters_auto_detected_bonds() {
     assert!(report.contains("torsions: 2-3-4-5"));
     assert!(report.contains("auto_rotor_summary:"));
     assert!(report.contains("  inspected=4 accepted=1 rejected=3"));
-    assert!(report.contains(
-        "  reason_counts: accepted=1, missing-endpoint=2, not-included-bond=1"
-    ));
+    assert!(report.contains("  reason_counts: accepted=1, missing-endpoint=2, not-included-bond=1"));
     assert!(report.contains("auto_rotor_decisions:"));
     assert!(report.contains(
         "bond=2-3 elements=C-C status=rejected reason=not-included-bond torsion=1-2-3-4"
