@@ -48,11 +48,10 @@ sayukiclus final
 - [打包与服务器安装](packaging.md)：release archive 和私有仓库安装。
 - [MLFF Roadmap](mlff-roadmap.md)：ASE/MAPLE adapter 方向。
 - [文档重写计划](documentation-redesign-plan.md)：手册结构和 TOML 词汇计划。
-- [Release Notes](releases/v0.4.0-alpha.3.md)：当前 prerelease 说明。
+- [Release Notes](releases/v0.4.0-alpha.4.md)：下一个 prerelease 说明。
 
 ## GitHub Wiki
 
-GitHub Wiki 以英文为主，对应中文页只作为英文 Wiki 手册的翻译；仓库内这些文档
-仍然是随代码版本化审查的 canonical source。
+GitHub Wiki 以英文为主，并由 `../scripts/sync-wiki-docs.sh` 从仓库内正式文档生成。中文 Wiki 页来自这些已经版本化审查的中文文档；这个 `docs/` 目录仍然是唯一的正式维护源。
 
 历史资料和开发者材料继续保留，但不再作为新用户第一路径。

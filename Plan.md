@@ -1,6 +1,6 @@
 # SayukiClus Active Plan
 
-Updated: 2026-06-12.
+Updated: 2026-06-13.
 
 This file is the current decision source for active development after
 `v0.4.0-alpha.3`. The completed alpha3 roadmap was archived to
@@ -8,11 +8,7 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Keep `dev` ready for the next alpha validation pass. The current U6/U7
-production status/recovery work and the G1 generator usability pass are
-complete; remaining MAPLE/PBS and full SMARTS/RDKit integration items are
-deferred until a suitable machine, site, or explicit user request makes them
-actionable.
+Prepare `v0.4.0-alpha.4` as a generator/docs/server-maintenance alpha. The current U6/U7 production status/recovery work, G1 generator usability pass, and G2 optional RDKit torsion bridge are complete; the active release-prep work is to consolidate repository docs and Wiki sources, record the latest server cleanup/validation state, and keep `dev` ready for the next alpha packaging pass. Remaining MAPLE/PBS and deeper SMARTS/RDKit integration items are deferred until a suitable machine, site, or explicit user request makes them actionable.
 
 ## Development Rules
 
@@ -28,6 +24,26 @@ actionable.
 - Add enough comments around scheduler state files, status-query boundaries,
   cleanup safety checks, and generator approximation limits that future
   maintainers do not need to reconstruct the design from commits.
+- Treat `docs/` as the canonical documentation source. Regenerate
+  `docs/wiki/*.md` with `scripts/sync-wiki-docs.sh` after manual, backend, or
+  troubleshooting changes instead of maintaining long Wiki pages by hand.
+
+## Active Phase D1: Documentation/Wiki Consolidation And Alpha4 Prep
+
+Goal: make the user docs and GitHub Wiki one maintainable documentation system
+before preparing the next prerelease.
+
+- [x] Clean obsolete server-side local SayukiClus installs and old build
+  directories from the `sayuki` account, keeping current validation artifacts
+  under `~/Work` rather than cluttering the home directory.
+- [x] Add a Wiki sync script so `docs/wiki/` is generated from the canonical
+  manual, backend guide, and troubleshooting guide.
+- [x] Regenerate English-first and Chinese Wiki pages from canonical docs.
+- [x] Update AGENTS, documentation index, documentation-redesign notes,
+  packaging notes, and server-validation notes so contributors know the Wiki
+  is generated and release validation starts from an explicit install.
+- [x] Add `v0.4.0-alpha.4` release notes and bump package/version references.
+- [ ] Run release-prep validation and push the prepared `dev` branch.
 
 ## Completed Phase U6: Project Status And Scheduler Job Visibility
 
@@ -185,6 +201,17 @@ SayukiClus runtime dependency or changing the built-in auto-rotor heuristic.
   - [x] `examples/rdkit_gentor_torsions.py --coordinate-input <path>` can
     parse SayukiClus coordinate inputs and report atom-count or element-order
     mismatches without requiring RDKit in the parser test path.
+- Alpha4 documentation/release-prep validation:
+  - [x] Current dev server-validation smoke passed on `sayuki` under `~/Work`
+    without requiring a Rust toolchain on the target validation path.
+  - [x] Obsolete server local binaries from older alpha releases were removed
+    from `~/.local/bin`.
+  - [x] `scripts/sync-wiki-docs.sh` regenerates Wiki sources cleanly.
+  - [x] `cargo fmt -- --check`
+  - [x] `cargo clippy --all-targets -- -D warnings`
+  - [x] `cargo test`
+  - [x] `scripts/package-release.sh`
+  - [x] `SAYUKICLUS_BIN=target/release/sayukiclus scripts/smoke-release.sh`
 
 ## Deferred, Not Current Blockers
 

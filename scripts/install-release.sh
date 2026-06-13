@@ -15,7 +15,7 @@ Usage: scripts/install-release.sh [VERSION] [OPTIONS]
 Install a SayukiClus release binary on a Linux server without Rust.
 
 Arguments:
-  VERSION                  Release tag, such as v0.3.0-alpha.1. Defaults to latest.
+  VERSION                  Release tag, such as v0.4.0-alpha.4. Defaults to latest.
 
 Options:
   --repo OWNER/REPO        GitHub repository. Default: KaguraSayuki/sayuki-clus
@@ -29,7 +29,7 @@ Private repository downloads work best with GitHub CLI already authenticated:
   gh auth login
 
 Token fallback:
-  GH_TOKEN=... scripts/install-release.sh v0.3.0-alpha.1
+  GH_TOKEN=... scripts/install-release.sh v0.4.0-alpha.4
 EOF
 }
 

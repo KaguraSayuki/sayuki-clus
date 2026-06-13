@@ -1,21 +1,23 @@
 # Server Validation Guide
 
-Updated: 2026-06-12.
+Updated: 2026-06-13.
 
 The goal is to validate release binaries, fake backends, real xTB, real CREST,
 and real ASE workflows on servers. The `sayuki` server has passed release
 installation smoke, the no-dependency server-validation smoke with the current
 dev binary, and dopamine Slurm+xTB+Gaussian optfreq+ORCA single-point
 production smokes. Real CREST sampling has passed through the dopamine
-reproduction run, and the ASE CPU-only conda smoke has also passed. Real MAPLE
-CLI validation is deferred until a machine with a usable MAPLE environment is
-available.
+reproduction run, and the ASE CPU-only conda smoke has also passed. On
+2026-06-13, obsolete local `sayukiclus` binaries and old build directories were
+removed from the server account so future validation starts from an explicit
+release or source-archive install under `~/Work`. Real MAPLE CLI validation is
+deferred until a machine with a usable MAPLE environment is available.
 
 ## Acceptance Status
 
-- [x] `v0.4.0-alpha.3` prerelease is the current release target; the real
-  production smoke on `sayuki` used earlier release installs plus later `dev`
-  fixes that are included in this release.
+- [x] `v0.4.0-alpha.4` prerelease is the next release target; the latest
+  `sayuki` no-dependency server-validation smoke used current `dev` under
+  `~/Work`, and older local alpha binaries have been removed.
 - [x] Linux `x86_64-unknown-linux-musl` archive is generated and uploaded.
 - [x] Installer and release smoke scripts ship with the archive.
 - [x] A no-dependency server validation smoke entry point exists:
@@ -94,6 +96,12 @@ CREST 3.0.2 note:
 The full dopamine walkthrough is currently documented in Chinese:
 [Dopamine Production Smoke](dopamine-production.zh.md).
 
+Maintenance update on 2026-06-13: older `~/.local/bin/sayukiclus*` binaries
+from earlier alpha installs and old source build directories were removed from
+the `sayuki` account. The retained validation artifacts live under `~/Work`
+for developer inspection; user-facing server validation should install the
+target release explicitly before running the smoke scripts.
+
 ## 1. Install The Release Binary
 
 The server does not need `cargo` or `rustc`. Private repositories require
@@ -101,14 +109,14 @@ The server does not need `cargo` or `rustc`. Private repositories require
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.3 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.4 --prefix ~/.local --force
 ~/.local/bin/sayukiclus --version
 ```
 
 Manual download:
 
 ```bash
-gh release download v0.4.0-alpha.3 \
+gh release download v0.4.0-alpha.4 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz

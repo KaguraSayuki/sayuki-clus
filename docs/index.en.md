@@ -51,13 +51,11 @@ custom automation, tests, wrappers, and debugging.
 - [MLFF Roadmap](mlff-roadmap.md): ASE/MAPLE adapter direction.
 - [Documentation Redesign Plan](documentation-redesign-plan.md): manual
   structure and TOML vocabulary plan.
-- [Release Notes](releases/v0.4.0-alpha.3.md): current prerelease notes.
+- [Release Notes](releases/v0.4.0-alpha.4.md): next prerelease notes.
 
 ## GitHub Wiki
 
-The GitHub Wiki is an English-first public front door. Its Chinese page is a
-translation of the English wiki manual, while these repository docs remain the
-canonical versioned source.
+The GitHub Wiki is an English-first public front door generated from the canonical repository docs by `../scripts/sync-wiki-docs.sh`. Its Chinese pages are translations generated from the versioned Chinese docs, while this `docs/` directory remains the reviewed source of truth.
 
 Historical or developer-heavy material stays available, but it should not be
 the first path for new users.

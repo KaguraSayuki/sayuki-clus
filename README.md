@@ -16,9 +16,9 @@ installation directory.
 
 ## Status
 
-Latest prerelease: `v0.4.0-alpha.3`.
+Latest prerelease: `v0.4.0-alpha.4`.
 
-This alpha focuses on production-command UX, flexible coordinate inputs, and scheduler-stage control for shared clusters. It accepts common `.xyz`/`.gjf`/`.inp` starting coordinates, keeps config files in user-facing vocabulary, and adds scheduler pool supervision plus per-frame stop/status/retry support.
+This alpha focuses on generator usability, optional RDKit-assisted torsion preparation, production status/recovery, and documentation consolidation. It keeps common `.xyz`/`.gjf`/`.inp` coordinate inputs, scheduler pool supervision, and per-frame stop/status/retry support from earlier alpha work, while adding native RDKit-like/strict rotor modes, external torsion-file input, and generated Wiki pages synchronized from the versioned docs.
 
 ## Quick Start
 
@@ -26,7 +26,7 @@ Install a prerelease binary on a Linux server without Rust:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.3 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.4 --prefix ~/.local --force
 ```
 
 Create a production project:
@@ -175,7 +175,10 @@ When developing from source, replace `sayukiclus` with `cargo run --`.
 
 ## Documentation
 
-Wiki-style user docs live in `docs/` and are versioned with the code.
+Versioned user docs live in `docs/` and are reviewed with the code. The
+GitHub Wiki pages under `docs/wiki/` are generated from the canonical docs by
+`scripts/sync-wiki-docs.sh`; update the manual/reference files first, then run
+the sync script instead of editing long wiki pages by hand.
 
 | English | 中文 |
 | --- | --- |

@@ -1,18 +1,20 @@
 # 服务器验证手册
 
-更新日期：2026-06-12。
+更新日期：2026-06-13。
 
 目标是在没有 Rust 环境的服务器上确认 release binary、fake backend、真实 xTB、
 真实 CREST 和真实 ASE 流程可用。`sayuki` 服务器已经完成 release 安装 smoke、
-无外部依赖 server-validation smoke，以及 dopamine 小体系 Slurm+xTB+Gaussian
+当前开发版的无外部依赖服务器验证 smoke，以及 dopamine 小体系 Slurm+xTB+Gaussian
 optfreq+ORCA single-point 生产 smoke。真实 CREST 采样已通过 dopamine 复测，
-ASE CPU-only conda smoke 也已通过。真实 MAPLE CLI 验证暂缓到有可用 MAPLE
-环境的机器。
+ASE CPU-only conda smoke 也已通过。2026-06-13 已清理服务器账号里旧 alpha 版本的
+本地 `sayukiclus` binary 和旧源码构建目录，后续验证应在 `~/Work` 下用明确的 release
+安装或源码归档开始。真实 MAPLE CLI 验证暂缓到有可用 MAPLE 环境的机器。
 
 ## 验收状态
 
-- [x] `v0.4.0-alpha.3` prerelease 是当前 release 目标；`sayuki` 上的真实生产
-  smoke 来自早期 release 安装和后续 `dev` 修复，这些修复已包含在本 release。
+- [x] `v0.4.0-alpha.4` prerelease 是下一个 release 目标；最新 `sayuki`
+  无外部依赖服务器验证 smoke 使用 `~/Work` 下的当前 `dev`，旧的本地 alpha binary
+  已清理。
 - [x] Linux `x86_64-unknown-linux-musl` archive 已生成并上传。
 - [x] installer 和 release smoke 脚本已随包发布。
 - [x] 已有无外部依赖的服务器验证入口：
@@ -43,20 +45,16 @@ Slurm partition: candle
 Slurm CPUs at validation time: 48 allocated / 48 idle / 96 total
 ```
 
-安装和基础 smoke：
+维护记录：
 
 ```text
-release installed: v0.2.0-alpha.1 -> ~/.local/bin/sayukiclus
-release smoke: passed
-server-validation result:
-  config-first fake workflow passed
-  failed-frame recovery passed
-  Slurm/PBS prepare + run-worker + collect passed
+release smoke: passed on earlier alpha installs
+server-validation smoke: current dev source archive under ~/Work passed
+cleanup: old ~/.local/bin/sayukiclus* binaries and old source build directories removed
 ```
 
-当前 production smoke 使用从本地 `dev` 工作树同步并在服务器用户目录编译的
-`~/.local/bin/sayukiclus`，因为验证期间修复了 post-release 的 ORCA failure 检
-测和 backend 能量写回问题。
+后续服务器验证不要依赖账号里遗留的本地 binary。先安装目标 release，或把当前
+源码归档放在 `~/Work` 下构建临时验证 binary，再运行对应 smoke。
 
 真实后端：
 
@@ -154,14 +152,14 @@ ASE CPU-only smoke:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.3 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.4 --prefix ~/.local --force
 ~/.local/bin/sayukiclus --version
 ```
 
 如果服务器只能手动下载：
 
 ```bash
-gh release download v0.4.0-alpha.3 \
+gh release download v0.4.0-alpha.4 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz
