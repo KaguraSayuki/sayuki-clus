@@ -8,7 +8,7 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, G8 `gentor` rotor-audit TSV export, G9 `gentor` rotor-summary work, G10 `genmer` report summarization, and G11 `genmer` accepted-assembly TSV export are complete. The next active generator task should keep improving auditability or seed quality without adding RDKit or Python as a Rust runtime dependency and without requiring unavailable MAPLE/PBS validation.
+Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, G8 `gentor` rotor-audit TSV export, G9 `gentor` rotor-summary work, G10 `genmer` report summarization, and G11 `genmer` accepted-assembly TSV export are complete. The active work is now G12 `genmer` rejection-audit TSV export so strict placement jobs can list every rejected attempt by category and reason without adding RDKit or Python as a Rust runtime dependency or requiring unavailable MAPLE/PBS validation.
 
 ## Development Rules
 
@@ -107,6 +107,16 @@ Goal: export the accepted `genmer` frame ledger as a compact TSV so users and sc
 - [x] Write a deterministic TSV with accepted frame index, source attempt, and atom count on success, partial-output paths, and diagnostic failures.
 - [x] Keep this table as an audit/export surface only; it must not affect placement, rejection, deduplication, or output ordering.
 - [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Active Phase G12: Genmer Rejection Audit Table
+
+Goal: export a deterministic TSV row for every rejected `genmer` placement attempt, with a compact category, reason, and optional detail field that complements the bounded human report.
+
+- [ ] Add `--rejection-audit <PATH>` and `[genmer].rejection_audit = "path.tsv"` aliases.
+- [ ] Record collision, host/guest distance, host/guest centroid, explicit region, pair distance, pair centroid, quota, and duplicate rejections without changing the existing filter order.
+- [ ] Write the TSV on success, partial-output paths, and diagnostic failures; dry runs must only report where the file would be written.
+- [ ] Keep duplicate-specific details compatible with the existing duplicate audit rather than replacing it.
+- [ ] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
 ## Completed Phase G7: Genmer Duplicate Summary Readability
 
