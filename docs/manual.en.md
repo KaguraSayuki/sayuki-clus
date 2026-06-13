@@ -403,11 +403,13 @@ The optional angle table (`angle_table` in TOML or `--angle-table` on the CLI)
 writes the accepted angle choices as TSV. It is useful for plotting, comparing
 seed ensembles, or carrying the exact angle grid into another tool; it is not
 a new rotor perception mode and does not change acceptance/rejection rules.
-For automatic torsions, the `auto_rotor_decisions` section also records every
-candidate central bond considered by the heuristic, whether it was accepted,
-and why it was rejected when it was not. This is the first place to look when
-`--rotor-mode chemical` seems too strict or an include/exclude rule removed an
-unexpected bond.
+For automatic torsions, the report first prints an `auto_rotor_summary` section
+with inspected, accepted, rejected, and reason-count totals. It then prints the
+full `auto_rotor_decisions` section, where every candidate central bond
+considered by the heuristic records whether it was accepted and why it was
+rejected when it was not. This is the first place to look when `--rotor-mode
+chemical` seems too strict or an include/exclude rule removed an unexpected
+bond.
 The optional rotor audit (`rotor_audit` in TOML or `--rotor-audit` on the CLI)
 writes the same automatic decision stream as TSV with central bond, element
 pair, accepted flag, reason label, and selected torsion. Use it when the report

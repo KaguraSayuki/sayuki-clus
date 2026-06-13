@@ -121,6 +121,8 @@ rotors are detected or which frames are accepted.
 `rotor_audit` is also optional. It writes every automatic rotor decision as TSV
 and is equivalent to `--rotor-audit`; it does not affect explicit torsion files,
 rotor perception, or candidate acceptance.
+When `report` is enabled for automatic torsions, the report includes a compact
+`auto_rotor_summary` before the detailed per-bond decision list.
 
 Fragment assembly normally lives in `[genmer]`. Use arrays for fragments and
 copy counts so the task file stays readable:

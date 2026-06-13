@@ -429,8 +429,10 @@ bond, such as `C-N`, `N-C`, `C-*`, or `*-O`; matching is order-insensitive.
 The atom filters match central bonds that touch any listed 1-based atom, so
 they are useful for keeping or freezing a region during auto detection without
 affecting explicit `--torsion` entries.
-When `--report` is enabled, auto detection writes an `auto_rotor_decisions`
-section. Each line records the central bond, element pair, accepted/rejected
+When `--report` is enabled, auto detection writes a compact
+`auto_rotor_summary` before the detailed `auto_rotor_decisions` section. The
+summary gives inspected, accepted, rejected, and reason-count totals; the
+detailed section then records each central bond, element pair, accepted/rejected
 state, reason label, and selected torsion when one exists. Reason labels such
 as `ring-bond`, `rdkit-like-terminal-heavy-degree`,
 `rdkit-strict-amide-like`, `rdkit-strict-tert-butyl-cap`,
@@ -482,7 +484,7 @@ prefiltering; reporting options make the result auditable.
 | `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | Reject nonbonded atom pairs closer than this distance. Bonded pairs are ignored. | Tighten for cleaner starts, loosen for strained systems. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Enable for quick generator cleanup; disable or loosen if a terminal torsion is intentionally sampled. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase when collision filtering rejects too many frames. |
-| `--report <PATH>` | none | Write a generator report with seed, torsions, auto-rotor decisions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
+| `--report <PATH>` | none | Write a generator report with seed, torsions, an auto-rotor summary, detailed auto-rotor decisions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
 | `--angle-table <PATH>`, `--angle-table-output` | none | Write a TSV angle table for accepted frames, keyed by frame, attempt, signature, and one-based torsion labels. | Use when you want to audit, plot, or reuse the exact angle choices outside SayukiClus. |
 | `--rotor-audit <PATH>`, `--rotor-audit-output` | none | Write a TSV table for automatic rotor decisions, including rejected central bonds, reason labels, and selected torsions when available. | Use when auto detection inspects many candidate bonds or when you need to compare rotor modes outside the prose report. |
 | `--dry-run` | false | Validate and plan without writing output. | Check torsion lists and collision settings. |

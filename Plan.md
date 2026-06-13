@@ -81,14 +81,14 @@ Goal: let users inspect automatic rotor perception outside the prose report, esp
 - [x] Keep this as an audit/export surface that does not affect explicit torsion files or candidate acceptance rules.
 - [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
-## Active Phase G9: Gentor Auto-Rotor Summary
+## Completed Phase G9: Gentor Auto-Rotor Summary
 
 Goal: make `gentor` reports readable at a glance when automatic rotor perception considers many central bonds.
 
-- [ ] Add a compact `auto_rotor_summary` report section with accepted/rejected totals and reason counts.
-- [ ] Keep the existing per-bond `auto_rotor_decisions` detail and optional `rotor_audit` TSV unchanged.
-- [ ] Include the same summary in zero-frame diagnostic reports when every automatic candidate is rejected.
-- [ ] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+- [x] Add a compact `auto_rotor_summary` report section with accepted/rejected totals and reason counts.
+- [x] Keep the existing per-bond `auto_rotor_decisions` detail and optional `rotor_audit` TSV unchanged.
+- [x] Include the same summary in zero-frame diagnostic reports when every automatic candidate is rejected.
+- [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
 ## Completed Phase G7: Genmer Duplicate Summary Readability
 

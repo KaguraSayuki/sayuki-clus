@@ -353,8 +353,10 @@ or compatibility intent.
   bonds without affecting explicit `--torsion` entries; pattern filters match
   central-bond element pairs such as `C-N` / `C-*`, and atom filters match
   central bonds that touch selected 1-based atoms/ranges. Gentor reports include
-  `auto_rotor_decisions` entries so users can audit every accepted/rejected
-  automatic central bond and its reason label. `--angle-table` /
+  an `auto_rotor_summary` section with inspected/accepted/rejected totals and
+  reason counts, followed by `auto_rotor_decisions` entries so users can audit
+  every accepted/rejected automatic central bond and its reason label.
+  `--angle-table` /
   `[gentor].angle_table` writes a deterministic TSV of accepted frame indices,
   attempts, signatures, and one-based torsion-angle columns for audit/export;
   `--rotor-audit` / `[gentor].rotor_audit` writes a full TSV of automatic rotor
