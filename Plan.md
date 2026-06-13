@@ -8,7 +8,7 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Start the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, and G3 angle-table export are complete. The active work is now limited to optional external SMARTS/RDKit torsion preparation and stronger native `genmer` deduplication. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
+Start the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, and G5 bounded duplicate diagnostics are complete. The active work is now limited to optional duplicate-audit export for large `genmer` runs and later optional external SMARTS/RDKit preparation. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
 
 ## Development Rules
 
@@ -72,7 +72,17 @@ accepted/rejected chemistry rules from alpha4.
 - [x] Document the feature as an audit/export helper, not as a new rotor
   perception mode.
 
-## Active Phase G5: Genmer Dedup Diagnostics
+## Active Phase G6: Genmer Duplicate Audit Export
+
+Goal: let users keep the normal `genmer` report readable while still exporting every duplicate rejection for large strict assembly jobs.
+
+- [ ] Add `--dedup-audit <PATH>` and `[genmer].dedup_audit = "path.tsv"`.
+- [ ] Write a full TSV duplicate-match audit with rejected attempt, matched accepted frame, RMS delta, threshold, dedup mode, and fingerprint length.
+- [ ] Keep the human report bounded to early duplicate examples so routine reports do not explode in size.
+- [ ] Write the audit on partial/failure paths when duplicate diagnostics exist and the run is not a dry run.
+- [ ] Update manual, CLI/config reference, Wiki sources, and AGENTS to explain when to use the TSV audit instead of only reading the bounded report.
+
+## Completed Phase G5: Genmer Dedup Diagnostics
 
 Goal: make `genmer` duplicate rejection auditable enough that users can tell
 which accepted seed a rejected candidate matched, how close the fingerprint was,
