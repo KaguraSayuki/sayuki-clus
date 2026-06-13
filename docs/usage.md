@@ -74,6 +74,7 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/genmer-report.txt"
+assembly_table = "outputs/genmer-assemblies.tsv"
 ```
 
 ```bash
@@ -121,6 +122,8 @@ duplicates, then read `duplicate_matches` for rejected attempt, matched accepted
 frame, RMS delta, threshold, mode, and fingerprint length examples. Add
 `--dedup-audit duplicates.tsv` or `[genmer].dedup_audit` when you need the full
 duplicate-match stream as TSV for a large strict job.
+Add `--assembly-table assemblies.tsv` or `[genmer].assembly_table` when a script
+or notebook needs the accepted frame, source attempt, and atom count as TSV.
 
 ## isostat
 

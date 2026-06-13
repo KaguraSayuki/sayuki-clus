@@ -185,6 +185,8 @@ sayukiclus generate gentor \
   让大型严格任务先看到哪个种子吸收了最多候选。
 - [x] 第一版完整重复审计导出：`--dedup-audit` / `[genmer].dedup_audit` 写出制表
   符分隔文件（TSV），用于大型严格任务追踪每一次重复拒绝；普通报告仍保持有上限。
+- [x] 第一版接受装配表导出：`--assembly-table` / `[genmer].assembly_table` 写出已
+  接受帧、来源尝试和原子数的制表符分隔文件，作为文字报告之外的脚本审计入口。
 - [x] 第一版 binding-site equivalence dedup：`--host-guest-region-label I:LABEL`
   可声明显式 host/guest region 等价标签，`symmetry` 去重使用 site-local 指纹。
 - [x] 第一版 region occupancy requirements：`--host-guest-region-requirement KEY=N`

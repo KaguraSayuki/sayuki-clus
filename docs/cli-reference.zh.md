@@ -596,6 +596,7 @@ sayukiclus seed assemble --config genmer-host-guest.toml
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
 | `--dedup-mode <MODE>` | `distance` | 距离指纹模式：全局距离模式（`distance`）、片段分组模式（`fragment`）、质心拓扑模式（`centroid`）、对称模式（`symmetry`）或形状模式（`shape`）。 | 多组分团簇中使用片段分组模式；希望忽略刚体片段取向时使用质心拓扑模式；希望忽略原子顺序/副本交换时使用对称模式；希望同时保留杂原子位置差异时使用形状模式。 |
 | `--dedup-audit <PATH>` | 无 | 写出完整的制表符分隔重复匹配审计文件，同时让普通报告保持有上限。 | 大型严格任务需要查看每一次重复拒绝，而不只是报告里的前若干示例时使用。 |
+| `--assembly-table <PATH>` | 无 | 写出已接受装配的制表符分隔表，包含帧编号、尝试编号和原子数三列。 | 脚本或笔记本需要已接受帧台账、但不想解析文字报告时使用。 |
 | `--fragment-label <I:LABEL>` | 关闭 | 让相同标签的片段类型在片段分组模式（`fragment`）、质心拓扑模式（`centroid`）、对称模式（`symmetry`）和形状模式（`shape`）中按同一身份处理。 | 完整同构支持前，用于声明等价客体、位点或片段类型。 |
 | `--acceptance-quota <KEY=N>` | 关闭 | 限制匹配 `all`、`fragment:<I|LABEL>`、`region:<I|LABEL>` 或 `site:<LABEL>` 的 accepted frame 数；可重复。 | 平衡多个 fragment/site 类别，避免最容易生成的一类占满所有 frame。 |
 | `--allow-partial` | 关闭 | max attempts 用尽但未达到 `--count` 时，写出非空的已接受子集。 | 大体系严格约束下先保留可用种子，而不是全部丢弃。 |

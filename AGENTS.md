@@ -412,10 +412,13 @@ or compatibility intent.
   audit with the rejected attempt, nearest accepted frame, fingerprint RMS
   delta, threshold, mode, and fingerprint length, plus
   `duplicate_match_summary` grouped by matched accepted frame; keep the detailed
-  examples bounded so strict jobs do not produce enormous reports. `--dedup-audit` / `[genmer].dedup_audit` writes the full
-  duplicate-match stream as TSV for large strict jobs; keep this as an export
-  surface rather than a second decision path, and do not let report truncation
-  silently truncate the TSV.
+  examples bounded so strict jobs do not produce enormous reports.
+  `--dedup-audit` / `[genmer].dedup_audit` writes the full duplicate-match
+  stream as TSV for large strict jobs, and
+  `--assembly-table` / `[genmer].assembly_table` writes the accepted-frame,
+  source-attempt, and atom-count ledger as TSV. Keep these as export surfaces
+  rather than second decision paths, and do not let report truncation silently
+  truncate either TSV.
   `--host-guest-min-distance` / `--host-guest-max-distance` constrain each
   guest copy's nearest atom-atom distance to any fixed host, and
   `--host-guest-distance-window` allows discrete host-contact shells.

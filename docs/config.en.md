@@ -138,6 +138,7 @@ seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
 dedup_audit = "outputs/genmer-duplicates.tsv"
+assembly_table = "outputs/genmer-assemblies.tsv"
 ```
 
 Advanced host/guest tasks can name regions and equivalent labels in the same
@@ -170,6 +171,9 @@ or switch modes.
 Set `dedup_audit` when the bounded report is not enough. The value is a TSV
 path; SayukiClus writes every duplicate match there on successful, partial, or
 diagnostic-failure runs, while dry runs do not create files.
+Set `assembly_table` when scripts need the accepted-frame ledger. It writes a
+TSV with `frame`, `attempt`, and `atom_count` columns on successful, partial,
+and diagnostic-failure runs.
 
 ## Minimal Single-Task Example
 

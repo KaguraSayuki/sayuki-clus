@@ -231,6 +231,7 @@ seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
 dedup_audit = "outputs/genmer-duplicates.tsv"
+assembly_table = "outputs/genmer-assemblies.tsv"
 ```
 
 ```bash
@@ -319,6 +320,12 @@ match with columns for attempt, accepted frame, RMS delta, threshold, mode, and
 fingerprint length. Use the TSV when you need to plot rejection behavior,
 compare several thresholds, or confirm that one accepted seed is absorbing many
 near-identical attempts.
+Add `assembly_table = "outputs/genmer-assemblies.tsv"` or
+`--assembly-table outputs/genmer-assemblies.tsv` when downstream scripts need a
+compact accepted-frame ledger. The table has `frame`, `attempt`, and
+`atom_count` columns, uses the same 1-based frame numbering as `traj.xyz`, and
+is also written for non-empty partial outputs or diagnostic failures with zero
+accepted frames.
 
 Limits: `genmer` does not perform full graph-isomorphism deduplication,
 complete fragment symmetry perception, or energy ranking. The native `shape`

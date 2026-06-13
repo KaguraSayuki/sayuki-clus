@@ -132,6 +132,7 @@ seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
 dedup_audit = "outputs/genmer-duplicates.tsv"
+assembly_table = "outputs/genmer-assemblies.tsv"
 ```
 
 复杂主客体任务也可以在同一个 section 中声明区域和等价标签：
@@ -162,6 +163,9 @@ SMARTS 匹配。
 如果有上限的报告不够用，可设置重复审计路径（`dedup_audit`）。它的值是制表符
 分隔文件路径；在成功、部分输出或诊断失败运行中，SayukiClus 会把每一次重复匹
 配写到这里，而试运行不会创建文件。
+如果脚本需要已接受帧台账，可设置接受装配表路径（`assembly_table`）。它会在
+成功、部分输出或诊断失败运行中写出制表符分隔文件，列为帧编号、尝试编号和原
+子数（`frame`、`attempt`、`atom_count`）。
 
 ## 最小单任务示例
 

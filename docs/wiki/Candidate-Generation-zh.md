@@ -186,6 +186,7 @@ seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
 dedup_audit = "outputs/genmer-duplicates.tsv"
+assembly_table = "outputs/genmer-assemblies.tsv"
 ```
 
 ```bash
@@ -263,6 +264,11 @@ report = "outputs/genmer-pocket-report.txt"
 而制表符分隔文件会记录每一次重复匹配：尝试编号、匹配到的已接受帧、RMS 差异、
 阈值、去重模式和指纹长度。需要绘制拒绝行为、比较多个阈值，或确认某个已接受
 种子是否吸收了大量近似重复尝试时，应使用这个审计文件。
+如果后续脚本需要紧凑的已接受帧台账，可加入接受装配表路径
+（`assembly_table = "outputs/genmer-assemblies.tsv"`），或在命令行使用接受装配
+表选项（`--assembly-table outputs/genmer-assemblies.tsv`）。该表包含帧编号、
+尝试编号和原子数三列（`frame`、`attempt`、`atom_count`），帧编号与输出的
+`traj.xyz` 一样从 1 开始；非空部分输出或零接受帧的诊断失败也会写出同样表头。
 
 限制：片段装配命令（`genmer`）不做完整图同构去重、完整片段对称性感知或能量
 排序。原生形状模式（`shape`）已经覆盖许多实用的原子顺序和副本交换场景；完整
