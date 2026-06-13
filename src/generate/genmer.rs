@@ -520,6 +520,23 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!("attempts: {}", result.attempts),
         format!("partial_output: {}", result.partial),
         format!("allow_partial: {}", result.allow_partial),
+        "generation_summary:".to_string(),
+        format!(
+            "  requested={} accepted={} attempts={} total_rejected={} acceptance_rate={:.2}%",
+            result.requested_count,
+            result.frame_count,
+            result.attempts,
+            genmer_total_rejected(result),
+            genmer_acceptance_rate_percent(result)
+        ),
+        format!(
+            "  rejection_counts: {}",
+            genmer_rejection_counts_label(result)
+        ),
+        format!(
+            "  dominant_rejections: {}",
+            genmer_dominant_rejections_label(&genmer_rejection_count_pairs(result))
+        ),
         format!("rejected_collision: {}", result.rejected_collisions),
         format!(
             "rejected_distance_constraint: {}",
@@ -923,6 +940,62 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
     }
     lines.push(String::new());
     lines.join("\n")
+}
+
+fn genmer_total_rejected(result: &GenmerResult) -> usize {
+    genmer_rejection_count_pairs(result)
+        .iter()
+        .map(|(_, count)| *count)
+        .sum()
+}
+
+fn genmer_acceptance_rate_percent(result: &GenmerResult) -> f64 {
+    if result.attempts == 0 {
+        0.0
+    } else {
+        (result.frame_count as f64 / result.attempts as f64) * 100.0
+    }
+}
+
+fn genmer_rejection_counts_label(result: &GenmerResult) -> String {
+    genmer_rejection_count_pairs(result)
+        .iter()
+        .map(|(label, count)| format!("{label}={count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn genmer_rejection_count_pairs(result: &GenmerResult) -> Vec<(&'static str, usize)> {
+    vec![
+        ("collision", result.rejected_collisions),
+        ("distance_constraint", result.rejected_distance_constraints),
+        ("quota_constraint", result.rejected_quota_constraints),
+        (
+            "pair_distance_constraint",
+            result.rejected_pair_distance_constraints,
+        ),
+        (
+            "pair_centroid_distance_constraint",
+            result.rejected_pair_centroid_distance_constraints,
+        ),
+        ("geometry_duplicate", result.rejected_geometry_duplicates),
+    ]
+}
+
+fn genmer_dominant_rejections_label(counts: &[(&'static str, usize)]) -> String {
+    // Preserve the fixed category order from genmer_rejection_count_pairs while
+    // still showing ties. The summary is a report-only lens over the counters,
+    // not a replacement for the detailed diagnostics below it.
+    let max_count = counts.iter().map(|(_, count)| *count).max().unwrap_or(0);
+    if max_count == 0 {
+        return "none".to_string();
+    }
+    counts
+        .iter()
+        .filter(|(_, count)| *count == max_count)
+        .map(|(label, count)| format!("{label}={count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[derive(Clone, Debug)]

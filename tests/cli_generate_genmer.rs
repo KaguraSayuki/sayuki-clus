@@ -56,6 +56,10 @@ fn cli_generate_genmer_writes_reproducible_assemblies_and_report() {
 
     let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
     assert!(report.contains("SayukiClus genmer report"));
+    assert!(report.contains("generation_summary:"));
+    assert!(report
+        .contains("  requested=3 accepted=3 attempts=3 total_rejected=0 acceptance_rate=100.00%"));
+    assert!(report.contains("  dominant_rejections: none"));
     assert!(report.contains("copies=2 atoms=1"));
     assert!(report.contains("dedup_threshold: 0.000001"));
 
@@ -271,6 +275,10 @@ fn cli_generate_genmer_writes_diagnostic_report_on_strict_failure() {
     let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
     assert!(report.contains("accepted_frames: 0"));
     assert!(report.contains("partial_output: true"));
+    assert!(report.contains("generation_summary:"));
+    assert!(report
+        .contains("  requested=1 accepted=0 attempts=5 total_rejected=5 acceptance_rate=0.00%"));
+    assert!(report.contains("  dominant_rejections: distance_constraint=5"));
     assert!(report.contains("host_guest_distance_max_rejected: 5"));
     assert!(report.contains("adaptive_attempt_hints:"));
     let _ = fs::remove_dir_all(dir);
@@ -781,6 +789,10 @@ fn cli_generate_genmer_reports_duplicate_match_audit() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Partial output: accepted 1 of 2 requested frame"));
     let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
+    assert!(report.contains("generation_summary:"));
+    assert!(report
+        .contains("  requested=2 accepted=1 attempts=3 total_rejected=2 acceptance_rate=33.33%"));
+    assert!(report.contains("  dominant_rejections: geometry_duplicate=2"));
     assert!(report.contains("rejected_geometry_duplicate: 2"));
     assert!(report.contains("dedup_duplicate_audit: showing 2 of 2"));
     assert!(report.contains("dedup_duplicate_audit_limit: 20"));
