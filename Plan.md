@@ -76,11 +76,11 @@ accepted/rejected chemistry rules from alpha4.
 
 Goal: let users keep the normal `genmer` report readable while still exporting every duplicate rejection for large strict assembly jobs.
 
-- [ ] Add `--dedup-audit <PATH>` and `[genmer].dedup_audit = "path.tsv"`.
-- [ ] Write a full TSV duplicate-match audit with rejected attempt, matched accepted frame, RMS delta, threshold, dedup mode, and fingerprint length.
-- [ ] Keep the human report bounded to early duplicate examples so routine reports do not explode in size.
-- [ ] Write the audit on partial/failure paths when duplicate diagnostics exist and the run is not a dry run.
-- [ ] Update manual, CLI/config reference, Wiki sources, and AGENTS to explain when to use the TSV audit instead of only reading the bounded report.
+- [x] Add `--dedup-audit <PATH>` and `[genmer].dedup_audit = "path.tsv"`.
+- [x] Write a full TSV duplicate-match audit with rejected attempt, matched accepted frame, RMS delta, threshold, dedup mode, and fingerprint length.
+- [x] Keep the human report bounded to early duplicate examples so routine reports do not explode in size.
+- [x] Write the audit on partial/failure paths when duplicate diagnostics exist and the run is not a dry run.
+- [x] Update manual, CLI/config reference, Wiki sources, and AGENTS to explain when to use the TSV audit instead of only reading the bounded report.
 
 ## Completed Phase G5: Genmer Dedup Diagnostics
 

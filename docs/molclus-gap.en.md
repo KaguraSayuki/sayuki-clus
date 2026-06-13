@@ -141,6 +141,7 @@ Planned:
 - [x] Add first per-candidate region occupancy requirements for `genmer`.
 - [x] Add first acceptance quotas for `genmer` accepted-frame balancing.
 - [x] Add first partial output mode for strict `genmer` jobs.
+- [x] Add optional full duplicate-audit TSV export for strict `genmer` jobs.
 - [ ] Future/optional: add full graph-isomorphism filtering, richer
   binding-site equivalence, and advanced host/guest region expressions.
 

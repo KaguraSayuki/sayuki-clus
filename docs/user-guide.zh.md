@@ -174,6 +174,7 @@ count = 50
 seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
+dedup_audit = "outputs/genmer-duplicates.tsv"
 ```
 
 ```bash

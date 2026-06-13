@@ -241,7 +241,8 @@ Development, testing, and building-block commands:
   `seed assemble` / `generate genmer` assembles first cluster/multimer seeds
   from fragment coordinate files with fixed seed replay, collision filtering,
   placement constraints, and distance/fragment/centroid/symmetry/shape
-  duplicate filtering.
+  duplicate filtering, plus optional full duplicate-audit TSV export for large
+  strict assembly jobs.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and

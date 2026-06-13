@@ -131,6 +131,7 @@ count = 50
 seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
+dedup_audit = "outputs/genmer-duplicates.tsv"
 ```
 
 Advanced host/guest tasks can name regions and equivalent labels in the same
@@ -156,6 +157,9 @@ grouped-distance approximation, not full graph-isomorphism or SMARTS matching.
 When `report` is set, duplicate rejections include a bounded
 `duplicate_matches` audit with the matched accepted frame and fingerprint RMS
 delta. Use it to decide whether to loosen `dedup_thresh` or switch modes.
+Set `dedup_audit` when the bounded report is not enough. The value is a TSV
+path; SayukiClus writes every duplicate match there on successful, partial, or
+diagnostic-failure runs, while dry runs do not create files.
 
 ## Minimal Single-Task Example
 

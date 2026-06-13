@@ -500,6 +500,7 @@ count = 50
 seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
+dedup_audit = "outputs/genmer-duplicates.tsv"
 ```
 
 ```bash
@@ -577,6 +578,13 @@ If strict constraints reject every attempt and `--report` is set, `genmer`
 still writes a diagnostic report before failing. Use that report to see the
 same counters and adaptive hints you would get after a successful or partial
 run, without having to dig through temporary work directories.
+For large strict jobs, add `dedup_audit = "outputs/genmer-duplicates.tsv"` in
+TOML or `--dedup-audit outputs/genmer-duplicates.tsv` on the CLI. The normal
+report stays bounded to early examples, while the TSV records every duplicate
+match with columns for attempt, accepted frame, RMS delta, threshold, mode, and
+fingerprint length. Use the TSV when you need to plot rejection behavior,
+compare several thresholds, or confirm that one accepted seed is absorbing many
+near-identical attempts.
 
 Limits: `genmer` does not perform full graph-isomorphism deduplication,
 complete fragment symmetry perception, or energy ranking. The native `shape`

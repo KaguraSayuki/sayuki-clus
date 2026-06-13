@@ -120,6 +120,7 @@ copy-pair 签名和片段质心拓扑装配去重。
 - [x] 为 `genmer` 增加第一版单候选 region occupancy requirements。
 - [x] 为 `genmer` 增加第一版 accepted-frame acceptance quotas。
 - [x] 为严格 `genmer` 任务增加第一版 partial output mode。
+- [x] 为严格 `genmer` 任务增加可选完整重复审计制表符分隔文件（TSV）导出。
 - [ ] Future/optional：为 `genmer` 增加强图同构过滤、更完整 binding-site 等价和
   更高级 host/guest 区域表达。
 

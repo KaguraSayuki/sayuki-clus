@@ -426,6 +426,7 @@ count = 50
 seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
+dedup_audit = "outputs/genmer-duplicates.tsv"
 ```
 
 ```bash
@@ -493,6 +494,12 @@ report = "outputs/genmer-pocket-report.txt"
 如果严格约束拒绝了所有尝试，并且开启了报告选项（`--report`），片段装配命令
 仍会先写出诊断报告再失败。用户可以直接在报告中查看同样的计数和自适应提示，
 不用翻临时工作目录。
+对于大型严格任务，可在 TOML 中加入重复审计文件
+（`dedup_audit = "outputs/genmer-duplicates.tsv"`），或在命令行使用重复审计选项
+（`--dedup-audit outputs/genmer-duplicates.tsv`）。普通报告仍只保留前若干示例，
+而制表符分隔文件会记录每一次重复匹配：尝试编号、匹配到的已接受帧、RMS 差异、
+阈值、去重模式和指纹长度。需要绘制拒绝行为、比较多个阈值，或确认某个已接受
+种子是否吸收了大量近似重复尝试时，应使用这个审计文件。
 
 限制：片段装配命令（`genmer`）不做完整图同构去重、完整片段对称性感知或能量
 排序。原生形状模式（`shape`）已经覆盖许多实用的原子顺序和副本交换场景；完整
