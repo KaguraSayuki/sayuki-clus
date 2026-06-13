@@ -8,7 +8,7 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Start the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, and G5 bounded duplicate diagnostics are complete. The active work is now limited to optional duplicate-audit export for large `genmer` runs and later optional external SMARTS/RDKit preparation. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
+Start the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, and G6 full duplicate-audit TSV export are complete. The active work is now limited to `genmer` duplicate-summary readability and later optional external SMARTS/RDKit preparation. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
 
 ## Development Rules
 
@@ -72,7 +72,16 @@ accepted/rejected chemistry rules from alpha4.
 - [x] Document the feature as an audit/export helper, not as a new rotor
   perception mode.
 
-## Active Phase G6: Genmer Duplicate Audit Export
+## Active Phase G7: Genmer Duplicate Summary Readability
+
+Goal: make strict `genmer` reports useful at a glance by showing which accepted seed absorbs duplicate attempts before users inspect full TSV audit rows.
+
+- [ ] Add a `duplicate_match_summary` report section grouped by matched accepted frame.
+- [ ] Include count, first/last rejected attempt, min/mean/max RMS delta, threshold, mode, and fingerprint length in each summary row.
+- [ ] Keep the existing bounded `duplicate_matches` examples and optional full TSV unchanged.
+- [ ] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Completed Phase G6: Genmer Duplicate Audit Export
 
 Goal: let users keep the normal `genmer` report readable while still exporting every duplicate rejection for large strict assembly jobs.
 
