@@ -32,6 +32,9 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
             if let Some(path) = &options.angle_table_path {
                 write_report(path, &gentor_angle_table_text(&result))?;
             }
+            if let Some(path) = &options.rotor_audit_path {
+                write_report(path, &gentor_rotor_audit_tsv_text(&result))?;
+            }
         }
         return Err(SayukiError::new(gentor_no_torsion_message(
             options,
@@ -125,6 +128,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
         angle_table_path: options.angle_table_path.clone(),
+        rotor_audit_path: options.rotor_audit_path.clone(),
         requested_count: options.count,
         frame_count: frames_out.len(),
         attempts,
@@ -162,6 +166,9 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         if let Some(path) = &options.angle_table_path {
             write_report(path, &gentor_angle_table_text(&result))?;
         }
+        if let Some(path) = &options.rotor_audit_path {
+            write_report(path, &gentor_rotor_audit_tsv_text(&result))?;
+        }
     }
 
     Ok(result)
@@ -180,6 +187,7 @@ fn gentor_empty_result(
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
         angle_table_path: options.angle_table_path.clone(),
+        rotor_audit_path: options.rotor_audit_path.clone(),
         requested_count: options.count,
         frame_count: 0,
         attempts: 0,
@@ -228,6 +236,12 @@ fn gentor_no_torsion_message(
                 message.push_str(&path.display().to_string());
             }
         }
+        if let Some(path) = &options.rotor_audit_path {
+            if !options.dry_run {
+                message.push_str("; wrote rotor audit ");
+                message.push_str(&path.display().to_string());
+            }
+        }
     } else {
         message.push_str("; add explicit --torsion entries or check the input geometry");
     }
@@ -266,6 +280,14 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
             "angle_table: {}",
             result
                 .angle_table_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "rotor_audit: {}",
+            result
+                .rotor_audit_path
                 .as_ref()
                 .map(|path| path.display().to_string())
                 .unwrap_or_else(|| "off".to_string())
@@ -385,6 +407,30 @@ pub fn gentor_angle_table_text(result: &GentorResult) -> String {
         ];
         row.extend(record.angles_deg.iter().map(|angle| format!("{angle:.6}")));
         lines.push(row.join("\t"));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn gentor_rotor_audit_tsv_text(result: &GentorResult) -> String {
+    // The prose report is fine for small molecules, but automatic perception
+    // can inspect many central bonds in RDKit-like or chemical modes. This TSV
+    // keeps the same one-based labels machine-readable without changing which
+    // rotors are accepted.
+    let mut lines = vec!["central_bond\telements\taccepted\treason\ttorsion".to_string()];
+    for decision in &result.auto_rotor_decisions {
+        lines.push(format!(
+            "{}\t{}\t{}\t{}\t{}",
+            decision.central_bond.one_based_label(),
+            decision.central_elements,
+            decision.accepted,
+            decision.reason,
+            decision
+                .torsion
+                .as_ref()
+                .map(Torsion::one_based_label)
+                .unwrap_or_else(|| "-".to_string())
+        ));
     }
     lines.push(String::new());
     lines.join("\n")

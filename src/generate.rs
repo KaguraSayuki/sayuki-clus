@@ -217,6 +217,10 @@ pub struct GentorOptions {
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
     pub angle_table_path: Option<PathBuf>,
+    // Optional TSV export for automatic-rotor decisions. It is intentionally
+    // observational: explicit torsion files and accepted torsion lists remain
+    // the only inputs that affect generation.
+    pub rotor_audit_path: Option<PathBuf>,
     pub torsions: Vec<Torsion>,
     pub torsion_file_paths: Vec<PathBuf>,
     pub auto_torsions: bool,
@@ -243,6 +247,7 @@ impl Default for GentorOptions {
             output_path: PathBuf::from("traj.xyz"),
             report_path: None,
             angle_table_path: None,
+            rotor_audit_path: None,
             torsions: Vec::new(),
             torsion_file_paths: Vec::new(),
             auto_torsions: false,
@@ -287,6 +292,7 @@ pub struct GentorResult {
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
     pub angle_table_path: Option<PathBuf>,
+    pub rotor_audit_path: Option<PathBuf>,
     pub requested_count: usize,
     pub frame_count: usize,
     pub attempts: usize,
@@ -1524,6 +1530,7 @@ mod tests {
             output_path: output.clone(),
             report_path: Some(report.clone()),
             angle_table_path: None,
+            rotor_audit_path: None,
             torsions: parse_torsion_spec("1-2-3-4").unwrap(),
             torsion_file_paths: Vec::new(),
             auto_torsions: false,
@@ -1625,6 +1632,7 @@ mod tests {
             dry_run: false,
             report_path: None,
             angle_table_path: None,
+            rotor_audit_path: None,
         };
         let result = run_gentor(&options).unwrap();
         assert!(result.auto_torsions);

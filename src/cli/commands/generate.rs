@@ -175,6 +175,16 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
                     "--angle-table",
                 )?))
             }
+            "--rotor-audit"
+            | "--rotor-audit-output"
+            | "--auto-rotor-audit"
+            | "--auto-rotor-audit-output" => {
+                options.rotor_audit_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--rotor-audit",
+                )?))
+            }
             "--dry-run" => options.dry_run = true,
             "-q" | "--quiet" => quiet = true,
             other => {
@@ -800,6 +810,9 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                     if let Some(path) = &result.angle_table_path {
                         println!("Dry run only; angle table would write {}", path.display());
                     }
+                    if let Some(path) = &result.rotor_audit_path {
+                        println!("Dry run only; rotor audit would write {}", path.display());
+                    }
                     if result.report_path.is_some() {
                         print!("{}", gentor_report_text(&result));
                     }
@@ -810,6 +823,9 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                     }
                     if let Some(path) = result.angle_table_path {
                         println!("Wrote angle table {}", path.display());
+                    }
+                    if let Some(path) = result.rotor_audit_path {
+                        println!("Wrote rotor audit {}", path.display());
                     }
                 }
             }
