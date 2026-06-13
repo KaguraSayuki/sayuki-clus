@@ -148,8 +148,9 @@ allow_partial = true
 （`dedup_mode = "shape"`）。形状模式仍是原生分组距离近似，不是完整图同构或
 SMARTS 匹配。
 设置报告路径（`report`）后，重复拒绝会写入有上限的重复匹配审计
-（`duplicate_matches`），包括匹配到的已接受帧和指纹 RMS 差异。可据此判断是
-应放宽去重阈值（`dedup_thresh`），还是切换去重模式。
+（`duplicate_match_summary` 和 `duplicate_matches`），包括按已接受帧分组的汇
+总、匹配到的已接受帧和指纹 RMS 差异。可据此判断是应放宽去重阈值
+（`dedup_thresh`），还是切换去重模式。
 如果有上限的报告不够用，可设置重复审计路径（`dedup_audit`）。它的值是制表符
 分隔文件路径；在成功、部分输出或诊断失败运行中，SayukiClus 会把每一次重复匹
 配写到这里，而试运行不会创建文件。

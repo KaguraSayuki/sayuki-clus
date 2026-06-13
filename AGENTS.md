@@ -403,8 +403,9 @@ or compatibility intent.
   plus adaptive attempt hints when one rejection source dominates. Duplicate
   rejection reports include a bounded `duplicate_matches` audit with the
   rejected attempt, nearest accepted frame, fingerprint RMS delta, threshold,
-  mode, and fingerprint length; keep this bounded so strict jobs do not produce
-  enormous reports. `--dedup-audit` / `[genmer].dedup_audit` writes the full
+  mode, and fingerprint length, plus `duplicate_match_summary` grouped by
+  matched accepted frame; keep the detailed examples bounded so strict jobs do
+  not produce enormous reports. `--dedup-audit` / `[genmer].dedup_audit` writes the full
   duplicate-match stream as TSV for large strict jobs; keep this as an export
   surface rather than a second decision path, and do not let report truncation
   silently truncate the TSV.

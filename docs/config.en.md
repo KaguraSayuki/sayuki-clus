@@ -155,8 +155,9 @@ Use `dedup_mode = "shape"` when element placement inside otherwise equivalent
 fragments should affect duplicate filtering. `shape` is still a native
 grouped-distance approximation, not full graph-isomorphism or SMARTS matching.
 When `report` is set, duplicate rejections include a bounded
-`duplicate_matches` audit with the matched accepted frame and fingerprint RMS
-delta. Use it to decide whether to loosen `dedup_thresh` or switch modes.
+`duplicate_match_summary` grouped by matched accepted frame plus
+`duplicate_matches` examples with the matched accepted frame and fingerprint
+RMS delta. Use them to decide whether to loosen `dedup_thresh` or switch modes.
 Set `dedup_audit` when the bounded report is not enough. The value is a TSV
 path; SayukiClus writes every duplicate match there on successful, partial, or
 diagnostic-failure runs, while dry runs do not create files.

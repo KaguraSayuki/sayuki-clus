@@ -113,8 +113,9 @@ heteroatom placement distinct without importing RDKit.
 Genmer reports and failed-attempt errors include first rejection diagnostics
 for host/guest, pair min/max/window, quota, collision, and duplicate filters.
 When duplicate filtering dominates, inspect the `duplicate_matches` section:
-it shows the rejected attempt, matched accepted frame, RMS delta, threshold,
-mode, and fingerprint length for the first duplicate examples. Add
+start with `duplicate_match_summary` to see which accepted frame absorbs most
+duplicates, then read `duplicate_matches` for rejected attempt, matched accepted
+frame, RMS delta, threshold, mode, and fingerprint length examples. Add
 `--dedup-audit duplicates.tsv` or `[genmer].dedup_audit` when you need the full
 duplicate-match stream as TSV for a large strict job.
 

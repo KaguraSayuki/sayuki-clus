@@ -177,6 +177,8 @@ sayukiclus generate gentor \
 - [x] 第一版重复匹配审计：片段装配报告中写出有上限的
   `duplicate_matches`，记录 rejected attempt、matched accepted frame、RMS
   delta、threshold、mode 和 fingerprint length，帮助判断阈值过严还是指纹模式过粗。
+- [x] 第一版重复匹配汇总：`duplicate_match_summary` 按已接受帧汇总重复拒绝，
+  让大型严格任务先看到哪个种子吸收了最多候选。
 - [x] 第一版完整重复审计导出：`--dedup-audit` / `[genmer].dedup_audit` 写出制表
   符分隔文件（TSV），用于大型严格任务追踪每一次重复拒绝；普通报告仍保持有上限。
 - [x] 第一版 binding-site equivalence dedup：`--host-guest-region-label I:LABEL`

@@ -560,7 +560,8 @@ and pair nearest/centroid min/max/window rejection reasons. Reports and failed
 attempt errors also include adaptive attempt hints such as increasing attempts,
 loosening distance windows, relaxing quotas, or changing deduplication settings
 when one rejection source dominates.
-For duplicate filtering, reports include `dedup_duplicate_audit` plus a bounded
+For duplicate filtering, reports include `dedup_duplicate_audit`, a
+`duplicate_match_summary` grouped by matched accepted frame, and a bounded
 `duplicate_matches` table. Rows show `attempt`, `accepted_frame`, `rms_delta`,
 `threshold`, `mode`, and `fingerprint_len`, so users can see whether candidates
 are narrowly under the threshold or are collapsing because the selected

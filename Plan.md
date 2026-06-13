@@ -76,10 +76,10 @@ accepted/rejected chemistry rules from alpha4.
 
 Goal: make strict `genmer` reports useful at a glance by showing which accepted seed absorbs duplicate attempts before users inspect full TSV audit rows.
 
-- [ ] Add a `duplicate_match_summary` report section grouped by matched accepted frame.
-- [ ] Include count, first/last rejected attempt, min/mean/max RMS delta, threshold, mode, and fingerprint length in each summary row.
-- [ ] Keep the existing bounded `duplicate_matches` examples and optional full TSV unchanged.
-- [ ] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+- [x] Add a `duplicate_match_summary` report section grouped by matched accepted frame.
+- [x] Include count, first/last rejected attempt, min/mean/max RMS delta, threshold, mode, and fingerprint length in each summary row.
+- [x] Keep the existing bounded `duplicate_matches` examples and optional full TSV unchanged.
+- [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
 ## Completed Phase G6: Genmer Duplicate Audit Export
 
