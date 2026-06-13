@@ -15,6 +15,8 @@ fn cli_top_help_points_to_config_first_flow() {
     assert!(stdout.contains("sayukiclus plan crest"));
     assert!(stdout.contains("PRODUCTION COMMANDS"));
     assert!(stdout.contains("seed      Generate initial traj.xyz"));
+    assert!(stdout.contains("failed    Show failed/cancelled/lost frames"));
+    assert!(stdout.contains("log       Show the path and tail"));
     assert!(stdout.contains("DEVELOPMENT AND TEST COMMANDS"));
     assert!(stdout.contains("BUILDING BLOCKS"));
 }

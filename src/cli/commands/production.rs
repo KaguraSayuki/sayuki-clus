@@ -3,9 +3,9 @@ use crate::cli::commands::stage::{cmd_project_status, cmd_stage};
 use crate::cli::commands::utility::cmd_inspect;
 use crate::cli::commands::workflow::cmd_workflow;
 use crate::cli::help::{
-    print_archive_help, print_check_help, print_clean_help, print_collect_help, print_final_help,
-    print_go_help, print_new_help, print_plan_help, print_retry_help, print_status_help,
-    print_stop_help, print_submit_help,
+    print_archive_help, print_check_help, print_clean_help, print_collect_help, print_failed_help,
+    print_final_help, print_go_help, print_log_help, print_new_help, print_plan_help,
+    print_retry_help, print_status_help, print_stop_help, print_submit_help,
 };
 use crate::cli::parse::parse_value;
 use sayuki_clus::project::{
@@ -162,6 +162,22 @@ pub(crate) fn cmd_retry(args: &[String]) -> Result<()> {
         forwarded.push("--failed".to_string());
     }
     cmd_stage(&forwarded)
+}
+
+pub(crate) fn cmd_failed(args: &[String]) -> Result<()> {
+    if matches_help(args) {
+        print_failed_help();
+        return Ok(());
+    }
+    cmd_stage(&prefix_stage_action("failed", args))
+}
+
+pub(crate) fn cmd_log(args: &[String]) -> Result<()> {
+    if matches_help(args) {
+        print_log_help();
+        return Ok(());
+    }
+    cmd_stage(&prefix_stage_action("log", args))
 }
 
 pub(crate) fn cmd_clean(args: &[String]) -> Result<()> {

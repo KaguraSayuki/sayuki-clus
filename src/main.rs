@@ -4,8 +4,8 @@ use crate::cli::commands::doctor::cmd_doctor;
 use crate::cli::commands::generate::cmd_generate;
 use crate::cli::commands::isostat::cmd_isostat;
 use crate::cli::commands::production::{
-    cmd_archive, cmd_check, cmd_clean, cmd_collect, cmd_final, cmd_go, cmd_new, cmd_plan,
-    cmd_retry, cmd_status, cmd_stop, cmd_submit,
+    cmd_archive, cmd_check, cmd_clean, cmd_collect, cmd_failed, cmd_final, cmd_go, cmd_log,
+    cmd_new, cmd_plan, cmd_retry, cmd_status, cmd_stop, cmd_submit,
 };
 use crate::cli::commands::run::cmd_run;
 use crate::cli::commands::sample::cmd_sample;
@@ -38,6 +38,8 @@ fn run() -> Result<()> {
         "submit" => cmd_submit(&args[1..]),
         "collect" => cmd_collect(&args[1..]),
         "status" => cmd_status(&args[1..]),
+        "failed" | "failures" => cmd_failed(&args[1..]),
+        "log" | "logs" => cmd_log(&args[1..]),
         "stop" | "cancel" => cmd_stop(&args[1..]),
         "retry" => cmd_retry(&args[1..]),
         "clean" | "cleanup" => cmd_clean(&args[1..]),

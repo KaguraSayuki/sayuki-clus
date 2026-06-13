@@ -291,6 +291,35 @@ fn cli_stage_reports_and_retries_failed_run_frames() {
     assert!(failed_stdout.contains("    2 failed"));
     assert!(failed_stdout.contains("stage retry fake --failed"));
 
+    let top_failed = Command::new(bin())
+        .current_dir(&dir)
+        .args(["failed", "fake"])
+        .output()
+        .unwrap();
+    assert!(top_failed.status.success());
+    assert!(String::from_utf8_lossy(&top_failed.stdout).contains("    2 failed"));
+
+    let log = Command::new(bin())
+        .current_dir(&dir)
+        .args(["log", "fake", "1", "--lines", "1"])
+        .output()
+        .unwrap();
+    assert!(log.status.success());
+    let log_stdout = String::from_utf8_lossy(&log.stdout);
+    assert!(log_stdout.contains("Log: .sayukiclus/fake/frame_000001/run.log"));
+    assert!(log_stdout.contains("Frame: 1  Status: ok"));
+    assert!(log_stdout.contains("E=-1.0"));
+
+    let log_path = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "log", "fake", "2", "--path-only"])
+        .output()
+        .unwrap();
+    assert!(log_path.status.success());
+    assert!(String::from_utf8_lossy(&log_path.stdout)
+        .trim()
+        .ends_with(".sayukiclus/fake/frame_000002/run.log"));
+
     fs::write(
         dir.join("isomers.xyz"),
         "1\nframe1 E=-1.0 source_frame=1\nH 0 0 0\n",
