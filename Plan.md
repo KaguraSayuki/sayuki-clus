@@ -8,7 +8,7 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Start the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, and G7 duplicate-summary readability are complete. The active work is now limited to `gentor` automatic-rotor audit export and later optional external SMARTS/RDKit preparation. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
+Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, and G8 `gentor` rotor-audit TSV export are complete. The active work is now `gentor` automatic-rotor report summarization so users can see dominant accept/reject reasons without scanning the full report or TSV. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
 
 ## Development Rules
 
@@ -80,6 +80,15 @@ Goal: let users inspect automatic rotor perception outside the prose report, esp
 - [x] Write every automatic rotor decision as TSV with central bond, accepted flag, reason label, and chosen torsion when available.
 - [x] Keep this as an audit/export surface that does not affect explicit torsion files or candidate acceptance rules.
 - [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Active Phase G9: Gentor Auto-Rotor Summary
+
+Goal: make `gentor` reports readable at a glance when automatic rotor perception considers many central bonds.
+
+- [ ] Add a compact `auto_rotor_summary` report section with accepted/rejected totals and reason counts.
+- [ ] Keep the existing per-bond `auto_rotor_decisions` detail and optional `rotor_audit` TSV unchanged.
+- [ ] Include the same summary in zero-frame diagnostic reports when every automatic candidate is rejected.
+- [ ] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
 ## Completed Phase G7: Genmer Duplicate Summary Readability
 
