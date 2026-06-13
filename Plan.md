@@ -90,14 +90,14 @@ Goal: make `gentor` reports readable at a glance when automatic rotor perception
 - [x] Include the same summary in zero-frame diagnostic reports when every automatic candidate is rejected.
 - [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
-## Active Phase G10: Genmer Rejection Summary
+## Completed Phase G10: Genmer Rejection Summary
 
 Goal: make strict `genmer` reports readable at a glance by summarizing accepted frames, total rejected attempts, and dominant rejection categories before the detailed diagnostics.
 
-- [ ] Add a compact `generation_summary` report section with requested frames, accepted frames, attempts, total rejections, acceptance rate, and dominant rejection categories.
-- [ ] Keep existing detailed region, pair, quota, collision, duplicate, and duplicate-match diagnostics unchanged.
-- [ ] Include the same summary in failure and partial-output diagnostic reports.
-- [ ] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+- [x] Add a compact `generation_summary` report section with requested frames, accepted frames, attempts, total rejections, acceptance rate, and dominant rejection categories.
+- [x] Keep existing detailed region, pair, quota, collision, duplicate, and duplicate-match diagnostics unchanged.
+- [x] Include the same summary in failure and partial-output diagnostic reports.
+- [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
 ## Completed Phase G7: Genmer Duplicate Summary Readability
 

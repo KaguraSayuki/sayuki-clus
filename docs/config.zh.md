@@ -153,9 +153,11 @@ allow_partial = true
 如果杂原子在等价片段内的位置应当影响重复过滤，可使用形状去重模式
 （`dedup_mode = "shape"`）。形状模式仍是原生分组距离近似，不是完整图同构或
 SMARTS 匹配。
-设置报告路径（`report`）后，重复拒绝会写入有上限的重复匹配审计
-（`duplicate_match_summary` 和 `duplicate_matches`），包括按已接受帧分组的汇
-总、匹配到的已接受帧和指纹 RMS 差异。可据此判断是应放宽去重阈值
+设置报告路径（`report`）后，片段装配报告会先写出生成摘要
+（`generation_summary`），让严格任务在详细计数之前先显示请求帧数、接受帧数、
+尝试次数、总拒绝次数、接受率和主导拒绝类别。重复拒绝还会写入有上限的重复匹
+配审计（`duplicate_match_summary` 和 `duplicate_matches`），包括按已接受帧分
+组的汇总、匹配到的已接受帧和指纹 RMS 差异。可据此判断是应放宽去重阈值
 （`dedup_thresh`），还是切换去重模式。
 如果有上限的报告不够用，可设置重复审计路径（`dedup_audit`）。它的值是制表符
 分隔文件路径；在成功、部分输出或诊断失败运行中，SayukiClus 会把每一次重复匹

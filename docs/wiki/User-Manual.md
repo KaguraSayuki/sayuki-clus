@@ -571,11 +571,13 @@ geometry may be incompatible with the global placement region. If duplicate
 rejection dominates, the dedup mode or threshold is probably stricter than the
 number of physically distinct assemblies available.
 
-When strict constraints reject too many attempts, the report points to the
-dominant rejection source: collision, host/guest distance, pair window, quota,
-or duplicate filtering. This is why `--allow-partial` exists: for difficult
-region constraints, a non-empty partial output can be more useful than losing
-all accepted seeds.
+When strict constraints reject too many attempts, the report begins with
+`generation_summary`: requested frames, accepted frames, attempts, total
+rejections, acceptance rate, per-category rejection counts, and the dominant
+rejection category. This first read tells you whether collision, host/guest
+distance, pair windows, quota, or duplicate filtering is limiting the run. This
+is why `--allow-partial` exists: for difficult region constraints, a non-empty
+partial output can be more useful than losing all accepted seeds.
 When duplicate filtering rejects candidates, the report adds
 `dedup_duplicate_audit`, a `duplicate_match_summary` grouped by matched accepted
 frame, and a bounded `duplicate_matches` table. The summary shows whether one

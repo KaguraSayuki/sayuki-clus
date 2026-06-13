@@ -403,14 +403,16 @@ or compatibility intent.
   `fragment:<I|LABEL>`, `region:<I|LABEL>`, and `site:<LABEL>` keys.
   `--allow-partial` writes non-empty partial `genmer` outputs when strict
   constraints exhaust max attempts before reaching `--count`.
-  Genmer reports and failed-attempt errors include first rejection diagnostics
-  for host/guest, pair min/max/window, quota, duplicate, and collision filters,
-  plus adaptive attempt hints when one rejection source dominates. Duplicate
-  rejection reports include a bounded `duplicate_matches` audit with the
-  rejected attempt, nearest accepted frame, fingerprint RMS delta, threshold,
-  mode, and fingerprint length, plus `duplicate_match_summary` grouped by
-  matched accepted frame; keep the detailed examples bounded so strict jobs do
-  not produce enormous reports. `--dedup-audit` / `[genmer].dedup_audit` writes the full
+  Genmer reports include a top-level `generation_summary` with requested,
+  accepted, attempts, total rejected, acceptance rate, rejection counts, and
+  dominant rejection categories. Reports and failed-attempt errors include first
+  rejection diagnostics for host/guest, pair min/max/window, quota, duplicate,
+  and collision filters, plus adaptive attempt hints when one rejection source
+  dominates. Duplicate rejection reports include a bounded `duplicate_matches`
+  audit with the rejected attempt, nearest accepted frame, fingerprint RMS
+  delta, threshold, mode, and fingerprint length, plus
+  `duplicate_match_summary` grouped by matched accepted frame; keep the detailed
+  examples bounded so strict jobs do not produce enormous reports. `--dedup-audit` / `[genmer].dedup_audit` writes the full
   duplicate-match stream as TSV for large strict jobs; keep this as an export
   surface rather than a second decision path, and do not let report truncation
   silently truncate the TSV.

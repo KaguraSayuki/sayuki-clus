@@ -563,13 +563,15 @@ afterwards.
 `--dedup-mode shape`; same-label types share the same dedup identity without
 changing atom order or generation.
 
-When `--report` is set, `genmer` also writes first host/guest region
-diagnostics: checked/passed counts plus separate rejection counters for
-nearest-distance, centroid-distance, axis projection/radius, plane-side rules,
-and pair nearest/centroid min/max/window rejection reasons. Reports and failed
-attempt errors also include adaptive attempt hints such as increasing attempts,
-loosening distance windows, relaxing quotas, or changing deduplication settings
-when one rejection source dominates.
+When `--report` is set, `genmer` first writes `generation_summary`: requested
+frames, accepted frames, attempts, total rejections, acceptance rate,
+per-category rejection counts, and dominant rejection categories. It then writes
+the detailed host/guest region diagnostics: checked/passed counts plus separate
+rejection counters for nearest-distance, centroid-distance, axis
+projection/radius, plane-side rules, and pair nearest/centroid min/max/window
+rejection reasons. Reports and failed attempt errors also include adaptive
+attempt hints such as increasing attempts, loosening distance windows, relaxing
+quotas, or changing deduplication settings when one rejection source dominates.
 For duplicate filtering, reports include `dedup_duplicate_audit`, a
 `duplicate_match_summary` grouped by matched accepted frame, and a bounded
 `duplicate_matches` table. Rows show `attempt`, `accepted_frame`, `rms_delta`,
