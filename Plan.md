@@ -8,7 +8,7 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Start the post-alpha4 usability pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, and D1 documentation/Wiki consolidation are complete and released in `v0.4.0-alpha.4`. The active work is now limited to production-command polish and lightweight generator ergonomics that do not add Python/RDKit runtime dependencies or require unavailable MAPLE/PBS validation.
+Start the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, and G3 angle-table export are complete. The active work is now limited to optional external SMARTS/RDKit torsion preparation and stronger native `genmer` deduplication. It must not add RDKit or Python as a Rust runtime dependency and must not require unavailable MAPLE/PBS validation.
 
 ## Development Rules
 
@@ -46,7 +46,7 @@ before preparing the next prerelease.
 - [x] Run release-prep validation, publish `v0.4.0-alpha.4`, and smoke the
   Linux release binary on `sayuki` under `~/Work`.
 
-## Active Phase U8: Production Command Polish
+## Completed Phase U8: Production Command Polish
 
 Goal: reduce the amount of lower-level `stage ...` knowledge users need during
 normal project recovery, while keeping scheduler polling/stalled-frame
@@ -60,7 +60,7 @@ detection out of this pass.
 - [x] Update help, CLI reference, manual, troubleshooting, and Wiki sync output
   for the new production command surface.
 
-## Active Phase G3: Lightweight Generator Ergonomics
+## Completed Phase G3: Lightweight Generator Ergonomics
 
 Goal: make generated seed ensembles easier to audit without changing the
 accepted/rejected chemistry rules from alpha4.
@@ -71,6 +71,30 @@ accepted/rejected chemistry rules from alpha4.
   and frame indices.
 - [x] Document the feature as an audit/export helper, not as a new rotor
   perception mode.
+
+## Active Phase G4: SMARTS/RDKit Bridge And Stronger Genmer Dedup
+
+Goal: improve generator seed quality and auditability while keeping SayukiClus
+portable. RDKit/SMARTS support remains an optional preparation bridge; the Rust
+binary stays dependency-free and does not embed RDKit.
+
+- [ ] Improve `examples/rdkit_gentor_torsions.py`.
+  - [ ] Add named SMARTS presets for common RDKit rotatable-bond selection
+    modes so users do not have to copy long SMARTS strings.
+  - [ ] Add a rejected-bond audit output that records matched central bonds
+    skipped because terminal atoms could not be chosen.
+  - [ ] Preserve one-based torsion labels and atom-order checking against
+    SayukiClus `.xyz` / `.gjf` / inline `.inp` coordinate inputs.
+- [ ] Add a stronger native `genmer` dedup mode.
+  - [ ] Keep the existing `distance`, `fragment`, `centroid`, and `symmetry`
+    modes stable.
+  - [ ] Add a new mode that is less sensitive to copy order and simple
+    per-fragment atom ordering than `symmetry`, but still separates different
+    rigid-fragment orientations better than centroid-only dedup.
+  - [ ] Document approximation limits clearly: this is still not full chemical
+    graph isomorphism or SMARTS-level symmetry perception.
+- [ ] Update README, manual, CLI/config reference, generator design notes, Wiki
+  sources, and AGENTS after the behavior lands.
 
 ## Completed Phase U6: Project Status And Scheduler Job Visibility
 
@@ -244,11 +268,6 @@ SayukiClus runtime dependency or changing the built-in auto-rotor heuristic.
 
 - Real MAPLE CLI/server smoke until a machine with usable MAPLE is available.
 - Real PBS submit validation until a suitable PBS site is available.
-- Deeper SMARTS/RDKit integration remains optional/future beyond the current
-  torsion-file bridge. Keep any future expansion behind an external bridge or
-  feature boundary so release binaries remain useful on plain Linux servers,
-  and establish regression fixtures before changing accepted/rejected seed
-  sets.
 - Full graph-isomorphism deduplication, active-learning selection, and
   GPU-specific MLFF setup docs.
 - Stalled-frame detection, `watch`, heartbeat-age warnings, and scheduler
