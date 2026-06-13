@@ -888,6 +888,22 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         ));
     }
     if !result.duplicate_records.is_empty() {
+        lines.push("duplicate_match_summary:".to_string());
+        for summary in genmer_duplicate_match_summary(&result.duplicate_records) {
+            lines.push(format!(
+                "  accepted_frame={} count={} first_attempt={} last_attempt={} min_rms_delta={:.6} mean_rms_delta={:.6} max_rms_delta={:.6} threshold={:.6} mode={} fingerprint_len={}",
+                summary.accepted_frame,
+                summary.count,
+                summary.first_attempt,
+                summary.last_attempt,
+                summary.min_rms_delta,
+                summary.mean_rms_delta(),
+                summary.max_rms_delta,
+                summary.threshold,
+                summary.mode.as_str(),
+                summary.fingerprint_len
+            ));
+        }
         lines.push("duplicate_matches:".to_string());
         for record in result
             .duplicate_records
@@ -907,6 +923,75 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
     }
     lines.push(String::new());
     lines.join("\n")
+}
+
+#[derive(Clone, Debug)]
+struct GenmerDuplicateSummary {
+    accepted_frame: usize,
+    count: usize,
+    first_attempt: usize,
+    last_attempt: usize,
+    min_rms_delta: f64,
+    max_rms_delta: f64,
+    sum_rms_delta: f64,
+    threshold: f64,
+    mode: GenmerDedupMode,
+    fingerprint_len: usize,
+}
+
+impl GenmerDuplicateSummary {
+    fn new(record: &GenmerDuplicateRecord) -> Self {
+        Self {
+            accepted_frame: record.accepted_frame,
+            count: 1,
+            first_attempt: record.attempt,
+            last_attempt: record.attempt,
+            min_rms_delta: record.rms_delta,
+            max_rms_delta: record.rms_delta,
+            sum_rms_delta: record.rms_delta,
+            threshold: record.threshold,
+            mode: record.mode,
+            fingerprint_len: record.fingerprint_len,
+        }
+    }
+
+    fn record(&mut self, record: &GenmerDuplicateRecord) {
+        self.count += 1;
+        self.first_attempt = self.first_attempt.min(record.attempt);
+        self.last_attempt = self.last_attempt.max(record.attempt);
+        self.min_rms_delta = self.min_rms_delta.min(record.rms_delta);
+        self.max_rms_delta = self.max_rms_delta.max(record.rms_delta);
+        self.sum_rms_delta += record.rms_delta;
+        self.threshold = self.threshold.max(record.threshold);
+        self.fingerprint_len = self.fingerprint_len.max(record.fingerprint_len);
+    }
+
+    fn mean_rms_delta(&self) -> f64 {
+        self.sum_rms_delta / self.count as f64
+    }
+}
+
+fn genmer_duplicate_match_summary(
+    records: &[GenmerDuplicateRecord],
+) -> Vec<GenmerDuplicateSummary> {
+    // This summary is derived only for report readability. The duplicate
+    // decision has already happened by this point, so grouping must not feed
+    // back into acceptance, TSV export, or retry behavior.
+    let mut by_frame = std::collections::BTreeMap::<usize, GenmerDuplicateSummary>::new();
+    for record in records {
+        by_frame
+            .entry(record.accepted_frame)
+            .and_modify(|summary| summary.record(record))
+            .or_insert_with(|| GenmerDuplicateSummary::new(record));
+    }
+    let mut summaries = by_frame.into_values().collect::<Vec<_>>();
+    summaries.sort_by(|left, right| {
+        right
+            .count
+            .cmp(&left.count)
+            .then_with(|| left.accepted_frame.cmp(&right.accepted_frame))
+    });
+    summaries
 }
 
 fn genmer_duplicate_audit_tsv_text(records: &[GenmerDuplicateRecord]) -> String {

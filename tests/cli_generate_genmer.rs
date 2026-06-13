@@ -784,6 +784,10 @@ fn cli_generate_genmer_reports_duplicate_match_audit() {
     assert!(report.contains("rejected_geometry_duplicate: 2"));
     assert!(report.contains("dedup_duplicate_audit: showing 2 of 2"));
     assert!(report.contains("dedup_duplicate_audit_limit: 20"));
+    assert!(report.contains("duplicate_match_summary:"));
+    assert!(
+        report.contains("accepted_frame=1 count=2 first_attempt=2 last_attempt=3 min_rms_delta=0.000000 mean_rms_delta=0.000000 max_rms_delta=0.000000 threshold=0.000000 mode=distance fingerprint_len=0")
+    );
     assert!(report.contains("duplicate_matches:"));
     assert!(
         report.contains("attempt=2 accepted_frame=1 rms_delta=0.000000 threshold=0.000000 mode=distance fingerprint_len=0")
