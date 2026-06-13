@@ -78,12 +78,12 @@ Goal: improve generator seed quality and auditability while keeping SayukiClus
 portable. RDKit/SMARTS support remains an optional preparation bridge; the Rust
 binary stays dependency-free and does not embed RDKit.
 
-- [ ] Improve `examples/rdkit_gentor_torsions.py`.
-  - [ ] Add named SMARTS presets for common RDKit rotatable-bond selection
+- [x] Improve `examples/rdkit_gentor_torsions.py`.
+  - [x] Add named SMARTS presets for common RDKit rotatable-bond selection
     modes so users do not have to copy long SMARTS strings.
-  - [ ] Add a rejected-bond audit output that records matched central bonds
+  - [x] Add a rejected-bond audit output that records matched central bonds
     skipped because terminal atoms could not be chosen.
-  - [ ] Preserve one-based torsion labels and atom-order checking against
+  - [x] Preserve one-based torsion labels and atom-order checking against
     SayukiClus `.xyz` / `.gjf` / inline `.inp` coordinate inputs.
 - [ ] Add a stronger native `genmer` dedup mode.
   - [ ] Keep the existing `distance`, `fragment`, `centroid`, and `symmetry`

@@ -18,10 +18,20 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import List, Optional, Sequence, Set, Tuple
+from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 
-DEFAULT_ROTATABLE_BOND_SMARTS = "[!$(*#*)&!D1]-!@[!$(*#*)&!D1]"
+# This is the same SMARTS string exposed by RDKit's Lipinski.RotatableBondSmarts
+# in the public Python source. The helper keeps it as a literal so users can
+# run --list-smarts-presets without importing RDKit, while actual matching is
+# still delegated to RDKit when torsions are generated.
+DEFAULT_ROTATABLE_BOND_SMARTS = "[!$(*#*)&!D1]-&!@[!$(*#*)&!D1]"
+SMARTS_PRESETS: Dict[str, str] = {
+    "lipinski": DEFAULT_ROTATABLE_BOND_SMARTS,
+    "rdkit": DEFAULT_ROTATABLE_BOND_SMARTS,
+    "heavy": "[!#1;!$(*#*)&!D1]-&!@[!#1;!$(*#*)&!D1]",
+    "loose": "[!D1]-&!@[!D1]",
+}
 ELEMENTS = (
     "",
     *(
@@ -33,6 +43,12 @@ ELEMENTS = (
         "Fl Mc Lv Ts Og"
     ).split(),
 )
+
+
+class RejectedBond(NamedTuple):
+    central_bond: Tuple[int, int]
+    central_elements: Tuple[str, str]
+    reason: str
 
 
 def load_rdkit_chem():
@@ -84,6 +100,7 @@ def torsions_from_matches(mol, smarts: str, include_hydrogen_terminals: bool, ch
 
     seen_bonds: Set[Tuple[int, int]] = set()
     torsions: List[Tuple[int, int, int, int]] = []
+    rejected: List[RejectedBond] = []
     for match in mol.GetSubstructMatches(query):
         if len(match) < 2:
             continue
@@ -97,13 +114,52 @@ def torsions_from_matches(mol, smarts: str, include_hydrogen_terminals: bool, ch
         a_idx = terminal_neighbor(b_atom, c_idx, include_hydrogen_terminals)
         d_idx = terminal_neighbor(c_atom, b_idx, include_hydrogen_terminals)
         if a_idx is None or d_idx is None:
+            rejected.append(
+                RejectedBond(
+                    central_bond=(b_idx + 1, c_idx + 1),
+                    central_elements=(b_atom.GetSymbol(), c_atom.GetSymbol()),
+                    reason="missing-terminal",
+                )
+            )
             print(
                 f"# skipped central bond {b_idx + 1}-{c_idx + 1}: missing terminal atom",
                 file=sys.stderr,
             )
             continue
         torsions.append((a_idx + 1, b_idx + 1, c_idx + 1, d_idx + 1))
-    return torsions
+    return torsions, rejected
+
+
+def resolve_smarts(smarts: Optional[str], preset: str) -> Tuple[str, str]:
+    if smarts:
+        return smarts, "custom"
+    key = preset.strip().lower()
+    try:
+        return SMARTS_PRESETS[key], key
+    except KeyError as exc:
+        choices = ", ".join(sorted(SMARTS_PRESETS))
+        raise SystemExit(f"unknown SMARTS preset {preset!r}; choose one of: {choices}") from exc
+
+
+def smarts_preset_table() -> str:
+    lines = ["preset\tsmarts"]
+    lines.extend(f"{name}\t{SMARTS_PRESETS[name]}" for name in sorted(SMARTS_PRESETS))
+    return "\n".join(lines) + "\n"
+
+
+def rejected_bond_table(rejected: Sequence[RejectedBond]) -> str:
+    lines = ["central_bond\tcentral_elements\treason"]
+    for item in rejected:
+        lines.append(
+            "{}-{}\t{}-{}\t{}".format(
+                item.central_bond[0],
+                item.central_bond[1],
+                item.central_elements[0],
+                item.central_elements[1],
+                item.reason,
+            )
+        )
+    return "\n".join(lines) + "\n"
 
 
 def normalize_element_token(token: str) -> str:
@@ -261,7 +317,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Write one-based A-B-C-D torsions for SayukiClus gentor."
     )
-    parser.add_argument("input", type=Path, help="Molecule file readable by RDKit")
+    parser.add_argument("input", nargs="?", type=Path, help="Molecule file readable by RDKit")
     parser.add_argument(
         "-o",
         "--output",
@@ -271,8 +327,25 @@ def main() -> int:
     )
     parser.add_argument(
         "--smarts",
-        default=DEFAULT_ROTATABLE_BOND_SMARTS,
+        default=None,
         help="SMARTS pattern whose first two atoms are the central bond",
+    )
+    parser.add_argument(
+        "--smarts-preset",
+        "--preset",
+        default="lipinski",
+        help="Named SMARTS preset when --smarts is not supplied: lipinski, rdkit, heavy, loose",
+    )
+    parser.add_argument(
+        "--list-smarts-presets",
+        "--list-presets",
+        action="store_true",
+        help="List bundled SMARTS presets and exit without importing RDKit",
+    )
+    parser.add_argument(
+        "--rejected-output",
+        type=Path,
+        help="Optional TSV audit file for matched central bonds skipped before torsion output",
     )
     parser.add_argument(
         "--include-hydrogen-terminals",
@@ -287,21 +360,35 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.list_smarts_presets:
+        sys.stdout.write(smarts_preset_table())
+        return 0
+    if args.input is None:
+        parser.error("input is required unless --list-smarts-presets is used")
+
+    smarts, smarts_preset = resolve_smarts(args.smarts, args.smarts_preset)
     chem = load_rdkit_chem()
     mol = load_molecule(args.input, chem)
     if args.coordinate_input is not None:
         assert_matching_atom_order(mol, args.coordinate_input)
-    torsions = torsions_from_matches(mol, args.smarts, args.include_hydrogen_terminals, chem)
+    torsions, rejected = torsions_from_matches(
+        mol, smarts, args.include_hydrogen_terminals, chem
+    )
+    if args.rejected_output is not None:
+        args.rejected_output.write_text(rejected_bond_table(rejected))
     if not torsions:
         raise SystemExit("RDKit found no torsions for the selected SMARTS pattern")
 
     lines = [
         "# Generated by examples/rdkit_gentor_torsions.py",
         f"# input = {args.input}",
-        f"# smarts = {args.smarts}",
+        f"# smarts_preset = {smarts_preset}",
+        f"# smarts = {smarts}",
     ]
     if args.coordinate_input is not None:
         lines.append(f"# coordinate_input = {args.coordinate_input}")
+    if args.rejected_output is not None:
+        lines.append(f"# rejected_output = {args.rejected_output}")
     lines.extend(f"{a}-{b}-{c}-{d}" for a, b, c, d in torsions)
     args.output.write_text("\n".join(lines) + "\n")
     print(f"wrote {len(torsions)} torsion(s) to {args.output}")
