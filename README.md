@@ -122,6 +122,7 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
 ```
 
 ```bash
@@ -216,6 +217,8 @@ Production commands:
 - `collect`: collect a finished scheduler-backed project stage.
 - `status`: list stages or inspect frame job status.
 - `stop`: request cancellation of selected running or pending frame jobs.
+- `failed`: list failed/cancelled/lost frame jobs for a stage.
+- `log`: show the path and bounded tail of one frame's `run.log`.
 - `retry`: retry failed frame jobs for a stage.
 - `archive`: move failed/cancelled/lost frame work directories aside.
 - `clean`: remove selected frame work directories after preview.
@@ -232,12 +235,12 @@ Development, testing, and building-block commands:
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
 - `seed` / `generate`: write initial `traj.xyz` structures from `.xyz`, `.gjf`,
   or inline ORCA `.inp` coordinate inputs; `seed torsion` / `generate gentor`
-  supports
-  explicit or auto-detected torsion lists, fixed seeds, collision filtering,
-  optional chemical rotor filtering, optional distance-fingerprint duplicate
-  filtering, and reports; `seed assemble` / `generate genmer` assembles first
-  cluster/multimer seeds from fragment coordinate files with fixed seed replay
-  and collision filtering.
+  supports explicit or auto-detected torsion lists, fixed seeds, collision
+  filtering, optional chemical rotor filtering, optional distance-fingerprint
+  duplicate filtering, reports, and optional angle tables for audit/export;
+  `seed assemble` / `generate genmer` assembles first cluster/multimer seeds
+  from fragment coordinate files with fixed seed replay and collision
+  filtering.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and

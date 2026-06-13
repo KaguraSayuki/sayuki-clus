@@ -134,6 +134,8 @@ SayukiClus 把流程编排和科学模型定义分开，这是有意设计：
 | `submit` | 把调度器阶段交给 Slurm/PBS。 |
 | `collect` | 外部队列任务结束后收集结果。 |
 | `stop` | 请求停止选定的运行中或等待中帧。 |
+| `failed` | 显示某个阶段中失败、已取消和失联的帧。 |
+| `log` | 显示某个帧的后端日志路径和尾部内容。 |
 | `retry` | 只恢复失败帧。 |
 | `final` | 执行标准自由能收尾链。 |
 
@@ -313,6 +315,7 @@ angle_step = 60
 collision_min_distance = 0.75
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
 ```
 
 ```bash
@@ -350,6 +353,9 @@ sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
 
 报告是科学记录的一部分。它说明使用了哪些扭转角、尝试次数、多少候选因为碰撞
 或重复距离指纹被拒绝，以及每个帧对应的角度组合。
+可选角度表（TOML 中的 `angle_table`，或命令行的 `--angle-table`）会把已接受
+帧的角度选择写成制表符分隔文件（TSV）。它适合做图、比较种子集合，或把确切
+角度网格交给其他工具；它不是新的转子识别模式，也不会改变接受/拒绝规则。
 对于自动扭转角，自动转子决策（`auto_rotor_decisions`）小节还会记录启发式检查
 过的每个候选中心键、它是否被接受，以及没有被接受时的原因。若化学转子模式
 （`--rotor-mode chemical`）看起来过严，或包含/排除规则移除了意外的键，
@@ -712,6 +718,8 @@ outputs/cluster.final-free-energy.xyz
 ```bash
 sayukiclus status
 sayukiclus status gaussian-optfreq
+sayukiclus failed gaussian-optfreq
+sayukiclus log gaussian-optfreq 12
 sayukiclus retry gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 ```
@@ -727,8 +735,10 @@ sayukiclus collect gaussian-optfreq
 （`not-in-queue`）等标签，而不会让命令失败。只想读取本地 SayukiClus 文件时，
 使用 `sayukiclus status --no-query`。
 
-如果同一个帧反复失败，检查该帧的 `run.log` 和帧目录中生成的原生
-输入文件。
+如果同一个帧反复失败，使用 `sayukiclus log <阶段> <帧>` 读取该帧的
+`run.log`，不需要进入很深的工作目录。需要更长尾部时加 `--lines 120`；需要把
+路径交给编辑器或站点工具时加 `--path-only`。日志命令打印的同一个帧目录里还
+保留了后端原生输入文件。
 
 如果失败或已取消的帧目录已经不再需要，先预览清理：
 
@@ -766,7 +776,7 @@ sayukiclus clean gaussian-optfreq
 | 需要重跑失败帧 | `sayukiclus retry <stage>` |
 | 需要把失败帧沙箱移到一边 | `sayukiclus archive <stage>` |
 | 需要删除确认无用的坏帧沙箱 | `sayukiclus clean <stage>` |
-| 需要后端细节 | 读 `.sayukiclus/.../frame_XXXXXX/run.log` |
+| 需要后端细节 | `sayukiclus log <stage> <frame>` |
 
 ## 9. 参考页面
 

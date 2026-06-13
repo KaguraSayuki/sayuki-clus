@@ -82,6 +82,8 @@ Use:
 
 ```bash
 sayukiclus status <stage>
+sayukiclus failed <stage>
+sayukiclus log <stage> <frame>
 sayukiclus retry <stage>
 sayukiclus collect <stage>
 ```
@@ -89,7 +91,8 @@ sayukiclus collect <stage>
 If retry still fails, inspect the specific frame:
 
 ```bash
-cat .sayukiclus/<stage-workdir>/frame_000001/run.log
+sayukiclus log <stage> <frame> --lines 120
+sayukiclus log <stage> <frame> --path-only
 ```
 
 Common causes:

@@ -64,6 +64,8 @@ The recovery loop follows the frame independence model:
 ```bash
 sayukiclus status
 sayukiclus status gaussian-optfreq
+sayukiclus failed gaussian-optfreq
+sayukiclus log gaussian-optfreq 12
 sayukiclus retry gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 ```
@@ -82,8 +84,11 @@ Those cases produce display labels such as `query-unavailable` or
 `not-in-queue`, not command failures. Use `sayukiclus status --no-query` when
 you want a purely local read of SayukiClus files.
 
-If the same frame fails repeatedly, inspect that frame's `run.log` and the
-native input file generated in the frame directory.
+If the same frame fails repeatedly, use `sayukiclus log <stage> <frame>` to
+read the frame's `run.log` without navigating the deep work directory. Add
+`--lines 120` for a larger tail, or `--path-only` when you want to open the log
+with a site-specific editor. The native input file remains in the same frame
+directory printed by the log command.
 
 When failed or cancelled frame directories are no longer useful, preview the
 cleanup first:

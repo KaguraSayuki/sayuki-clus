@@ -153,6 +153,8 @@ production commands operate that state:
 | `submit` | Hand a scheduler-backed stage to Slurm/PBS. |
 | `collect` | Gather scheduler results when external jobs finish. |
 | `stop` | Request cancellation for selected running or pending frames. |
+| `failed` | Show the failed, cancelled, and lost frames for one stage. |
+| `log` | Show the path and tail of one frame's backend log. |
 | `retry` | Recover only failed frames. |
 | `final` | Execute the standard free-energy cleanup chain. |
 
@@ -360,6 +362,7 @@ angle_step = 60
 collision_min_distance = 0.75
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
 ```
 
 ```bash
@@ -400,6 +403,10 @@ ORCA `.inp` input and stops if it does not match the RDKit molecule.
 The report is part of the scientific record. It tells you which torsions were
 used, how many attempts were made, how many candidates were rejected by
 collisions or duplicate fingerprints, and which angle set produced each frame.
+The optional angle table (`angle_table` in TOML or `--angle-table` on the CLI)
+writes the accepted angle choices as TSV. It is useful for plotting, comparing
+seed ensembles, or carrying the exact angle grid into another tool; it is not
+a new rotor perception mode and does not change acceptance/rejection rules.
 For automatic torsions, the `auto_rotor_decisions` section also records every
 candidate central bond considered by the heuristic, whether it was accepted,
 and why it was rejected when it was not. This is the first place to look when
@@ -833,6 +840,8 @@ The recovery loop follows the frame independence model:
 ```bash
 sayukiclus status
 sayukiclus status gaussian-optfreq
+sayukiclus failed gaussian-optfreq
+sayukiclus log gaussian-optfreq 12
 sayukiclus retry gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 ```
@@ -851,8 +860,11 @@ Those cases produce display labels such as `query-unavailable` or
 `not-in-queue`, not command failures. Use `sayukiclus status --no-query` when
 you want a purely local read of SayukiClus files.
 
-If the same frame fails repeatedly, inspect that frame's `run.log` and the
-native input file generated in the frame directory.
+If the same frame fails repeatedly, use `sayukiclus log <stage> <frame>` to
+read the frame's `run.log` without navigating the deep work directory. Add
+`--lines 120` for a larger tail, or `--path-only` when you want to open the log
+with a site-specific editor. The native input file remains in the same frame
+directory printed by the log command.
 
 When failed or cancelled frame directories are no longer useful, preview the
 cleanup first:
@@ -896,7 +908,7 @@ not a way to mark a failed frame as successful.
 | Need to rerun failed frames | `sayukiclus retry <stage>` |
 | Need to move failed frame sandboxes aside | `sayukiclus archive <stage>` |
 | Need to delete known-bad frame sandboxes | `sayukiclus clean <stage>` |
-| Need backend details | read `.sayukiclus/.../frame_XXXXXX/run.log` |
+| Need backend details | `sayukiclus log <stage> <frame>` |
 
 ## 9. Reference Pages
 

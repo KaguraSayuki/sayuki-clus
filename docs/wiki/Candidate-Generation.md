@@ -83,6 +83,7 @@ angle_step = 60
 collision_min_distance = 0.75
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
 ```
 
 ```bash
@@ -123,6 +124,10 @@ ORCA `.inp` input and stops if it does not match the RDKit molecule.
 The report is part of the scientific record. It tells you which torsions were
 used, how many attempts were made, how many candidates were rejected by
 collisions or duplicate fingerprints, and which angle set produced each frame.
+The optional angle table (`angle_table` in TOML or `--angle-table` on the CLI)
+writes the accepted angle choices as TSV. It is useful for plotting, comparing
+seed ensembles, or carrying the exact angle grid into another tool; it is not
+a new rotor perception mode and does not change acceptance/rejection rules.
 For automatic torsions, the `auto_rotor_decisions` section also records every
 candidate central bond considered by the heuristic, whether it was accepted,
 and why it was rejected when it was not. This is the first place to look when

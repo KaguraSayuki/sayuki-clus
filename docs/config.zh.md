@@ -105,7 +105,12 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
 ```
+
+角度表（`angle_table`）是可选项，等价于命令行的 `--angle-table`。它把已接受
+帧的扭转角选择写成制表符分隔文件，供审计或外部作图/复用；它不影响转子识别
+或帧接受规则。
 
 片段装配通常写在 `[genmer]` 里。片段和副本数建议用数组表达，这样任务文件比
 长命令更容易检查：

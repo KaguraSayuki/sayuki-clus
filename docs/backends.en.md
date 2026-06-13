@@ -185,5 +185,5 @@ states otherwise.
 2. Run `sayukiclus plan <stage>`.
 3. Inspect the generated native input template.
 4. Run one frame or a tiny test before a large scheduler submission.
-5. If a frame fails, read `.sayukiclus/.../frame_XXXXXX/run.log`.
+5. If a frame fails, use `sayukiclus log <stage> <frame>` to read `run.log`.
 6. Use `status`, `retry`, and `collect` for project-stage recovery.

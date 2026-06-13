@@ -54,6 +54,8 @@ wrapper 和实现检查。
 | `collect` | 收集 scheduler 阶段 | stage 名 | 阶段输出 | 已提交的任务结束，需要 SayukiClus 汇总结果。 |
 | `status` | 显示项目或帧状态 | 项目/阶段 | 终端表格 | 想看阶段是否计划、排队、运行、已取消、失败或完成。 |
 | `stop` | 请求停止指定帧 | stage 名和帧列表 | 取消标记 | 某个排队或运行中的帧卡住，但不想重提交整个阶段。 |
+| `failed` | 列出失败帧 | stage 名 | 失败帧表格 | 只想拿到需要回炉的失败、已取消和失联帧。 |
+| `log` | 读取单帧日志 | stage 名和帧编号 | 日志路径和尾部内容 | 需要后端细节，但不想进入很深的工作目录。 |
 | `retry` | 重跑失败帧 | stage 名 | 追加后的阶段输出 | 有失败帧，需要按失败列表补跑。 |
 | `final` | 运行标准最终清理链 | 项目 | 最终 `cluster.xyz` | Gaussian 热化学和 ORCA 单点已完成，准备最终自由能排序。 |
 
@@ -89,6 +91,8 @@ sayukiclus go crest
 sayukiclus submit gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 sayukiclus stop gaussian-optfreq --frame 12
+sayukiclus failed gaussian-optfreq
+sayukiclus log gaussian-optfreq 12
 sayukiclus final --dry-run
 sayukiclus final
 ```
@@ -108,6 +112,8 @@ sayukiclus final
 | `status gaussian-optfreq` | `stage status gaussian-optfreq` |
 | `status --no-query` | 不调用队列命令（`squeue` 或 `qstat`）的项目状态总览 |
 | `stop gaussian-optfreq --frame 12` | `stage stop gaussian-optfreq --frame 12` |
+| `failed gaussian-optfreq` | `stage failed gaussian-optfreq` |
+| `log gaussian-optfreq 12` | `stage log gaussian-optfreq 12` |
 | `retry gaussian-optfreq` | `stage retry gaussian-optfreq --failed` |
 | `final --dry-run` | `stage dry-run final` |
 | `final` | `stage run final` |
@@ -177,6 +183,8 @@ sayukiclus stage collect gaussian-optfreq
 sayukiclus stage status gaussian-optfreq
 sayukiclus stage status gaussian-optfreq --no-query
 sayukiclus stage failed gaussian-optfreq
+sayukiclus stage log gaussian-optfreq 12
+sayukiclus stage log gaussian-optfreq 12 --lines 120
 sayukiclus stage stop gaussian-optfreq --frame 12
 sayukiclus stage retry gaussian-optfreq --failed
 sayukiclus stage archive gaussian-optfreq --force
@@ -196,6 +204,7 @@ sayukiclus stage run final
 | `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。 |
 | `status` | 对 `workflow` 且 `source = "run"` 的阶段读取 `[run].workdir`，先显示调度器、任务编号和队列状态，再显示全部帧状态，包括失败、已取消、失联、运行中和等待中。 |
 | `failed` | 先显示同样的调度器/任务摘要，再只显示失败、已取消和失联的帧任务，供重试规划使用。 |
+| `log` | 显示选定帧的工作目录、`run.log` 路径、帧状态和日志尾部内容。它是离线读取命令，不查询 Slurm/PBS。 |
 | `stop`, `cancel` | 在调度器支撑的 `run` 工作目录中为选定帧写入取消标记。 |
 | `retry --failed` | 读取失败帧并追加 `--frames ... --append --resume`；Slurm/PBS 阶段会重新提交这些失败帧，完成后再 `stage collect`。 |
 | `clean` | 预览或删除选定的帧工作目录。默认只选择失败、已取消和失联帧；真正删除前必须传入强制执行选项（`--force`）。 |
@@ -213,6 +222,8 @@ sayukiclus stage run final
 | --- | --- | --- |
 | `-p`, `--project <PATH>` | `sayuki.project.toml` | 项目索引文件；阶段配置相对项目文件所在目录执行。 |
 | `--no-query` | false | `status` 和 `failed` 使用；跳过 Slurm/PBS 队列命令，只读取本地状态文件。 |
+| `--lines <N>` | `80` | `log` 使用；最多显示 `run.log` 最后的 N 行。 |
+| `--path-only` | false | `log` 使用；只输出解析后的 `run.log` 路径，便于交给编辑器或站点工具。 |
 | `--failed` | false | `retry` 必须显式传入；表示从 stage workdir 的失败记录生成 frame 列表。 |
 | `--frame <N>` | 无 | `stop` 使用；请求停止一个从 1 开始编号的帧。 |
 | `--frames <LIST>` | 无 | `stop` 使用；请求停止多个从 1 开始编号的帧或范围，例如 `1,5,9-12`。 |
@@ -363,6 +374,7 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
 ```
 
 ```bash
@@ -403,6 +415,10 @@ RDKit 是 BSD-3-Clause 开源项目，但 SayukiClus 这条路径不会导入 RD
 （`chemical-acyl-hetero-bond`）、未被包含规则选中（`not-included-bond`）和
 被原子规则排除（`excluded-atom`）这类原因标签，方便正式后端大任务前审计自
 动启发式结果。
+需要把每个已接受帧的角度选择导出为表格时，使用角度表（`--angle-table`）。
+它会写出普通制表符分隔文件（TSV），包含帧编号、尝试编号、角度签名，以及每
+个一基扭转角标签对应的一列。角度表只是审计和外部作图/复用辅助，不改变转子
+识别、碰撞过滤或重复过滤规则。
 当所有自动候选都被拒绝，并且开启报告选项时，扭转生成命令（`gentor`）仍会先
 写出一个零帧诊断报告再返回错误。标准错误输出（stderr）还会按原因标签给出紧
 凑计数，通常足以判断应补充显式扭转角、改用简单转子模式（`--rotor-mode
@@ -437,6 +453,7 @@ simple`）、RDKit 风格模式（`--rotor-mode rdkit-like`）、RDKit 严格模
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选结构和已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速清理 generator 输出；若有意采样端基转动，可关闭或调松。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 碰撞过滤丢弃太多时增加。 |
 | `--report <PATH>` | 无 | 写入 seed、torsion、自动转子决策、尝试次数和接受角度。 | 正式可复现输入建议开启。 |
+| `--angle-table <PATH>`, `--angle-table-output` | 无 | 写入已接受帧的角度表（TSV），按帧编号、尝试编号、角度签名和一基扭转角标签记录。 | 需要审计、作图或在 SayukiClus 外复用确切角度选择时使用。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 torsion 列表和碰撞阈值。 |
 | `-q`, `--quiet` | false | 不打印摘要。 | 批处理脚本。 |
 
@@ -888,7 +905,9 @@ Gaussian 建议：
 
 - MP2 优化：`--gaussian-route "MP2/6-31G(d) Opt"`，通常保留 `--gaussian-chk`。
 - TDDFT 单点：route 写 TDDFT；如果需要特定激发态能量，用 `--energy-regex` 指定。
-- 优化失败：用 `sayukiclus inspect --failed` 找 frame，再看对应 `run.log`。
+- 优化失败：用 `sayukiclus failed <stage>` 找到帧编号，再用
+  `sayukiclus log <stage> <frame>` 查看后端日志；也可以继续使用低层
+  `inspect --failed`。
 
 ### MOPAC 选项
 

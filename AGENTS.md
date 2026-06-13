@@ -25,13 +25,13 @@ live under `docs/archive/`; the v0.4 alpha roadmap was archived as
 The current user-facing UX direction is production-command first and
 config-first underneath: present project directories and TOML files as the
 durable task state, but teach users the short production commands first:
-`new`, `check`, `plan`, `go`, `submit`, `collect`, `status`, `retry`, and
-`final`. Treat `project`, `stage`, `workflow`, `doctor`, `init`, `recipe`, and
-long CLI forms as lower-level building blocks for development, testing,
-debugging, wrappers, and custom automation. TOML field names are also part of
-the user interface; prefer readable user-facing aliases in new docs and
-generated templates while keeping older/internal keys compatible unless an
-explicit migration is planned.
+`new`, `check`, `plan`, `go`, `submit`, `collect`, `status`, `failed`, `log`,
+`retry`, and `final`. Treat `project`, `stage`, `workflow`, `doctor`,
+`init`, `recipe`, and long CLI forms as lower-level building blocks for
+development, testing, debugging, wrappers, and custom automation. TOML field
+names are also part of the user interface; prefer readable user-facing aliases
+in new docs and generated templates while keeping older/internal keys
+compatible unless an explicit migration is planned.
 
 ## Rust Module Layout
 
@@ -226,12 +226,16 @@ or compatibility intent.
 - `sayukiclus plan`: short dry-run review. In project mode it previews a stage
   via `stage dry-run`; in single-task mode it previews a TOML task via
   `workflow --config ... --dry-run`.
-- `sayukiclus go`, `submit`, `collect`, `status`, `retry`, and `final`: short
-  production aliases over `stage run`, `stage submit`, `stage collect`,
-  project/stage status, `stage retry --failed`, and the standard final
-  free-energy cleanup chain. Project `status` prints
+- `sayukiclus go`, `submit`, `collect`, `status`, `failed`, `log`, `retry`,
+  and `final`: short production aliases over `stage run`, `stage submit`,
+  `stage collect`, project/stage status, `stage failed`, `stage log`,
+  `stage retry --failed`, and the standard final free-energy cleanup chain.
+  Project `status` prints
   `STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT`; `--no-query` skips
-  Slurm/PBS queue commands and reads local SayukiClus state only.
+  Slurm/PBS queue commands and reads local SayukiClus state only. `failed`
+  lists failed/cancelled/lost frames for retry planning, and `log <stage>
+  <frame>` reads one frame's `run.log` path/tail offline without querying the
+  scheduler.
 - `sayukiclus init`: writes starter config-first task files. `--template`
   accepts `xtb`, `crest`, and `ase`; `-o/--output` selects the target path;
   existing files are not overwritten unless `--force` is passed; `--print`
@@ -350,7 +354,10 @@ or compatibility intent.
   central-bond element pairs such as `C-N` / `C-*`, and atom filters match
   central bonds that touch selected 1-based atoms/ranges. Gentor reports include
   `auto_rotor_decisions` entries so users can audit every accepted/rejected
-  automatic central bond and its reason label. Complex metal
+  automatic central bond and its reason label. `--angle-table` /
+  `[gentor].angle_table` writes a deterministic TSV of accepted frame indices,
+  attempts, signatures, and one-based torsion-angle columns for audit/export;
+  it must not affect rotor perception or acceptance rules. Complex metal
   coordination, complete SMARTS- or RDKit-level aromatic perception, and other
   rotor edge cases are future/optional rather than current release blockers.
 - `sayukiclus generate genmer`: first standalone Molclus `genmer`-like

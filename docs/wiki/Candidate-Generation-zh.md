@@ -66,6 +66,7 @@ angle_step = 60
 collision_min_distance = 0.75
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
 ```
 
 ```bash
@@ -103,6 +104,9 @@ sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
 
 报告是科学记录的一部分。它说明使用了哪些扭转角、尝试次数、多少候选因为碰撞
 或重复距离指纹被拒绝，以及每个帧对应的角度组合。
+可选角度表（TOML 中的 `angle_table`，或命令行的 `--angle-table`）会把已接受
+帧的角度选择写成制表符分隔文件（TSV）。它适合做图、比较种子集合，或把确切
+角度网格交给其他工具；它不是新的转子识别模式，也不会改变接受/拒绝规则。
 对于自动扭转角，自动转子决策（`auto_rotor_decisions`）小节还会记录启发式检查
 过的每个候选中心键、它是否被接受，以及没有被接受时的原因。若化学转子模式
 （`--rotor-mode chemical`）看起来过严，或包含/排除规则移除了意外的键，

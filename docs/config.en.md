@@ -111,7 +111,12 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
 ```
+
+`angle_table` is optional. It writes a TSV audit/export file for the accepted
+torsion angles and is equivalent to `--angle-table`; it does not affect which
+rotors are detected or which frames are accepted.
 
 Fragment assembly normally lives in `[genmer]`. Use arrays for fragments and
 copy counts so the task file stays readable:

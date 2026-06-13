@@ -52,12 +52,12 @@ Goal: reduce the amount of lower-level `stage ...` knowledge users need during
 normal project recovery, while keeping scheduler polling/stalled-frame
 detection out of this pass.
 
-- [ ] Add a top-level `failed <stage>` production alias for `stage failed`.
-- [ ] Add a top-level and stage-level `log <stage> <frame>` reader that prints
+- [x] Add a top-level `failed <stage>` production alias for `stage failed`.
+- [x] Add a top-level and stage-level `log <stage> <frame>` reader that prints
   the selected frame log path and a bounded tail of `run.log`.
-- [ ] Keep `log` offline: it must read project config and frame files only,
+- [x] Keep `log` offline: it must read project config and frame files only,
   without querying Slurm/PBS or inferring stalled jobs.
-- [ ] Update help, CLI reference, manual, troubleshooting, and Wiki sync output
+- [x] Update help, CLI reference, manual, troubleshooting, and Wiki sync output
   for the new production command surface.
 
 ## Active Phase G3: Lightweight Generator Ergonomics
@@ -65,11 +65,11 @@ detection out of this pass.
 Goal: make generated seed ensembles easier to audit without changing the
 accepted/rejected chemistry rules from alpha4.
 
-- [ ] Add an optional gentor angle-table output so users can inspect or reuse
+- [x] Add an optional gentor angle-table output so users can inspect or reuse
   the torsion angles selected for each generated frame.
-- [ ] Keep the angle table deterministic and keyed by one-based torsion labels
+- [x] Keep the angle table deterministic and keyed by one-based torsion labels
   and frame indices.
-- [ ] Document the feature as an audit/export helper, not as a new rotor
+- [x] Document the feature as an audit/export helper, not as a new rotor
   perception mode.
 
 ## Completed Phase U6: Project Status And Scheduler Job Visibility

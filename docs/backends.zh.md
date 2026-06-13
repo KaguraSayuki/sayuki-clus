@@ -164,5 +164,5 @@ Generic 捕获的能量默认是 Hartree，除非用 `energy_unit` 或 `--energy
 2. 运行 `sayukiclus plan <stage>`。
 3. 检查生成的原生输入模板。
 4. 大规模提交前先跑一个 frame 或小测试。
-5. frame 失败时读 `.sayukiclus/.../frame_XXXXXX/run.log`。
+5. 帧失败时用 `sayukiclus log <stage> <frame>` 读取 `run.log`。
 6. 项目阶段恢复用 `status`、`retry` 和 `collect`。

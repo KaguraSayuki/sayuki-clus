@@ -76,6 +76,8 @@ sayukiclus stop <stage> --frame 12
 
 ```bash
 sayukiclus status <stage>
+sayukiclus failed <stage>
+sayukiclus log <stage> <frame>
 sayukiclus retry <stage>
 sayukiclus collect <stage>
 ```
@@ -83,7 +85,8 @@ sayukiclus collect <stage>
 如果重试仍失败，检查具体帧：
 
 ```bash
-cat .sayukiclus/<stage-workdir>/frame_000001/run.log
+sayukiclus log <stage> <frame> --lines 120
+sayukiclus log <stage> <frame> --path-only
 ```
 
 常见原因：

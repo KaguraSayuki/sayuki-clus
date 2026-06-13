@@ -37,6 +37,8 @@ production commands operate that state:
 | `submit` | Hand a scheduler-backed stage to Slurm/PBS. |
 | `collect` | Gather scheduler results when external jobs finish. |
 | `stop` | Request cancellation for selected running or pending frames. |
+| `failed` | Show the failed, cancelled, and lost frames for one stage. |
+| `log` | Show the path and tail of one frame's backend log. |
 | `retry` | Recover only failed frames. |
 | `final` | Execute the standard free-energy cleanup chain. |
 

@@ -59,6 +59,8 @@ Production commands:
 | `collect` | Collect a scheduler-backed stage | stage name | stage outputs | Submitted jobs have finished and you want SayukiClus to gather results. |
 | `status` | Show project or frame job status | project/stage | terminal table | You need to see planned, queued, running, cancelled, failed, or completed stages. |
 | `stop` | Request frame cancellation | stage name plus frame list | cancel markers | A queued or running frame is stuck and should stop without resubmitting the whole stage. |
+| `failed` | List failed frames | stage name | failed-frame table | You need the retry set without reading the full status table. |
+| `log` | Read one frame log | stage name plus frame number | log path and tail | You need backend details without navigating deep work directories. |
 | `retry` | Retry failed frame jobs | stage name | appended stage output | A submitted or local run has failed frames that should be rerun. |
 | `final` | Run the standard final cleanup chain | project | final `cluster.xyz` | Gaussian thermochemistry and ORCA single points are ready for the final free-energy sorting chain. |
 
@@ -96,6 +98,8 @@ sayukiclus go crest
 sayukiclus submit gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 sayukiclus stop gaussian-optfreq --frame 12
+sayukiclus failed gaussian-optfreq
+sayukiclus log gaussian-optfreq 12
 sayukiclus final --dry-run
 sayukiclus final
 ```
@@ -115,6 +119,8 @@ sayukiclus final
 | `status gaussian-optfreq` | `stage status gaussian-optfreq` |
 | `status --no-query` | Project status overview without calling `squeue` or `qstat` |
 | `stop gaussian-optfreq --frame 12` | `stage stop gaussian-optfreq --frame 12` |
+| `failed gaussian-optfreq` | `stage failed gaussian-optfreq` |
+| `log gaussian-optfreq 12` | `stage log gaussian-optfreq 12` |
 | `retry gaussian-optfreq` | `stage retry gaussian-optfreq --failed` |
 | `final --dry-run` | `stage dry-run final` |
 | `final` | `stage run final` |
@@ -189,6 +195,8 @@ sayukiclus stage collect gaussian-optfreq
 sayukiclus stage status gaussian-optfreq
 sayukiclus stage status gaussian-optfreq --no-query
 sayukiclus stage failed gaussian-optfreq
+sayukiclus stage log gaussian-optfreq 12
+sayukiclus stage log gaussian-optfreq 12 --lines 120
 sayukiclus stage stop gaussian-optfreq --frame 12
 sayukiclus stage retry gaussian-optfreq --failed
 sayukiclus stage archive gaussian-optfreq --force
@@ -208,6 +216,7 @@ sayukiclus stage run final
 | `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. |
 | `status` | For a `workflow` stage with `source = "run"`, read `[run].workdir`, print scheduler/job/queue information, and show all frame status, including failed, cancelled, lost, running, and pending frames. |
 | `failed` | Print the same scheduler/job summary, then show only failed, cancelled, and lost frame jobs for retry planning. |
+| `log` | Print the selected frame work directory, `run.log` path, frame status, and a bounded tail of the log. It is offline and does not query Slurm/PBS. |
 | `stop`, `cancel` | Write cancellation markers for selected frames in a scheduler-backed `run` workdir. |
 | `retry --failed` | Read failed frames and add `--frames ... --append --resume`; Slurm/PBS stages resubmit those failed frames, then use `stage collect`. |
 | `clean` | Preview or remove selected frame work directories. By default it selects failed, cancelled, and lost frames and requires `--force` before deleting anything. |
@@ -225,6 +234,8 @@ Common options:
 | --- | --- | --- |
 | `-p`, `--project <PATH>` | `sayuki.project.toml` | Project index file; stages execute relative to the project file directory. |
 | `--no-query` | false | For `status` and `failed`, skip Slurm/PBS queue commands and read local status files only. |
+| `--lines <N>` | `80` | For `log`, print at most the last N lines of `run.log`. |
+| `--path-only` | false | For `log`, print only the resolved `run.log` path for piping into editors or site-specific tools. |
 | `--failed` | false | Required by `retry`; builds the frame list from failed records in the stage workdir. |
 | `--frame <N>` | none | For `stop`, request cancellation of one 1-based frame. |
 | `--frames <LIST>` | none | For `stop`, request cancellation of several 1-based frames or ranges, for example `1,5,9-12`. |
@@ -379,6 +390,7 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
 ```
 
 ```bash
@@ -423,6 +435,10 @@ as `ring-bond`, `rdkit-like-terminal-heavy-degree`,
 `rdkit-strict-amide-like`, `rdkit-strict-tert-butyl-cap`,
 `chemical-acyl-hetero-bond`, `not-included-bond`, and `excluded-atom` make the
 automatic heuristic auditable before a large backend run.
+Use `--angle-table` when you also want a plain TSV of accepted frame indices,
+attempt numbers, angle signatures, and one column per one-based torsion label.
+That table is an audit/export helper; it does not change rotor perception,
+collision filtering, or duplicate filtering.
 When all automatic candidates are rejected and `--report` is enabled,
 `gentor` still writes a zero-frame diagnostic report before returning an
 error. Standard error also includes a compact count by reason label, which is
@@ -460,6 +476,7 @@ prefiltering; reporting options make the result auditable.
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Enable for quick generator cleanup; disable or loosen if a terminal torsion is intentionally sampled. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase when collision filtering rejects too many frames. |
 | `--report <PATH>` | none | Write a generator report with seed, torsions, auto-rotor decisions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
+| `--angle-table <PATH>`, `--angle-table-output` | none | Write a TSV angle table for accepted frames, keyed by frame, attempt, signature, and one-based torsion labels. | Use when you want to audit, plot, or reuse the exact angle choices outside SayukiClus. |
 | `--dry-run` | false | Validate and plan without writing output. | Check torsion lists and collision settings. |
 | `-q`, `--quiet` | false | Suppress summary output. | Use in scripts. |
 
@@ -960,8 +977,9 @@ Suggested Gaussian scenarios:
 - TDDFT single point: use a TD route and set `--energy-regex` if you need a
   specific excited-state value rather than the SayukiClus Gaussian adapter's
   built-in total-energy patterns.
-- Failed optimizations: inspect `frame_*/run.log`; frames with `Error
-  termination` are failed and can be reviewed with `inspect --failed`.
+- Failed optimizations: use `sayukiclus log <stage> <frame>` for the backend
+  log; frames with `Error termination` are failed and can be reviewed with
+  `failed <stage>` or `inspect --failed`.
 
 ### MOPAC Options
 
