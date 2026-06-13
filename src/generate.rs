@@ -1494,6 +1494,7 @@ mod tests {
             input_path: input.clone(),
             output_path: output.clone(),
             report_path: Some(report.clone()),
+            angle_table_path: None,
             torsions: parse_torsion_spec("1-2-3-4").unwrap(),
             torsion_file_paths: Vec::new(),
             auto_torsions: false,
@@ -1594,6 +1595,7 @@ mod tests {
             max_attempts: Some(50),
             dry_run: false,
             report_path: None,
+            angle_table_path: None,
         };
         let result = run_gentor(&options).unwrap();
         assert!(result.auto_torsions);
