@@ -293,6 +293,16 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
                     "--assembly-table",
                 )?))
             }
+            "--rejection-audit"
+            | "--rejection-audit-output"
+            | "--reject-audit"
+            | "--reject-audit-output" => {
+                options.rejection_audit_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--rejection-audit",
+                )?))
+            }
             "--fragment-label"
             | "--fragment-labels"
             | "--fragment-symmetry-label"
@@ -1060,6 +1070,12 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                             path.display()
                         );
                     }
+                    if let Some(path) = &result.rejection_audit_path {
+                        println!(
+                            "Dry run only; rejection audit would write {}",
+                            path.display()
+                        );
+                    }
                     if result.report_path.is_some() {
                         print!("{}", genmer_report_text(&result));
                     }
@@ -1073,6 +1089,9 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                     }
                     if let Some(path) = result.assembly_table_path {
                         println!("Wrote assembly table {}", path.display());
+                    }
+                    if let Some(path) = result.rejection_audit_path {
+                        println!("Wrote rejection audit {}", path.display());
                     }
                 }
             }

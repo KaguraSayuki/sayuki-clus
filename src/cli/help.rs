@@ -283,6 +283,7 @@ pub(crate) fn print_genmer_help() {
             "      --dedup-mode <MODE>         Dedup fingerprint mode: distance, fragment, centroid, symmetry, or shape [default: distance]\n",
             "      --dedup-audit <PATH>        Write full duplicate-match audit TSV\n",
             "      --assembly-table <PATH>     Write TSV table of accepted assembly frames\n",
+            "      --rejection-audit <PATH>    Write TSV table of every rejected assembly attempt\n",
             "      --fragment-label <I:LABEL> Treat same-label fragment types as equivalent in fragment/centroid/symmetry/shape dedup\n",
             "      --acceptance-quota <KEY=N> Limit accepted frames for all, fragment:<I|LABEL>, or region:<I|LABEL>\n",
             "      --allow-partial             Write accepted genmer frames when max attempts are exhausted\n",

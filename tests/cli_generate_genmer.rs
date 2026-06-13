@@ -264,6 +264,8 @@ fn cli_generate_genmer_writes_diagnostic_report_on_strict_failure() {
             "genmer-report.txt",
             "--assembly-table",
             "assembly-table.tsv",
+            "--rejection-audit",
+            "rejection-audit.tsv",
         ])
         .output()
         .unwrap();
@@ -273,6 +275,7 @@ fn cli_generate_genmer_writes_diagnostic_report_on_strict_failure() {
     assert!(stderr.contains("rejected_distance_constraint=5"));
     assert!(stderr.contains("wrote diagnostic report genmer-report.txt"));
     assert!(stderr.contains("wrote assembly table assembly-table.tsv"));
+    assert!(stderr.contains("wrote rejection audit rejection-audit.tsv"));
     assert!(!dir.join("traj.xyz").exists());
 
     let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
@@ -286,6 +289,10 @@ fn cli_generate_genmer_writes_diagnostic_report_on_strict_failure() {
     assert!(report.contains("adaptive_attempt_hints:"));
     let table = fs::read_to_string(dir.join("assembly-table.tsv")).unwrap();
     assert_eq!(table, "frame\tattempt\tatom_count\n");
+    let rejection_audit = fs::read_to_string(dir.join("rejection-audit.tsv")).unwrap();
+    assert!(rejection_audit.starts_with("attempt\tcategory\treason\tdetail\n"));
+    assert_eq!(rejection_audit.lines().count(), 6);
+    assert!(rejection_audit.contains("1\tdistance_constraint\thost_guest_max_distance\t\n"));
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -296,7 +303,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     fs::write(dir.join("cl.xyz"), chlorine_xyz()).unwrap();
     fs::write(
         dir.join("genmer.toml"),
-        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 19\n\n[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\ncopies = [2, 1]\nhost_fragment = 2\nmin_radius = 2.0\nmax_radius = 2.0\nhost_guest_min_distance = 1.5\nhost_guest_max_distance = 2.5\nhost_guest_distance_windows = [\"0.5-1.0\", \"1.5-2.5\"]\nhost_guest_hosts = [2]\nhost_guest_guests = [1]\npair_min_distances = [\"1-2:1.5\"]\npair_max_distances = [\"1-2:2.5\"]\npair_centroid_min_distances = [\"1-2:1.5\"]\npair_centroid_max_distances = [\"1-2:2.5\"]\npair_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\npair_centroid_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\nbox_size = 6.0\nmin_distance = 0.1\ndedup_thresh = 0.001\ndedup_mode = \"fragment\"\ndedup_audit = \"duplicate-audit.tsv\"\nassembly_table = \"assembly-table.tsv\"\nfragment_labels = [\"1:guest\", \"2:host\"]\nhost_guest_regions = [\"0,0,0:0.0-10.0\"]\nhost_guest_region_labels = [\"1:pocket\"]\nhost_guest_region_requirements = [\"site:pocket=1\"]\nacceptance_quotas = [\"all=2\", \"region:1=2\"]\nallow_partial = true\nreport = \"genmer-report.txt\"\n",
+        "[generate]\noutput = \"traj.xyz\"\ncount = 2\nseed = 19\n\n[genmer]\nfragments = [\"h.xyz\", \"cl.xyz\"]\ncopies = [2, 1]\nhost_fragment = 2\nmin_radius = 2.0\nmax_radius = 2.0\nhost_guest_min_distance = 1.5\nhost_guest_max_distance = 2.5\nhost_guest_distance_windows = [\"0.5-1.0\", \"1.5-2.5\"]\nhost_guest_hosts = [2]\nhost_guest_guests = [1]\npair_min_distances = [\"1-2:1.5\"]\npair_max_distances = [\"1-2:2.5\"]\npair_centroid_min_distances = [\"1-2:1.5\"]\npair_centroid_max_distances = [\"1-2:2.5\"]\npair_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\npair_centroid_distance_windows = [\"1-2:0.5-1.0\", \"1-2:1.5-2.5\"]\nbox_size = 6.0\nmin_distance = 0.1\ndedup_thresh = 0.001\ndedup_mode = \"fragment\"\ndedup_audit = \"duplicate-audit.tsv\"\nassembly_table = \"assembly-table.tsv\"\nrejection_audit = \"rejection-audit.tsv\"\nfragment_labels = [\"1:guest\", \"2:host\"]\nhost_guest_regions = [\"0,0,0:0.0-10.0\"]\nhost_guest_region_labels = [\"1:pocket\"]\nhost_guest_region_requirements = [\"site:pocket=1\"]\nacceptance_quotas = [\"all=2\", \"region:1=2\"]\nallow_partial = true\nreport = \"genmer-report.txt\"\n",
     )
     .unwrap();
 
@@ -324,6 +331,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(stdout.contains("Pair centroid distance windows: 2"));
     assert!(stdout.contains("Wrote duplicate audit duplicate-audit.tsv"));
     assert!(stdout.contains("Wrote assembly table assembly-table.tsv"));
+    assert!(stdout.contains("Wrote rejection audit rejection-audit.tsv"));
 
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert_eq!(traj.matches("generator=genmer").count(), 2);
@@ -357,6 +365,7 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(report.contains("dedup_mode: fragment"));
     assert!(report.contains("dedup_audit: duplicate-audit.tsv"));
     assert!(report.contains("assembly_table: assembly-table.tsv"));
+    assert!(report.contains("rejection_audit: rejection-audit.tsv"));
     assert!(report.contains("fragment_labels: 1:guest,2:host"));
     assert!(report.contains("acceptance_quotas: all=2,region:1=2"));
     assert!(report.contains("allow_partial: true"));
@@ -390,6 +399,8 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(lines[1].ends_with("\t3"));
     assert!(lines[2].starts_with("2\t"));
     assert!(lines[2].ends_with("\t3"));
+    let rejection_audit = fs::read_to_string(dir.join("rejection-audit.tsv")).unwrap();
+    assert!(rejection_audit.starts_with("attempt\tcategory\treason\tdetail\n"));
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -797,6 +808,8 @@ fn cli_generate_genmer_reports_duplicate_match_audit() {
             "duplicate-audit.tsv",
             "--assembly-table",
             "assembly-table.tsv",
+            "--rejection-audit",
+            "rejection-audit.tsv",
             "-o",
             "traj.xyz",
         ])
@@ -806,6 +819,7 @@ fn cli_generate_genmer_reports_duplicate_match_audit() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Partial output: accepted 1 of 2 requested frame"));
     assert!(stdout.contains("Wrote assembly table assembly-table.tsv"));
+    assert!(stdout.contains("Wrote rejection audit rejection-audit.tsv"));
     let report = fs::read_to_string(dir.join("genmer-report.txt")).unwrap();
     assert!(report.contains("generation_summary:"));
     assert!(report
@@ -814,6 +828,7 @@ fn cli_generate_genmer_reports_duplicate_match_audit() {
     assert!(report.contains("rejected_geometry_duplicate: 2"));
     assert!(report.contains("dedup_duplicate_audit: showing 2 of 2"));
     assert!(report.contains("assembly_table: assembly-table.tsv"));
+    assert!(report.contains("rejection_audit: rejection-audit.tsv"));
     assert!(report.contains("dedup_duplicate_audit_limit: 20"));
     assert!(report.contains("duplicate_match_summary:"));
     assert!(
@@ -835,6 +850,11 @@ fn cli_generate_genmer_reports_duplicate_match_audit() {
     let table = fs::read_to_string(dir.join("assembly-table.tsv")).unwrap();
     assert_eq!(table.lines().collect::<Vec<_>>().len(), 2);
     assert!(table.starts_with("frame\tattempt\tatom_count\n1\t1\t1\n"));
+    let rejection_audit = fs::read_to_string(dir.join("rejection-audit.tsv")).unwrap();
+    assert!(rejection_audit.starts_with("attempt\tcategory\treason\tdetail\n"));
+    assert!(
+        rejection_audit.contains("2\tgeometry_duplicate\tdistance_fingerprint\taccepted_frame=1;")
+    );
 
     let _ = fs::remove_dir_all(dir);
 }

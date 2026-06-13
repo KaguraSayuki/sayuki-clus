@@ -173,6 +173,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let mut region_diagnostics = GenmerRegionDiagnostics::default();
     let mut rejection_diagnostics = GenmerRejectionDiagnostics::default();
     let mut duplicate_records = Vec::<GenmerDuplicateRecord>::new();
+    let mut rejection_records = Vec::<GenmerRejectionRecord>::new();
     let mut quota_counts = HashMap::<String, usize>::new();
     let mut attempts = 0usize;
 
@@ -185,6 +186,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             options.min_distance,
         ) {
             rejected_collisions += 1;
+            record_genmer_rejection(
+                &mut rejection_records,
+                attempts,
+                "collision",
+                "inter_fragment_min_distance",
+                Some(format!("min_distance={:.6}", options.min_distance)),
+            );
             continue;
         }
         if genmer_host_guest_constraints_active(options) {
@@ -192,6 +200,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             if let Some(reason) = genmer_host_guest_distance_reject(&candidate, options) {
                 region_diagnostics.record_host_guest_distance_reject(reason);
                 rejected_distance_constraints += 1;
+                record_genmer_rejection(
+                    &mut rejection_records,
+                    attempts,
+                    "distance_constraint",
+                    genmer_host_guest_distance_rejection_reason(reason),
+                    None,
+                );
                 continue;
             }
             region_diagnostics.host_guest_distance_passed += 1;
@@ -201,6 +216,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             if let Some(reason) = genmer_host_guest_centroid_distance_reject(&candidate, options) {
                 region_diagnostics.record_host_guest_centroid_reject(reason);
                 rejected_distance_constraints += 1;
+                record_genmer_rejection(
+                    &mut rejection_records,
+                    attempts,
+                    "distance_constraint",
+                    genmer_host_guest_centroid_rejection_reason(reason),
+                    None,
+                );
                 continue;
             }
             region_diagnostics.host_guest_centroid_passed += 1;
@@ -210,6 +232,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             if let Some(reason) = genmer_host_guest_region_reject(&candidate, options) {
                 region_diagnostics.record_host_guest_region_reject(reason);
                 rejected_distance_constraints += 1;
+                record_genmer_rejection(
+                    &mut rejection_records,
+                    attempts,
+                    "distance_constraint",
+                    genmer_host_guest_region_rejection_reason(reason),
+                    None,
+                );
                 continue;
             }
             region_diagnostics.host_guest_region_passed += 1;
@@ -217,17 +246,38 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         if let Some(reason) = genmer_pair_distance_reject(&candidate, options) {
             rejection_diagnostics.record_pair_distance_reject(reason);
             rejected_pair_distance_constraints += 1;
+            record_genmer_rejection(
+                &mut rejection_records,
+                attempts,
+                "pair_distance_constraint",
+                genmer_pair_distance_rejection_reason(reason),
+                None,
+            );
             continue;
         }
         if let Some(reason) = genmer_pair_centroid_distance_reject(&candidate, options) {
             rejection_diagnostics.record_pair_centroid_reject(reason);
             rejected_pair_centroid_distance_constraints += 1;
+            record_genmer_rejection(
+                &mut rejection_records,
+                attempts,
+                "pair_centroid_distance_constraint",
+                genmer_pair_centroid_rejection_reason(reason),
+                None,
+            );
             continue;
         }
         let quota_keys = genmer_acceptance_quota_keys(&candidate, options);
         if violates_genmer_acceptance_quotas(&quota_keys, &quota_counts, &options.acceptance_quotas)
         {
             rejected_quota_constraints += 1;
+            record_genmer_rejection(
+                &mut rejection_records,
+                attempts,
+                "quota_constraint",
+                "acceptance_quota",
+                Some(format!("keys={}", quota_keys.join(","))),
+            );
             continue;
         }
         let fingerprint = genmer_distance_fingerprint(&candidate, options);
@@ -236,6 +286,14 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
                 nearest_geometry_duplicate(&fingerprint, &accepted_fingerprints, threshold)
             {
                 rejected_geometry_duplicates += 1;
+                let duplicate_detail = format!(
+                    "accepted_frame={};rms_delta={:.6};threshold={:.6};mode={};fingerprint_len={}",
+                    duplicate.accepted_index + 1,
+                    duplicate.rms_delta,
+                    threshold,
+                    options.dedup_mode.as_str(),
+                    fingerprint.len()
+                );
                 record_genmer_duplicate(
                     &mut duplicate_records,
                     attempts,
@@ -243,6 +301,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
                     threshold,
                     options.dedup_mode,
                     fingerprint.len(),
+                );
+                record_genmer_rejection(
+                    &mut rejection_records,
+                    attempts,
+                    "geometry_duplicate",
+                    "distance_fingerprint",
+                    Some(duplicate_detail),
                 );
                 continue;
             }
@@ -292,6 +357,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             &region_diagnostics,
             &rejection_diagnostics,
             &duplicate_records,
+            &rejection_records,
         )?;
         return Err(SayukiError::new(format!(
             "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_quota_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; region_diagnostics={}; rejection_diagnostics={}; adaptive_hints={}{}",
@@ -321,6 +387,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         report_path: options.report_path.clone(),
         dedup_audit_path: options.dedup_audit_path.clone(),
         assembly_table_path: options.assembly_table_path.clone(),
+        rejection_audit_path: options.rejection_audit_path.clone(),
         placement_preset: options.placement_preset,
         requested_count: options.count,
         frame_count: frames_out.len(),
@@ -375,6 +442,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         fragments: fragment_records,
         records,
         duplicate_records,
+        rejection_records,
         dry_run: options.dry_run,
     };
 
@@ -395,6 +463,12 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         }
         if let Some(path) = &options.assembly_table_path {
             write_report(path, &genmer_assembly_table_tsv_text(&result.records))?;
+        }
+        if let Some(path) = &options.rejection_audit_path {
+            write_report(
+                path,
+                &genmer_rejection_audit_tsv_text(&result.rejection_records),
+            )?;
         }
     }
 
@@ -417,6 +491,7 @@ fn write_genmer_failure_report(
     region_diagnostics: &GenmerRegionDiagnostics,
     rejection_diagnostics: &GenmerRejectionDiagnostics,
     duplicate_records: &[GenmerDuplicateRecord],
+    rejection_records: &[GenmerRejectionRecord],
 ) -> Result<String> {
     // Failure reports must mirror the exact state that caused the command to
     // abort. Do not recompute diagnostics from output files here: in the
@@ -431,6 +506,7 @@ fn write_genmer_failure_report(
         report_path: options.report_path.clone(),
         dedup_audit_path: options.dedup_audit_path.clone(),
         assembly_table_path: options.assembly_table_path.clone(),
+        rejection_audit_path: options.rejection_audit_path.clone(),
         placement_preset: options.placement_preset,
         requested_count: options.count,
         frame_count: accepted_count,
@@ -489,6 +565,7 @@ fn write_genmer_failure_report(
         fragments: fragment_records.to_vec(),
         records: records.to_vec(),
         duplicate_records: duplicate_records.to_vec(),
+        rejection_records: rejection_records.to_vec(),
         dry_run: options.dry_run,
     };
     let mut suffix = String::new();
@@ -503,6 +580,10 @@ fn write_genmer_failure_report(
     if let Some(path) = &options.assembly_table_path {
         write_report(path, &genmer_assembly_table_tsv_text(records))?;
         suffix.push_str(&format!("; wrote assembly table {}", path.display()));
+    }
+    if let Some(path) = &options.rejection_audit_path {
+        write_report(path, &genmer_rejection_audit_tsv_text(rejection_records))?;
+        suffix.push_str(&format!("; wrote rejection audit {}", path.display()));
     }
     Ok(suffix)
 }
@@ -880,6 +961,14 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
                 .unwrap_or_else(|| "off".to_string())
         ),
         format!(
+            "rejection_audit: {}",
+            result
+                .rejection_audit_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
             "dedup_duplicate_audit: showing {} of {}",
             result
                 .duplicate_records
@@ -970,6 +1059,30 @@ fn genmer_assembly_table_tsv_text(records: &[GenmerFrameRecord]) -> String {
     }
     lines.push(String::new());
     lines.join("\n")
+}
+
+fn genmer_rejection_audit_tsv_text(records: &[GenmerRejectionRecord]) -> String {
+    // The aggregate counters and adaptive hints are intentionally compact, but
+    // strict placement jobs sometimes need the complete rejection trail to
+    // decide whether one constraint is impossible or merely too tight. This
+    // TSV is the lossless attempt-level stream; keep the human report bounded
+    // and put high-volume diagnostics here instead.
+    let mut lines = vec!["attempt\tcategory\treason\tdetail".to_string()];
+    for record in records {
+        lines.push(format!(
+            "{}\t{}\t{}\t{}",
+            record.attempt,
+            tsv_cell(&record.category),
+            tsv_cell(&record.reason),
+            record.detail.as_deref().map(tsv_cell).unwrap_or_default()
+        ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn tsv_cell(value: &str) -> String {
+    value.replace(['\t', '\n', '\r'], " ")
 }
 
 fn genmer_total_rejected(result: &GenmerResult) -> usize {
@@ -1139,6 +1252,73 @@ fn record_genmer_duplicate(
         mode,
         fingerprint_len,
     });
+}
+
+fn record_genmer_rejection(
+    records: &mut Vec<GenmerRejectionRecord>,
+    attempt: usize,
+    category: &str,
+    reason: &str,
+    detail: Option<String>,
+) {
+    records.push(GenmerRejectionRecord {
+        attempt,
+        category: category.to_string(),
+        reason: reason.to_string(),
+        detail,
+    });
+}
+
+fn genmer_host_guest_distance_rejection_reason(
+    reason: GenmerHostGuestDistanceReject,
+) -> &'static str {
+    match reason {
+        GenmerHostGuestDistanceReject::Minimum => "host_guest_min_distance",
+        GenmerHostGuestDistanceReject::Maximum => "host_guest_max_distance",
+        GenmerHostGuestDistanceReject::Window => "host_guest_distance_window",
+        GenmerHostGuestDistanceReject::RegionWindow => "host_guest_region_window",
+        GenmerHostGuestDistanceReject::RegionRequirement => "host_guest_region_requirement",
+    }
+}
+
+fn genmer_host_guest_centroid_rejection_reason(
+    reason: GenmerHostGuestDistanceReject,
+) -> &'static str {
+    match reason {
+        GenmerHostGuestDistanceReject::Minimum => "host_guest_centroid_min_distance",
+        GenmerHostGuestDistanceReject::Maximum => "host_guest_centroid_max_distance",
+        GenmerHostGuestDistanceReject::Window => "host_guest_centroid_distance_window",
+        GenmerHostGuestDistanceReject::RegionWindow => "host_guest_centroid_region_window",
+        GenmerHostGuestDistanceReject::RegionRequirement => {
+            "host_guest_centroid_region_requirement"
+        }
+    }
+}
+
+fn genmer_host_guest_region_rejection_reason(reason: GenmerHostGuestRegionReject) -> &'static str {
+    match reason {
+        GenmerHostGuestRegionReject::AxisMinProjection => "host_guest_axis_min_projection",
+        GenmerHostGuestRegionReject::AxisMaxProjection => "host_guest_axis_max_projection",
+        GenmerHostGuestRegionReject::AxisMinRadius => "host_guest_axis_min_radius",
+        GenmerHostGuestRegionReject::AxisMaxRadius => "host_guest_axis_max_radius",
+        GenmerHostGuestRegionReject::PlaneSide => "host_guest_plane_side",
+    }
+}
+
+fn genmer_pair_distance_rejection_reason(reason: GenmerPairDistanceReject) -> &'static str {
+    match reason {
+        GenmerPairDistanceReject::Minimum => "pair_min_distance",
+        GenmerPairDistanceReject::Maximum => "pair_max_distance",
+        GenmerPairDistanceReject::Window => "pair_distance_window",
+    }
+}
+
+fn genmer_pair_centroid_rejection_reason(reason: GenmerPairDistanceReject) -> &'static str {
+    match reason {
+        GenmerPairDistanceReject::Minimum => "pair_centroid_min_distance",
+        GenmerPairDistanceReject::Maximum => "pair_centroid_max_distance",
+        GenmerPairDistanceReject::Window => "pair_centroid_distance_window",
+    }
 }
 
 pub fn genmer_options_with_placement_preset(options: &GenmerOptions) -> Result<GenmerOptions> {

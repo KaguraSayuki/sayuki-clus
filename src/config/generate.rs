@@ -270,6 +270,19 @@ impl SayukiConfig {
         )? {
             options.assembly_table_path = Some(value);
         }
+        if let Some(value) = self.path(
+            "genmer",
+            &[
+                "rejection_audit",
+                "rejection_audit_output",
+                "rejection_audit_path",
+                "reject_audit",
+                "reject_audit_output",
+                "reject_audit_path",
+            ],
+        )? {
+            options.rejection_audit_path = Some(value);
+        }
         if let Some(fragment_paths) =
             self.string_list("genmer", &["fragments", "fragment", "frag"])?
         {

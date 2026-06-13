@@ -651,6 +651,10 @@ pub struct GenmerOptions {
     // report's `frames:` section rather than adding another placement control,
     // so scripts can inspect accepted assemblies without parsing prose.
     pub assembly_table_path: Option<PathBuf>,
+    // Optional full rejection audit output. This records the first rejection
+    // reason for each failed attempt in the same order as the placement loop;
+    // it is diagnostic state only and must not feed back into acceptance.
+    pub rejection_audit_path: Option<PathBuf>,
     pub placement_preset: Option<GenmerPlacementPreset>,
     pub count: usize,
     pub seed: u64,
@@ -703,6 +707,7 @@ impl Default for GenmerOptions {
             report_path: None,
             dedup_audit_path: None,
             assembly_table_path: None,
+            rejection_audit_path: None,
             placement_preset: None,
             count: 24,
             seed: 1,
@@ -771,6 +776,14 @@ pub struct GenmerDuplicateRecord {
     pub threshold: f64,
     pub mode: GenmerDedupMode,
     pub fingerprint_len: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct GenmerRejectionRecord {
+    pub attempt: usize,
+    pub category: String,
+    pub reason: String,
+    pub detail: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -884,6 +897,10 @@ pub struct GenmerResult {
     // Mirrors the accepted-frame TSV path for dry-run summaries and reports.
     // The records vector below is still the source of truth for table content.
     pub assembly_table_path: Option<PathBuf>,
+    // Mirrors the full rejection-audit TSV path. The rejection_records vector
+    // is intentionally independent from aggregate counters so reports can stay
+    // bounded while the TSV remains complete.
+    pub rejection_audit_path: Option<PathBuf>,
     pub placement_preset: Option<GenmerPlacementPreset>,
     pub requested_count: usize,
     pub frame_count: usize,
@@ -941,6 +958,7 @@ pub struct GenmerResult {
     // report applies its own display limit, so do not truncate this vector at
     // collection time.
     pub duplicate_records: Vec<GenmerDuplicateRecord>,
+    pub rejection_records: Vec<GenmerRejectionRecord>,
     pub dry_run: bool,
 }
 
@@ -1838,6 +1856,7 @@ mod tests {
             report_path: Some(report.clone()),
             dedup_audit_path: None,
             assembly_table_path: None,
+            rejection_audit_path: None,
             placement_preset: None,
             count: 3,
             seed: 17,
