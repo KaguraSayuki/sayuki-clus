@@ -2762,6 +2762,7 @@ pub(super) fn genmer_distance_fingerprint(
         ),
         GenmerDedupMode::Centroid => fragment_centroid_distance_fingerprint(candidate, options),
         GenmerDedupMode::Symmetry => fragment_symmetry_distance_fingerprint(candidate, options),
+        GenmerDedupMode::Shape => fragment_shape_distance_fingerprint(candidate, options),
     }
 }
 
@@ -3262,6 +3263,20 @@ fn atom_position(atom: &Atom) -> [f64; 3] {
     [atom.x, atom.y, atom.z]
 }
 
+fn atom_element_key(atom: &Atom) -> String {
+    atom.symbol.trim().to_ascii_uppercase()
+}
+
+fn atom_element_pair_key(left: &Atom, right: &Atom) -> (String, String) {
+    let left = atom_element_key(left);
+    let right = atom_element_key(right);
+    if left <= right {
+        (left, right)
+    } else {
+        (right, left)
+    }
+}
+
 fn local_atom_position(atom: &Atom, center: [f64; 3]) -> [f64; 3] {
     [atom.x - center[0], atom.y - center[1], atom.z - center[2]]
 }
@@ -3341,4 +3356,118 @@ fn fragment_centroid_distance_fingerprint(
         .into_iter()
         .map(|(_, distance)| distance)
         .collect()
+}
+
+fn fragment_shape_distance_fingerprint(
+    candidate: &GenmerCandidate,
+    options: &GenmerOptions,
+) -> Vec<f64> {
+    // `shape` is a deliberately lightweight middle ground between centroid
+    // topology and full graph isomorphism. It groups distances by user-facing
+    // fragment labels plus atom-element pairs, then sorts within each group.
+    // That makes simple atom-order and same-copy exchange irrelevant while
+    // still keeping heteroatom placement visible in the dedup fingerprint.
+    let label_ids = genmer_fragment_label_ids(
+        options,
+        candidate
+            .fragment_type_ids
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(0),
+    );
+    let instances = genmer_fragment_instances(candidate, &label_ids);
+    let site_matches = genmer_binding_site_matches(&instances, options);
+    let mut fingerprint = Vec::new();
+
+    let mut internal_records = HashMap::<(usize, (String, String)), Vec<f64>>::new();
+    for fragment in &instances {
+        for left in 0..fragment.atom_indices.len() {
+            for right in (left + 1)..fragment.atom_indices.len() {
+                let left_atom = &candidate.frame.atoms[fragment.atom_indices[left]];
+                let right_atom = &candidate.frame.atoms[fragment.atom_indices[right]];
+                internal_records
+                    .entry((
+                        fragment.label_id,
+                        atom_element_pair_key(left_atom, right_atom),
+                    ))
+                    .or_default()
+                    .push(distance(left_atom, right_atom));
+            }
+        }
+    }
+    extend_grouped_distances(&mut fingerprint, internal_records);
+
+    if !site_matches.is_empty() {
+        let mut site_records = HashMap::<(usize, usize, String), Vec<f64>>::new();
+        for fragment in &instances {
+            if let Some(site) = site_matches.get(&fragment.fragment_id) {
+                for atom_index in &fragment.atom_indices {
+                    let atom = &candidate.frame.atoms[*atom_index];
+                    site_records
+                        .entry((site.label_id, fragment.label_id, atom_element_key(atom)))
+                        .or_default()
+                        .push(point_distance(site.center, atom_position(atom)));
+                }
+            }
+        }
+        extend_grouped_distances(&mut fingerprint, site_records);
+    }
+
+    let mut pair_records =
+        HashMap::<(((usize, usize), (usize, usize)), (String, String)), Vec<f64>>::new();
+    for left in 0..instances.len() {
+        for right in (left + 1)..instances.len() {
+            let left_site = site_matches.get(&instances[left].fragment_id);
+            let right_site = site_matches.get(&instances[right].fragment_id);
+            let label_pair = genmer_symmetry_pair_key(
+                instances[left].label_id,
+                left_site,
+                instances[right].label_id,
+                right_site,
+            );
+            for left_atom in &instances[left].atom_indices {
+                for right_atom in &instances[right].atom_indices {
+                    let left_atom_ref = &candidate.frame.atoms[*left_atom];
+                    let right_atom_ref = &candidate.frame.atoms[*right_atom];
+                    let distance_value = match (left_site, right_site) {
+                        (Some(left_site), Some(right_site)) => point_distance(
+                            local_atom_position(left_atom_ref, left_site.center),
+                            local_atom_position(right_atom_ref, right_site.center),
+                        ),
+                        (None, None) => distance(left_atom_ref, right_atom_ref),
+                        _ => continue,
+                    };
+                    pair_records
+                        .entry((
+                            label_pair,
+                            atom_element_pair_key(left_atom_ref, right_atom_ref),
+                        ))
+                        .or_default()
+                        .push(distance_value);
+                }
+            }
+        }
+    }
+    extend_grouped_distances(&mut fingerprint, pair_records);
+
+    fingerprint
+}
+
+fn extend_grouped_distances<K>(fingerprint: &mut Vec<f64>, records: HashMap<K, Vec<f64>>)
+where
+    K: Ord,
+{
+    let mut records = records.into_iter().collect::<Vec<_>>();
+    for (_, distances) in &mut records {
+        distances.sort_by(f64::total_cmp);
+    }
+    records.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| cmp_f64_slice(&left.1, &right.1))
+    });
+    for (_, distances) in records {
+        fingerprint.extend(distances);
+    }
 }

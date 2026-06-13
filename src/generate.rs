@@ -753,6 +753,10 @@ pub enum GenmerDedupMode {
     Fragment,
     Centroid,
     Symmetry,
+    // Element-aware grouped-distance fingerprint for users who need more
+    // identity than centroid topology but do not want full graph isomorphism
+    // or an RDKit dependency in the Rust executable.
+    Shape,
 }
 
 impl GenmerDedupMode {
@@ -764,8 +768,10 @@ impl GenmerDedupMode {
             }
             "centroid" | "centroids" | "assembly" => Ok(Self::Centroid),
             "symmetry" | "symmetric" | "symmetry-aware" | "symmetry_aware" => Ok(Self::Symmetry),
+            "shape" | "element-shape" | "element_shape" | "typed-shape" | "typed_shape"
+            | "graph-like" | "graph_like" => Ok(Self::Shape),
             other => Err(SayukiError::new(format!(
-                "genmer dedup mode expects distance, fragment, centroid, or symmetry, got {}",
+                "genmer dedup mode expects distance, fragment, centroid, symmetry, or shape, got {}",
                 other
             ))),
         }
@@ -777,6 +783,7 @@ impl GenmerDedupMode {
             Self::Fragment => "fragment",
             Self::Centroid => "centroid",
             Self::Symmetry => "symmetry",
+            Self::Shape => "shape",
         }
     }
 }
@@ -3338,6 +3345,76 @@ mod tests {
         assert_ne!(
             genmer_distance_fingerprint(&vertical, &symmetry_options),
             genmer_distance_fingerprint(&horizontal, &symmetry_options)
+        );
+    }
+
+    #[test]
+    fn genmer_shape_dedup_is_element_aware_without_atom_order_sensitivity() {
+        let base = GenmerCandidate {
+            frame: Frame {
+                atoms: vec![
+                    Atom {
+                        symbol: "C".to_string(),
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "Cl".to_string(),
+                        x: 4.0,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "Br".to_string(),
+                        x: 6.0,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                ],
+                comment: String::new(),
+                source_index: 0,
+                energy_hartree: None,
+                charge: None,
+                multiplicity: None,
+                metadata: HashMap::new(),
+            },
+            fragment_ids: vec![1, 2, 2],
+            fragment_type_ids: vec![1, 2, 2],
+        };
+        let mut atom_order_swapped = base.clone();
+        atom_order_swapped.frame.atoms.swap(1, 2);
+        let mut element_positions_swapped = base.clone();
+        element_positions_swapped.frame.atoms[1].symbol = "Br".to_string();
+        element_positions_swapped.frame.atoms[2].symbol = "Cl".to_string();
+
+        let symmetry_options = GenmerOptions {
+            dedup_mode: GenmerDedupMode::Symmetry,
+            ..GenmerOptions::default()
+        };
+        let shape_options = GenmerOptions {
+            dedup_mode: GenmerDedupMode::Shape,
+            ..GenmerOptions::default()
+        };
+
+        assert_eq!(
+            genmer_distance_fingerprint(&base, &symmetry_options),
+            genmer_distance_fingerprint(&element_positions_swapped, &symmetry_options)
+        );
+        assert_eq!(
+            genmer_distance_fingerprint(&base, &shape_options),
+            genmer_distance_fingerprint(&atom_order_swapped, &shape_options)
+        );
+        assert_ne!(
+            genmer_distance_fingerprint(&base, &shape_options),
+            genmer_distance_fingerprint(&element_positions_swapped, &shape_options)
+        );
+        assert_eq!(
+            GenmerDedupMode::parse("element-shape").unwrap(),
+            GenmerDedupMode::Shape
         );
     }
 

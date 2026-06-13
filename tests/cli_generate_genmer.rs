@@ -690,6 +690,53 @@ fn cli_generate_genmer_accepts_symmetry_dedup_mode() {
 }
 
 #[test]
+fn cli_generate_genmer_accepts_shape_dedup_mode() {
+    let dir = temp_dir("cli-generate-genmer-shape-dedup");
+    fs::write(dir.join("host.xyz"), hydrogen_xyz()).unwrap();
+    fs::write(
+        dir.join("guest.xyz"),
+        "2\n0 1\nCl 0.0 0.0 0.0\nBr 1.8 0.0 0.0\n",
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args([
+            "seed",
+            "assemble",
+            "--fragment",
+            "host.xyz",
+            "--fragment",
+            "guest.xyz",
+            "--dedup-mode",
+            "shape",
+            "--dedup-thresh",
+            "0.001",
+            "--fragment-label",
+            "1:site,2:guest",
+            "--min-distance",
+            "0.0",
+            "--count",
+            "1",
+            "--seed",
+            "37",
+            "-o",
+            "traj.xyz",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dedup mode: shape"));
+    assert!(stdout.contains("Fragment labels: 2"));
+    let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
+    assert!(traj.contains("genmer_dedup_mode=shape"));
+    assert!(traj.contains("genmer_fragment_labels='1:site,2:guest'"));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_generate_genmer_keeps_fixed_fragment_in_place() {
     let dir = temp_dir("cli-generate-genmer-fixed-host");
     fs::write(dir.join("host.xyz"), fixed_host_xyz()).unwrap();
