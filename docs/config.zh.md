@@ -149,12 +149,16 @@ host_guest_region_labels = ["1:pocket", "2:pocket"]
 host_guest_region_requirements = ["site:pocket=1"]
 fragment_labels = ["2:guest", "3:guest"]
 dedup_mode = "symmetry"
+dedup_quantize = 0.01
 allow_partial = true
 ```
 
 如果杂原子在等价片段内的位置应当影响重复过滤，可使用形状去重模式
 （`dedup_mode = "shape"`）。形状模式仍是原生分组距离近似，不是完整图同构或
 SMARTS 匹配。
+只有在希望把重复比较变粗时，才设置去重量化步长（`dedup_quantize`）。该字段
+不会改变所选去重模式的分组方式，只会把最终指纹距离按指定埃步长取整；默认关
+闭。
 设置报告路径（`report`）后，片段装配报告会先写出生成摘要
 （`generation_summary`），让严格任务在详细计数之前先显示请求帧数、接受帧数、
 尝试次数、总拒绝次数、接受率和主导拒绝类别。重复拒绝还会写入有上限的重复匹

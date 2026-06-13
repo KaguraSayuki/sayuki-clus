@@ -554,6 +554,14 @@ graph matcher: element-pair labels influence the fingerprint, but aromaticity,
 formal charge, bond orders, implicit hydrogens, and full SMARTS symmetry are
 outside the native core.
 
+If duplicate filtering still misses near-identical assemblies because tiny
+coordinate differences survive the selected fingerprint, set
+`dedup_quantize = 0.01` or use `--dedup-quantize 0.01`. Quantization rounds the
+final fingerprint distances after the selected mode has already done its
+grouping, so it does not change what `fragment`, `centroid`, `symmetry`, or
+`shape` mean. Keep it off for maximum numerical detail, and use a small
+Angstrom step only when you intentionally want a coarser duplicate prefilter.
+
 Host/guest region controls are coarse geometric constraints. They are useful
 when the user knows that a guest should be near a pocket, outside a host core,
 inside a shell, along an axis, or on one side of an approximate plane. They are
@@ -584,6 +592,10 @@ active threshold, the dedup mode, and the fingerprint length. If the RMS delta
 is barely below the threshold, loosen `dedup_thresh`; if every duplicate looks
 chemically distinct but shares the current fingerprint, switch to a more
 specific mode such as `fragment`, `symmetry`, or `shape`.
+When duplicate RMS deltas are just above the threshold because of tiny placement
+noise, keep the mode and threshold but add `dedup_quantize` to round the final
+fingerprint distances before comparison. The report and generated XYZ comments
+record the selected quantization step for provenance.
 If strict constraints reject every attempt and `--report` is set, `genmer`
 still writes a diagnostic report before failing. Use that report to see the
 same counters and adaptive hints you would get after a successful or partial

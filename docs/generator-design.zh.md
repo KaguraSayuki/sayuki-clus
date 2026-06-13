@@ -178,6 +178,9 @@ sayukiclus generate gentor \
 - [x] 第一版形状去重模式（`--dedup-mode shape`）：按 fragment/site label 和
   元素对分组原子距离签名，忽略简单原子顺序和同种 copy 交换，同时保留杂原子位
   置差异。它仍是轻量近似，不是完整图同构或 SMARTS 对称性感知。
+- [x] 第一版去重量化步长（`--dedup-quantize` / `[genmer].dedup_quantize`）：
+  在所选去重模式已经构建并排序最终指纹后，再把距离按指定埃步长取整；这是数值
+  容差层，不是新的化学感知或图同构模式。
 - [x] 第一版重复匹配审计：片段装配报告中写出有上限的
   `duplicate_matches`，记录 rejected attempt、matched accepted frame、RMS
   delta、threshold、mode 和 fingerprint length，帮助判断阈值过严还是指纹模式过粗。

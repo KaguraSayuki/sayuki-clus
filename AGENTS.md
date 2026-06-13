@@ -383,7 +383,10 @@ or compatibility intent.
   fragment/site labels and element pairs so simple atom-order or same-copy
   exchange is ignored while heteroatom placement remains visible; it is still a
   native grouped-distance approximation, not full graph isomorphism or SMARTS
-  symmetry perception.
+  symmetry perception. `--dedup-quantize` / `[genmer].dedup_quantize` optionally
+  rounds the final duplicate fingerprint distances after the chosen mode has
+  already built and sorted its vector; keep it as a numerical tolerance layer,
+  not as a new chemistry perception mode.
   `--fixed-fragment` keeps one 1-based fragment type fixed in its input
   coordinates, and `--fixed-fragments` keeps multiple single-copy fragment
   types fixed while placing the remaining fragments around the combined

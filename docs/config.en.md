@@ -156,12 +156,16 @@ host_guest_region_labels = ["1:pocket", "2:pocket"]
 host_guest_region_requirements = ["site:pocket=1"]
 fragment_labels = ["2:guest", "3:guest"]
 dedup_mode = "symmetry"
+dedup_quantize = 0.01
 allow_partial = true
 ```
 
 Use `dedup_mode = "shape"` when element placement inside otherwise equivalent
 fragments should affect duplicate filtering. `shape` is still a native
 grouped-distance approximation, not full graph-isomorphism or SMARTS matching.
+Use `dedup_quantize` only when you want to coarsen duplicate comparison after
+the chosen mode has already built its fingerprint; it rounds final fingerprint
+distances to the selected Angstrom step and is off by default.
 When `report` is set, `genmer` starts with `generation_summary` so strict jobs
 show requested frames, accepted frames, attempts, total rejections, acceptance
 rate, and dominant rejection categories before the detailed counters. Duplicate
