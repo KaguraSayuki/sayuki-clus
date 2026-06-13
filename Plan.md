@@ -86,7 +86,7 @@ and whether the dedup threshold or mode is the control they should adjust.
     not create enormous reports.
   - [x] Include the same diagnostics in failure reports when duplicate
     rejection contributes to a no-output or partial-output failure.
-- [ ] Update manual, CLI/config reference, Wiki sources, and AGENTS to explain
+- [x] Update manual, CLI/config reference, Wiki sources, and AGENTS to explain
   how to read duplicate diagnostics and when to loosen `dedup_thresh` or change
   `dedup_mode`.
 

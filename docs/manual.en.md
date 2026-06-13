@@ -561,6 +561,13 @@ dominant rejection source: collision, host/guest distance, pair window, quota,
 or duplicate filtering. This is why `--allow-partial` exists: for difficult
 region constraints, a non-empty partial output can be more useful than losing
 all accepted seeds.
+When duplicate filtering rejects candidates, the report adds
+`dedup_duplicate_audit` and a bounded `duplicate_matches` table. Each row shows
+the rejected attempt, the nearest accepted frame, the fingerprint RMS delta,
+the active threshold, the dedup mode, and the fingerprint length. If the RMS
+delta is barely below the threshold, loosen `dedup_thresh`; if every duplicate
+looks chemically distinct but shares the current fingerprint, switch to a more
+specific mode such as `fragment`, `symmetry`, or `shape`.
 If strict constraints reject every attempt and `--report` is set, `genmer`
 still writes a diagnostic report before failing. Use that report to see the
 same counters and adaptive hints you would get after a successful or partial

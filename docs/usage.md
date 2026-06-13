@@ -112,6 +112,9 @@ should still matter, and `--dedup-mode shape` adds element-pair grouping to keep
 heteroatom placement distinct without importing RDKit.
 Genmer reports and failed-attempt errors include first rejection diagnostics
 for host/guest, pair min/max/window, quota, collision, and duplicate filters.
+When duplicate filtering dominates, inspect the `duplicate_matches` section:
+it shows the rejected attempt, matched accepted frame, RMS delta, threshold,
+mode, and fingerprint length for the first duplicate examples.
 
 ## isostat
 

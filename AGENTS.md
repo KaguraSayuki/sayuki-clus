@@ -400,7 +400,11 @@ or compatibility intent.
   constraints exhaust max attempts before reaching `--count`.
   Genmer reports and failed-attempt errors include first rejection diagnostics
   for host/guest, pair min/max/window, quota, duplicate, and collision filters,
-  plus adaptive attempt hints when one rejection source dominates.
+  plus adaptive attempt hints when one rejection source dominates. Duplicate
+  rejection reports include a bounded `duplicate_matches` audit with the
+  rejected attempt, nearest accepted frame, fingerprint RMS delta, threshold,
+  mode, and fingerprint length; keep this bounded so strict jobs do not produce
+  enormous reports.
   `--host-guest-min-distance` / `--host-guest-max-distance` constrain each
   guest copy's nearest atom-atom distance to any fixed host, and
   `--host-guest-distance-window` allows discrete host-contact shells.

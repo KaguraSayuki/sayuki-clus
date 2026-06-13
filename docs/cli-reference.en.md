@@ -560,6 +560,11 @@ and pair nearest/centroid min/max/window rejection reasons. Reports and failed
 attempt errors also include adaptive attempt hints such as increasing attempts,
 loosening distance windows, relaxing quotas, or changing deduplication settings
 when one rejection source dominates.
+For duplicate filtering, reports include `dedup_duplicate_audit` plus a bounded
+`duplicate_matches` table. Rows show `attempt`, `accepted_frame`, `rms_delta`,
+`threshold`, `mode`, and `fingerprint_len`, so users can see whether candidates
+are narrowly under the threshold or are collapsing because the selected
+fingerprint mode is too coarse.
 If no requested frames can be accepted and `--report` is set, `genmer` still
 writes a diagnostic report before returning an error. The report has zero
 accepted frames but preserves the rejection counters, preset/default expansion,
