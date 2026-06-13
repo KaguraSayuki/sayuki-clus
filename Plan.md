@@ -8,7 +8,7 @@ This file is the current decision source for active development after
 
 ## Current Goal
 
-Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, G8 `gentor` rotor-audit TSV export, G9 `gentor` rotor-summary work, G10 `genmer` report summarization, G11 `genmer` accepted-assembly TSV export, and G12 `genmer` rejection-audit TSV export are complete. The next active generator task should keep improving auditability or seed quality without adding RDKit or Python as a Rust runtime dependency and without requiring unavailable MAPLE/PBS validation.
+Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, G8 `gentor` rotor-audit TSV export, G9 `gentor` rotor-summary work, G10 `genmer` report summarization, G11 `genmer` accepted-assembly TSV export, and G12 `genmer` rejection-audit TSV export are complete. The active G13 task adds optional native `genmer` fingerprint quantization so users can make duplicate filtering less sensitive to tiny coordinate noise without adding RDKit or Python as a Rust runtime dependency and without requiring unavailable MAPLE/PBS validation.
 
 ## Development Rules
 
@@ -117,6 +117,17 @@ Goal: export a deterministic TSV row for every rejected `genmer` placement attem
 - [x] Write the TSV on success, partial-output paths, and diagnostic failures; dry runs only report where the file would be written.
 - [x] Keep duplicate-specific details compatible with the existing duplicate audit rather than replacing it.
 - [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Active Phase G13: Genmer Dedup Fingerprint Quantization
+
+Goal: add a controlled native way to make `genmer` duplicate filtering tolerate tiny floating-point and placement-noise differences while preserving the existing default behavior.
+
+- [ ] Add an optional `--dedup-quantize <A>` CLI control and `[genmer].dedup_quantize = A` config key.
+- [ ] Keep the default as exact existing fingerprints; only quantize distances when the user explicitly sets a positive finite step size.
+- [ ] Apply quantization after mode-specific fingerprint construction so `distance`, `fragment`, `centroid`, `symmetry`, and `shape` keep their current grouping semantics.
+- [ ] Write the selected quantization step into reports and generated XYZ comments for provenance.
+- [ ] Add focused tests for CLI/config parsing, report/comment provenance, invalid values, and the helper that rounds fingerprint distances.
+- [ ] Update manual, CLI/config reference notes, Wiki sources, and AGENTS.
 
 ## Completed Phase G7: Genmer Duplicate Summary Readability
 
