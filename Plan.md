@@ -72,7 +72,25 @@ accepted/rejected chemistry rules from alpha4.
 - [x] Document the feature as an audit/export helper, not as a new rotor
   perception mode.
 
-## Active Phase G4: SMARTS/RDKit Bridge And Stronger Genmer Dedup
+## Active Phase G5: Genmer Dedup Diagnostics
+
+Goal: make `genmer` duplicate rejection auditable enough that users can tell
+which accepted seed a rejected candidate matched, how close the fingerprint was,
+and whether the dedup threshold or mode is the control they should adjust.
+
+- [ ] Add a bounded duplicate-match audit to `genmer` reports.
+  - [ ] Record rejected attempt number, nearest accepted frame, RMS fingerprint
+    delta, threshold, mode, and fingerprint length for geometry duplicate
+    rejections.
+  - [ ] Keep the audit bounded so strict jobs with many duplicate attempts do
+    not create enormous reports.
+  - [ ] Include the same diagnostics in failure reports when duplicate
+    rejection contributes to a no-output or partial-output failure.
+- [ ] Update manual, CLI/config reference, Wiki sources, and AGENTS to explain
+  how to read duplicate diagnostics and when to loosen `dedup_thresh` or change
+  `dedup_mode`.
+
+## Completed Phase G4: SMARTS/RDKit Bridge And Stronger Genmer Dedup
 
 Goal: improve generator seed quality and auditability while keeping SayukiClus
 portable. RDKit/SMARTS support remains an optional preparation bridge; the Rust
