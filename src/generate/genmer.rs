@@ -314,7 +314,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         }
         let output_index = frames_out.len() + 1;
         let mut frame = candidate.frame;
-        frame.comment = genmer_comment(output_index, options, &loaded, &frame);
+        frame.comment = genmer_comment(output_index, attempts, options, &loaded, &frame);
         accepted_fingerprints.push(fingerprint);
         record_genmer_acceptance_quota_keys(
             &quota_keys,
@@ -2973,6 +2973,7 @@ fn genmer_multiplicity(fragments: &[LoadedGenmerFragment]) -> Option<i32> {
 
 fn genmer_comment(
     index: usize,
+    attempt: usize,
     options: &GenmerOptions,
     fragments: &[LoadedGenmerFragment],
     frame: &Frame,
@@ -3204,9 +3205,10 @@ fn genmer_comment(
         )
     };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} genmer_attempt={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
+        attempt,
         options.seed,
         fragment_summary,
         fragments.len(),

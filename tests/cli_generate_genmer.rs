@@ -402,6 +402,10 @@ fn cli_generate_genmer_loads_config_fragment_arrays() {
     assert!(lines[1].ends_with("\t3"));
     assert!(lines[2].starts_with("2\t"));
     assert!(lines[2].ends_with("\t3"));
+    let first_attempt = lines[1].split('\t').nth(1).unwrap();
+    let second_attempt = lines[2].split('\t').nth(1).unwrap();
+    assert!(traj.contains(&format!("genmer_index=1 genmer_attempt={}", first_attempt)));
+    assert!(traj.contains(&format!("genmer_index=2 genmer_attempt={}", second_attempt)));
     let rejection_audit = fs::read_to_string(dir.join("rejection-audit.tsv")).unwrap();
     assert!(rejection_audit.starts_with("attempt\tcategory\treason\tdetail\n"));
     let _ = fs::remove_dir_all(dir);
