@@ -335,6 +335,7 @@ fn slurm_pool_script(root: &Path, options: &RunOptions, frame_indices: &[usize])
         "export SAYUKICLUS_CPUS_PER_TASK={}\n",
         cpus_per_worker
     ));
+    out.push_str("export SAYUKICLUS_POOL_BIND=${SAYUKICLUS_POOL_BIND:-split}\n");
     out.push_str("exec \"$SAYUKICLUS_BIN\" run-pool --workdir \"$ROOT\"\n");
     Ok(out)
 }
@@ -435,6 +436,7 @@ fn pbs_pool_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -
         "export SAYUKICLUS_CPUS_PER_TASK={}\n",
         cpus_per_worker
     ));
+    out.push_str("export SAYUKICLUS_POOL_BIND=${SAYUKICLUS_POOL_BIND:-split}\n");
     out.push_str("exec \"$SAYUKICLUS_BIN\" run-pool --workdir \"$ROOT\"\n");
     Ok(out)
 }
@@ -606,6 +608,7 @@ mod tests {
         assert!(script.contains("#SBATCH --cpus-per-task=12"));
         assert!(script.contains("SAYUKICLUS_POOL_WORKERS=3"));
         assert!(script.contains("SAYUKICLUS_CPUS_PER_TASK=4"));
+        assert!(script.contains("SAYUKICLUS_POOL_BIND=${SAYUKICLUS_POOL_BIND:-split}"));
         assert!(script.contains("run-pool --workdir"));
     }
 
@@ -624,6 +627,7 @@ mod tests {
         assert!(script.contains("#PBS -l ncpus=16"));
         assert!(script.contains("SAYUKICLUS_POOL_WORKERS=2"));
         assert!(script.contains("SAYUKICLUS_CPUS_PER_TASK=8"));
+        assert!(script.contains("SAYUKICLUS_POOL_BIND=${SAYUKICLUS_POOL_BIND:-split}"));
         assert!(script.contains("run-pool --workdir"));
     }
 }

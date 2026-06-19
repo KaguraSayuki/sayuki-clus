@@ -641,6 +641,31 @@ mod tests {
     }
 
     #[test]
+    fn resources_jobs_becomes_scheduler_array_throttle_for_scheduler_arrays() {
+        let cfg = parse_config(
+            r#"
+            [resources]
+            jobs = 2
+            cores_per_job = 24
+
+            [run]
+            backend = "orca"
+
+            [scheduler]
+            kind = "slurm"
+            "#,
+        )
+        .unwrap();
+
+        let mut run = RunOptions::default();
+        cfg.apply_run(&mut run).unwrap();
+        assert_eq!(run.jobs, 2);
+        assert_eq!(run.orca_pal, Some(24));
+        assert_eq!(run.scheduler_cpus_per_task, Some(24));
+        assert_eq!(run.scheduler_array_throttle, Some(2));
+    }
+
+    #[test]
     fn resources_section_rejects_conflicting_legacy_parallel_keys() {
         let cfg = parse_config(
             r#"

@@ -69,8 +69,8 @@ impl SayukiConfig {
             options.uhf = Some(value);
         }
 
-        resources::apply_to_run(self, options)?;
         self.apply_scheduler(options)?;
+        resources::apply_to_run(self, options)?;
         self.apply_xtb(options)?;
         self.apply_orca(options)?;
         self.apply_gaussian(options)?;

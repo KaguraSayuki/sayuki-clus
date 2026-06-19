@@ -1580,6 +1580,257 @@ fn pool_worker_count_from_env() -> usize {
         .unwrap_or(1)
 }
 
+fn pool_usize_env(name: &str) -> Option<usize> {
+    std::env::var(name)
+        .ok()
+        .and_then(|raw| raw.trim().parse::<usize>().ok())
+        .filter(|value| *value > 0)
+}
+
+fn pool_bind_enabled() -> bool {
+    matches!(
+        std::env::var("SAYUKICLUS_POOL_BIND")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
+        "split" | "core" | "cores" | "affinity"
+    )
+}
+
+fn parse_cpu_list(raw: &str) -> Vec<usize> {
+    let mut cpus = Vec::new();
+    for token in raw
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+    {
+        if let Some((start, end)) = token.split_once('-') {
+            let Ok(start) = start.trim().parse::<usize>() else {
+                continue;
+            };
+            let Ok(end) = end.trim().parse::<usize>() else {
+                continue;
+            };
+            if start <= end {
+                cpus.extend(start..=end);
+            }
+        } else if let Ok(cpu) = token.parse::<usize>() {
+            cpus.push(cpu);
+        }
+    }
+    cpus.sort_unstable();
+    cpus.dedup();
+    cpus
+}
+
+fn format_cpu_list(cpus: &[usize]) -> String {
+    if cpus.is_empty() {
+        return String::new();
+    }
+    let mut sorted = cpus.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut parts = Vec::new();
+    let mut start = sorted[0];
+    let mut end = sorted[0];
+    for value in sorted.into_iter().skip(1) {
+        if value == end + 1 {
+            end = value;
+            continue;
+        }
+        if start == end {
+            parts.push(start.to_string());
+        } else {
+            parts.push(format!("{}-{}", start, end));
+        }
+        start = value;
+        end = value;
+    }
+    if start == end {
+        parts.push(start.to_string());
+    } else {
+        parts.push(format!("{}-{}", start, end));
+    }
+    parts.join(",")
+}
+
+fn allowed_cpus_from_status_text(text: &str) -> Option<Vec<usize>> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("Cpus_allowed_list:"))
+        .map(|raw| parse_cpu_list(raw.trim()))
+        .filter(|cpus| !cpus.is_empty())
+}
+
+fn current_allowed_cpus() -> Option<Vec<usize>> {
+    if let Ok(raw) = std::env::var("SAYUKICLUS_POOL_ALLOWED_CPUS") {
+        let cpus = parse_cpu_list(&raw);
+        if !cpus.is_empty() {
+            return Some(cpus);
+        }
+    }
+    fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|text| allowed_cpus_from_status_text(&text))
+}
+
+fn split_pool_cpus(
+    allowed: &[usize],
+    worker_count: usize,
+    cpus_per_worker: usize,
+    total_scheduler_cpus: usize,
+) -> Vec<Vec<usize>> {
+    if worker_count == 0 || allowed.is_empty() {
+        return Vec::new();
+    }
+    let mut allowed = allowed.to_vec();
+    allowed.sort_unstable();
+    allowed.dedup();
+    let cpus_per_worker = cpus_per_worker.max(1);
+    let total_scheduler_cpus = total_scheduler_cpus.max(worker_count * cpus_per_worker);
+    if total_scheduler_cpus > 0 && allowed.len() % total_scheduler_cpus == 0 {
+        let sibling_blocks = allowed.len() / total_scheduler_cpus;
+        let mut chunks = Vec::with_capacity(worker_count);
+        for worker in 0..worker_count {
+            let start = worker * cpus_per_worker;
+            let end = start + cpus_per_worker;
+            if end > total_scheduler_cpus {
+                break;
+            }
+            let mut chunk = Vec::with_capacity(cpus_per_worker * sibling_blocks);
+            for block in 0..sibling_blocks {
+                let offset = block * total_scheduler_cpus;
+                chunk.extend_from_slice(&allowed[offset + start..offset + end]);
+            }
+            chunk.sort_unstable();
+            chunks.push(chunk);
+        }
+        if chunks.len() == worker_count {
+            return chunks;
+        }
+    }
+
+    let chunk_size = (allowed.len() / worker_count).max(1);
+    (0..worker_count)
+        .map(|worker| {
+            let start = worker * chunk_size;
+            let end = if worker + 1 == worker_count {
+                allowed.len()
+            } else {
+                ((worker + 1) * chunk_size).min(allowed.len())
+            };
+            allowed.get(start..end).unwrap_or(&[]).to_vec()
+        })
+        .collect()
+}
+
+fn pool_worker_cpu_lists(
+    worker_count: usize,
+    first_frame_dir: &Path,
+) -> Result<Option<Vec<String>>> {
+    if !pool_bind_enabled() {
+        return Ok(None);
+    }
+    let cpus_per_worker = pool_usize_env("SAYUKICLUS_CPUS_PER_TASK").unwrap_or_else(|| {
+        read_worker_spec(first_frame_dir.join(WORKER_SPEC_NAME))
+            .map(|spec| spec.cpus_per_task.max(1))
+            .unwrap_or(1)
+    });
+    let total_scheduler_cpus =
+        pool_usize_env("SAYUKICLUS_POOL_TOTAL_CPUS").unwrap_or(worker_count * cpus_per_worker);
+    let Some(allowed) = current_allowed_cpus() else {
+        return Err(SayukiError::new(
+            "SAYUKICLUS_POOL_BIND=split needs /proc/self/status or SAYUKICLUS_POOL_ALLOWED_CPUS",
+        ));
+    };
+    let chunks = split_pool_cpus(
+        &allowed,
+        worker_count,
+        cpus_per_worker,
+        total_scheduler_cpus,
+    );
+    if chunks.iter().any(|chunk| chunk.is_empty()) {
+        return Err(SayukiError::new(
+            "could not split scheduler CPU affinity among pool workers",
+        ));
+    }
+    Ok(Some(
+        chunks
+            .into_iter()
+            .map(|chunk| format_cpu_list(&chunk))
+            .collect(),
+    ))
+}
+
+fn ensure_taskset_available() -> Result<()> {
+    let available = Command::new("taskset")
+        .arg("--help")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if !available {
+        return Err(SayukiError::new(
+            "SAYUKICLUS_POOL_BIND=split requires the Linux taskset command",
+        ));
+    }
+    Ok(())
+}
+
+fn frame_run_from_worker_status(frame_dir: &Path, status: i32) -> Result<FrameRun> {
+    let spec = read_worker_spec(frame_dir.join(WORKER_SPEC_NAME))?;
+    let result_path = frame_dir.join(&spec.result_xyz);
+    Ok(FrameRun {
+        index: spec.index,
+        workdir: frame_dir.to_path_buf(),
+        command: spec.command,
+        status,
+        result_xyz: result_path.exists().then_some(result_path),
+        reused: false,
+        charge: spec.charge,
+        multiplicity: spec.multiplicity,
+        uhf: spec.uhf,
+    })
+}
+
+fn run_worker_with_affinity(frame_dir: &Path, cpu_list: &str) -> Result<FrameRun> {
+    let exe = std::env::current_exe()?;
+    let status = Command::new("taskset")
+        .arg("-c")
+        .arg(cpu_list)
+        .arg(exe)
+        .arg("run-worker")
+        .arg("--frame-dir")
+        .arg(frame_dir)
+        .status()?;
+    let status_path = frame_dir.join("status.json");
+    if let Ok(text) = fs::read_to_string(&status_path) {
+        if let Some(run) = manifest::parse_frame_run_json(&text)? {
+            return Ok(run);
+        }
+    }
+    let code = status.code().unwrap_or(1);
+    let run = frame_run_from_worker_status(frame_dir, code)?;
+    append_log(
+        &frame_dir.join("run.log"),
+        &format!(
+            "SayukiClus: pool taskset launcher exited with status {} for CPU list {}.\n",
+            code, cpu_list
+        ),
+    )?;
+    write_frame_status(status_path, &run)?;
+    Ok(run)
+}
+
+fn run_pool_frame(frame_dir: &Path, cpu_list: Option<&str>) -> Result<FrameRun> {
+    if let Some(cpu_list) = cpu_list {
+        run_worker_with_affinity(frame_dir, cpu_list)
+    } else {
+        run_worker_inner(frame_dir)
+    }
+}
+
 pub fn run_pool(root: impl AsRef<Path>) -> Result<Vec<FrameRun>> {
     let root = root.as_ref().to_path_buf();
     let frame_dirs = prepared_frame_dirs(&root)?
@@ -1599,10 +1850,17 @@ pub fn run_pool(root: impl AsRef<Path>) -> Result<Vec<FrameRun>> {
     // budget through the worker spec; the pool only controls how many such
     // budgets are active inside the already allocated cgroup/cpuset.
     let worker_count = pool_worker_count_from_env().min(frame_dirs.len()).max(1);
+    let cpu_lists = pool_worker_cpu_lists(worker_count, &frame_dirs[0])?;
+    if cpu_lists.is_some() {
+        ensure_taskset_available()?;
+    }
     let queue = Arc::new(Mutex::new(VecDeque::from(frame_dirs)));
     let mut handles = Vec::with_capacity(worker_count);
-    for _ in 0..worker_count {
+    for worker_index in 0..worker_count {
         let queue = Arc::clone(&queue);
+        let cpu_list = cpu_lists
+            .as_ref()
+            .and_then(|items| items.get(worker_index).cloned());
         handles.push(thread::spawn(move || {
             let mut runs = Vec::new();
             loop {
@@ -1610,7 +1868,7 @@ pub fn run_pool(root: impl AsRef<Path>) -> Result<Vec<FrameRun>> {
                 let Some(frame_dir) = next else {
                     break;
                 };
-                match run_worker_inner(&frame_dir) {
+                match run_pool_frame(&frame_dir, cpu_list.as_deref()) {
                     Ok(run) => runs.push(run),
                     Err(_) => {
                         if let Ok(text) = fs::read_to_string(frame_dir.join("status.json")) {
@@ -1697,6 +1955,7 @@ pub fn run_batch_detailed(options: &RunOptions) -> Result<RunBatchResult> {
     }
 
     fs::create_dir_all(&root)?;
+    ensure_local_parallel_safe(&options)?;
     let energy_regex = options
         .energy_regex
         .as_deref()
@@ -1738,6 +1997,21 @@ pub fn run_batch(options: &RunOptions) -> Result<Vec<FrameRun>> {
     Ok(run_batch_detailed(options)?.runs)
 }
 
+fn inside_scheduler_allocation() -> bool {
+    std::env::var_os("SLURM_JOB_ID").is_some()
+        || std::env::var_os("SLURM_JOBID").is_some()
+        || std::env::var_os("PBS_JOBID").is_some()
+}
+
+fn ensure_local_parallel_safe(options: &RunOptions) -> Result<()> {
+    if options.backend == RunBackend::Orca && options.jobs > 1 && inside_scheduler_allocation() {
+        return Err(SayukiError::new(
+            "refusing local ORCA --jobs > 1 inside a scheduler allocation; submit scheduler array tasks instead so Slurm/PBS assigns a separate cpuset to each ORCA frame",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1757,6 +2031,24 @@ mod tests {
         assert!(parse_frame_list("5-3").is_err());
         assert!(parse_frame_list("abc").is_err());
         assert!(parse_frame_list("").is_err());
+    }
+
+    #[test]
+    fn pool_cpu_split_preserves_hyperthread_sibling_blocks() {
+        let cpus = parse_cpu_list("0-47,96-143");
+        let chunks = split_pool_cpus(&cpus, 2, 24, 48);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(format_cpu_list(&chunks[0]), "0-23,96-119");
+        assert_eq!(format_cpu_list(&chunks[1]), "24-47,120-143");
+    }
+
+    #[test]
+    fn pool_cpu_split_handles_single_thread_cpu_ranges() {
+        let cpus = parse_cpu_list("0-47");
+        let chunks = split_pool_cpus(&cpus, 2, 24, 48);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(format_cpu_list(&chunks[0]), "0-23");
+        assert_eq!(format_cpu_list(&chunks[1]), "24-47");
     }
 
     #[test]
