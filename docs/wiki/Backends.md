@@ -65,9 +65,17 @@ User-facing controls:
 - `[sample].input`
 - `[sample].collect`
 - `[crest].runtype`
+- `[crest].mtd_routes` for CREST `-nmtd`, plus `[crest].threads_per_route` for total `-T` derivation
 - `[crest].input` for CREST TOML passthrough
 - `[crest].cinp` for external constraints
 - `[resources]` and `[resources.crest]`
+
+`[resources.crest].cores_per_job` is the total `-T` value. When `mtd_routes`
+is set, SayukiClus also passes `-nmtd <routes>` to CREST. When
+`threads_per_route` is set, SayukiClus validates or derives the total `-T` and
+exports `SAYUKICLUS_CREST_*` environment variables. CREST does not expose a
+separate per-MTD thread flag, so per-route CPU binding remains an internal CREST
+and scheduler behavior.
 
 Validate unusual CREST constraint blocks on the target CREST build. CREST
 parsing behavior can differ by version.

@@ -153,6 +153,10 @@ fn cli_workflow_sample_config_dry_run_prints_plan_without_side_effects() {
             "--config",
             config.to_str().unwrap(),
             "--threads",
+            "10",
+            "--crest-mtd-routes",
+            "2",
+            "--crest-threads-per-route",
             "5",
             "--collect",
             "both",
@@ -164,7 +168,11 @@ fn cli_workflow_sample_config_dry_run_prints_plan_without_side_effects() {
     assert!(stdout.contains("Dry run: CREST sampling"));
     assert!(stdout.contains("Workflow source: sample"));
     assert!(stdout.contains("COLLECT both"));
-    assert!(stdout.contains("-T 5"));
+    assert!(stdout.contains("-T 10"));
+    assert!(stdout.contains("-nmtd 2"));
+    assert!(stdout.contains("SAYUKICLUS_CREST_MTD_ROUTES=2"));
+    assert!(stdout.contains("SAYUKICLUS_CREST_THREADS_PER_ROUTE=5"));
+    assert!(stdout.contains("SAYUKICLUS_CREST_TOTAL_THREADS=10"));
     assert!(stdout.contains(&format!("isostat would read {}", sampled.display())));
     assert!(!workdir.exists());
     assert!(!sampled.exists());

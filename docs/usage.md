@@ -342,6 +342,9 @@ collect = "conformers"
 [crest]
 bin = "crest"
 runtype = "v3"
+# Optional CREST MTD layout; mtd_routes is passed as -nmtd.
+# mtd_routes = 1
+# threads_per_route = 8
 args = "--gfn2 --gbsa h2o"
 
 [ase_sample]

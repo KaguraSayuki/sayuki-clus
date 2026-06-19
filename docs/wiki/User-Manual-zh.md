@@ -701,6 +701,12 @@ CREST 通过 `sample` 暴露，不是 `run` 后端。它负责构象或转子生
 关键设计点是：CREST 创建构象集，SayukiClus 把这个构象集规范成后续阶段能读的
 文件。
 
+CREST 的总 CPU 预算通过 `[resources.crest].cores_per_job` 或 `--threads` 传成
+`-T`。如果要指定 MTD 条数，在 `[crest]` 写 `mtd_routes`，SayukiClus 会给 CREST
+传 `-nmtd <routes>`。如果还写了 `threads_per_route`，SayukiClus 会按
+`mtd_routes * threads_per_route` 校验或推导总 `-T`。CREST 没有独立的“每条 MTD
+几线程”公开参数，所以这里控制的是总线程预算，不是严格的每条 route 绑核。
+
 ### 5.3. Gaussian 和 ORCA
 
 Gaussian 和 ORCA 是标准生产量子化学后端。在标准路线中，Gaussian 提供 opt/freq

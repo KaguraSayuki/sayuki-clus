@@ -54,9 +54,16 @@ CREST，收集 `crest_conformers.xyz`、`crest_rotamers.xyz` 或两者。
 - `[sample].input`
 - `[sample].collect`
 - `[crest].runtype`
+- `[crest].mtd_routes` 用于 CREST `-nmtd`，`[crest].threads_per_route` 用于推导总 `-T`
 - `[crest].input` 用于 CREST TOML passthrough
 - `[crest].cinp` 用于外部约束
 - `[resources]` 和 `[resources.crest]`
+
+`[resources.crest].cores_per_job` 是总 `-T`。设置 `mtd_routes` 时，SayukiClus
+会额外给 CREST 传 `-nmtd <routes>`；设置 `threads_per_route` 时，SayukiClus
+会校验或推导总 `-T`，并导出 `SAYUKICLUS_CREST_*` 环境变量。CREST 没有独立的
+“每条 MTD 几线程”公开参数，所以每条 route 的实际绑核仍由 CREST 内部调度和
+Slurm 分配共同决定。
 
 特殊 CREST constraint block 要在目标 CREST build 上验证；不同版本解析行为可能
 不同。

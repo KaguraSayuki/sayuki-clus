@@ -569,6 +569,18 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                     "--crest-runtype",
                 )?)?)
             }
+            "--crest-mtd-routes" | "--crest-routes" => {
+                sample_options.crest_mtd_routes = Some(parse_usize(
+                    &parse_value(args, &mut index, "--crest-mtd-routes")?,
+                    "--crest-mtd-routes",
+                )?)
+            }
+            "--crest-threads-per-route" | "--crest-cores-per-route" | "--crest-cpus-per-route" => {
+                sample_options.crest_threads_per_route = Some(parse_usize(
+                    &parse_value(args, &mut index, "--crest-threads-per-route")?,
+                    "--crest-threads-per-route",
+                )?)
+            }
             "--crest-args" => {
                 sample_options.crest_args = parse_value(args, &mut index, "--crest-args")?
             }

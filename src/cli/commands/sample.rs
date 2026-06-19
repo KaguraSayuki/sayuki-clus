@@ -93,6 +93,18 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
                     "--crest-runtype",
                 )?)?)
             }
+            "--crest-mtd-routes" | "--crest-routes" => {
+                options.crest_mtd_routes = Some(parse_usize(
+                    &parse_value(args, &mut index, "--crest-mtd-routes")?,
+                    "--crest-mtd-routes",
+                )?)
+            }
+            "--crest-threads-per-route" | "--crest-cores-per-route" | "--crest-cpus-per-route" => {
+                options.crest_threads_per_route = Some(parse_usize(
+                    &parse_value(args, &mut index, "--crest-threads-per-route")?,
+                    "--crest-threads-per-route",
+                )?)
+            }
             "--crest-args" => options.crest_args = parse_value(args, &mut index, "--crest-args")?,
             "--ase-python" | "--ase-python-bin" => {
                 options.ase_python = parse_value(args, &mut index, "--ase-python")?

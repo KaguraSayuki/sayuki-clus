@@ -251,6 +251,27 @@ Backend-native keys such as Gaussian `%NProcShared` or ORCA `%pal` remain
 advanced compatibility controls. If both resource layers conflict, SayukiClus
 reports a config error instead of silently guessing.
 
+For CREST, `[resources.crest].cores_per_job` is the total thread budget passed
+as CREST `-T`. To control the iMTD-GC MTD count and derive the total thread
+budget from "routes x threads per route", put the layout under `[crest]`:
+
+```toml
+[resources.crest]
+cores_per_job = 96
+
+[crest]
+mtd_routes = 12
+threads_per_route = 8
+```
+
+SayukiClus validates `mtd_routes * threads_per_route == cores_per_job`, or
+derives the missing value when two of the three are present. `mtd_routes` is
+passed to CREST as `-nmtd`; `threads_per_route` has no independent native CREST
+flag, so SayukiClus only uses it to derive total `-T` and exposes the layout
+through `SAYUKICLUS_CREST_*` environment variables. Scheduler allocation still
+comes from `[resources]`/Slurm, and CREST still decides how to distribute the
+total thread budget internally.
+
 ## Scheduler
 
 Use local mode for laptop checks and small jobs:

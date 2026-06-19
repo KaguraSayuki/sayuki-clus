@@ -243,6 +243,25 @@ walltime = "12:00:00"
 原生键仍作为高级兼容控制存在。如果两层资源冲突，SayukiClus 会报配置错误，而不
 是静默猜测。
 
+对 CREST，`[resources.crest].cores_per_job` 是传给 CREST `-T` 的总线程预算。
+如果要控制 iMTD-GC 的 MTD 条数，并让 SayukiClus 从“条数 x 每条线程数”推导总
+线程数，可在 `[crest]` 中写：
+
+```toml
+[resources.crest]
+cores_per_job = 96
+
+[crest]
+mtd_routes = 12
+threads_per_route = 8
+```
+
+SayukiClus 会校验 `mtd_routes * threads_per_route == cores_per_job`，或在只给出
+其中两项时推导第三项。`mtd_routes` 会作为 CREST `-nmtd` 传入；`threads_per_route`
+没有对应的 CREST 原生独立参数，只用于推导总 `-T` 并和 `mtd_routes` 一起导出为
+`SAYUKICLUS_CREST_*` 环境变量。调度器申请仍由 `[resources]`/Slurm 控制，CREST
+内部仍会按自己的逻辑分配总线程。
+
 ## Scheduler
 
 笔记本检查和小任务用 local：

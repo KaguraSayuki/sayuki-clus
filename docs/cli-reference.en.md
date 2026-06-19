@@ -1129,6 +1129,8 @@ temporary sampling controls.
 | `--crest-wall-potential <NAME>` | `logfermi` | Potential name written in `$wall`. | `logfermi` is the practical default for confinement. |
 | `--crest-cma` | false | Add `$cma` so the structure is shifted/aligned around the origin before wall evaluation. | Helpful because xTB wall potentials are origin-centered. |
 | `--crest-runtype <TYPE>` | CREST internal default | Accepted values: `v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`. SayukiClus omits this flag when unset. | Select the CREST workflow explicitly. |
+| `--crest-mtd-routes <N>`, `--crest-routes` | none | Set the CREST MTD route count; SayukiClus passes this as `-nmtd <N>` and validates it against `--threads`/`threads_per_route`. | Use for layouts such as 12 MTD routes. |
+| `--crest-threads-per-route <N>`, `--crest-cores-per-route`, `--crest-cpus-per-route` | none | Intended thread count per MTD route; with the route count it can derive total `-T`, but CREST still owns internal thread distribution. | For example, 12 routes x 8 threads gives total `-T 96`. |
 | `--crest-args <ARGS>` | empty | Append raw CREST args last. | Use for CREST options not modeled yet. |
 | `--ase-python <COMMAND>` | `python3` | Python/shell command for `--engine ase-md`. | Use a virtualenv or MLFF environment. |
 | `--ase-script <PATH>` | required for `ase-md` | User ASE sampling script copied into the workdir. | Generate conformers with MD, random distortions, MLFF, or custom heuristics. |
@@ -1151,6 +1153,14 @@ temporary sampling controls.
 | `--resume` | false | Reuse existing collected sample output in `--workdir`. | Continue after interrupted sampling. |
 | `--keepdir` | false | Pass `--keepdir` to CREST. | Keep CREST internal directories for debugging. |
 | `-q`, `--quiet` | false | Suppress status output. | Use in scripts. |
+
+`mtd_routes` and `threads_per_route` can also be set under `[crest]`.
+SayukiClus passes `mtd_routes` as CREST `-nmtd`, validates the product,
+derives the total `-T` when needed, and prefixes the command with
+`SAYUKICLUS_CREST_MTD_ROUTES`, `SAYUKICLUS_CREST_THREADS_PER_ROUTE`, and
+`SAYUKICLUS_CREST_TOTAL_THREADS`. CREST has no separate per-MTD thread flag, so
+`threads_per_route` is a total-budget derivation rather than strict route
+binding.
 
 ASE-MD sample scripts receive:
 

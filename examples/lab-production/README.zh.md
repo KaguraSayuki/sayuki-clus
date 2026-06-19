@@ -45,7 +45,9 @@ final-isostat`。如果你想先审核收尾链，用 `sayukiclus stage dry-run 
 
 如果你已经在交互式计算节点上运行 CREST，`crest` 步会直接占用当前节点；如果要通过
 Slurm 包一层，可以用 `srun -c 96 bash run-fast.sh crest` 或把 `[crest].bin`
-改成站点 wrapper。
+改成站点 wrapper。模板里的 `[crest].mtd_routes = 12` 会传给 CREST `-nmtd 12`；
+`threads_per_route = 8` 用于校验/推导总 `-T 96`。CREST 没有独立的每条 MTD
+绑核参数，实际线程分配仍由 CREST 内部逻辑和 Slurm 请求共同决定。
 
 注意事项：
 
@@ -60,9 +62,9 @@ Slurm 包一层，可以用 `srun -c 96 bash run-fast.sh crest` 或把 `[crest].
 - CREST 阶段的 `chrg/uhf` 放在 `templates/crest-imtd-gc-100c.toml`，不要同时在
   `[sample]` 里写 `charge/uhf`，否则命令行参数会覆盖 CREST TOML。
 - `00-crest-100c.toml` 里的 `-mdlen 10000` 是按“采样长度 10000 ps”写的占位项；
-  sayuki 当前 CREST 3.0.2 帮助中参数名为 `-mdlen/-len`。如果你们本机脚本使用
-  “24 条 MTD、每条 MTD 8 核”这类更细分配，请把对应 flag 放在 `[crest].args`
-  或站点 wrapper 中。
+  sayuki 当前 CREST 3.0.2 帮助中参数名为 `-mdlen/-len`。如果你们本机脚本需要
+  更细的 CREST flag，继续放在 `[crest].args` 或站点 wrapper 中；SayukiClus
+  已建模 `mtd_routes -> -nmtd` 和总 `-T` 推导。
 - 当前默认 Gaussian 模板是多巴胺/轻元素版本。若体系含第四周期及以后元素，
   再把 Gaussian route 改为 `PBE0/GenECP ...`，并在 GenECP basis/ECP 区只写
   实际出现的第四周期及以后元素使用 `SDD`；1-3 周期元素仍放在 `6-31G(d,p)`

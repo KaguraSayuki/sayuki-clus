@@ -212,6 +212,8 @@ pub struct SampleOptions {
     pub crest_wall_potential: String,
     pub crest_cma: bool,
     pub crest_runtype: Option<CrestRuntype>,
+    pub crest_mtd_routes: Option<usize>,
+    pub crest_threads_per_route: Option<usize>,
     pub ase_python: String,
     pub ase_setup: String,
     pub ase_sample_setup: String,
@@ -257,6 +259,8 @@ impl Default for SampleOptions {
             crest_wall_potential: "logfermi".to_string(),
             crest_cma: false,
             crest_runtype: None,
+            crest_mtd_routes: None,
+            crest_threads_per_route: None,
             ase_python: "python3".to_string(),
             ase_setup: String::new(),
             ase_sample_setup: String::new(),
@@ -380,6 +384,25 @@ fn push_value(command: &mut String, flag: &str, value: impl ToString) {
     push_flag(command, flag);
     command.push(' ');
     command.push_str(&value.to_string());
+}
+
+fn shell_word(raw: &str) -> String {
+    if raw.chars().all(|ch| {
+        ch.is_ascii_alphanumeric()
+            || matches!(ch, '_' | '-' | '.' | '/' | ':' | '+' | '=' | ',' | '@')
+    }) {
+        return raw.to_string();
+    }
+    format!("'{}'", raw.replace('\'', "'\\''"))
+}
+
+fn push_env(command: &mut String, key: &str, value: impl ToString) {
+    if !command.is_empty() {
+        command.push(' ');
+    }
+    command.push_str(key);
+    command.push('=');
+    command.push_str(&shell_word(&value.to_string()));
 }
 
 fn normalize_crest_atom_list(raw: &str, label: &str) -> Result<String> {
@@ -542,6 +565,72 @@ fn generated_crest_cinp_text(options: &SampleOptions) -> Result<Option<String>> 
     Ok(Some(blocks.join("\n\n") + "\n"))
 }
 
+fn resolved_crest_mtd_layout(
+    options: &SampleOptions,
+) -> Result<(Option<usize>, Option<usize>, Option<usize>)> {
+    let routes = options.crest_mtd_routes;
+    let per_route = options.crest_threads_per_route;
+    let total = options.threads;
+
+    if matches!(routes, Some(0)) {
+        return Err(SayukiError::new(
+            "CREST mtd_routes must be positive when provided",
+        ));
+    }
+    if matches!(per_route, Some(0)) {
+        return Err(SayukiError::new(
+            "CREST threads_per_route must be positive when provided",
+        ));
+    }
+
+    match (routes, per_route, total) {
+        (Some(routes), Some(per_route), Some(total)) => {
+            let expected = routes.checked_mul(per_route).ok_or_else(|| {
+                SayukiError::new("CREST mtd_routes * threads_per_route overflows usize")
+            })?;
+            if expected != total {
+                return Err(SayukiError::new(format!(
+                    "CREST mtd_routes ({}) * threads_per_route ({}) = {}, but total threads is {}",
+                    routes, per_route, expected, total
+                )));
+            }
+            Ok((Some(routes), Some(per_route), Some(total)))
+        }
+        (Some(routes), Some(per_route), None) => {
+            let total = routes.checked_mul(per_route).ok_or_else(|| {
+                SayukiError::new("CREST mtd_routes * threads_per_route overflows usize")
+            })?;
+            Ok((Some(routes), Some(per_route), Some(total)))
+        }
+        (Some(routes), None, Some(total)) => {
+            if total % routes != 0 {
+                return Err(SayukiError::new(format!(
+                    "CREST total threads ({}) must be divisible by mtd_routes ({})",
+                    total, routes
+                )));
+            }
+            Ok((Some(routes), Some(total / routes), Some(total)))
+        }
+        (None, Some(per_route), Some(total)) => {
+            if total % per_route != 0 {
+                return Err(SayukiError::new(format!(
+                    "CREST total threads ({}) must be divisible by threads_per_route ({})",
+                    total, per_route
+                )));
+            }
+            Ok((Some(total / per_route), Some(per_route), Some(total)))
+        }
+        (None, None, Some(total)) => Ok((None, None, Some(total))),
+        (None, None, None) => Ok((None, None, None)),
+        (Some(_), None, None) => Err(SayukiError::new(
+            "CREST mtd_routes requires threads_per_route or total threads",
+        )),
+        (None, Some(_), None) => Err(SayukiError::new(
+            "CREST threads_per_route requires mtd_routes or total threads",
+        )),
+    }
+}
+
 fn build_crest_command(options: &SampleOptions, has_generated_cinp: bool) -> Result<String> {
     let bin = options.crest_bin.trim();
     if bin.is_empty() {
@@ -551,7 +640,25 @@ fn build_crest_command(options: &SampleOptions, has_generated_cinp: bool) -> Res
         return Err(SayukiError::new("--threads must be positive when provided"));
     }
 
+    let (mtd_routes, threads_per_route, total_threads) = resolved_crest_mtd_layout(options)?;
     let mut command = bin.to_string();
+    if let Some(routes) = mtd_routes {
+        let mut prefixed = String::new();
+        push_env(&mut prefixed, "SAYUKICLUS_CREST_MTD_ROUTES", routes);
+        if let Some(per_route) = threads_per_route {
+            push_env(
+                &mut prefixed,
+                "SAYUKICLUS_CREST_THREADS_PER_ROUTE",
+                per_route,
+            );
+        }
+        let total =
+            total_threads.expect("CREST MTD layout resolution should provide total threads");
+        push_env(&mut prefixed, "SAYUKICLUS_CREST_TOTAL_THREADS", total);
+        prefixed.push(' ');
+        prefixed.push_str(&command);
+        command = prefixed;
+    }
     match options.crest_runtype {
         Some(runtype) if runtype.consumes_input_file() => {
             push_value(&mut command, runtype.flag(), "input.xyz");
@@ -562,8 +669,11 @@ fn build_crest_command(options: &SampleOptions, has_generated_cinp: bool) -> Res
         }
         None => command.push_str(" input.xyz"),
     }
-    if let Some(threads) = options.threads {
+    if let Some(threads) = total_threads {
         push_value(&mut command, "-T", threads);
+    }
+    if let Some(routes) = mtd_routes {
+        push_value(&mut command, "-nmtd", routes);
     }
     if let Some(charge) = options.charge {
         push_value(&mut command, "--chrg", charge);
@@ -1121,6 +1231,35 @@ mod tests {
                 path: PathBuf::from("work/crest_conformers.xyz")
             }]
         );
+    }
+
+    #[test]
+    fn plans_crest_mtd_layout_with_nmtd_and_total_threads() {
+        let options = SampleOptions {
+            crest_mtd_routes: Some(12),
+            crest_threads_per_route: Some(8),
+            work_root: Some(PathBuf::from("work")),
+            ..SampleOptions::default()
+        };
+        let plan = plan_sample(&options).unwrap();
+        assert_eq!(
+            plan.command,
+            "SAYUKICLUS_CREST_MTD_ROUTES=12 SAYUKICLUS_CREST_THREADS_PER_ROUTE=8 SAYUKICLUS_CREST_TOTAL_THREADS=96 crest input.xyz -T 96 -nmtd 12"
+        );
+    }
+
+    #[test]
+    fn rejects_conflicting_crest_mtd_layout() {
+        let err = plan_sample(&SampleOptions {
+            threads: Some(24),
+            crest_mtd_routes: Some(12),
+            crest_threads_per_route: Some(8),
+            ..SampleOptions::default()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("mtd_routes"));
+        assert!(err.to_string().contains("threads_per_route"));
+        assert!(err.to_string().contains("total threads"));
     }
 
     #[test]

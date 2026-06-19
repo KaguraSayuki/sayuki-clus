@@ -129,6 +129,30 @@ impl SayukiConfig {
         if let Some(value) = self.string("crest", &["args", "crest_args"])? {
             options.crest_args = value;
         }
+        if let Some(value) = self.usize(
+            "crest",
+            &[
+                "mtd_routes",
+                "routes",
+                "mtd_runs",
+                "mtd_trajectories",
+                "trajectories",
+            ],
+        )? {
+            options.crest_mtd_routes = Some(value);
+        }
+        if let Some(value) = self.usize(
+            "crest",
+            &[
+                "threads_per_route",
+                "cores_per_route",
+                "cpus_per_route",
+                "mtd_threads",
+                "mtd_cores",
+            ],
+        )? {
+            options.crest_threads_per_route = Some(value);
+        }
         if let Some(value) = self.path("crest", &["input", "input_toml", "toml"])? {
             options.crest_input = Some(value);
         }

@@ -723,6 +723,30 @@ mod tests {
     }
 
     #[test]
+    fn crest_mtd_layout_is_read_from_crest_section() {
+        let cfg = parse_config(
+            r#"
+            [resources.crest]
+            cores_per_job = 96
+
+            [sample]
+            engine = "crest"
+
+            [crest]
+            mtd_routes = 12
+            threads_per_route = 8
+            "#,
+        )
+        .unwrap();
+
+        let mut sample = SampleOptions::default();
+        cfg.apply_sample(&mut sample).unwrap();
+        assert_eq!(sample.threads, Some(96));
+        assert_eq!(sample.crest_mtd_routes, Some(12));
+        assert_eq!(sample.crest_threads_per_route, Some(8));
+    }
+
+    #[test]
     fn strips_comments_outside_strings() {
         let cfg = parse_config(
             r#"

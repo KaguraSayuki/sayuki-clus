@@ -25,6 +25,10 @@ fn cli_sample_dry_run_prints_plan_without_side_effects() {
             "--dry-run",
             "--threads",
             "4",
+            "--crest-mtd-routes",
+            "2",
+            "--crest-threads-per-route",
+            "2",
             "--charge",
             "-1",
             "--uhf",
@@ -39,6 +43,10 @@ fn cli_sample_dry_run_prints_plan_without_side_effects() {
     let stdout = String::from_utf8_lossy(&output_run.stdout);
     assert!(stdout.contains("Dry run: CREST sampling"));
     assert!(stdout.contains("-T 4"));
+    assert!(stdout.contains("-nmtd 2"));
+    assert!(stdout.contains("SAYUKICLUS_CREST_MTD_ROUTES=2"));
+    assert!(stdout.contains("SAYUKICLUS_CREST_THREADS_PER_ROUTE=2"));
+    assert!(stdout.contains("SAYUKICLUS_CREST_TOTAL_THREADS=4"));
     assert!(stdout.contains("--chrg -1"));
     assert!(stdout.contains("--uhf 2"));
     assert!(stdout.contains("--keepdir"));

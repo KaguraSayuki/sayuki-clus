@@ -818,6 +818,13 @@ rotamer generation; SayukiClus owns setup, collection, and downstream sorting.
 The key design point is that CREST creates the ensemble. SayukiClus then
 normalizes that ensemble into files later stages can read.
 
+CREST receives its total CPU budget from `[resources.crest].cores_per_job` or
+`--threads` as `-T`. Set `[crest].mtd_routes` when you want SayukiClus to pass
+CREST `-nmtd <routes>`. Set `[crest].threads_per_route` when you want
+SayukiClus to derive or validate the total `-T` as `mtd_routes *
+threads_per_route`. CREST does not provide a separate per-MTD thread flag, so
+this is a total-thread budget rather than strict per-route CPU binding.
+
 ### 5.3. Gaussian And ORCA
 
 Gaussian and ORCA are the standard production quantum chemistry backends. In

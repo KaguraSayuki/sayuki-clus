@@ -17,6 +17,10 @@ bash run-quick.sh dry-run
 bash run-quick.sh run
 ```
 
+`00-crest-xtb.toml` 里的 96 核 / 12 条路线 / 每条 8 线程是 sayuki 实机示例；
+按你的 Slurm 分配改 `[resources.crest].cores_per_job`、`[crest].mtd_routes`
+和 `[crest].threads_per_route`，或删掉后两项让 CREST 只按总 `-T` 运行。
+
 初始坐标文件可以是 XYZ、Gaussian/GaussView 输入文件(`.gjf`)，或含内联
 `* xyz charge multiplicity` 坐标块的 ORCA 输入文件(`.inp`)。如果你没有手动
 修改 `00-crest-xtb.toml`，交互式 `sayukiclus check` 或 `sayukiclus plan

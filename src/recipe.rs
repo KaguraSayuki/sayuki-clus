@@ -264,6 +264,10 @@ resume = true
 # '''
 bin = "crest"
 runtype = "v3"
+# Optional CREST MTD layout. mtd_routes is passed as -nmtd; threads_per_route
+# derives or validates the total -T value against [resources].cores_per_job.
+# mtd_routes = 1
+# threads_per_route = 8
 # input = "crest.toml"
 # cinp = "constraints.inp"
 # args = "--gfn2 --gbsa h2o"

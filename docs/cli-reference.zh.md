@@ -1047,6 +1047,8 @@ sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
 | `--crest-wall-potential <NAME>` | `logfermi` | 写入 `$wall` 的 potential 名称。 | `logfermi` 是实用默认值。 |
 | `--crest-cma` | false | 追加 `$cma`，让结构围绕原点移动/取向后再评估 wall。 | xTB wall potential 以原点为中心时很有用。 |
 | `--crest-runtype <TYPE>` | CREST 内部默认 | 可选值：`v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`；不设置时 SayukiClus 不传该 flag。 | 显式选择 CREST workflow。 |
+| `--crest-mtd-routes <N>`, `--crest-routes` | 无 | 设置 CREST MTD route 数；SayukiClus 会传 `-nmtd <N>`，并与 `--threads`/`threads_per_route` 校验。 | 需要 12 条 MTD route 这类布局时使用。 |
+| `--crest-threads-per-route <N>`, `--crest-cores-per-route`, `--crest-cpus-per-route` | 无 | 期望每条 MTD route 的线程数；与 route 数一起可推导总 `-T`，但实际线程分配仍由 CREST 内部决定。 | 例如 12 条 route、每条 8 线程，对应总 `-T 96`。 |
 | `--crest-args <ARGS>` | 空 | 最后追加原始 CREST 参数。 | 当前未建模 CREST 选项。 |
 | `--ase-python <COMMAND>` | `python3` | `--engine ase-md` 使用的 Python/shell 命令。 | virtualenv、Conda 或 MLFF 环境。 |
 | `--ase-script <PATH>` | ase-md 必填 | 用户 ASE 采样脚本，会复制到 workdir。 | MD、随机扰动、MLFF、启发式构象生成。 |
@@ -1069,6 +1071,12 @@ sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
 | `--resume` | false | 复用 workdir 中已有的采样输出。 | 中断后继续。 |
 | `--keepdir` | false | 给 CREST 传 `--keepdir`。 | 调试 CREST 内部目录。 |
 | `-q`, `--quiet` | false | 不打印状态输出。 | 批处理脚本。 |
+
+`mtd_routes` 和 `threads_per_route` 也可写在 `[crest]` 里。SayukiClus 会把
+`mtd_routes` 作为 CREST `-nmtd` 传入，校验乘积、推导总 `-T`，并在命令前暴露
+`SAYUKICLUS_CREST_MTD_ROUTES`、`SAYUKICLUS_CREST_THREADS_PER_ROUTE` 和
+`SAYUKICLUS_CREST_TOTAL_THREADS`。CREST 没有独立的每条 MTD 线程数参数，所以
+`threads_per_route` 是总线程预算推导，不是严格 route 绑核。
 
 ASE-MD sample 脚本会收到：
 
