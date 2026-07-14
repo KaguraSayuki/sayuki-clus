@@ -38,6 +38,7 @@ SayukiClus writes `input.xyz`, runs `xtb input.xyz --opt ...`, collects
 
 User-facing controls:
 
+- `method = "gxtb"` for the preliminary gas-phase g-xTB path
 - `gfn`
 - `opt_level`
 - `solvent`
@@ -46,6 +47,44 @@ User-facing controls:
 
 Check `run.log` in the frame directory when xTB fails or does not produce
 `xtbopt.xyz`.
+
+### g-xTB refinement
+
+g-xTB is selected as an xTB method rather than a separate backend because the
+upstream release uses an xTB 6.7.1-derived driver and the same `xtbopt.xyz` /
+`TOTAL ENERGY` lifecycle:
+
+```toml
+[run]
+backend = "xtb"
+
+[xtb]
+bin = "/opt/gxtb/bin/xtb"
+method = "gxtb"
+opt_level = "tight"
+```
+
+Use `sayukiclus recipe write gxtb-refine` for a complete refinement and
+reranking task file. `doctor --strict` checks that the configured executable's
+help advertises `--gxtb`; the normal xTB version string alone cannot distinguish
+the g-xTB-enabled build.
+
+This integration is intentionally gas-phase only while upstream g-xTB solvent
+support remains preliminary. `method = "gxtb"` conflicts with `gfn` and with
+structured `solvent`, `solvent_model`, or `solvent_reference` settings. A raw
+`args` solvent invocation remains possible for explicit experiments, but it is
+not presented as a supported production route.
+
+For ordinary closed shells SayukiClus omits `--uhf`: upstream g-xTB treats even
+`--uhf 0` as a request for an unrestricted wavefunction. Multiplicity-derived
+open shells receive `--uhf N`; an explicitly configured global `uhf = 0` still
+forces unrestricted. Collected comments include `method=gxtb`, and `resume`
+reuses a successful frame only when its recorded command exactly matches the
+current command so GFN and g-xTB results cannot be mixed silently.
+
+The current upstream release is preliminary and its parameters differ from the
+original preprint benchmarks. Pin and record the executable version for
+reproducible work. See the [official g-xTB repository](https://github.com/grimme-lab/g-xtb).
 
 ## CREST Sampling
 

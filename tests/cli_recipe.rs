@@ -14,6 +14,8 @@ fn cli_recipe_lists_available_recipes() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("xtb-preopt"));
     assert!(stdout.contains("xtb-preopt.toml"));
+    assert!(stdout.contains("gxtb-refine"));
+    assert!(stdout.contains("gxtb-refine.toml"));
     assert!(stdout.contains("crest-sample"));
     assert!(stdout.contains("crest-sample.toml"));
     assert!(stdout.contains("orca-opt"));
@@ -30,6 +32,36 @@ fn cli_recipe_lists_available_recipes() {
     assert!(stdout.contains("final-free-energy.toml"));
     assert!(stdout.contains("standard-free-energy"));
     assert!(stdout.contains("standard-free-energy.toml"));
+}
+
+#[test]
+fn cli_recipe_write_gxtb_refine_dry_runs_gas_phase_method() {
+    let dir = temp_dir("cli-recipe-gxtb-refine");
+    let outputs = dir.join("outputs");
+    fs::create_dir_all(&outputs).unwrap();
+    fs::write(outputs.join("cluster.crest.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["recipe", "write", "gxtb-refine"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = fs::read_to_string(dir.join("gxtb-refine.toml")).unwrap();
+    assert!(text.contains("method = \"gxtb\""));
+    assert!(!text.contains("solvent ="));
+    assert!(text.contains("outputs/cluster.gxtb.xyz"));
+
+    let dry_run = Command::new(bin())
+        .current_dir(&dir)
+        .args(["workflow", "--config", "gxtb-refine.toml", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(dry_run.status.success());
+    let stdout = String::from_utf8_lossy(&dry_run.stdout);
+    assert!(stdout.contains("--gxtb --opt tight"));
+    assert!(!stdout.contains("--uhf 0"));
+    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]

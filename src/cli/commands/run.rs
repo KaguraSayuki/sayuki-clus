@@ -56,6 +56,9 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                 options.backend = parse_backend(&parse_value(args, &mut index, "--backend")?)?
             }
             "--xtb-bin" => options.xtb_bin = parse_value(args, &mut index, "--xtb-bin")?,
+            "--xtb-method" => {
+                options.xtb_method = Some(parse_value(args, &mut index, "--xtb-method")?)
+            }
             "--xtb-gfn" => options.xtb_gfn = Some(parse_value(args, &mut index, "--xtb-gfn")?),
             "--xtb-opt-level" | "--xtb-opt" => {
                 options.xtb_opt_level = Some(parse_value(args, &mut index, "--xtb-opt-level")?)

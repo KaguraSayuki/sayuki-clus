@@ -141,6 +141,9 @@ impl SayukiConfig {
         if let Some(value) = self.string("xtb", &["args", "xtb_args"])? {
             options.xtb_args = value;
         }
+        if let Some(value) = self.string("xtb", &["method", "model"])? {
+            options.xtb_method = Some(value);
+        }
         if let Some(value) = self.string("xtb", &["gfn"])? {
             options.xtb_gfn = Some(value);
         }

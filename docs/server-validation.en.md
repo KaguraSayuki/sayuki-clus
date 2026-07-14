@@ -1,17 +1,20 @@
 # Server Validation Guide
 
-Updated: 2026-06-13.
+Updated: 2026-07-13.
 
-The goal is to validate release binaries, fake backends, real xTB, real CREST,
-and real ASE workflows on servers. The `sayuki` server has passed release
-installation smoke, the no-dependency server-validation smoke with the current
-dev binary, and dopamine Slurm+xTB+Gaussian optfreq+ORCA single-point
-production smokes. Real CREST sampling has passed through the dopamine
-reproduction run, and the ASE CPU-only conda smoke has also passed. On
-2026-06-13, obsolete local `sayukiclus` binaries and old build directories were
-removed from the server account so future validation starts from an explicit
-release or source-archive install under `~/Work`. Real MAPLE CLI validation is
-deferred until a machine with a usable MAPLE environment is available.
+The goal is to validate release binaries, fake backends, real xTB, real g-xTB,
+real CREST, and real ASE workflows on servers. The `sayuki` server has passed
+release installation smoke, the no-dependency server-validation smoke with the
+current dev binary, and dopamine Slurm+xTB+Gaussian optfreq+ORCA single-point
+production smokes. Official g-xTB v2.0.1 is installed as the user module
+`gxtb/2.0.1`; its closed-shell, open-shell, recipe, and resume smokes passed
+with the current dev source. Real CREST sampling has passed through the
+dopamine reproduction run, and the ASE CPU-only conda smoke has also passed.
+On 2026-06-13, obsolete local `sayukiclus` binaries and old build directories
+were removed from the server account so future validation starts from an
+explicit release or source-archive install under `~/Work`. Real MAPLE CLI
+validation is deferred until a machine with a usable MAPLE environment is
+available.
 
 ## Acceptance Status
 
@@ -26,6 +29,9 @@ deferred until a machine with a usable MAPLE environment is available.
 - [x] Run fake backend smoke on a server.
 - [x] Run Slurm/PBS prepare, worker, and collect smoke on a server.
 - [x] Run real xTB smoke on a server.
+- [x] Install g-xTB v2.0.1 as a versioned module and run real gas-phase g-xTB
+  closed-shell/open-shell, recipe, provenance, resume, and Slurm smokes on a
+  server.
 - [x] Run real ORCA opt/freq smoke on a server.
 - [x] Run real Gaussian single-point smoke on a server.
 - [x] Run real Gaussian optfreq + ORCA single-point + `thermo combine`
@@ -101,6 +107,28 @@ from earlier alpha installs and old source build directories were removed from
 the `sayuki` account. The retained validation artifacts live under `~/Work`
 for developer inspection; user-facing server validation should install the
 target release explicitly before running the smoke scripts.
+
+### g-xTB validation update
+
+Date: 2026-07-13.
+
+```text
+upstream release: g-xTB v2.0.1, modified xTB 6.7.1 build 140526
+archive sha256: cdfb81164f8d3300fc451dbbf2414528b533e71f7a30ec824b564cd30d6d9e5c
+install prefix: ~/Software/gxtb/2.0.1
+module: gxtb/2.0.1 (default), conflicts with xtb modules
+validation root: ~/Work/sayuki-clus-gxtb-v2.0.1-validation
+SayukiClus source: dev base c9f48c8e plus the g-xTB working diff
+strict doctor: --gxtb capability passed
+closed-shell H2O tight optimization: E=-76.437641532471 Eh, no implicit --uhf 0
+triplet O2 tight optimization: E=-150.341004874165 Eh, MULT=3, UHF=2
+gxtb-refine recipe: real config-first workflow passed
+provenance: E, source_frame=1, and method=gxtb collected
+resume: identical command reused without touching run.log and inspect showed reused=1; changed acc reran
+gas-phase guard: structured solvent request rejected before execution
+Slurm array: job 2010 loaded gxtb/2.0.1, worker/collect passed 1/1 frame
+Rust tests: 354 passed, 0 failed on the server
+```
 
 ## 1. Install The Release Binary
 
@@ -234,6 +262,33 @@ Acceptance:
 - [ ] `doctor` finds xTB.
 - [ ] `frame_000001/run.log` shows a normal xTB finish.
 - [ ] `xtb-isomers.xyz` comments contain energies.
+
+### 5.1. g-xTB gas-phase smoke
+
+Use the official g-xTB-enabled xTB binary and do not add ALPB/GBSA settings:
+
+```bash
+module load gxtb/2.0.1
+GXTB_BIN="$(command -v xtb)"
+sayukiclus doctor --backend xtb --xtb-method gxtb --xtb-bin "$GXTB_BIN" --input traj.xyz --strict
+sayukiclus run -i traj.xyz -o gxtb-isomers.xyz --backend xtb --xtb-method gxtb --xtb-bin "$GXTB_BIN" --first 1 --jobs 1
+sayukiclus isostat -i gxtb-isomers.xyz -o gxtb-cluster.xyz --report gxtb-isostat.txt
+```
+
+On servers without that module, set `GXTB_BIN` to the explicit path of an
+official g-xTB-enabled xTB binary instead.
+
+Acceptance:
+
+- [x] `doctor` reports that the executable advertises `--gxtb`.
+- [x] The rendered closed-shell command does not contain an implicit `--uhf 0`.
+- [x] A triplet test renders `--uhf 2` and completes with `MULT=3`, `UHF=2`.
+- [x] `gxtb-isomers.xyz` contains `E=`, `source_frame=`, and `method=gxtb`.
+- [x] An identical command reuses the completed frame without touching
+  `run.log`; a changed command does not reuse it.
+- [x] The generated `gxtb-refine` recipe completes a real config-first run.
+- [x] A Slurm array worker loads `gxtb/2.0.1`, executes one real frame, and
+  collects with `ok=1`, `failed=0`.
 
 ## 6. CREST Smoke
 

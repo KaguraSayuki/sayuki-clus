@@ -90,6 +90,12 @@ fn cli_run_resumes_completed_frame_directories() {
     let isomers = dir.join("isomers.xyz");
     let workdir = dir.join("work");
     fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n").unwrap();
+    // The command succeeds once per frame but fails if it is actually run a
+    // second time. Resume now requires the exact recorded command to match,
+    // so this verifies reuse without relying on the older unsafe behavior of
+    // reusing results after the command changed.
+    let command =
+        "if [ -e executed ]; then exit 7; fi; touch executed; cp input.xyz result.xyz; echo E=-1.0";
 
     let first = Command::new(bin())
         .args([
@@ -101,7 +107,7 @@ fn cli_run_resumes_completed_frame_directories() {
             "--workdir",
             workdir.to_str().unwrap(),
             "--command",
-            "cp input.xyz result.xyz && echo E=-1.0",
+            command,
             "--result-xyz",
             "result.xyz",
             "--energy-regex",
@@ -122,7 +128,7 @@ fn cli_run_resumes_completed_frame_directories() {
             "--workdir",
             workdir.to_str().unwrap(),
             "--command",
-            "exit 7",
+            command,
             "--result-xyz",
             "result.xyz",
             "--energy-regex",
@@ -139,6 +145,14 @@ fn cli_run_resumes_completed_frame_directories() {
     assert_eq!(frames[0].energy_hartree, Some(-1.0));
     let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
     assert!(manifest.contains("\"reused\":true"));
+
+    let inspect = Command::new(bin())
+        .args(["inspect", workdir.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(inspect.status.success());
+    let inspect_stdout = String::from_utf8_lossy(&inspect.stdout);
+    assert!(inspect_stdout.contains("reused: 2"));
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -629,6 +643,46 @@ fn cli_run_xtb_backend_uses_preset_defaults() {
     assert!(manifest.contains("--norestart"));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_run_gxtb_method_omits_default_zero_uhf_and_records_provenance() {
+    let dir = temp_dir("cli-run-gxtb");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n").unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--backend",
+            "xtb",
+            "--xtb-method",
+            "gxtb",
+            "--xtb-bin",
+            "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -3.0'",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let frames = read_xyz(&isomers, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].energy_hartree, Some(-3.0));
+    assert!(frames[0].comment.contains("method=gxtb"));
+    let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
+    assert!(manifest.contains("--gxtb"));
+    assert!(!manifest.contains("--uhf 0"));
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_run_orca_backend_generates_input_and_collects_energy() {
     let dir = temp_dir("cli-run-orca");

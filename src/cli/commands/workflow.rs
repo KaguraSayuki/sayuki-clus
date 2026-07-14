@@ -180,6 +180,9 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 run_options.backend = parse_backend(&parse_value(args, &mut index, "--backend")?)?
             }
             "--xtb-bin" => run_options.xtb_bin = parse_value(args, &mut index, "--xtb-bin")?,
+            "--xtb-method" => {
+                run_options.xtb_method = Some(parse_value(args, &mut index, "--xtb-method")?)
+            }
             "--xtb-gfn" => run_options.xtb_gfn = Some(parse_value(args, &mut index, "--xtb-gfn")?),
             "--xtb-opt-level" | "--xtb-opt" => {
                 run_options.xtb_opt_level = Some(parse_value(args, &mut index, "--xtb-opt-level")?)

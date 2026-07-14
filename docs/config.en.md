@@ -217,6 +217,26 @@ rmsd_threshold = 0.25
 report = "isostat.xtb.txt"
 ```
 
+For gas-phase g-xTB refinement, keep the backend as `xtb` and select the
+method in the same section:
+
+```toml
+[run]
+backend = "xtb"
+
+[xtb]
+bin = "/opt/gxtb/bin/xtb"
+method = "gxtb"
+opt_level = "tight"
+```
+
+`[xtb].method` currently accepts `gxtb` (with `g-xtb` as an alias). It
+conflicts with `[xtb].gfn` and with the structured `solvent`, `solvent_model`,
+and `solvent_reference` keys because the supported g-xTB path is gas-phase
+only. The same `[resources.xtb]` precedence and xcontrol keys continue to
+apply. An explicit `[run].uhf = 0` forces unrestricted g-xTB; otherwise ordinary
+closed shells omit the UHF flag.
+
 ## Resources
 
 Prefer `[resources]` for user intent:

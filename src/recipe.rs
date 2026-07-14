@@ -5,6 +5,7 @@ use std::path::PathBuf;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recipe {
     XtbPreopt,
+    GxtbRefine,
     CrestSample,
     OrcaOpt,
     OrcaSp,
@@ -19,6 +20,7 @@ impl Recipe {
     pub fn parse(raw: &str) -> Result<Self> {
         match raw.to_ascii_lowercase().replace('_', "-").as_str() {
             "xtb-preopt" | "xtb" | "preopt" | "xtb-prescreen" => Ok(Self::XtbPreopt),
+            "gxtb-refine" | "g-xtb-refine" | "gxtb" | "g-xtb" => Ok(Self::GxtbRefine),
             "crest-sample" | "crest-sampling" | "crest" | "sample-crest" => Ok(Self::CrestSample),
             "orca-opt" | "orca-dft-opt" | "dft-opt" | "dft" => Ok(Self::OrcaOpt),
             "orca-sp" | "orca-single-point" | "orca-singlepoint" | "sp" | "single-point" => {
@@ -46,6 +48,7 @@ impl Recipe {
     pub fn name(self) -> &'static str {
         match self {
             Self::XtbPreopt => "xtb-preopt",
+            Self::GxtbRefine => "gxtb-refine",
             Self::CrestSample => "crest-sample",
             Self::OrcaOpt => "orca-opt",
             Self::OrcaSp => "orca-sp",
@@ -60,6 +63,7 @@ impl Recipe {
     pub fn summary(self) -> &'static str {
         match self {
             Self::XtbPreopt => "xTB preoptimization followed by CREGEN-like isostat cleanup",
+            Self::GxtbRefine => "Gas-phase g-xTB refinement and reranking of a sampled ensemble",
             Self::CrestSample => "CREST conformer sampling followed by CREGEN-like isostat cleanup",
             Self::OrcaOpt => "ORCA DFT optimization followed by CREGEN-like isostat cleanup",
             Self::OrcaSp => "ORCA high-level single points followed by CREGEN-like isostat cleanup",
@@ -76,6 +80,7 @@ impl Recipe {
     pub fn default_output(self) -> &'static str {
         match self {
             Self::XtbPreopt => "xtb-preopt.toml",
+            Self::GxtbRefine => "gxtb-refine.toml",
             Self::CrestSample => "crest-sample.toml",
             Self::OrcaOpt => "orca-opt.toml",
             Self::OrcaSp => "orca-sp.toml",
@@ -106,6 +111,7 @@ pub struct RecipeWriteResult {
 pub fn all_recipes() -> &'static [Recipe] {
     &[
         Recipe::XtbPreopt,
+        Recipe::GxtbRefine,
         Recipe::CrestSample,
         Recipe::OrcaOpt,
         Recipe::OrcaSp,
@@ -120,6 +126,7 @@ pub fn all_recipes() -> &'static [Recipe] {
 pub fn recipe_text(recipe: Recipe) -> &'static str {
     match recipe {
         Recipe::XtbPreopt => XTB_PREOPT_RECIPE,
+        Recipe::GxtbRefine => GXTB_REFINE_RECIPE,
         Recipe::CrestSample => CREST_SAMPLE_RECIPE,
         Recipe::OrcaOpt => ORCA_OPT_RECIPE,
         Recipe::OrcaSp => ORCA_SP_RECIPE,
@@ -225,6 +232,60 @@ kind = "local"
 # queue = "cpu"
 # account = "project"
 # prelude = "module load xtb"
+# bin = "/path/to/sayukiclus"
+"#;
+
+const GXTB_REFINE_RECIPE: &str = r#"# SayukiClus recipe: gxtb-refine
+# Purpose: refine and rerank a CREST-selected ensemble with the preliminary
+# gas-phase g-xTB method, then perform CREGEN-like cleanup.
+#
+# Review with:
+#   sayukiclus workflow --config gxtb-refine.toml --dry-run
+
+[workflow]
+source = "run"
+output = "outputs/cluster.gxtb.xyz"
+ensemble_output = "outputs/isomers.gxtb.xyz"
+report = "outputs/isostat.gxtb.txt"
+
+[resources]
+jobs = 8
+cores_per_job = 4
+max_queue_jobs = 32
+walltime = "04:00:00"
+memory_per_job = "8G"
+
+[run]
+input = "outputs/cluster.crest.xyz"
+output = "outputs/isomers.gxtb.xyz"
+backend = "xtb"
+work_dir = ".sayukiclus/gxtb-refine"
+resume = true
+
+[xtb]
+# Point this at the g-xTB-enabled xTB binary. `doctor --strict` verifies that
+# its help output advertises --gxtb; the ordinary xTB 6.7.1 binary is not enough.
+bin = "xtb"
+method = "gxtb"
+opt_level = "tight"
+acc = "0.2"
+# Structured solvent settings are intentionally unsupported for g-xTB while
+# its upstream solvent models remain preliminary.
+
+[isostat]
+mode = "cregen"
+energy_window = 4.0
+rmsd_threshold = 0.20
+report = "outputs/isostat.gxtb.txt"
+pca = true
+pca_components = 2
+
+[scheduler]
+kind = "local"
+# kind = "slurm"
+# queue = "cpu"
+# account = "project"
+# prelude = "module load gxtb"
 # bin = "/path/to/sayukiclus"
 "#;
 

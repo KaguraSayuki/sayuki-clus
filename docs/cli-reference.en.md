@@ -308,6 +308,7 @@ recommended review flow.
 ```bash
 sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
+sayukiclus recipe write gxtb-refine
 sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
@@ -325,6 +326,7 @@ Available recipes:
 | Recipe | Default output | Purpose |
 | --- | --- | --- |
 | `xtb-preopt` | `xtb-preopt.toml` | xTB preoptimization followed by CREGEN-like `isostat` cleanup. |
+| `gxtb-refine` | `gxtb-refine.toml` | Gas-phase g-xTB refinement and reranking of a CREST-selected ensemble. |
 | `crest-sample` | `crest-sample.toml` | CREST conformer sampling followed by CREGEN-like `isostat` cleanup. |
 | `orca-opt` | `orca-opt.toml` | ORCA DFT optimization followed by CREGEN-like `isostat` cleanup. |
 | `orca-sp` | `orca-sp.toml` | ORCA high-level single points followed by CREGEN-like `isostat` cleanup. |
@@ -939,6 +941,7 @@ temporarily testing GFN levels, parallelism, or convergence controls.
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB executable. | Set to a module path or wrapper script on servers. |
+| `--xtb-method <NAME>` | none | Select the xTB method override; currently `gxtb`. | Requires a g-xTB-enabled xTB binary; gas phase only and conflicts with `--xtb-gfn` and structured solvent settings. |
 | `--xtb-gfn <N>` | none | Pass `--gfn N`. | Use `2` for typical organic conformers, `1` when appropriate for heavier systems. |
 | `--xtb-opt-level <LEVEL>`, `--xtb-opt` | xTB internal default | Pass `--opt <LEVEL>`. SayukiClus omits this flag when unset. | Use `tight`/`vtight` before final clustering; `loose` for prefilters. |
 | `--xtb-acc <REAL>` | xTB internal default | Pass `-a`. SayukiClus omits this flag when unset. Lower is tighter. | Tighten if SCF noise affects ranking. |
@@ -954,6 +957,11 @@ temporarily testing GFN levels, parallelism, or convergence controls.
 | `--xtb-copy-input` | false | Pass `--copy`. | Copy xcontrol into each xTB run. |
 | `--xtb-no-restart` | false | Pass `--norestart`. | Avoid stale restart behavior. |
 | `--xtb-args <ARGS>` | empty | Append raw xTB arguments last. | Escape hatch for options not modeled yet. |
+
+For `--xtb-method gxtb`, normal closed shells omit `--uhf` because upstream
+g-xTB interprets even `--uhf 0` as unrestricted. Explicit `--uhf 0` preserves
+that upstream force-unrestricted behavior. Successful XYZ comments record
+`method=gxtb`; resume reuse also requires an exact command match.
 
 ### ORCA Options
 

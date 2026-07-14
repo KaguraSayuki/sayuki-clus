@@ -52,6 +52,13 @@ Structured options include `--xtb-gfn`, `--xtb-opt-level`, `--xtb-acc`,
 `--xtb-namespace`, `--xtb-strict`, `--xtb-copy-input`, `--xtb-no-restart`, and
 raw `--xtb-args`.
 
+The same adapter supports preliminary gas-phase g-xTB with
+`--xtb-method gxtb` or `[xtb].method = "gxtb"`. It requires a g-xTB-enabled
+xTB binary, conflicts with `--xtb-gfn` and structured solvent settings, omits
+implicit `--uhf 0` for closed shells, and records `method=gxtb` in collected
+XYZ comments. Use `recipe write gxtb-refine` for the recommended CREST-to-g-xTB
+refinement stage.
+
 ## ORCA
 
 ```bash

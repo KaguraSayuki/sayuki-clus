@@ -688,6 +688,23 @@ xTB 是便宜优化和粗筛工具。适配器运行 `xtb input.xyz --opt`，收
 
 除非你的方法选择本来就认为半经验排序足够，否则 xTB 更适合作昂贵方法前的准备。
 
+当前 preliminary g-xTB 可通过同一 adapter 做气相精修与重排序：
+
+```bash
+sayukiclus recipe write gxtb-refine
+$EDITOR gxtb-refine.toml
+sayukiclus doctor --config gxtb-refine.toml --strict
+sayukiclus workflow --config gxtb-refine.toml --dry-run
+sayukiclus workflow --config gxtb-refine.toml
+```
+
+任务文件使用 `[xtb].method = "gxtb"`，并需要把 `[xtb].bin` 指向官方
+g-xTB-enabled xTB build。上游 solvation 仍属 preliminary，因此 SayukiClus 会拒绝
+该 method 的结构化溶剂设置。闭壳层不会写 `--uhf 0`；成功结果 comment 带
+`method=gxtb`；resume 还要求旧 frame 的完整命令与当前命令一致，避免混合 GFN
+和 g-xTB。现阶段仍建议 CREST/GFN 负责生成构象集，g-xTB 负责气相精修，然后再
+进入 ORCA/Gaussian 生产阶段。
+
 ### 5.2. CREST
 
 CREST 通过 `sample` 暴露，不是 `run` 后端。它负责构象或转子生成；SayukiClus

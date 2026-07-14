@@ -444,6 +444,11 @@ pub(crate) fn render_command(
     result_xyz: &str,
     spin: FrameSpinState,
 ) -> String {
+    let xtb_open_shell_uhf = if spin.uhf > 0 {
+        format!(" --uhf {}", spin.uhf)
+    } else {
+        String::new()
+    };
     template
         .replace("{input}", "input.xyz")
         .replace("{output}", result_xyz)
@@ -454,6 +459,7 @@ pub(crate) fn render_command(
         .replace("{multiplicity}", &spin.multiplicity.to_string())
         .replace("{mult}", &spin.multiplicity.to_string())
         .replace("{uhf}", &spin.uhf.to_string())
+        .replace("{xtb_open_shell_uhf}", &xtb_open_shell_uhf)
 }
 
 #[cfg(test)]
@@ -504,6 +510,86 @@ mod tests {
         );
         assert_eq!(resolved.result_xyz, "xtbopt.xyz");
         assert_eq!(resolved.energy_regex.as_deref(), Some(xtb::ENERGY_REGEX));
+    }
+
+    #[test]
+    fn gxtb_method_uses_shared_xtb_lifecycle_and_conditional_uhf() {
+        let options = RunOptions {
+            backend: RunBackend::Xtb,
+            xtb_method: Some("gxtb".to_string()),
+            xtb_opt_level: Some("tight".to_string()),
+            ..RunOptions::default()
+        };
+        let resolved = resolve_run_options(&options).unwrap();
+        assert_eq!(
+            resolved.command_template,
+            "xtb input.xyz --gxtb --opt tight --chrg {charge}{xtb_open_shell_uhf}"
+        );
+        assert_eq!(resolved.result_xyz, "xtbopt.xyz");
+        assert_eq!(resolved.energy_regex.as_deref(), Some(xtb::ENERGY_REGEX));
+
+        let closed_shell = render_command(
+            &resolved.command_template,
+            Path::new("frame"),
+            1,
+            "xtbopt.xyz",
+            FrameSpinState {
+                charge: 0,
+                multiplicity: 1,
+                uhf: 0,
+            },
+        );
+        assert_eq!(closed_shell, "xtb input.xyz --gxtb --opt tight --chrg 0");
+        let triplet = render_command(
+            &resolved.command_template,
+            Path::new("frame"),
+            1,
+            "xtbopt.xyz",
+            FrameSpinState {
+                charge: 0,
+                multiplicity: 3,
+                uhf: 2,
+            },
+        );
+        assert_eq!(triplet, "xtb input.xyz --gxtb --opt tight --chrg 0 --uhf 2");
+    }
+
+    #[test]
+    fn gxtb_explicit_zero_uhf_forces_unrestricted() {
+        let options = RunOptions {
+            backend: RunBackend::Xtb,
+            xtb_method: Some("g-xtb".to_string()),
+            uhf: Some(0),
+            ..RunOptions::default()
+        };
+        let resolved = resolve_run_options(&options).unwrap();
+        assert!(resolved.command_template.contains("--uhf {uhf}"));
+        assert!(!resolved.command_template.contains("{xtb_open_shell_uhf}"));
+    }
+
+    #[test]
+    fn gxtb_rejects_gfn_and_structured_solvation() {
+        let with_gfn = RunOptions {
+            backend: RunBackend::Xtb,
+            xtb_method: Some("gxtb".to_string()),
+            xtb_gfn: Some("2".to_string()),
+            ..RunOptions::default()
+        };
+        assert!(resolve_run_options(&with_gfn)
+            .unwrap_err()
+            .to_string()
+            .contains("conflicts"));
+
+        let with_solvent = RunOptions {
+            backend: RunBackend::Xtb,
+            xtb_method: Some("gxtb".to_string()),
+            xtb_solvent: Some("water".to_string()),
+            ..RunOptions::default()
+        };
+        assert!(resolve_run_options(&with_solvent)
+            .unwrap_err()
+            .to_string()
+            .contains("gas-phase only"));
     }
 
     #[test]

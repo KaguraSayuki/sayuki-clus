@@ -39,6 +39,7 @@ SayukiClus 写入 `input.xyz`，运行 `xtb input.xyz --opt ...`，收集
 
 用户常用控制：
 
+- `method = "gxtb"`：启用当前仅支持气相的 preliminary g-xTB 路线
 - `gfn`
 - `opt_level`
 - `solvent`
@@ -46,6 +47,39 @@ SayukiClus 写入 `input.xyz`，运行 `xtb input.xyz --opt ...`，收集
 - `[resources]` 和 `[resources.xtb]`
 
 xTB 失败或没有写出 `xtbopt.xyz` 时，看对应 frame 目录里的 `run.log`。
+
+### g-xTB 精修
+
+g-xTB 在 SayukiClus 中是 xTB method，不是另一套 backend。上游当前发行版使用基于
+xTB 6.7.1 的 driver，并沿用 `xtbopt.xyz` / `TOTAL ENERGY` 生命周期：
+
+```toml
+[run]
+backend = "xtb"
+
+[xtb]
+bin = "/opt/gxtb/bin/xtb"
+method = "gxtb"
+opt_level = "tight"
+```
+
+可用 `sayukiclus recipe write gxtb-refine` 生成完整的精修与重排序任务文件。
+`doctor --strict` 会额外检查目标程序的 help 是否公布 `--gxtb`；只看普通 xTB
+version string 无法区分是否为 g-xTB-enabled build。
+
+上游 g-xTB 溶剂支持仍属 preliminary，因此当前结构化集成只允许气相。
+`method = "gxtb"` 不能和 `gfn`、`solvent`、`solvent_model` 或
+`solvent_reference` 同时设置。仍可通过原始 `args` 显式试验上游溶剂参数，但这不
+属于推荐生产路线。
+
+普通闭壳层不会传 `--uhf`：上游 g-xTB 即使看到 `--uhf 0` 也会启用
+unrestricted wavefunction。由 multiplicity 推导出的开壳层会收到 `--uhf N`；用户
+显式设置全局 `uhf = 0` 时仍表示强制 unrestricted。收集后的 XYZ comment 带
+`method=gxtb`。`resume` 只有在旧 frame 记录的完整命令与当前命令相同时才复用，
+避免静默混合 GFN 与 g-xTB 结果。
+
+当前上游版本仍标记为 preliminary，参数也已不同于原始预印本 benchmark。需要可
+复现结果时应固定并记录 executable 版本。参见 [g-xTB 官方仓库](https://github.com/grimme-lab/g-xtb)。
 
 ## CREST 采样
 

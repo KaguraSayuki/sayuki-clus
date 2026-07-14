@@ -239,6 +239,9 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
         }
         RunBackend::Xtb => {
             checks.extend(check_program(&options.xtb_bin, true));
+            if options.uses_gxtb() {
+                checks.push(gxtb_capability_check(&options.xtb_bin));
+            }
         }
         RunBackend::Orca => {
             checks.extend(check_program(&options.orca_bin, true));
@@ -597,6 +600,49 @@ fn version_check(program: &str, path: &Path) -> DoctorCheck {
             CheckStatus::Warn,
             format!("{} version", program_name(program)),
             format!("could not run --version: {}", err),
+        ),
+    }
+}
+
+// The public g-xTB builds currently report an xTB 6.7.1-derived version, so a
+// normal version probe cannot distinguish them from an ordinary xTB install.
+// Probe the help surface instead; this is read-only and avoids launching even
+// a tiny electronic-structure calculation during strict project preflight.
+fn gxtb_capability_check(program: &str) -> DoctorCheck {
+    match resolve_program(program) {
+        ProgramResolution::Path(path) => match Command::new(&path).arg("--help").output() {
+            Ok(output) => {
+                let mut text = String::from_utf8_lossy(&output.stdout).to_string();
+                text.push_str(&String::from_utf8_lossy(&output.stderr));
+                if text.to_ascii_lowercase().contains("--gxtb") {
+                    check(
+                        CheckStatus::Ok,
+                        "g-xTB",
+                        format!("{} advertises --gxtb", path.display()),
+                    )
+                } else {
+                    check(
+                        CheckStatus::Fail,
+                        "g-xTB",
+                        format!("{} does not advertise --gxtb", path.display()),
+                    )
+                }
+            }
+            Err(err) => check(
+                CheckStatus::Fail,
+                "g-xTB",
+                format!("could not probe --gxtb support: {}", err),
+            ),
+        },
+        ProgramResolution::CustomCommand => check(
+            CheckStatus::Warn,
+            "g-xTB",
+            "custom xTB command; doctor skipped --gxtb capability probing",
+        ),
+        ProgramResolution::Missing => check(
+            CheckStatus::Fail,
+            "g-xTB",
+            "xTB executable is unavailable, so --gxtb support cannot be verified",
         ),
     }
 }

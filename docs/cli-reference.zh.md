@@ -295,6 +295,7 @@ sayukiclus go sayuki.toml
 ```bash
 sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
+sayukiclus recipe write gxtb-refine
 sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
@@ -312,6 +313,7 @@ sayukiclus recipe write xtb-preopt --print
 | Recipe | 默认输出 | 用途 |
 | --- | --- | --- |
 | `xtb-preopt` | `xtb-preopt.toml` | xTB 预优化后接 CREGEN-like `isostat` 清理。 |
+| `gxtb-refine` | `gxtb-refine.toml` | 对 CREST 选出的构象集做气相 g-xTB 精修与重排序。 |
 | `crest-sample` | `crest-sample.toml` | CREST 构象采样后接 CREGEN-like `isostat` 清理。 |
 | `orca-opt` | `orca-opt.toml` | ORCA DFT 优化后接 CREGEN-like `isostat` 清理。 |
 | `orca-sp` | `orca-sp.toml` | ORCA 高等级单点后接 CREGEN-like `isostat` 清理。 |
@@ -868,6 +870,7 @@ xTB preset 构造 `xtb input.xyz --opt ...`，收集 `xtbopt.xyz`，提取 Hartr
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB 可执行程序。 | 服务器上可设为 module wrapper 或绝对路径。 |
+| `--xtb-method <NAME>` | 无 | 选择 xTB method override；当前为 `gxtb`。 | 要求 g-xTB-enabled xTB binary；仅气相，并与 `--xtb-gfn` 和结构化溶剂设置冲突。 |
 | `--xtb-gfn <N>` | 无 | 传给 `--gfn N`。 | 常规有机构象常用 `2`；重元素可按经验选择。 |
 | `--xtb-opt-level <LEVEL>`, `--xtb-opt` | xTB 内部默认 | 传给 `--opt <LEVEL>`；不设置时 SayukiClus 不传该 flag。 | 预筛可 `loose`，正式聚类前建议 `tight`/`vtight`。 |
 | `--xtb-acc <REAL>` | xTB 内部默认 | 传给 `-a`；不设置时 SayukiClus 不传该 flag，数值越小越严格。 | SCF 噪声影响排序时收紧。 |
@@ -883,6 +886,11 @@ xTB preset 构造 `xtb input.xyz --opt ...`，收集 `xtbopt.xyz`，提取 Hartr
 | `--xtb-copy-input` | false | 传给 `--copy`。 | 把 xcontrol 复制进每个 run。 |
 | `--xtb-no-restart` | false | 传给 `--norestart`。 | 避免旧 restart 影响。 |
 | `--xtb-args <ARGS>` | 空 | 最后追加原始 xTB 参数。 | 当前未建模选项的逃生口。 |
+
+使用 `--xtb-method gxtb` 时，普通闭壳层不会传 `--uhf`，因为上游 g-xTB 把
+`--uhf 0` 也解释为 unrestricted。显式写 `--uhf 0` 则保留强制 unrestricted 的
+含义。成功收集的 XYZ comment 会记录 `method=gxtb`，resume 也要求完整命令完全
+一致。
 
 ### ORCA 选项
 

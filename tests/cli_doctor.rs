@@ -567,3 +567,65 @@ fn cli_doctor_reports_config_and_plan_status() {
     assert!(stdout.contains("config"));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[cfg(unix)]
+#[test]
+fn cli_doctor_verifies_gxtb_capability_separately_from_version() {
+    let dir = temp_dir("cli-doctor-gxtb");
+    let traj = dir.join("traj.xyz");
+    let supported = dir.join("xtb-gxtb");
+    let unsupported = dir.join("xtb-plain");
+    fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(
+        &supported,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'xtb 6.7.1'; exit 0; fi\nif [ \"$1\" = \"--help\" ]; then echo '  --gxtb'; exit 0; fi\nexit 1\n",
+    )
+    .unwrap();
+    fs::write(
+        &unsupported,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'xtb 6.7.1'; exit 0; fi\nif [ \"$1\" = \"--help\" ]; then echo '  --gfn'; exit 0; fi\nexit 1\n",
+    )
+    .unwrap();
+    for path in [&supported, &unsupported] {
+        let mut permissions = fs::metadata(path).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(path, permissions).unwrap();
+    }
+
+    let config = dir.join("sayuki.toml");
+    fs::write(
+        &config,
+        format!(
+            "[run]\ninput = \"{}\"\nbackend = \"xtb\"\n\n[xtb]\nbin = \"{}\"\nmethod = \"gxtb\"\n",
+            traj.display(),
+            supported.display()
+        ),
+    )
+    .unwrap();
+    let ok = Command::new(bin())
+        .args(["doctor", "--config", config.to_str().unwrap(), "--strict"])
+        .output()
+        .unwrap();
+    assert!(ok.status.success());
+    let stdout = String::from_utf8_lossy(&ok.stdout);
+    assert!(stdout.contains("g-xTB"));
+    assert!(stdout.contains("advertises --gxtb"));
+
+    fs::write(
+        &config,
+        format!(
+            "[run]\ninput = \"{}\"\nbackend = \"xtb\"\n\n[xtb]\nbin = \"{}\"\nmethod = \"gxtb\"\n",
+            traj.display(),
+            unsupported.display()
+        ),
+    )
+    .unwrap();
+    let bad = Command::new(bin())
+        .args(["doctor", "--config", config.to_str().unwrap(), "--strict"])
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+    let stdout = String::from_utf8_lossy(&bad.stdout);
+    assert!(stdout.contains("does not advertise --gxtb"));
+    let _ = fs::remove_dir_all(dir);
+}

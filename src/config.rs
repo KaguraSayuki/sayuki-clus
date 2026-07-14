@@ -727,6 +727,26 @@ mod tests {
     }
 
     #[test]
+    fn parses_gxtb_method_alias_from_xtb_section() {
+        let cfg = parse_config(
+            r#"
+            [run]
+            backend = "xtb"
+
+            [xtb]
+            model = "g-xtb"
+            bin = "/opt/gxtb/bin/xtb"
+            "#,
+        )
+        .unwrap();
+        let mut run = RunOptions::default();
+        cfg.apply_run(&mut run).unwrap();
+        assert_eq!(run.xtb_method.as_deref(), Some("g-xtb"));
+        assert!(run.uses_gxtb());
+        assert_eq!(run.xtb_bin, "/opt/gxtb/bin/xtb");
+    }
+
+    #[test]
     fn sample_resource_sections_override_global_defaults() {
         let cfg = parse_config(
             r#"

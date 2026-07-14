@@ -92,5 +92,6 @@ fn cli_run_help_is_compact_but_help_all_keeps_backend_options() {
     assert!(full.status.success());
     let stdout = String::from_utf8_lossy(&full.stdout);
     assert!(stdout.contains("--xtb-bin"));
+    assert!(stdout.contains("--xtb-method gxtb"));
     assert!(stdout.contains("OPEN BABEL PRESET OPTIONS"));
 }

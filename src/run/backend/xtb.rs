@@ -4,6 +4,39 @@ use crate::{Result, SayukiError};
 
 pub(super) const ENERGY_REGEX: &str = r"(?i)TOTAL ENERGY\s+([-+0-9.EeDd]+)";
 
+// g-xTB is a method selected inside the xTB program, not a second executable
+// lifecycle. Keep its validation and command differences in this adapter so
+// result collection, scheduler behavior, and xcontrol handling remain shared
+// with the established GFN path.
+fn validate_method(options: &RunOptions) -> Result<()> {
+    if let Some(method) = options.xtb_method.as_deref() {
+        let normalized = method.trim().to_ascii_lowercase().replace('_', "-");
+        if !matches!(normalized.as_str(), "gxtb" | "g-xtb") {
+            return Err(SayukiError::new(format!(
+                "--xtb-method expects gxtb, got {}",
+                method
+            )));
+        }
+    }
+    if !options.uses_gxtb() {
+        return Ok(());
+    }
+    if options.xtb_gfn.is_some() {
+        return Err(SayukiError::new(
+            "--xtb-method gxtb conflicts with --xtb-gfn",
+        ));
+    }
+    if options.xtb_solvent.is_some()
+        || options.xtb_solvent_model.is_some()
+        || options.xtb_solvent_reference.is_some()
+    {
+        return Err(SayukiError::new(
+            "g-xTB support is currently gas-phase only; remove xTB solvent settings or use raw --xtb-args for an explicitly experimental g-xTB solvent run",
+        ));
+    }
+    Ok(())
+}
+
 fn solvent_flag(model: Option<&String>, solvent: Option<&String>) -> Result<Option<&'static str>> {
     let Some(solvent) = solvent else {
         if model.is_some() {
@@ -31,7 +64,12 @@ fn solvent_flag(model: Option<&String>, solvent: Option<&String>) -> Result<Opti
 }
 
 pub(super) fn build_command(options: &RunOptions) -> Result<String> {
-    let mut command = format!("{} input.xyz --opt", options.xtb_bin.trim());
+    validate_method(options)?;
+    let mut command = format!("{} input.xyz", options.xtb_bin.trim());
+    if options.uses_gxtb() {
+        push_flag(&mut command, "--gxtb");
+    }
+    push_flag(&mut command, "--opt");
     if let Some(level) = &options.xtb_opt_level {
         if !level.trim().is_empty() {
             command.push(' ');
@@ -39,7 +77,16 @@ pub(super) fn build_command(options: &RunOptions) -> Result<String> {
         }
     }
     push_flag_value(&mut command, "--chrg", "{charge}");
-    push_flag_value(&mut command, "--uhf", "{uhf}");
+    if options.uses_gxtb() && options.uhf.is_none() {
+        // In g-xTB, merely passing `--uhf 0` requests an unrestricted
+        // wavefunction. The backend-specific placeholder therefore expands to
+        // nothing for an ordinary closed shell and to ` --uhf N` for a
+        // multiplicity-derived open shell. An explicit global `--uhf 0` still
+        // uses the normal placeholder and deliberately forces unrestricted.
+        command.push_str("{xtb_open_shell_uhf}");
+    } else {
+        push_flag_value(&mut command, "--uhf", "{uhf}");
+    }
     push_optional_value(&mut command, "--gfn", options.xtb_gfn.as_ref());
     push_optional_value(&mut command, "-a", options.xtb_acc.as_ref());
     push_optional_value(&mut command, "--etemp", options.xtb_etemp.as_ref());

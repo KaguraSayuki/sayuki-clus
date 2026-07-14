@@ -1,6 +1,6 @@
 # SayukiClus Active Plan
 
-Updated: 2026-06-13.
+Updated: 2026-07-13.
 
 This file is the current decision source for active development after
 `v0.4.0-alpha.4`. The completed alpha3 roadmap was archived to
@@ -27,6 +27,27 @@ Continue the post-alpha4 generator quality pass without reopening server-blocked
 - Treat `docs/` as the canonical documentation source. Regenerate
   `docs/wiki/*.md` with `scripts/sync-wiki-docs.sh` after manual, backend, or
   troubleshooting changes instead of maintaining long Wiki pages by hand.
+
+## Completed Phase B1: Preliminary Gas-Phase g-xTB Refinement
+
+Goal: add the new g-xTB method without pretending its preliminary solvation or
+upstream parameterization is already a drop-in replacement for established
+GFN2/ALPB production workflows.
+
+- [x] Model g-xTB as `[xtb].method = "gxtb"` inside the existing xTB adapter,
+  reusing `xtbopt.xyz`, `TOTAL ENERGY`, scheduler resources, and xcontrol.
+- [x] Keep the supported path gas-phase only and reject simultaneous GFN or
+  structured xTB solvent settings.
+- [x] Omit implicit `--uhf 0` for ordinary g-xTB closed shells while preserving
+  explicit force-unrestricted and multiplicity-derived open-shell behavior.
+- [x] Probe `--gxtb` support separately in doctor, record `method=gxtb` in XYZ
+  comments, and require exact command matches before resume reuse.
+- [x] Add a `gxtb-refine` recipe, focused tests, bilingual docs, and a real
+  server-validation checklist.
+- [x] Install official g-xTB v2.0.1 as `gxtb/2.0.1` on `sayuki`, then pass
+  strict doctor, closed-shell water, triplet O2, config-first recipe, exact
+  resume, gas-phase guard, a module-loaded Slurm array submit/collect, and the
+  full 354-test Rust suite with the current dev source under `~/Work`.
 
 ## Completed Phase D1: Documentation/Wiki Consolidation And Alpha4 Prep
 

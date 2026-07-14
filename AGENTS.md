@@ -242,8 +242,10 @@ or compatibility intent.
   writes the template to stdout without creating a file.
 - `sayukiclus recipe`: lists and writes named stage recipes. `recipe list`
   shows available recipes. `recipe write xtb-preopt` writes an xTB
-  preoptimization task file, and `recipe write crest-sample` writes a CREST
-  sampling task file. `recipe write orca-opt` writes an ORCA DFT optimization
+  preoptimization task file, `recipe write gxtb-refine` writes a preliminary
+  gas-phase g-xTB refinement/reranking task file, and `recipe write
+  crest-sample` writes a CREST sampling task file. `recipe write orca-opt`
+  writes an ORCA DFT optimization
   task file that reads `outputs/cluster.xtb.xyz`, `recipe write orca-sp`
   writes a high-level ORCA single-point task file, and `recipe write orca-freq`
   writes an ORCA frequency-check task file; both ORCA follow-up recipes read
@@ -462,7 +464,8 @@ or compatibility intent.
   frame directories, protect pending/running frames unless `--include-active`
   is explicit, and do not rewrite run manifests or frame status records.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
-  availability/version, ORCA availability/version, Gaussian
+  availability/version, selected g-xTB `--gxtb` capability, ORCA
+  availability/version, Gaussian
   availability/version, MOPAC availability/version, Open Babel
   availability/version, optional CREST availability, and optional ASE
   Python/script/import checks for ASE run or ASE-MD sample workflows.
@@ -487,6 +490,13 @@ or compatibility intent.
   include GFN method, optimization level, SCC accuracy, electronic temperature,
   cycles, xTB parallelism, ALPB/GBSA solvent, xcontrol input, namespace, strict
   mode, copy-input, and restart control.
+  `[xtb].method = "gxtb"` / `--xtb-method gxtb` selects the preliminary g-xTB
+  method through a g-xTB-enabled xTB binary while reusing the same result and
+  energy lifecycle. The supported structured path is gas-phase only and
+  conflicts with GFN and ALPB/GBSA settings. Ordinary closed shells omit
+  `--uhf 0`, explicit `uhf = 0` still forces unrestricted, collected comments
+  include `method=gxtb`, doctor verifies `--gxtb` capability, and resume reuse
+  requires an exact rendered-command match.
 - `--backend orca`: initial ORCA optimization preset for `run` and `workflow`.
   It writes `orca.inp` beside each `input.xyz`, runs `orca orca.inp`, reads
   `orca.xyz` when present, falls back to the input geometry for successful
@@ -603,8 +613,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 - Keep the generic backend path healthy: shell command in, result XYZ plus
   optional energy regex out.
 - Add backend-specific adapters incrementally. xTB, ORCA, Gaussian, MOPAC,
-  Open Babel, and ASE have first presets; release/fake/xTB/CREST/Slurm/ORCA/
-  Gaussian/ASE CPU smokes have passed on `sayuki`.
+  Open Babel, and ASE have first presets; release/fake/xTB/g-xTB/CREST/Slurm/
+  ORCA/Gaussian/ASE CPU smokes have passed on `sayuki`.
 - Treat CREST as a sampling/CREGEN-style sorting stage, not as a hidden
   per-frame optimizer backend.
 - Treat ASE/MAPLE MLFF support as external adapters. Use Python/MAPLE

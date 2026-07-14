@@ -805,6 +805,25 @@ xTB is the cheap optimization and prescreening workhorse. The adapter runs
 Use it before expensive methods, not as the final answer unless your method
 choice says semiempirical ranking is sufficient.
 
+The preliminary g-xTB method is available through the same adapter for a
+gas-phase refinement and reranking stage:
+
+```bash
+sayukiclus recipe write gxtb-refine
+$EDITOR gxtb-refine.toml
+sayukiclus doctor --config gxtb-refine.toml --strict
+sayukiclus workflow --config gxtb-refine.toml --dry-run
+sayukiclus workflow --config gxtb-refine.toml
+```
+
+The task file uses `[xtb].method = "gxtb"`; point `[xtb].bin` at an official
+g-xTB-enabled xTB build. SayukiClus intentionally rejects structured solvent
+settings for this method while upstream solvation remains preliminary. Closed
+shells omit `--uhf 0`, successful comments record `method=gxtb`, and resume
+requires an exact recorded-command match so GFN and g-xTB frames cannot be
+mixed. Keep CREST/GFN sampling as the ensemble-generation step for now, then
+use g-xTB for gas-phase refinement before ORCA/Gaussian production stages.
+
 ### 5.2. CREST
 
 CREST is exposed through `sample`, not as a `run` backend. It owns conformer or

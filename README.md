@@ -267,7 +267,9 @@ Development, testing, and building-block commands:
 Current runner presets:
 
 - generic shell command
-- xTB
+- xTB, including preliminary gas-phase g-xTB refinement through
+  `[xtb].method = "gxtb"` and the `gxtb-refine` recipe; closed-shell and
+  triplet g-xTB smokes have passed on `sayuki`
 - ORCA
 - Gaussian
 - MOPAC

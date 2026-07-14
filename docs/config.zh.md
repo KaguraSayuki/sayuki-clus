@@ -210,6 +210,24 @@ rmsd_threshold = 0.25
 report = "isostat.xtb.txt"
 ```
 
+气相 g-xTB 精修仍使用 `xtb` backend，并在同一 section 选择 method：
+
+```toml
+[run]
+backend = "xtb"
+
+[xtb]
+bin = "/opt/gxtb/bin/xtb"
+method = "gxtb"
+opt_level = "tight"
+```
+
+`[xtb].method` 当前接受 `gxtb`，并兼容 `g-xtb` alias。它不能与
+`[xtb].gfn` 或结构化 `solvent`、`solvent_model`、`solvent_reference` 同时
+设置，因为当前受支持的 g-xTB 路线仅限气相。`[resources.xtb]` precedence 和
+xcontrol key 继续复用。显式写 `[run].uhf = 0` 会强制 unrestricted g-xTB；普通
+闭壳层在没有显式 UHF 时不会写该 flag。
+
 ## 资源
 
 优先用 `[resources]` 表达用户意图：

@@ -184,6 +184,7 @@ pub struct RunOptions {
     pub xtb_bin: String,
     pub xtb_setup: String,
     pub xtb_args: String,
+    pub xtb_method: Option<String>,
     pub xtb_gfn: Option<String>,
     pub xtb_opt_level: Option<String>,
     pub xtb_acc: Option<String>,
@@ -256,6 +257,25 @@ pub struct RunOptions {
     pub uhf: Option<i32>,
 }
 
+impl RunOptions {
+    /// Returns whether the xTB adapter was explicitly switched to g-xTB.
+    ///
+    /// Keep the alias normalization here because config loading, doctor
+    /// probing, worker provenance, and command construction all need to agree
+    /// on the method before the private backend adapter validates it.
+    pub fn uses_gxtb(&self) -> bool {
+        self.xtb_method
+            .as_deref()
+            .map(|value| {
+                matches!(
+                    value.trim().to_ascii_lowercase().replace('_', "-").as_str(),
+                    "gxtb" | "g-xtb"
+                )
+            })
+            .unwrap_or(false)
+    }
+}
+
 impl Default for RunOptions {
     fn default() -> Self {
         Self {
@@ -292,6 +312,7 @@ impl Default for RunOptions {
             xtb_bin: "xtb".to_string(),
             xtb_setup: String::new(),
             xtb_args: String::new(),
+            xtb_method: None,
             xtb_gfn: None,
             xtb_opt_level: None,
             xtb_acc: None,
@@ -389,6 +410,7 @@ struct WorkerSpec {
     energy_regex: Option<String>,
     energy_unit: EnergyUnit,
     backend: RunBackend,
+    xtb_method: Option<String>,
     mopac_input: String,
     maple_input: String,
     maple_task: String,
@@ -459,13 +481,14 @@ fn spec_json_string(value: Option<&str>) -> String {
 
 fn write_worker_spec(path: impl AsRef<Path>, spec: &WorkerSpec) -> Result<()> {
     let out = format!(
-        "{{\n  \"index\":{},\n  \"command\":\"{}\",\n  \"result_xyz\":\"{}\",\n  \"energy_regex\":{},\n  \"energy_unit\":\"{}\",\n  \"backend\":\"{}\",\n  \"mopac_input\":\"{}\",\n  \"maple_input\":\"{}\",\n  \"maple_task\":\"{}\",\n  \"cpus_per_task\":{},\n  \"omp_threads\":{},\n  \"charge\":{},\n  \"multiplicity\":{},\n  \"uhf\":{}\n}}\n",
+        "{{\n  \"index\":{},\n  \"command\":\"{}\",\n  \"result_xyz\":\"{}\",\n  \"energy_regex\":{},\n  \"energy_unit\":\"{}\",\n  \"backend\":\"{}\",\n  \"xtb_method\":{},\n  \"mopac_input\":\"{}\",\n  \"maple_input\":\"{}\",\n  \"maple_task\":\"{}\",\n  \"cpus_per_task\":{},\n  \"omp_threads\":{},\n  \"charge\":{},\n  \"multiplicity\":{},\n  \"uhf\":{}\n}}\n",
         spec.index,
         json_escape(&spec.command),
         json_escape(&spec.result_xyz),
         spec_json_string(spec.energy_regex.as_deref()),
         spec.energy_unit.as_str(),
         spec.backend.as_str(),
+        spec_json_string(spec.xtb_method.as_deref()),
         json_escape(&spec.mopac_input),
         json_escape(&spec.maple_input),
         json_escape(&spec.maple_task),
@@ -499,6 +522,7 @@ fn read_worker_spec(path: impl AsRef<Path>) -> Result<WorkerSpec> {
         &json_string_field(&text, "backend")?
             .ok_or_else(|| SayukiError::new(format!("{} missing backend", path.display())))?,
     )?;
+    let xtb_method = json_string_field(&text, "xtb_method")?;
     let mopac_input =
         json_string_field(&text, "mopac_input")?.unwrap_or_else(|| "mopac.mop".into());
     let maple_input =
@@ -516,6 +540,7 @@ fn read_worker_spec(path: impl AsRef<Path>) -> Result<WorkerSpec> {
         energy_regex,
         energy_unit,
         backend,
+        xtb_method,
         mopac_input,
         maple_input,
         maple_task,
@@ -535,6 +560,7 @@ impl WorkerSpec {
             energy_regex: self.energy_regex.clone(),
             energy_unit: self.energy_unit,
             backend: self.backend.clone(),
+            xtb_method: self.xtb_method.clone(),
             mopac_input: self.mopac_input.clone(),
             maple_input: self.maple_input.clone(),
             maple_task: self.maple_task.clone(),
@@ -788,6 +814,7 @@ fn apply_log_energy_with_unit(
     log_text: &str,
     regex: Option<&Regex>,
     unit: EnergyUnit,
+    method: Option<&str>,
 ) {
     let Some(regex) = regex else {
         return;
@@ -809,16 +836,29 @@ fn apply_log_energy_with_unit(
     } else {
         source_frame.to_string()
     };
+    let method = method
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| format!(" method={}", value))
+        .unwrap_or_default();
     if previous_comment.is_empty() {
-        frame.comment = format!("E={:.12} source_frame={}", energy_hartree, source_frame);
+        frame.comment = format!(
+            "E={:.12} source_frame={}{}",
+            energy_hartree, source_frame, method
+        );
     } else {
         frame.comment = format!(
-            "E={:.12} source_frame={} original_comment='{}'",
+            "E={:.12} source_frame={}{} original_comment='{}'",
             energy_hartree,
             source_frame,
+            method,
             previous_comment.replace('\'', "\\'")
         );
     }
+}
+
+fn energy_method_label(options: &RunOptions) -> Option<&'static str> {
+    (options.backend == RunBackend::Xtb && options.uses_gxtb()).then_some("gxtb")
 }
 
 #[derive(Clone, Debug)]
@@ -906,11 +946,18 @@ fn read_result_frame(result_path: &Path, input_frame: &Frame) -> Result<Frame> {
     Ok(result_frame)
 }
 
-fn can_reuse(status_path: &Path, result_path: &Path) -> bool {
-    result_path.exists()
-        && fs::read_to_string(status_path)
-            .map(|text| text.contains("\"status\":0"))
-            .unwrap_or(false)
+fn can_reuse(status_path: &Path, result_path: &Path, expected_command: &str) -> bool {
+    if !result_path.exists() {
+        return false;
+    }
+    // Resume is allowed only when the exact rendered command still matches.
+    // This prevents completed GFN frames from being silently mixed with a new
+    // g-xTB stage (and protects the same invariant for every other backend).
+    fs::read_to_string(status_path)
+        .ok()
+        .and_then(|text| manifest::parse_frame_run_json(&text).ok().flatten())
+        .map(|run| run.status == 0 && run.command == expected_command)
+        .unwrap_or(false)
 }
 
 fn plan_frame(root: &Path, options: &RunOptions, index: usize, frame: &Frame) -> FramePlan {
@@ -1008,7 +1055,7 @@ fn process_frame(
     let result_path = frame_dir.join(&options.result_xyz);
     let status_path = frame_dir.join("status.json");
 
-    if options.resume && can_reuse(&status_path, &result_path) {
+    if options.resume && can_reuse(&status_path, &result_path, &command) {
         let mut result_frame = read_result_frame(&result_path, &frame)?;
         if let Ok(log_text) = fs::read_to_string(frame_dir.join("run.log")) {
             apply_log_energy_with_unit(
@@ -1016,6 +1063,7 @@ fn process_frame(
                 &log_text,
                 energy_regex,
                 options.energy_unit,
+                energy_method_label(options),
             );
         }
         let run = FrameRun {
@@ -1029,6 +1077,11 @@ fn process_frame(
             multiplicity: spin.multiplicity,
             uhf: spin.uhf,
         };
+        // Resume leaves chemistry artifacts untouched, but reuse is still the
+        // latest operational state. Persist that marker because `inspect`
+        // deliberately lets per-frame status override the batch manifest; a
+        // stale `reused=false` record would otherwise hide a successful reuse.
+        write_frame_status(&status_path, &run)?;
         return Ok(FrameJobOutput {
             run,
             frame: Some(result_frame),
@@ -1096,6 +1149,7 @@ fn process_frame(
         &log_text,
         energy_regex,
         options.energy_unit,
+        energy_method_label(options),
     );
 
     Ok(FrameJobOutput {
@@ -1219,6 +1273,7 @@ fn worker_spec_from_plan(plan: &FramePlan, options: &RunOptions) -> Result<Worke
         energy_regex: options.energy_regex.clone(),
         energy_unit: options.energy_unit,
         backend: options.backend.clone(),
+        xtb_method: options.xtb_method.clone(),
         mopac_input: options.mopac_input.clone(),
         maple_input: options.maple_input.clone(),
         maple_task: options.maple_task.clone(),
@@ -1416,6 +1471,7 @@ fn collect_scheduler_outputs(
                 &log_text,
                 energy_regex.as_ref(),
                 worker_options.energy_unit,
+                energy_method_label(&worker_options),
             );
             run.result_xyz = Some(result_path);
             write_frame_status(&status_path, &run)?;
@@ -2096,6 +2152,7 @@ mod tests {
             "Energy=627.5094740631",
             Some(&regex),
             EnergyUnit::KcalMol,
+            None,
         );
         assert!((frame.energy_hartree.unwrap() - 1.0).abs() < 1e-12);
         assert!(frame.comment.contains("E=1.000000000000"));
@@ -2119,10 +2176,44 @@ mod tests {
             "SCF Done:  E(RB3LYP) =  -3.0 A.U.",
             Some(&regex),
             EnergyUnit::Hartree,
+            Some("gxtb"),
         );
         assert_eq!(frame.energy_hartree, Some(-3.0));
         assert!(frame.comment.starts_with("E=-3.000000000000 "));
+        assert!(frame.comment.contains("method=gxtb"));
         assert!(frame.comment.contains("source_frame=1"));
         assert!(frame.comment.contains("old E=-2.0"));
+    }
+
+    #[test]
+    fn resume_requires_the_same_rendered_command() {
+        let root = std::env::temp_dir().join(format!("sayukiclus-resume-command-{}", timestamp()));
+        fs::create_dir_all(&root).unwrap();
+        let status_path = root.join("status.json");
+        let result_path = root.join("xtbopt.xyz");
+        fs::write(&result_path, "1\nresult\nH 0 0 0\n").unwrap();
+        let run = FrameRun {
+            index: 1,
+            workdir: root.clone(),
+            command: "xtb input.xyz --gfn 2 --opt".to_string(),
+            status: 0,
+            result_xyz: Some(result_path.clone()),
+            reused: false,
+            charge: 0,
+            multiplicity: 1,
+            uhf: 0,
+        };
+        write_frame_status(&status_path, &run).unwrap();
+        assert!(can_reuse(
+            &status_path,
+            &result_path,
+            "xtb input.xyz --gfn 2 --opt"
+        ));
+        assert!(!can_reuse(
+            &status_path,
+            &result_path,
+            "xtb input.xyz --gxtb --opt"
+        ));
+        let _ = fs::remove_dir_all(root);
     }
 }
