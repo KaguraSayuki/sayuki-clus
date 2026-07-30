@@ -7,18 +7,27 @@ on:
       - dev
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
 
       - name: Check formatting
         run: cargo +stable fmt --check
 
+      - name: Run Clippy
+        run: cargo +stable clippy --all-targets --all-features --locked -- -D warnings
+
       - name: Run tests
-        run: cargo +stable test --locked
+        run: cargo +stable test --all-targets --locked
+
+      - name: Run documentation tests
+        run: cargo +stable test --doc --locked

@@ -108,11 +108,24 @@ download_with_curl() {
     url="https://github.com/$repo/releases/download/$version/$asset"
   fi
   if [ -n "${GH_TOKEN:-}" ]; then
-    curl -fsSL \
-      -H "Authorization: Bearer $GH_TOKEN" \
-      -H "Accept: application/octet-stream" \
+    # Keep the token out of curl's process arguments. The private header file
+    # lives inside the installer-only temporary directory, is removed as soon
+    # as curl exits, and is also covered by the EXIT trap on interruption.
+    curl_headers="$tmp/curl-headers"
+    (
+      umask 077
+      printf 'Authorization: Bearer %s\n' "$GH_TOKEN"
+      printf '%s\n' 'Accept: application/octet-stream'
+    ) >"$curl_headers"
+    if ! GH_TOKEN= curl -fsSL \
+      -H "@$curl_headers" \
       "$url" \
       -o "$archive"
+    then
+      rm -f "$curl_headers"
+      return 1
+    fi
+    rm -f "$curl_headers"
   else
     curl -fsSL "$url" -o "$archive"
   fi
