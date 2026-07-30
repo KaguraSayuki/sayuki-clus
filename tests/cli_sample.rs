@@ -6,6 +6,90 @@ use std::fs;
 use std::process::Command;
 
 #[test]
+fn cli_sample_engine_override_selects_matching_resource_section() {
+    let dir = temp_dir("cli-sample-engine-resource-override");
+    let input = dir.join("input.xyz");
+    let config = dir.join("sayuki.toml");
+    let script = dir.join("ase_bridge.sh");
+    let workdir = dir.join("sample-work");
+    fs::write(&input, "1\nframe1\nH 0 0 0\n").unwrap();
+    fs::write(&script, "#!/bin/sh\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[resources.crest]\ncores_per_job = 5\n\n[resources.ase_sample]\ncores_per_job = 9\n\n[sample]\ninput = \"{}\"\nengine = \"crest\"\ndry_run = true\nworkdir = \"{}\"\n\n[ase_sample]\npython = \"sh\"\nscript = \"{}\"\n",
+            input.display(),
+            workdir.display(),
+            script.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "sample",
+            "--config",
+            config.to_str().unwrap(),
+            "--engine",
+            "ase-md",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run: ASE-MD sampling"));
+    assert!(stdout.contains("SAYUKICLUS_THREADS=9"));
+    assert!(!workdir.exists());
+
+    let cli_override = Command::new(bin())
+        .args([
+            "sample",
+            "--config",
+            config.to_str().unwrap(),
+            "--engine",
+            "ase-md",
+            "--threads",
+            "12",
+        ])
+        .output()
+        .unwrap();
+    assert!(cli_override.status.success());
+    let stdout = String::from_utf8_lossy(&cli_override.stdout);
+    assert!(stdout.contains("SAYUKICLUS_THREADS=12"));
+    assert!(!stdout.contains("SAYUKICLUS_THREADS=9"));
+    assert!(!workdir.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_sample_keeps_engine_token_when_it_is_another_options_value() {
+    let dir = temp_dir("cli-sample-engine-token-value");
+    let input = dir.join("input.xyz");
+    let workdir = dir.join("sample-work");
+    fs::write(&input, "1\nframe1\nH 0 0 0\n").unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "sample",
+            "--input",
+            input.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--crest-args",
+            "--engine",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run: CREST sampling"));
+    assert!(stdout.contains("--engine"));
+    assert!(!workdir.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_sample_dry_run_prints_plan_without_side_effects() {
     let dir = temp_dir("cli-sample-dry-run");
     let input = dir.join("input.xyz");

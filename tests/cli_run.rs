@@ -9,6 +9,111 @@ use std::process::Command;
 use std::os::unix::fs::PermissionsExt;
 
 #[test]
+fn cli_run_backend_override_selects_matching_resource_section() {
+    let dir = temp_dir("cli-run-backend-resource-override");
+    let input = dir.join("traj.xyz");
+    let config = dir.join("sayuki.toml");
+    let workdir = dir.join("run-work");
+    fs::write(&input, "1\nframe1\nH 0 0 0\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[resources.xtb]\ncores_per_job = 7\n\n[resources.orca]\ncores_per_job = 3\n\n[run]\ninput = \"{}\"\nbackend = \"orca\"\ndry_run = true\nworkdir = \"{}\"\n\n[xtb]\nbin = \"xtb-active\"\n\n[orca]\npal = 3\n",
+            input.display(),
+            workdir.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "run",
+            "--config",
+            config.to_str().unwrap(),
+            "--backend",
+            "xtb",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("xtb-active input.xyz"));
+    assert!(stdout.contains("-P 7"));
+    assert!(!workdir.exists());
+
+    let cli_override = Command::new(bin())
+        .args([
+            "run",
+            "--config",
+            config.to_str().unwrap(),
+            "--backend",
+            "xtb",
+            "--xtb-parallel",
+            "11",
+        ])
+        .output()
+        .unwrap();
+    assert!(cli_override.status.success());
+    let stdout = String::from_utf8_lossy(&cli_override.stdout);
+    assert!(stdout.contains("-P 11"));
+    assert!(!stdout.contains("-P 7"));
+    assert!(!workdir.exists());
+
+    fs::write(
+        &config,
+        format!(
+            "[resources.xtb]\ncores_per_job = 7\n\n[run]\ninput = \"{}\"\nbackend = \"orca\"\ndry_run = true\nworkdir = \"{}\"\n\n[xtb]\nbin = \"xtb-active\"\nparallel = 8\n",
+            input.display(),
+            workdir.display()
+        ),
+    )
+    .unwrap();
+    let conflict = Command::new(bin())
+        .args([
+            "run",
+            "--config",
+            config.to_str().unwrap(),
+            "--backend",
+            "xtb",
+        ])
+        .output()
+        .unwrap();
+    assert!(!conflict.status.success());
+    let stderr = String::from_utf8_lossy(&conflict.stderr);
+    assert!(stderr.contains("[resources.xtb].cores_per_job"));
+    assert!(stderr.contains("[xtb].parallel"));
+    assert!(!workdir.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_keeps_backend_token_when_it_is_another_options_value() {
+    let dir = temp_dir("cli-run-backend-token-value");
+    let input = dir.join("traj.xyz");
+    let workdir = dir.join("run-work");
+    fs::write(&input, "1\nframe1\nH 0 0 0\n").unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "run",
+            "--input",
+            input.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "--backend",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("--backend"));
+    assert!(!workdir.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_run_collects_fake_backend_results() {
     let dir = temp_dir("cli-run");
     let traj = dir.join("traj.xyz");
@@ -416,6 +521,86 @@ fn cli_run_slurm_prepare_worker_and_collect_fake_gaussian() {
     assert!(log.contains("SAY=2"));
     let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
     assert!(manifest.contains("\"status\":0"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_scheduler_collect_persists_successful_frames_before_failure() {
+    let dir = temp_dir("cli-run-scheduler-partial-collect");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("slurm-work");
+    fs::write(
+        &traj,
+        "1\nframe1\nH 0 0 0\n1\nFAIL frame2\nH 0 0 1\n1\nframe3\nH 0 0 2\n",
+    )
+    .unwrap();
+    let command =
+        "if grep -q FAIL input.xyz; then exit 2; fi; cp input.xyz result.xyz; echo E=-{index}.0";
+    let prepare = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            command,
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "--scheduler",
+            "slurm",
+            "--scheduler-bin",
+            bin(),
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(prepare.success());
+
+    for index in 1..=3 {
+        let frame_dir = workdir.join(format!("frame_{index:06}"));
+        let worker = Command::new(bin())
+            .args(["run-worker", "--frame-dir", frame_dir.to_str().unwrap()])
+            .status()
+            .unwrap();
+        assert_eq!(worker.success(), index != 2);
+    }
+
+    let collect = Command::new(bin())
+        .args([
+            "run",
+            "-i",
+            traj.to_str().unwrap(),
+            "-o",
+            isomers.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            command,
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            r"E=([-+0-9.]+)",
+            "--scheduler",
+            "slurm",
+            "--scheduler-collect",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(!collect.success());
+    let frames = read_xyz(&isomers, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert!(frames[0].comment.contains("frame1"));
+    assert!(frames[1].comment.contains("frame3"));
+    let scheduler_state = fs::read_to_string(workdir.join("scheduler.json")).unwrap();
+    assert!(scheduler_state.contains("\"collect_ok\":2"));
+    assert!(scheduler_state.contains("\"collect_failed\":1"));
     let _ = fs::remove_dir_all(dir);
 }
 

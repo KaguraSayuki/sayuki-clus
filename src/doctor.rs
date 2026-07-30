@@ -2,13 +2,21 @@ use crate::run::{plan_batch, RunBackend, RunOptions};
 use crate::sample::{plan_sample, SampleEngine, SampleOptions};
 use crate::{Result, SayukiError};
 use std::env;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const ASE_IMPORT_PROBE: &str =
     "import ase, sys\nsys.stdout.write(str(getattr(ase, '__version__', 'unknown')))\n";
 const RDKIT_IMPORT_PROBE: &str =
     "from rdkit import rdBase\nimport sys\nsys.stdout.write(str(getattr(rdBase, 'rdkitVersion', 'unknown')))\n";
+const ACTIVE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const PROBE_OUTPUT_LIMIT: u64 = 64 * 1024;
+static PROBE_CAPTURE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckStatus {
@@ -35,6 +43,11 @@ pub struct DoctorOptions {
     pub check_maple: bool,
     pub check_rdkit: bool,
     pub rdkit_python: Option<String>,
+    /// Permit doctor to execute resolved programs for version, capability, and
+    /// import checks. This must remain opt-in: task files can configure program
+    /// paths, and ordinary `check`/`doctor` preflight is expected to be safe to
+    /// run while deciding whether a newly received project is trustworthy.
+    pub probe_executables: bool,
     pub strict: bool,
 }
 
@@ -93,6 +106,16 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
         )),
     }
 
+    checks.push(check(
+        CheckStatus::Ok,
+        "active-probes",
+        if options.probe_executables {
+            "enabled explicitly; resolved external programs may be executed"
+        } else {
+            "disabled; use --probe-executables to run version/import checks"
+        },
+    ));
+
     if let Some(path) = &options.config_path {
         if path.exists() {
             checks.push(check(
@@ -115,19 +138,22 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
     if let Some(run_options) = &options.run_options {
         checked_ase |= run_options.backend == RunBackend::Ase;
         checked_maple |= run_options.backend == RunBackend::Maple;
-        checks.extend(check_run_options(run_options));
+        checks.extend(check_run_options(run_options, options.probe_executables));
     } else if options.sample_options.is_none() && options.project_path.is_none() {
-        checks.extend(check_program("xtb", false));
+        checks.extend(check_program("xtb", false, options.probe_executables));
     }
 
     if let Some(sample_options) = &options.sample_options {
         checked_ase |= sample_options.engine == SampleEngine::AseMd;
         checked_crest |= sample_options.engine == SampleEngine::Crest;
-        checks.extend(check_sample_options(sample_options));
+        checks.extend(check_sample_options(
+            sample_options,
+            options.probe_executables,
+        ));
     }
 
     if options.check_crest && !checked_crest {
-        checks.extend(check_program("crest", false));
+        checks.extend(check_program("crest", false, options.probe_executables));
     }
 
     if options.check_ase && !checked_ase {
@@ -155,6 +181,7 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                 }),
             false,
             "ase-script",
+            options.probe_executables,
         ));
     }
 
@@ -166,19 +193,21 @@ pub fn run_doctor(options: &DoctorOptions) -> DoctorReport {
                 .map(|run_options| run_options.maple_bin.as_str())
                 .unwrap_or("maple"),
             false,
+            options.probe_executables,
         ));
     }
 
     if options.check_rdkit {
         checks.extend(check_rdkit_environment(
             options.rdkit_python.as_deref().unwrap_or("python3"),
+            options.probe_executables,
         ));
     }
 
     DoctorReport { checks }
 }
 
-fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
+fn check_run_options(options: &RunOptions, probe_executables: bool) -> Vec<DoctorCheck> {
     let mut checks = Vec::new();
     if options.input_path.exists() {
         checks.push(check(
@@ -238,19 +267,23 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
             }
         }
         RunBackend::Xtb => {
-            checks.extend(check_program(&options.xtb_bin, true));
-            if options.uses_gxtb() {
+            checks.extend(check_program(&options.xtb_bin, true, probe_executables));
+            if options.uses_gxtb() && probe_executables {
                 checks.push(gxtb_capability_check(&options.xtb_bin));
             }
         }
         RunBackend::Orca => {
-            checks.extend(check_program(&options.orca_bin, true));
+            checks.extend(check_program(&options.orca_bin, true, probe_executables));
         }
         RunBackend::Gaussian => {
-            checks.extend(check_program(&options.gaussian_bin, true));
+            checks.extend(check_program(
+                &options.gaussian_bin,
+                true,
+                probe_executables,
+            ));
         }
         RunBackend::Mopac => {
-            checks.extend(check_program(&options.mopac_bin, true));
+            checks.extend(check_program(&options.mopac_bin, true, probe_executables));
         }
         RunBackend::Ase => {
             checks.extend(check_ase_environment(
@@ -258,13 +291,18 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
                 options.ase_script.as_deref(),
                 true,
                 "ase-script",
+                probe_executables,
             ));
         }
         RunBackend::Maple => {
-            checks.extend(check_program(&options.maple_bin, true));
+            checks.extend(check_program(&options.maple_bin, true, probe_executables));
         }
         RunBackend::OpenBabel => {
-            checks.extend(check_program(&options.openbabel_bin, true));
+            checks.extend(check_program(
+                &options.openbabel_bin,
+                true,
+                probe_executables,
+            ));
         }
     }
 
@@ -280,7 +318,7 @@ fn check_run_options(options: &RunOptions) -> Vec<DoctorCheck> {
     checks
 }
 
-fn check_sample_options(options: &SampleOptions) -> Vec<DoctorCheck> {
+fn check_sample_options(options: &SampleOptions, probe_executables: bool) -> Vec<DoctorCheck> {
     let mut checks = Vec::new();
     if options.input_path.exists() {
         checks.push(check(
@@ -311,7 +349,7 @@ fn check_sample_options(options: &SampleOptions) -> Vec<DoctorCheck> {
 
     match options.engine {
         SampleEngine::Crest => {
-            checks.extend(check_program(&options.crest_bin, true));
+            checks.extend(check_program(&options.crest_bin, true, probe_executables));
             checks.extend(check_optional_file(
                 options.crest_input.as_deref(),
                 "crest-input",
@@ -327,6 +365,7 @@ fn check_sample_options(options: &SampleOptions) -> Vec<DoctorCheck> {
                 options.ase_script.as_deref(),
                 true,
                 "ase-sample-script",
+                probe_executables,
             ));
         }
     }
@@ -348,10 +387,13 @@ fn check_ase_environment(
     script: Option<&Path>,
     required: bool,
     script_label: &'static str,
+    probe_executables: bool,
 ) -> Vec<DoctorCheck> {
-    let mut checks = check_program(python, required);
-    if let Some(check) = check_ase_import(python) {
-        checks.push(check);
+    let mut checks = check_program(python, required, probe_executables);
+    if probe_executables {
+        if let Some(check) = check_ase_import(python) {
+            checks.push(check);
+        }
     }
     match script {
         Some(path) if path.is_file() => checks.push(check(
@@ -387,25 +429,29 @@ fn check_ase_import(python: &str) -> Option<DoctorCheck> {
     )
 }
 
-fn check_rdkit_environment(python: &str) -> Vec<DoctorCheck> {
-    let mut checks = check_program(python, true);
-    if let Some(check) = check_python_import_probe(
-        python,
-        "rdkit-import",
-        "RDKit",
-        RDKIT_IMPORT_PROBE,
-        CheckStatus::Fail,
-    ) {
-        checks.push(check);
+fn check_rdkit_environment(python: &str, probe_executables: bool) -> Vec<DoctorCheck> {
+    let mut checks = check_program(python, true, probe_executables);
+    if probe_executables {
+        if let Some(check) = check_python_import_probe(
+            python,
+            "rdkit-import",
+            "RDKit",
+            RDKIT_IMPORT_PROBE,
+            CheckStatus::Fail,
+        ) {
+            checks.push(check);
+        }
     }
     checks
 }
 
-// Python bridge checks are deliberately conservative. SayukiClus can reliably
-// run `python -c <probe>` only when the configured value resolves to a direct
-// Python executable. Shell snippets, module-load wrappers, and non-Python
-// launchers may still be valid for real workflows, so doctor reports a warning
-// instead of trying to parse or execute arbitrary command text here.
+// Python bridge checks are deliberately conservative and are reached only
+// after the user explicitly opts into active probes. `-I` removes the task
+// directory and PYTHONPATH/user-site influence from Python's import search,
+// while the private capture directory prevents an import from falling back to
+// a same-named module beside an untrusted sayuki.toml. Shell snippets,
+// module-load wrappers, and non-Python launchers may still be valid for real
+// workflows, so doctor reports a warning instead of trying to parse them.
 fn check_python_import_probe(
     python: &str,
     label: &'static str,
@@ -465,8 +511,14 @@ fn run_python_import_probe(
     probe: &'static str,
     failure_status: CheckStatus,
 ) -> DoctorCheck {
-    match Command::new(path).arg("-c").arg(probe).output() {
-        Ok(output) => {
+    // `current_dir` is changed by the child before resolving a relative
+    // executable, so make configured paths absolute before entering the
+    // isolated capture directory.
+    let executable = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut command = Command::new(executable);
+    command.arg("-I").arg("-c").arg(probe);
+    match run_probe_command(command, true) {
+        Ok(ProbeOutcome::Completed(output)) => {
             let first = first_nonempty_output(&output.stdout, &output.stderr);
             if output.status.success() {
                 check(
@@ -485,6 +537,15 @@ fn run_python_import_probe(
                 )
             }
         }
+        Ok(ProbeOutcome::TimedOut) => check(
+            failure_status,
+            label,
+            format!(
+                "{} import probe timed out after {} seconds",
+                package,
+                ACTIVE_PROBE_TIMEOUT.as_secs()
+            ),
+        ),
         Err(err) => check(
             CheckStatus::Warn,
             label,
@@ -507,7 +568,7 @@ fn check_optional_file(path: Option<&Path>, label: &'static str) -> Vec<DoctorCh
     }
 }
 
-fn check_program(program: &str, required: bool) -> Vec<DoctorCheck> {
+fn check_program(program: &str, required: bool, probe_executables: bool) -> Vec<DoctorCheck> {
     let mut checks = Vec::new();
     match resolve_program(program) {
         ProgramResolution::Path(path) => {
@@ -516,12 +577,14 @@ fn check_program(program: &str, required: bool) -> Vec<DoctorCheck> {
                 program_name(program),
                 format!("found {}", path.display()),
             ));
-            checks.push(version_check(program, &path));
+            if probe_executables {
+                checks.push(version_check(program, &path));
+            }
         }
         ProgramResolution::CustomCommand => checks.push(check(
             CheckStatus::Warn,
             program_name(program),
-            "custom command; doctor skipped PATH/version probing",
+            "custom command; doctor skipped static PATH checking and active probing",
         )),
         ProgramResolution::Missing => checks.push(check(
             if required {
@@ -579,8 +642,19 @@ fn resolve_program(raw: &str) -> ProgramResolution {
 }
 
 fn version_check(program: &str, path: &Path) -> DoctorCheck {
-    match Command::new(path).arg("--version").output() {
-        Ok(output) => {
+    let isolated_python = looks_like_python_command(program, path);
+    let executable = if isolated_python {
+        fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    };
+    let mut command = Command::new(executable);
+    if isolated_python {
+        command.arg("-I");
+    }
+    command.arg("--version");
+    match run_probe_command(command, isolated_python) {
+        Ok(ProbeOutcome::Completed(output)) => {
             let first = first_nonempty_output(&output.stdout, &output.stderr);
             if output.status.success() {
                 check(
@@ -596,6 +670,14 @@ fn version_check(program: &str, path: &Path) -> DoctorCheck {
                 )
             }
         }
+        Ok(ProbeOutcome::TimedOut) => check(
+            CheckStatus::Warn,
+            format!("{} version", program_name(program)),
+            format!(
+                "--version timed out after {} seconds",
+                ACTIVE_PROBE_TIMEOUT.as_secs()
+            ),
+        ),
         Err(err) => check(
             CheckStatus::Warn,
             format!("{} version", program_name(program)),
@@ -606,34 +688,46 @@ fn version_check(program: &str, path: &Path) -> DoctorCheck {
 
 // The public g-xTB builds currently report an xTB 6.7.1-derived version, so a
 // normal version probe cannot distinguish them from an ordinary xTB install.
-// Probe the help surface instead; this is read-only and avoids launching even
-// a tiny electronic-structure calculation during strict project preflight.
+// When active probing is explicitly enabled, inspect the help surface instead
+// of launching an electronic-structure calculation.
 fn gxtb_capability_check(program: &str) -> DoctorCheck {
     match resolve_program(program) {
-        ProgramResolution::Path(path) => match Command::new(&path).arg("--help").output() {
-            Ok(output) => {
-                let mut text = String::from_utf8_lossy(&output.stdout).to_string();
-                text.push_str(&String::from_utf8_lossy(&output.stderr));
-                if text.to_ascii_lowercase().contains("--gxtb") {
-                    check(
-                        CheckStatus::Ok,
-                        "g-xTB",
-                        format!("{} advertises --gxtb", path.display()),
-                    )
-                } else {
-                    check(
-                        CheckStatus::Fail,
-                        "g-xTB",
-                        format!("{} does not advertise --gxtb", path.display()),
-                    )
+        ProgramResolution::Path(path) => {
+            let mut command = Command::new(&path);
+            command.arg("--help");
+            match run_probe_command(command, false) {
+                Ok(ProbeOutcome::Completed(output)) => {
+                    let mut text = String::from_utf8_lossy(&output.stdout).to_string();
+                    text.push_str(&String::from_utf8_lossy(&output.stderr));
+                    if text.to_ascii_lowercase().contains("--gxtb") {
+                        check(
+                            CheckStatus::Ok,
+                            "g-xTB",
+                            format!("{} advertises --gxtb", path.display()),
+                        )
+                    } else {
+                        check(
+                            CheckStatus::Fail,
+                            "g-xTB",
+                            format!("{} does not advertise --gxtb", path.display()),
+                        )
+                    }
                 }
+                Ok(ProbeOutcome::TimedOut) => check(
+                    CheckStatus::Fail,
+                    "g-xTB",
+                    format!(
+                        "--gxtb capability probe timed out after {} seconds",
+                        ACTIVE_PROBE_TIMEOUT.as_secs()
+                    ),
+                ),
+                Err(err) => check(
+                    CheckStatus::Fail,
+                    "g-xTB",
+                    format!("could not probe --gxtb support: {}", err),
+                ),
             }
-            Err(err) => check(
-                CheckStatus::Fail,
-                "g-xTB",
-                format!("could not probe --gxtb support: {}", err),
-            ),
-        },
+        }
         ProgramResolution::CustomCommand => check(
             CheckStatus::Warn,
             "g-xTB",
@@ -645,6 +739,153 @@ fn gxtb_capability_check(program: &str) -> DoctorCheck {
             "xTB executable is unavailable, so --gxtb support cannot be verified",
         ),
     }
+}
+
+#[derive(Debug)]
+struct ProbeOutput {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+enum ProbeOutcome {
+    Completed(ProbeOutput),
+    TimedOut,
+}
+
+// Active probes are bounded and capture output through private regular files.
+// Using files instead of pipes prevents a verbose or hostile configured
+// executable from blocking forever after filling a pipe before the timeout
+// loop can observe process completion. Only a bounded prefix is read back.
+fn run_probe_command(mut command: Command, isolated_cwd: bool) -> io::Result<ProbeOutcome> {
+    run_probe_command_with_timeout(&mut command, isolated_cwd, ACTIVE_PROBE_TIMEOUT)
+}
+
+fn run_probe_command_with_timeout(
+    command: &mut Command,
+    isolated_cwd: bool,
+    timeout: Duration,
+) -> io::Result<ProbeOutcome> {
+    let capture = ProbeCapture::create()?;
+    let stdout = OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(&capture.stdout_path)?;
+    let stderr = OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(&capture.stderr_path)?;
+    command
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr));
+    if isolated_cwd {
+        command.current_dir(&capture.root);
+    }
+
+    let mut child = command.spawn()?;
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return capture.read_output(status).map(ProbeOutcome::Completed);
+            }
+            Ok(None) if started.elapsed() < timeout => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Ok(ProbeOutcome::TimedOut);
+            }
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(err);
+            }
+        }
+    }
+}
+
+struct ProbeCapture {
+    root: PathBuf,
+    stdout_path: PathBuf,
+    stderr_path: PathBuf,
+}
+
+impl ProbeCapture {
+    fn create() -> io::Result<Self> {
+        for _ in 0..32 {
+            let sequence = PROBE_CAPTURE_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let timestamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let root = env::temp_dir().join(format!(
+                "sayuki-clus-doctor-{}-{}-{}",
+                std::process::id(),
+                timestamp,
+                sequence
+            ));
+            match create_private_probe_directory(&root) {
+                Ok(()) => {
+                    let stdout_path = root.join("stdout");
+                    let stderr_path = root.join("stderr");
+                    let capture = Self {
+                        root,
+                        stdout_path,
+                        stderr_path,
+                    };
+                    // Construct the cleanup guard before creating either file
+                    // so a partial setup cannot leave a capture directory.
+                    File::create(&capture.stdout_path)?;
+                    File::create(&capture.stderr_path)?;
+                    return Ok(capture);
+                }
+                Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(err) => return Err(err),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "could not create a unique doctor probe capture directory",
+        ))
+    }
+
+    fn read_output(&self, status: ExitStatus) -> io::Result<ProbeOutput> {
+        Ok(ProbeOutput {
+            status,
+            stdout: read_probe_output(&self.stdout_path)?,
+            stderr: read_probe_output(&self.stderr_path)?,
+        })
+    }
+}
+
+#[cfg(unix)]
+fn create_private_probe_directory(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+
+    let mut builder = fs::DirBuilder::new();
+    builder.mode(0o700);
+    builder.create(path)
+}
+
+#[cfg(not(unix))]
+fn create_private_probe_directory(path: &Path) -> io::Result<()> {
+    fs::create_dir(path)
+}
+
+impl Drop for ProbeCapture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn read_probe_output(path: &Path) -> io::Result<Vec<u8>> {
+    let mut output = Vec::new();
+    File::open(path)?
+        .take(PROBE_OUTPUT_LIMIT)
+        .read_to_end(&mut output)?;
+    Ok(output)
 }
 
 fn first_nonempty_output(stdout: &[u8], stderr: &[u8]) -> String {
@@ -703,15 +944,20 @@ mod tests {
         let fake_python = dir.join("python-fake");
         fs::write(
             &fake_python,
-            "#!/bin/sh\nif [ \"$1\" = \"-c\" ]; then\n  echo 9.9.9\n  exit 0\nfi\nif [ \"$1\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
+            "#!/bin/sh\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"-c\" ]; then\n  echo 9.9.9\n  exit 0\nfi\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
         )
         .unwrap();
         let mut permissions = fs::metadata(&fake_python).unwrap().permissions();
         permissions.set_mode(0o755);
         fs::set_permissions(&fake_python, permissions).unwrap();
 
-        let checks =
-            check_ase_environment(fake_python.to_str().unwrap(), None, false, "ase-script");
+        let checks = check_ase_environment(
+            fake_python.to_str().unwrap(),
+            None,
+            false,
+            "ase-script",
+            true,
+        );
         let import = checks
             .iter()
             .find(|check| check.name == "ase-import")
@@ -744,14 +990,14 @@ mod tests {
         let fake_python = dir.join("python-rdkit-fake");
         fs::write(
             &fake_python,
-            "#!/bin/sh\nif [ \"$1\" = \"-c\" ]; then\n  echo 2024.09.1\n  exit 0\nfi\nif [ \"$1\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
+            "#!/bin/sh\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"-c\" ]; then\n  echo 2024.09.1\n  exit 0\nfi\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
         )
         .unwrap();
         let mut permissions = fs::metadata(&fake_python).unwrap().permissions();
         permissions.set_mode(0o755);
         fs::set_permissions(&fake_python, permissions).unwrap();
 
-        let checks = check_rdkit_environment(fake_python.to_str().unwrap());
+        let checks = check_rdkit_environment(fake_python.to_str().unwrap(), true);
         let import = checks
             .iter()
             .find(|check| check.name == "rdkit-import")
@@ -769,14 +1015,14 @@ mod tests {
         let fake_python = dir.join("python-rdkit-missing");
         fs::write(
             &fake_python,
-            "#!/bin/sh\nif [ \"$1\" = \"-c\" ]; then\n  echo 'No module named rdkit' >&2\n  exit 1\nfi\nif [ \"$1\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
+            "#!/bin/sh\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"-c\" ]; then\n  echo 'No module named rdkit' >&2\n  exit 1\nfi\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
         )
         .unwrap();
         let mut permissions = fs::metadata(&fake_python).unwrap().permissions();
         permissions.set_mode(0o755);
         fs::set_permissions(&fake_python, permissions).unwrap();
 
-        let checks = check_rdkit_environment(fake_python.to_str().unwrap());
+        let checks = check_rdkit_environment(fake_python.to_str().unwrap(), true);
         let import = checks
             .iter()
             .find(|check| check.name == "rdkit-import")
@@ -785,6 +1031,18 @@ mod tests {
         assert!(import.detail.contains("No module named rdkit"));
 
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn active_probe_timeout_terminates_a_stalled_program() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "exec sleep 5"]);
+        let started = Instant::now();
+        let outcome =
+            run_probe_command_with_timeout(&mut command, false, Duration::from_millis(50)).unwrap();
+        assert!(matches!(outcome, ProbeOutcome::TimedOut));
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     fn temp_dir(name: &str) -> PathBuf {

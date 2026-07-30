@@ -1,5 +1,5 @@
 use crate::{Result, SayukiError};
-use parser::{parse_config, ConfigValue};
+use parser::{normalize_config_key, parse_config, ConfigValue};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -91,7 +91,11 @@ impl SayukiConfig {
 
     fn get(&self, section: &str, keys: &[&str]) -> Option<&ConfigValue> {
         let items = self.sections.get(section)?;
-        keys.iter().find_map(|key| items.get(*key))
+        // Parser keys and lookup aliases share one normalization rule so
+        // compatibility spellings such as sclZPE and kebab-case keys remain
+        // reachable after the dependency-free parser canonicalizes the input.
+        keys.iter()
+            .find_map(|key| items.get(&normalize_config_key(key)))
     }
 
     fn string(&self, section: &str, keys: &[&str]) -> Result<Option<String>> {
@@ -878,5 +882,39 @@ mod tests {
             .ase_sample_setup
             .trim_start()
             .starts_with("conda activate ase-cpu"));
+    }
+
+    #[test]
+    fn normalizes_mixed_case_thermo_compatibility_aliases_on_lookup() {
+        let cfg = parse_config(
+            r#"
+            [thermo]
+            sclZPE = 0.91
+            sclS = 0.92
+            sclCV = 0.93
+            "#,
+        )
+        .unwrap();
+
+        let mut thermo = ThermoOptions::default();
+        cfg.apply_thermo(&mut thermo).unwrap();
+        assert_eq!(thermo.zpe_scale, 0.91);
+        assert_eq!(thermo.entropy_scale, 0.92);
+        assert_eq!(thermo.cv_scale, 0.93);
+    }
+
+    #[test]
+    fn rejects_duplicate_keys_after_normalization() {
+        let error = parse_config(
+            r#"[run]
+            work-dir = "first"
+            work_dir = "second"
+            "#,
+        )
+        .unwrap_err();
+
+        let message = error.to_string();
+        assert!(message.contains("3: duplicate key [run].work_dir after normalization"));
+        assert!(message.contains("first defined on line 2"));
     }
 }

@@ -1,3 +1,4 @@
+use crate::safe_write::atomic_write;
 use crate::{Result, SayukiError};
 use regex::Regex;
 use std::collections::HashMap;
@@ -5,6 +6,10 @@ use std::fs;
 use std::path::Path;
 
 pub(crate) const FLOAT_PATTERN: &str = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][-+]?\d+)?";
+// SayukiClus operates on molecular and cluster geometries, not unbounded
+// particle streams. This generous ceiling prevents a tiny malformed header
+// from requesting an enormous allocation before any atom lines are inspected.
+const MAX_XYZ_ATOMS_PER_FRAME: usize = 1_000_000;
 pub const DEFAULT_ENERGY_KEYS: &[&str] = &[
     "G",
     "FreeEnergy",
@@ -55,7 +60,30 @@ pub fn parse_float(raw: &str) -> Result<f64> {
         .trim_end_matches(',')
         .trim_end_matches(';')
         .replace(['D', 'd'], "E");
-    Ok(cleaned.parse::<f64>()?)
+    let value = cleaned.parse::<f64>()?;
+    if !value.is_finite() {
+        return Err(SayukiError::new(format!(
+            "non-finite floating-point value: {}",
+            raw
+        )));
+    }
+    Ok(value)
+}
+
+// Coordinate validation belongs at the shared file/model boundary. Algorithms
+// may also receive Frames constructed directly by library callers, so they can
+// reuse this guard instead of relying only on the XYZ parser.
+pub fn validate_finite_coordinates(frame: &Frame) -> Result<()> {
+    for (atom_index, atom) in frame.atoms.iter().enumerate() {
+        if !atom.x.is_finite() || !atom.y.is_finite() || !atom.z.is_finite() {
+            return Err(SayukiError::new(format!(
+                "frame {} atom {} has a non-finite coordinate",
+                frame.source_index,
+                atom_index + 1
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn parse_int_token(raw: &str) -> Option<i32> {
@@ -77,6 +105,12 @@ fn is_key_start(byte: u8) -> bool {
 
 fn is_key_char(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-')
+}
+
+pub fn is_valid_metadata_key(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.first().is_some_and(|first| is_key_start(*first))
+        && bytes.iter().copied().all(is_key_char)
 }
 
 fn is_key_boundary(byte: u8) -> bool {
@@ -350,6 +384,24 @@ pub fn read_xyz(path: impl AsRef<Path>, energy_keys: Option<&[String]>) -> Resul
         let comment = lines[comment_line_no].to_string();
 
         let first_atom_line = line_no + 2;
+        if atom_count > MAX_XYZ_ATOMS_PER_FRAME {
+            return Err(SayukiError::new(format!(
+                "{}:{}: atom count {} exceeds supported per-frame limit {}",
+                path.display(),
+                line_no + 1,
+                atom_count,
+                MAX_XYZ_ATOMS_PER_FRAME
+            )));
+        }
+        let remaining_lines = lines.len().saturating_sub(first_atom_line);
+        if atom_count > remaining_lines {
+            return Err(SayukiError::new(format!(
+                "{}:{}: frame ended before {} atoms were read",
+                path.display(),
+                line_no + 1,
+                atom_count
+            )));
+        }
         let mut atoms = Vec::with_capacity(atom_count);
         for offset in 0..atom_count {
             let atom_line_no = first_atom_line + offset;
@@ -453,9 +505,10 @@ pub fn write_xyz(path: impl AsRef<Path>, frames: &[(Frame, Option<String>)]) -> 
     }
     let mut out = String::new();
     for (frame, comment) in frames {
+        validate_finite_coordinates(frame)?;
         out.push_str(&xyz_frame_text(frame, comment.as_deref()));
     }
-    fs::write(path, out)?;
+    atomic_write(path, out.as_bytes())?;
     Ok(())
 }
 
@@ -538,6 +591,19 @@ mod tests {
     }
 
     #[test]
+    fn metadata_key_validation_matches_comment_parser_grammar() {
+        for valid in ["G", "_energy", "thermo.output-key", "G2"] {
+            assert!(is_valid_metadata_key(valid), "{valid} should be valid");
+        }
+        for invalid in ["", "2G", "G value", "G=value", "G,value", "能量"] {
+            assert!(
+                !is_valid_metadata_key(invalid),
+                "{invalid} should be invalid"
+            );
+        }
+    }
+
+    #[test]
     fn reads_multiframe_xyz_with_blank_lines() {
         let path = temp_path("multi.xyz");
         fs::write(
@@ -558,6 +624,36 @@ mod tests {
         fs::write(&path, "not-a-count\ncomment\n").unwrap();
         let err = read_xyz(&path, None).unwrap_err();
         assert!(err.to_string().contains("expected atom count"));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_atom_counts_that_cannot_be_safely_allocated() {
+        let path = temp_path("oversized.xyz");
+        fs::write(&path, format!("{}\nframe\n", MAX_XYZ_ATOMS_PER_FRAME + 1)).unwrap();
+        let err = read_xyz(&path, None).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("exceeds supported per-frame limit"));
+
+        fs::write(&path, "100\nframe\nH 0 0 0\n").unwrap();
+        let err = read_xyz(&path, None).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("frame ended before 100 atoms were read"));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_non_finite_numbers_and_coordinates() {
+        for raw in ["NaN", "inf", "-inf", "1e999"] {
+            assert!(parse_float(raw).is_err(), "{raw} should be rejected");
+        }
+
+        let path = temp_path("non-finite.xyz");
+        fs::write(&path, "1\nframe\nH NaN 0 0\n").unwrap();
+        let err = read_xyz(&path, None).unwrap_err();
+        assert!(err.to_string().contains("invalid atom coordinate"));
         let _ = fs::remove_file(path);
     }
 }

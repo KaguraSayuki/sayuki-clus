@@ -180,6 +180,78 @@ fn push_optional_directive(out: &mut String, prefix: &str, key: &str, value: Opt
     }
 }
 
+fn validate_scheduler_token(
+    flag: &str,
+    value: &str,
+    max_len: usize,
+    allowed_punctuation: &str,
+) -> Result<()> {
+    if value != value.trim() {
+        return Err(SayukiError::new(format!(
+            "{flag} must not have leading or trailing whitespace"
+        )));
+    }
+    if value.is_empty() {
+        return Err(SayukiError::new(format!("{flag} must not be empty")));
+    }
+    if value.len() > max_len {
+        return Err(SayukiError::new(format!(
+            "{flag} must be at most {max_len} bytes"
+        )));
+    }
+    if value.starts_with('-') {
+        return Err(SayukiError::new(format!("{flag} must not start with '-'")));
+    }
+    if let Some(ch) = value
+        .chars()
+        .find(|ch| !ch.is_ascii_alphanumeric() && !allowed_punctuation.contains(*ch))
+    {
+        let detail = if ch.is_control() {
+            "a control character".to_string()
+        } else if ch.is_whitespace() {
+            "whitespace".to_string()
+        } else {
+            format!("unsupported character {ch:?}")
+        };
+        return Err(SayukiError::new(format!("{flag} contains {detail}")));
+    }
+    Ok(())
+}
+
+fn validate_scheduler_directives(options: &RunOptions) -> Result<()> {
+    // Structured scheduler fields are emitted inside `#SBATCH`/`#PBS` lines,
+    // not shell-quoted arguments. Keep each value to one scheduler token so a
+    // newline cannot become an executable script line and whitespace cannot
+    // smuggle a second PBS/Slurm option. `scheduler_prelude` remains the
+    // explicit user-controlled shell surface for sites that need custom setup.
+    validate_scheduler_token(
+        "--scheduler-job-name",
+        options
+            .scheduler_job_name
+            .as_deref()
+            .unwrap_or("sayukiclus"),
+        128,
+        "._+@-",
+    )?;
+    for (flag, value) in [
+        ("--scheduler-queue", options.scheduler_queue.as_deref()),
+        ("--scheduler-account", options.scheduler_account.as_deref()),
+    ] {
+        if let Some(value) = value.filter(|value| !value.trim().is_empty()) {
+            validate_scheduler_token(flag, value, 256, "._+,:@/-")?;
+        }
+    }
+    for (flag, value) in [
+        ("--scheduler-time", options.scheduler_time.as_deref()),
+        ("--scheduler-mem", options.scheduler_mem.as_deref()),
+    ] {
+        if let Some(value) = value.filter(|value| !value.trim().is_empty()) {
+            validate_scheduler_token(flag, value, 64, "._+:-")?;
+        }
+    }
+    Ok(())
+}
+
 fn array_spec(frame_indices: &[usize], throttle: Option<usize>) -> String {
     let mut sorted = frame_indices.to_vec();
     sorted.sort_unstable();
@@ -461,6 +533,7 @@ pub(crate) fn render_submit_script(
             "--scheduler-array-throttle must be positive",
         ));
     }
+    validate_scheduler_directives(options)?;
     match (options.scheduler, options.scheduler_mode) {
         (RunScheduler::Local, _) => unreachable!(),
         (RunScheduler::Slurm, RunSchedulerMode::Array) => {
@@ -629,5 +702,54 @@ mod tests {
         assert!(script.contains("SAYUKICLUS_CPUS_PER_TASK=8"));
         assert!(script.contains("SAYUKICLUS_POOL_BIND=${SAYUKICLUS_POOL_BIND:-split}"));
         assert!(script.contains("run-pool --workdir"));
+    }
+
+    #[test]
+    fn scheduler_directives_reject_line_and_option_injection() {
+        for (field, value) in [
+            ("job name", "safe\nprintf injected"),
+            ("job name", "\nprintf-injected"),
+            ("queue", "cpu\r\n#PBS -o stolen"),
+            ("account", "project\0other"),
+            ("time", "02:00:00 --output=stolen"),
+            ("memory", "-o"),
+        ] {
+            let mut options = RunOptions {
+                scheduler: RunScheduler::Slurm,
+                ..RunOptions::default()
+            };
+            match field {
+                "job name" => options.scheduler_job_name = Some(value.to_string()),
+                "queue" => options.scheduler_queue = Some(value.to_string()),
+                "account" => options.scheduler_account = Some(value.to_string()),
+                "time" => options.scheduler_time = Some(value.to_string()),
+                "memory" => options.scheduler_mem = Some(value.to_string()),
+                _ => unreachable!(),
+            }
+            let error = render_submit_script(Path::new("work"), &options, &[1]).unwrap_err();
+            assert!(
+                error.to_string().contains("--scheduler-"),
+                "unexpected {field} error: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn scheduler_directives_accept_common_site_tokens() {
+        let options = RunOptions {
+            scheduler: RunScheduler::Pbs,
+            scheduler_job_name: Some("sayuki.opt-1".to_string()),
+            scheduler_queue: Some("gpu-a100,preempt".to_string()),
+            scheduler_account: Some("chemistry:project/subgroup".to_string()),
+            scheduler_time: Some("2-12:30:00".to_string()),
+            scheduler_mem: Some("16GiB".to_string()),
+            ..RunOptions::default()
+        };
+        let script = render_submit_script(Path::new("work"), &options, &[1]).unwrap();
+        assert!(script.contains("#PBS -N sayuki.opt-1"));
+        assert!(script.contains("#PBS -q gpu-a100,preempt"));
+        assert!(script.contains("#PBS -A chemistry:project/subgroup"));
+        assert!(script.contains("#PBS -l walltime=2-12:30:00"));
+        assert!(script.contains("#PBS -l mem=16GiB"));
     }
 }

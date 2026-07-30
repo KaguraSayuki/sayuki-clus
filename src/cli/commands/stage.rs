@@ -47,6 +47,25 @@ enum StageAction {
     Archive,
 }
 
+impl StageAction {
+    fn name(self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::DryRun => "dry-run",
+            Self::Run => "run",
+            Self::Submit => "submit",
+            Self::Collect => "collect",
+            Self::Status => "status",
+            Self::Failed => "failed",
+            Self::Log => "log",
+            Self::Retry => "retry",
+            Self::Stop => "stop",
+            Self::Clean => "clean",
+            Self::Archive => "archive",
+        }
+    }
+}
+
 const STANDARD_FINAL_STAGE_CHAIN: &[&str] =
     &["gaussian-thermo", "combine-free-energy", "final-isostat"];
 
@@ -66,6 +85,57 @@ struct StageOptions {
     cleanup_archive_dir: Option<PathBuf>,
     cleanup_older_than: Option<Duration>,
     cleanup_include_active: bool,
+}
+
+fn is_cleanup_action(action: StageAction) -> bool {
+    matches!(action, StageAction::Clean | StageAction::Archive)
+}
+
+fn is_action_specific_option(option: &str) -> bool {
+    matches!(
+        option,
+        "--no-query"
+            | "--path-only"
+            | "--lines"
+            | "--force"
+            | "--dry-run"
+            | "--preview"
+            | "--include-active"
+            | "--status"
+            | "--statuses"
+            | "--failed"
+            | "--cancelled"
+            | "--canceled"
+            | "--lost"
+            | "--missing-result"
+            | "--missing"
+            | "--ok"
+            | "--done"
+            | "--all"
+            | "--bad"
+            | "--abnormal"
+            | "--archive-dir"
+            | "--older-than"
+            | "--frame"
+            | "--frames"
+    )
+}
+
+fn invalid_action_option(action: StageAction, option: &str) -> SayukiError {
+    if matches!(option, "--dry-run" | "--preview")
+        && matches!(action, StageAction::Run | StageAction::Submit)
+    {
+        return SayukiError::new(format!(
+            "{} is not valid with stage {}; use `sayukiclus plan <stage>` to preview without executing",
+            option,
+            action.name()
+        ));
+    }
+    SayukiError::new(format!(
+        "{} is not valid with stage {}",
+        option,
+        action.name()
+    ))
 }
 
 fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
@@ -109,6 +179,9 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
     let mut cleanup_older_than = None;
     let mut cleanup_include_active = false;
     let mut index = 1usize;
+    // Each action-specific option is accepted only in its guarded match arm.
+    // The recognized-option fallback below is intentional: silently retaining
+    // an unrelated flag can turn a requested preview into real stage execution.
     while index < args.len() {
         match args[index].as_str() {
             "-h" | "--help" => {
@@ -118,7 +191,9 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
             "-p" | "--project" => {
                 project_path = PathBuf::from(parse_value(args, &mut index, "--project")?);
             }
-            "--no-query" => query_scheduler = false,
+            "--no-query" if matches!(action, StageAction::Status | StageAction::Failed) => {
+                query_scheduler = false;
+            }
             "--path-only" if action == StageAction::Log => log_path_only = true,
             "--lines" if action == StageAction::Log => {
                 let raw = parse_value(args, &mut index, "--lines")?;
@@ -132,17 +207,17 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                     return Err(SayukiError::new("--lines expects at least 1 line"));
                 }
             }
-            "--force" => cleanup_force = true,
-            "--dry-run" | "--preview" => cleanup_force = false,
-            "--include-active" => cleanup_include_active = true,
-            "--status" | "--statuses" => {
+            "--force" if is_cleanup_action(action) => cleanup_force = true,
+            "--dry-run" | "--preview" if is_cleanup_action(action) => cleanup_force = false,
+            "--include-active" if is_cleanup_action(action) => cleanup_include_active = true,
+            "--status" | "--statuses" if is_cleanup_action(action) => {
                 set_cleanup_statuses(
                     &mut cleanup_statuses,
                     &mut cleanup_statuses_explicit,
                     parse_cleanup_status_list(&parse_value(args, &mut index, "--status")?)?,
                 );
             }
-            "--failed" if matches!(action, StageAction::Clean | StageAction::Archive) => {
+            "--failed" if is_cleanup_action(action) => {
                 set_cleanup_status(
                     &mut cleanup_statuses,
                     &mut cleanup_statuses_explicit,
@@ -197,14 +272,14 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                     parse_cleanup_status_list("bad")?,
                 );
             }
-            "--archive-dir" => {
+            "--archive-dir" if action == StageAction::Archive => {
                 cleanup_archive_dir = Some(PathBuf::from(parse_value(
                     args,
                     &mut index,
                     "--archive-dir",
                 )?));
             }
-            "--older-than" => {
+            "--older-than" if is_cleanup_action(action) => {
                 let raw = parse_value(args, &mut index, "--older-than")?;
                 let days = raw.parse::<u64>().map_err(|_| {
                     SayukiError::new(format!(
@@ -217,8 +292,8 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                 }
                 cleanup_older_than = Some(Duration::from_secs(days.saturating_mul(24 * 60 * 60)));
             }
-            "--failed" => retry_failed = true,
-            "--frame" => {
+            "--failed" if action == StageAction::Retry => retry_failed = true,
+            "--frame" if action == StageAction::Stop => {
                 let raw = parse_value(args, &mut index, "--frame")?;
                 let value = raw.parse::<usize>().map_err(|_| {
                     SayukiError::new(format!(
@@ -231,10 +306,13 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                 }
                 stop_frames.push(value);
             }
-            "--frames" => {
+            "--frames" if action == StageAction::Stop => {
                 stop_frames.extend(parse_frame_list(&parse_value(
                     args, &mut index, "--frames",
                 )?)?);
+            }
+            option if is_action_specific_option(option) => {
+                return Err(invalid_action_option(action, option));
             }
             other if !other.starts_with('-') && stage_name.is_none() => {
                 stage_name = Some(other.to_string());

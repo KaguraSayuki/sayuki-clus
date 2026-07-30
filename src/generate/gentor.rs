@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     validate_gentor_scalar_options(options)?;
+    validate_gentor_paths(options)?;
     let frames = read_coordinate_frames(&options.input_path)?;
     if frames.len() != 1 {
         return Err(SayukiError::new(format!(
@@ -26,6 +27,11 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     if torsions.is_empty() {
         let result = gentor_empty_result(options, auto_rotor_decisions.clone());
         if !options.dry_run {
+            // Generation can take long enough for a shared-directory entry to
+            // change after the initial preflight. Recheck immediately before
+            // every artifact-writing phase; the shared atomic writer protects
+            // the final filename itself during replacement.
+            validate_gentor_paths(options)?;
             if let Some(path) = &options.report_path {
                 write_report(path, &gentor_report_text(&result))?;
             }
@@ -44,7 +50,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     validate_torsion_combinations(options, torsions.len())?;
 
     let bins = angle_bins(options.angle_step_deg)?;
-    let max_attempts = options.max_attempts.unwrap_or_else(|| options.count * 100);
+    let max_attempts = generator_max_attempts(options.count, options.max_attempts)?;
     let rotation_sets = torsions
         .iter()
         .map(|torsion| rotating_side(base, &bonds, torsion))
@@ -155,6 +161,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     };
 
     if !options.dry_run {
+        validate_gentor_paths(options)?;
         let output_items = frames_out
             .into_iter()
             .map(|frame| (frame, None))
@@ -172,6 +179,29 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     }
 
     Ok(result)
+}
+
+fn validate_gentor_paths(options: &GentorOptions) -> Result<()> {
+    let mut inputs = vec![GeneratorPath::new("--input", &options.input_path)];
+    inputs.extend(
+        options
+            .torsion_file_paths
+            .iter()
+            .map(|path| GeneratorPath::new("--torsion-file", path)),
+    );
+
+    let mut outputs = vec![GeneratorPath::new("--output", &options.output_path)];
+    if let Some(path) = &options.report_path {
+        outputs.push(GeneratorPath::new("--report", path));
+    }
+    if let Some(path) = &options.angle_table_path {
+        outputs.push(GeneratorPath::new("--angle-table", path));
+    }
+    if let Some(path) = &options.rotor_audit_path {
+        outputs.push(GeneratorPath::new("--rotor-audit", path));
+    }
+
+    validate_generator_paths("generate gentor", &inputs, &outputs)
 }
 
 fn gentor_empty_result(

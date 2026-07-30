@@ -466,9 +466,9 @@ fn normalize_crest_wall_radius(raw: &str) -> Result<String> {
             raw
         ))
     })?;
-    if value <= 0.0 {
+    if !value.is_finite() || value <= 0.0 {
         return Err(SayukiError::new(
-            "CREST wall radius must be positive when numeric",
+            "CREST wall radius must be positive and finite when numeric",
         ));
     }
     Ok(trimmed.to_string())
@@ -1334,6 +1334,13 @@ mod tests {
         })
         .unwrap_err();
         assert!(err.to_string().contains("force constant"));
+
+        let err = plan_sample(&SampleOptions {
+            crest_wall: Some("NaN".to_string()),
+            ..SampleOptions::default()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("positive and finite"));
     }
 
     #[test]

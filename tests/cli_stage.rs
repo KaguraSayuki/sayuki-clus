@@ -9,6 +9,103 @@ use std::process::Command;
 use std::os::unix::fs::PermissionsExt;
 
 #[test]
+fn cli_stage_rejects_action_specific_options_before_running() {
+    let dir = temp_dir("cli-stage-action-options");
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"action-option-guard\"\n\n[stage.guarded]\norder = 10\ncommand = \"workflow\"\nconfig = \"guarded.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("guarded.toml"),
+        "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"touch executed.marker; cp input.xyz result.xyz; echo E=-1.0\"\nresult_xyz = \"result.xyz\"\nenergy_regex = \"E=([-+0-9.]+)\"\nworkdir = \".sayukiclus/guarded\"\n\n[isostat]\nenergy_key = \"E\"\n",
+    )
+    .unwrap();
+    fs::write(dir.join("traj.xyz"), "1\nframe1\nH 0 0 0\n").unwrap();
+
+    let go = Command::new(bin())
+        .current_dir(&dir)
+        .args(["go", "guarded", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(!go.status.success());
+    let go_stderr = String::from_utf8_lossy(&go.stderr);
+    assert!(go_stderr.contains("--dry-run is not valid with stage run"));
+    assert!(go_stderr.contains("use `sayukiclus plan <stage>`"));
+    assert!(!dir.join(".sayukiclus/guarded").exists());
+
+    // Every recognized stage-only flag must be rejected before dispatch when
+    // it belongs to another action. Values are included for value-taking flags
+    // to ensure the parser does not consume and silently ignore them.
+    let invalid_run_options = [
+        ("--no-query", None),
+        ("--path-only", None),
+        ("--lines", Some("10")),
+        ("--force", None),
+        ("--dry-run", None),
+        ("--preview", None),
+        ("--include-active", None),
+        ("--status", Some("failed")),
+        ("--statuses", Some("failed")),
+        ("--failed", None),
+        ("--cancelled", None),
+        ("--canceled", None),
+        ("--lost", None),
+        ("--missing-result", None),
+        ("--missing", None),
+        ("--ok", None),
+        ("--done", None),
+        ("--all", None),
+        ("--bad", None),
+        ("--abnormal", None),
+        ("--archive-dir", Some("archive")),
+        ("--older-than", Some("1")),
+        ("--frame", Some("1")),
+        ("--frames", Some("1-2")),
+    ];
+    for (option, value) in invalid_run_options {
+        let mut args = vec![
+            "stage".to_string(),
+            "run".to_string(),
+            "guarded".to_string(),
+            option.to_string(),
+        ];
+        if let Some(value) = value {
+            args.push(value.to_string());
+        }
+        let output = Command::new(bin())
+            .current_dir(&dir)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(
+            !output.status.success(),
+            "{option} unexpectedly allowed stage execution"
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("{option} is not valid with stage run")),
+            "unexpected error for {option}: {stderr}"
+        );
+        if matches!(option, "--dry-run" | "--preview") {
+            assert!(stderr.contains("use `sayukiclus plan <stage>`"));
+        }
+        assert!(!dir.join(".sayukiclus/guarded").exists());
+    }
+
+    let clean_archive_dir = Command::new(bin())
+        .current_dir(&dir)
+        .args(["stage", "clean", "guarded", "--archive-dir", "archive"])
+        .output()
+        .unwrap();
+    assert!(!clean_archive_dir.status.success());
+    assert!(String::from_utf8_lossy(&clean_archive_dir.stderr)
+        .contains("--archive-dir is not valid with stage clean"));
+    assert!(!dir.join(".sayukiclus/guarded").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_stage_lists_dry_runs_and_runs_project_stages() {
     let dir = temp_dir("cli-stage-project");
     let project = dir.join("dopamine-job");
@@ -269,7 +366,7 @@ fn cli_stage_reports_and_retries_failed_run_frames() {
     .unwrap();
     fs::write(
         dir.join("traj.xyz"),
-        "1\nframe1\nH 0 0 0\n1\nFAIL frame2\nH 0 0 1\n",
+        "1\nframe1\nH 0 0 0\n1\nFAIL frame2\nH 0 0 1\n1\nframe3\nH 0 0 2\n",
     )
     .unwrap();
 
@@ -279,6 +376,11 @@ fn cli_stage_reports_and_retries_failed_run_frames() {
         .output()
         .unwrap();
     assert!(!failed_run.status.success());
+    let partial = read_xyz(dir.join("isomers.xyz"), None).unwrap();
+    assert_eq!(partial.len(), 2);
+    assert!(partial[0].comment.contains("frame1"));
+    assert!(partial[1].comment.contains("frame3"));
+    assert!(dir.join(".sayukiclus/fake/frame_000003").exists());
 
     let failed = Command::new(bin())
         .current_dir(&dir)
@@ -287,7 +389,7 @@ fn cli_stage_reports_and_retries_failed_run_frames() {
         .unwrap();
     assert!(failed.status.success());
     let failed_stdout = String::from_utf8_lossy(&failed.stdout);
-    assert!(failed_stdout.contains("Total: 2  ok: 1  failed: 1"));
+    assert!(failed_stdout.contains("Total: 3  ok: 2  failed: 1"));
     assert!(failed_stdout.contains("    2 failed"));
     assert!(failed_stdout.contains("stage retry fake --failed"));
 
@@ -321,13 +423,8 @@ fn cli_stage_reports_and_retries_failed_run_frames() {
         .ends_with(".sayukiclus/fake/frame_000002/run.log"));
 
     fs::write(
-        dir.join("isomers.xyz"),
-        "1\nframe1 E=-1.0 source_frame=1\nH 0 0 0\n",
-    )
-    .unwrap();
-    fs::write(
         dir.join("traj.xyz"),
-        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n",
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n1\nframe3\nH 0 0 2\n",
     )
     .unwrap();
 
@@ -340,8 +437,12 @@ fn cli_stage_reports_and_retries_failed_run_frames() {
     let retry_stdout = String::from_utf8_lossy(&retry.stdout);
     assert!(retry_stdout.contains("Retrying failed frame(s): 2"));
     let frames = read_xyz(dir.join("isomers.xyz"), None).unwrap();
-    assert_eq!(frames.len(), 2);
-    assert!(frames[1].comment.contains("frame2"));
+    assert_eq!(frames.len(), 3);
+    // Retry uses the established append contract, so recovered frame 2 is
+    // appended after the successful 1/3 frames from the failed first pass.
+    assert!(frames[0].comment.contains("frame1"));
+    assert!(frames[1].comment.contains("frame3"));
+    assert!(frames[2].comment.contains("frame2"));
     assert!(dir.join("cluster.xyz").exists());
 
     let no_failed = Command::new(bin())

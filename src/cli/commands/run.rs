@@ -3,7 +3,7 @@ use crate::cli::input_resolver::{resolve_initial_input, InitialInputSection};
 use crate::cli::output::print_run_batch_result;
 use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_i32, parse_usize,
-    parse_value,
+    parse_value, RunResourceCliOverrides,
 };
 use sayuki_clus::run::{
     parse_frame_list, parse_run_scheduler, parse_run_scheduler_mode, plan_batch, plan_table,
@@ -24,11 +24,13 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
     // user-facing config-first contract: `sayuki.toml` is the durable task file,
     // while long CLI forms remain useful for smoke tests, wrappers, and one-off
     // debugging without becoming a separate source of truth.
-    if let Some(config) = load_config_arg(args)? {
-        config.apply_run(&mut options)?;
+    let config = load_config_arg(args)?;
+    if let Some(config) = config.as_ref() {
+        config.apply_run_without_resources(&mut options)?;
     }
     let mut quiet = false;
     let mut input_overridden = false;
+    let mut resource_overrides = RunResourceCliOverrides::default();
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -77,7 +79,8 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                 options.xtb_parallel = Some(parse_usize(
                     &parse_value(args, &mut index, "--xtb-parallel")?,
                     "--xtb-parallel",
-                )?)
+                )?);
+                resource_overrides.xtb_parallel = true;
             }
             "--xtb-solvent" => {
                 options.xtb_solvent = Some(parse_value(args, &mut index, "--xtb-solvent")?)
@@ -112,7 +115,8 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                 options.orca_pal = Some(parse_usize(
                     &parse_value(args, &mut index, "--orca-pal")?,
                     "--orca-pal",
-                )?)
+                )?);
+                resource_overrides.orca_pal = true;
             }
             "--orca-input-name" | "--orca-input-file" => {
                 options.orca_input = parse_value(args, &mut index, "--orca-input-name")?
@@ -143,7 +147,8 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                 options.gaussian_nprocshared = Some(parse_usize(
                     &parse_value(args, &mut index, "--gaussian-nprocshared")?,
                     "--gaussian-nprocshared",
-                )?)
+                )?);
+                resource_overrides.gaussian_nprocshared = true;
             }
             "--gaussian-chk" => {
                 options.gaussian_chk = Some(parse_value(args, &mut index, "--gaussian-chk")?)
@@ -280,7 +285,8 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
             }
             "--append" => options.append = true,
             "--jobs" => {
-                options.jobs = parse_usize(&parse_value(args, &mut index, "--jobs")?, "--jobs")?
+                options.jobs = parse_usize(&parse_value(args, &mut index, "--jobs")?, "--jobs")?;
+                resource_overrides.jobs = true;
             }
             "--scheduler" => {
                 options.scheduler =
@@ -296,7 +302,8 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                 options.scheduler_array_throttle = Some(parse_usize(
                     &parse_value(args, &mut index, "--scheduler-array-throttle")?,
                     "--scheduler-array-throttle",
-                )?)
+                )?);
+                resource_overrides.scheduler_array_throttle = true;
             }
             "--scheduler-queue" | "--scheduler-partition" => {
                 options.scheduler_queue = Some(parse_value(args, &mut index, "--scheduler-queue")?)
@@ -306,16 +313,19 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
                     Some(parse_value(args, &mut index, "--scheduler-account")?)
             }
             "--scheduler-time" => {
-                options.scheduler_time = Some(parse_value(args, &mut index, "--scheduler-time")?)
+                options.scheduler_time = Some(parse_value(args, &mut index, "--scheduler-time")?);
+                resource_overrides.scheduler_time = true;
             }
             "--scheduler-mem" => {
-                options.scheduler_mem = Some(parse_value(args, &mut index, "--scheduler-mem")?)
+                options.scheduler_mem = Some(parse_value(args, &mut index, "--scheduler-mem")?);
+                resource_overrides.scheduler_mem = true;
             }
             "--scheduler-cpus-per-task" | "--cpus-per-task" => {
                 options.scheduler_cpus_per_task = Some(parse_usize(
                     &parse_value(args, &mut index, "--scheduler-cpus-per-task")?,
                     "--scheduler-cpus-per-task",
-                )?)
+                )?);
+                resource_overrides.scheduler_cpus_per_task = true;
             }
             "--scheduler-nodes" => {
                 options.scheduler_nodes = Some(parse_usize(
@@ -346,6 +356,9 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
             other => return Err(SayukiError::new(format!("unknown run option: {}", other))),
         }
         index += 1;
+    }
+    if let Some(config) = config.as_ref() {
+        resource_overrides.apply(config, &mut options)?;
     }
     resolve_initial_input(
         config_path.as_deref(),

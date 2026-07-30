@@ -63,12 +63,19 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<()> {
         return Ok(());
     }
     let mut forwarded = remove_flag(args, "--warn-only");
-    if forwarded.is_empty() {
+    // Check-specific behavior flags must not suppress the conventional
+    // project/task auto-discovery. In particular, `check
+    // --probe-executables` still means "check this directory", with only the
+    // active-probe policy changed.
+    let has_explicit_target = forwarded
+        .iter()
+        .any(|arg| arg == "--project" || arg == "--config");
+    if !has_explicit_target {
         if Path::new("sayuki.project.toml").exists() {
-            forwarded.push("--project".to_string());
+            forwarded.insert(0, "--project".to_string());
         } else {
-            forwarded.push("--config".to_string());
-            forwarded.push("sayuki.toml".to_string());
+            forwarded.insert(0, "sayuki.toml".to_string());
+            forwarded.insert(0, "--config".to_string());
         }
     }
     if !args.iter().any(|arg| arg == "--warn-only")

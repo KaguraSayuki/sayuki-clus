@@ -42,12 +42,15 @@ pub(super) fn build_command(options: &RunOptions) -> Result<String> {
     validate_options(options)?;
     let script_name = script_frame_name(options)?;
     let mut command = String::new();
-    command.push_str("SAYUKICLUS_INPUT='input.xyz'");
-    command.push_str(" SAYUKICLUS_OUTPUT='{output}'");
-    command.push_str(" SAYUKICLUS_CHARGE='{charge}'");
-    command.push_str(" SAYUKICLUS_MULTIPLICITY='{multiplicity}'");
-    command.push_str(" SAYUKICLUS_UHF='{uhf}'");
-    command.push_str(" SAYUKICLUS_FRAME_INDEX='{index}' ");
+    // Command placeholders are shell-word encoded by the shared final
+    // renderer. Do not quote them here: nested quoting would turn a legitimate
+    // result filename containing spaces into multiple shell words.
+    command.push_str("SAYUKICLUS_INPUT=input.xyz");
+    command.push_str(" SAYUKICLUS_OUTPUT={output}");
+    command.push_str(" SAYUKICLUS_CHARGE={charge}");
+    command.push_str(" SAYUKICLUS_MULTIPLICITY={multiplicity}");
+    command.push_str(" SAYUKICLUS_UHF={uhf}");
+    command.push_str(" SAYUKICLUS_FRAME_INDEX={index} ");
     command.push_str(options.ase_python.trim());
     command.push(' ');
     command.push_str(&shell_word(&script_name.to_string_lossy()));

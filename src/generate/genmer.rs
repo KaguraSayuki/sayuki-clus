@@ -149,6 +149,7 @@ enum GenmerPairDistanceReject {
 pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let options = genmer_options_with_placement_preset(options)?;
     validate_genmer_options(&options)?;
+    validate_genmer_paths(&options)?;
     let loaded = load_genmer_fragments(&options)?;
     let options = &options;
     let fragment_records = loaded
@@ -159,7 +160,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             atoms: fragment.frame.atoms.len(),
         })
         .collect::<Vec<_>>();
-    let max_attempts = options.max_attempts.unwrap_or_else(|| options.count * 100);
+    let max_attempts = generator_max_attempts(options.count, options.max_attempts)?;
     let mut rng = DeterministicRng::new(options.seed);
     let mut accepted_fingerprints = Vec::<Vec<f64>>::new();
     let mut frames_out = Vec::new();
@@ -448,6 +449,10 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     };
 
     if !options.dry_run {
+        // Assembly and duplicate analysis may run for a long time. Repeat the
+        // path-identity and no-symlink checks at the write boundary instead of
+        // relying only on the command-entry preflight.
+        validate_genmer_paths(options)?;
         let output_items = frames_out
             .into_iter()
             .map(|frame| (frame, None))
@@ -476,6 +481,30 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     Ok(result)
 }
 
+fn validate_genmer_paths(options: &GenmerOptions) -> Result<()> {
+    let inputs = options
+        .fragments
+        .iter()
+        .map(|fragment| GeneratorPath::new("--fragment", &fragment.path))
+        .collect::<Vec<_>>();
+
+    let mut outputs = vec![GeneratorPath::new("--output", &options.output_path)];
+    if let Some(path) = &options.report_path {
+        outputs.push(GeneratorPath::new("--report", path));
+    }
+    if let Some(path) = &options.dedup_audit_path {
+        outputs.push(GeneratorPath::new("--dedup-audit", path));
+    }
+    if let Some(path) = &options.assembly_table_path {
+        outputs.push(GeneratorPath::new("--assembly-table", path));
+    }
+    if let Some(path) = &options.rejection_audit_path {
+        outputs.push(GeneratorPath::new("--rejection-audit", path));
+    }
+
+    validate_generator_paths("generate genmer", &inputs, &outputs)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn write_genmer_failure_report(
     options: &GenmerOptions,
@@ -501,6 +530,7 @@ fn write_genmer_failure_report(
     if options.dry_run {
         return Ok(String::new());
     }
+    validate_genmer_paths(options)?;
     let fixed_fragments = genmer_fixed_fragments(options);
     let result = GenmerResult {
         output_path: options.output_path.clone(),

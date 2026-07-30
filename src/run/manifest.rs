@@ -3,6 +3,8 @@ use regex::Regex;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::state_json::{json_escape, json_unescape};
+
 #[derive(Clone, Debug)]
 pub struct FrameRun {
     pub index: usize,
@@ -14,10 +16,6 @@ pub struct FrameRun {
     pub charge: i32,
     pub multiplicity: i32,
     pub uhf: i32,
-}
-
-fn json_escape(raw: &str) -> String {
-    raw.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 fn json_path(path: Option<&PathBuf>) -> String {
@@ -74,34 +72,13 @@ pub fn write_manifest(path: impl AsRef<Path>, runs: &[FrameRun]) -> Result<()> {
     Ok(())
 }
 
-fn json_unescape(raw: &str) -> String {
-    let mut out = String::new();
-    let mut chars = raw.chars();
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            out.push(ch);
-            continue;
-        }
-        match chars.next() {
-            Some('\\') => out.push('\\'),
-            Some('"') => out.push('"'),
-            Some('n') => out.push('\n'),
-            Some('r') => out.push('\r'),
-            Some('t') => out.push('\t'),
-            Some(other) => out.push(other),
-            None => out.push('\\'),
-        }
-    }
-    out
-}
-
 fn parse_json_string(text: &str, key: &str) -> Result<Option<String>> {
     let pattern = format!(r#""{}"\s*:\s*"((?:\\.|[^"\\])*)""#, regex::escape(key));
     let re = Regex::new(&pattern)?;
-    Ok(re
-        .captures(text)
+    re.captures(text)
         .and_then(|caps| caps.get(1))
-        .map(|matched| json_unescape(matched.as_str())))
+        .map(|matched| json_unescape(matched.as_str()))
+        .transpose()
 }
 
 fn parse_json_i32(text: &str, key: &str) -> Result<Option<i32>> {
@@ -200,6 +177,15 @@ pub(crate) fn scan_status_files(root: &Path) -> Result<Vec<FrameRun>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_root(label: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("sayuki-{label}-{}-{stamp}", std::process::id()))
+    }
 
     #[test]
     fn parses_manifest_line_with_spin_fields() {
@@ -212,5 +198,52 @@ mod tests {
         assert_eq!(run.charge, -1);
         assert_eq!(run.multiplicity, 3);
         assert_eq!(run.uhf, 2);
+    }
+
+    #[test]
+    fn status_and_manifest_round_trip_multiline_commands() {
+        let root = unique_temp_root("run-state-json");
+        fs::create_dir_all(&root).unwrap();
+        let command = "module load \"chemistry\"\nexport PATH='C:\\tools'\nprintf '\\tready\\n'";
+        let run = FrameRun {
+            index: 7,
+            workdir: root.join("frame_000007"),
+            command: command.to_string(),
+            status: 0,
+            result_xyz: Some(root.join("frame_000007/result.xyz")),
+            reused: true,
+            charge: -1,
+            multiplicity: 3,
+            uhf: 2,
+        };
+
+        let status_path = root.join("status.json");
+        write_frame_status(&status_path, &run).unwrap();
+        let status_text = fs::read_to_string(&status_path).unwrap();
+        assert!(status_text.contains(r#"module load \"chemistry\"\nexport"#));
+        assert!(!status_text.contains("chemistry\"\nexport"));
+        let parsed_status = parse_frame_run_json(&status_text).unwrap().unwrap();
+        assert_eq!(parsed_status.command, command);
+        assert_eq!(parsed_status.workdir, run.workdir);
+        assert_eq!(parsed_status.result_xyz, run.result_xyz);
+        assert_eq!(parsed_status.status, 0);
+
+        let manifest_path = root.join("manifest.json");
+        write_manifest(&manifest_path, std::slice::from_ref(&run)).unwrap();
+        let manifest_text = fs::read_to_string(&manifest_path).unwrap();
+        assert_eq!(
+            manifest_text
+                .lines()
+                .filter(|line| line.contains("\"index\""))
+                .count(),
+            1
+        );
+        let parsed_manifest = parse_manifest(&manifest_path).unwrap();
+        assert_eq!(parsed_manifest.len(), 1);
+        assert_eq!(parsed_manifest[0].command, command);
+        assert_eq!(parsed_manifest[0].workdir, run.workdir);
+        assert_eq!(parsed_manifest[0].result_xyz, run.result_xyz);
+        assert!(parsed_manifest[0].reused);
+        let _ = fs::remove_dir_all(root);
     }
 }

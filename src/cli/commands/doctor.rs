@@ -33,6 +33,10 @@ pub(crate) fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
             "--rdkit-python" => {
                 options.rdkit_python = Some(parse_value(args, &mut index, "--rdkit-python")?);
             }
+            // Active probes execute paths supplied by the task configuration.
+            // Keep that trust boundary explicit instead of making routine
+            // `check` or `doctor` execute a repository-controlled program.
+            "--probe-executables" => options.probe_executables = true,
             "--strict" => options.strict = true,
             "--no-plan" => no_plan = true,
             "--project" => {

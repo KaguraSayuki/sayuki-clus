@@ -10,6 +10,25 @@ use crate::Result;
 // files continue to resolve aliases and bridge metadata the same way.
 impl SayukiConfig {
     pub fn apply_sample(&self, options: &mut SampleOptions) -> Result<()> {
+        self.apply_sample_config(options, true)
+    }
+
+    // Sampling uses the same staged resource application as run commands. All
+    // normal and engine-native config remains config-first; only the resource
+    // overlay waits until the regular CLI parser has selected the final engine.
+    pub fn apply_sample_without_resources(&self, options: &mut SampleOptions) -> Result<()> {
+        self.apply_sample_config(options, false)
+    }
+
+    pub fn apply_sample_active_resources(&self, options: &mut SampleOptions) -> Result<()> {
+        resources::apply_to_sample(self, options)
+    }
+
+    fn apply_sample_config(
+        &self,
+        options: &mut SampleOptions,
+        include_resources: bool,
+    ) -> Result<()> {
         if let Some(value) = self.path("sample", &["input", "input_path"])? {
             options.input_path = value;
         }
@@ -25,7 +44,9 @@ impl SayukiConfig {
         if let Some(value) = self.string("sample", &["setup", "before_run"])? {
             options.sample_setup = value;
         }
-        resources::apply_to_sample(self, options)?;
+        if include_resources {
+            resources::apply_to_sample(self, options)?;
+        }
         if let Some(value) =
             self.usize("sample", &["sample_stride", "trajectory_stride", "stride"])?
         {

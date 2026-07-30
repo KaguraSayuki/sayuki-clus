@@ -1,5 +1,5 @@
+use crate::safe_write::atomic_write;
 use crate::Result;
-use std::fs;
 use std::path::Path;
 
 // Report writers intentionally create parent directories for generated text
@@ -8,9 +8,9 @@ use std::path::Path;
 pub(super) fn write_report(path: &Path, text: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
+            std::fs::create_dir_all(parent)?;
         }
     }
-    fs::write(path, text)?;
+    atomic_write(path, text.as_bytes())?;
     Ok(())
 }

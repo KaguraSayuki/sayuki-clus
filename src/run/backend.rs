@@ -134,6 +134,51 @@ fn generated_input_path(raw: &str, flag: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+pub(crate) fn validate_result_xyz_path(raw: &str) -> Result<()> {
+    if raw.is_empty() {
+        return Err(SayukiError::new(
+            "--result-xyz must be a non-empty relative path",
+        ));
+    }
+    validate_structured_shell_path(raw, "--result-xyz")?;
+    let path = Path::new(raw);
+    if path.is_absolute()
+        || path.file_name().is_none()
+        || path
+            .components()
+            .any(|component| matches!(component, Component::ParentDir | Component::Prefix(_)))
+    {
+        return Err(SayukiError::new(
+            "--result-xyz must name a file inside each frame directory",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_structured_shell_path(raw: &str, flag: &str) -> Result<()> {
+    // These paths are substituted into a user-authored shell template. The
+    // renderer understands ordinary unquoted, single-quoted, and double-quoted
+    // placeholders, but deliberately keeps the accepted path alphabet
+    // conservative so exotic shell contexts (command substitutions, heredocs,
+    // and escaped markers) cannot reinterpret path data as shell grammar.
+    let unsafe_character = raw.chars().find(|ch| {
+        ch.is_control()
+            || (ch.is_ascii()
+                && !ch.is_ascii_alphanumeric()
+                && !matches!(
+                    ch,
+                    ' ' | '_' | '-' | '.' | '/' | ':' | '+' | '=' | ',' | '@' | '%'
+                ))
+    });
+    if let Some(character) = unsafe_character {
+        return Err(SayukiError::new(format!(
+            "{} contains shell-sensitive character {:?}; use letters, numbers, spaces, '/', '_', '-', '.', ':', '+', '=', ',', '@', or '%'",
+            flag, character
+        )));
+    }
+    Ok(())
+}
+
 fn coordinate_block(frame: &Frame) -> String {
     let mut text = String::new();
     for atom in &frame.atoms {
@@ -383,6 +428,17 @@ pub(crate) fn resolve_run_options(options: &RunOptions) -> Result<RunOptions> {
             "--command is required unless a backend preset supplies one",
         ));
     }
+    // `result_xyz` is both a frame-local filesystem path and the value of the
+    // structured `{output}` shell placeholder. Validate containment here after
+    // backend defaults are applied so CLI, config, scheduler, and library
+    // callers all share the same invariant.
+    validate_result_xyz_path(&resolved.result_xyz)?;
+    if let Some(work_root) = &resolved.work_root {
+        let work_root = work_root.to_str().ok_or_else(|| {
+            SayukiError::new("--workdir must be valid UTF-8 for shell placeholder rendering")
+        })?;
+        validate_structured_shell_path(work_root, "--workdir")?;
+    }
     let setup = combined_setup(&resolved);
     if !setup.trim().is_empty() {
         resolved.command_template = command_with_setup(&setup, &resolved.command_template);
@@ -449,17 +505,129 @@ pub(crate) fn render_command(
     } else {
         String::new()
     };
-    template
-        .replace("{input}", "input.xyz")
-        .replace("{output}", result_xyz)
-        .replace("{index}", &index.to_string())
-        .replace("{frame}", &index.to_string())
-        .replace("{workdir}", &frame_dir.to_string_lossy())
-        .replace("{charge}", &spin.charge.to_string())
-        .replace("{multiplicity}", &spin.multiplicity.to_string())
-        .replace("{mult}", &spin.multiplicity.to_string())
-        .replace("{uhf}", &spin.uhf.to_string())
-        .replace("{xtb_open_shell_uhf}", &xtb_open_shell_uhf)
+    let frame_dir_text = frame_dir.to_string_lossy();
+    let replacements = [
+        ("{input}", CommandReplacement::ShellPath("input.xyz")),
+        ("{output}", CommandReplacement::ShellPath(result_xyz)),
+        ("{index}", CommandReplacement::Literal(index.to_string())),
+        ("{frame}", CommandReplacement::Literal(index.to_string())),
+        (
+            "{workdir}",
+            CommandReplacement::ShellPath(frame_dir_text.as_ref()),
+        ),
+        (
+            "{charge}",
+            CommandReplacement::Literal(spin.charge.to_string()),
+        ),
+        (
+            "{multiplicity}",
+            CommandReplacement::Literal(spin.multiplicity.to_string()),
+        ),
+        (
+            "{mult}",
+            CommandReplacement::Literal(spin.multiplicity.to_string()),
+        ),
+        ("{uhf}", CommandReplacement::Literal(spin.uhf.to_string())),
+        (
+            "{xtb_open_shell_uhf}",
+            CommandReplacement::Literal(xtb_open_shell_uhf),
+        ),
+    ];
+    render_command_markers_once(template, &replacements)
+}
+
+enum CommandReplacement<'a> {
+    Literal(String),
+    ShellPath(&'a str),
+}
+
+#[derive(Clone, Copy)]
+enum ShellQuoteContext {
+    Unquoted,
+    SingleQuoted,
+    DoubleQuoted,
+}
+
+fn shell_path_in_context(raw: &str, context: ShellQuoteContext) -> String {
+    match context {
+        ShellQuoteContext::Unquoted => shell_word(raw),
+        ShellQuoteContext::SingleQuoted => raw.replace('\'', "'\\''"),
+        ShellQuoteContext::DoubleQuoted => {
+            let mut escaped = String::with_capacity(raw.len());
+            for character in raw.chars() {
+                if matches!(character, '\\' | '"' | '$' | '`') {
+                    escaped.push('\\');
+                }
+                escaped.push(character);
+            }
+            escaped
+        }
+    }
+}
+
+fn update_shell_quote_context(context: &mut ShellQuoteContext, text: &str) {
+    let mut escaped = false;
+    for character in text.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match context {
+            ShellQuoteContext::Unquoted => match character {
+                '\\' => escaped = true,
+                '\'' => *context = ShellQuoteContext::SingleQuoted,
+                '"' => *context = ShellQuoteContext::DoubleQuoted,
+                _ => {}
+            },
+            ShellQuoteContext::SingleQuoted => {
+                if character == '\'' {
+                    *context = ShellQuoteContext::Unquoted;
+                }
+            }
+            ShellQuoteContext::DoubleQuoted => match character {
+                '\\' => escaped = true,
+                '"' => *context = ShellQuoteContext::Unquoted,
+                _ => {}
+            },
+        }
+    }
+}
+
+fn render_command_markers_once(
+    template: &str,
+    replacements: &[(&str, CommandReplacement<'_>)],
+) -> String {
+    // Values may themselves contain text that looks like another placeholder.
+    // Scan only the original template so a filename cannot introduce a second
+    // substitution stage after it has already been shell-quoted.
+    let mut rendered = String::with_capacity(template.len());
+    let mut remaining = template;
+    let mut quote_context = ShellQuoteContext::Unquoted;
+    while !remaining.is_empty() {
+        let next = replacements
+            .iter()
+            .filter_map(|(marker, value)| {
+                remaining
+                    .find(marker)
+                    .map(|offset| (offset, marker.len(), value))
+            })
+            .min_by_key(|(offset, marker_len, _)| (*offset, std::cmp::Reverse(*marker_len)));
+        let Some((offset, marker_len, value)) = next else {
+            rendered.push_str(remaining);
+            break;
+        };
+        let prefix = &remaining[..offset];
+        rendered.push_str(prefix);
+        update_shell_quote_context(&mut quote_context, prefix);
+        match value {
+            CommandReplacement::Literal(value) => rendered.push_str(value),
+            CommandReplacement::ShellPath(value) => {
+                rendered.push_str(&shell_path_in_context(value, quote_context))
+            }
+        }
+        remaining = &remaining[offset + marker_len..];
+    }
+    rendered
 }
 
 #[cfg(test)]
@@ -903,6 +1071,168 @@ mod tests {
             spin,
         );
         assert_eq!(rendered, "echo -1 3 3 2 7 result.xyz");
+    }
+
+    #[test]
+    fn quotes_structured_path_placeholders_without_recursive_replacement() {
+        let spin = FrameSpinState {
+            charge: 0,
+            multiplicity: 1,
+            uhf: 0,
+        };
+        let rendered = render_command(
+            "tool -O {output} --cwd {workdir}",
+            Path::new("frame dir"),
+            7,
+            "result {index}; touch marker.xyz",
+            spin,
+        );
+        assert_eq!(
+            rendered,
+            "tool -O 'result {index}; touch marker.xyz' --cwd 'frame dir'"
+        );
+
+        let already_quoted = render_command(
+            "tool -O \"{output}\" --cwd '{workdir}'",
+            Path::new("frame dir"),
+            7,
+            "result file.xyz",
+            spin,
+        );
+        assert_eq!(
+            already_quoted,
+            "tool -O \"result file.xyz\" --cwd 'frame dir'"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn structured_result_path_cannot_add_a_shell_command() {
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let root = env::temp_dir().join(format!(
+            "sayuki-result-placeholder-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let result_name = "result.xyz; touch injected.marker";
+        let rendered = render_command(
+            "printf generated > {output}",
+            &root,
+            1,
+            result_name,
+            FrameSpinState {
+                charge: 0,
+                multiplicity: 1,
+                uhf: 0,
+            },
+        );
+
+        let status = Command::new("sh")
+            .arg("-c")
+            .arg(rendered)
+            .current_dir(&root)
+            .status()
+            .unwrap();
+
+        assert!(status.success());
+        assert!(root.join(result_name).is_file());
+        assert!(!root.join("injected.marker").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn double_quoted_path_placeholders_cannot_execute_command_substitution() {
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let root = env::temp_dir().join(format!(
+            "sayuki-quoted-result-placeholder-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let result_name = "result$(touch output-injected.marker).txt";
+        let frame_dir = root.join("frame$(touch workdir-injected.marker)");
+        let rendered = render_command(
+            "printf '%s' \"{workdir}\" > \"{output}\"",
+            &frame_dir,
+            1,
+            result_name,
+            FrameSpinState {
+                charge: 0,
+                multiplicity: 1,
+                uhf: 0,
+            },
+        );
+
+        let status = Command::new("sh")
+            .arg("-c")
+            .arg(rendered)
+            .current_dir(&root)
+            .status()
+            .unwrap();
+
+        assert!(status.success());
+        assert!(root.join(result_name).is_file());
+        assert_eq!(
+            fs::read_to_string(root.join(result_name)).unwrap(),
+            frame_dir.to_string_lossy()
+        );
+        assert!(!root.join("output-injected.marker").exists());
+        assert!(!root.join("workdir-injected.marker").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn result_xyz_must_stay_inside_each_frame() {
+        for result_xyz in [
+            "",
+            "../escape.xyz",
+            "/tmp/escape.xyz",
+            "safe\nnext.xyz",
+            "result$(touch marker).xyz",
+            "result`touch marker`.xyz",
+            "result.xyz; touch marker",
+        ] {
+            let options = RunOptions {
+                command_template: "true".to_string(),
+                result_xyz: result_xyz.to_string(),
+                ..RunOptions::default()
+            };
+            let error = resolve_run_options(&options).unwrap_err();
+            assert!(
+                error.to_string().contains("--result-xyz"),
+                "unexpected error for {result_xyz:?}: {error}"
+            );
+        }
+
+        let nested = RunOptions {
+            command_template: "true".to_string(),
+            result_xyz: "results/final structure.xyz".to_string(),
+            ..RunOptions::default()
+        };
+        assert_eq!(
+            resolve_run_options(&nested).unwrap().result_xyz,
+            "results/final structure.xyz"
+        );
+
+        let unsafe_workdir = RunOptions {
+            command_template: "true".to_string(),
+            work_root: Some(PathBuf::from("work$(touch marker)")),
+            ..RunOptions::default()
+        };
+        let error = resolve_run_options(&unsafe_workdir).unwrap_err();
+        assert!(error.to_string().contains("--workdir"));
     }
 
     #[test]

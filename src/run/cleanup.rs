@@ -160,7 +160,7 @@ fn frame_dir_for_run(root: &Path, index: usize, workdir: &Path) -> PathBuf {
     }
 }
 
-fn validate_frame_dir(root: &Path, index: usize, frame_dir: &Path) -> Result<()> {
+fn validate_frame_dir_name(index: usize, frame_dir: &Path) -> Result<()> {
     let expected_name = format!("frame_{:06}", index);
     let Some(name) = frame_dir.file_name().and_then(|name| name.to_str()) else {
         return Err(SayukiError::new(format!(
@@ -176,15 +176,32 @@ fn validate_frame_dir(root: &Path, index: usize, frame_dir: &Path) -> Result<()>
             expected_name
         )));
     }
-    if !frame_dir.starts_with(root) {
+    Ok(())
+}
+
+fn canonical_frame_dir(root: &Path, index: usize, frame_dir: &Path) -> Result<PathBuf> {
+    validate_frame_dir_name(index, frame_dir)?;
+    if fs::symlink_metadata(frame_dir)?.file_type().is_symlink() {
         return Err(SayukiError::new(format!(
-            "refusing cleanup for frame {} because workdir {} is outside run root {}",
+            "refusing cleanup for frame {} because workdir {} is a symbolic link",
             index,
-            frame_dir.display(),
+            frame_dir.display()
+        )));
+    }
+    let canonical = fs::canonicalize(frame_dir)?;
+    validate_frame_dir_name(index, &canonical)?;
+    // Frame sandboxes are direct children of the canonical run root. Checking
+    // the resolved parent (rather than lexical `starts_with`) closes both `..`
+    // traversal and symlink escapes from hand-edited or stale manifests.
+    if canonical.parent() != Some(root) {
+        return Err(SayukiError::new(format!(
+            "refusing cleanup for frame {} because resolved workdir {} is not directly under run root {}",
+            index,
+            canonical.display(),
             root.display()
         )));
     }
-    Ok(())
+    Ok(canonical)
 }
 
 fn missing_result(run: &super::FrameRun) -> bool {
@@ -221,7 +238,7 @@ pub fn cleanup_run_workdirs(
     summary: &RunInspectSummary,
     options: &RunCleanupOptions,
 ) -> Result<RunCleanupReport> {
-    let root = absolute_path(&summary.root)?;
+    let root = fs::canonicalize(absolute_path(&summary.root)?)?;
     if options.statuses.iter().any(|status| is_active(*status)) && !options.include_active {
         return Err(SayukiError::new(
             "cleanup of pending/running frames requires --include-active",
@@ -255,11 +272,12 @@ pub fn cleanup_run_workdirs(
             continue;
         }
         let frame_dir = absolute_path(&frame_dir_for_run(&summary.root, run.index, &run.workdir))?;
-        validate_frame_dir(&root, run.index, &frame_dir)?;
+        validate_frame_dir_name(run.index, &frame_dir)?;
         if !frame_dir.exists() {
             report.skipped_missing_dirs += 1;
             continue;
         }
+        let frame_dir = canonical_frame_dir(&root, run.index, &frame_dir)?;
         if let Some(age) = options.older_than {
             if !older_than(&frame_dir, age) {
                 report.skipped_newer += 1;
@@ -302,4 +320,56 @@ pub fn cleanup_run_workdirs(
     }
 
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::FrameRun;
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_root(label: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("sayuki-{label}-{}-{stamp}", std::process::id()))
+    }
+
+    #[test]
+    fn cleanup_rejects_parent_traversal_that_resolves_outside_run_root() {
+        let base = unique_temp_root("cleanup-parent-escape");
+        let root = base.join("run");
+        let victim = base.join("victim/frame_000001");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&victim).unwrap();
+        fs::write(victim.join("keep.txt"), "do not remove").unwrap();
+        let summary = RunInspectSummary {
+            root: root.clone(),
+            runs: vec![FrameRun {
+                index: 1,
+                workdir: root.join("../victim/frame_000001"),
+                command: "false".to_string(),
+                status: 1,
+                result_xyz: None,
+                reused: false,
+                charge: 0,
+                multiplicity: 1,
+                uhf: 0,
+            }],
+        };
+        let options = RunCleanupOptions {
+            action: RunCleanupAction::Remove,
+            statuses: BTreeSet::from([RunCleanupStatus::Failed]),
+            archive_root: None,
+            older_than: None,
+            include_active: false,
+            force: true,
+        };
+
+        let error = cleanup_run_workdirs(&summary, &options).unwrap_err();
+        assert!(error.to_string().contains("not directly under run root"));
+        assert!(victim.join("keep.txt").exists());
+        let _ = fs::remove_dir_all(base);
+    }
 }

@@ -6,6 +6,108 @@ use std::fs;
 use std::process::Command;
 
 #[test]
+fn cli_workflow_backend_override_selects_matching_resource_section() {
+    let dir = temp_dir("cli-workflow-backend-resource-override");
+    let input = dir.join("traj.xyz");
+    let config = dir.join("sayuki.toml");
+    let workdir = dir.join("workflow-work");
+    fs::write(&input, "1\nframe1\nH 0 0 0\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[workflow]\nsource = \"run\"\n\n[resources.xtb]\ncores_per_job = 2\n\n[resources.orca]\ncores_per_job = 6\n\n[run]\ninput = \"{}\"\nbackend = \"xtb\"\nworkdir = \"{}\"\n\n[scheduler]\nkind = \"slurm\"\n\n[orca]\nbin = \"orca-active\"\npal = 6\n",
+            input.display(),
+            workdir.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "workflow",
+            "--config",
+            config.to_str().unwrap(),
+            "--backend",
+            "orca",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("orca-active orca.inp"));
+    assert!(stdout.contains("#SBATCH --cpus-per-task=6"));
+    assert!(!workdir.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_workflow_sample_engine_override_selects_matching_resource_section() {
+    let dir = temp_dir("cli-workflow-engine-resource-override");
+    let input = dir.join("input.xyz");
+    let config = dir.join("sayuki.toml");
+    let workdir = dir.join("sample-work");
+    fs::write(&input, "1\nframe1\nH 0 0 0\n").unwrap();
+    fs::write(
+        &config,
+        format!(
+            "[workflow]\nsource = \"sample\"\n\n[resources.ase_sample]\ncores_per_job = 3\n\n[resources.crest]\ncores_per_job = 8\n\n[sample]\ninput = \"{}\"\nengine = \"ase-md\"\nworkdir = \"{}\"\n\n[crest]\nbin = \"crest-active\"\n",
+            input.display(),
+            workdir.display()
+        ),
+    )
+    .unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "workflow",
+            "--config",
+            config.to_str().unwrap(),
+            "--engine",
+            "crest",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Dry run: CREST sampling"));
+    assert!(stdout.contains("crest-active input.xyz"));
+    assert!(stdout.contains("-T 8"));
+    assert!(!workdir.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_workflow_keeps_backend_token_when_it_is_another_options_value() {
+    let dir = temp_dir("cli-workflow-backend-token-value");
+    let input = dir.join("traj.xyz");
+    let workdir = dir.join("workflow-work");
+    fs::write(&input, "1\nframe1\nH 0 0 0\n").unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "workflow",
+            "--source",
+            "run",
+            "--input",
+            input.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--command",
+            "--backend",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("--backend"));
+    assert!(!workdir.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
     let dir = temp_dir("cli-config-dry-run");
     let traj = dir.join("traj.xyz");

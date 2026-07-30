@@ -7,6 +7,8 @@ use regex::Regex;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::state_json::{json_escape, json_unescape};
+
 pub const SCHEDULER_STATE_FILE: &str = "scheduler.json";
 
 // `scheduler.json` is operational state, not user-authored configuration. It
@@ -241,35 +243,6 @@ fn parse_collect_summary(text: &str) -> Result<Option<SchedulerCollectSummary>> 
     }))
 }
 
-fn json_escape(raw: &str) -> String {
-    raw.replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
-        .replace('\r', "\\r")
-        .replace('\t', "\\t")
-}
-
-fn json_unescape(raw: &str) -> String {
-    let mut out = String::new();
-    let mut chars = raw.chars();
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            out.push(ch);
-            continue;
-        }
-        match chars.next() {
-            Some('\\') => out.push('\\'),
-            Some('"') => out.push('"'),
-            Some('n') => out.push('\n'),
-            Some('r') => out.push('\r'),
-            Some('t') => out.push('\t'),
-            Some(other) => out.push(other),
-            None => out.push('\\'),
-        }
-    }
-    out
-}
-
 fn json_option_string(raw: Option<&str>) -> String {
     raw.map(|value| format!("\"{}\"", json_escape(value)))
         .unwrap_or_else(|| "null".to_string())
@@ -287,10 +260,10 @@ fn json_option_u64(raw: Option<u64>) -> String {
 fn parse_json_string(text: &str, key: &str) -> Result<Option<String>> {
     let pattern = format!(r#""{}"\s*:\s*"((?:\\.|[^"\\])*)""#, regex::escape(key));
     let re = Regex::new(&pattern)?;
-    Ok(re
-        .captures(text)
+    re.captures(text)
         .and_then(|caps| caps.get(1))
-        .map(|matched| json_unescape(matched.as_str())))
+        .map(|matched| json_unescape(matched.as_str()))
+        .transpose()
 }
 
 fn parse_json_u64(text: &str, key: &str) -> Result<Option<u64>> {
@@ -349,7 +322,10 @@ mod tests {
             scheduler: "slurm".to_string(),
             mode: "array".to_string(),
             submit_script: Some(PathBuf::from("submit.slurm")),
-            submit_command: Some("sbatch submit.slurm".to_string()),
+            submit_command: Some(
+                "module load \"scheduler\"\nSBATCH_FLAGS='--comment=night\\day'\nsbatch submit.slurm"
+                    .to_string(),
+            ),
             frame_count: 3,
             created_at: Some(100),
             submitted_at: Some(101),
@@ -367,6 +343,9 @@ mod tests {
             }),
         };
         write_scheduler_state(&root, &state).unwrap();
+        let raw = fs::read_to_string(scheduler_state_path(&root)).unwrap();
+        assert!(raw.contains(r#"module load \"scheduler\"\nSBATCH_FLAGS"#));
+        assert!(!raw.contains("scheduler\"\nSBATCH_FLAGS"));
         assert_eq!(read_scheduler_state(&root).unwrap(), Some(state));
 
         fs::write(scheduler_state_path(&root), "{\"scheduler\":\"pbs\"}\n").unwrap();

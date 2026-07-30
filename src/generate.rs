@@ -16,6 +16,7 @@ mod genmer;
 mod gentor;
 mod geometry;
 mod parse;
+mod path_safety;
 mod report_io;
 mod rng;
 
@@ -50,6 +51,7 @@ pub use parse::{
     parse_genmer_region_requirement_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
     parse_torsion_file, parse_torsion_file_text, parse_torsion_spec,
 };
+use path_safety::{validate_generator_paths, GeneratorPath};
 use report_io::write_report;
 use rng::DeterministicRng;
 
@@ -59,6 +61,19 @@ const SHORT_BOND_RATIO: f64 = 0.92;
 const AROMATIC_BOND_RATIO: f64 = 0.98;
 const AROMATIC_LOOSE_BOND_RATIO: f64 = 1.02;
 const CARBONYL_CO_MAX: f64 = 1.30;
+
+fn generator_max_attempts(count: usize, configured: Option<usize>) -> Result<usize> {
+    configured.map_or_else(
+        || {
+            count.checked_mul(100).ok_or_else(|| {
+                SayukiError::new(
+                    "--count is too large to derive the default --max-attempts; set --max-attempts explicitly",
+                )
+            })
+        },
+        Ok,
+    )
+}
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Torsion {
@@ -1020,6 +1035,14 @@ mod tests {
         ))
     }
 
+    fn lexical_alias(path: &std::path::Path) -> PathBuf {
+        path.parent()
+            .unwrap()
+            .join("not-created")
+            .join("..")
+            .join(path.file_name().unwrap())
+    }
+
     fn chain_xyz() -> &'static str {
         "4\n0 1\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 3.0 0.0 0.0\nC 4.2 1.0 0.0\n"
     }
@@ -1108,6 +1131,15 @@ mod tests {
         assert_eq!(torsions[1].one_based_label(), "5-6-7-8");
         assert!(parse_torsion_spec("1-2-3").is_err());
         assert!(parse_torsion_spec("1-2-2-4").is_err());
+    }
+
+    #[test]
+    fn generator_default_max_attempts_rejects_overflow() {
+        assert!(generator_max_attempts(usize::MAX, None).is_err());
+        assert_eq!(
+            generator_max_attempts(usize::MAX, Some(usize::MAX)).unwrap(),
+            usize::MAX
+        );
     }
 
     #[test]
@@ -1639,6 +1671,52 @@ mod tests {
     }
 
     #[test]
+    fn gentor_rejects_lexically_equivalent_output_and_report_paths() {
+        let input = temp_path("gentor-path-input.xyz");
+        let output = temp_path("gentor-path-output.xyz");
+        let report_alias = lexical_alias(&output);
+        fs::write(&input, chain_xyz()).unwrap();
+        let options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            report_path: Some(report_alias),
+            torsions: parse_torsion_spec("1-2-3-4").unwrap(),
+            count: 1,
+            collision_min_distance: 0.0,
+            max_attempts: Some(1),
+            ..GentorOptions::default()
+        };
+
+        let error = run_gentor(&options).unwrap_err();
+        assert!(error.to_string().contains("--output and --report"));
+        assert!(!output.exists());
+        assert_eq!(fs::read_to_string(&input).unwrap(), chain_xyz());
+        let _ = fs::remove_file(input);
+    }
+
+    #[test]
+    fn gentor_failure_diagnostic_cannot_overwrite_its_input() {
+        let input = temp_path("gentor-diagnostic-input.xyz");
+        let output = temp_path("gentor-diagnostic-output.xyz");
+        fs::write(&input, hydrogen_xyz()).unwrap();
+        let options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            report_path: Some(input.clone()),
+            auto_torsions: true,
+            count: 1,
+            max_attempts: Some(1),
+            ..GentorOptions::default()
+        };
+
+        let error = run_gentor(&options).unwrap_err();
+        assert!(error.to_string().contains("refuses to overwrite an input"));
+        assert_eq!(fs::read_to_string(&input).unwrap(), hydrogen_xyz());
+        assert!(!output.exists());
+        let _ = fs::remove_file(input);
+    }
+
+    #[test]
     fn gentor_can_use_auto_detected_torsions() {
         let input = temp_path("auto-input.xyz");
         let output = temp_path("auto-traj.xyz");
@@ -1942,6 +2020,58 @@ mod tests {
         let _ = fs::remove_file(output);
         let _ = fs::remove_file(repeat);
         let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_rejects_lexically_equivalent_output_and_audit_paths() {
+        let fragment = temp_path("genmer-path-fragment.xyz");
+        let output = temp_path("genmer-path-output.xyz");
+        let audit_alias = lexical_alias(&output);
+        fs::write(&fragment, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![GenmerFragment {
+                path: fragment.clone(),
+                copies: 1,
+            }],
+            output_path: output.clone(),
+            dedup_audit_path: Some(audit_alias),
+            count: 1,
+            min_distance: 0.0,
+            max_attempts: Some(1),
+            ..GenmerOptions::default()
+        };
+
+        let error = run_genmer(&options).unwrap_err();
+        assert!(error.to_string().contains("--output and --dedup-audit"));
+        assert!(!output.exists());
+        assert_eq!(fs::read_to_string(&fragment).unwrap(), hydrogen_xyz());
+        let _ = fs::remove_file(fragment);
+    }
+
+    #[test]
+    fn genmer_failure_diagnostic_cannot_overwrite_a_fragment_input() {
+        let fragment = temp_path("genmer-diagnostic-fragment.xyz");
+        let output = temp_path("genmer-diagnostic-output.xyz");
+        fs::write(&fragment, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![GenmerFragment {
+                path: fragment.clone(),
+                copies: 2,
+            }],
+            output_path: output.clone(),
+            report_path: Some(fragment.clone()),
+            count: 1,
+            box_size: 0.1,
+            min_distance: 10.0,
+            max_attempts: Some(1),
+            ..GenmerOptions::default()
+        };
+
+        let error = run_genmer(&options).unwrap_err();
+        assert!(error.to_string().contains("refuses to overwrite an input"));
+        assert_eq!(fs::read_to_string(&fragment).unwrap(), hydrogen_xyz());
+        assert!(!output.exists());
+        let _ = fs::remove_file(fragment);
     }
 
     #[test]
