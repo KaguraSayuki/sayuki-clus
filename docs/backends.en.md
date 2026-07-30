@@ -65,9 +65,10 @@ opt_level = "tight"
 ```
 
 Use `sayukiclus recipe write gxtb-refine` for a complete refinement and
-reranking task file. `doctor --strict` checks that the configured executable's
-help advertises `--gxtb`; the normal xTB version string alone cannot distinguish
-the g-xTB-enabled build.
+reranking task file. `doctor --strict` validates its path and configuration
+without executing it; add `--probe-executables` to check that the configured
+executable's help advertises `--gxtb`. The normal xTB version string alone
+cannot distinguish the g-xTB-enabled build.
 
 This integration is intentionally gas-phase only while upstream g-xTB solvent
 support remains preliminary. `method = "gxtb"` conflicts with `gfn` and with

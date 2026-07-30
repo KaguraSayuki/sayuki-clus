@@ -59,8 +59,9 @@ opt_level = "tight"
 ```
 
 可用 `sayukiclus recipe write gxtb-refine` 生成完整的精修与重排序任务文件。
-`doctor --strict` 会额外检查目标程序的 help 是否公布 `--gxtb`；只看普通 xTB
-version string 无法区分是否为 g-xTB-enabled build。
+`doctor --strict` 默认只验证路径和配置而不执行程序；加上
+`--probe-executables` 后才会检查目标程序的 help 是否公布 `--gxtb`。只看普通
+xTB version string 无法区分是否为 g-xTB-enabled build。
 
 上游 g-xTB 溶剂支持仍属 preliminary，因此当前结构化集成只允许气相。
 `method = "gxtb"` 不能和 `gfn`、`solvent`、`solvent_model` 或

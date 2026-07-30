@@ -112,7 +112,7 @@ On servers, check the RDKit Python environment before spending time on a large
 batch:
 
 ```bash
-sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
+sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python --probe-executables
 ```
 
 The torsion file contains one-based `A-B-C-D` labels, the same atom numbering

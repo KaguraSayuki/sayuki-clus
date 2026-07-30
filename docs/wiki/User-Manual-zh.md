@@ -348,7 +348,7 @@ sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
 环境：
 
 ```bash
-sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
+sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python --probe-executables
 ```
 
 扭转文件使用一基 `A-B-C-D` 标签，和 `--torsion` 的原子编号一致。这样 release
@@ -698,7 +698,7 @@ xTB 是便宜优化和粗筛工具。适配器运行 `xtb input.xyz --opt`，收
 ```bash
 sayukiclus recipe write gxtb-refine
 $EDITOR gxtb-refine.toml
-sayukiclus doctor --config gxtb-refine.toml --strict
+sayukiclus doctor --config gxtb-refine.toml --strict --probe-executables
 sayukiclus workflow --config gxtb-refine.toml --dry-run
 sayukiclus workflow --config gxtb-refine.toml
 ```

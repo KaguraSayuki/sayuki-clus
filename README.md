@@ -142,7 +142,7 @@ Optional RDKit/SMARTS rotor perception stays outside the Rust core: write a
 one-based torsion file with `examples/rdkit_gentor_torsions.py` or your own
 script, then use `--torsion-file rdkit-torsions.txt` or
 `[gentor].torsion_files`. Before running the helper on a server, use
-`sayukiclus doctor --no-plan --rdkit` or add
+`sayukiclus doctor --no-plan --rdkit --probe-executables` or add
 `--rdkit-python /path/to/python` for a Conda/virtualenv interpreter. Pass
 `--coordinate-input molecule.gjf` to the helper when RDKit reads a different
 molecule file than SayukiClus, so the script can fail early if atom order or
@@ -260,7 +260,9 @@ Development, testing, and building-block commands:
   or pure `isostat` in one command.
 - `inspect`: summarize previous `.sayukiclus/run-*` directories.
 - `doctor`: check config, paths, platform, run/sample planning, and external
-  backend availability.
+  backend availability without executing configured programs by default; add
+  `--probe-executables` when you explicitly want version, capability, and
+  isolated Python import probes.
 
 ## Backends
 

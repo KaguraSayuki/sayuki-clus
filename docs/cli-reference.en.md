@@ -1252,11 +1252,12 @@ It is deliberately offline: it reads `manifest.json` and per-frame
 ## `doctor`
 
 `doctor` checks platform, config loading, input planning, sample planning, and
-backend binary availability. ASE checks also try `import ase` for direct Python
-executables and report the imported ASE version when available. RDKit checks
-similarly probe the optional torsion-file helper environment without making
-RDKit a normal SayukiClus runtime dependency. With `--strict`, any failed check
-returns a nonzero exit status.
+backend binary availability. Its default path is static: it resolves configured
+programs but does not execute them. `--probe-executables` explicitly opts into
+version/capability probes and ASE/RDKit imports; Python probes use isolated mode
+and a safe working directory so project-local shadow modules are not imported.
+RDKit remains optional rather than a normal SayukiClus runtime dependency.
+With `--strict`, any failed check returns a nonzero exit status.
 
 Most users should use `doctor --config sayuki.toml --strict` for one real task,
 `doctor --project --strict` for project-level stage links, and
@@ -1267,21 +1268,22 @@ Most users should use `doctor --config sayuki.toml --strict` for one real task,
 | `--config <PATH>` | none | Load config for planning checks. | Validate `sayuki.toml` before a run. |
 | `--project [PATH]` | `sayuki.project.toml` | Load a project index and check stage configs, inputs, templates, workdirs, links to earlier stage outputs, and Gaussian/ORCA core-memory controls in templates. | Use before running a `project init` production chain. |
 | `--crest` | false | Also check CREST availability. | Use before `sample --engine crest`. |
-| `--ase` | false | Also check ASE Python/script/import availability. | Use before `run --backend ase` or `sample --engine ase-md`. |
+| `--ase` | false | Also check ASE Python/script availability; importability is tested only with `--probe-executables`. | Use before `run --backend ase` or `sample --engine ase-md`. |
 | `--maple` | false | Also check MAPLE executable availability. | Use before `run --backend maple` on a site where MAPLE is installed. |
-| `--rdkit` | false | Also check whether the selected Python can import RDKit for optional torsion-file helpers. | Use before running `examples/rdkit_gentor_torsions.py` or another RDKit/SMARTS bridge. |
+| `--rdkit` | false | Also resolve the selected Python for optional torsion-file helpers; importability is tested only with `--probe-executables`. | Use before running `examples/rdkit_gentor_torsions.py` or another RDKit/SMARTS bridge. |
+| `--probe-executables` | false | Execute resolved version/capability probes and isolated ASE/RDKit imports. Configured program paths are trusted and run only after this explicit opt-in. | Use when validating an environment you trust; omit for routine inspection of a newly received task. |
 | `--strict` | false | Exit nonzero if any check fails. | Use in CI or server preflight scripts. |
 | `--no-plan` | false | Skip config/input planning checks. | Check binary availability without requiring input files. |
 | `--source <NAME>` | `run` or config | Workflow source for planning checks: `run`, `sample`, `thermo`, or `isostat`. | Check run/sample workflows; `thermo` and `isostat` have no external source binary plan. |
 | `--engine <NAME>` | `crest` or config | Sample engine when source is `sample`: `crest` or `ase-md`. | Check sampling commands and required scripts. |
 | `--backend <NAME>` | CLI: `generic`; config may override | Backend preset for planning checks. | Use with backend-specific `--*-bin` options. |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB executable for checks. | Verify module wrappers. |
-| `--orca-bin <COMMAND>` | `orca` | ORCA executable for checks. | Verify ORCA path/version. |
+| `--orca-bin <COMMAND>` | `orca` | ORCA executable for checks. | Verify its path statically, or its version with `--probe-executables`. |
 | `--gaussian-bin <COMMAND>` | `g16` | Gaussian executable for checks. | Verify `g16`, `g09`, or wrapper availability. |
 | `--mopac-bin <COMMAND>` | `mopac` | MOPAC executable for checks. | Verify MOPAC path. |
-| `--ase-python <COMMAND>` | `python3` | Python command for ASE bridge checks. Direct Python executables get an `ase-import` probe; custom command strings or non-Python wrappers warn and skip that probe. | Verify virtualenv or Conda environment. |
+| `--ase-python <COMMAND>` | `python3` | Python command for ASE bridge checks. With `--probe-executables`, direct Python executables get an isolated `ase-import` probe; custom command strings or non-Python wrappers warn and skip it. | Verify virtualenv or Conda environment. |
 | `--ase-script <PATH>` | none | ASE script used for planning checks. | Required when checking `--backend ase`. |
-| `--rdkit-python <COMMAND>` | `python3` | Python executable used by `--rdkit`. Direct Python executables get an `rdkit-import` probe; custom command strings or non-Python wrappers warn and skip that probe. | Point at the Conda/virtualenv Python that has RDKit installed. |
+| `--rdkit-python <COMMAND>` | `python3` | Python executable used by `--rdkit`. With `--probe-executables`, direct Python executables get an isolated `rdkit-import` probe; custom command strings or non-Python wrappers warn and skip it. | Point at the Conda/virtualenv Python that has RDKit installed. |
 | `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel executable for checks. | Verify Open Babel path. |
 | `--input <PATH>` | `traj.xyz` or config | Input used for planning checks. | Point at a small test trajectory. |
 | `--workdir <PATH>` | source-derived | Work root used for planning checks. | Check resume paths or permissions. |

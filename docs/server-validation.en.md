@@ -252,7 +252,7 @@ Acceptance:
 Start with environment checks before launching real work.
 
 ```bash
-sayukiclus doctor --backend xtb --xtb-bin xtb --input traj.xyz --strict
+sayukiclus doctor --backend xtb --xtb-bin xtb --input traj.xyz --strict --probe-executables
 sayukiclus run -i traj.xyz -o xtb-isomers.xyz --backend xtb --first 1 --jobs 1
 sayukiclus isostat -i xtb-isomers.xyz -o xtb-cluster.xyz --report xtb-isostat.txt
 ```
@@ -270,7 +270,7 @@ Use the official g-xTB-enabled xTB binary and do not add ALPB/GBSA settings:
 ```bash
 module load gxtb/2.0.1
 GXTB_BIN="$(command -v xtb)"
-sayukiclus doctor --backend xtb --xtb-method gxtb --xtb-bin "$GXTB_BIN" --input traj.xyz --strict
+sayukiclus doctor --backend xtb --xtb-method gxtb --xtb-bin "$GXTB_BIN" --input traj.xyz --strict --probe-executables
 sayukiclus run -i traj.xyz -o gxtb-isomers.xyz --backend xtb --xtb-method gxtb --xtb-bin "$GXTB_BIN" --first 1 --jobs 1
 sayukiclus isostat -i gxtb-isomers.xyz -o gxtb-cluster.xyz --report gxtb-isostat.txt
 ```
@@ -296,7 +296,7 @@ CREST is a sampling workflow, so it belongs under `sample`, not
 `run --backend crest`.
 
 ```bash
-sayukiclus doctor --crest --no-plan --strict
+sayukiclus doctor --crest --no-plan --strict --probe-executables
 sayukiclus sample \
   -i input.xyz \
   -o crest-sampled.xyz \
@@ -335,7 +335,7 @@ $ASE_PY -c "import ase, numpy; print(ase.__version__); print(numpy.__version__)"
 ```
 
 ```bash
-sayukiclus doctor --ase --backend ase --ase-python "$ASE_PY" --ase-script my_ase_bridge.py --input traj.xyz --strict
+sayukiclus doctor --ase --backend ase --ase-python "$ASE_PY" --ase-script my_ase_bridge.py --input traj.xyz --strict --probe-executables
 sayukiclus run \
   -i traj.xyz \
   -o ase-isomers.xyz \
@@ -349,7 +349,8 @@ sayukiclus doctor --source sample --engine ase-md \
   --input input.xyz \
   --ase-python python3 \
   --ase-script my_ase_sampler.py \
-  --strict
+  --strict \
+  --probe-executables
 ```
 
 Acceptance:
@@ -364,7 +365,7 @@ Reproduction command from `sayuki`:
 cd <ase-smoke-workdir>
 ASE_PY=~/Software/anaconda3/envs/sayukiclus-ase-cpu/bin/python
 
-sayukiclus doctor --source run --backend ase --ase --strict \
+sayukiclus doctor --source run --backend ase --ase --strict --probe-executables \
   --input inputs/dopamine.seed.xyz \
   --workdir .sayukiclus/ase-doctor \
   --ase-python "$ASE_PY" \
@@ -396,12 +397,14 @@ sayukiclus sample \
 
 ## `doctor` Boundaries
 
-- [x] `doctor --no-plan` is for executable checks without requiring input XYZ.
+- [x] `doctor --no-plan` performs static executable checks without requiring
+  input XYZ.
 - [x] `doctor --config sayuki.toml --strict` is for real pre-run config/input
   checks.
-- [x] `doctor --crest --no-plan --strict` checks that CREST can be called.
-- [x] `doctor --ase` checks ASE Python/script visibility, optional
-  `import ase` version probing for direct Python executables, and ASE run or
-  ASE-MD sample planning.
+- [x] `doctor --crest --no-plan --strict --probe-executables` checks that CREST
+  can be called.
+- [x] `doctor --ase` checks ASE Python/script visibility and planning;
+  `--probe-executables` explicitly enables an isolated `import ase` version
+  probe for direct Python executables.
 - [ ] `doctor` cannot prove a real chemistry job will converge; small smoke
   jobs are still required.

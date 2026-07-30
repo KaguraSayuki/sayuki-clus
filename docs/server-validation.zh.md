@@ -290,7 +290,7 @@ sayukiclus inspect .sayukiclus/fake
 先确认环境，不要直接开大任务。
 
 ```bash
-sayukiclus doctor --backend xtb --xtb-bin xtb --input traj.xyz --strict
+sayukiclus doctor --backend xtb --xtb-bin xtb --input traj.xyz --strict --probe-executables
 sayukiclus run -i traj.xyz -o xtb-isomers.xyz --backend xtb --first 1 --jobs 1
 sayukiclus isostat -i xtb-isomers.xyz -o xtb-cluster.xyz --report xtb-isostat.txt
 ```
@@ -308,7 +308,7 @@ sayukiclus isostat -i xtb-isomers.xyz -o xtb-cluster.xyz --report xtb-isostat.tx
 ```bash
 module load gxtb/2.0.1
 GXTB_BIN="$(command -v xtb)"
-sayukiclus doctor --backend xtb --xtb-method gxtb --xtb-bin "$GXTB_BIN" --input traj.xyz --strict
+sayukiclus doctor --backend xtb --xtb-method gxtb --xtb-bin "$GXTB_BIN" --input traj.xyz --strict --probe-executables
 sayukiclus run -i traj.xyz -o gxtb-isomers.xyz --backend xtb --xtb-method gxtb --xtb-bin "$GXTB_BIN" --first 1 --jobs 1
 sayukiclus isostat -i gxtb-isomers.xyz -o gxtb-cluster.xyz --report gxtb-isostat.txt
 ```
@@ -332,7 +332,7 @@ sayukiclus isostat -i gxtb-isomers.xyz -o gxtb-cluster.xyz --report gxtb-isostat
 CREST 是采样工具，走 `sample`，不是 `run --backend crest`。
 
 ```bash
-sayukiclus doctor --crest --no-plan --strict
+sayukiclus doctor --crest --no-plan --strict --probe-executables
 sayukiclus sample \
   -i input.xyz \
   -o crest-sampled.xyz \
@@ -369,7 +369,7 @@ $ASE_PY -c "import ase, numpy; print(ase.__version__); print(numpy.__version__)"
 ```
 
 ```bash
-sayukiclus doctor --ase --backend ase --ase-python "$ASE_PY" --ase-script my_ase_bridge.py --input traj.xyz --strict
+sayukiclus doctor --ase --backend ase --ase-python "$ASE_PY" --ase-script my_ase_bridge.py --input traj.xyz --strict --probe-executables
 sayukiclus run \
   -i traj.xyz \
   -o ase-isomers.xyz \
@@ -383,7 +383,8 @@ sayukiclus doctor --source sample --engine ase-md \
   --input input.xyz \
   --ase-python python3 \
   --ase-script my_ase_sampler.py \
-  --strict
+  --strict \
+  --probe-executables
 ```
 
 验收：
@@ -398,7 +399,7 @@ sayukiclus doctor --source sample --engine ase-md \
 cd <ase-smoke-workdir>
 ASE_PY=~/Software/anaconda3/envs/sayukiclus-ase-cpu/bin/python
 
-sayukiclus doctor --source run --backend ase --ase --strict \
+sayukiclus doctor --source run --backend ase --ase --strict --probe-executables \
   --input inputs/dopamine.seed.xyz \
   --workdir .sayukiclus/ase-doctor \
   --ase-python "$ASE_PY" \
@@ -430,9 +431,11 @@ sayukiclus sample \
 
 ## `doctor` 使用边界
 
-- [x] `doctor --no-plan` 适合只检查可执行程序，不要求输入 XYZ 存在。
+- [x] `doctor --no-plan` 适合只做静态可执行程序检查，不要求输入 XYZ 存在。
 - [x] `doctor --config sayuki.toml --strict` 适合真实任务前检查配置和输入。
-- [x] `doctor --crest --no-plan --strict` 适合先确认 CREST 是否可调用。
-- [x] `doctor --ase` 检查 ASE Python/脚本可见性、直接 Python 可执行文件的
-  `import ase` version 探测，以及 ASE run 或 ASE-MD sample 规划。
+- [x] `doctor --crest --no-plan --strict --probe-executables` 适合先确认 CREST
+  是否可调用。
+- [x] `doctor --ase` 检查 ASE Python/脚本可见性和任务规划；
+  `--probe-executables` 显式启用直接 Python 可执行文件的隔离
+  `import ase` version 探测。
 - [ ] `doctor` 不能证明真实化学任务会收敛；仍需小体系 smoke。

@@ -94,7 +94,7 @@ sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
 环境：
 
 ```bash
-sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
+sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python --probe-executables
 ```
 
 扭转文件使用一基 `A-B-C-D` 标签，和 `--torsion` 的原子编号一致。这样 release
