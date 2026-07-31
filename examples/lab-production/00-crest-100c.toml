@@ -22,11 +22,15 @@ keepdir = true
 # export PATH="$CREST_HOME/bin:$PATH"
 # '''
 bin = "crest"
+# 上面的 cores_per_job = 96 是本阶段申请并传给 CREST -T 的总线程数。
+# sayuki 实机示例用 -nmtd 12 和总 -T 96；CREST 内部仍决定每条 MTD 的线程分配。
+mtd_routes = 12
+threads_per_route = 8
 # CREST 3 原生 TOML 负责方法、溶剂、温度和 CREGEN 参数；SayukiClus 负责流程、
 # 路径、线程和收集。命令行参数会覆盖 CREST TOML 中的同名设置。
 input = "templates/crest-imtd-gc-100c.toml"
 # sayuki 上 CREST 3.0.2 对采样总长度的 CLI 名字是 -mdlen/-len。
-# “24 条 MTD”没有稳定 TOML schema 时先放在 raw args 或站点 wrapper 中。
+# 其他未建模 CREST flag 放 args；args 会追加在建模参数之后。
 args = "-mdlen 10000"
 
 [isostat]

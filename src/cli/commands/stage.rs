@@ -22,6 +22,7 @@ use sayuki_clus::thermo::ThermoOptions;
 use sayuki_clus::{Result, SayukiError};
 use std::collections::BTreeSet;
 use std::env;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -39,10 +40,30 @@ enum StageAction {
     Collect,
     Status,
     Failed,
+    Log,
     Retry,
     Stop,
     Clean,
     Archive,
+}
+
+impl StageAction {
+    fn name(self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::DryRun => "dry-run",
+            Self::Run => "run",
+            Self::Submit => "submit",
+            Self::Collect => "collect",
+            Self::Status => "status",
+            Self::Failed => "failed",
+            Self::Log => "log",
+            Self::Retry => "retry",
+            Self::Stop => "stop",
+            Self::Clean => "clean",
+            Self::Archive => "archive",
+        }
+    }
 }
 
 const STANDARD_FINAL_STAGE_CHAIN: &[&str] =
@@ -54,6 +75,9 @@ struct StageOptions {
     stage_name: Option<String>,
     project_path: PathBuf,
     retry_failed: bool,
+    log_frame: Option<usize>,
+    log_lines: usize,
+    log_path_only: bool,
     stop_frames: Vec<usize>,
     query_scheduler: bool,
     cleanup_force: bool,
@@ -61,6 +85,57 @@ struct StageOptions {
     cleanup_archive_dir: Option<PathBuf>,
     cleanup_older_than: Option<Duration>,
     cleanup_include_active: bool,
+}
+
+fn is_cleanup_action(action: StageAction) -> bool {
+    matches!(action, StageAction::Clean | StageAction::Archive)
+}
+
+fn is_action_specific_option(option: &str) -> bool {
+    matches!(
+        option,
+        "--no-query"
+            | "--path-only"
+            | "--lines"
+            | "--force"
+            | "--dry-run"
+            | "--preview"
+            | "--include-active"
+            | "--status"
+            | "--statuses"
+            | "--failed"
+            | "--cancelled"
+            | "--canceled"
+            | "--lost"
+            | "--missing-result"
+            | "--missing"
+            | "--ok"
+            | "--done"
+            | "--all"
+            | "--bad"
+            | "--abnormal"
+            | "--archive-dir"
+            | "--older-than"
+            | "--frame"
+            | "--frames"
+    )
+}
+
+fn invalid_action_option(action: StageAction, option: &str) -> SayukiError {
+    if matches!(option, "--dry-run" | "--preview")
+        && matches!(action, StageAction::Run | StageAction::Submit)
+    {
+        return SayukiError::new(format!(
+            "{} is not valid with stage {}; use `sayukiclus plan <stage>` to preview without executing",
+            option,
+            action.name()
+        ));
+    }
+    SayukiError::new(format!(
+        "{} is not valid with stage {}",
+        option,
+        action.name()
+    ))
 }
 
 fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
@@ -76,6 +151,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
         "collect" => StageAction::Collect,
         "status" | "inspect" => StageAction::Status,
         "failed" | "failures" => StageAction::Failed,
+        "log" | "logs" => StageAction::Log,
         "retry" | "rerun" => StageAction::Retry,
         "stop" | "cancel" => StageAction::Stop,
         "clean" | "cleanup" => StageAction::Clean,
@@ -91,6 +167,9 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
     let mut project_path = PathBuf::from("sayuki.project.toml");
     let mut stage_name = None;
     let mut retry_failed = false;
+    let mut log_frame = None;
+    let mut log_lines = 80usize;
+    let mut log_path_only = false;
     let mut stop_frames = Vec::new();
     let mut query_scheduler = true;
     let mut cleanup_force = false;
@@ -100,6 +179,9 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
     let mut cleanup_older_than = None;
     let mut cleanup_include_active = false;
     let mut index = 1usize;
+    // Each action-specific option is accepted only in its guarded match arm.
+    // The recognized-option fallback below is intentional: silently retaining
+    // an unrelated flag can turn a requested preview into real stage execution.
     while index < args.len() {
         match args[index].as_str() {
             "-h" | "--help" => {
@@ -109,18 +191,33 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
             "-p" | "--project" => {
                 project_path = PathBuf::from(parse_value(args, &mut index, "--project")?);
             }
-            "--no-query" => query_scheduler = false,
-            "--force" => cleanup_force = true,
-            "--dry-run" | "--preview" => cleanup_force = false,
-            "--include-active" => cleanup_include_active = true,
-            "--status" | "--statuses" => {
+            "--no-query" if matches!(action, StageAction::Status | StageAction::Failed) => {
+                query_scheduler = false;
+            }
+            "--path-only" if action == StageAction::Log => log_path_only = true,
+            "--lines" if action == StageAction::Log => {
+                let raw = parse_value(args, &mut index, "--lines")?;
+                log_lines = raw.parse::<usize>().map_err(|_| {
+                    SayukiError::new(format!(
+                        "--lines expects a positive line count, got {}",
+                        raw
+                    ))
+                })?;
+                if log_lines == 0 {
+                    return Err(SayukiError::new("--lines expects at least 1 line"));
+                }
+            }
+            "--force" if is_cleanup_action(action) => cleanup_force = true,
+            "--dry-run" | "--preview" if is_cleanup_action(action) => cleanup_force = false,
+            "--include-active" if is_cleanup_action(action) => cleanup_include_active = true,
+            "--status" | "--statuses" if is_cleanup_action(action) => {
                 set_cleanup_statuses(
                     &mut cleanup_statuses,
                     &mut cleanup_statuses_explicit,
                     parse_cleanup_status_list(&parse_value(args, &mut index, "--status")?)?,
                 );
             }
-            "--failed" if matches!(action, StageAction::Clean | StageAction::Archive) => {
+            "--failed" if is_cleanup_action(action) => {
                 set_cleanup_status(
                     &mut cleanup_statuses,
                     &mut cleanup_statuses_explicit,
@@ -175,14 +272,14 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                     parse_cleanup_status_list("bad")?,
                 );
             }
-            "--archive-dir" => {
+            "--archive-dir" if action == StageAction::Archive => {
                 cleanup_archive_dir = Some(PathBuf::from(parse_value(
                     args,
                     &mut index,
                     "--archive-dir",
                 )?));
             }
-            "--older-than" => {
+            "--older-than" if is_cleanup_action(action) => {
                 let raw = parse_value(args, &mut index, "--older-than")?;
                 let days = raw.parse::<u64>().map_err(|_| {
                     SayukiError::new(format!(
@@ -195,8 +292,8 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                 }
                 cleanup_older_than = Some(Duration::from_secs(days.saturating_mul(24 * 60 * 60)));
             }
-            "--failed" => retry_failed = true,
-            "--frame" => {
+            "--failed" if action == StageAction::Retry => retry_failed = true,
+            "--frame" if action == StageAction::Stop => {
                 let raw = parse_value(args, &mut index, "--frame")?;
                 let value = raw.parse::<usize>().map_err(|_| {
                     SayukiError::new(format!(
@@ -209,13 +306,30 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                 }
                 stop_frames.push(value);
             }
-            "--frames" => {
+            "--frames" if action == StageAction::Stop => {
                 stop_frames.extend(parse_frame_list(&parse_value(
                     args, &mut index, "--frames",
                 )?)?);
             }
+            option if is_action_specific_option(option) => {
+                return Err(invalid_action_option(action, option));
+            }
             other if !other.starts_with('-') && stage_name.is_none() => {
                 stage_name = Some(other.to_string());
+            }
+            other
+                if action == StageAction::Log && !other.starts_with('-') && log_frame.is_none() =>
+            {
+                let frame = other.parse::<usize>().map_err(|_| {
+                    SayukiError::new(format!(
+                        "stage log expects a 1-based frame number after the stage name, got {}",
+                        other
+                    ))
+                })?;
+                if frame == 0 {
+                    return Err(SayukiError::new("stage log uses 1-based frame numbers"));
+                }
+                log_frame = Some(frame);
             }
             other => return Err(SayukiError::new(format!("unknown stage option: {}", other))),
         }
@@ -238,12 +352,20 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
             "stage stop requires --frame N or --frames LIST",
         ));
     }
+    if action == StageAction::Log && log_frame.is_none() {
+        return Err(SayukiError::new(
+            "stage log requires a frame number, for example: sayukiclus stage log gaussian-optfreq 37",
+        ));
+    }
 
     Ok(StageOptions {
         action,
         stage_name,
         project_path,
         retry_failed,
+        log_frame,
+        log_lines,
+        log_path_only,
         stop_frames,
         query_scheduler,
         cleanup_force,
@@ -729,6 +851,7 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
                 StageAction::Failed => {
                     return stage_status(stage, &config, true, options.query_scheduler);
                 }
+                StageAction::Log => return stage_log(stage, &config, options),
                 StageAction::Retry => return stage_retry(stage, &config, options.retry_failed),
                 StageAction::Stop => return stage_stop(stage, &config, &options.stop_frames),
                 StageAction::Clean => {
@@ -747,6 +870,7 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
                     | StageAction::Collect
                     | StageAction::Status
                     | StageAction::Failed
+                    | StageAction::Log
                     | StageAction::Retry
                     | StageAction::Stop
                     | StageAction::Clean
@@ -770,6 +894,7 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
                     | StageAction::Collect
                     | StageAction::Status
                     | StageAction::Failed
+                    | StageAction::Log
                     | StageAction::Retry
                     | StageAction::Stop
                     | StageAction::Clean
@@ -793,6 +918,7 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
                     | StageAction::Collect
                     | StageAction::Status
                     | StageAction::Failed
+                    | StageAction::Log
                     | StageAction::Retry
                     | StageAction::Stop
                     | StageAction::Clean
@@ -822,14 +948,14 @@ fn workflow_run_args_for_stage(stage: &ProjectStage, config: &str) -> Result<Wor
     let workflow = parse_workflow_args(&args)?;
     if workflow.source != WorkflowSource::Run {
         return Err(SayukiError::new(format!(
-            "stage {} uses workflow source {}; status/failed/retry/stop/clean/archive only apply to source = \"run\"",
+            "stage {} uses workflow source {}; status/failed/log/retry/stop/clean/archive only apply to source = \"run\"",
             stage.name,
             workflow.source.as_str()
         )));
     }
     if workflow.run_options.work_root.is_none() {
         return Err(SayukiError::new(format!(
-            "stage {} needs [run].workdir for status/failed/retry/stop/clean/archive recovery",
+            "stage {} needs [run].workdir for status/failed/log/retry/stop/clean/archive recovery",
             stage.name
         )));
     }
@@ -872,6 +998,70 @@ fn stage_status(
         println!("Retry with: sayukiclus stage retry {} --failed", stage.name);
     }
     Ok(())
+}
+
+fn stage_log(stage: &ProjectStage, config: &str, options: &StageOptions) -> Result<()> {
+    let workflow = workflow_run_args_for_stage(stage, config)?;
+    let work_root = workflow
+        .run_options
+        .work_root
+        .as_ref()
+        .expect("work root checked above");
+    let summary = inspect_run(work_root)?;
+    let frame = options
+        .log_frame
+        .expect("frame number checked by stage parser");
+    let run = summary
+        .runs
+        .iter()
+        .find(|run| run.index == frame)
+        .ok_or_else(|| {
+            SayukiError::new(format!(
+                "stage {} has no recorded frame {}; run 'sayukiclus status {}' to list frames",
+                stage.name, frame, stage.name
+            ))
+        })?;
+    let frame_dir = frame_workdir(&summary, run);
+    let log_path = frame_dir.join("run.log");
+    if options.log_path_only {
+        println!("{}", log_path.display());
+        return Ok(());
+    }
+    let text = fs::read_to_string(&log_path).map_err(|err| {
+        SayukiError::new(format!(
+            "failed to read log for stage {} frame {} at {}: {}",
+            stage.name,
+            frame,
+            log_path.display(),
+            err
+        ))
+    })?;
+    println!("Log: {}", log_path.display());
+    println!(
+        "Frame: {}  Status: {}",
+        frame,
+        sayuki_clus::run::status_label(run.status)
+    );
+    print!("{}", tail_lines(&text, options.log_lines));
+    Ok(())
+}
+
+fn frame_workdir(summary: &RunInspectSummary, run: &sayuki_clus::run::FrameRun) -> PathBuf {
+    if run.workdir.as_os_str().is_empty() {
+        summary.root.join(format!("frame_{:06}", run.index))
+    } else {
+        run.workdir.clone()
+    }
+}
+
+fn tail_lines(text: &str, limit: usize) -> String {
+    let lines = text.lines().collect::<Vec<_>>();
+    let start = lines.len().saturating_sub(limit);
+    let mut out = lines[start..].join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out
 }
 
 fn stage_cleanup(

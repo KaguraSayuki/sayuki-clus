@@ -1,5 +1,6 @@
 use super::SayukiConfig;
 use crate::{Result, SayukiError};
+use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum ConfigValue {
@@ -16,9 +17,14 @@ pub(super) enum ConfigValue {
 // section-specific aliases, precedence, resource compatibility checks, and
 // typed option application. If a future TOML dependency is introduced, keep the
 // same separation: syntax here, Sayuki semantics outside this module.
+pub(super) fn normalize_config_key(raw: &str) -> String {
+    raw.trim().to_ascii_lowercase().replace('-', "_")
+}
+
 pub(super) fn parse_config(text: &str) -> Result<SayukiConfig> {
     let mut config = SayukiConfig::default();
     let mut section = String::new();
+    let mut key_origins = HashMap::<(String, String), usize>::new();
     let lines = text.lines().collect::<Vec<_>>();
     let mut line_index = 0usize;
     while line_index < lines.len() {
@@ -56,14 +62,24 @@ pub(super) fn parse_config(text: &str) -> Result<SayukiConfig> {
                 line_no
             )));
         }
-        let key = key.trim().to_ascii_lowercase().replace('-', "_");
+        let key = normalize_config_key(key);
         if key.is_empty() {
             return Err(SayukiError::new(format!("{}: empty key", line_no)));
+        }
+        // Hyphen and case compatibility normalization can make two different
+        // spellings address the same setting. Reject that ambiguity instead of
+        // allowing the later spelling to silently overwrite the earlier one.
+        if let Some(first_line) = key_origins.get(&(section.clone(), key.clone())) {
+            return Err(SayukiError::new(format!(
+                "{}: duplicate key [{}].{} after normalization (first defined on line {})",
+                line_no, section, key, first_line
+            )));
         }
         let (value, next_line_index) = collect_multiline_value(&lines, line_index, value.trim())
             .map_err(|err| SayukiError::new(format!("{}: {}", line_no, err)))?;
         let parsed = parse_value(value.trim())
             .map_err(|err| SayukiError::new(format!("{}: {}", line_no, err)))?;
+        key_origins.insert((section.clone(), key.clone()), line_no);
         config
             .sections
             .entry(section.clone())
@@ -176,10 +192,16 @@ fn parse_value(raw: &str) -> std::result::Result<ConfigValue, String> {
         _ => {}
     }
     if raw.contains('.') || raw.contains('e') || raw.contains('E') {
-        return raw
+        let value = raw
             .parse::<f64>()
-            .map(ConfigValue::Float)
-            .map_err(|_| format!("invalid value {:?}", raw));
+            .map_err(|_| format!("invalid value {:?}", raw))?;
+        if !value.is_finite() {
+            return Err(format!(
+                "non-finite numeric value {:?} is not supported",
+                raw
+            ));
+        }
+        return Ok(ConfigValue::Float(value));
     }
     raw.parse::<i64>()
         .map(ConfigValue::Integer)
@@ -280,4 +302,15 @@ fn split_array_items(raw: &str) -> Vec<&str> {
     }
     items.push(&raw[start..]);
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_non_finite_config_numbers() {
+        let error = parse_config("[run]\nenergy = 1e999\n").unwrap_err();
+        assert!(error.to_string().contains("non-finite numeric value"));
+    }
 }

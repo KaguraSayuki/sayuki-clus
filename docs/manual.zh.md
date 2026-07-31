@@ -134,6 +134,8 @@ SayukiClus 把流程编排和科学模型定义分开，这是有意设计：
 | `submit` | 把调度器阶段交给 Slurm/PBS。 |
 | `collect` | 外部队列任务结束后收集结果。 |
 | `stop` | 请求停止选定的运行中或等待中帧。 |
+| `failed` | 显示某个阶段中失败、已取消和失联的帧。 |
+| `log` | 显示某个帧的后端日志路径和尾部内容。 |
 | `retry` | 只恢复失败帧。 |
 | `final` | 执行标准自由能收尾链。 |
 
@@ -313,6 +315,8 @@ angle_step = 60
 collision_min_distance = 0.75
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -339,7 +343,7 @@ sayukiclus seed torsion -i molecule.gjf --torsion-file rdkit-torsions.txt
 环境：
 
 ```bash
-sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
+sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python --probe-executables
 ```
 
 扭转文件使用一基 `A-B-C-D` 标签，和 `--torsion` 的原子编号一致。这样 release
@@ -350,10 +354,20 @@ sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
 
 报告是科学记录的一部分。它说明使用了哪些扭转角、尝试次数、多少候选因为碰撞
 或重复距离指纹被拒绝，以及每个帧对应的角度组合。
-对于自动扭转角，自动转子决策（`auto_rotor_decisions`）小节还会记录启发式检查
-过的每个候选中心键、它是否被接受，以及没有被接受时的原因。若化学转子模式
-（`--rotor-mode chemical`）看起来过严，或包含/排除规则移除了意外的键，
-应先看这里。
+可选角度表（TOML 中的 `angle_table`，或命令行的 `--angle-table`）会把已接受
+帧的角度选择写成制表符分隔文件（TSV）。它适合做图、比较种子集合，或把确切
+角度网格交给其他工具；它不是新的转子识别模式，也不会改变接受/拒绝规则。
+对于自动扭转角，报告会先打印自动转子摘要（`auto_rotor_summary`）小节，列出
+检查的候选中心键数量、接受数量、拒绝数量和各原因计数。随后，自动转子决策
+（`auto_rotor_decisions`）小节会记录启发式检查过的每个候选中心键、它是否被
+接受，以及没有被接受时的原因。若化学转子模式（`--rotor-mode chemical`）看
+起来过严，或包含/排除规则移除了意外的键，应先看这里。
+可选转子审计文件（TOML 中的 `rotor_audit`，或命令行的 `--rotor-audit`）会把
+同一条自动决策流写成制表符分隔文件，包含中心键、元素对、是否接受、原因标签
+和选出的扭转角。报告太长、需要用表格比较简单模式（`simple`）、RDKit 风格模
+式（`rdkit-like`）、RDKit 严格模式（`rdkit-strict`）和化学模式（`chemical`）
+时，优先使用这个审计文件；它只负责观察和导出，不会改变转子或候选帧的接受规
+则。
 如果自动识别拒绝了所有候选中心键，并且开启了报告选项（`--report`），命令会
 先写出一个零帧诊断报告再失败。错误信息会汇总原因标签，例如“化学酰基-杂原子
 键（`chemical-acyl-hetero-bond`）=1”，便于决定是补充显式扭转角、改用简单转
@@ -420,6 +434,9 @@ count = 50
 seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
+dedup_audit = "outputs/genmer-duplicates.tsv"
+assembly_table = "outputs/genmer-assemblies.tsv"
+rejection_audit = "outputs/genmer-rejections.tsv"
 ```
 
 ```bash
@@ -428,8 +445,8 @@ sayukiclus seed assemble --config genmer-host-guest.toml
 
 如果主体有多个已知等价口袋，建议把这些口袋写成显式区域，而不是把全部几何意
 图藏进一个距离阈值里。片段标签（`fragment_labels`）和区域标签
-（`host_guest_region_labels`）告诉对称去重模式（`dedup_mode = "symmetry"`）：
-某些客体类型或结合口袋在清理种子时可以视为等价。
+（`host_guest_region_labels`）会告诉对称去重模式（`symmetry`）和形状去重模式
+（`shape`）：某些客体类型或结合口袋在清理种子时可以视为等价。
 
 ```toml
 [genmer]
@@ -459,6 +476,19 @@ report = "outputs/genmer-pocket-report.txt"
 | `fragment` | 按片段类型对分组距离，避免多组分系统完全变成匿名距离列表。 |
 | `centroid` | 比较片段质心拓扑；当刚体片段取向不应构成新种子时使用。 |
 | `symmetry` | 按类型或标签分组片段副本的原子距离签名；用于忽略副本交换或用户声明的等价位点。 |
+| `shape` | 按片段或位点标签以及元素对分组原子距离签名；用于忽略原子顺序和副本交换，同时保留杂原子位置差异。 |
+
+形状去重模式（`shape`）是当前 Rust 可执行文件内置的最强片段装配去重模式。它仍
+然是分组距离近似，不是化学图匹配器：元素对标签会影响指纹，但芳香性、形式电
+荷、键级、隐式氢和完整 SMARTS 对称性不属于原生核心。
+
+如果候选结构实际接近重复，但微小坐标差异让当前指纹没有拦住它，可以设置去重
+量化步长（`dedup_quantize = 0.01`），或在命令行使用去重量化选项
+（`--dedup-quantize 0.01`）。量化发生在所选去重模式已经完成分组之后，只会把
+最终指纹距离按给定埃步长取整，不会改变片段分组模式（`fragment`）、质心拓扑
+模式（`centroid`）、对称模式（`symmetry`）或形状模式（`shape`）各自代表的几
+何含义。需要最大数值细节时保持关闭；只有明确希望重复预过滤更粗一些时，再使
+用较小的埃级步长。
 
 主客体区域控制是粗粒度几何约束。用户知道客体应该靠近某个口袋、离开主体核心、
 位于壳层内、沿某个轴或位于近似平面一侧时，它们很有用。它们不是能量对接或最
@@ -470,15 +500,50 @@ report = "outputs/genmer-pocket-report.txt"
 的片段对几何是否与全局放置区域兼容。如果重复拒绝占主导，当前去重模式或阈值
 可能比物理上可区分的装配数量更严格。
 
-严格约束拒绝太多尝试时，报告会指出主导拒绝来源：碰撞、主客体距离、片段对窗
-口、配额或重复过滤。因此才有允许部分输出（`--allow-partial`）：对于困难区域
-约束，非空部分输出往往比丢掉所有已接受种子更有用。
+严格约束拒绝太多尝试时，报告开头会先给出生成摘要（`generation_summary`）：
+请求帧数、接受帧数、尝试次数、总拒绝次数、接受率、各类别拒绝计数和主导拒绝
+类别。先看这里，就能判断当前主要受碰撞、主客体距离、片段对窗口、配额还是重
+复过滤限制。因此才有允许部分输出（`--allow-partial`）：对于困难区域约束，非
+空部分输出往往比丢掉所有已接受种子更有用。
+当重复过滤拒绝候选结构时，报告会增加重复审计摘要（`dedup_duplicate_audit`）
+和按已接受帧分组的重复匹配汇总（`duplicate_match_summary`），再给出有上限的
+重复匹配明细（`duplicate_matches`）。汇总可以先判断是否某一个已接受种子吸收
+了大多数重复尝试；明细行会写出被拒绝的尝试编号、最近的已接受帧、指纹 RMS 差
+异、当前阈值、去重模式和指纹长度。如果 RMS 差异只是略低于阈值，应放宽去重
+阈值（`dedup_thresh`）；如果这些重复项在化学上明显不同但当前指纹分不出来，
+应改用更具体的模式，例如片段分组模式（`fragment`）、对称模式（`symmetry`）
+或形状模式（`shape`）。
+如果重复项的 RMS 差异只是因为微小放置噪声而略高于阈值，可保持模式和阈值不
+变，加入去重量化步长（`dedup_quantize`），让最终指纹距离在比较前先取整。报
+告和生成的 XYZ 注释都会记录所选量化步长，便于追溯。
 如果严格约束拒绝了所有尝试，并且开启了报告选项（`--report`），片段装配命令
 仍会先写出诊断报告再失败。用户可以直接在报告中查看同样的计数和自适应提示，
 不用翻临时工作目录。
+对于大型严格任务，可在 TOML 中加入重复审计文件
+（`dedup_audit = "outputs/genmer-duplicates.tsv"`），或在命令行使用重复审计选项
+（`--dedup-audit outputs/genmer-duplicates.tsv`）。普通报告仍只保留前若干示例，
+而制表符分隔文件会记录每一次重复匹配：尝试编号、匹配到的已接受帧、RMS 差异、
+阈值、去重模式和指纹长度。需要绘制拒绝行为、比较多个阈值，或确认某个已接受
+种子是否吸收了大量近似重复尝试时，应使用这个审计文件。
+如果后续脚本需要紧凑的已接受帧台账，可加入接受装配表路径
+（`assembly_table = "outputs/genmer-assemblies.tsv"`），或在命令行使用接受装配
+表选项（`--assembly-table outputs/genmer-assemblies.tsv`）。该表包含帧编号、
+尝试编号和原子数三列（`frame`、`attempt`、`atom_count`），帧编号与输出的
+`traj.xyz` 一样从 1 开始；非空部分输出或零接受帧的诊断失败也会写出同样表头。
+同一个接受尝试编号也会写入每帧 XYZ 注释（`genmer_attempt=<N>`），因此即使只
+从 `traj.xyz` 里复制出单个结构，也能保留生成它的尝试来源。
+如果需要完整的逐尝试拒绝轨迹，可加入拒绝审计文件
+（`rejection_audit = "outputs/genmer-rejections.tsv"`），或在命令行使用拒绝审计
+选项（`--rejection-audit outputs/genmer-rejections.tsv`）。该表包含尝试编号、
+拒绝类别、拒绝原因和细节四列（`attempt`、`category`、`reason`、`detail`）。
+拒绝类别对应报告中的计数；拒绝原因记录第一个拒绝候选结构的过滤器，例如主客
+体最大距离（`host_guest_max_distance`）、片段对距离窗口
+（`pair_distance_window`）、接受配额（`acceptance_quota`）或距离指纹重复
+（`distance_fingerprint`）。
 
-限制：`genmer` 不做完整图同构去重、完整片段对称性感知或能量排序。更强的
-SMARTS/RDKit 风格感知和更丰富的区域语言是未来工作。
+限制：片段装配命令（`genmer`）不做完整图同构去重、完整片段对称性感知或能量
+排序。原生形状模式（`shape`）已经覆盖许多实用的原子顺序和副本交换场景；完整
+SMARTS/RDKit 风格图语义和更丰富的区域语言仍属于可选未来工作。
 
 ### 4.2. 采样
 
@@ -623,6 +688,23 @@ xTB 是便宜优化和粗筛工具。适配器运行 `xtb input.xyz --opt`，收
 
 除非你的方法选择本来就认为半经验排序足够，否则 xTB 更适合作昂贵方法前的准备。
 
+当前 preliminary g-xTB 可通过同一 adapter 做气相精修与重排序：
+
+```bash
+sayukiclus recipe write gxtb-refine
+$EDITOR gxtb-refine.toml
+sayukiclus doctor --config gxtb-refine.toml --strict --probe-executables
+sayukiclus workflow --config gxtb-refine.toml --dry-run
+sayukiclus workflow --config gxtb-refine.toml
+```
+
+任务文件使用 `[xtb].method = "gxtb"`，并需要把 `[xtb].bin` 指向官方
+g-xTB-enabled xTB build。上游 solvation 仍属 preliminary，因此 SayukiClus 会拒绝
+该 method 的结构化溶剂设置。闭壳层不会写 `--uhf 0`；成功结果 comment 带
+`method=gxtb`；resume 还要求旧 frame 的完整命令与当前命令一致，避免混合 GFN
+和 g-xTB。现阶段仍建议 CREST/GFN 负责生成构象集，g-xTB 负责气相精修，然后再
+进入 ORCA/Gaussian 生产阶段。
+
 ### 5.2. CREST
 
 CREST 通过 `sample` 暴露，不是 `run` 后端。它负责构象或转子生成；SayukiClus
@@ -630,6 +712,12 @@ CREST 通过 `sample` 暴露，不是 `run` 后端。它负责构象或转子生
 
 关键设计点是：CREST 创建构象集，SayukiClus 把这个构象集规范成后续阶段能读的
 文件。
+
+CREST 的总 CPU 预算通过 `[resources.crest].cores_per_job` 或 `--threads` 传成
+`-T`。如果要指定 MTD 条数，在 `[crest]` 写 `mtd_routes`，SayukiClus 会给 CREST
+传 `-nmtd <routes>`。如果还写了 `threads_per_route`，SayukiClus 会按
+`mtd_routes * threads_per_route` 校验或推导总 `-T`。CREST 没有独立的“每条 MTD
+几线程”公开参数，所以这里控制的是总线程预算，不是严格的每条 route 绑核。
 
 ### 5.3. Gaussian 和 ORCA
 
@@ -712,6 +800,8 @@ outputs/cluster.final-free-energy.xyz
 ```bash
 sayukiclus status
 sayukiclus status gaussian-optfreq
+sayukiclus failed gaussian-optfreq
+sayukiclus log gaussian-optfreq 12
 sayukiclus retry gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 ```
@@ -727,8 +817,10 @@ sayukiclus collect gaussian-optfreq
 （`not-in-queue`）等标签，而不会让命令失败。只想读取本地 SayukiClus 文件时，
 使用 `sayukiclus status --no-query`。
 
-如果同一个帧反复失败，检查该帧的 `run.log` 和帧目录中生成的原生
-输入文件。
+如果同一个帧反复失败，使用 `sayukiclus log <阶段> <帧>` 读取该帧的
+`run.log`，不需要进入很深的工作目录。需要更长尾部时加 `--lines 120`；需要把
+路径交给编辑器或站点工具时加 `--path-only`。日志命令打印的同一个帧目录里还
+保留了后端原生输入文件。
 
 如果失败或已取消的帧目录已经不再需要，先预览清理：
 
@@ -766,7 +858,7 @@ sayukiclus clean gaussian-optfreq
 | 需要重跑失败帧 | `sayukiclus retry <stage>` |
 | 需要把失败帧沙箱移到一边 | `sayukiclus archive <stage>` |
 | 需要删除确认无用的坏帧沙箱 | `sayukiclus clean <stage>` |
-| 需要后端细节 | 读 `.sayukiclus/.../frame_XXXXXX/run.log` |
+| 需要后端细节 | `sayukiclus log <stage> <frame>` |
 
 ## 9. 参考页面
 

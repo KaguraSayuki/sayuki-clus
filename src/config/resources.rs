@@ -40,16 +40,30 @@ impl ResourceDefaults {
 
 // `[resources]` is the user-facing resource layer. It deliberately maps onto
 // existing backend-native knobs instead of introducing a second runtime model:
-// local `jobs`, backend parallelism such as xTB `--parallel` or ORCA `%pal`,
-// and scheduler script resources all stay the single sources consumed by the
-// execution layer. The compatibility checks below reject divergent duplicate
-// settings so a task file cannot silently prefer one spelling over another.
+// local `jobs`, scheduler array throttles, backend parallelism such as xTB
+// `--parallel` or ORCA `%pal`, and scheduler script resources all stay the
+// single sources consumed by the execution layer. The compatibility checks below
+// reject divergent duplicate settings so a task file cannot silently prefer one
+// spelling over another.
 pub(super) fn apply_to_run(config: &SayukiConfig, options: &mut RunOptions) -> Result<()> {
     let resources = resource_defaults(config, run_resource_sections(&options.backend))?;
     if let Some(value) = resources.jobs {
         ensure_positive_resource(&value.source, value.value)?;
         ensure_usize_compatible(config, "run", &["jobs"], &value.source, value.value)?;
         options.jobs = value.value;
+        if !matches!(options.scheduler, crate::run::RunScheduler::Local)
+            && matches!(options.scheduler_mode, crate::run::RunSchedulerMode::Array)
+            && resources.max_queue_jobs.is_none()
+        {
+            ensure_usize_compatible(
+                config,
+                "scheduler",
+                &["array_throttle", "throttle", "max_running"],
+                &value.source,
+                value.value,
+            )?;
+            options.scheduler_array_throttle = Some(value.value);
+        }
     }
     if let Some(value) = resources.cores_per_job {
         ensure_positive_resource(&value.source, value.value)?;

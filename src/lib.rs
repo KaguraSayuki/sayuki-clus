@@ -13,6 +13,7 @@ pub mod script;
 pub mod thermo;
 pub mod xyz;
 
+mod safe_write;
 mod taskfile;
 
 pub use error::{Result, SayukiError};

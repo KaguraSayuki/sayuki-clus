@@ -1,14 +1,14 @@
 # SayukiClus Active Plan
 
-Updated: 2026-06-13.
+Updated: 2026-07-13.
 
 This file is the current decision source for active development after
-`v0.4.0-alpha.3`. The completed alpha3 roadmap was archived to
+`v0.4.0-alpha.4`. The completed alpha3 roadmap was archived to
 `docs/archive/roadmap-v0.4-alpha3.md`.
 
 ## Current Goal
 
-Prepare `v0.4.0-alpha.4` as a generator/docs/server-maintenance alpha. The current U6/U7 production status/recovery work, G1 generator usability pass, and G2 optional RDKit torsion bridge are complete; the active release-prep work is to consolidate repository docs and Wiki sources, record the latest server cleanup/validation state, and keep `dev` ready for the next alpha packaging pass. Remaining MAPLE/PBS and deeper SMARTS/RDKit integration items are deferred until a suitable machine, site, or explicit user request makes them actionable.
+Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, G8 `gentor` rotor-audit TSV export, G9 `gentor` rotor-summary work, G10 `genmer` report summarization, G11 `genmer` accepted-assembly TSV export, G12 `genmer` rejection-audit TSV export, G13 `genmer` fingerprint quantization, and G14 accepted-attempt XYZ provenance are complete. The next active generator task should keep improving native seed quality, auditability, or user-facing workflow clarity without adding RDKit or Python as a Rust runtime dependency and without requiring unavailable MAPLE/PBS validation.
 
 ## Development Rules
 
@@ -28,7 +28,28 @@ Prepare `v0.4.0-alpha.4` as a generator/docs/server-maintenance alpha. The curre
   `docs/wiki/*.md` with `scripts/sync-wiki-docs.sh` after manual, backend, or
   troubleshooting changes instead of maintaining long Wiki pages by hand.
 
-## Active Phase D1: Documentation/Wiki Consolidation And Alpha4 Prep
+## Completed Phase B1: Preliminary Gas-Phase g-xTB Refinement
+
+Goal: add the new g-xTB method without pretending its preliminary solvation or
+upstream parameterization is already a drop-in replacement for established
+GFN2/ALPB production workflows.
+
+- [x] Model g-xTB as `[xtb].method = "gxtb"` inside the existing xTB adapter,
+  reusing `xtbopt.xyz`, `TOTAL ENERGY`, scheduler resources, and xcontrol.
+- [x] Keep the supported path gas-phase only and reject simultaneous GFN or
+  structured xTB solvent settings.
+- [x] Omit implicit `--uhf 0` for ordinary g-xTB closed shells while preserving
+  explicit force-unrestricted and multiplicity-derived open-shell behavior.
+- [x] Probe `--gxtb` support separately in doctor, record `method=gxtb` in XYZ
+  comments, and require exact command matches before resume reuse.
+- [x] Add a `gxtb-refine` recipe, focused tests, bilingual docs, and a real
+  server-validation checklist.
+- [x] Install official g-xTB v2.0.1 as `gxtb/2.0.1` on `sayuki`, then pass
+  strict doctor, closed-shell water, triplet O2, config-first recipe, exact
+  resume, gas-phase guard, a module-loaded Slurm array submit/collect, and the
+  full 354-test Rust suite with the current dev source under `~/Work`.
+
+## Completed Phase D1: Documentation/Wiki Consolidation And Alpha4 Prep
 
 Goal: make the user docs and GitHub Wiki one maintainable documentation system
 before preparing the next prerelease.
@@ -43,7 +64,163 @@ before preparing the next prerelease.
   packaging notes, and server-validation notes so contributors know the Wiki
   is generated and release validation starts from an explicit install.
 - [x] Add `v0.4.0-alpha.4` release notes and bump package/version references.
-- [ ] Run release-prep validation and push the prepared `dev` branch.
+- [x] Run release-prep validation, publish `v0.4.0-alpha.4`, and smoke the
+  Linux release binary on `sayuki` under `~/Work`.
+
+## Completed Phase U8: Production Command Polish
+
+Goal: reduce the amount of lower-level `stage ...` knowledge users need during
+normal project recovery, while keeping scheduler polling/stalled-frame
+detection out of this pass.
+
+- [x] Add a top-level `failed <stage>` production alias for `stage failed`.
+- [x] Add a top-level and stage-level `log <stage> <frame>` reader that prints
+  the selected frame log path and a bounded tail of `run.log`.
+- [x] Keep `log` offline: it must read project config and frame files only,
+  without querying Slurm/PBS or inferring stalled jobs.
+- [x] Update help, CLI reference, manual, troubleshooting, and Wiki sync output
+  for the new production command surface.
+
+## Completed Phase G3: Lightweight Generator Ergonomics
+
+Goal: make generated seed ensembles easier to audit without changing the
+accepted/rejected chemistry rules from alpha4.
+
+- [x] Add an optional gentor angle-table output so users can inspect or reuse
+  the torsion angles selected for each generated frame.
+- [x] Keep the angle table deterministic and keyed by one-based torsion labels
+  and frame indices.
+- [x] Document the feature as an audit/export helper, not as a new rotor
+  perception mode.
+
+## Completed Phase G8: Gentor Auto-Rotor Audit Export
+
+Goal: let users inspect automatic rotor perception outside the prose report, especially when comparing native `simple`, `rdkit-like`, `rdkit-strict`, and `chemical` modes on larger molecules.
+
+- [x] Add `--rotor-audit <PATH>` and `[gentor].rotor_audit = "path.tsv"`.
+- [x] Write every automatic rotor decision as TSV with central bond, accepted flag, reason label, and chosen torsion when available.
+- [x] Keep this as an audit/export surface that does not affect explicit torsion files or candidate acceptance rules.
+- [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Completed Phase G9: Gentor Auto-Rotor Summary
+
+Goal: make `gentor` reports readable at a glance when automatic rotor perception considers many central bonds.
+
+- [x] Add a compact `auto_rotor_summary` report section with accepted/rejected totals and reason counts.
+- [x] Keep the existing per-bond `auto_rotor_decisions` detail and optional `rotor_audit` TSV unchanged.
+- [x] Include the same summary in zero-frame diagnostic reports when every automatic candidate is rejected.
+- [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Completed Phase G10: Genmer Rejection Summary
+
+Goal: make strict `genmer` reports readable at a glance by summarizing accepted frames, total rejected attempts, and dominant rejection categories before the detailed diagnostics.
+
+- [x] Add a compact `generation_summary` report section with requested frames, accepted frames, attempts, total rejections, acceptance rate, and dominant rejection categories.
+- [x] Keep existing detailed region, pair, quota, collision, duplicate, and duplicate-match diagnostics unchanged.
+- [x] Include the same summary in failure and partial-output diagnostic reports.
+- [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Completed Phase G11: Genmer Accepted Assembly Table
+
+Goal: export the accepted `genmer` frame ledger as a compact TSV so users and scripts can audit which attempts became frames without scanning the prose report.
+
+- [x] Add `--assembly-table <PATH>` and `[genmer].assembly_table = "path.tsv"` aliases for accepted-frame table output.
+- [x] Write a deterministic TSV with accepted frame index, source attempt, and atom count on success, partial-output paths, and diagnostic failures.
+- [x] Keep this table as an audit/export surface only; it must not affect placement, rejection, deduplication, or output ordering.
+- [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Completed Phase G12: Genmer Rejection Audit Table
+
+Goal: export a deterministic TSV row for every rejected `genmer` placement attempt, with a compact category, reason, and optional detail field that complements the bounded human report.
+
+- [x] Add `--rejection-audit <PATH>` and `[genmer].rejection_audit = "path.tsv"` aliases.
+- [x] Record collision, host/guest distance, host/guest centroid, explicit region, pair distance, pair centroid, quota, and duplicate rejections without changing the existing filter order.
+- [x] Write the TSV on success, partial-output paths, and diagnostic failures; dry runs only report where the file would be written.
+- [x] Keep duplicate-specific details compatible with the existing duplicate audit rather than replacing it.
+- [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Completed Phase G13: Genmer Dedup Fingerprint Quantization
+
+Goal: add a controlled native way to make `genmer` duplicate filtering tolerate tiny floating-point and placement-noise differences while preserving the existing default behavior.
+
+- [x] Add an optional `--dedup-quantize <A>` CLI control and `[genmer].dedup_quantize = A` config key.
+- [x] Keep the default as exact existing fingerprints; only quantize distances when the user explicitly sets a positive finite step size.
+- [x] Apply quantization after mode-specific fingerprint construction so `distance`, `fragment`, `centroid`, `symmetry`, and `shape` keep their current grouping semantics.
+- [x] Write the selected quantization step into reports and generated XYZ comments for provenance.
+- [x] Add focused tests for CLI/config parsing, report/comment provenance, invalid values, and the helper that rounds fingerprint distances.
+- [x] Update manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Completed Phase G14: Genmer Accepted Attempt Provenance
+
+Goal: make each accepted `genmer` frame self-describing by recording the random attempt that produced it in the generated XYZ comment.
+
+- [x] Add `genmer_attempt=<N>` to every accepted `genmer` frame comment.
+- [x] Reuse the existing accepted-frame attempt counter from the assembly table; do not create a new user-facing option or change candidate filtering.
+- [x] Keep the comment value 1-based and aligned with the `attempt` column in `--assembly-table` TSV output.
+- [x] Add tests that compare `traj.xyz` comments against the assembly table provenance.
+- [x] Update manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Completed Phase G7: Genmer Duplicate Summary Readability
+
+Goal: make strict `genmer` reports useful at a glance by showing which accepted seed absorbs duplicate attempts before users inspect full TSV audit rows.
+
+- [x] Add a `duplicate_match_summary` report section grouped by matched accepted frame.
+- [x] Include count, first/last rejected attempt, min/mean/max RMS delta, threshold, mode, and fingerprint length in each summary row.
+- [x] Keep the existing bounded `duplicate_matches` examples and optional full TSV unchanged.
+- [x] Update tests, manual, CLI/config reference notes, Wiki sources, and AGENTS.
+
+## Completed Phase G6: Genmer Duplicate Audit Export
+
+Goal: let users keep the normal `genmer` report readable while still exporting every duplicate rejection for large strict assembly jobs.
+
+- [x] Add `--dedup-audit <PATH>` and `[genmer].dedup_audit = "path.tsv"`.
+- [x] Write a full TSV duplicate-match audit with rejected attempt, matched accepted frame, RMS delta, threshold, dedup mode, and fingerprint length.
+- [x] Keep the human report bounded to early duplicate examples so routine reports do not explode in size.
+- [x] Write the audit on partial/failure paths when duplicate diagnostics exist and the run is not a dry run.
+- [x] Update manual, CLI/config reference, Wiki sources, and AGENTS to explain when to use the TSV audit instead of only reading the bounded report.
+
+## Completed Phase G5: Genmer Dedup Diagnostics
+
+Goal: make `genmer` duplicate rejection auditable enough that users can tell
+which accepted seed a rejected candidate matched, how close the fingerprint was,
+and whether the dedup threshold or mode is the control they should adjust.
+
+- [x] Add a bounded duplicate-match audit to `genmer` reports.
+  - [x] Record rejected attempt number, nearest accepted frame, RMS fingerprint
+    delta, threshold, mode, and fingerprint length for geometry duplicate
+    rejections.
+  - [x] Keep the audit bounded so strict jobs with many duplicate attempts do
+    not create enormous reports.
+  - [x] Include the same diagnostics in failure reports when duplicate
+    rejection contributes to a no-output or partial-output failure.
+- [x] Update manual, CLI/config reference, Wiki sources, and AGENTS to explain
+  how to read duplicate diagnostics and when to loosen `dedup_thresh` or change
+  `dedup_mode`.
+
+## Completed Phase G4: SMARTS/RDKit Bridge And Stronger Genmer Dedup
+
+Goal: improve generator seed quality and auditability while keeping SayukiClus
+portable. RDKit/SMARTS support remains an optional preparation bridge; the Rust
+binary stays dependency-free and does not embed RDKit.
+
+- [x] Improve `examples/rdkit_gentor_torsions.py`.
+  - [x] Add named SMARTS presets for common RDKit rotatable-bond selection
+    modes so users do not have to copy long SMARTS strings.
+  - [x] Add a rejected-bond audit output that records matched central bonds
+    skipped because terminal atoms could not be chosen.
+  - [x] Preserve one-based torsion labels and atom-order checking against
+    SayukiClus `.xyz` / `.gjf` / inline `.inp` coordinate inputs.
+- [x] Add a stronger native `genmer` dedup mode.
+  - [x] Keep the existing `distance`, `fragment`, `centroid`, and `symmetry`
+    modes stable.
+  - [x] Add `shape`, an element-aware grouped-distance mode that is less
+    sensitive to copy order and simple per-fragment atom ordering than
+    `symmetry`, but still separates heteroatom placement better than
+    centroid-only dedup.
+  - [x] Document approximation limits clearly: this is still not full chemical
+    graph isomorphism or SMARTS-level symmetry perception.
+- [x] Update README, manual, CLI/config reference, generator design notes, Wiki
+  sources, and AGENTS after the behavior lands.
 
 ## Completed Phase U6: Project Status And Scheduler Job Visibility
 
@@ -217,10 +394,7 @@ SayukiClus runtime dependency or changing the built-in auto-rotor heuristic.
 
 - Real MAPLE CLI/server smoke until a machine with usable MAPLE is available.
 - Real PBS submit validation until a suitable PBS site is available.
-- Deeper SMARTS/RDKit integration remains optional/future beyond the current
-  torsion-file bridge. Keep any future expansion behind an external bridge or
-  feature boundary so release binaries remain useful on plain Linux servers,
-  and establish regression fixtures before changing accepted/rejected seed
-  sets.
 - Full graph-isomorphism deduplication, active-learning selection, and
   GPU-specific MLFF setup docs.
+- Stalled-frame detection, `watch`, heartbeat-age warnings, and scheduler
+  polling UX are intentionally deferred for now.

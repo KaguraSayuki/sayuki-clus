@@ -34,6 +34,8 @@ fn cli_generate_gentor_writes_reproducible_traj_and_report() {
             "0.6",
             "--report",
             "gentor-report.txt",
+            "--angle-table",
+            "gentor-angles.tsv",
         ])
         .output()
         .unwrap();
@@ -42,6 +44,7 @@ fn cli_generate_gentor_writes_reproducible_traj_and_report() {
     assert!(stdout.contains("Gentor generated 3 frame"));
     assert!(stdout.contains("Torsions: 1-2-3-4"));
     assert!(stdout.contains("Wrote traj.xyz"));
+    assert!(stdout.contains("Wrote angle table gentor-angles.tsv"));
 
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert_eq!(traj.matches("generator=gentor").count(), 3);
@@ -52,6 +55,14 @@ fn cli_generate_gentor_writes_reproducible_traj_and_report() {
     assert!(report.contains("SayukiClus gentor report"));
     assert!(report.contains("accepted_frames: 3"));
     assert!(report.contains("torsions: 1-2-3-4"));
+    assert!(report.contains("angle_table: gentor-angles.tsv"));
+
+    let angle_table = fs::read_to_string(dir.join("gentor-angles.tsv")).unwrap();
+    let angle_lines = angle_table.lines().collect::<Vec<_>>();
+    assert_eq!(angle_lines.len(), 4);
+    assert_eq!(angle_lines[0], "frame\tattempt\tsignature\t1-2-3-4");
+    assert!(angle_lines[1].starts_with("1\t"));
+    assert!(angle_lines[1].contains("\t"));
 
     let repeat = Command::new(bin())
         .current_dir(&dir)
@@ -177,7 +188,7 @@ fn cli_generate_gentor_loads_torsion_file_from_config() {
     .unwrap();
     fs::write(
         dir.join("gentor.toml"),
-        "[gentor]\ninput = \"input.xyz\"\noutput = \"traj.xyz\"\ntorsion_files = [\"rdkit-torsions.txt\"]\ncount = 1\nseed = 9\nangle_step = 180\ncollision_min_distance = 0.0\nreport = \"gentor-report.txt\"\n",
+        "[gentor]\ninput = \"input.xyz\"\noutput = \"traj.xyz\"\ntorsion_files = [\"rdkit-torsions.txt\"]\ncount = 1\nseed = 9\nangle_step = 180\ncollision_min_distance = 0.0\nreport = \"gentor-report.txt\"\nangle_table = \"gentor-angles.tsv\"\nrotor_audit = \"gentor-rotors.tsv\"\n",
     )
     .unwrap();
 
@@ -194,6 +205,11 @@ fn cli_generate_gentor_loads_torsion_file_from_config() {
     assert!(traj.contains("gentor_torsion_files='rdkit-torsions.txt'"));
     let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
     assert!(report.contains("torsion_files: rdkit-torsions.txt"));
+    assert!(dir.join("gentor-angles.tsv").exists());
+    assert_eq!(
+        fs::read_to_string(dir.join("gentor-rotors.tsv")).unwrap(),
+        "central_bond\telements\taccepted\treason\ttorsion\n"
+    );
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -494,6 +510,8 @@ fn cli_generate_gentor_filters_auto_detected_bonds() {
             "0.0",
             "--report",
             "gentor-report.txt",
+            "--rotor-audit",
+            "gentor-rotors.tsv",
         ])
         .output()
         .unwrap();
@@ -508,6 +526,9 @@ fn cli_generate_gentor_filters_auto_detected_bonds() {
     let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
     assert!(report.contains("auto_include_bonds: 3-4"));
     assert!(report.contains("torsions: 2-3-4-5"));
+    assert!(report.contains("auto_rotor_summary:"));
+    assert!(report.contains("  inspected=4 accepted=1 rejected=3"));
+    assert!(report.contains("  reason_counts: accepted=1, missing-endpoint=2, not-included-bond=1"));
     assert!(report.contains("auto_rotor_decisions:"));
     assert!(report.contains(
         "bond=2-3 elements=C-C status=rejected reason=not-included-bond torsion=1-2-3-4"
@@ -515,6 +536,10 @@ fn cli_generate_gentor_filters_auto_detected_bonds() {
     assert!(
         report.contains("bond=3-4 elements=C-C status=accepted reason=accepted torsion=2-3-4-5")
     );
+    let rotor_audit = fs::read_to_string(dir.join("gentor-rotors.tsv")).unwrap();
+    assert!(rotor_audit.starts_with("central_bond\telements\taccepted\treason\ttorsion\n"));
+    assert!(rotor_audit.contains("2-3\tC-C\tfalse\tnot-included-bond\t1-2-3-4\n"));
+    assert!(rotor_audit.contains("3-4\tC-C\ttrue\taccepted\t2-3-4-5\n"));
     let _ = fs::remove_dir_all(dir);
 }
 
@@ -580,6 +605,8 @@ fn cli_generate_gentor_chemical_rotor_mode_skips_amide_bonds() {
             "1",
             "--report",
             "gentor-report.txt",
+            "--rotor-audit",
+            "gentor-rotors.tsv",
         ])
         .output()
         .unwrap();
@@ -589,11 +616,18 @@ fn cli_generate_gentor_chemical_rotor_mode_skips_amide_bonds() {
     assert!(stderr.contains("auto rotor rejections:"));
     assert!(stderr.contains("chemical-short-bond=2"));
     assert!(stderr.contains("wrote diagnostic report gentor-report.txt"));
+    assert!(stderr.contains("wrote rotor audit gentor-rotors.tsv"));
     assert!(!dir.join("traj.xyz").exists());
     let report = fs::read_to_string(dir.join("gentor-report.txt")).unwrap();
     assert!(report.contains("accepted_frames: 0"));
+    assert!(report.contains("auto_rotor_summary:"));
+    assert!(report.contains("  inspected=3 accepted=0 rejected=3"));
+    assert!(report.contains("  reason_counts: chemical-short-bond=2, missing-endpoint=1"));
     assert!(report.contains("auto_rotor_decisions:"));
     assert!(report.contains("reason=chemical-short-bond"));
+    let rotor_audit = fs::read_to_string(dir.join("gentor-rotors.tsv")).unwrap();
+    assert!(rotor_audit.contains("central_bond\telements\taccepted\treason\ttorsion\n"));
+    assert!(rotor_audit.contains("2-3\tC-N\tfalse\tchemical-short-bond\t-\n"));
 
     let simple = Command::new(bin())
         .current_dir(&dir)

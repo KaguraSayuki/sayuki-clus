@@ -6,7 +6,7 @@ use crate::cli::output::{
 use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_f64, parse_i32,
     parse_topology_mode, parse_u64, parse_usize, parse_value, parse_workflow_source,
-    split_energy_keys, WorkflowSource,
+    split_energy_keys, RunResourceCliOverrides, SampleResourceCliOverrides, WorkflowSource,
 };
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -55,9 +55,10 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
     // examples build on those flags. Load config first and then apply overrides
     // to the active source so `workflow --config ... --dry-run` remains the
     // canonical review path.
-    if let Some(config) = load_config_arg(args)? {
-        config.apply_run(&mut run_options)?;
-        config.apply_sample(&mut sample_options)?;
+    let config = load_config_arg(args)?;
+    if let Some(config) = config.as_ref() {
+        config.apply_run_without_resources(&mut run_options)?;
+        config.apply_sample_without_resources(&mut sample_options)?;
         config.apply_isostat(&mut iso_options)?;
         config.apply_thermo(&mut thermo_options)?;
         if let Some(value) = config.workflow_source()? {
@@ -101,6 +102,8 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
     let mut resume_override = None;
     let mut charge_override = None;
     let mut uhf_override = None;
+    let mut run_resource_overrides = RunResourceCliOverrides::default();
+    let mut sample_resource_overrides = SampleResourceCliOverrides::default();
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -180,6 +183,9 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 run_options.backend = parse_backend(&parse_value(args, &mut index, "--backend")?)?
             }
             "--xtb-bin" => run_options.xtb_bin = parse_value(args, &mut index, "--xtb-bin")?,
+            "--xtb-method" => {
+                run_options.xtb_method = Some(parse_value(args, &mut index, "--xtb-method")?)
+            }
             "--xtb-gfn" => run_options.xtb_gfn = Some(parse_value(args, &mut index, "--xtb-gfn")?),
             "--xtb-opt-level" | "--xtb-opt" => {
                 run_options.xtb_opt_level = Some(parse_value(args, &mut index, "--xtb-opt-level")?)
@@ -198,7 +204,8 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 run_options.xtb_parallel = Some(parse_usize(
                     &parse_value(args, &mut index, "--xtb-parallel")?,
                     "--xtb-parallel",
-                )?)
+                )?);
+                run_resource_overrides.xtb_parallel = true;
             }
             "--xtb-solvent" => {
                 run_options.xtb_solvent = Some(parse_value(args, &mut index, "--xtb-solvent")?)
@@ -233,7 +240,8 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 run_options.orca_pal = Some(parse_usize(
                     &parse_value(args, &mut index, "--orca-pal")?,
                     "--orca-pal",
-                )?)
+                )?);
+                run_resource_overrides.orca_pal = true;
             }
             "--orca-input-name" | "--orca-input-file" => {
                 run_options.orca_input = parse_value(args, &mut index, "--orca-input-name")?
@@ -264,7 +272,8 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 run_options.gaussian_nprocshared = Some(parse_usize(
                     &parse_value(args, &mut index, "--gaussian-nprocshared")?,
                     "--gaussian-nprocshared",
-                )?)
+                )?);
+                run_resource_overrides.gaussian_nprocshared = true;
             }
             "--gaussian-chk" => {
                 run_options.gaussian_chk = Some(parse_value(args, &mut index, "--gaussian-chk")?)
@@ -444,7 +453,9 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             }
             "--append" => run_options.append = true,
             "--jobs" => {
-                run_options.jobs = parse_usize(&parse_value(args, &mut index, "--jobs")?, "--jobs")?
+                run_options.jobs =
+                    parse_usize(&parse_value(args, &mut index, "--jobs")?, "--jobs")?;
+                run_resource_overrides.jobs = true;
             }
             "--scheduler" => {
                 run_options.scheduler =
@@ -460,7 +471,8 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 run_options.scheduler_array_throttle = Some(parse_usize(
                     &parse_value(args, &mut index, "--scheduler-array-throttle")?,
                     "--scheduler-array-throttle",
-                )?)
+                )?);
+                run_resource_overrides.scheduler_array_throttle = true;
             }
             "--scheduler-queue" | "--scheduler-partition" => {
                 run_options.scheduler_queue =
@@ -472,16 +484,19 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             }
             "--scheduler-time" => {
                 run_options.scheduler_time =
-                    Some(parse_value(args, &mut index, "--scheduler-time")?)
+                    Some(parse_value(args, &mut index, "--scheduler-time")?);
+                run_resource_overrides.scheduler_time = true;
             }
             "--scheduler-mem" => {
-                run_options.scheduler_mem = Some(parse_value(args, &mut index, "--scheduler-mem")?)
+                run_options.scheduler_mem = Some(parse_value(args, &mut index, "--scheduler-mem")?);
+                run_resource_overrides.scheduler_mem = true;
             }
             "--scheduler-cpus-per-task" | "--cpus-per-task" => {
                 run_options.scheduler_cpus_per_task = Some(parse_usize(
                     &parse_value(args, &mut index, "--scheduler-cpus-per-task")?,
                     "--scheduler-cpus-per-task",
-                )?)
+                )?);
+                run_resource_overrides.scheduler_cpus_per_task = true;
             }
             "--scheduler-nodes" => {
                 run_options.scheduler_nodes = Some(parse_usize(
@@ -569,6 +584,18 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                     "--crest-runtype",
                 )?)?)
             }
+            "--crest-mtd-routes" | "--crest-routes" => {
+                sample_options.crest_mtd_routes = Some(parse_usize(
+                    &parse_value(args, &mut index, "--crest-mtd-routes")?,
+                    "--crest-mtd-routes",
+                )?)
+            }
+            "--crest-threads-per-route" | "--crest-cores-per-route" | "--crest-cpus-per-route" => {
+                sample_options.crest_threads_per_route = Some(parse_usize(
+                    &parse_value(args, &mut index, "--crest-threads-per-route")?,
+                    "--crest-threads-per-route",
+                )?)
+            }
             "--crest-args" => {
                 sample_options.crest_args = parse_value(args, &mut index, "--crest-args")?
             }
@@ -576,7 +603,8 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 sample_options.threads = Some(parse_usize(
                     &parse_value(args, &mut index, "--threads")?,
                     "--threads",
-                )?)
+                )?);
+                sample_resource_overrides.threads = true;
             }
             "--collect" => {
                 sample_options.collect =
@@ -771,6 +799,11 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             }
         }
         index += 1;
+    }
+
+    if let Some(config) = config.as_ref() {
+        run_resource_overrides.apply(config, &mut run_options)?;
+        sample_resource_overrides.apply(config, &mut sample_options)?;
     }
 
     if let Some(path) = isomers_output_override.clone() {

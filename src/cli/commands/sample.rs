@@ -3,6 +3,7 @@ use crate::cli::input_resolver::{resolve_initial_input, InitialInputSection};
 use crate::cli::output::print_sample_split_outputs;
 use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_f64, parse_i32, parse_u64, parse_usize, parse_value,
+    SampleResourceCliOverrides,
 };
 use sayuki_clus::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
@@ -21,11 +22,13 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
     // sampling task, and explicit CLI flags are short-lived overrides for smoke
     // tests, wrappers, or one-off corrections. This mirrors workflow parsing so
     // `sample` and `workflow --source sample` do not drift apart.
-    if let Some(config) = load_config_arg(args)? {
-        config.apply_sample(&mut options)?;
+    let config = load_config_arg(args)?;
+    if let Some(config) = config.as_ref() {
+        config.apply_sample_without_resources(&mut options)?;
     }
     let mut quiet = false;
     let mut input_overridden = false;
+    let mut resource_overrides = SampleResourceCliOverrides::default();
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
@@ -93,6 +96,18 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
                     "--crest-runtype",
                 )?)?)
             }
+            "--crest-mtd-routes" | "--crest-routes" => {
+                options.crest_mtd_routes = Some(parse_usize(
+                    &parse_value(args, &mut index, "--crest-mtd-routes")?,
+                    "--crest-mtd-routes",
+                )?)
+            }
+            "--crest-threads-per-route" | "--crest-cores-per-route" | "--crest-cpus-per-route" => {
+                options.crest_threads_per_route = Some(parse_usize(
+                    &parse_value(args, &mut index, "--crest-threads-per-route")?,
+                    "--crest-threads-per-route",
+                )?)
+            }
             "--crest-args" => options.crest_args = parse_value(args, &mut index, "--crest-args")?,
             "--ase-python" | "--ase-python-bin" => {
                 options.ase_python = parse_value(args, &mut index, "--ase-python")?
@@ -148,7 +163,8 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
                 options.threads = Some(parse_usize(
                     &parse_value(args, &mut index, "--threads")?,
                     "--threads",
-                )?)
+                )?);
+                resource_overrides.threads = true;
             }
             "--charge" => {
                 options.charge = Some(parse_i32(
@@ -195,6 +211,9 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
             }
         }
         index += 1;
+    }
+    if let Some(config) = config.as_ref() {
+        resource_overrides.apply(config, &mut options)?;
     }
     resolve_initial_input(
         config_path.as_deref(),

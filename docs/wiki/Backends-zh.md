@@ -39,6 +39,7 @@ SayukiClus 写入 `input.xyz`，运行 `xtb input.xyz --opt ...`，收集
 
 用户常用控制：
 
+- `method = "gxtb"`：启用当前仅支持气相的 preliminary g-xTB 路线
 - `gfn`
 - `opt_level`
 - `solvent`
@@ -46,6 +47,40 @@ SayukiClus 写入 `input.xyz`，运行 `xtb input.xyz --opt ...`，收集
 - `[resources]` 和 `[resources.xtb]`
 
 xTB 失败或没有写出 `xtbopt.xyz` 时，看对应 frame 目录里的 `run.log`。
+
+### g-xTB 精修
+
+g-xTB 在 SayukiClus 中是 xTB method，不是另一套 backend。上游当前发行版使用基于
+xTB 6.7.1 的 driver，并沿用 `xtbopt.xyz` / `TOTAL ENERGY` 生命周期：
+
+```toml
+[run]
+backend = "xtb"
+
+[xtb]
+bin = "/opt/gxtb/bin/xtb"
+method = "gxtb"
+opt_level = "tight"
+```
+
+可用 `sayukiclus recipe write gxtb-refine` 生成完整的精修与重排序任务文件。
+`doctor --strict` 默认只验证路径和配置而不执行程序；加上
+`--probe-executables` 后才会检查目标程序的 help 是否公布 `--gxtb`。只看普通
+xTB version string 无法区分是否为 g-xTB-enabled build。
+
+上游 g-xTB 溶剂支持仍属 preliminary，因此当前结构化集成只允许气相。
+`method = "gxtb"` 不能和 `gfn`、`solvent`、`solvent_model` 或
+`solvent_reference` 同时设置。仍可通过原始 `args` 显式试验上游溶剂参数，但这不
+属于推荐生产路线。
+
+普通闭壳层不会传 `--uhf`：上游 g-xTB 即使看到 `--uhf 0` 也会启用
+unrestricted wavefunction。由 multiplicity 推导出的开壳层会收到 `--uhf N`；用户
+显式设置全局 `uhf = 0` 时仍表示强制 unrestricted。收集后的 XYZ comment 带
+`method=gxtb`。`resume` 只有在旧 frame 记录的完整命令与当前命令相同时才复用，
+避免静默混合 GFN 与 g-xTB 结果。
+
+当前上游版本仍标记为 preliminary，参数也已不同于原始预印本 benchmark。需要可
+复现结果时应固定并记录 executable 版本。参见 [g-xTB 官方仓库](https://github.com/grimme-lab/g-xtb)。
 
 ## CREST 采样
 
@@ -59,9 +94,16 @@ CREST，收集 `crest_conformers.xyz`、`crest_rotamers.xyz` 或两者。
 - `[sample].input`
 - `[sample].collect`
 - `[crest].runtype`
+- `[crest].mtd_routes` 用于 CREST `-nmtd`，`[crest].threads_per_route` 用于推导总 `-T`
 - `[crest].input` 用于 CREST TOML passthrough
 - `[crest].cinp` 用于外部约束
 - `[resources]` 和 `[resources.crest]`
+
+`[resources.crest].cores_per_job` 是总 `-T`。设置 `mtd_routes` 时，SayukiClus
+会额外给 CREST 传 `-nmtd <routes>`；设置 `threads_per_route` 时，SayukiClus
+会校验或推导总 `-T`，并导出 `SAYUKICLUS_CREST_*` 环境变量。CREST 没有独立的
+“每条 MTD 几线程”公开参数，所以每条 route 的实际绑核仍由 CREST 内部调度和
+Slurm 分配共同决定。
 
 特殊 CREST constraint block 要在目标 CREST build 上验证；不同版本解析行为可能
 不同。
@@ -169,5 +211,5 @@ Generic 捕获的能量默认是 Hartree，除非用 `energy_unit` 或 `--energy
 2. 运行 `sayukiclus plan <stage>`。
 3. 检查生成的原生输入模板。
 4. 大规模提交前先跑一个 frame 或小测试。
-5. frame 失败时读 `.sayukiclus/.../frame_XXXXXX/run.log`。
+5. 帧失败时用 `sayukiclus log <stage> <frame>` 读取 `run.log`。
 6. 项目阶段恢复用 `status`、`retry` 和 `collect`。

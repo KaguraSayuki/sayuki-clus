@@ -122,6 +122,8 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -140,7 +142,7 @@ Optional RDKit/SMARTS rotor perception stays outside the Rust core: write a
 one-based torsion file with `examples/rdkit_gentor_torsions.py` or your own
 script, then use `--torsion-file rdkit-torsions.txt` or
 `[gentor].torsion_files`. Before running the helper on a server, use
-`sayukiclus doctor --no-plan --rdkit` or add
+`sayukiclus doctor --no-plan --rdkit --probe-executables` or add
 `--rdkit-python /path/to/python` for a Conda/virtualenv interpreter. Pass
 `--coordinate-input molecule.gjf` to the helper when RDKit reads a different
 molecule file than SayukiClus, so the script can fail early if atom order or
@@ -216,6 +218,8 @@ Production commands:
 - `collect`: collect a finished scheduler-backed project stage.
 - `status`: list stages or inspect frame job status.
 - `stop`: request cancellation of selected running or pending frame jobs.
+- `failed`: list failed/cancelled/lost frame jobs for a stage.
+- `log`: show the path and bounded tail of one frame's `run.log`.
 - `retry`: retry failed frame jobs for a stage.
 - `archive`: move failed/cancelled/lost frame work directories aside.
 - `clean`: remove selected frame work directories after preview.
@@ -232,12 +236,16 @@ Development, testing, and building-block commands:
 - `script`: write Linux/POSIX wrapper scripts around `workflow --config`.
 - `seed` / `generate`: write initial `traj.xyz` structures from `.xyz`, `.gjf`,
   or inline ORCA `.inp` coordinate inputs; `seed torsion` / `generate gentor`
-  supports
-  explicit or auto-detected torsion lists, fixed seeds, collision filtering,
-  optional chemical rotor filtering, optional distance-fingerprint duplicate
-  filtering, and reports; `seed assemble` / `generate genmer` assembles first
-  cluster/multimer seeds from fragment coordinate files with fixed seed replay
-  and collision filtering.
+  supports explicit or auto-detected torsion lists, fixed seeds, collision
+  filtering, optional chemical rotor filtering, optional distance-fingerprint
+  duplicate filtering, reports, optional angle tables, and optional automatic
+  rotor decision audits for export;
+  `seed assemble` / `generate genmer` assembles first cluster/multimer seeds
+  from fragment coordinate files with fixed seed replay, collision filtering,
+  placement constraints, and distance/fragment/centroid/symmetry/shape
+  duplicate filtering, optional fingerprint quantization, report-level
+  rejection summaries, plus optional full duplicate-audit, accepted-assembly,
+  and rejection-audit TSV export for large strict assembly jobs.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and
@@ -252,14 +260,18 @@ Development, testing, and building-block commands:
   or pure `isostat` in one command.
 - `inspect`: summarize previous `.sayukiclus/run-*` directories.
 - `doctor`: check config, paths, platform, run/sample planning, and external
-  backend availability.
+  backend availability without executing configured programs by default; add
+  `--probe-executables` when you explicitly want version, capability, and
+  isolated Python import probes.
 
 ## Backends
 
 Current runner presets:
 
 - generic shell command
-- xTB
+- xTB, including preliminary gas-phase g-xTB refinement through
+  `[xtb].method = "gxtb"` and the `gxtb-refine` recipe; closed-shell and
+  triplet g-xTB smokes have passed on `sayuki`
 - ORCA
 - Gaussian
 - MOPAC
@@ -300,8 +312,8 @@ Planned or deferred:
 - MAPLE MLFF CLI preset, deferred while MAPLE is still early and changing
 - full Shermo parity, external comparison validation, and richer temperature
   scans or weighted-ensemble thermochemistry behavior
-- deeper `gentor` rotor perception for metal/edge cases and richer Molclus
-  `genmer`-like placement constraints and symmetry-aware duplicate filtering
+- deeper `gentor` rotor perception for metal/edge cases and full
+  SMARTS/RDKit-style graph-isomorphism deduplication for `genmer`
 
 The previous Python prototype has been removed. The maintained implementation
 is the Rust crate at the repository root; Python is only used for external

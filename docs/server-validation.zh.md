@@ -1,14 +1,16 @@
 # 服务器验证手册
 
-更新日期：2026-06-13。
+更新日期：2026-07-13。
 
 目标是在没有 Rust 环境的服务器上确认 release binary、fake backend、真实 xTB、
-真实 CREST 和真实 ASE 流程可用。`sayuki` 服务器已经完成 release 安装 smoke、
-当前开发版的无外部依赖服务器验证 smoke，以及 dopamine 小体系 Slurm+xTB+Gaussian
-optfreq+ORCA single-point 生产 smoke。真实 CREST 采样已通过 dopamine 复测，
-ASE CPU-only conda smoke 也已通过。2026-06-13 已清理服务器账号里旧 alpha 版本的
-本地 `sayukiclus` binary 和旧源码构建目录，后续验证应在 `~/Work` 下用明确的 release
-安装或源码归档开始。真实 MAPLE CLI 验证暂缓到有可用 MAPLE 环境的机器。
+真实 g-xTB、真实 CREST 和真实 ASE 流程可用。`sayuki` 服务器已经完成 release 安装
+smoke、当前开发版的无外部依赖服务器验证 smoke，以及 dopamine 小体系
+Slurm+xTB+Gaussian optfreq+ORCA single-point 生产 smoke。官方 g-xTB v2.0.1 已注册为
+用户 module `gxtb/2.0.1`，当前 dev 源码的闭壳层、开壳层、recipe 和 resume smoke
+均已通过。真实 CREST 采样已通过 dopamine 复测，ASE CPU-only conda smoke 也已通过。
+2026-06-13 已清理服务器账号里旧 alpha 版本的本地 `sayukiclus` binary 和旧源码构建
+目录，后续验证应在 `~/Work` 下用明确的 release 安装或源码归档开始。真实 MAPLE CLI
+验证暂缓到有可用 MAPLE 环境的机器。
 
 ## 验收状态
 
@@ -23,6 +25,8 @@ ASE CPU-only conda smoke 也已通过。2026-06-13 已清理服务器账号里�
 - [x] 在服务器运行 fake backend smoke。
 - [x] 在服务器运行 Slurm/PBS prepare、worker 和 collect smoke。
 - [x] 在服务器运行真实 xTB smoke。
+- [x] 把 g-xTB v2.0.1 注册为版本化 module，并在服务器完成真实气相闭壳层/开壳层、
+  recipe、provenance、resume 和 Slurm smoke。
 - [x] 在服务器运行真实 ORCA opt/freq smoke。
 - [x] 在服务器运行真实 Gaussian single-point smoke。
 - [x] 在服务器运行真实 Gaussian optfreq + ORCA single-point + `thermo combine`
@@ -55,6 +59,28 @@ cleanup: old ~/.local/bin/sayukiclus* binaries and old source build directories 
 
 后续服务器验证不要依赖账号里遗留的本地 binary。先安装目标 release，或把当前
 源码归档放在 `~/Work` 下构建临时验证 binary，再运行对应 smoke。
+
+### g-xTB 验证更新
+
+日期：2026-07-13。
+
+```text
+上游版本：g-xTB v2.0.1，modified xTB 6.7.1 build 140526
+归档 SHA-256：cdfb81164f8d3300fc451dbbf2414528b533e71f7a30ec824b564cd30d6d9e5c
+安装前缀：~/Software/gxtb/2.0.1
+module：gxtb/2.0.1（default），与 xtb module 冲突保护
+验证目录：~/Work/sayuki-clus-gxtb-v2.0.1-validation
+SayukiClus 源码：dev 基线 c9f48c8e 加本次 g-xTB working diff
+strict doctor：--gxtb capability 通过
+闭壳层 H2O tight 优化：E=-76.437641532471 Eh，无隐式 --uhf 0
+三重态 O2 tight 优化：E=-150.341004874165 Eh，MULT=3，UHF=2
+gxtb-refine recipe：真实 config-first workflow 通过
+provenance：成功收集 E、source_frame=1 和 method=gxtb
+resume：相同命令复用且不改 run.log，inspect 显示 reused=1；改变 acc 后重新执行
+气相保护：结构化 solvent 请求在执行前被拒绝
+Slurm array：job 2010 加载 gxtb/2.0.1，worker/collect 通过 1/1 frame
+Rust 测试：服务器 354 passed，0 failed
+```
 
 真实后端：
 
@@ -264,7 +290,7 @@ sayukiclus inspect .sayukiclus/fake
 先确认环境，不要直接开大任务。
 
 ```bash
-sayukiclus doctor --backend xtb --xtb-bin xtb --input traj.xyz --strict
+sayukiclus doctor --backend xtb --xtb-bin xtb --input traj.xyz --strict --probe-executables
 sayukiclus run -i traj.xyz -o xtb-isomers.xyz --backend xtb --first 1 --jobs 1
 sayukiclus isostat -i xtb-isomers.xyz -o xtb-cluster.xyz --report xtb-isostat.txt
 ```
@@ -275,12 +301,38 @@ sayukiclus isostat -i xtb-isomers.xyz -o xtb-cluster.xyz --report xtb-isostat.tx
 - [ ] `frame_000001/run.log` 有 xTB 正常结束信息。
 - [ ] `xtb-isomers.xyz` 的 comment 中有能量。
 
+### 5.1. g-xTB 气相 smoke
+
+使用官方 g-xTB-enabled xTB binary，不要添加 ALPB/GBSA 设置：
+
+```bash
+module load gxtb/2.0.1
+GXTB_BIN="$(command -v xtb)"
+sayukiclus doctor --backend xtb --xtb-method gxtb --xtb-bin "$GXTB_BIN" --input traj.xyz --strict --probe-executables
+sayukiclus run -i traj.xyz -o gxtb-isomers.xyz --backend xtb --xtb-method gxtb --xtb-bin "$GXTB_BIN" --first 1 --jobs 1
+sayukiclus isostat -i gxtb-isomers.xyz -o gxtb-cluster.xyz --report gxtb-isostat.txt
+```
+
+其他服务器没有该 module 时，把 `GXTB_BIN` 设为官方 g-xTB-enabled xTB binary 的
+明确路径。
+
+验收：
+
+- [x] `doctor` 报告该程序公布 `--gxtb`。
+- [x] 默认闭壳层渲染命令不含隐式 `--uhf 0`。
+- [x] 三重态测试渲染 `--uhf 2`，并以 `MULT=3`、`UHF=2` 成功完成。
+- [x] `gxtb-isomers.xyz` 含 `E=`、`source_frame=` 和 `method=gxtb`。
+- [x] 完全相同命令复用成功且不改 `run.log`；命令变化后不会复用。
+- [x] 生成的 `gxtb-refine` recipe 完成真实 config-first 运行。
+- [x] Slurm array worker 加载 `gxtb/2.0.1`，真实执行一帧并以
+  `ok=1`、`failed=0` 完成 collect。
+
 ## 6. CREST smoke
 
 CREST 是采样工具，走 `sample`，不是 `run --backend crest`。
 
 ```bash
-sayukiclus doctor --crest --no-plan --strict
+sayukiclus doctor --crest --no-plan --strict --probe-executables
 sayukiclus sample \
   -i input.xyz \
   -o crest-sampled.xyz \
@@ -317,7 +369,7 @@ $ASE_PY -c "import ase, numpy; print(ase.__version__); print(numpy.__version__)"
 ```
 
 ```bash
-sayukiclus doctor --ase --backend ase --ase-python "$ASE_PY" --ase-script my_ase_bridge.py --input traj.xyz --strict
+sayukiclus doctor --ase --backend ase --ase-python "$ASE_PY" --ase-script my_ase_bridge.py --input traj.xyz --strict --probe-executables
 sayukiclus run \
   -i traj.xyz \
   -o ase-isomers.xyz \
@@ -331,7 +383,8 @@ sayukiclus doctor --source sample --engine ase-md \
   --input input.xyz \
   --ase-python python3 \
   --ase-script my_ase_sampler.py \
-  --strict
+  --strict \
+  --probe-executables
 ```
 
 验收：
@@ -346,7 +399,7 @@ sayukiclus doctor --source sample --engine ase-md \
 cd <ase-smoke-workdir>
 ASE_PY=~/Software/anaconda3/envs/sayukiclus-ase-cpu/bin/python
 
-sayukiclus doctor --source run --backend ase --ase --strict \
+sayukiclus doctor --source run --backend ase --ase --strict --probe-executables \
   --input inputs/dopamine.seed.xyz \
   --workdir .sayukiclus/ase-doctor \
   --ase-python "$ASE_PY" \
@@ -378,9 +431,11 @@ sayukiclus sample \
 
 ## `doctor` 使用边界
 
-- [x] `doctor --no-plan` 适合只检查可执行程序，不要求输入 XYZ 存在。
+- [x] `doctor --no-plan` 适合只做静态可执行程序检查，不要求输入 XYZ 存在。
 - [x] `doctor --config sayuki.toml --strict` 适合真实任务前检查配置和输入。
-- [x] `doctor --crest --no-plan --strict` 适合先确认 CREST 是否可调用。
-- [x] `doctor --ase` 检查 ASE Python/脚本可见性、直接 Python 可执行文件的
-  `import ase` version 探测，以及 ASE run 或 ASE-MD sample 规划。
+- [x] `doctor --crest --no-plan --strict --probe-executables` 适合先确认 CREST
+  是否可调用。
+- [x] `doctor --ase` 检查 ASE Python/脚本可见性和任务规划；
+  `--probe-executables` 显式启用直接 Python 可执行文件的隔离
+  `import ase` version 探测。
 - [ ] `doctor` 不能证明真实化学任务会收敛；仍需小体系 smoke。

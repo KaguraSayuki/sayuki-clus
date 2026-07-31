@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     validate_gentor_scalar_options(options)?;
+    validate_gentor_paths(options)?;
     let frames = read_coordinate_frames(&options.input_path)?;
     if frames.len() != 1 {
         return Err(SayukiError::new(format!(
@@ -26,8 +27,19 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     if torsions.is_empty() {
         let result = gentor_empty_result(options, auto_rotor_decisions.clone());
         if !options.dry_run {
+            // Generation can take long enough for a shared-directory entry to
+            // change after the initial preflight. Recheck immediately before
+            // every artifact-writing phase; the shared atomic writer protects
+            // the final filename itself during replacement.
+            validate_gentor_paths(options)?;
             if let Some(path) = &options.report_path {
                 write_report(path, &gentor_report_text(&result))?;
+            }
+            if let Some(path) = &options.angle_table_path {
+                write_report(path, &gentor_angle_table_text(&result))?;
+            }
+            if let Some(path) = &options.rotor_audit_path {
+                write_report(path, &gentor_rotor_audit_tsv_text(&result))?;
             }
         }
         return Err(SayukiError::new(gentor_no_torsion_message(
@@ -38,7 +50,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     validate_torsion_combinations(options, torsions.len())?;
 
     let bins = angle_bins(options.angle_step_deg)?;
-    let max_attempts = options.max_attempts.unwrap_or_else(|| options.count * 100);
+    let max_attempts = generator_max_attempts(options.count, options.max_attempts)?;
     let rotation_sets = torsions
         .iter()
         .map(|torsion| rotating_side(base, &bonds, torsion))
@@ -121,6 +133,8 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         input_path: options.input_path.clone(),
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
+        angle_table_path: options.angle_table_path.clone(),
+        rotor_audit_path: options.rotor_audit_path.clone(),
         requested_count: options.count,
         frame_count: frames_out.len(),
         attempts,
@@ -147,6 +161,7 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
     };
 
     if !options.dry_run {
+        validate_gentor_paths(options)?;
         let output_items = frames_out
             .into_iter()
             .map(|frame| (frame, None))
@@ -155,9 +170,38 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         if let Some(path) = &options.report_path {
             write_report(path, &gentor_report_text(&result))?;
         }
+        if let Some(path) = &options.angle_table_path {
+            write_report(path, &gentor_angle_table_text(&result))?;
+        }
+        if let Some(path) = &options.rotor_audit_path {
+            write_report(path, &gentor_rotor_audit_tsv_text(&result))?;
+        }
     }
 
     Ok(result)
+}
+
+fn validate_gentor_paths(options: &GentorOptions) -> Result<()> {
+    let mut inputs = vec![GeneratorPath::new("--input", &options.input_path)];
+    inputs.extend(
+        options
+            .torsion_file_paths
+            .iter()
+            .map(|path| GeneratorPath::new("--torsion-file", path)),
+    );
+
+    let mut outputs = vec![GeneratorPath::new("--output", &options.output_path)];
+    if let Some(path) = &options.report_path {
+        outputs.push(GeneratorPath::new("--report", path));
+    }
+    if let Some(path) = &options.angle_table_path {
+        outputs.push(GeneratorPath::new("--angle-table", path));
+    }
+    if let Some(path) = &options.rotor_audit_path {
+        outputs.push(GeneratorPath::new("--rotor-audit", path));
+    }
+
+    validate_generator_paths("generate gentor", &inputs, &outputs)
 }
 
 fn gentor_empty_result(
@@ -172,6 +216,8 @@ fn gentor_empty_result(
         input_path: options.input_path.clone(),
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
+        angle_table_path: options.angle_table_path.clone(),
+        rotor_audit_path: options.rotor_audit_path.clone(),
         requested_count: options.count,
         frame_count: 0,
         attempts: 0,
@@ -220,6 +266,12 @@ fn gentor_no_torsion_message(
                 message.push_str(&path.display().to_string());
             }
         }
+        if let Some(path) = &options.rotor_audit_path {
+            if !options.dry_run {
+                message.push_str("; wrote rotor audit ");
+                message.push_str(&path.display().to_string());
+            }
+        }
     } else {
         message.push_str("; add explicit --torsion entries or check the input geometry");
     }
@@ -254,6 +306,22 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
         "SayukiClus gentor report".to_string(),
         format!("input: {}", result.input_path.display()),
         format!("output: {}", result.output_path.display()),
+        format!(
+            "angle_table: {}",
+            result
+                .angle_table_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "rotor_audit: {}",
+            result
+                .rotor_audit_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "off".to_string())
+        ),
         format!("requested_frames: {}", result.requested_count),
         format!("accepted_frames: {}", result.frame_count),
         format!("attempts: {}", result.attempts),
@@ -309,6 +377,10 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
         format!("torsions: {}", torsions),
     ];
     if result.auto_torsions {
+        lines.push("auto_rotor_summary:".to_string());
+        lines.extend(gentor_auto_rotor_summary_lines(
+            &result.auto_rotor_decisions,
+        ));
         lines.push("auto_rotor_decisions:".to_string());
         if result.auto_rotor_decisions.is_empty() {
             lines.push("  none".to_string());
@@ -343,6 +415,89 @@ pub fn gentor_report_text(result: &GentorResult) -> String {
         lines.push(format!(
             "  frame={} attempt={} signature={} angles_deg={}",
             record.output_index, record.attempt, record.signature, angles
+        ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn gentor_auto_rotor_summary_lines(decisions: &[GentorAutoRotorDecision]) -> Vec<String> {
+    // The detailed decision list is the authoritative audit trail, but it is
+    // intentionally verbose for larger molecules. Keep this summary derived
+    // from the same immutable decisions so it cannot drift into a separate
+    // rotor-selection rule or hide rejected candidates from the full report.
+    let accepted = decisions
+        .iter()
+        .filter(|decision| decision.accepted)
+        .count();
+    let rejected = decisions.len().saturating_sub(accepted);
+    let mut reason_counts = BTreeMap::<&str, usize>::new();
+    for decision in decisions {
+        *reason_counts.entry(decision.reason.as_str()).or_insert(0) += 1;
+    }
+    let reason_counts = if reason_counts.is_empty() {
+        "none".to_string()
+    } else {
+        reason_counts
+            .into_iter()
+            .map(|(reason, count)| format!("{reason}={count}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    vec![
+        format!(
+            "  inspected={} accepted={} rejected={}",
+            decisions.len(),
+            accepted,
+            rejected
+        ),
+        format!("  reason_counts: {reason_counts}"),
+    ]
+}
+
+pub fn gentor_angle_table_text(result: &GentorResult) -> String {
+    // The angle table is an audit/export companion to the XYZ comments. It
+    // intentionally uses one column per resolved one-based torsion label so
+    // users can compare frames, plot torsion distributions, or replay selected
+    // angle sets without parsing free-form report text.
+    let mut header = vec![
+        "frame".to_string(),
+        "attempt".to_string(),
+        "signature".to_string(),
+    ];
+    header.extend(result.torsions.iter().map(Torsion::one_based_label));
+    let mut lines = vec![header.join("\t")];
+    for record in &result.records {
+        let mut row = vec![
+            record.output_index.to_string(),
+            record.attempt.to_string(),
+            record.signature.clone(),
+        ];
+        row.extend(record.angles_deg.iter().map(|angle| format!("{angle:.6}")));
+        lines.push(row.join("\t"));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn gentor_rotor_audit_tsv_text(result: &GentorResult) -> String {
+    // The prose report is fine for small molecules, but automatic perception
+    // can inspect many central bonds in RDKit-like or chemical modes. This TSV
+    // keeps the same one-based labels machine-readable without changing which
+    // rotors are accepted.
+    let mut lines = vec!["central_bond\telements\taccepted\treason\ttorsion".to_string()];
+    for decision in &result.auto_rotor_decisions {
+        lines.push(format!(
+            "{}\t{}\t{}\t{}\t{}",
+            decision.central_bond.one_based_label(),
+            decision.central_elements,
+            decision.accepted,
+            decision.reason,
+            decision
+                .torsion
+                .as_ref()
+                .map(Torsion::one_based_label)
+                .unwrap_or_else(|| "-".to_string())
         ));
     }
     lines.push(String::new());

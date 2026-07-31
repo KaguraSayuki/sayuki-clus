@@ -153,6 +153,8 @@ production commands operate that state:
 | `submit` | Hand a scheduler-backed stage to Slurm/PBS. |
 | `collect` | Gather scheduler results when external jobs finish. |
 | `stop` | Request cancellation for selected running or pending frames. |
+| `failed` | Show the failed, cancelled, and lost frames for one stage. |
+| `log` | Show the path and tail of one frame's backend log. |
 | `retry` | Recover only failed frames. |
 | `final` | Execute the standard free-energy cleanup chain. |
 
@@ -360,6 +362,8 @@ angle_step = 60
 collision_min_distance = 0.75
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -387,7 +391,7 @@ On servers, check the RDKit Python environment before spending time on a large
 batch:
 
 ```bash
-sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python
+sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python --probe-executables
 ```
 
 The torsion file contains one-based `A-B-C-D` labels, the same atom numbering
@@ -400,11 +404,23 @@ ORCA `.inp` input and stops if it does not match the RDKit molecule.
 The report is part of the scientific record. It tells you which torsions were
 used, how many attempts were made, how many candidates were rejected by
 collisions or duplicate fingerprints, and which angle set produced each frame.
-For automatic torsions, the `auto_rotor_decisions` section also records every
-candidate central bond considered by the heuristic, whether it was accepted,
-and why it was rejected when it was not. This is the first place to look when
-`--rotor-mode chemical` seems too strict or an include/exclude rule removed an
-unexpected bond.
+The optional angle table (`angle_table` in TOML or `--angle-table` on the CLI)
+writes the accepted angle choices as TSV. It is useful for plotting, comparing
+seed ensembles, or carrying the exact angle grid into another tool; it is not
+a new rotor perception mode and does not change acceptance/rejection rules.
+For automatic torsions, the report first prints an `auto_rotor_summary` section
+with inspected, accepted, rejected, and reason-count totals. It then prints the
+full `auto_rotor_decisions` section, where every candidate central bond
+considered by the heuristic records whether it was accepted and why it was
+rejected when it was not. This is the first place to look when `--rotor-mode
+chemical` seems too strict or an include/exclude rule removed an unexpected
+bond.
+The optional rotor audit (`rotor_audit` in TOML or `--rotor-audit` on the CLI)
+writes the same automatic decision stream as TSV with central bond, element
+pair, accepted flag, reason label, and selected torsion. Use it when the report
+would be too large to inspect manually or when you want to compare rotor modes
+in a spreadsheet; it is observational and does not change which rotors or frames
+are accepted.
 If automatic detection rejects every candidate and `--report` is set, the
 command still writes a zero-frame diagnostic report before failing. The error
 message summarizes rejection labels such as `chemical-acyl-hetero-bond=1`, so
@@ -493,6 +509,9 @@ count = 50
 seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
+dedup_audit = "outputs/genmer-duplicates.tsv"
+assembly_table = "outputs/genmer-assemblies.tsv"
+rejection_audit = "outputs/genmer-rejections.tsv"
 ```
 
 ```bash
@@ -501,8 +520,8 @@ sayukiclus seed assemble --config genmer-host-guest.toml
 
 When the host has several known equivalent pockets, describe those pockets as
 regions instead of hiding them in a single distance cutoff. Fragment and region
-labels tell `symmetry` deduplication that two guest types or two pockets should
-be treated as exchangeable for seed cleanup:
+labels tell `symmetry` and `shape` deduplication that two guest types or two
+pockets should be treated as exchangeable for seed cleanup:
 
 ```toml
 [genmer]
@@ -532,6 +551,21 @@ The deduplication mode changes what "same assembly" means:
 | `fragment` | Group distances by fragment-type pairs so different components do not collapse into one anonymous distance list. |
 | `centroid` | Compare fragment-centroid topology; useful when rigid-fragment orientation should not create a distinct seed. |
 | `symmetry` | Use fragment-copy atom-distance signatures grouped by type or label; useful when copy exchange or declared equivalent sites should be ignored. |
+| `shape` | Group atom-distance signatures by fragment or site label and element pairs; useful when atom order and copy exchange should be ignored but heteroatom placement should still matter. |
+
+`shape` is the strongest native deduplication mode currently built into the
+Rust executable. It is still a grouped-distance approximation, not a chemical
+graph matcher: element-pair labels influence the fingerprint, but aromaticity,
+formal charge, bond orders, implicit hydrogens, and full SMARTS symmetry are
+outside the native core.
+
+If duplicate filtering still misses near-identical assemblies because tiny
+coordinate differences survive the selected fingerprint, set
+`dedup_quantize = 0.01` or use `--dedup-quantize 0.01`. Quantization rounds the
+final fingerprint distances after the selected mode has already done its
+grouping, so it does not change what `fragment`, `centroid`, `symmetry`, or
+`shape` mean. Keep it off for maximum numerical detail, and use a small
+Angstrom step only when you intentionally want a coarser duplicate prefilter.
 
 Host/guest region controls are coarse geometric constraints. They are useful
 when the user knows that a guest should be near a pocket, outside a host core,
@@ -547,19 +581,57 @@ geometry may be incompatible with the global placement region. If duplicate
 rejection dominates, the dedup mode or threshold is probably stricter than the
 number of physically distinct assemblies available.
 
-When strict constraints reject too many attempts, the report points to the
-dominant rejection source: collision, host/guest distance, pair window, quota,
-or duplicate filtering. This is why `--allow-partial` exists: for difficult
-region constraints, a non-empty partial output can be more useful than losing
-all accepted seeds.
+When strict constraints reject too many attempts, the report begins with
+`generation_summary`: requested frames, accepted frames, attempts, total
+rejections, acceptance rate, per-category rejection counts, and the dominant
+rejection category. This first read tells you whether collision, host/guest
+distance, pair windows, quota, or duplicate filtering is limiting the run. This
+is why `--allow-partial` exists: for difficult region constraints, a non-empty
+partial output can be more useful than losing all accepted seeds.
+When duplicate filtering rejects candidates, the report adds
+`dedup_duplicate_audit`, a `duplicate_match_summary` grouped by matched accepted
+frame, and a bounded `duplicate_matches` table. The summary shows whether one
+accepted seed is absorbing most duplicate attempts; each detailed row shows the
+rejected attempt, the nearest accepted frame, the fingerprint RMS delta, the
+active threshold, the dedup mode, and the fingerprint length. If the RMS delta
+is barely below the threshold, loosen `dedup_thresh`; if every duplicate looks
+chemically distinct but shares the current fingerprint, switch to a more
+specific mode such as `fragment`, `symmetry`, or `shape`.
+When duplicate RMS deltas are just above the threshold because of tiny placement
+noise, keep the mode and threshold but add `dedup_quantize` to round the final
+fingerprint distances before comparison. The report and generated XYZ comments
+record the selected quantization step for provenance.
 If strict constraints reject every attempt and `--report` is set, `genmer`
 still writes a diagnostic report before failing. Use that report to see the
 same counters and adaptive hints you would get after a successful or partial
 run, without having to dig through temporary work directories.
+For large strict jobs, add `dedup_audit = "outputs/genmer-duplicates.tsv"` in
+TOML or `--dedup-audit outputs/genmer-duplicates.tsv` on the CLI. The normal
+report stays bounded to early examples, while the TSV records every duplicate
+match with columns for attempt, accepted frame, RMS delta, threshold, mode, and
+fingerprint length. Use the TSV when you need to plot rejection behavior,
+compare several thresholds, or confirm that one accepted seed is absorbing many
+near-identical attempts.
+Add `assembly_table = "outputs/genmer-assemblies.tsv"` or
+`--assembly-table outputs/genmer-assemblies.tsv` when downstream scripts need a
+compact accepted-frame ledger. The table has `frame`, `attempt`, and
+`atom_count` columns, uses the same 1-based frame numbering as `traj.xyz`, and
+is also written for non-empty partial outputs or diagnostic failures with zero
+accepted frames. The same accepted-attempt number is also written into each
+generated XYZ comment as `genmer_attempt=<N>`, so a single frame copied out of
+`traj.xyz` still carries the attempt provenance that produced it.
+Add `rejection_audit = "outputs/genmer-rejections.tsv"` or
+`--rejection-audit outputs/genmer-rejections.tsv` when you need the complete
+attempt-level rejection trail. The TSV has `attempt`, `category`, `reason`, and
+`detail` columns. Categories follow the report counters, while reasons name the
+first filter that rejected the candidate, such as `host_guest_max_distance`,
+`pair_distance_window`, `acceptance_quota`, or `distance_fingerprint`.
 
 Limits: `genmer` does not perform full graph-isomorphism deduplication,
-complete fragment symmetry perception, or energy ranking. Stronger
-SMARTS/RDKit-style perception and richer region languages are future work.
+complete fragment symmetry perception, or energy ranking. The native `shape`
+mode covers many practical atom-order/copy-exchange cases, while full
+SMARTS/RDKit-style graph semantics and richer region languages remain optional
+future work.
 
 ### 4.2. Sampling
 
@@ -738,6 +810,25 @@ xTB is the cheap optimization and prescreening workhorse. The adapter runs
 Use it before expensive methods, not as the final answer unless your method
 choice says semiempirical ranking is sufficient.
 
+The preliminary g-xTB method is available through the same adapter for a
+gas-phase refinement and reranking stage:
+
+```bash
+sayukiclus recipe write gxtb-refine
+$EDITOR gxtb-refine.toml
+sayukiclus doctor --config gxtb-refine.toml --strict --probe-executables
+sayukiclus workflow --config gxtb-refine.toml --dry-run
+sayukiclus workflow --config gxtb-refine.toml
+```
+
+The task file uses `[xtb].method = "gxtb"`; point `[xtb].bin` at an official
+g-xTB-enabled xTB build. SayukiClus intentionally rejects structured solvent
+settings for this method while upstream solvation remains preliminary. Closed
+shells omit `--uhf 0`, successful comments record `method=gxtb`, and resume
+requires an exact recorded-command match so GFN and g-xTB frames cannot be
+mixed. Keep CREST/GFN sampling as the ensemble-generation step for now, then
+use g-xTB for gas-phase refinement before ORCA/Gaussian production stages.
+
 ### 5.2. CREST
 
 CREST is exposed through `sample`, not as a `run` backend. It owns conformer or
@@ -745,6 +836,13 @@ rotamer generation; SayukiClus owns setup, collection, and downstream sorting.
 
 The key design point is that CREST creates the ensemble. SayukiClus then
 normalizes that ensemble into files later stages can read.
+
+CREST receives its total CPU budget from `[resources.crest].cores_per_job` or
+`--threads` as `-T`. Set `[crest].mtd_routes` when you want SayukiClus to pass
+CREST `-nmtd <routes>`. Set `[crest].threads_per_route` when you want
+SayukiClus to derive or validate the total `-T` as `mtd_routes *
+threads_per_route`. CREST does not provide a separate per-MTD thread flag, so
+this is a total-thread budget rather than strict per-route CPU binding.
 
 ### 5.3. Gaussian And ORCA
 
@@ -833,6 +931,8 @@ The recovery loop follows the frame independence model:
 ```bash
 sayukiclus status
 sayukiclus status gaussian-optfreq
+sayukiclus failed gaussian-optfreq
+sayukiclus log gaussian-optfreq 12
 sayukiclus retry gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 ```
@@ -851,8 +951,11 @@ Those cases produce display labels such as `query-unavailable` or
 `not-in-queue`, not command failures. Use `sayukiclus status --no-query` when
 you want a purely local read of SayukiClus files.
 
-If the same frame fails repeatedly, inspect that frame's `run.log` and the
-native input file generated in the frame directory.
+If the same frame fails repeatedly, use `sayukiclus log <stage> <frame>` to
+read the frame's `run.log` without navigating the deep work directory. Add
+`--lines 120` for a larger tail, or `--path-only` when you want to open the log
+with a site-specific editor. The native input file remains in the same frame
+directory printed by the log command.
 
 When failed or cancelled frame directories are no longer useful, preview the
 cleanup first:
@@ -896,7 +999,7 @@ not a way to mark a failed frame as successful.
 | Need to rerun failed frames | `sayukiclus retry <stage>` |
 | Need to move failed frame sandboxes aside | `sayukiclus archive <stage>` |
 | Need to delete known-bad frame sandboxes | `sayukiclus clean <stage>` |
-| Need backend details | read `.sayukiclus/.../frame_XXXXXX/run.log` |
+| Need backend details | `sayukiclus log <stage> <frame>` |
 
 ## 9. Reference Pages
 

@@ -1,4 +1,6 @@
-use crate::xyz::{parse_float, read_xyz, write_xyz, Frame};
+use crate::xyz::{
+    is_valid_metadata_key, parse_float, read_xyz, validate_finite_coordinates, write_xyz, Frame,
+};
 use crate::{Result, SayukiError};
 use regex::Regex;
 use std::cmp::Ordering;
@@ -804,39 +806,39 @@ pub fn thermo_ensemble_report_text(result: &ThermoEnsembleResult) -> String {
 }
 
 fn validate_options(options: &ThermoOptions) -> Result<()> {
-    if options.temperature <= 0.0 {
+    if !options.temperature.is_finite() || options.temperature <= 0.0 {
         return Err(SayukiError::new("thermo temperature must be positive"));
     }
-    if options.pressure_atm <= 0.0 {
+    if !options.pressure_atm.is_finite() || options.pressure_atm <= 0.0 {
         return Err(SayukiError::new("thermo pressure must be positive"));
     }
-    if options.frequency_scale <= 0.0 {
+    if !options.frequency_scale.is_finite() || options.frequency_scale <= 0.0 {
         return Err(SayukiError::new("thermo frequency scale must be positive"));
     }
-    if options.zpe_scale <= 0.0 {
+    if !options.zpe_scale.is_finite() || options.zpe_scale <= 0.0 {
         return Err(SayukiError::new("thermo ZPE scale must be positive"));
     }
-    if options.heat_scale <= 0.0 {
+    if !options.heat_scale.is_finite() || options.heat_scale <= 0.0 {
         return Err(SayukiError::new("thermo heat scale must be positive"));
     }
-    if options.entropy_scale <= 0.0 {
+    if !options.entropy_scale.is_finite() || options.entropy_scale <= 0.0 {
         return Err(SayukiError::new("thermo entropy scale must be positive"));
     }
-    if options.cv_scale <= 0.0 {
+    if !options.cv_scale.is_finite() || options.cv_scale <= 0.0 {
         return Err(SayukiError::new("thermo CV scale must be positive"));
     }
-    if options.frequency_floor_cm < 0.0 {
+    if !options.frequency_floor_cm.is_finite() || options.frequency_floor_cm < 0.0 {
         return Err(SayukiError::new(
             "thermo frequency floor cannot be negative",
         ));
     }
-    if options.qrrho_cutoff_cm < 0.0 {
+    if !options.qrrho_cutoff_cm.is_finite() || options.qrrho_cutoff_cm < 0.0 {
         return Err(SayukiError::new("thermo qRRHO cutoff cannot be negative"));
     }
-    if options.qrrho_alpha <= 0.0 {
+    if !options.qrrho_alpha.is_finite() || options.qrrho_alpha <= 0.0 {
         return Err(SayukiError::new("thermo qRRHO alpha must be positive"));
     }
-    if options.concentration_molar <= 0.0 {
+    if !options.concentration_molar.is_finite() || options.concentration_molar <= 0.0 {
         return Err(SayukiError::new("thermo concentration must be positive"));
     }
     if options.symmetry_number == 0 {
@@ -871,7 +873,7 @@ fn validate_combine_options(options: &ThermoCombineOptions) -> Result<()> {
 
 fn validate_ensemble_options(options: &ThermoEnsembleOptions) -> Result<()> {
     validate_comment_key("thermo ensemble --energy-key", &options.energy_key)?;
-    if options.temperature <= 0.0 {
+    if !options.temperature.is_finite() || options.temperature <= 0.0 {
         return Err(SayukiError::new(
             "thermo ensemble temperature must be positive",
         ));
@@ -880,12 +882,12 @@ fn validate_ensemble_options(options: &ThermoEnsembleOptions) -> Result<()> {
 }
 
 fn validate_comment_key(label: &str, key: &str) -> Result<()> {
-    if key.trim().is_empty() {
-        return Err(SayukiError::new(format!("{label} cannot be empty")));
-    }
-    if key.chars().any(|ch| ch.is_whitespace() || ch == '=') {
+    // Generated thermo labels must use the same grammar that the shared XYZ
+    // comment parser can read back; otherwise a successful write can create an
+    // energy key that silently disappears in the next workflow stage.
+    if !is_valid_metadata_key(key) {
         return Err(SayukiError::new(format!(
-            "{label} cannot contain whitespace or '='"
+            "{label} must start with an ASCII letter or '_' and contain only letters, digits, '_', '.', or '-'"
         )));
     }
     Ok(())
@@ -994,12 +996,24 @@ pub fn calculate_rrho(
     log: &ThermoLogData,
     options: &ThermoOptions,
 ) -> Result<ThermoProperties> {
+    validate_options(options)?;
+    validate_finite_coordinates(frame)?;
     let electronic_energy_hartree = log
         .electronic_energy_hartree
         .or(frame.energy_hartree)
         .ok_or_else(|| {
             SayukiError::new("thermo requires electronic energy from frequency log or XYZ")
         })?;
+    if !electronic_energy_hartree.is_finite() {
+        return Err(SayukiError::new(
+            "thermo electronic energy must be a finite number",
+        ));
+    }
+    if log.frequencies_cm.iter().any(|value| !value.is_finite()) {
+        return Err(SayukiError::new(
+            "thermo vibrational frequencies must be finite numbers",
+        ));
+    }
     let mass_amu = molecular_mass_amu(frame)?;
     let moments = principal_moments_amu_a2(frame)?;
     let t = options.temperature;
@@ -2144,6 +2158,45 @@ NORMAL MODES
         assert_eq!(props.total_frequency_count, 4);
         assert_eq!(props.imaginary_frequency_count, 0);
         assert_eq!(props.positive_frequency_count, 3);
+    }
+
+    #[test]
+    fn rrho_rejects_non_finite_inputs() {
+        let frame = water_frame();
+        let log = ThermoLogData {
+            electronic_energy_hartree: Some(-76.1),
+            frequencies_cm: vec![1595.0, f64::NAN],
+        };
+        let error = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap_err();
+        assert!(error.to_string().contains("frequencies must be finite"));
+
+        let options = ThermoOptions {
+            temperature: f64::NAN,
+            ..ThermoOptions::default()
+        };
+        let error = calculate_rrho(
+            &frame,
+            &ThermoLogData {
+                electronic_energy_hartree: Some(-76.1),
+                frequencies_cm: vec![1595.0],
+            },
+            &options,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("temperature"));
+    }
+
+    #[test]
+    fn thermo_output_keys_must_round_trip_through_xyz_metadata() {
+        let options = ThermoCombineOptions {
+            output_key: "2G".to_string(),
+            dry_run: true,
+            ..ThermoCombineOptions::default()
+        };
+        let error = combine_sp_thermo(&options).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("must start with an ASCII letter or '_'"));
     }
 
     #[test]

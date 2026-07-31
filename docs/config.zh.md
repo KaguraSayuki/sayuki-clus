@@ -105,7 +105,18 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
+
+角度表（`angle_table`）是可选项，等价于命令行的 `--angle-table`。它把已接受
+帧的扭转角选择写成制表符分隔文件，供审计或外部作图/复用；它不影响转子识别
+或帧接受规则。
+转子审计文件（`rotor_audit`）也是可选项，等价于命令行的 `--rotor-audit`。
+它把每个自动转子决策写成制表符分隔文件；它不影响显式扭转文件、转子识别或候
+选帧接受规则。
+自动扭转角任务开启报告（`report`）时，报告会先写出紧凑的自动转子摘要
+（`auto_rotor_summary`），再写出逐键决策明细。
 
 片段装配通常写在 `[genmer]` 里。片段和副本数建议用数组表达，这样任务文件比
 长命令更容易检查：
@@ -120,6 +131,9 @@ count = 50
 seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
+dedup_audit = "outputs/genmer-duplicates.tsv"
+assembly_table = "outputs/genmer-assemblies.tsv"
+rejection_audit = "outputs/genmer-rejections.tsv"
 ```
 
 复杂主客体任务也可以在同一个 section 中声明区域和等价标签：
@@ -135,8 +149,32 @@ host_guest_region_labels = ["1:pocket", "2:pocket"]
 host_guest_region_requirements = ["site:pocket=1"]
 fragment_labels = ["2:guest", "3:guest"]
 dedup_mode = "symmetry"
+dedup_quantize = 0.01
 allow_partial = true
 ```
+
+如果杂原子在等价片段内的位置应当影响重复过滤，可使用形状去重模式
+（`dedup_mode = "shape"`）。形状模式仍是原生分组距离近似，不是完整图同构或
+SMARTS 匹配。
+只有在希望把重复比较变粗时，才设置去重量化步长（`dedup_quantize`）。该字段
+不会改变所选去重模式的分组方式，只会把最终指纹距离按指定埃步长取整；默认关
+闭。
+设置报告路径（`report`）后，片段装配报告会先写出生成摘要
+（`generation_summary`），让严格任务在详细计数之前先显示请求帧数、接受帧数、
+尝试次数、总拒绝次数、接受率和主导拒绝类别。重复拒绝还会写入有上限的重复匹
+配审计（`duplicate_match_summary` 和 `duplicate_matches`），包括按已接受帧分
+组的汇总、匹配到的已接受帧和指纹 RMS 差异。可据此判断是应放宽去重阈值
+（`dedup_thresh`），还是切换去重模式。
+如果有上限的报告不够用，可设置重复审计路径（`dedup_audit`）。它的值是制表符
+分隔文件路径；在成功、部分输出或诊断失败运行中，SayukiClus 会把每一次重复匹
+配写到这里，而试运行不会创建文件。
+如果脚本需要已接受帧台账，可设置接受装配表路径（`assembly_table`）。它会在
+成功、部分输出或诊断失败运行中写出制表符分隔文件，列为帧编号、尝试编号和原
+子数（`frame`、`attempt`、`atom_count`）。
+如果严格放置任务需要逐条查看所有被拒绝尝试，可设置拒绝审计路径
+（`rejection_audit`）。它会在成功、部分输出或诊断失败运行中写出制表符分隔文
+件，列为尝试编号、拒绝类别、拒绝原因和细节（`attempt`、`category`、`reason`、
+`detail`）。
 
 ## 最小单任务示例
 
@@ -172,6 +210,24 @@ rmsd_threshold = 0.25
 report = "isostat.xtb.txt"
 ```
 
+气相 g-xTB 精修仍使用 `xtb` backend，并在同一 section 选择 method：
+
+```toml
+[run]
+backend = "xtb"
+
+[xtb]
+bin = "/opt/gxtb/bin/xtb"
+method = "gxtb"
+opt_level = "tight"
+```
+
+`[xtb].method` 当前接受 `gxtb`，并兼容 `g-xtb` alias。它不能与
+`[xtb].gfn` 或结构化 `solvent`、`solvent_model`、`solvent_reference` 同时
+设置，因为当前受支持的 g-xTB 路线仅限气相。`[resources.xtb]` precedence 和
+xcontrol key 继续复用。显式写 `[run].uhf = 0` 会强制 unrestricted g-xTB；普通
+闭壳层在没有显式 UHF 时不会写该 flag。
+
 ## 资源
 
 优先用 `[resources]` 表达用户意图：
@@ -204,6 +260,25 @@ walltime = "12:00:00"
 后端专属资源 section 会覆盖默认资源。Gaussian `%NProcShared`、ORCA `%pal` 等后端
 原生键仍作为高级兼容控制存在。如果两层资源冲突，SayukiClus 会报配置错误，而不
 是静默猜测。
+
+对 CREST，`[resources.crest].cores_per_job` 是传给 CREST `-T` 的总线程预算。
+如果要控制 iMTD-GC 的 MTD 条数，并让 SayukiClus 从“条数 x 每条线程数”推导总
+线程数，可在 `[crest]` 中写：
+
+```toml
+[resources.crest]
+cores_per_job = 96
+
+[crest]
+mtd_routes = 12
+threads_per_route = 8
+```
+
+SayukiClus 会校验 `mtd_routes * threads_per_route == cores_per_job`，或在只给出
+其中两项时推导第三项。`mtd_routes` 会作为 CREST `-nmtd` 传入；`threads_per_route`
+没有对应的 CREST 原生独立参数，只用于推导总 `-T` 并和 `mtd_routes` 一起导出为
+`SAYUKICLUS_CREST_*` 环境变量。调度器申请仍由 `[resources]`/Slurm 控制，CREST
+内部仍会按自己的逻辑分配总线程。
 
 ## Scheduler
 

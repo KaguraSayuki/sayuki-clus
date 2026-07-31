@@ -16,6 +16,7 @@ mod genmer;
 mod gentor;
 mod geometry;
 mod parse;
+mod path_safety;
 mod report_io;
 mod rng;
 
@@ -28,7 +29,7 @@ use chemistry::{
 };
 #[cfg(test)]
 use fingerprint::fingerprint_rms_delta;
-use fingerprint::{distance_fingerprint, is_geometry_duplicate};
+use fingerprint::{distance_fingerprint, is_geometry_duplicate, nearest_geometry_duplicate};
 #[cfg(test)]
 use genmer::{
     fragment_type_distance_fingerprint, genmer_adaptive_attempt_hints, genmer_distance_fingerprint,
@@ -50,6 +51,7 @@ pub use parse::{
     parse_genmer_region_requirement_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
     parse_torsion_file, parse_torsion_file_text, parse_torsion_spec,
 };
+use path_safety::{validate_generator_paths, GeneratorPath};
 use report_io::write_report;
 use rng::DeterministicRng;
 
@@ -59,6 +61,19 @@ const SHORT_BOND_RATIO: f64 = 0.92;
 const AROMATIC_BOND_RATIO: f64 = 0.98;
 const AROMATIC_LOOSE_BOND_RATIO: f64 = 1.02;
 const CARBONYL_CO_MAX: f64 = 1.30;
+
+fn generator_max_attempts(count: usize, configured: Option<usize>) -> Result<usize> {
+    configured.map_or_else(
+        || {
+            count.checked_mul(100).ok_or_else(|| {
+                SayukiError::new(
+                    "--count is too large to derive the default --max-attempts; set --max-attempts explicitly",
+                )
+            })
+        },
+        Ok,
+    )
+}
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct Torsion {
@@ -216,6 +231,11 @@ pub struct GentorOptions {
     pub input_path: PathBuf,
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
+    pub angle_table_path: Option<PathBuf>,
+    // Optional TSV export for automatic-rotor decisions. It is intentionally
+    // observational: explicit torsion files and accepted torsion lists remain
+    // the only inputs that affect generation.
+    pub rotor_audit_path: Option<PathBuf>,
     pub torsions: Vec<Torsion>,
     pub torsion_file_paths: Vec<PathBuf>,
     pub auto_torsions: bool,
@@ -241,6 +261,8 @@ impl Default for GentorOptions {
             input_path: PathBuf::from("input.xyz"),
             output_path: PathBuf::from("traj.xyz"),
             report_path: None,
+            angle_table_path: None,
+            rotor_audit_path: None,
             torsions: Vec::new(),
             torsion_file_paths: Vec::new(),
             auto_torsions: false,
@@ -284,6 +306,8 @@ pub struct GentorResult {
     pub input_path: PathBuf,
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
+    pub angle_table_path: Option<PathBuf>,
+    pub rotor_audit_path: Option<PathBuf>,
     pub requested_count: usize,
     pub frame_count: usize,
     pub attempts: usize,
@@ -634,6 +658,18 @@ pub struct GenmerOptions {
     pub fragments: Vec<GenmerFragment>,
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
+    // Optional full duplicate audit output. This is an observability surface,
+    // not part of the dedup decision itself; keep threshold/mode as the only
+    // controls that affect candidate acceptance.
+    pub dedup_audit_path: Option<PathBuf>,
+    // Optional accepted-frame ledger. It intentionally mirrors the human
+    // report's `frames:` section rather than adding another placement control,
+    // so scripts can inspect accepted assemblies without parsing prose.
+    pub assembly_table_path: Option<PathBuf>,
+    // Optional full rejection audit output. This records the first rejection
+    // reason for each failed attempt in the same order as the placement loop;
+    // it is diagnostic state only and must not feed back into acceptance.
+    pub rejection_audit_path: Option<PathBuf>,
     pub placement_preset: Option<GenmerPlacementPreset>,
     pub count: usize,
     pub seed: u64,
@@ -641,6 +677,11 @@ pub struct GenmerOptions {
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
+    // Optional post-construction quantization for duplicate fingerprints. This
+    // is deliberately separate from `dedup_mode`: mode still decides which
+    // geometric invariants are compared, while this step only rounds the final
+    // distance vector to reduce sensitivity to tiny coordinate noise.
+    pub dedup_quantize: Option<f64>,
     pub fragment_labels: Vec<GenmerFragmentLabel>,
     pub acceptance_quotas: Vec<GenmerAcceptanceQuota>,
     pub fixed_fragment: Option<usize>,
@@ -684,6 +725,9 @@ impl Default for GenmerOptions {
             fragments: Vec::new(),
             output_path: PathBuf::from("traj.xyz"),
             report_path: None,
+            dedup_audit_path: None,
+            assembly_table_path: None,
+            rejection_audit_path: None,
             placement_preset: None,
             count: 24,
             seed: 1,
@@ -691,6 +735,7 @@ impl Default for GenmerOptions {
             min_distance: 1.2,
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
+            dedup_quantize: None,
             fragment_labels: Vec::new(),
             acceptance_quotas: Vec::new(),
             fixed_fragment: None,
@@ -744,12 +789,34 @@ pub struct GenmerFrameRecord {
     pub atom_count: usize,
 }
 
+#[derive(Clone, Debug)]
+pub struct GenmerDuplicateRecord {
+    pub attempt: usize,
+    pub accepted_frame: usize,
+    pub rms_delta: f64,
+    pub threshold: f64,
+    pub mode: GenmerDedupMode,
+    pub fingerprint_len: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct GenmerRejectionRecord {
+    pub attempt: usize,
+    pub category: String,
+    pub reason: String,
+    pub detail: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GenmerDedupMode {
     Distance,
     Fragment,
     Centroid,
     Symmetry,
+    // Element-aware grouped-distance fingerprint for users who need more
+    // identity than centroid topology but do not want full graph isomorphism
+    // or an RDKit dependency in the Rust executable.
+    Shape,
 }
 
 impl GenmerDedupMode {
@@ -761,8 +828,10 @@ impl GenmerDedupMode {
             }
             "centroid" | "centroids" | "assembly" => Ok(Self::Centroid),
             "symmetry" | "symmetric" | "symmetry-aware" | "symmetry_aware" => Ok(Self::Symmetry),
+            "shape" | "element-shape" | "element_shape" | "typed-shape" | "typed_shape"
+            | "graph-like" | "graph_like" => Ok(Self::Shape),
             other => Err(SayukiError::new(format!(
-                "genmer dedup mode expects distance, fragment, centroid, or symmetry, got {}",
+                "genmer dedup mode expects distance, fragment, centroid, symmetry, or shape, got {}",
                 other
             ))),
         }
@@ -774,6 +843,7 @@ impl GenmerDedupMode {
             Self::Fragment => "fragment",
             Self::Centroid => "centroid",
             Self::Symmetry => "symmetry",
+            Self::Shape => "shape",
         }
     }
 }
@@ -842,6 +912,16 @@ impl GenmerPlaneSide {
 pub struct GenmerResult {
     pub output_path: PathBuf,
     pub report_path: Option<PathBuf>,
+    // Mirrors the requested audit path so CLI summaries and dry-run report
+    // rendering can tell users where the full duplicate TSV would be written.
+    pub dedup_audit_path: Option<PathBuf>,
+    // Mirrors the accepted-frame TSV path for dry-run summaries and reports.
+    // The records vector below is still the source of truth for table content.
+    pub assembly_table_path: Option<PathBuf>,
+    // Mirrors the full rejection-audit TSV path. The rejection_records vector
+    // is intentionally independent from aggregate counters so reports can stay
+    // bounded while the TSV remains complete.
+    pub rejection_audit_path: Option<PathBuf>,
     pub placement_preset: Option<GenmerPlacementPreset>,
     pub requested_count: usize,
     pub frame_count: usize,
@@ -859,6 +939,7 @@ pub struct GenmerResult {
     pub min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub dedup_mode: GenmerDedupMode,
+    pub dedup_quantize: Option<f64>,
     pub fragment_labels: Vec<GenmerFragmentLabel>,
     pub acceptance_quotas: Vec<GenmerAcceptanceQuota>,
     pub fixed_fragment: Option<usize>,
@@ -895,6 +976,11 @@ pub struct GenmerResult {
     pub allow_partial: bool,
     pub fragments: Vec<GenmerFragmentRecord>,
     pub records: Vec<GenmerFrameRecord>,
+    // Complete duplicate-match stream for optional TSV export. The human
+    // report applies its own display limit, so do not truncate this vector at
+    // collection time.
+    pub duplicate_records: Vec<GenmerDuplicateRecord>,
+    pub rejection_records: Vec<GenmerRejectionRecord>,
     pub dry_run: bool,
 }
 
@@ -947,6 +1033,14 @@ mod tests {
             stamp,
             name
         ))
+    }
+
+    fn lexical_alias(path: &std::path::Path) -> PathBuf {
+        path.parent()
+            .unwrap()
+            .join("not-created")
+            .join("..")
+            .join(path.file_name().unwrap())
     }
 
     fn chain_xyz() -> &'static str {
@@ -1037,6 +1131,15 @@ mod tests {
         assert_eq!(torsions[1].one_based_label(), "5-6-7-8");
         assert!(parse_torsion_spec("1-2-3").is_err());
         assert!(parse_torsion_spec("1-2-2-4").is_err());
+    }
+
+    #[test]
+    fn generator_default_max_attempts_rejects_overflow() {
+        assert!(generator_max_attempts(usize::MAX, None).is_err());
+        assert_eq!(
+            generator_max_attempts(usize::MAX, Some(usize::MAX)).unwrap(),
+            usize::MAX
+        );
     }
 
     #[test]
@@ -1491,6 +1594,8 @@ mod tests {
             input_path: input.clone(),
             output_path: output.clone(),
             report_path: Some(report.clone()),
+            angle_table_path: None,
+            rotor_audit_path: None,
             torsions: parse_torsion_spec("1-2-3-4").unwrap(),
             torsion_file_paths: Vec::new(),
             auto_torsions: false,
@@ -1566,6 +1671,52 @@ mod tests {
     }
 
     #[test]
+    fn gentor_rejects_lexically_equivalent_output_and_report_paths() {
+        let input = temp_path("gentor-path-input.xyz");
+        let output = temp_path("gentor-path-output.xyz");
+        let report_alias = lexical_alias(&output);
+        fs::write(&input, chain_xyz()).unwrap();
+        let options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            report_path: Some(report_alias),
+            torsions: parse_torsion_spec("1-2-3-4").unwrap(),
+            count: 1,
+            collision_min_distance: 0.0,
+            max_attempts: Some(1),
+            ..GentorOptions::default()
+        };
+
+        let error = run_gentor(&options).unwrap_err();
+        assert!(error.to_string().contains("--output and --report"));
+        assert!(!output.exists());
+        assert_eq!(fs::read_to_string(&input).unwrap(), chain_xyz());
+        let _ = fs::remove_file(input);
+    }
+
+    #[test]
+    fn gentor_failure_diagnostic_cannot_overwrite_its_input() {
+        let input = temp_path("gentor-diagnostic-input.xyz");
+        let output = temp_path("gentor-diagnostic-output.xyz");
+        fs::write(&input, hydrogen_xyz()).unwrap();
+        let options = GentorOptions {
+            input_path: input.clone(),
+            output_path: output.clone(),
+            report_path: Some(input.clone()),
+            auto_torsions: true,
+            count: 1,
+            max_attempts: Some(1),
+            ..GentorOptions::default()
+        };
+
+        let error = run_gentor(&options).unwrap_err();
+        assert!(error.to_string().contains("refuses to overwrite an input"));
+        assert_eq!(fs::read_to_string(&input).unwrap(), hydrogen_xyz());
+        assert!(!output.exists());
+        let _ = fs::remove_file(input);
+    }
+
+    #[test]
     fn gentor_can_use_auto_detected_torsions() {
         let input = temp_path("auto-input.xyz");
         let output = temp_path("auto-traj.xyz");
@@ -1591,6 +1742,8 @@ mod tests {
             max_attempts: Some(50),
             dry_run: false,
             report_path: None,
+            angle_table_path: None,
+            rotor_audit_path: None,
         };
         let result = run_gentor(&options).unwrap();
         assert!(result.auto_torsions);
@@ -1786,6 +1939,9 @@ mod tests {
             ],
             output_path: output.clone(),
             report_path: Some(report.clone()),
+            dedup_audit_path: None,
+            assembly_table_path: None,
+            rejection_audit_path: None,
             placement_preset: None,
             count: 3,
             seed: 17,
@@ -1793,6 +1949,7 @@ mod tests {
             min_distance: 0.1,
             dedup_threshold: None,
             dedup_mode: GenmerDedupMode::Distance,
+            dedup_quantize: None,
             fragment_labels: Vec::new(),
             acceptance_quotas: Vec::new(),
             fixed_fragment: None,
@@ -1863,6 +2020,58 @@ mod tests {
         let _ = fs::remove_file(output);
         let _ = fs::remove_file(repeat);
         let _ = fs::remove_file(report);
+    }
+
+    #[test]
+    fn genmer_rejects_lexically_equivalent_output_and_audit_paths() {
+        let fragment = temp_path("genmer-path-fragment.xyz");
+        let output = temp_path("genmer-path-output.xyz");
+        let audit_alias = lexical_alias(&output);
+        fs::write(&fragment, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![GenmerFragment {
+                path: fragment.clone(),
+                copies: 1,
+            }],
+            output_path: output.clone(),
+            dedup_audit_path: Some(audit_alias),
+            count: 1,
+            min_distance: 0.0,
+            max_attempts: Some(1),
+            ..GenmerOptions::default()
+        };
+
+        let error = run_genmer(&options).unwrap_err();
+        assert!(error.to_string().contains("--output and --dedup-audit"));
+        assert!(!output.exists());
+        assert_eq!(fs::read_to_string(&fragment).unwrap(), hydrogen_xyz());
+        let _ = fs::remove_file(fragment);
+    }
+
+    #[test]
+    fn genmer_failure_diagnostic_cannot_overwrite_a_fragment_input() {
+        let fragment = temp_path("genmer-diagnostic-fragment.xyz");
+        let output = temp_path("genmer-diagnostic-output.xyz");
+        fs::write(&fragment, hydrogen_xyz()).unwrap();
+        let options = GenmerOptions {
+            fragments: vec![GenmerFragment {
+                path: fragment.clone(),
+                copies: 2,
+            }],
+            output_path: output.clone(),
+            report_path: Some(fragment.clone()),
+            count: 1,
+            box_size: 0.1,
+            min_distance: 10.0,
+            max_attempts: Some(1),
+            ..GenmerOptions::default()
+        };
+
+        let error = run_genmer(&options).unwrap_err();
+        assert!(error.to_string().contains("refuses to overwrite an input"));
+        assert_eq!(fs::read_to_string(&fragment).unwrap(), hydrogen_xyz());
+        assert!(!output.exists());
+        let _ = fs::remove_file(fragment);
     }
 
     #[test]
@@ -3333,6 +3542,76 @@ mod tests {
         assert_ne!(
             genmer_distance_fingerprint(&vertical, &symmetry_options),
             genmer_distance_fingerprint(&horizontal, &symmetry_options)
+        );
+    }
+
+    #[test]
+    fn genmer_shape_dedup_is_element_aware_without_atom_order_sensitivity() {
+        let base = GenmerCandidate {
+            frame: Frame {
+                atoms: vec![
+                    Atom {
+                        symbol: "C".to_string(),
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "Cl".to_string(),
+                        x: 4.0,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                    Atom {
+                        symbol: "Br".to_string(),
+                        x: 6.0,
+                        y: 0.0,
+                        z: 0.0,
+                        extra: Vec::new(),
+                    },
+                ],
+                comment: String::new(),
+                source_index: 0,
+                energy_hartree: None,
+                charge: None,
+                multiplicity: None,
+                metadata: HashMap::new(),
+            },
+            fragment_ids: vec![1, 2, 2],
+            fragment_type_ids: vec![1, 2, 2],
+        };
+        let mut atom_order_swapped = base.clone();
+        atom_order_swapped.frame.atoms.swap(1, 2);
+        let mut element_positions_swapped = base.clone();
+        element_positions_swapped.frame.atoms[1].symbol = "Br".to_string();
+        element_positions_swapped.frame.atoms[2].symbol = "Cl".to_string();
+
+        let symmetry_options = GenmerOptions {
+            dedup_mode: GenmerDedupMode::Symmetry,
+            ..GenmerOptions::default()
+        };
+        let shape_options = GenmerOptions {
+            dedup_mode: GenmerDedupMode::Shape,
+            ..GenmerOptions::default()
+        };
+
+        assert_eq!(
+            genmer_distance_fingerprint(&base, &symmetry_options),
+            genmer_distance_fingerprint(&element_positions_swapped, &symmetry_options)
+        );
+        assert_eq!(
+            genmer_distance_fingerprint(&base, &shape_options),
+            genmer_distance_fingerprint(&atom_order_swapped, &shape_options)
+        );
+        assert_ne!(
+            genmer_distance_fingerprint(&base, &shape_options),
+            genmer_distance_fingerprint(&element_positions_swapped, &shape_options)
+        );
+        assert_eq!(
+            GenmerDedupMode::parse("element-shape").unwrap(),
+            GenmerDedupMode::Shape
         );
     }
 

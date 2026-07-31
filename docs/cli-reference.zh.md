@@ -54,6 +54,8 @@ wrapper 和实现检查。
 | `collect` | 收集 scheduler 阶段 | stage 名 | 阶段输出 | 已提交的任务结束，需要 SayukiClus 汇总结果。 |
 | `status` | 显示项目或帧状态 | 项目/阶段 | 终端表格 | 想看阶段是否计划、排队、运行、已取消、失败或完成。 |
 | `stop` | 请求停止指定帧 | stage 名和帧列表 | 取消标记 | 某个排队或运行中的帧卡住，但不想重提交整个阶段。 |
+| `failed` | 列出失败帧 | stage 名 | 失败帧表格 | 只想拿到需要回炉的失败、已取消和失联帧。 |
+| `log` | 读取单帧日志 | stage 名和帧编号 | 日志路径和尾部内容 | 需要后端细节，但不想进入很深的工作目录。 |
 | `retry` | 重跑失败帧 | stage 名 | 追加后的阶段输出 | 有失败帧，需要按失败列表补跑。 |
 | `final` | 运行标准最终清理链 | 项目 | 最终 `cluster.xyz` | Gaussian 热化学和 ORCA 单点已完成，准备最终自由能排序。 |
 
@@ -89,6 +91,8 @@ sayukiclus go crest
 sayukiclus submit gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 sayukiclus stop gaussian-optfreq --frame 12
+sayukiclus failed gaussian-optfreq
+sayukiclus log gaussian-optfreq 12
 sayukiclus final --dry-run
 sayukiclus final
 ```
@@ -108,6 +112,8 @@ sayukiclus final
 | `status gaussian-optfreq` | `stage status gaussian-optfreq` |
 | `status --no-query` | 不调用队列命令（`squeue` 或 `qstat`）的项目状态总览 |
 | `stop gaussian-optfreq --frame 12` | `stage stop gaussian-optfreq --frame 12` |
+| `failed gaussian-optfreq` | `stage failed gaussian-optfreq` |
+| `log gaussian-optfreq 12` | `stage log gaussian-optfreq 12` |
 | `retry gaussian-optfreq` | `stage retry gaussian-optfreq --failed` |
 | `final --dry-run` | `stage dry-run final` |
 | `final` | `stage run final` |
@@ -177,6 +183,8 @@ sayukiclus stage collect gaussian-optfreq
 sayukiclus stage status gaussian-optfreq
 sayukiclus stage status gaussian-optfreq --no-query
 sayukiclus stage failed gaussian-optfreq
+sayukiclus stage log gaussian-optfreq 12
+sayukiclus stage log gaussian-optfreq 12 --lines 120
 sayukiclus stage stop gaussian-optfreq --frame 12
 sayukiclus stage retry gaussian-optfreq --failed
 sayukiclus stage archive gaussian-optfreq --force
@@ -196,6 +204,7 @@ sayukiclus stage run final
 | `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。 |
 | `status` | 对 `workflow` 且 `source = "run"` 的阶段读取 `[run].workdir`，先显示调度器、任务编号和队列状态，再显示全部帧状态，包括失败、已取消、失联、运行中和等待中。 |
 | `failed` | 先显示同样的调度器/任务摘要，再只显示失败、已取消和失联的帧任务，供重试规划使用。 |
+| `log` | 显示选定帧的工作目录、`run.log` 路径、帧状态和日志尾部内容。它是离线读取命令，不查询 Slurm/PBS。 |
 | `stop`, `cancel` | 在调度器支撑的 `run` 工作目录中为选定帧写入取消标记。 |
 | `retry --failed` | 读取失败帧并追加 `--frames ... --append --resume`；Slurm/PBS 阶段会重新提交这些失败帧，完成后再 `stage collect`。 |
 | `clean` | 预览或删除选定的帧工作目录。默认只选择失败、已取消和失联帧；真正删除前必须传入强制执行选项（`--force`）。 |
@@ -213,6 +222,8 @@ sayukiclus stage run final
 | --- | --- | --- |
 | `-p`, `--project <PATH>` | `sayuki.project.toml` | 项目索引文件；阶段配置相对项目文件所在目录执行。 |
 | `--no-query` | false | `status` 和 `failed` 使用；跳过 Slurm/PBS 队列命令，只读取本地状态文件。 |
+| `--lines <N>` | `80` | `log` 使用；最多显示 `run.log` 最后的 N 行。 |
+| `--path-only` | false | `log` 使用；只输出解析后的 `run.log` 路径，便于交给编辑器或站点工具。 |
 | `--failed` | false | `retry` 必须显式传入；表示从 stage workdir 的失败记录生成 frame 列表。 |
 | `--frame <N>` | 无 | `stop` 使用；请求停止一个从 1 开始编号的帧。 |
 | `--frames <LIST>` | 无 | `stop` 使用；请求停止多个从 1 开始编号的帧或范围，例如 `1,5,9-12`。 |
@@ -284,6 +295,7 @@ sayukiclus go sayuki.toml
 ```bash
 sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
+sayukiclus recipe write gxtb-refine
 sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
@@ -301,6 +313,7 @@ sayukiclus recipe write xtb-preopt --print
 | Recipe | 默认输出 | 用途 |
 | --- | --- | --- |
 | `xtb-preopt` | `xtb-preopt.toml` | xTB 预优化后接 CREGEN-like `isostat` 清理。 |
+| `gxtb-refine` | `gxtb-refine.toml` | 对 CREST 选出的构象集做气相 g-xTB 精修与重排序。 |
 | `crest-sample` | `crest-sample.toml` | CREST 构象采样后接 CREGEN-like `isostat` 清理。 |
 | `orca-opt` | `orca-opt.toml` | ORCA DFT 优化后接 CREGEN-like `isostat` 清理。 |
 | `orca-sp` | `orca-sp.toml` | ORCA 高等级单点后接 CREGEN-like `isostat` 清理。 |
@@ -363,6 +376,8 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -394,15 +409,25 @@ RDKit 是 BSD-3-Clause 开源项目，但 SayukiClus 这条路径不会导入 RD
 例如 `C-N`、`N-C`、`C-*` 或 `*-O`，并且不区分左右顺序。原子过滤会匹配中心键
 触碰任一所列 1-based 原子的自动 torsion，因此可用于保留或冻结某个区域，同时
 不影响显式 `--torsion`。
-开启报告选项（`--report`）时，自动识别会写入自动转子决策
-（`auto_rotor_decisions`）小节。每一行记录中心键、元素对、接受/拒绝状态、原
-因标签，以及存在时选出的扭转角。环键（`ring-bond`）、RDKit 风格
+开启报告选项（`--report`）时，自动识别会先写入紧凑的自动转子摘要
+（`auto_rotor_summary`）小节，列出检查数、接受数、拒绝数和原因计数；随后写
+入自动转子决策（`auto_rotor_decisions`）小节，逐行记录中心键、元素对、接受/
+拒绝状态、原因标签，以及存在时选出的扭转角。环键（`ring-bond`）、RDKit 风格
 端点过滤（`rdkit-like-terminal-heavy-degree`）、RDKit 严格酰胺样排除
 （`rdkit-strict-amide-like`）、RDKit 严格叔丁基端帽排除
 （`rdkit-strict-tert-butyl-cap`）、化学酰基-杂原子键
 （`chemical-acyl-hetero-bond`）、未被包含规则选中（`not-included-bond`）和
 被原子规则排除（`excluded-atom`）这类原因标签，方便正式后端大任务前审计自
 动启发式结果。
+需要把每个已接受帧的角度选择导出为表格时，使用角度表（`--angle-table`）。
+它会写出普通制表符分隔文件（TSV），包含帧编号、尝试编号、角度签名，以及每
+个一基扭转角标签对应的一列。角度表只是审计和外部作图/复用辅助，不改变转子
+识别、碰撞过滤或重复过滤规则。
+需要把完整自动转子决策流导出为表格时，使用转子审计文件（`--rotor-audit`）。
+它会写出制表符分隔文件，记录中心键、元素对、是否接受、原因标签和存在时选出
+的扭转角，也包含被拒绝的候选中心键。比较简单模式（`simple`）、RDKit 风格模
+式（`rdkit-like`）、RDKit 严格模式（`rdkit-strict`）和化学模式（`chemical`）
+时，这比只看长报告更方便；它不改变生成行为。
 当所有自动候选都被拒绝，并且开启报告选项时，扭转生成命令（`gentor`）仍会先
 写出一个零帧诊断报告再返回错误。标准错误输出（stderr）还会按原因标签给出紧
 凑计数，通常足以判断应补充显式扭转角、改用简单转子模式（`--rotor-mode
@@ -436,7 +461,9 @@ simple`）、RDKit 风格模式（`--rotor-mode rdkit-like`）、RDKit 严格模
 | `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | 非键合原子对距离低于该值时丢弃；键合对忽略。 | 想要更干净初始结构时调大，张力体系可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选结构和已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速清理 generator 输出；若有意采样端基转动，可关闭或调松。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 碰撞过滤丢弃太多时增加。 |
-| `--report <PATH>` | 无 | 写入 seed、torsion、自动转子决策、尝试次数和接受角度。 | 正式可复现输入建议开启。 |
+| `--report <PATH>` | 无 | 写入 seed、torsion、自动转子摘要、详细自动转子决策、尝试次数和接受角度。 | 正式可复现输入建议开启。 |
+| `--angle-table <PATH>`, `--angle-table-output` | 无 | 写入已接受帧的角度表（TSV），按帧编号、尝试编号、角度签名和一基扭转角标签记录。 | 需要审计、作图或在 SayukiClus 外复用确切角度选择时使用。 |
+| `--rotor-audit <PATH>`, `--rotor-audit-output` | 无 | 写入自动转子决策表（TSV），包含被拒绝的中心键、原因标签，以及存在时选出的扭转角。 | 自动识别检查很多候选键，或需要在报告外比较不同转子模式时使用。 |
 | `--dry-run` | false | 验证和计划，不写输出。 | 检查 torsion 列表和碰撞阈值。 |
 | `-q`, `--quiet` | false | 不打印摘要。 | 批处理脚本。 |
 
@@ -454,8 +481,11 @@ simple`）、RDKit 风格模式（`--rotor-mode rdkit-like`）、RDKit 严格模
 片段自身取向和同种副本编号交换，适合只关心装配拓扑的去重。
 `--dedup-mode symmetry` 会按片段类型或标签分组每对片段副本的原子距离签名，
 忽略同种副本交换和简单原子顺序对称，但仍保留刚体片段取向差异。
+形状去重模式（`--dedup-mode shape`）使用类似的分组距离思路，但进一步按元素对
+分组。当用户希望忽略简单原子顺序和同种副本交换、但仍保留等价片段内杂原子位
+置差异时，它比对称模式更合适。它不是完整图同构或 SMARTS 匹配。
 `--fragment-label I:LABEL` 可声明片段类型等价标签；相同标签在 `fragment`、
-`centroid` 和 `symmetry` 去重模式中共享同一身份，但不改变生成和原子顺序。
+`centroid`、`symmetry` 和 `shape` 去重模式中共享同一身份，但不改变生成和原子顺序。
 `--fixed-fragment` 可固定一个片段类型的输入坐标，`--fixed-fragments` 可固定多
 个单拷贝主体片段类型；默认放置中心为固定主体原子质心，多主体时使用所有固定
 主体原子的合并质心。`--placement-center` 可显式指定
@@ -471,7 +501,8 @@ simple`）、RDKit 风格模式（`--rotor-mode rdkit-like`）、RDKit 严格模
 口袋使用不同半径范围。`--host-guest-axis` 增加第一版围绕每个选中中心的有符号投影和径向过滤；
 `--host-guest-plane-normal` / `--host-guest-plane-side` 增加第一版单侧半空间过滤。
 `--host-guest-region-label I:LABEL` 可把显式 `--host-guest-region` 标成等价结合位点；
-`--dedup-mode symmetry` 会对同标签区域中的客体使用位点局部原子距离签名。
+对称模式（`symmetry`）和形状模式（`shape`）会对同标签区域中的客体使用位点局
+部原子距离签名。
 `--host-guest-region-requirement KEY=N` 要求每个候选结构中至少有 `N` 个
 选中客体命中某个区域/位点键。`KEY` 支持 `all`、`region:1`、
 `region:pocket` 或 `site:pocket`。
@@ -488,10 +519,19 @@ simple`）、RDKit 风格模式（`--rotor-mode rdkit-like`）、RDKit 严格模
 例如同时允许 `1-2:1.8-2.2` 和 `1-2:3.8-4.2`；每个片段对实例必须落在该片段对的任一允许窗口内。
 它只是种子生成器，不做力场优化；后续仍应交给 xTB/DFT 清理。
 
-设置 `--report` 时，`genmer` 还会写出第一版主客体区域诊断：包括检查/通过计数，
-以及最近距离、质心距离、轴向投影/半径、平面侧、片段对最近距离/质心距离最小值、
-最大值和窗口的细分拒绝计数。报告和失败错误也会写出自适应尝试提示：
-当某类拒绝占主导时，提示增加尝试次数、放宽距离窗口、放宽配额，或调整去重设置。
+设置报告选项（`--report`）时，片段装配命令会先写出生成摘要
+（`generation_summary`）：请求帧数、接受帧数、尝试次数、总拒绝次数、接受率、
+各类别拒绝计数和主导拒绝类别。随后，它还会写出第一版主客体区域诊断：包括检
+查/通过计数，以及最近距离、质心距离、轴向投影/半径、平面侧、片段对最近距离
+/质心距离最小值、最大值和窗口的细分拒绝计数。报告和失败错误也会写出自适应
+尝试提示：当某类拒绝占主导时，提示增加尝试次数、放宽距离窗口、放宽配额，或
+调整去重设置。
+对于重复过滤，报告还会包含重复审计摘要（`dedup_duplicate_audit`）、按已接受帧
+分组的重复匹配汇总（`duplicate_match_summary`）和有上限的重复匹配明细
+（`duplicate_matches`）。明细行包含尝试编号（`attempt`）、已接受帧
+（`accepted_frame`）、RMS 差异（`rms_delta`）、阈值（`threshold`）、模式
+（`mode`）和指纹长度（`fingerprint_len`），用来判断候选结构是刚好低于阈值，
+还是当前指纹模式过粗导致不同装配被合并。
 如果没有任何请求帧能被接受，并且开启报告选项（`--report`），片段装配命令仍会
 先写出诊断报告再返回错误。这个报告的接受帧数为零，但会保留拒绝计数、预设/默认值
 展开结果、片段列表和自适应提示。
@@ -539,7 +579,7 @@ sayukiclus seed assemble --config genmer-host-guest.toml
 | `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | 关闭 | 主客体质心距离允许窗口；可重复传入多个粗粒度允许区域。 | 后端清理前先把客体种子限制在多个主体区域之一。 |
 | `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | 关闭 | 增加显式质心区域中心；可重复或传多个三元组。质心规则会同时使用这些中心和固定主体质心，且显式中心可在没有固定主体时使用。 | 围绕多个已知空腔、口袋或网格点生成客体。 |
 | `--host-guest-region <X,Y,Z:A-B>` | 关闭 | 增加带独立 guest 质心距离窗口的显式中心；可重复传入多个 pocket 或壳层。 | 让不同 cavity、pocket 或网格中心使用不同允许半径。 |
-| `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | 关闭 | 在 `symmetry` 去重模式中把相同标签的显式主客体区域视为等价结合位点。 | 声明多个等价口袋后对其进行去重。 |
+| `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | 关闭 | 在对称模式（`symmetry`）和形状模式（`shape`）中，把相同标签的显式主客体区域视为等价结合位点。 | 声明多个等价口袋后对其进行去重。 |
 | `--host-guest-region-requirement <KEY=N>` | 关闭 | 要求每个候选结构中至少 `N` 个 selected guest 命中 `all`、`region:<I\|LABEL>` 或 `site:<LABEL>`。 | 确保每个种子结构都占据指定 pocket 或等价 site。 |
 | `--host-guest-axis <X,Y,Z>` | 关闭 | 围绕每个 selected region center 做投影和轴半径过滤的轴向向量。 | 让 guest 沿通道、孔道轴或 binding approach 方向分布。 |
 | `--host-guest-axis-min-projection <A>` / `--host-guest-axis-max-projection <A>` | 关闭 | guest 质心沿 `--host-guest-axis` 的有符号投影范围。 | 限定 guest 在轴向前方、后方或某个轴向区段内。 |
@@ -556,8 +596,12 @@ sayukiclus seed assemble --config genmer-host-guest.toml
 | `--pair-centroid-window <I-J:A-B>`, `--pair-centroid-distance-window`, `--pair-center-window` | 关闭 | 片段类型 `I` 和 `J` 的质心距离允许窗口；可重复传入多个允许质心区域。 | 在后端清理前粗略限定多个空间区域。 |
 | `--min-distance <A>`, `--collision` | `1.2` | 片段间原子对距离低于该值时丢弃；片段内部距离忽略。 | 想要更干净初始结构时调大，紧凑团簇可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选装配与已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速去掉整体旋转/平移等价或近似重复装配；想保留更多随机种子时关闭。 |
-| `--dedup-mode <MODE>` | `distance` | 距离指纹模式：`distance` 为全局排序，`fragment` 为按片段类型对分组，`centroid` 为片段质心拓扑，`symmetry` 为副本对原子距离签名。 | 多组分团簇中，不希望不同片段类型互换时使用 `fragment`；希望忽略刚体片段取向时使用 `centroid`；希望忽略原子顺序/副本交换但保留取向差异时使用 `symmetry`。 |
-| `--fragment-label <I:LABEL>` | 关闭 | 让相同标签的片段类型在 `fragment`、`centroid` 和 `symmetry` 去重模式中按同一身份处理。 | 完整同构支持前，用于声明等价客体、位点或片段类型。 |
+| `--dedup-mode <MODE>` | `distance` | 距离指纹模式：全局距离模式（`distance`）、片段分组模式（`fragment`）、质心拓扑模式（`centroid`）、对称模式（`symmetry`）或形状模式（`shape`）。 | 多组分团簇中使用片段分组模式；希望忽略刚体片段取向时使用质心拓扑模式；希望忽略原子顺序/副本交换时使用对称模式；希望同时保留杂原子位置差异时使用形状模式。 |
+| `--dedup-quantize <A>` | 关闭 | 在重复比较前，把最终去重指纹距离按该埃步长取整；别名包括 `--dedup-quantum` 和 `--fingerprint-quantize`。 | 微小坐标噪声让近重复装配略高于去重阈值时，可先尝试 `0.01` 这类小步长；需要最大数值细节时保持关闭。 |
+| `--dedup-audit <PATH>` | 无 | 写出完整的制表符分隔重复匹配审计文件，同时让普通报告保持有上限。 | 大型严格任务需要查看每一次重复拒绝，而不只是报告里的前若干示例时使用。 |
+| `--assembly-table <PATH>` | 无 | 写出已接受装配的制表符分隔表，包含帧编号、尝试编号和原子数三列。同一个接受尝试编号也会写入每帧 XYZ 注释（`genmer_attempt=<N>`）。 | 脚本或笔记本需要已接受帧台账、但不想解析文字报告时使用。 |
+| `--rejection-audit <PATH>` | 无 | 写出每一次被拒绝装配尝试的制表符分隔表，包含拒绝类别、拒绝原因和细节列。 | 严格放置任务需要查看摘要计数背后的完整拒绝轨迹时使用。 |
+| `--fragment-label <I:LABEL>` | 关闭 | 让相同标签的片段类型在片段分组模式（`fragment`）、质心拓扑模式（`centroid`）、对称模式（`symmetry`）和形状模式（`shape`）中按同一身份处理。 | 完整同构支持前，用于声明等价客体、位点或片段类型。 |
 | `--acceptance-quota <KEY=N>` | 关闭 | 限制匹配 `all`、`fragment:<I|LABEL>`、`region:<I|LABEL>` 或 `site:<LABEL>` 的 accepted frame 数；可重复。 | 平衡多个 fragment/site 类别，避免最容易生成的一类占满所有 frame。 |
 | `--allow-partial` | 关闭 | max attempts 用尽但未达到 `--count` 时，写出非空的已接受子集。 | 大体系严格约束下先保留可用种子，而不是全部丢弃。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 高密度或多复制数装配时增加。 |
@@ -826,6 +870,7 @@ xTB preset 构造 `xtb input.xyz --opt ...`，收集 `xtbopt.xyz`，提取 Hartr
 | 选项 | 默认值 | 含义 | 建议使用场景 |
 | --- | --- | --- | --- |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB 可执行程序。 | 服务器上可设为 module wrapper 或绝对路径。 |
+| `--xtb-method <NAME>` | 无 | 选择 xTB method override；当前为 `gxtb`。 | 要求 g-xTB-enabled xTB binary；仅气相，并与 `--xtb-gfn` 和结构化溶剂设置冲突。 |
 | `--xtb-gfn <N>` | 无 | 传给 `--gfn N`。 | 常规有机构象常用 `2`；重元素可按经验选择。 |
 | `--xtb-opt-level <LEVEL>`, `--xtb-opt` | xTB 内部默认 | 传给 `--opt <LEVEL>`；不设置时 SayukiClus 不传该 flag。 | 预筛可 `loose`，正式聚类前建议 `tight`/`vtight`。 |
 | `--xtb-acc <REAL>` | xTB 内部默认 | 传给 `-a`；不设置时 SayukiClus 不传该 flag，数值越小越严格。 | SCF 噪声影响排序时收紧。 |
@@ -841,6 +886,11 @@ xTB preset 构造 `xtb input.xyz --opt ...`，收集 `xtbopt.xyz`，提取 Hartr
 | `--xtb-copy-input` | false | 传给 `--copy`。 | 把 xcontrol 复制进每个 run。 |
 | `--xtb-no-restart` | false | 传给 `--norestart`。 | 避免旧 restart 影响。 |
 | `--xtb-args <ARGS>` | 空 | 最后追加原始 xTB 参数。 | 当前未建模选项的逃生口。 |
+
+使用 `--xtb-method gxtb` 时，普通闭壳层不会传 `--uhf`，因为上游 g-xTB 把
+`--uhf 0` 也解释为 unrestricted。显式写 `--uhf 0` 则保留强制 unrestricted 的
+含义。成功收集的 XYZ comment 会记录 `method=gxtb`，resume 也要求完整命令完全
+一致。
 
 ### ORCA 选项
 
@@ -888,7 +938,9 @@ Gaussian 建议：
 
 - MP2 优化：`--gaussian-route "MP2/6-31G(d) Opt"`，通常保留 `--gaussian-chk`。
 - TDDFT 单点：route 写 TDDFT；如果需要特定激发态能量，用 `--energy-regex` 指定。
-- 优化失败：用 `sayukiclus inspect --failed` 找 frame，再看对应 `run.log`。
+- 优化失败：用 `sayukiclus failed <stage>` 找到帧编号，再用
+  `sayukiclus log <stage> <frame>` 查看后端日志；也可以继续使用低层
+  `inspect --failed`。
 
 ### MOPAC 选项
 
@@ -1003,6 +1055,8 @@ sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
 | `--crest-wall-potential <NAME>` | `logfermi` | 写入 `$wall` 的 potential 名称。 | `logfermi` 是实用默认值。 |
 | `--crest-cma` | false | 追加 `$cma`，让结构围绕原点移动/取向后再评估 wall。 | xTB wall potential 以原点为中心时很有用。 |
 | `--crest-runtype <TYPE>` | CREST 内部默认 | 可选值：`v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`；不设置时 SayukiClus 不传该 flag。 | 显式选择 CREST workflow。 |
+| `--crest-mtd-routes <N>`, `--crest-routes` | 无 | 设置 CREST MTD route 数；SayukiClus 会传 `-nmtd <N>`，并与 `--threads`/`threads_per_route` 校验。 | 需要 12 条 MTD route 这类布局时使用。 |
+| `--crest-threads-per-route <N>`, `--crest-cores-per-route`, `--crest-cpus-per-route` | 无 | 期望每条 MTD route 的线程数；与 route 数一起可推导总 `-T`，但实际线程分配仍由 CREST 内部决定。 | 例如 12 条 route、每条 8 线程，对应总 `-T 96`。 |
 | `--crest-args <ARGS>` | 空 | 最后追加原始 CREST 参数。 | 当前未建模 CREST 选项。 |
 | `--ase-python <COMMAND>` | `python3` | `--engine ase-md` 使用的 Python/shell 命令。 | virtualenv、Conda 或 MLFF 环境。 |
 | `--ase-script <PATH>` | ase-md 必填 | 用户 ASE 采样脚本，会复制到 workdir。 | MD、随机扰动、MLFF、启发式构象生成。 |
@@ -1025,6 +1079,12 @@ sayukiclus sample -i input.xyz -o sampled.xyz --engine crest
 | `--resume` | false | 复用 workdir 中已有的采样输出。 | 中断后继续。 |
 | `--keepdir` | false | 给 CREST 传 `--keepdir`。 | 调试 CREST 内部目录。 |
 | `-q`, `--quiet` | false | 不打印状态输出。 | 批处理脚本。 |
+
+`mtd_routes` 和 `threads_per_route` 也可写在 `[crest]` 里。SayukiClus 会把
+`mtd_routes` 作为 CREST `-nmtd` 传入，校验乘积、推导总 `-T`，并在命令前暴露
+`SAYUKICLUS_CREST_MTD_ROUTES`、`SAYUKICLUS_CREST_THREADS_PER_ROUTE` 和
+`SAYUKICLUS_CREST_TOTAL_THREADS`。CREST 没有独立的每条 MTD 线程数参数，所以
+`threads_per_route` 是总线程预算推导，不是严格 route 绑核。
 
 ASE-MD sample 脚本会收到：
 
@@ -1105,9 +1165,10 @@ sayukiclus workflow --source isostat -i outputs/isomers.free-energy.xyz --energy
 ## `doctor`
 
 `doctor` 检查平台、配置读取、run/input 规划、sample 规划和 backend 可执行程序。
-ASE 检查会对直接 Python 可执行文件尝试 `import ase`，并在可用时报告 ASE
-版本。RDKit（化学信息学工具包）检查也会探测可选扭转文件辅助脚本所用的
-Python 环境，但不会让 RDKit 变成 SayukiClus 的常规运行依赖。`--strict`
+默认路径只做静态检查：它会解析配置中的程序路径，但不会执行这些程序。
+`--probe-executables` 才会显式启用 version/capability 探测以及 ASE/RDKit
+import；Python 探测使用隔离模式和安全工作目录，不会导入项目目录中同名的伪造
+模块。RDKit（化学信息学工具包）仍不是 SayukiClus 的常规运行依赖。`--strict`
 会让任何失败检查返回非零退出码。
 
 多数用户应通过 `doctor --config sayuki.toml --strict` 检查单个真实任务，通过
@@ -1119,21 +1180,22 @@ Python 环境，但不会让 RDKit 变成 SayukiClus 的常规运行依赖。`--
 | `--config <PATH>` | 无 | 加载配置做规划检查。 | 上服务器前验证 `sayuki.toml`。 |
 | `--project [PATH]` | `sayuki.project.toml` | 读取项目索引，按 stage 顺序检查配置、输入、模板、workdir、前序 stage 产物连线，以及 Gaussian/ORCA 模板中的核心和内存控制。 | 跑 `project init` 生成的生产链前使用。 |
 | `--crest` | false | 额外检查 CREST。 | 跑 `sample --engine crest` 前使用。 |
-| `--ase` | false | 额外检查 ASE Python/脚本/import 可用性。 | 跑 `run --backend ase` 或 `sample --engine ase-md` 前使用。 |
+| `--ase` | false | 额外检查 ASE Python/脚本可用性；只有配合 `--probe-executables` 才探测 import。 | 跑 `run --backend ase` 或 `sample --engine ase-md` 前使用。 |
 | `--maple` | false | 额外检查 MAPLE 可执行程序。 | 在装有 MAPLE 的站点跑 `run --backend maple` 前使用。 |
-| `--rdkit` | false | 额外检查选定 Python 能否导入 RDKit，用于可选扭转文件辅助脚本。 | 跑 `examples/rdkit_gentor_torsions.py` 或其他 RDKit/SMARTS 桥接脚本前使用。 |
+| `--rdkit` | false | 额外解析可选扭转文件辅助脚本使用的 Python；只有配合 `--probe-executables` 才探测 RDKit import。 | 跑 `examples/rdkit_gentor_torsions.py` 或其他 RDKit/SMARTS 桥接脚本前使用。 |
+| `--probe-executables` | false | 执行解析到的 version/capability 探测和隔离的 ASE/RDKit import；只有显式启用后才信任并运行配置中的程序路径。 | 验证可信环境时使用；检查刚收到的任务文件时保持关闭。 |
 | `--strict` | false | 有失败检查就非零退出。 | CI 或服务器 preflight。 |
 | `--no-plan` | false | 跳过 config/input planning。 | 只检查可执行程序是否存在。 |
 | `--source <NAME>` | `run` 或 config | planning check 使用的 workflow source：`run`、`sample`、`thermo` 或 `isostat`。 | 检查 run/sample workflow；`thermo` 和 `isostat` 不需要外部 source binary plan。 |
 | `--engine <NAME>` | `crest` 或 config | source 为 `sample` 时的采样引擎：`crest` 或 `ase-md`。 | 检查采样命令和必需脚本。 |
 | `--backend <NAME>` | CLI 为 `generic`；config 可覆盖 | planning check 使用的 backend。 | 搭配各 `--*-bin` 检查 wrapper。 |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB 可执行程序。 | 检查 module wrapper。 |
-| `--orca-bin <COMMAND>` | `orca` | ORCA 可执行程序。 | 检查 ORCA 路径/版本。 |
+| `--orca-bin <COMMAND>` | `orca` | ORCA 可执行程序。 | 默认静态检查路径；配合 `--probe-executables` 检查版本。 |
 | `--gaussian-bin <COMMAND>` | `g16` | Gaussian 可执行程序。 | 检查 `g16`、`g09` 或 wrapper。 |
 | `--mopac-bin <COMMAND>` | `mopac` | MOPAC 可执行程序。 | 检查 MOPAC 路径。 |
-| `--ase-python <COMMAND>` | `python3` | ASE bridge 使用的 Python；直接 Python 可执行文件会有 `ase-import` 探测，自定义命令或非 Python wrapper 会给出警告并跳过 import 探测。 | 检查虚拟环境或 Conda 环境。 |
+| `--ase-python <COMMAND>` | `python3` | ASE bridge 使用的 Python；配合 `--probe-executables` 时，直接 Python 可执行文件会有隔离的 `ase-import` 探测，自定义命令或非 Python wrapper 会给出警告并跳过。 | 检查虚拟环境或 Conda 环境。 |
 | `--ase-script <PATH>` | 无 | planning check 使用的 ASE 脚本。 | 检查 `--backend ase` 时需要。 |
-| `--rdkit-python <COMMAND>` | `python3` | `--rdkit` 使用的 Python 可执行文件；直接 Python 会有 `rdkit-import` 探测，自定义命令或非 Python wrapper 会给出警告并跳过 import 探测。 | 指向已经安装 RDKit 的 Conda 或虚拟环境 Python。 |
+| `--rdkit-python <COMMAND>` | `python3` | `--rdkit` 使用的 Python 可执行文件；配合 `--probe-executables` 时，直接 Python 会有隔离的 `rdkit-import` 探测，自定义命令或非 Python wrapper 会给出警告并跳过。 | 指向已经安装 RDKit 的 Conda 或虚拟环境 Python。 |
 | `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel 可执行程序。 | 检查 Open Babel 路径。 |
 | `--input <PATH>` | `traj.xyz` 或 config | planning check 使用的输入。 | 指向小型测试 trajectory。 |
 | `--workdir <PATH>` | 由 source 派生 | planning check 使用的工作目录。 | 检查续跑路径或权限。 |

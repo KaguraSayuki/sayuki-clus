@@ -1,7 +1,8 @@
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::generate::RotorMode;
 use sayuki_clus::isostat::TopologyMode;
-use sayuki_clus::run::{EnergyUnit, RunBackend};
+use sayuki_clus::run::{EnergyUnit, RunBackend, RunOptions};
+use sayuki_clus::sample::SampleOptions;
 use sayuki_clus::{Result, SayukiError};
 use std::path::PathBuf;
 
@@ -44,9 +45,94 @@ pub(crate) fn load_config_arg(args: &[String]) -> Result<Option<SayukiConfig>> {
     config_path_arg(args)?.map(SayukiConfig::load).transpose()
 }
 
+// Resource config is the one layer whose section depends on the final CLI
+// backend/engine. Command parsers mark only resource-backed fields while doing
+// their ordinary single pass; these helpers apply the active resource section
+// afterward and restore explicit CLI values. This preserves config-first
+// per-setting precedence without a second raw-token scan that could mistake an
+// option value such as `--command --backend` for a real selector.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct RunResourceCliOverrides {
+    pub(crate) jobs: bool,
+    pub(crate) xtb_parallel: bool,
+    pub(crate) orca_pal: bool,
+    pub(crate) gaussian_nprocshared: bool,
+    pub(crate) scheduler_array_throttle: bool,
+    pub(crate) scheduler_time: bool,
+    pub(crate) scheduler_mem: bool,
+    pub(crate) scheduler_cpus_per_task: bool,
+}
+
+impl RunResourceCliOverrides {
+    pub(crate) fn apply(self, config: &SayukiConfig, options: &mut RunOptions) -> Result<()> {
+        let jobs = options.jobs;
+        let xtb_parallel = options.xtb_parallel;
+        let orca_pal = options.orca_pal;
+        let gaussian_nprocshared = options.gaussian_nprocshared;
+        let scheduler_array_throttle = options.scheduler_array_throttle;
+        let scheduler_time = options.scheduler_time.clone();
+        let scheduler_mem = options.scheduler_mem.clone();
+        let scheduler_cpus_per_task = options.scheduler_cpus_per_task;
+
+        config.apply_run_active_resources(options)?;
+        if self.jobs {
+            options.jobs = jobs;
+        }
+        if self.xtb_parallel {
+            options.xtb_parallel = xtb_parallel;
+        }
+        if self.orca_pal {
+            options.orca_pal = orca_pal;
+        }
+        if self.gaussian_nprocshared {
+            options.gaussian_nprocshared = gaussian_nprocshared;
+        }
+        if self.scheduler_array_throttle {
+            options.scheduler_array_throttle = scheduler_array_throttle;
+        }
+        if self.scheduler_time {
+            options.scheduler_time = scheduler_time;
+        }
+        if self.scheduler_mem {
+            options.scheduler_mem = scheduler_mem;
+        }
+        if self.scheduler_cpus_per_task {
+            options.scheduler_cpus_per_task = scheduler_cpus_per_task;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct SampleResourceCliOverrides {
+    pub(crate) threads: bool,
+}
+
+impl SampleResourceCliOverrides {
+    pub(crate) fn apply(self, config: &SayukiConfig, options: &mut SampleOptions) -> Result<()> {
+        let threads = options.threads;
+        config.apply_sample_active_resources(options)?;
+        if self.threads {
+            options.threads = threads;
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn parse_f64(raw: &str, name: &str) -> Result<f64> {
-    raw.parse::<f64>()
-        .map_err(|_| SayukiError::new(format!("{} expects a number, got {}", name, raw)))
+    let value = raw
+        .parse::<f64>()
+        .map_err(|_| SayukiError::new(format!("{} expects a number, got {}", name, raw)))?;
+    // Rust intentionally parses NaN and infinities as valid f64 values. They
+    // are never meaningful CLI settings here and can bypass ordinary range
+    // comparisons, so reject them at the shared parser boundary.
+    if !value.is_finite() {
+        return Err(SayukiError::new(format!(
+            "{} expects a finite number, got {}",
+            name, raw
+        )));
+    }
+    Ok(value)
 }
 
 pub(crate) fn parse_usize(raw: &str, name: &str) -> Result<usize> {
@@ -195,4 +281,18 @@ pub(crate) fn split_energy_keys(raw: &str) -> Vec<String> {
         .split_whitespace()
         .map(|item| item.to_string())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn floating_point_options_reject_non_finite_values() {
+        assert_eq!(parse_f64("-1.25", "--value").unwrap(), -1.25);
+        for raw in ["NaN", "inf", "-inf"] {
+            let error = parse_f64(raw, "--value").unwrap_err();
+            assert!(error.to_string().contains("finite number"));
+        }
+    }
 }

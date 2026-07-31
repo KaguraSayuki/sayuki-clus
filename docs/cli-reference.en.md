@@ -59,6 +59,8 @@ Production commands:
 | `collect` | Collect a scheduler-backed stage | stage name | stage outputs | Submitted jobs have finished and you want SayukiClus to gather results. |
 | `status` | Show project or frame job status | project/stage | terminal table | You need to see planned, queued, running, cancelled, failed, or completed stages. |
 | `stop` | Request frame cancellation | stage name plus frame list | cancel markers | A queued or running frame is stuck and should stop without resubmitting the whole stage. |
+| `failed` | List failed frames | stage name | failed-frame table | You need the retry set without reading the full status table. |
+| `log` | Read one frame log | stage name plus frame number | log path and tail | You need backend details without navigating deep work directories. |
 | `retry` | Retry failed frame jobs | stage name | appended stage output | A submitted or local run has failed frames that should be rerun. |
 | `final` | Run the standard final cleanup chain | project | final `cluster.xyz` | Gaussian thermochemistry and ORCA single points are ready for the final free-energy sorting chain. |
 
@@ -96,6 +98,8 @@ sayukiclus go crest
 sayukiclus submit gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 sayukiclus stop gaussian-optfreq --frame 12
+sayukiclus failed gaussian-optfreq
+sayukiclus log gaussian-optfreq 12
 sayukiclus final --dry-run
 sayukiclus final
 ```
@@ -115,6 +119,8 @@ sayukiclus final
 | `status gaussian-optfreq` | `stage status gaussian-optfreq` |
 | `status --no-query` | Project status overview without calling `squeue` or `qstat` |
 | `stop gaussian-optfreq --frame 12` | `stage stop gaussian-optfreq --frame 12` |
+| `failed gaussian-optfreq` | `stage failed gaussian-optfreq` |
+| `log gaussian-optfreq 12` | `stage log gaussian-optfreq 12` |
 | `retry gaussian-optfreq` | `stage retry gaussian-optfreq --failed` |
 | `final --dry-run` | `stage dry-run final` |
 | `final` | `stage run final` |
@@ -189,6 +195,8 @@ sayukiclus stage collect gaussian-optfreq
 sayukiclus stage status gaussian-optfreq
 sayukiclus stage status gaussian-optfreq --no-query
 sayukiclus stage failed gaussian-optfreq
+sayukiclus stage log gaussian-optfreq 12
+sayukiclus stage log gaussian-optfreq 12 --lines 120
 sayukiclus stage stop gaussian-optfreq --frame 12
 sayukiclus stage retry gaussian-optfreq --failed
 sayukiclus stage archive gaussian-optfreq --force
@@ -208,6 +216,7 @@ sayukiclus stage run final
 | `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. |
 | `status` | For a `workflow` stage with `source = "run"`, read `[run].workdir`, print scheduler/job/queue information, and show all frame status, including failed, cancelled, lost, running, and pending frames. |
 | `failed` | Print the same scheduler/job summary, then show only failed, cancelled, and lost frame jobs for retry planning. |
+| `log` | Print the selected frame work directory, `run.log` path, frame status, and a bounded tail of the log. It is offline and does not query Slurm/PBS. |
 | `stop`, `cancel` | Write cancellation markers for selected frames in a scheduler-backed `run` workdir. |
 | `retry --failed` | Read failed frames and add `--frames ... --append --resume`; Slurm/PBS stages resubmit those failed frames, then use `stage collect`. |
 | `clean` | Preview or remove selected frame work directories. By default it selects failed, cancelled, and lost frames and requires `--force` before deleting anything. |
@@ -225,6 +234,8 @@ Common options:
 | --- | --- | --- |
 | `-p`, `--project <PATH>` | `sayuki.project.toml` | Project index file; stages execute relative to the project file directory. |
 | `--no-query` | false | For `status` and `failed`, skip Slurm/PBS queue commands and read local status files only. |
+| `--lines <N>` | `80` | For `log`, print at most the last N lines of `run.log`. |
+| `--path-only` | false | For `log`, print only the resolved `run.log` path for piping into editors or site-specific tools. |
 | `--failed` | false | Required by `retry`; builds the frame list from failed records in the stage workdir. |
 | `--frame <N>` | none | For `stop`, request cancellation of one 1-based frame. |
 | `--frames <LIST>` | none | For `stop`, request cancellation of several 1-based frames or ranges, for example `1,5,9-12`. |
@@ -297,6 +308,7 @@ recommended review flow.
 ```bash
 sayukiclus recipe list
 sayukiclus recipe write xtb-preopt
+sayukiclus recipe write gxtb-refine
 sayukiclus recipe write crest-sample
 sayukiclus recipe write orca-opt
 sayukiclus recipe write orca-sp
@@ -314,6 +326,7 @@ Available recipes:
 | Recipe | Default output | Purpose |
 | --- | --- | --- |
 | `xtb-preopt` | `xtb-preopt.toml` | xTB preoptimization followed by CREGEN-like `isostat` cleanup. |
+| `gxtb-refine` | `gxtb-refine.toml` | Gas-phase g-xTB refinement and reranking of a CREST-selected ensemble. |
 | `crest-sample` | `crest-sample.toml` | CREST conformer sampling followed by CREGEN-like `isostat` cleanup. |
 | `orca-opt` | `orca-opt.toml` | ORCA DFT optimization followed by CREGEN-like `isostat` cleanup. |
 | `orca-sp` | `orca-sp.toml` | ORCA high-level single points followed by CREGEN-like `isostat` cleanup. |
@@ -379,6 +392,8 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -416,13 +431,25 @@ bond, such as `C-N`, `N-C`, `C-*`, or `*-O`; matching is order-insensitive.
 The atom filters match central bonds that touch any listed 1-based atom, so
 they are useful for keeping or freezing a region during auto detection without
 affecting explicit `--torsion` entries.
-When `--report` is enabled, auto detection writes an `auto_rotor_decisions`
-section. Each line records the central bond, element pair, accepted/rejected
+When `--report` is enabled, auto detection writes a compact
+`auto_rotor_summary` before the detailed `auto_rotor_decisions` section. The
+summary gives inspected, accepted, rejected, and reason-count totals; the
+detailed section then records each central bond, element pair, accepted/rejected
 state, reason label, and selected torsion when one exists. Reason labels such
 as `ring-bond`, `rdkit-like-terminal-heavy-degree`,
 `rdkit-strict-amide-like`, `rdkit-strict-tert-butyl-cap`,
 `chemical-acyl-hetero-bond`, `not-included-bond`, and `excluded-atom` make the
 automatic heuristic auditable before a large backend run.
+Use `--angle-table` when you also want a plain TSV of accepted frame indices,
+attempt numbers, angle signatures, and one column per one-based torsion label.
+That table is an audit/export helper; it does not change rotor perception,
+collision filtering, or duplicate filtering.
+Use `--rotor-audit` when you want the full automatic rotor decision stream as
+TSV. It records central bond, element pair, accepted flag, reason label, and
+selected torsion, including rejected candidates that would otherwise only
+appear in the prose report. This is useful for comparing `simple`,
+`rdkit-like`, `rdkit-strict`, and `chemical` modes without changing generation
+behavior.
 When all automatic candidates are rejected and `--report` is enabled,
 `gentor` still writes a zero-frame diagnostic report before returning an
 error. Standard error also includes a compact count by reason label, which is
@@ -459,7 +486,9 @@ prefiltering; reporting options make the result auditable.
 | `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | Reject nonbonded atom pairs closer than this distance. Bonded pairs are ignored. | Tighten for cleaner starts, loosen for strained systems. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Enable for quick generator cleanup; disable or loosen if a terminal torsion is intentionally sampled. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase when collision filtering rejects too many frames. |
-| `--report <PATH>` | none | Write a generator report with seed, torsions, auto-rotor decisions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
+| `--report <PATH>` | none | Write a generator report with seed, torsions, an auto-rotor summary, detailed auto-rotor decisions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
+| `--angle-table <PATH>`, `--angle-table-output` | none | Write a TSV angle table for accepted frames, keyed by frame, attempt, signature, and one-based torsion labels. | Use when you want to audit, plot, or reuse the exact angle choices outside SayukiClus. |
+| `--rotor-audit <PATH>`, `--rotor-audit-output` | none | Write a TSV table for automatic rotor decisions, including rejected central bonds, reason labels, and selected torsions when available. | Use when auto detection inspects many candidate bonds or when you need to compare rotor modes outside the prose report. |
 | `--dry-run` | false | Validate and plan without writing output. | Check torsion lists and collision settings. |
 | `-q`, `--quiet` | false | Suppress summary output. | Use in scripts. |
 
@@ -482,6 +511,11 @@ copy labels when only the assembly topology matters.
 `--dedup-mode symmetry` uses per-fragment-copy atom-distance signatures grouped
 by fragment type or label, so same-type copy exchange and simple atom-order
 symmetry are ignored while rigid-fragment orientation can still separate seeds.
+`--dedup-mode shape` uses the same grouped-distance idea but also groups by
+atom-element pairs. It is useful when simple atom-order and same-copy exchange
+should be ignored while heteroatom placement inside otherwise equivalent
+fragments should still produce distinct seeds. It is not full graph
+isomorphism or SMARTS matching.
 `--fixed-fragment` can keep one fragment type fixed in its input coordinates,
 while `--fixed-fragments` can keep several single-copy host fragment types
 fixed. Remaining fragments are placed around the fixed host centroid by
@@ -505,8 +539,9 @@ such as `0,0,0:1.8-2.2`, so different pockets can use different radial ranges.
 filters around each selected center, and `--host-guest-plane-normal` /
 `--host-guest-plane-side` add a first one-sided half-space filter.
 `--host-guest-region-label I:LABEL` can mark explicit `--host-guest-region`
-entries as equivalent binding sites; `--dedup-mode symmetry` then compares
-matching guests with site-local atom-distance signatures for same-label regions.
+entries as equivalent binding sites; `--dedup-mode symmetry` and
+`--dedup-mode shape` then compare matching guests with site-local
+atom-distance signatures for same-label regions.
 `--host-guest-region-requirement KEY=N` requires at least `N` selected guest
 copies in a region/site key within each generated candidate. `KEY` accepts
 `all`, `region:1`, `region:pocket`, or `site:pocket`.
@@ -526,17 +561,25 @@ each pair instance must fall in one allowed window for that fragment pair. It
 is a seed generator, not a force-field optimizer; run xTB/DFT cleanup
 afterwards.
 `--fragment-label I:LABEL` can declare fragment-type equivalence labels for
-`--dedup-mode fragment`, `--dedup-mode centroid`, and `--dedup-mode symmetry`;
-same-label types share the same dedup identity without changing atom order or
-generation.
+`--dedup-mode fragment`, `--dedup-mode centroid`, `--dedup-mode symmetry`, and
+`--dedup-mode shape`; same-label types share the same dedup identity without
+changing atom order or generation.
 
-When `--report` is set, `genmer` also writes first host/guest region
-diagnostics: checked/passed counts plus separate rejection counters for
-nearest-distance, centroid-distance, axis projection/radius, plane-side rules,
-and pair nearest/centroid min/max/window rejection reasons. Reports and failed
-attempt errors also include adaptive attempt hints such as increasing attempts,
-loosening distance windows, relaxing quotas, or changing deduplication settings
-when one rejection source dominates.
+When `--report` is set, `genmer` first writes `generation_summary`: requested
+frames, accepted frames, attempts, total rejections, acceptance rate,
+per-category rejection counts, and dominant rejection categories. It then writes
+the detailed host/guest region diagnostics: checked/passed counts plus separate
+rejection counters for nearest-distance, centroid-distance, axis
+projection/radius, plane-side rules, and pair nearest/centroid min/max/window
+rejection reasons. Reports and failed attempt errors also include adaptive
+attempt hints such as increasing attempts, loosening distance windows, relaxing
+quotas, or changing deduplication settings when one rejection source dominates.
+For duplicate filtering, reports include `dedup_duplicate_audit`, a
+`duplicate_match_summary` grouped by matched accepted frame, and a bounded
+`duplicate_matches` table. Rows show `attempt`, `accepted_frame`, `rms_delta`,
+`threshold`, `mode`, and `fingerprint_len`, so users can see whether candidates
+are narrowly under the threshold or are collapsing because the selected
+fingerprint mode is too coarse.
 If no requested frames can be accepted and `--report` is set, `genmer` still
 writes a diagnostic report before returning an error. The report has zero
 accepted frames but preserves the rejection counters, preset/default expansion,
@@ -587,7 +630,7 @@ same assembly; reporting options preserve diagnostics for later review.
 | `--host-guest-centroid-window <A-B>`, `--host-guest-centroid-distance-window` | off | Allowed host/guest centroid-distance window; repeat for multiple coarse allowed regions. | Seed guests into several coarse host regions while leaving atom-contact cleanup to later stages. |
 | `--host-guest-center <X,Y,Z>`, `--host-guest-region-center` | off | Add an explicit centroid region center; repeat or pass multiple triples. Centroid rules use these plus fixed-host centroids, and explicit centers can be used without fixed hosts. | Seed guest fragments around several known cavity, pocket, or grid points. |
 | `--host-guest-region <X,Y,Z:A-B>` | off | Add a center-specific guest-centroid distance window; repeat for multiple pockets or shells. | Give different cavity, pocket, or grid centers different allowed radial ranges. |
-| `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | off | Treat same-label explicit host/guest regions as equivalent binding sites in `symmetry` dedup mode. | Deduplicate equivalent pockets after declaring several region centers. |
+| `--host-guest-region-label <I:LABEL>`, `--binding-site-label` | off | Treat same-label explicit host/guest regions as equivalent binding sites in `symmetry` and `shape` dedup modes. | Deduplicate equivalent pockets after declaring several region centers. |
 | `--host-guest-region-requirement <KEY=N>` | off | Require at least `N` selected guest copies in `all`, `region:<I\|LABEL>`, or `site:<LABEL>` for each generated candidate. | Ensure a pocket or equivalent site is occupied inside every seed structure. |
 | `--host-guest-axis <X,Y,Z>` | off | Axis vector used with projection and radial filters around each selected region center. | Keep guests along a channel, pore axis, or binding approach direction. |
 | `--host-guest-axis-min-projection <A>` / `--host-guest-axis-max-projection <A>` | off | Signed guest-centroid projection bounds along `--host-guest-axis`. | Keep guests in front of, behind, or within a segment along an axis. |
@@ -604,8 +647,12 @@ same assembly; reporting options preserve diagnostics for later review.
 | `--pair-centroid-window <I-J:A-B>`, `--pair-centroid-distance-window`, `--pair-center-window` | off | Pair-specific fragment-centroid allowed window for fragment types `I` and `J`; repeat for multiple allowed centroid regions. | Approximate several coarse spatial regions before backend cleanup. |
 | `--min-distance <A>`, `--collision` | `1.2` | Reject inter-fragment atom pairs closer than this distance. Intra-fragment contacts are ignored. | Tighten for cleaner starts; loosen for compact clusters. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Remove equivalent or near-duplicate random assemblies quickly; disable it when you want more raw random seeds. |
-| `--dedup-mode <MODE>` | `distance` | Distance-fingerprint mode: `distance` for global sorting, `fragment` for fragment-type-pair grouping, `centroid` for fragment-centroid topology, or `symmetry` for copy-pair atom-distance signatures. | Use `fragment` for multi-component clusters, `centroid` when rigid-fragment orientation should not create a distinct seed, and `symmetry` when atom order/copy exchange should be ignored but orientation should still matter. |
-| `--fragment-label <I:LABEL>` | off | Treat same-label fragment types as equivalent in `fragment`, `centroid`, and `symmetry` dedup modes. | Use for user-declared equivalent guests, sites, or fragment types before full isomorphism support. |
+| `--dedup-mode <MODE>` | `distance` | Distance-fingerprint mode: `distance` for global sorting, `fragment` for fragment-type-pair grouping, `centroid` for fragment-centroid topology, `symmetry` for copy-pair atom-distance signatures, or `shape` for element-aware grouped-distance signatures. | Use `fragment` for multi-component clusters, `centroid` when rigid-fragment orientation should not create a distinct seed, `symmetry` when atom order/copy exchange should be ignored, and `shape` when heteroatom placement should still distinguish assemblies. |
+| `--dedup-quantize <A>` | off | Round the final dedup fingerprint distances to this Angstrom step before duplicate comparison; aliases include `--dedup-quantum` and `--fingerprint-quantize`. | Use a small value such as `0.01` when tiny coordinate noise keeps near-identical assemblies just outside `--dedup-thresh`; leave off for maximum numerical detail. |
+| `--dedup-audit <PATH>` | none | Write a full TSV duplicate-match audit while keeping the human report bounded. | Use for large strict jobs where you need every duplicate rejection, not just the first report examples. |
+| `--assembly-table <PATH>` | none | Write a TSV table of accepted assembly frames with frame, attempt, and atom-count columns. The same accepted attempt is written in each XYZ comment as `genmer_attempt=<N>`. | Use when scripts or notebooks need the accepted-frame ledger without parsing the prose report. |
+| `--rejection-audit <PATH>` | none | Write a TSV table of every rejected assembly attempt with category, reason, and detail columns. | Use when strict placement jobs need the complete rejection trail behind the summary counters. |
+| `--fragment-label <I:LABEL>` | off | Treat same-label fragment types as equivalent in `fragment`, `centroid`, `symmetry`, and `shape` dedup modes. | Use for user-declared equivalent guests, sites, or fragment types before full isomorphism support. |
 | `--acceptance-quota <KEY=N>` | off | Limit accepted frames matching `all`, `fragment:<I|LABEL>`, `region:<I|LABEL>`, or `site:<LABEL>`; repeat for multiple quotas. | Balance several fragment/site classes instead of letting the first easy class fill all requested frames. |
 | `--allow-partial` | off | Write the non-empty accepted subset when max attempts end before `--count` is reached. | Recover usable strict-constraint seeds for large systems instead of discarding them. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase for dense or many-copy assemblies. |
@@ -894,6 +941,7 @@ temporarily testing GFN levels, parallelism, or convergence controls.
 | Option | Default | Meaning | Suggested use |
 | --- | --- | --- | --- |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB executable. | Set to a module path or wrapper script on servers. |
+| `--xtb-method <NAME>` | none | Select the xTB method override; currently `gxtb`. | Requires a g-xTB-enabled xTB binary; gas phase only and conflicts with `--xtb-gfn` and structured solvent settings. |
 | `--xtb-gfn <N>` | none | Pass `--gfn N`. | Use `2` for typical organic conformers, `1` when appropriate for heavier systems. |
 | `--xtb-opt-level <LEVEL>`, `--xtb-opt` | xTB internal default | Pass `--opt <LEVEL>`. SayukiClus omits this flag when unset. | Use `tight`/`vtight` before final clustering; `loose` for prefilters. |
 | `--xtb-acc <REAL>` | xTB internal default | Pass `-a`. SayukiClus omits this flag when unset. Lower is tighter. | Tighten if SCF noise affects ranking. |
@@ -909,6 +957,11 @@ temporarily testing GFN levels, parallelism, or convergence controls.
 | `--xtb-copy-input` | false | Pass `--copy`. | Copy xcontrol into each xTB run. |
 | `--xtb-no-restart` | false | Pass `--norestart`. | Avoid stale restart behavior. |
 | `--xtb-args <ARGS>` | empty | Append raw xTB arguments last. | Escape hatch for options not modeled yet. |
+
+For `--xtb-method gxtb`, normal closed shells omit `--uhf` because upstream
+g-xTB interprets even `--uhf 0` as unrestricted. Explicit `--uhf 0` preserves
+that upstream force-unrestricted behavior. Successful XYZ comments record
+`method=gxtb`; resume reuse also requires an exact command match.
 
 ### ORCA Options
 
@@ -960,8 +1013,9 @@ Suggested Gaussian scenarios:
 - TDDFT single point: use a TD route and set `--energy-regex` if you need a
   specific excited-state value rather than the SayukiClus Gaussian adapter's
   built-in total-energy patterns.
-- Failed optimizations: inspect `frame_*/run.log`; frames with `Error
-  termination` are failed and can be reviewed with `inspect --failed`.
+- Failed optimizations: use `sayukiclus log <stage> <frame>` for the backend
+  log; frames with `Error termination` are failed and can be reviewed with
+  `failed <stage>` or `inspect --failed`.
 
 ### MOPAC Options
 
@@ -1083,6 +1137,8 @@ temporary sampling controls.
 | `--crest-wall-potential <NAME>` | `logfermi` | Potential name written in `$wall`. | `logfermi` is the practical default for confinement. |
 | `--crest-cma` | false | Add `$cma` so the structure is shifted/aligned around the origin before wall evaluation. | Helpful because xTB wall potentials are origin-centered. |
 | `--crest-runtype <TYPE>` | CREST internal default | Accepted values: `v3`, `v4`, `nci`, `entropy`, `screen`, `mdopt`. SayukiClus omits this flag when unset. | Select the CREST workflow explicitly. |
+| `--crest-mtd-routes <N>`, `--crest-routes` | none | Set the CREST MTD route count; SayukiClus passes this as `-nmtd <N>` and validates it against `--threads`/`threads_per_route`. | Use for layouts such as 12 MTD routes. |
+| `--crest-threads-per-route <N>`, `--crest-cores-per-route`, `--crest-cpus-per-route` | none | Intended thread count per MTD route; with the route count it can derive total `-T`, but CREST still owns internal thread distribution. | For example, 12 routes x 8 threads gives total `-T 96`. |
 | `--crest-args <ARGS>` | empty | Append raw CREST args last. | Use for CREST options not modeled yet. |
 | `--ase-python <COMMAND>` | `python3` | Python/shell command for `--engine ase-md`. | Use a virtualenv or MLFF environment. |
 | `--ase-script <PATH>` | required for `ase-md` | User ASE sampling script copied into the workdir. | Generate conformers with MD, random distortions, MLFF, or custom heuristics. |
@@ -1105,6 +1161,14 @@ temporary sampling controls.
 | `--resume` | false | Reuse existing collected sample output in `--workdir`. | Continue after interrupted sampling. |
 | `--keepdir` | false | Pass `--keepdir` to CREST. | Keep CREST internal directories for debugging. |
 | `-q`, `--quiet` | false | Suppress status output. | Use in scripts. |
+
+`mtd_routes` and `threads_per_route` can also be set under `[crest]`.
+SayukiClus passes `mtd_routes` as CREST `-nmtd`, validates the product,
+derives the total `-T` when needed, and prefixes the command with
+`SAYUKICLUS_CREST_MTD_ROUTES`, `SAYUKICLUS_CREST_THREADS_PER_ROUTE`, and
+`SAYUKICLUS_CREST_TOTAL_THREADS`. CREST has no separate per-MTD thread flag, so
+`threads_per_route` is a total-budget derivation rather than strict route
+binding.
 
 ASE-MD sample scripts receive:
 
@@ -1188,11 +1252,12 @@ It is deliberately offline: it reads `manifest.json` and per-frame
 ## `doctor`
 
 `doctor` checks platform, config loading, input planning, sample planning, and
-backend binary availability. ASE checks also try `import ase` for direct Python
-executables and report the imported ASE version when available. RDKit checks
-similarly probe the optional torsion-file helper environment without making
-RDKit a normal SayukiClus runtime dependency. With `--strict`, any failed check
-returns a nonzero exit status.
+backend binary availability. Its default path is static: it resolves configured
+programs but does not execute them. `--probe-executables` explicitly opts into
+version/capability probes and ASE/RDKit imports; Python probes use isolated mode
+and a safe working directory so project-local shadow modules are not imported.
+RDKit remains optional rather than a normal SayukiClus runtime dependency.
+With `--strict`, any failed check returns a nonzero exit status.
 
 Most users should use `doctor --config sayuki.toml --strict` for one real task,
 `doctor --project --strict` for project-level stage links, and
@@ -1203,21 +1268,22 @@ Most users should use `doctor --config sayuki.toml --strict` for one real task,
 | `--config <PATH>` | none | Load config for planning checks. | Validate `sayuki.toml` before a run. |
 | `--project [PATH]` | `sayuki.project.toml` | Load a project index and check stage configs, inputs, templates, workdirs, links to earlier stage outputs, and Gaussian/ORCA core-memory controls in templates. | Use before running a `project init` production chain. |
 | `--crest` | false | Also check CREST availability. | Use before `sample --engine crest`. |
-| `--ase` | false | Also check ASE Python/script/import availability. | Use before `run --backend ase` or `sample --engine ase-md`. |
+| `--ase` | false | Also check ASE Python/script availability; importability is tested only with `--probe-executables`. | Use before `run --backend ase` or `sample --engine ase-md`. |
 | `--maple` | false | Also check MAPLE executable availability. | Use before `run --backend maple` on a site where MAPLE is installed. |
-| `--rdkit` | false | Also check whether the selected Python can import RDKit for optional torsion-file helpers. | Use before running `examples/rdkit_gentor_torsions.py` or another RDKit/SMARTS bridge. |
+| `--rdkit` | false | Also resolve the selected Python for optional torsion-file helpers; importability is tested only with `--probe-executables`. | Use before running `examples/rdkit_gentor_torsions.py` or another RDKit/SMARTS bridge. |
+| `--probe-executables` | false | Execute resolved version/capability probes and isolated ASE/RDKit imports. Configured program paths are trusted and run only after this explicit opt-in. | Use when validating an environment you trust; omit for routine inspection of a newly received task. |
 | `--strict` | false | Exit nonzero if any check fails. | Use in CI or server preflight scripts. |
 | `--no-plan` | false | Skip config/input planning checks. | Check binary availability without requiring input files. |
 | `--source <NAME>` | `run` or config | Workflow source for planning checks: `run`, `sample`, `thermo`, or `isostat`. | Check run/sample workflows; `thermo` and `isostat` have no external source binary plan. |
 | `--engine <NAME>` | `crest` or config | Sample engine when source is `sample`: `crest` or `ase-md`. | Check sampling commands and required scripts. |
 | `--backend <NAME>` | CLI: `generic`; config may override | Backend preset for planning checks. | Use with backend-specific `--*-bin` options. |
 | `--xtb-bin <COMMAND>` | `xtb` | xTB executable for checks. | Verify module wrappers. |
-| `--orca-bin <COMMAND>` | `orca` | ORCA executable for checks. | Verify ORCA path/version. |
+| `--orca-bin <COMMAND>` | `orca` | ORCA executable for checks. | Verify its path statically, or its version with `--probe-executables`. |
 | `--gaussian-bin <COMMAND>` | `g16` | Gaussian executable for checks. | Verify `g16`, `g09`, or wrapper availability. |
 | `--mopac-bin <COMMAND>` | `mopac` | MOPAC executable for checks. | Verify MOPAC path. |
-| `--ase-python <COMMAND>` | `python3` | Python command for ASE bridge checks. Direct Python executables get an `ase-import` probe; custom command strings or non-Python wrappers warn and skip that probe. | Verify virtualenv or Conda environment. |
+| `--ase-python <COMMAND>` | `python3` | Python command for ASE bridge checks. With `--probe-executables`, direct Python executables get an isolated `ase-import` probe; custom command strings or non-Python wrappers warn and skip it. | Verify virtualenv or Conda environment. |
 | `--ase-script <PATH>` | none | ASE script used for planning checks. | Required when checking `--backend ase`. |
-| `--rdkit-python <COMMAND>` | `python3` | Python executable used by `--rdkit`. Direct Python executables get an `rdkit-import` probe; custom command strings or non-Python wrappers warn and skip that probe. | Point at the Conda/virtualenv Python that has RDKit installed. |
+| `--rdkit-python <COMMAND>` | `python3` | Python executable used by `--rdkit`. With `--probe-executables`, direct Python executables get an isolated `rdkit-import` probe; custom command strings or non-Python wrappers warn and skip it. | Point at the Conda/virtualenv Python that has RDKit installed. |
 | `--obabel-bin <COMMAND>`, `--openbabel-bin` | `obabel` | Open Babel executable for checks. | Verify Open Babel path. |
 | `--input <PATH>` | `traj.xyz` or config | Input used for planning checks. | Point at a small test trajectory. |
 | `--workdir <PATH>` | source-derived | Work root used for planning checks. | Check resume paths or permissions. |

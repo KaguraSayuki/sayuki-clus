@@ -42,6 +42,36 @@ impl SayukiConfig {
         if let Some(value) = self.path("gentor", &["report", "report_output", "report_path"])? {
             options.report_path = Some(value);
         }
+        if let Some(value) = self.path(
+            "gentor",
+            &[
+                "angle_table",
+                "angle_table_output",
+                "angle_table_path",
+                "angles_output",
+                "angles_path",
+            ],
+        )? {
+            options.angle_table_path = Some(value);
+        }
+        // `rotor_audit` is the preferred user-facing key; the longer aliases
+        // are kept because generator output knobs have historically used both
+        // noun-first (`angle_table_output`) and path-suffixed forms. Treating
+        // them as one sink keeps TOML compatibility without creating parallel
+        // behavior for the underlying rotor perception code.
+        if let Some(value) = self.path(
+            "gentor",
+            &[
+                "rotor_audit",
+                "rotor_audit_output",
+                "rotor_audit_path",
+                "auto_rotor_audit",
+                "auto_rotor_audit_output",
+                "auto_rotor_audit_path",
+            ],
+        )? {
+            options.rotor_audit_path = Some(value);
+        }
         if let Some(values) = self.string_list("gentor", &["torsion", "torsions"])? {
             let mut torsions = Vec::new();
             for value in values {
@@ -214,6 +244,45 @@ impl SayukiConfig {
         if let Some(value) = self.path("genmer", &["report", "report_output", "report_path"])? {
             options.report_path = Some(value);
         }
+        if let Some(value) = self.path(
+            "genmer",
+            &[
+                "dedup_audit",
+                "dedup_audit_output",
+                "dedup_audit_path",
+                "duplicate_audit",
+                "duplicate_audit_output",
+                "duplicate_audit_path",
+            ],
+        )? {
+            options.dedup_audit_path = Some(value);
+        }
+        if let Some(value) = self.path(
+            "genmer",
+            &[
+                "assembly_table",
+                "assembly_table_output",
+                "assembly_table_path",
+                "accepted_table",
+                "accepted_table_output",
+                "accepted_table_path",
+            ],
+        )? {
+            options.assembly_table_path = Some(value);
+        }
+        if let Some(value) = self.path(
+            "genmer",
+            &[
+                "rejection_audit",
+                "rejection_audit_output",
+                "rejection_audit_path",
+                "reject_audit",
+                "reject_audit_output",
+                "reject_audit_path",
+            ],
+        )? {
+            options.rejection_audit_path = Some(value);
+        }
         if let Some(fragment_paths) =
             self.string_list("genmer", &["fragments", "fragment", "frag"])?
         {
@@ -294,6 +363,17 @@ impl SayukiConfig {
         }
         if let Some(value) = self.string("genmer", &["dedup_mode", "dedup", "dedup_perception"])? {
             options.dedup_mode = GenmerDedupMode::parse(&value)?;
+        }
+        if let Some(value) = self.f64(
+            "genmer",
+            &[
+                "dedup_quantize",
+                "dedup_quantum",
+                "fingerprint_quantize",
+                "fingerprint_quantum",
+            ],
+        )? {
+            options.dedup_quantize = Some(value);
         }
         if let Some(values) = self.string_list(
             "genmer",

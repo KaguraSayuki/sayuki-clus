@@ -11,6 +11,23 @@ use crate::{Result, SayukiError};
 // remain in run/backend modules.
 impl SayukiConfig {
     pub fn apply_run(&self, options: &mut RunOptions) -> Result<()> {
+        self.apply_run_config(options, true)
+    }
+
+    // CLI commands use a two-stage application: ordinary and backend-native
+    // config first, then their one normal CLI parse, then active resources.
+    // Delaying only resources lets the normal parser determine the final
+    // backend without scanning raw argument tokens or weakening config-first
+    // precedence for any other setting.
+    pub fn apply_run_without_resources(&self, options: &mut RunOptions) -> Result<()> {
+        self.apply_run_config(options, false)
+    }
+
+    pub fn apply_run_active_resources(&self, options: &mut RunOptions) -> Result<()> {
+        resources::apply_to_run(self, options)
+    }
+
+    fn apply_run_config(&self, options: &mut RunOptions, include_resources: bool) -> Result<()> {
         if let Some(value) = self.path("run", &["input", "input_path"])? {
             options.input_path = value;
         }
@@ -69,8 +86,10 @@ impl SayukiConfig {
             options.uhf = Some(value);
         }
 
-        resources::apply_to_run(self, options)?;
         self.apply_scheduler(options)?;
+        if include_resources {
+            resources::apply_to_run(self, options)?;
+        }
         self.apply_xtb(options)?;
         self.apply_orca(options)?;
         self.apply_gaussian(options)?;
@@ -140,6 +159,9 @@ impl SayukiConfig {
         }
         if let Some(value) = self.string("xtb", &["args", "xtb_args"])? {
             options.xtb_args = value;
+        }
+        if let Some(value) = self.string("xtb", &["method", "model"])? {
+            options.xtb_method = Some(value);
         }
         if let Some(value) = self.string("xtb", &["gfn"])? {
             options.xtb_gfn = Some(value);

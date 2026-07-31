@@ -1,4 +1,6 @@
-use crate::xyz::{parse_float, read_xyz, write_xyz, Frame, DEFAULT_ENERGY_KEYS};
+use crate::xyz::{
+    parse_float, read_xyz, validate_finite_coordinates, write_xyz, Frame, DEFAULT_ENERGY_KEYS,
+};
 use crate::{Result, SayukiError};
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -1460,14 +1462,30 @@ fn require_energies(frames: &[Frame]) -> Result<()> {
         .map(|frame| frame.source_index.to_string())
         .take(8)
         .collect::<Vec<_>>();
-    if missing.is_empty() {
-        Ok(())
-    } else {
-        Err(SayukiError::new(format!(
+    if !missing.is_empty() {
+        return Err(SayukiError::new(format!(
             "isostat requires energies in all frames; missing frame(s): {}",
             missing.join(", ")
-        )))
+        )));
     }
+
+    let non_finite = frames
+        .iter()
+        .filter(|frame| {
+            frame
+                .energy_hartree
+                .is_some_and(|energy| !energy.is_finite())
+        })
+        .map(|frame| frame.source_index.to_string())
+        .take(8)
+        .collect::<Vec<_>>();
+    if !non_finite.is_empty() {
+        return Err(SayukiError::new(format!(
+            "isostat requires finite energies in all frames; non-finite frame(s): {}",
+            non_finite.join(", ")
+        )));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1608,19 +1626,20 @@ fn topology_signature(frame: &Frame, scale: f64) -> TopologySignature {
 }
 
 pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<IsostatResult> {
-    if options.geom_threshold <= 0.0 {
+    if !options.geom_threshold.is_finite() || options.geom_threshold <= 0.0 {
         return Err(SayukiError::new("geometry threshold must be positive"));
     }
-    if options.energy_threshold_kcal <= 0.0 {
+    if !options.energy_threshold_kcal.is_finite() || options.energy_threshold_kcal <= 0.0 {
         return Err(SayukiError::new("energy threshold must be positive"));
     }
-    if matches!(options.energy_window_kcal, Some(value) if value < 0.0) {
+    if matches!(options.energy_window_kcal, Some(value) if !value.is_finite() || value < 0.0) {
         return Err(SayukiError::new("energy window must be non-negative"));
     }
-    if matches!(options.rmsd_threshold_angstrom, Some(value) if value <= 0.0) {
+    if matches!(options.rmsd_threshold_angstrom, Some(value) if !value.is_finite() || value <= 0.0)
+    {
         return Err(SayukiError::new("RMSD threshold must be positive"));
     }
-    if matches!(options.rotational_threshold, Some(value) if value <= 0.0) {
+    if matches!(options.rotational_threshold, Some(value) if !value.is_finite() || value <= 0.0) {
         return Err(SayukiError::new("rotational threshold must be positive"));
     }
     if matches!(options.boltzmann_threshold, Some(value) if !(0.0..=1.0).contains(&value)) {
@@ -1628,13 +1647,13 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
             "Boltzmann threshold must be between 0 and 1",
         ));
     }
-    if options.temperature <= 0.0 {
+    if !options.temperature.is_finite() || options.temperature <= 0.0 {
         return Err(SayukiError::new("temperature must be positive"));
     }
     if matches!(options.top, Some(0)) {
         return Err(SayukiError::new("--top must be a positive integer"));
     }
-    if options.topology_scale <= 0.0 {
+    if !options.topology_scale.is_finite() || options.topology_scale <= 0.0 {
         return Err(SayukiError::new("topology scale must be positive"));
     }
     if (options.pca || options.dihedral_pca.is_some()) && options.pca_components == 0 {
@@ -1647,6 +1666,14 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     }
 
     require_energies(frames)?;
+    for frame in frames {
+        validate_finite_coordinates(frame)?;
+    }
+    if options.topology_mode == TopologyMode::Filter {
+        if let Some(reference) = &options.topology_reference {
+            validate_finite_coordinates(reference)?;
+        }
+    }
     let subrmsd_atoms = validate_subrmsd_atoms(frames, options.subrmsd_atoms.as_deref())?;
     let mut ordered = frames.to_vec();
     ordered.sort_by(|a, b| {
@@ -2774,6 +2801,25 @@ mod tests {
         };
         let err = cluster_frames(&sample_frames(), &options).unwrap_err();
         assert!(err.to_string().contains("Boltzmann"));
+    }
+
+    #[test]
+    fn rejects_non_finite_options_energies_and_coordinates() {
+        let options = IsostatOptions {
+            geom_threshold: f64::NAN,
+            ..IsostatOptions::default()
+        };
+        assert!(cluster_frames(&sample_frames(), &options).is_err());
+
+        let mut frames = sample_frames();
+        frames[0].energy_hartree = Some(f64::INFINITY);
+        let error = cluster_frames(&frames, &IsostatOptions::default()).unwrap_err();
+        assert!(error.to_string().contains("finite energies"));
+
+        let mut frames = sample_frames();
+        frames[0].atoms[0].x = f64::NAN;
+        let error = cluster_frames(&frames, &IsostatOptions::default()).unwrap_err();
+        assert!(error.to_string().contains("non-finite coordinate"));
     }
 
     #[test]

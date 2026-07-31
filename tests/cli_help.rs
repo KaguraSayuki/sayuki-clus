@@ -15,6 +15,8 @@ fn cli_top_help_points_to_config_first_flow() {
     assert!(stdout.contains("sayukiclus plan crest"));
     assert!(stdout.contains("PRODUCTION COMMANDS"));
     assert!(stdout.contains("seed      Generate initial traj.xyz"));
+    assert!(stdout.contains("failed    Show failed/cancelled/lost frames"));
+    assert!(stdout.contains("log       Show the path and tail"));
     assert!(stdout.contains("DEVELOPMENT AND TEST COMMANDS"));
     assert!(stdout.contains("BUILDING BLOCKS"));
 }
@@ -90,5 +92,6 @@ fn cli_run_help_is_compact_but_help_all_keeps_backend_options() {
     assert!(full.status.success());
     let stdout = String::from_utf8_lossy(&full.stdout);
     assert!(stdout.contains("--xtb-bin"));
+    assert!(stdout.contains("--xtb-method gxtb"));
     assert!(stdout.contains("OPEN BABEL PRESET OPTIONS"));
 }

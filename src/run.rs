@@ -5,34 +5,39 @@ mod manifest;
 mod scheduler;
 mod scheduler_query;
 mod scheduler_state;
+mod state_json;
 
 use crate::coordinates::read_coordinate_frames;
 use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
 use backend::{
     backend_input_files, backend_log_failure, finalize_backend_result, frame_spin_state,
-    render_command, resolve_run_options,
+    render_command, resolve_run_options, validate_result_xyz_path,
 };
 use manifest::write_frame_status;
 use regex::Regex;
 use scheduler_state::{
     collect_summary_from_runs, parse_scheduler_job_id, write_scheduler_state, SchedulerState,
 };
+use state_json::{json_escape, json_unescape};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+
 pub use backend::RunBackend;
 pub use cleanup::{
     cleanup_run_workdirs, default_cleanup_statuses, parse_cleanup_status_list, RunCleanupAction,
     RunCleanupEntry, RunCleanupOptions, RunCleanupReport, RunCleanupStatus,
 };
-pub use inspect::{inspect_run, inspect_table, is_failed_status, RunInspectSummary};
+pub use inspect::{inspect_run, inspect_table, is_failed_status, status_label, RunInspectSummary};
 pub use manifest::{write_manifest, FrameRun};
 use scheduler::{backend_parallelism, effective_cpus_per_task, omp_threads_for_backend};
 pub use scheduler::{
@@ -184,6 +189,7 @@ pub struct RunOptions {
     pub xtb_bin: String,
     pub xtb_setup: String,
     pub xtb_args: String,
+    pub xtb_method: Option<String>,
     pub xtb_gfn: Option<String>,
     pub xtb_opt_level: Option<String>,
     pub xtb_acc: Option<String>,
@@ -256,6 +262,25 @@ pub struct RunOptions {
     pub uhf: Option<i32>,
 }
 
+impl RunOptions {
+    /// Returns whether the xTB adapter was explicitly switched to g-xTB.
+    ///
+    /// Keep the alias normalization here because config loading, doctor
+    /// probing, worker provenance, and command construction all need to agree
+    /// on the method before the private backend adapter validates it.
+    pub fn uses_gxtb(&self) -> bool {
+        self.xtb_method
+            .as_deref()
+            .map(|value| {
+                matches!(
+                    value.trim().to_ascii_lowercase().replace('_', "-").as_str(),
+                    "gxtb" | "g-xtb"
+                )
+            })
+            .unwrap_or(false)
+    }
+}
+
 impl Default for RunOptions {
     fn default() -> Self {
         Self {
@@ -292,6 +317,7 @@ impl Default for RunOptions {
             xtb_bin: "xtb".to_string(),
             xtb_setup: String::new(),
             xtb_args: String::new(),
+            xtb_method: None,
             xtb_gfn: None,
             xtb_opt_level: None,
             xtb_acc: None,
@@ -376,10 +402,270 @@ struct FrameJobOutput {
 const WORKER_SPEC_NAME: &str = "worker.json";
 const CANCEL_FILE_NAME: &str = "cancel";
 const HEARTBEAT_FILE_NAME: &str = "heartbeat.json";
+const MAX_WORKER_SPEC_BYTES: u64 = 1024 * 1024;
+const MAX_RUN_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 pub const PENDING_STATUS: i32 = -100;
 pub const RUNNING_STATUS: i32 = -101;
 pub const CANCELLED_STATUS: i32 = 130;
 pub const LOST_STATUS: i32 = 124;
+
+fn ensure_private_directory(path: &Path) -> Result<()> {
+    let existed = path.exists();
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(path)?;
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(SayukiError::new(format!(
+            "refusing run directory {} because it is not a real directory",
+            path.display()
+        )));
+    }
+    #[cfg(unix)]
+    {
+        if existed && metadata.mode() & 0o022 != 0 {
+            return Err(SayukiError::new(format!(
+                "refusing group/other-writable run directory {} (mode {:04o}); use chmod go-w before retrying",
+                path.display(),
+                metadata.mode() & 0o7777
+            )));
+        }
+        if !existed {
+            let mut permissions = metadata.permissions();
+            permissions.set_mode(0o700);
+            fs::set_permissions(path, permissions)?;
+        }
+    }
+    Ok(())
+}
+
+fn set_private_file_permissions(path: &Path) -> Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(SayukiError::new(format!(
+            "refusing run state path {} because it is not a regular file",
+            path.display()
+        )));
+    }
+    #[cfg(unix)]
+    {
+        let mut permissions = metadata.permissions();
+        permissions.set_mode(0o600);
+        fs::set_permissions(path, permissions)?;
+    }
+    Ok(())
+}
+
+fn write_private_file_atomic(path: &Path, contents: &[u8]) -> Result<()> {
+    let parent = path.parent().ok_or_else(|| {
+        SayukiError::new(format!(
+            "run state path {} has no parent directory",
+            path.display()
+        ))
+    })?;
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| SayukiError::new("run state filename is not valid UTF-8"))?;
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary = parent.join(format!(".{name}.tmp-{}-{nonce}", std::process::id()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let write_result = (|| -> std::io::Result<()> {
+        let mut file = options.open(&temporary)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+        fs::rename(&temporary, path)
+    })();
+    if write_result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    write_result?;
+    set_private_file_permissions(path)
+}
+
+#[cfg(unix)]
+fn validate_unix_state_metadata(path: &Path, metadata: &fs::Metadata) -> Result<()> {
+    if metadata.mode() & 0o022 != 0 {
+        return Err(SayukiError::new(format!(
+            "refusing group/other-writable scheduler state {} (mode {:04o})",
+            path.display(),
+            metadata.mode() & 0o7777
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn validate_unix_state_metadata(_path: &Path, _metadata: &fs::Metadata) -> Result<()> {
+    Ok(())
+}
+
+fn read_protected_state_file(path: &Path, max_bytes: u64) -> Result<String> {
+    let before = fs::symlink_metadata(path)?;
+    if before.file_type().is_symlink() || !before.is_file() {
+        return Err(SayukiError::new(format!(
+            "refusing scheduler state {} because it is not a regular file",
+            path.display()
+        )));
+    }
+    validate_unix_state_metadata(path, &before)?;
+    if before.len() > max_bytes {
+        return Err(SayukiError::new(format!(
+            "scheduler state {} exceeds the {} byte safety limit",
+            path.display(),
+            max_bytes
+        )));
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| SayukiError::new("scheduler state path has no parent directory"))?;
+    let parent_metadata = fs::symlink_metadata(parent)?;
+    if parent_metadata.file_type().is_symlink() || !parent_metadata.is_dir() {
+        return Err(SayukiError::new(format!(
+            "refusing scheduler state {} because its parent is not a real directory",
+            path.display()
+        )));
+    }
+    validate_unix_state_metadata(parent, &parent_metadata)?;
+
+    let file = OpenOptions::new().read(true).open(path)?;
+    let opened = file.metadata()?;
+    #[cfg(unix)]
+    {
+        if before.dev() != opened.dev() || before.ino() != opened.ino() {
+            return Err(SayukiError::new(format!(
+                "scheduler state {} changed while it was being opened",
+                path.display()
+            )));
+        }
+        if before.uid() != opened.uid() || opened.uid() != parent_metadata.uid() {
+            return Err(SayukiError::new(format!(
+                "scheduler state {} is not owned by its frame/run directory owner",
+                path.display()
+            )));
+        }
+    }
+    validate_unix_state_metadata(path, &opened)?;
+    let mut text = String::new();
+    file.take(max_bytes + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > max_bytes {
+        return Err(SayukiError::new(format!(
+            "scheduler state {} exceeds the {} byte safety limit",
+            path.display(),
+            max_bytes
+        )));
+    }
+    Ok(text)
+}
+
+#[cfg(unix)]
+fn prove_current_process_owns_directory(path: &Path, expected_uid: u32) -> Result<()> {
+    // Rust exposes file ownership but not the effective uid. A create-new
+    // probe inside an already mode-checked directory proves that this process
+    // is its owner without platform FFI; workers need write access to their
+    // run directories anyway for logs and status records.
+    let probe = path.join(format!(
+        ".sayukiclus-owner-check-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true).mode(0o600);
+    let file = options.open(&probe).map_err(|error| {
+        SayukiError::new(format!(
+            "cannot prove ownership of scheduler directory {}: {}",
+            path.display(),
+            error
+        ))
+    })?;
+    let probe_metadata = file.metadata()?;
+    drop(file);
+    let remove_result = fs::remove_file(&probe);
+    if probe_metadata.uid() != expected_uid {
+        let _ = remove_result;
+        return Err(SayukiError::new(format!(
+            "scheduler directory {} is not owned by the current process user",
+            path.display()
+        )));
+    }
+    remove_result?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn prove_current_process_owns_directory(_path: &Path, _expected_uid: u32) -> Result<()> {
+    Ok(())
+}
+
+fn validate_worker_root(root: &Path) -> Result<PathBuf> {
+    let metadata = fs::symlink_metadata(root)?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(SayukiError::new(format!(
+            "refusing worker root {} because it is not a real directory",
+            root.display()
+        )));
+    }
+    validate_unix_state_metadata(root, &metadata)?;
+    let canonical = fs::canonicalize(root)?;
+    #[cfg(unix)]
+    prove_current_process_owns_directory(&canonical, metadata.uid())?;
+    Ok(canonical)
+}
+
+fn validate_worker_frame_dir(frame_dir: &Path) -> Result<PathBuf> {
+    let frame_metadata = fs::symlink_metadata(frame_dir)?;
+    if frame_metadata.file_type().is_symlink() || !frame_metadata.is_dir() {
+        return Err(SayukiError::new(format!(
+            "refusing worker directory {} because it is not a real directory",
+            frame_dir.display()
+        )));
+    }
+    validate_unix_state_metadata(frame_dir, &frame_metadata)?;
+    let root = frame_dir
+        .parent()
+        .ok_or_else(|| SayukiError::new("worker frame directory has no run root"))?;
+    let root_metadata = fs::symlink_metadata(root)?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        return Err(SayukiError::new(format!(
+            "refusing worker root {} because it is not a real directory",
+            root.display()
+        )));
+    }
+    validate_unix_state_metadata(root, &root_metadata)?;
+    #[cfg(unix)]
+    if root_metadata.uid() != frame_metadata.uid() {
+        return Err(SayukiError::new(format!(
+            "worker directory {} and run root {} have different owners",
+            frame_dir.display(),
+            root.display()
+        )));
+    }
+
+    let canonical_root = fs::canonicalize(root)?;
+    let canonical_frame = fs::canonicalize(frame_dir)?;
+    if canonical_frame.parent() != Some(canonical_root.as_path()) {
+        return Err(SayukiError::new(format!(
+            "worker directory {} is not a direct child of run root {}",
+            canonical_frame.display(),
+            canonical_root.display()
+        )));
+    }
+
+    #[cfg(unix)]
+    prove_current_process_owns_directory(&canonical_frame, frame_metadata.uid())?;
+    Ok(canonical_frame)
+}
 
 #[derive(Clone, Debug)]
 struct WorkerSpec {
@@ -389,6 +675,7 @@ struct WorkerSpec {
     energy_regex: Option<String>,
     energy_unit: EnergyUnit,
     backend: RunBackend,
+    xtb_method: Option<String>,
     mopac_input: String,
     maple_input: String,
     maple_task: String,
@@ -399,38 +686,13 @@ struct WorkerSpec {
     uhf: i32,
 }
 
-fn json_escape(raw: &str) -> String {
-    raw.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-fn json_unescape(raw: &str) -> String {
-    let mut out = String::new();
-    let mut chars = raw.chars();
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            out.push(ch);
-            continue;
-        }
-        match chars.next() {
-            Some('\\') => out.push('\\'),
-            Some('"') => out.push('"'),
-            Some('n') => out.push('\n'),
-            Some('r') => out.push('\r'),
-            Some('t') => out.push('\t'),
-            Some(other) => out.push(other),
-            None => out.push('\\'),
-        }
-    }
-    out
-}
-
 fn json_string_field(text: &str, key: &str) -> Result<Option<String>> {
     let pattern = format!(r#""{}"\s*:\s*"((?:\\.|[^"\\])*)""#, regex::escape(key));
     let re = Regex::new(&pattern)?;
-    Ok(re
-        .captures(text)
+    re.captures(text)
         .and_then(|caps| caps.get(1))
-        .map(|matched| json_unescape(matched.as_str())))
+        .map(|matched| json_unescape(matched.as_str()))
+        .transpose()
 }
 
 fn json_usize_field(text: &str, key: &str) -> Result<Option<usize>> {
@@ -458,14 +720,16 @@ fn spec_json_string(value: Option<&str>) -> String {
 }
 
 fn write_worker_spec(path: impl AsRef<Path>, spec: &WorkerSpec) -> Result<()> {
+    let path = path.as_ref();
     let out = format!(
-        "{{\n  \"index\":{},\n  \"command\":\"{}\",\n  \"result_xyz\":\"{}\",\n  \"energy_regex\":{},\n  \"energy_unit\":\"{}\",\n  \"backend\":\"{}\",\n  \"mopac_input\":\"{}\",\n  \"maple_input\":\"{}\",\n  \"maple_task\":\"{}\",\n  \"cpus_per_task\":{},\n  \"omp_threads\":{},\n  \"charge\":{},\n  \"multiplicity\":{},\n  \"uhf\":{}\n}}\n",
+        "{{\n  \"index\":{},\n  \"command\":\"{}\",\n  \"result_xyz\":\"{}\",\n  \"energy_regex\":{},\n  \"energy_unit\":\"{}\",\n  \"backend\":\"{}\",\n  \"xtb_method\":{},\n  \"mopac_input\":\"{}\",\n  \"maple_input\":\"{}\",\n  \"maple_task\":\"{}\",\n  \"cpus_per_task\":{},\n  \"omp_threads\":{},\n  \"charge\":{},\n  \"multiplicity\":{},\n  \"uhf\":{}\n}}\n",
         spec.index,
         json_escape(&spec.command),
         json_escape(&spec.result_xyz),
         spec_json_string(spec.energy_regex.as_deref()),
         spec.energy_unit.as_str(),
         spec.backend.as_str(),
+        spec_json_string(spec.xtb_method.as_deref()),
         json_escape(&spec.mopac_input),
         json_escape(&spec.maple_input),
         json_escape(&spec.maple_task),
@@ -477,13 +741,12 @@ fn write_worker_spec(path: impl AsRef<Path>, spec: &WorkerSpec) -> Result<()> {
         spec.multiplicity,
         spec.uhf
     );
-    fs::write(path, out)?;
-    Ok(())
+    write_private_file_atomic(path, out.as_bytes())
 }
 
 fn read_worker_spec(path: impl AsRef<Path>) -> Result<WorkerSpec> {
     let path = path.as_ref();
-    let text = fs::read_to_string(path)?;
+    let text = read_protected_state_file(path, MAX_WORKER_SPEC_BYTES)?;
     let index = json_usize_field(&text, "index")?
         .ok_or_else(|| SayukiError::new(format!("{} missing index", path.display())))?;
     let command = json_string_field(&text, "command")?
@@ -499,6 +762,7 @@ fn read_worker_spec(path: impl AsRef<Path>) -> Result<WorkerSpec> {
         &json_string_field(&text, "backend")?
             .ok_or_else(|| SayukiError::new(format!("{} missing backend", path.display())))?,
     )?;
+    let xtb_method = json_string_field(&text, "xtb_method")?;
     let mopac_input =
         json_string_field(&text, "mopac_input")?.unwrap_or_else(|| "mopac.mop".into());
     let maple_input =
@@ -516,6 +780,7 @@ fn read_worker_spec(path: impl AsRef<Path>) -> Result<WorkerSpec> {
         energy_regex,
         energy_unit,
         backend,
+        xtb_method,
         mopac_input,
         maple_input,
         maple_task,
@@ -527,6 +792,58 @@ fn read_worker_spec(path: impl AsRef<Path>) -> Result<WorkerSpec> {
     })
 }
 
+fn validate_worker_spec_binding(frame_dir: &Path, spec: &WorkerSpec) -> Result<()> {
+    validate_result_xyz_path(&spec.result_xyz)?;
+    let expected_name = format!("frame_{:06}", spec.index);
+    if frame_dir.file_name().and_then(|name| name.to_str()) != Some(expected_name.as_str()) {
+        return Err(SayukiError::new(format!(
+            "{} claims frame {}, but the directory is not named {}",
+            frame_dir.join(WORKER_SPEC_NAME).display(),
+            spec.index,
+            expected_name
+        )));
+    }
+
+    let root = frame_dir
+        .parent()
+        .ok_or_else(|| SayukiError::new("worker frame directory has no run root"))?;
+    let manifest_path = root.join("manifest.json");
+    let manifest_text = read_protected_state_file(&manifest_path, MAX_RUN_MANIFEST_BYTES)?;
+    let mut bound_run = None;
+    for line in manifest_text
+        .lines()
+        .filter(|line| line.contains("\"index\""))
+    {
+        if let Some(run) = manifest::parse_frame_run_json(line)? {
+            if run.index == spec.index {
+                bound_run = Some(run);
+                break;
+            }
+        }
+    }
+    let run = bound_run.ok_or_else(|| {
+        SayukiError::new(format!(
+            "{} has no entry binding frame {}",
+            manifest_path.display(),
+            spec.index
+        ))
+    })?;
+    let expected_result = run.workdir.join(&spec.result_xyz);
+    if run.command != spec.command
+        || run.result_xyz.as_ref() != Some(&expected_result)
+        || run.charge != spec.charge
+        || run.multiplicity != spec.multiplicity
+        || run.uhf != spec.uhf
+    {
+        return Err(SayukiError::new(format!(
+            "{} does not match the protected manifest entry for frame {}; re-prepare the scheduler stage",
+            frame_dir.join(WORKER_SPEC_NAME).display(),
+            spec.index
+        )));
+    }
+    Ok(())
+}
+
 impl WorkerSpec {
     fn to_options(&self) -> RunOptions {
         RunOptions {
@@ -535,6 +852,7 @@ impl WorkerSpec {
             energy_regex: self.energy_regex.clone(),
             energy_unit: self.energy_unit,
             backend: self.backend.clone(),
+            xtb_method: self.xtb_method.clone(),
             mopac_input: self.mopac_input.clone(),
             maple_input: self.maple_input.clone(),
             maple_task: self.maple_task.clone(),
@@ -788,6 +1106,7 @@ fn apply_log_energy_with_unit(
     log_text: &str,
     regex: Option<&Regex>,
     unit: EnergyUnit,
+    method: Option<&str>,
 ) {
     let Some(regex) = regex else {
         return;
@@ -809,16 +1128,29 @@ fn apply_log_energy_with_unit(
     } else {
         source_frame.to_string()
     };
+    let method = method
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| format!(" method={}", value))
+        .unwrap_or_default();
     if previous_comment.is_empty() {
-        frame.comment = format!("E={:.12} source_frame={}", energy_hartree, source_frame);
+        frame.comment = format!(
+            "E={:.12} source_frame={}{}",
+            energy_hartree, source_frame, method
+        );
     } else {
         frame.comment = format!(
-            "E={:.12} source_frame={} original_comment='{}'",
+            "E={:.12} source_frame={}{} original_comment='{}'",
             energy_hartree,
             source_frame,
+            method,
             previous_comment.replace('\'', "\\'")
         );
     }
+}
+
+fn energy_method_label(options: &RunOptions) -> Option<&'static str> {
+    (options.backend == RunBackend::Xtb && options.uses_gxtb()).then_some("gxtb")
 }
 
 #[derive(Clone, Debug)]
@@ -863,6 +1195,19 @@ fn selected_frames(options: &RunOptions, frames: Vec<Frame>) -> Result<Vec<Selec
         .collect())
 }
 
+fn write_private_manifest(path: &Path, runs: &[FrameRun]) -> Result<()> {
+    if let Ok(metadata) = fs::symlink_metadata(path) {
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err(SayukiError::new(format!(
+                "refusing manifest path {} because it is not a regular file",
+                path.display()
+            )));
+        }
+    }
+    write_manifest(path, runs)?;
+    set_private_file_permissions(path)
+}
+
 fn merge_manifest_runs(path: impl AsRef<Path>, runs: &[FrameRun]) -> Result<()> {
     let path = path.as_ref();
     let mut merged = BTreeMap::new();
@@ -874,15 +1219,15 @@ fn merge_manifest_runs(path: impl AsRef<Path>, runs: &[FrameRun]) -> Result<()> 
     for run in runs {
         merged.insert(run.index, run.clone());
     }
-    write_manifest(path, &merged.into_values().collect::<Vec<_>>())
+    write_private_manifest(path, &merged.into_values().collect::<Vec<_>>())
 }
 
 fn write_run_manifest(root: &Path, options: &RunOptions, runs: &[FrameRun]) -> Result<()> {
     let path = root.join("manifest.json");
     if options.frame_indices.is_some() || options.append {
-        merge_manifest_runs(path, runs)
+        merge_manifest_runs(&path, runs)
     } else {
-        write_manifest(path, runs)
+        write_private_manifest(&path, runs)
     }
 }
 
@@ -906,11 +1251,18 @@ fn read_result_frame(result_path: &Path, input_frame: &Frame) -> Result<Frame> {
     Ok(result_frame)
 }
 
-fn can_reuse(status_path: &Path, result_path: &Path) -> bool {
-    result_path.exists()
-        && fs::read_to_string(status_path)
-            .map(|text| text.contains("\"status\":0"))
-            .unwrap_or(false)
+fn can_reuse(status_path: &Path, result_path: &Path, expected_command: &str) -> bool {
+    if !result_path.exists() {
+        return false;
+    }
+    // Resume is allowed only when the exact rendered command still matches.
+    // This prevents completed GFN frames from being silently mixed with a new
+    // g-xTB stage (and protects the same invariant for every other backend).
+    fs::read_to_string(status_path)
+        .ok()
+        .and_then(|text| manifest::parse_frame_run_json(&text).ok().flatten())
+        .map(|run| run.status == 0 && run.command == expected_command)
+        .unwrap_or(false)
 }
 
 fn plan_frame(root: &Path, options: &RunOptions, index: usize, frame: &Frame) -> FramePlan {
@@ -973,13 +1325,13 @@ fn prepare_frame_inputs(
     frame: &Frame,
 ) -> Result<(FramePlan, PathBuf)> {
     let frame_dir = root.join(format!("frame_{:06}", index));
-    fs::create_dir_all(&frame_dir)?;
+    ensure_private_directory(&frame_dir)?;
     write_plain_xyz(frame_dir.join("input.xyz"), std::slice::from_ref(frame))?;
     let spin = frame_spin_state(options, frame);
     for (relative_path, contents) in backend_input_files(options, spin, frame)? {
         let input_path = frame_dir.join(relative_path);
         if let Some(parent) = input_path.parent() {
-            fs::create_dir_all(parent)?;
+            ensure_private_directory(parent)?;
         }
         fs::write(input_path, contents)?;
     }
@@ -995,7 +1347,7 @@ fn process_frame(
     frame: Frame,
 ) -> Result<FrameJobOutput> {
     let frame_dir = root.join(format!("frame_{:06}", index));
-    fs::create_dir_all(&frame_dir)?;
+    ensure_private_directory(&frame_dir)?;
 
     let spin = frame_spin_state(options, &frame);
     let command = render_command(
@@ -1008,7 +1360,7 @@ fn process_frame(
     let result_path = frame_dir.join(&options.result_xyz);
     let status_path = frame_dir.join("status.json");
 
-    if options.resume && can_reuse(&status_path, &result_path) {
+    if options.resume && can_reuse(&status_path, &result_path, &command) {
         let mut result_frame = read_result_frame(&result_path, &frame)?;
         if let Ok(log_text) = fs::read_to_string(frame_dir.join("run.log")) {
             apply_log_energy_with_unit(
@@ -1016,6 +1368,7 @@ fn process_frame(
                 &log_text,
                 energy_regex,
                 options.energy_unit,
+                energy_method_label(options),
             );
         }
         let run = FrameRun {
@@ -1029,6 +1382,11 @@ fn process_frame(
             multiplicity: spin.multiplicity,
             uhf: spin.uhf,
         };
+        // Resume leaves chemistry artifacts untouched, but reuse is still the
+        // latest operational state. Persist that marker because `inspect`
+        // deliberately lets per-frame status override the batch manifest; a
+        // stale `reused=false` record would otherwise hide a successful reuse.
+        write_frame_status(&status_path, &run)?;
         return Ok(FrameJobOutput {
             run,
             frame: Some(result_frame),
@@ -1096,6 +1454,7 @@ fn process_frame(
         &log_text,
         energy_regex,
         options.energy_unit,
+        energy_method_label(options),
     );
 
     Ok(FrameJobOutput {
@@ -1114,11 +1473,7 @@ fn run_frames_sequential(
     let mut outputs = Vec::with_capacity(frames.len());
     for selected in frames {
         let output = process_frame(root, options, energy_regex, selected.index, selected.frame)?;
-        let has_error = output.error.is_some();
         outputs.push(output);
-        if has_error {
-            break;
-        }
     }
     Ok(outputs)
 }
@@ -1219,6 +1574,7 @@ fn worker_spec_from_plan(plan: &FramePlan, options: &RunOptions) -> Result<Worke
         energy_regex: options.energy_regex.clone(),
         energy_unit: options.energy_unit,
         backend: options.backend.clone(),
+        xtb_method: options.xtb_method.clone(),
         mopac_input: options.mopac_input.clone(),
         maple_input: options.maple_input.clone(),
         maple_task: options.maple_task.clone(),
@@ -1235,7 +1591,7 @@ fn prepare_scheduler_run(
     options: &RunOptions,
     frames: Vec<SelectedFrame>,
 ) -> Result<RunBatchResult> {
-    fs::create_dir_all(root)?;
+    ensure_private_directory(root)?;
     let mut runs = Vec::with_capacity(frames.len());
     for selected in &frames {
         let (plan, frame_dir) =
@@ -1416,6 +1772,7 @@ fn collect_scheduler_outputs(
                 &log_text,
                 energy_regex.as_ref(),
                 worker_options.energy_unit,
+                energy_method_label(&worker_options),
             );
             run.result_xyz = Some(result_path);
             write_frame_status(&status_path, &run)?;
@@ -1457,14 +1814,24 @@ fn collect_scheduler_outputs(
         .collect::<Vec<_>>();
     write_run_manifest(root, options, &runs)?;
     write_scheduler_collect_state(root, options, &runs)?;
-    if let Some(error) = outputs.iter().find_map(|output| output.error.as_ref()) {
-        return Err(SayukiError::new(error.clone()));
-    }
+    let first_error = outputs
+        .iter()
+        .find_map(|output| output.error.as_ref())
+        .cloned();
     let collected = outputs
         .into_iter()
         .filter_map(|output| output.frame)
         .collect::<Vec<_>>();
-    write_run_output(&options.output_path, collected, options.append)?;
+    // Scheduler collection is a recovery boundary: successful frames remain
+    // useful even when another task is failed, pending, or lost. Persist them
+    // before reporting the first incomplete frame, but leave an existing
+    // output untouched when nothing was collectable.
+    if !collected.is_empty() {
+        write_run_output(&options.output_path, collected, options.append)?;
+    }
+    if let Some(error) = first_error {
+        return Err(SayukiError::new(error));
+    }
     Ok(RunBatchResult {
         runs,
         mode: RunBatchMode::SchedulerCollected,
@@ -1476,8 +1843,9 @@ fn collect_scheduler_outputs(
 }
 
 fn run_worker_inner(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
-    let frame_dir = frame_dir.as_ref();
+    let frame_dir = validate_worker_frame_dir(frame_dir.as_ref())?;
     let spec = read_worker_spec(frame_dir.join(WORKER_SPEC_NAME))?;
+    validate_worker_spec_binding(&frame_dir, &spec)?;
     let options = spec.to_options();
     let mut frames = read_xyz(frame_dir.join("input.xyz"), None)?;
     let frame = frames.remove(0);
@@ -1485,7 +1853,7 @@ fn run_worker_inner(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
     let log_path = frame_dir.join("run.log");
     let (mut status, log_text) = run_shell_command(
         &spec.command,
-        frame_dir,
+        &frame_dir,
         &worker_thread_env(&spec),
         spec.index,
         &log_path,
@@ -1499,12 +1867,12 @@ fn run_worker_inner(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
         status = 1;
     }
     if status == 0 {
-        finalize_backend_result(&options, frame_dir, &result_path, &frame, &log_text)?;
+        finalize_backend_result(&options, &frame_dir, &result_path, &frame, &log_text)?;
     }
 
     let run = FrameRun {
         index: spec.index,
-        workdir: frame_dir.to_path_buf(),
+        workdir: frame_dir.clone(),
         command: spec.command,
         status,
         result_xyz: result_path.exists().then_some(result_path),
@@ -1544,7 +1912,7 @@ fn prepared_frame_dirs(root: &Path) -> Result<Vec<PathBuf>> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let path = entry.path();
-        if !path.is_dir() || !path.join(WORKER_SPEC_NAME).exists() {
+        if !entry.file_type()?.is_dir() || !path.join(WORKER_SPEC_NAME).exists() {
             continue;
         }
         let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
@@ -1580,15 +1948,271 @@ fn pool_worker_count_from_env() -> usize {
         .unwrap_or(1)
 }
 
+fn pool_usize_env(name: &str) -> Option<usize> {
+    std::env::var(name)
+        .ok()
+        .and_then(|raw| raw.trim().parse::<usize>().ok())
+        .filter(|value| *value > 0)
+}
+
+fn pool_bind_enabled() -> bool {
+    matches!(
+        std::env::var("SAYUKICLUS_POOL_BIND")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
+        "split" | "core" | "cores" | "affinity"
+    )
+}
+
+fn parse_cpu_list(raw: &str) -> Vec<usize> {
+    let mut cpus = Vec::new();
+    for token in raw
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+    {
+        if let Some((start, end)) = token.split_once('-') {
+            let Ok(start) = start.trim().parse::<usize>() else {
+                continue;
+            };
+            let Ok(end) = end.trim().parse::<usize>() else {
+                continue;
+            };
+            if start <= end {
+                cpus.extend(start..=end);
+            }
+        } else if let Ok(cpu) = token.parse::<usize>() {
+            cpus.push(cpu);
+        }
+    }
+    cpus.sort_unstable();
+    cpus.dedup();
+    cpus
+}
+
+fn format_cpu_list(cpus: &[usize]) -> String {
+    if cpus.is_empty() {
+        return String::new();
+    }
+    let mut sorted = cpus.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut parts = Vec::new();
+    let mut start = sorted[0];
+    let mut end = sorted[0];
+    for value in sorted.into_iter().skip(1) {
+        if value == end + 1 {
+            end = value;
+            continue;
+        }
+        if start == end {
+            parts.push(start.to_string());
+        } else {
+            parts.push(format!("{}-{}", start, end));
+        }
+        start = value;
+        end = value;
+    }
+    if start == end {
+        parts.push(start.to_string());
+    } else {
+        parts.push(format!("{}-{}", start, end));
+    }
+    parts.join(",")
+}
+
+fn allowed_cpus_from_status_text(text: &str) -> Option<Vec<usize>> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("Cpus_allowed_list:"))
+        .map(|raw| parse_cpu_list(raw.trim()))
+        .filter(|cpus| !cpus.is_empty())
+}
+
+fn current_allowed_cpus() -> Option<Vec<usize>> {
+    if let Ok(raw) = std::env::var("SAYUKICLUS_POOL_ALLOWED_CPUS") {
+        let cpus = parse_cpu_list(&raw);
+        if !cpus.is_empty() {
+            return Some(cpus);
+        }
+    }
+    fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|text| allowed_cpus_from_status_text(&text))
+}
+
+fn split_pool_cpus(
+    allowed: &[usize],
+    worker_count: usize,
+    cpus_per_worker: usize,
+    total_scheduler_cpus: usize,
+) -> Vec<Vec<usize>> {
+    if worker_count == 0 || allowed.is_empty() {
+        return Vec::new();
+    }
+    let mut allowed = allowed.to_vec();
+    allowed.sort_unstable();
+    allowed.dedup();
+    let cpus_per_worker = cpus_per_worker.max(1);
+    let total_scheduler_cpus = total_scheduler_cpus.max(worker_count * cpus_per_worker);
+    if total_scheduler_cpus > 0 && allowed.len().is_multiple_of(total_scheduler_cpus) {
+        let sibling_blocks = allowed.len() / total_scheduler_cpus;
+        let mut chunks = Vec::with_capacity(worker_count);
+        for worker in 0..worker_count {
+            let start = worker * cpus_per_worker;
+            let end = start + cpus_per_worker;
+            if end > total_scheduler_cpus {
+                break;
+            }
+            let mut chunk = Vec::with_capacity(cpus_per_worker * sibling_blocks);
+            for block in 0..sibling_blocks {
+                let offset = block * total_scheduler_cpus;
+                chunk.extend_from_slice(&allowed[offset + start..offset + end]);
+            }
+            chunk.sort_unstable();
+            chunks.push(chunk);
+        }
+        if chunks.len() == worker_count {
+            return chunks;
+        }
+    }
+
+    let chunk_size = (allowed.len() / worker_count).max(1);
+    (0..worker_count)
+        .map(|worker| {
+            let start = worker * chunk_size;
+            let end = if worker + 1 == worker_count {
+                allowed.len()
+            } else {
+                ((worker + 1) * chunk_size).min(allowed.len())
+            };
+            allowed.get(start..end).unwrap_or(&[]).to_vec()
+        })
+        .collect()
+}
+
+fn pool_worker_cpu_lists(
+    worker_count: usize,
+    first_frame_dir: &Path,
+) -> Result<Option<Vec<String>>> {
+    if !pool_bind_enabled() {
+        return Ok(None);
+    }
+    let cpus_per_worker = if let Some(cpus) = pool_usize_env("SAYUKICLUS_CPUS_PER_TASK") {
+        cpus
+    } else {
+        let first_frame_dir = validate_worker_frame_dir(first_frame_dir)?;
+        let spec = read_worker_spec(first_frame_dir.join(WORKER_SPEC_NAME))?;
+        validate_worker_spec_binding(&first_frame_dir, &spec)?;
+        spec.cpus_per_task.max(1)
+    };
+    let total_scheduler_cpus =
+        pool_usize_env("SAYUKICLUS_POOL_TOTAL_CPUS").unwrap_or(worker_count * cpus_per_worker);
+    let Some(allowed) = current_allowed_cpus() else {
+        return Err(SayukiError::new(
+            "SAYUKICLUS_POOL_BIND=split needs /proc/self/status or SAYUKICLUS_POOL_ALLOWED_CPUS",
+        ));
+    };
+    let chunks = split_pool_cpus(
+        &allowed,
+        worker_count,
+        cpus_per_worker,
+        total_scheduler_cpus,
+    );
+    if chunks.iter().any(|chunk| chunk.is_empty()) {
+        return Err(SayukiError::new(
+            "could not split scheduler CPU affinity among pool workers",
+        ));
+    }
+    Ok(Some(
+        chunks
+            .into_iter()
+            .map(|chunk| format_cpu_list(&chunk))
+            .collect(),
+    ))
+}
+
+fn ensure_taskset_available() -> Result<()> {
+    let available = Command::new("taskset")
+        .arg("--help")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if !available {
+        return Err(SayukiError::new(
+            "SAYUKICLUS_POOL_BIND=split requires the Linux taskset command",
+        ));
+    }
+    Ok(())
+}
+
+fn frame_run_from_worker_status(frame_dir: &Path, status: i32) -> Result<FrameRun> {
+    let frame_dir = validate_worker_frame_dir(frame_dir)?;
+    let spec = read_worker_spec(frame_dir.join(WORKER_SPEC_NAME))?;
+    validate_worker_spec_binding(&frame_dir, &spec)?;
+    let result_path = frame_dir.join(&spec.result_xyz);
+    Ok(FrameRun {
+        index: spec.index,
+        workdir: frame_dir,
+        command: spec.command,
+        status,
+        result_xyz: result_path.exists().then_some(result_path),
+        reused: false,
+        charge: spec.charge,
+        multiplicity: spec.multiplicity,
+        uhf: spec.uhf,
+    })
+}
+
+fn run_worker_with_affinity(frame_dir: &Path, cpu_list: &str) -> Result<FrameRun> {
+    let exe = std::env::current_exe()?;
+    let status = Command::new("taskset")
+        .arg("-c")
+        .arg(cpu_list)
+        .arg(exe)
+        .arg("run-worker")
+        .arg("--frame-dir")
+        .arg(frame_dir)
+        .status()?;
+    let status_path = frame_dir.join("status.json");
+    if let Ok(text) = fs::read_to_string(&status_path) {
+        if let Some(run) = manifest::parse_frame_run_json(&text)? {
+            return Ok(run);
+        }
+    }
+    let code = status.code().unwrap_or(1);
+    let run = frame_run_from_worker_status(frame_dir, code)?;
+    append_log(
+        &frame_dir.join("run.log"),
+        &format!(
+            "SayukiClus: pool taskset launcher exited with status {} for CPU list {}.\n",
+            code, cpu_list
+        ),
+    )?;
+    write_frame_status(status_path, &run)?;
+    Ok(run)
+}
+
+fn run_pool_frame(frame_dir: &Path, cpu_list: Option<&str>) -> Result<FrameRun> {
+    if let Some(cpu_list) = cpu_list {
+        run_worker_with_affinity(frame_dir, cpu_list)
+    } else {
+        run_worker_inner(frame_dir)
+    }
+}
+
 pub fn run_pool(root: impl AsRef<Path>) -> Result<Vec<FrameRun>> {
-    let root = root.as_ref().to_path_buf();
+    let root = validate_worker_root(root.as_ref())?;
     let frame_dirs = prepared_frame_dirs(&root)?
         .into_iter()
         .filter(|frame_dir| should_pool_run_frame(frame_dir))
         .collect::<Vec<_>>();
     if frame_dirs.is_empty() {
         let runs = manifest::scan_status_files(&root)?;
-        write_manifest(root.join("manifest.json"), &runs)?;
+        write_private_manifest(&root.join("manifest.json"), &runs)?;
         return Ok(runs);
     }
 
@@ -1599,10 +2223,17 @@ pub fn run_pool(root: impl AsRef<Path>) -> Result<Vec<FrameRun>> {
     // budget through the worker spec; the pool only controls how many such
     // budgets are active inside the already allocated cgroup/cpuset.
     let worker_count = pool_worker_count_from_env().min(frame_dirs.len()).max(1);
+    let cpu_lists = pool_worker_cpu_lists(worker_count, &frame_dirs[0])?;
+    if cpu_lists.is_some() {
+        ensure_taskset_available()?;
+    }
     let queue = Arc::new(Mutex::new(VecDeque::from(frame_dirs)));
     let mut handles = Vec::with_capacity(worker_count);
-    for _ in 0..worker_count {
+    for worker_index in 0..worker_count {
         let queue = Arc::clone(&queue);
+        let cpu_list = cpu_lists
+            .as_ref()
+            .and_then(|items| items.get(worker_index).cloned());
         handles.push(thread::spawn(move || {
             let mut runs = Vec::new();
             loop {
@@ -1610,7 +2241,7 @@ pub fn run_pool(root: impl AsRef<Path>) -> Result<Vec<FrameRun>> {
                 let Some(frame_dir) = next else {
                     break;
                 };
-                match run_worker_inner(&frame_dir) {
+                match run_pool_frame(&frame_dir, cpu_list.as_deref()) {
                     Ok(run) => runs.push(run),
                     Err(_) => {
                         if let Ok(text) = fs::read_to_string(frame_dir.join("status.json")) {
@@ -1637,7 +2268,7 @@ pub fn run_pool(root: impl AsRef<Path>) -> Result<Vec<FrameRun>> {
     scanned.extend(runs);
     scanned.sort_by_key(|run| run.index);
     scanned.dedup_by_key(|run| run.index);
-    write_manifest(root.join("manifest.json"), &scanned)?;
+    write_private_manifest(&root.join("manifest.json"), &scanned)?;
     Ok(scanned)
 }
 
@@ -1645,7 +2276,7 @@ pub fn request_frame_cancellation(
     root: impl AsRef<Path>,
     frame_indices: &[usize],
 ) -> Result<Vec<PathBuf>> {
-    let root = root.as_ref();
+    let root = validate_worker_root(root.as_ref())?;
     if frame_indices.is_empty() {
         return Err(SayukiError::new("stop requires at least one frame"));
     }
@@ -1655,21 +2286,53 @@ pub fn request_frame_cancellation(
             return Err(SayukiError::new("frame numbers are 1-based"));
         }
         let frame_dir = root.join(format!("frame_{:06}", index));
-        if !frame_dir.exists() {
+        if fs::symlink_metadata(&frame_dir).is_err() {
             return Err(SayukiError::new(format!(
                 "frame {} has no prepared directory at {}",
                 index,
                 frame_dir.display()
             )));
         }
+        let frame_dir = validate_worker_frame_dir(&frame_dir)?;
         let cancel_path = frame_dir.join(CANCEL_FILE_NAME);
-        fs::write(
-            &cancel_path,
-            format!(
-                "cancelled_at={}\nrequested_by=sayukiclus\n",
-                unix_timestamp()
-            ),
-        )?;
+        let contents = format!(
+            "cancelled_at={}\nrequested_by=sayukiclus\n",
+            unix_timestamp()
+        );
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        match options.open(&cancel_path) {
+            Ok(mut file) => {
+                file.write_all(contents.as_bytes())?;
+                file.sync_all()?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let metadata = fs::symlink_metadata(&cancel_path)?;
+                if metadata.file_type().is_symlink() || !metadata.is_file() {
+                    return Err(SayukiError::new(format!(
+                        "refusing cancellation marker {} because it is not a regular file",
+                        cancel_path.display()
+                    )));
+                }
+                validate_unix_state_metadata(&cancel_path, &metadata)?;
+                #[cfg(unix)]
+                {
+                    let frame_metadata = fs::symlink_metadata(&frame_dir)?;
+                    if metadata.uid() != frame_metadata.uid() {
+                        return Err(SayukiError::new(format!(
+                            "cancellation marker {} has a different owner than its frame directory",
+                            cancel_path.display()
+                        )));
+                    }
+                }
+                // Repeated stop requests are intentionally idempotent. Keep
+                // the first timestamp instead of reopening a predictable path
+                // after another process has already installed the marker.
+            }
+            Err(error) => return Err(error.into()),
+        }
         written.push(cancel_path);
     }
     Ok(written)
@@ -1696,7 +2359,8 @@ pub fn run_batch_detailed(options: &RunOptions) -> Result<RunBatchResult> {
         };
     }
 
-    fs::create_dir_all(&root)?;
+    ensure_private_directory(&root)?;
+    ensure_local_parallel_safe(&options)?;
     let energy_regex = options
         .energy_regex
         .as_deref()
@@ -1714,16 +2378,26 @@ pub fn run_batch_detailed(options: &RunOptions) -> Result<RunBatchResult> {
         .map(|output| output.run.clone())
         .collect::<Vec<_>>();
     write_run_manifest(&root, &options, &runs)?;
-
-    if let Some(error) = outputs.iter().find_map(|output| output.error.as_ref()) {
-        return Err(SayukiError::new(error.clone()));
-    }
-
+    let first_error = outputs
+        .iter()
+        .find_map(|output| output.error.as_ref())
+        .cloned();
     let collected = outputs
         .into_iter()
         .filter_map(|output| output.frame)
         .collect::<Vec<_>>();
-    write_run_output(&options.output_path, collected, options.append)?;
+    // A command failure is terminal for the batch result, not for unrelated
+    // frame work. Sequential execution therefore attempts every selected
+    // frame, and both sequential and parallel modes persist all successes
+    // before returning the first frame error. Avoid rewriting the destination
+    // when every frame failed so recovery never turns a previous output into
+    // an empty file.
+    if !collected.is_empty() {
+        write_run_output(&options.output_path, collected, options.append)?;
+    }
+    if let Some(error) = first_error {
+        return Err(SayukiError::new(error));
+    }
     Ok(RunBatchResult {
         runs,
         mode: RunBatchMode::LocalCompleted,
@@ -1738,9 +2412,181 @@ pub fn run_batch(options: &RunOptions) -> Result<Vec<FrameRun>> {
     Ok(run_batch_detailed(options)?.runs)
 }
 
+fn inside_scheduler_allocation() -> bool {
+    std::env::var_os("SLURM_JOB_ID").is_some()
+        || std::env::var_os("SLURM_JOBID").is_some()
+        || std::env::var_os("PBS_JOBID").is_some()
+}
+
+fn ensure_local_parallel_safe(options: &RunOptions) -> Result<()> {
+    if options.backend == RunBackend::Orca && options.jobs > 1 && inside_scheduler_allocation() {
+        return Err(SayukiError::new(
+            "refusing local ORCA --jobs > 1 inside a scheduler allocation; submit scheduler array tasks instead so Slurm/PBS assigns a separate cpuset to each ORCA frame",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn security_test_root(label: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("sayukiclus-{label}-{}-{nonce}", std::process::id()))
+    }
+
+    #[test]
+    fn worker_spec_round_trips_multiline_commands() {
+        let root = std::env::temp_dir().join(format!("sayukiclus-worker-json-{}", timestamp()));
+        fs::create_dir_all(&root).unwrap();
+        let command = "module load \"chemistry\"\nexport TOOL='C:\\bin'\nprintf '\\tready\\n'";
+        let spec = WorkerSpec {
+            index: 4,
+            command: command.to_string(),
+            result_xyz: "results/final.xyz".to_string(),
+            energy_regex: Some("E=\"([-+0-9.]+)\"\\s+".to_string()),
+            energy_unit: EnergyUnit::KcalMol,
+            backend: RunBackend::Generic,
+            xtb_method: None,
+            mopac_input: "mopac.mop".to_string(),
+            maple_input: "maple.inp".to_string(),
+            maple_task: "opt".to_string(),
+            cpus_per_task: 8,
+            omp_threads: Some(4),
+            charge: -1,
+            multiplicity: 3,
+            uhf: 2,
+        };
+
+        let path = root.join(WORKER_SPEC_NAME);
+        write_worker_spec(&path, &spec).unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(raw.contains(r#"module load \"chemistry\"\nexport"#));
+        assert!(!raw.contains("chemistry\"\nexport"));
+        let parsed = read_worker_spec(&path).unwrap();
+        assert_eq!(parsed.index, spec.index);
+        assert_eq!(parsed.command, command);
+        assert_eq!(parsed.result_xyz, spec.result_xyz);
+        assert_eq!(parsed.energy_regex, spec.energy_regex);
+        assert_eq!(parsed.energy_unit, spec.energy_unit);
+        assert_eq!(parsed.backend, spec.backend);
+        assert_eq!(parsed.cpus_per_task, 8);
+        assert_eq!(parsed.omp_threads, Some(4));
+        assert_eq!(parsed.charge, -1);
+        assert_eq!(parsed.multiplicity, 3);
+        assert_eq!(parsed.uhf, 2);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn worker_state_is_private_and_bound_to_the_manifest() {
+        let root = security_test_root("worker-security");
+        let frame_dir = root.join("frame_000001");
+        ensure_private_directory(&root).unwrap();
+        ensure_private_directory(&frame_dir).unwrap();
+        let marker = root.join("tampered-command-ran");
+        let tampered_command = format!("touch {}", marker.display());
+        let spec = WorkerSpec {
+            index: 1,
+            command: tampered_command,
+            result_xyz: "result.xyz".to_string(),
+            energy_regex: None,
+            energy_unit: EnergyUnit::Hartree,
+            backend: RunBackend::Generic,
+            xtb_method: None,
+            mopac_input: "mopac.mop".to_string(),
+            maple_input: "maple.inp".to_string(),
+            maple_task: "opt".to_string(),
+            cpus_per_task: 1,
+            omp_threads: None,
+            charge: 0,
+            multiplicity: 1,
+            uhf: 0,
+        };
+        let worker_path = frame_dir.join(WORKER_SPEC_NAME);
+        write_worker_spec(&worker_path, &spec).unwrap();
+        let trusted_run = FrameRun {
+            index: 1,
+            workdir: frame_dir.clone(),
+            command: "true".to_string(),
+            status: PENDING_STATUS,
+            result_xyz: Some(frame_dir.join("result.xyz")),
+            reused: false,
+            charge: 0,
+            multiplicity: 1,
+            uhf: 0,
+        };
+        let manifest_path = root.join("manifest.json");
+        write_private_manifest(&manifest_path, &[trusted_run]).unwrap();
+
+        assert_eq!(fs::metadata(&root).unwrap().mode() & 0o777, 0o700);
+        assert_eq!(fs::metadata(&frame_dir).unwrap().mode() & 0o777, 0o700);
+        assert_eq!(fs::metadata(&worker_path).unwrap().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(&manifest_path).unwrap().mode() & 0o777, 0o600);
+
+        let error = run_worker_inner(&frame_dir).unwrap_err();
+        assert!(error.to_string().contains("protected manifest entry"));
+        assert!(!marker.exists());
+
+        let mut permissions = fs::metadata(&worker_path).unwrap().permissions();
+        permissions.set_mode(0o660);
+        fs::set_permissions(&worker_path, permissions).unwrap();
+        let error = read_worker_spec(&worker_path).unwrap_err();
+        assert!(error.to_string().contains("group/other-writable"));
+
+        fs::remove_file(&worker_path).unwrap();
+        std::os::unix::fs::symlink(&manifest_path, &worker_path).unwrap();
+        let error = read_worker_spec(&worker_path).unwrap_err();
+        assert!(error.to_string().contains("not a regular file"));
+
+        fs::remove_file(&worker_path).unwrap();
+        let mut invalid_path_spec = spec;
+        invalid_path_spec.command = "true".to_string();
+        invalid_path_spec.result_xyz = "../victim.xyz".to_string();
+        write_worker_spec(&worker_path, &invalid_path_spec).unwrap();
+        let error = run_worker_inner(&frame_dir).unwrap_err();
+        assert!(error.to_string().contains("--result-xyz"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn cancellation_marker_is_idempotent() {
+        let root = security_test_root("cancel-idempotent");
+        let frame_dir = root.join("frame_000001");
+        ensure_private_directory(&root).unwrap();
+        ensure_private_directory(&frame_dir).unwrap();
+
+        let first = request_frame_cancellation(&root, &[1]).unwrap();
+        let first_contents = fs::read_to_string(&first[0]).unwrap();
+        let second = request_frame_cancellation(&root, &[1]).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(fs::read_to_string(&second[0]).unwrap(), first_contents);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancellation_marker_rejects_a_symbolic_link() {
+        use std::os::unix::fs::symlink;
+
+        let root = security_test_root("cancel-symlink");
+        let frame_dir = root.join("frame_000001");
+        ensure_private_directory(&root).unwrap();
+        ensure_private_directory(&frame_dir).unwrap();
+        let victim = root.join("victim.txt");
+        fs::write(&victim, "keep me").unwrap();
+        symlink(&victim, frame_dir.join(CANCEL_FILE_NAME)).unwrap();
+
+        let error = request_frame_cancellation(&root, &[1]).unwrap_err();
+        assert!(error.to_string().contains("not a regular file"));
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep me");
+        let _ = fs::remove_dir_all(root);
+    }
 
     #[test]
     fn parses_frame_lists_with_ranges_and_deduplication() {
@@ -1757,6 +2603,24 @@ mod tests {
         assert!(parse_frame_list("5-3").is_err());
         assert!(parse_frame_list("abc").is_err());
         assert!(parse_frame_list("").is_err());
+    }
+
+    #[test]
+    fn pool_cpu_split_preserves_hyperthread_sibling_blocks() {
+        let cpus = parse_cpu_list("0-47,96-143");
+        let chunks = split_pool_cpus(&cpus, 2, 24, 48);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(format_cpu_list(&chunks[0]), "0-23,96-119");
+        assert_eq!(format_cpu_list(&chunks[1]), "24-47,120-143");
+    }
+
+    #[test]
+    fn pool_cpu_split_handles_single_thread_cpu_ranges() {
+        let cpus = parse_cpu_list("0-47");
+        let chunks = split_pool_cpus(&cpus, 2, 24, 48);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(format_cpu_list(&chunks[0]), "0-23");
+        assert_eq!(format_cpu_list(&chunks[1]), "24-47");
     }
 
     #[test]
@@ -1804,6 +2668,7 @@ mod tests {
             "Energy=627.5094740631",
             Some(&regex),
             EnergyUnit::KcalMol,
+            None,
         );
         assert!((frame.energy_hartree.unwrap() - 1.0).abs() < 1e-12);
         assert!(frame.comment.contains("E=1.000000000000"));
@@ -1827,10 +2692,44 @@ mod tests {
             "SCF Done:  E(RB3LYP) =  -3.0 A.U.",
             Some(&regex),
             EnergyUnit::Hartree,
+            Some("gxtb"),
         );
         assert_eq!(frame.energy_hartree, Some(-3.0));
         assert!(frame.comment.starts_with("E=-3.000000000000 "));
+        assert!(frame.comment.contains("method=gxtb"));
         assert!(frame.comment.contains("source_frame=1"));
         assert!(frame.comment.contains("old E=-2.0"));
+    }
+
+    #[test]
+    fn resume_requires_the_same_rendered_command() {
+        let root = std::env::temp_dir().join(format!("sayukiclus-resume-command-{}", timestamp()));
+        fs::create_dir_all(&root).unwrap();
+        let status_path = root.join("status.json");
+        let result_path = root.join("xtbopt.xyz");
+        fs::write(&result_path, "1\nresult\nH 0 0 0\n").unwrap();
+        let run = FrameRun {
+            index: 1,
+            workdir: root.clone(),
+            command: "xtb input.xyz --gfn 2 --opt".to_string(),
+            status: 0,
+            result_xyz: Some(result_path.clone()),
+            reused: false,
+            charge: 0,
+            multiplicity: 1,
+            uhf: 0,
+        };
+        write_frame_status(&status_path, &run).unwrap();
+        assert!(can_reuse(
+            &status_path,
+            &result_path,
+            "xtb input.xyz --gfn 2 --opt"
+        ));
+        assert!(!can_reuse(
+            &status_path,
+            &result_path,
+            "xtb input.xyz --gxtb --opt"
+        ));
+        let _ = fs::remove_dir_all(root);
     }
 }

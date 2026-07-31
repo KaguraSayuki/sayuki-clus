@@ -3,9 +3,9 @@ use crate::cli::commands::stage::{cmd_project_status, cmd_stage};
 use crate::cli::commands::utility::cmd_inspect;
 use crate::cli::commands::workflow::cmd_workflow;
 use crate::cli::help::{
-    print_archive_help, print_check_help, print_clean_help, print_collect_help, print_final_help,
-    print_go_help, print_new_help, print_plan_help, print_retry_help, print_status_help,
-    print_stop_help, print_submit_help,
+    print_archive_help, print_check_help, print_clean_help, print_collect_help, print_failed_help,
+    print_final_help, print_go_help, print_log_help, print_new_help, print_plan_help,
+    print_retry_help, print_status_help, print_stop_help, print_submit_help,
 };
 use crate::cli::parse::parse_value;
 use sayuki_clus::project::{
@@ -63,12 +63,19 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<()> {
         return Ok(());
     }
     let mut forwarded = remove_flag(args, "--warn-only");
-    if forwarded.is_empty() {
+    // Check-specific behavior flags must not suppress the conventional
+    // project/task auto-discovery. In particular, `check
+    // --probe-executables` still means "check this directory", with only the
+    // active-probe policy changed.
+    let has_explicit_target = forwarded
+        .iter()
+        .any(|arg| arg == "--project" || arg == "--config");
+    if !has_explicit_target {
         if Path::new("sayuki.project.toml").exists() {
-            forwarded.push("--project".to_string());
+            forwarded.insert(0, "--project".to_string());
         } else {
-            forwarded.push("--config".to_string());
-            forwarded.push("sayuki.toml".to_string());
+            forwarded.insert(0, "sayuki.toml".to_string());
+            forwarded.insert(0, "--config".to_string());
         }
     }
     if !args.iter().any(|arg| arg == "--warn-only")
@@ -162,6 +169,22 @@ pub(crate) fn cmd_retry(args: &[String]) -> Result<()> {
         forwarded.push("--failed".to_string());
     }
     cmd_stage(&forwarded)
+}
+
+pub(crate) fn cmd_failed(args: &[String]) -> Result<()> {
+    if matches_help(args) {
+        print_failed_help();
+        return Ok(());
+    }
+    cmd_stage(&prefix_stage_action("failed", args))
+}
+
+pub(crate) fn cmd_log(args: &[String]) -> Result<()> {
+    if matches_help(args) {
+        print_log_help();
+        return Ok(());
+    }
+    cmd_stage(&prefix_stage_action("log", args))
 }
 
 pub(crate) fn cmd_clean(args: &[String]) -> Result<()> {

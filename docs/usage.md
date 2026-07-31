@@ -40,6 +40,8 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
 
 ```bash
@@ -56,7 +58,9 @@ trihalomethyl, and tert-butyl exclusions; `--rotor-mode chemical` skips short,
 acyl-hetero, conjugated, metal, and aromatic-boundary central bonds during
 automatic torsion detection. Auto torsion filters can include/exclude central bonds directly, or
 central bonds that match light element patterns such as `C-N` / `C-*`, or
-central bonds that touch selected atoms. `seed assemble` can assemble first
+central bonds that touch selected atoms. `--rotor-audit` exports every
+automatic central-bond decision as TSV for spreadsheet inspection without
+changing generation behavior. `seed assemble` can assemble first
 rigid-fragment cluster seeds; `generate gentor` and `generate genmer` remain
 accepted compatibility spellings:
 
@@ -70,6 +74,8 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/genmer-report.txt"
+assembly_table = "outputs/genmer-assemblies.tsv"
+rejection_audit = "outputs/genmer-rejections.tsv"
 ```
 
 ```bash
@@ -77,9 +83,12 @@ sayukiclus seed assemble --config genmer-cluster.toml
 ```
 
 Complex coordination / complete SMARTS-level aromatic and rotor edge cases, and
-stronger graph-isomorphism assembly deduplication are still separate future
-work. Genmer reports now include first host/guest region diagnostics for
-nearest-distance, centroid-distance, axis, and plane-side rules. For host/guest
+full graph-isomorphism assembly deduplication are still separate future work.
+`--dedup-mode shape` now provides a native element-aware grouped-distance
+fingerprint for `genmer` when atom order and copy exchange should be ignored
+but heteroatom placement should remain visible. Genmer reports now include
+first host/guest region diagnostics for nearest-distance, centroid-distance,
+axis, and plane-side rules. For host/guest
 or pair/quota/dedup bottlenecks, failed attempts and reports include adaptive
 attempt hints that point at likely controls to loosen. For host/guest or other
 selected fragment pairs, `genmer` can already keep one or more single-copy fragments
@@ -91,7 +100,8 @@ windows, add first axis/plane filters for coarse half-space or channel-like
 regions, and constrain nearest atom-atom or centroid distances, including
 repeated host/guest atom-contact, host/guest centroid, and pair windows for
 discrete multi-region rules. `--host-guest-region-label I:LABEL` can mark
-explicit regions as equivalent binding sites for `--dedup-mode symmetry`.
+explicit regions as equivalent binding sites for `--dedup-mode symmetry` and
+`--dedup-mode shape`.
 `--host-guest-region-requirement KEY=N` can require per-candidate occupancy of
 a declared region or site key.
 `--acceptance-quota KEY=N` can cap accepted frames for `all`, fragment, or
@@ -101,11 +111,23 @@ exhaust the attempt budget.
 `--fragment-label I:LABEL` can make user-declared
 equivalent fragment types share a dedup identity. `--dedup-mode centroid`
 compares fragment-centroid topology when rigid-fragment orientation should not
-create a distinct seed, while `--dedup-mode symmetry` compares per-copy
-atom-distance signatures when atom order and copy exchange should be ignored
-but orientation should still matter.
+create a distinct seed, `--dedup-mode symmetry` compares per-copy atom-distance
+signatures when atom order and copy exchange should be ignored but orientation
+should still matter, and `--dedup-mode shape` adds element-pair grouping to keep
+heteroatom placement distinct without importing RDKit.
 Genmer reports and failed-attempt errors include first rejection diagnostics
 for host/guest, pair min/max/window, quota, collision, and duplicate filters.
+When duplicate filtering dominates, inspect the `duplicate_matches` section:
+start with `duplicate_match_summary` to see which accepted frame absorbs most
+duplicates, then read `duplicate_matches` for rejected attempt, matched accepted
+frame, RMS delta, threshold, mode, and fingerprint length examples. Add
+`--dedup-audit duplicates.tsv` or `[genmer].dedup_audit` when you need the full
+duplicate-match stream as TSV for a large strict job.
+Add `--assembly-table assemblies.tsv` or `[genmer].assembly_table` when a script
+or notebook needs the accepted frame, source attempt, and atom count as TSV.
+Add `--rejection-audit rejections.tsv` or `[genmer].rejection_audit` when strict
+constraints need an attempt-level TSV of every rejected candidate category and
+reason.
 
 ## isostat
 
@@ -320,6 +342,9 @@ collect = "conformers"
 [crest]
 bin = "crest"
 runtype = "v3"
+# Optional CREST MTD layout; mtd_routes is passed as -nmtd.
+# mtd_routes = 1
+# threads_per_route = 8
 args = "--gfn2 --gbsa h2o"
 
 [ase_sample]

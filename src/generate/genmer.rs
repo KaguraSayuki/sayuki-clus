@@ -5,6 +5,8 @@
 // maintainable.
 use super::*;
 
+const GENMER_DUPLICATE_DIAGNOSTIC_LIMIT: usize = 20;
+
 impl GenmerRegionDiagnostics {
     pub fn host_guest_distance_rejected(&self) -> usize {
         self.host_guest_distance_min_rejected
@@ -147,6 +149,7 @@ enum GenmerPairDistanceReject {
 pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let options = genmer_options_with_placement_preset(options)?;
     validate_genmer_options(&options)?;
+    validate_genmer_paths(&options)?;
     let loaded = load_genmer_fragments(&options)?;
     let options = &options;
     let fragment_records = loaded
@@ -157,7 +160,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             atoms: fragment.frame.atoms.len(),
         })
         .collect::<Vec<_>>();
-    let max_attempts = options.max_attempts.unwrap_or_else(|| options.count * 100);
+    let max_attempts = generator_max_attempts(options.count, options.max_attempts)?;
     let mut rng = DeterministicRng::new(options.seed);
     let mut accepted_fingerprints = Vec::<Vec<f64>>::new();
     let mut frames_out = Vec::new();
@@ -170,6 +173,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let mut rejected_geometry_duplicates = 0usize;
     let mut region_diagnostics = GenmerRegionDiagnostics::default();
     let mut rejection_diagnostics = GenmerRejectionDiagnostics::default();
+    let mut duplicate_records = Vec::<GenmerDuplicateRecord>::new();
+    let mut rejection_records = Vec::<GenmerRejectionRecord>::new();
     let mut quota_counts = HashMap::<String, usize>::new();
     let mut attempts = 0usize;
 
@@ -182,6 +187,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             options.min_distance,
         ) {
             rejected_collisions += 1;
+            record_genmer_rejection(
+                &mut rejection_records,
+                attempts,
+                "collision",
+                "inter_fragment_min_distance",
+                Some(format!("min_distance={:.6}", options.min_distance)),
+            );
             continue;
         }
         if genmer_host_guest_constraints_active(options) {
@@ -189,6 +201,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             if let Some(reason) = genmer_host_guest_distance_reject(&candidate, options) {
                 region_diagnostics.record_host_guest_distance_reject(reason);
                 rejected_distance_constraints += 1;
+                record_genmer_rejection(
+                    &mut rejection_records,
+                    attempts,
+                    "distance_constraint",
+                    genmer_host_guest_distance_rejection_reason(reason),
+                    None,
+                );
                 continue;
             }
             region_diagnostics.host_guest_distance_passed += 1;
@@ -198,6 +217,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             if let Some(reason) = genmer_host_guest_centroid_distance_reject(&candidate, options) {
                 region_diagnostics.record_host_guest_centroid_reject(reason);
                 rejected_distance_constraints += 1;
+                record_genmer_rejection(
+                    &mut rejection_records,
+                    attempts,
+                    "distance_constraint",
+                    genmer_host_guest_centroid_rejection_reason(reason),
+                    None,
+                );
                 continue;
             }
             region_diagnostics.host_guest_centroid_passed += 1;
@@ -207,6 +233,13 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             if let Some(reason) = genmer_host_guest_region_reject(&candidate, options) {
                 region_diagnostics.record_host_guest_region_reject(reason);
                 rejected_distance_constraints += 1;
+                record_genmer_rejection(
+                    &mut rejection_records,
+                    attempts,
+                    "distance_constraint",
+                    genmer_host_guest_region_rejection_reason(reason),
+                    None,
+                );
                 continue;
             }
             region_diagnostics.host_guest_region_passed += 1;
@@ -214,29 +247,75 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         if let Some(reason) = genmer_pair_distance_reject(&candidate, options) {
             rejection_diagnostics.record_pair_distance_reject(reason);
             rejected_pair_distance_constraints += 1;
+            record_genmer_rejection(
+                &mut rejection_records,
+                attempts,
+                "pair_distance_constraint",
+                genmer_pair_distance_rejection_reason(reason),
+                None,
+            );
             continue;
         }
         if let Some(reason) = genmer_pair_centroid_distance_reject(&candidate, options) {
             rejection_diagnostics.record_pair_centroid_reject(reason);
             rejected_pair_centroid_distance_constraints += 1;
+            record_genmer_rejection(
+                &mut rejection_records,
+                attempts,
+                "pair_centroid_distance_constraint",
+                genmer_pair_centroid_rejection_reason(reason),
+                None,
+            );
             continue;
         }
         let quota_keys = genmer_acceptance_quota_keys(&candidate, options);
         if violates_genmer_acceptance_quotas(&quota_keys, &quota_counts, &options.acceptance_quotas)
         {
             rejected_quota_constraints += 1;
+            record_genmer_rejection(
+                &mut rejection_records,
+                attempts,
+                "quota_constraint",
+                "acceptance_quota",
+                Some(format!("keys={}", quota_keys.join(","))),
+            );
             continue;
         }
         let fingerprint = genmer_distance_fingerprint(&candidate, options);
         if let Some(threshold) = options.dedup_threshold {
-            if is_geometry_duplicate(&fingerprint, &accepted_fingerprints, threshold) {
+            if let Some(duplicate) =
+                nearest_geometry_duplicate(&fingerprint, &accepted_fingerprints, threshold)
+            {
                 rejected_geometry_duplicates += 1;
+                let duplicate_detail = format!(
+                    "accepted_frame={};rms_delta={:.6};threshold={:.6};mode={};fingerprint_len={}",
+                    duplicate.accepted_index + 1,
+                    duplicate.rms_delta,
+                    threshold,
+                    options.dedup_mode.as_str(),
+                    fingerprint.len()
+                );
+                record_genmer_duplicate(
+                    &mut duplicate_records,
+                    attempts,
+                    duplicate,
+                    threshold,
+                    options.dedup_mode,
+                    fingerprint.len(),
+                );
+                record_genmer_rejection(
+                    &mut rejection_records,
+                    attempts,
+                    "geometry_duplicate",
+                    "distance_fingerprint",
+                    Some(duplicate_detail),
+                );
                 continue;
             }
         }
         let output_index = frames_out.len() + 1;
         let mut frame = candidate.frame;
-        frame.comment = genmer_comment(output_index, options, &loaded, &frame);
+        frame.comment = genmer_comment(output_index, attempts, options, &loaded, &frame);
         accepted_fingerprints.push(fingerprint);
         record_genmer_acceptance_quota_keys(
             &quota_keys,
@@ -278,6 +357,8 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
             rejected_geometry_duplicates,
             &region_diagnostics,
             &rejection_diagnostics,
+            &duplicate_records,
+            &rejection_records,
         )?;
         return Err(SayukiError::new(format!(
             "generate genmer accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_distance_constraint={}, rejected_quota_constraint={}, rejected_pair_distance_constraint={}, rejected_pair_centroid_distance_constraint={}, rejected_geometry_duplicate={}; region_diagnostics={}; rejection_diagnostics={}; adaptive_hints={}{}",
@@ -305,6 +386,9 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     let result = GenmerResult {
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
+        dedup_audit_path: options.dedup_audit_path.clone(),
+        assembly_table_path: options.assembly_table_path.clone(),
+        rejection_audit_path: options.rejection_audit_path.clone(),
         placement_preset: options.placement_preset,
         requested_count: options.count,
         frame_count: frames_out.len(),
@@ -322,6 +406,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         min_distance: options.min_distance,
         dedup_threshold: options.dedup_threshold,
         dedup_mode: options.dedup_mode,
+        dedup_quantize: options.dedup_quantize,
         fragment_labels: options.fragment_labels.clone(),
         acceptance_quotas: options.acceptance_quotas.clone(),
         fixed_fragment: genmer_fixed_fragment_primary(&fixed_fragments),
@@ -358,10 +443,16 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         allow_partial: options.allow_partial,
         fragments: fragment_records,
         records,
+        duplicate_records,
+        rejection_records,
         dry_run: options.dry_run,
     };
 
     if !options.dry_run {
+        // Assembly and duplicate analysis may run for a long time. Repeat the
+        // path-identity and no-symlink checks at the write boundary instead of
+        // relying only on the command-entry preflight.
+        validate_genmer_paths(options)?;
         let output_items = frames_out
             .into_iter()
             .map(|frame| (frame, None))
@@ -370,9 +461,48 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         if let Some(path) = &options.report_path {
             write_report(path, &genmer_report_text(&result))?;
         }
+        if let Some(path) = &options.dedup_audit_path {
+            write_report(
+                path,
+                &genmer_duplicate_audit_tsv_text(&result.duplicate_records),
+            )?;
+        }
+        if let Some(path) = &options.assembly_table_path {
+            write_report(path, &genmer_assembly_table_tsv_text(&result.records))?;
+        }
+        if let Some(path) = &options.rejection_audit_path {
+            write_report(
+                path,
+                &genmer_rejection_audit_tsv_text(&result.rejection_records),
+            )?;
+        }
     }
 
     Ok(result)
+}
+
+fn validate_genmer_paths(options: &GenmerOptions) -> Result<()> {
+    let inputs = options
+        .fragments
+        .iter()
+        .map(|fragment| GeneratorPath::new("--fragment", &fragment.path))
+        .collect::<Vec<_>>();
+
+    let mut outputs = vec![GeneratorPath::new("--output", &options.output_path)];
+    if let Some(path) = &options.report_path {
+        outputs.push(GeneratorPath::new("--report", path));
+    }
+    if let Some(path) = &options.dedup_audit_path {
+        outputs.push(GeneratorPath::new("--dedup-audit", path));
+    }
+    if let Some(path) = &options.assembly_table_path {
+        outputs.push(GeneratorPath::new("--assembly-table", path));
+    }
+    if let Some(path) = &options.rejection_audit_path {
+        outputs.push(GeneratorPath::new("--rejection-audit", path));
+    }
+
+    validate_generator_paths("generate genmer", &inputs, &outputs)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -390,6 +520,8 @@ fn write_genmer_failure_report(
     rejected_geometry_duplicates: usize,
     region_diagnostics: &GenmerRegionDiagnostics,
     rejection_diagnostics: &GenmerRejectionDiagnostics,
+    duplicate_records: &[GenmerDuplicateRecord],
+    rejection_records: &[GenmerRejectionRecord],
 ) -> Result<String> {
     // Failure reports must mirror the exact state that caused the command to
     // abort. Do not recompute diagnostics from output files here: in the
@@ -398,13 +530,14 @@ fn write_genmer_failure_report(
     if options.dry_run {
         return Ok(String::new());
     }
-    let Some(path) = &options.report_path else {
-        return Ok(String::new());
-    };
+    validate_genmer_paths(options)?;
     let fixed_fragments = genmer_fixed_fragments(options);
     let result = GenmerResult {
         output_path: options.output_path.clone(),
         report_path: options.report_path.clone(),
+        dedup_audit_path: options.dedup_audit_path.clone(),
+        assembly_table_path: options.assembly_table_path.clone(),
+        rejection_audit_path: options.rejection_audit_path.clone(),
         placement_preset: options.placement_preset,
         requested_count: options.count,
         frame_count: accepted_count,
@@ -422,6 +555,7 @@ fn write_genmer_failure_report(
         min_distance: options.min_distance,
         dedup_threshold: options.dedup_threshold,
         dedup_mode: options.dedup_mode,
+        dedup_quantize: options.dedup_quantize,
         fragment_labels: options.fragment_labels.clone(),
         acceptance_quotas: options.acceptance_quotas.clone(),
         fixed_fragment: genmer_fixed_fragment_primary(&fixed_fragments),
@@ -462,10 +596,28 @@ fn write_genmer_failure_report(
         allow_partial: options.allow_partial,
         fragments: fragment_records.to_vec(),
         records: records.to_vec(),
+        duplicate_records: duplicate_records.to_vec(),
+        rejection_records: rejection_records.to_vec(),
         dry_run: options.dry_run,
     };
-    write_report(path, &genmer_report_text(&result))?;
-    Ok(format!("; wrote diagnostic report {}", path.display()))
+    let mut suffix = String::new();
+    if let Some(path) = &options.report_path {
+        write_report(path, &genmer_report_text(&result))?;
+        suffix.push_str(&format!("; wrote diagnostic report {}", path.display()));
+    }
+    if let Some(path) = &options.dedup_audit_path {
+        write_report(path, &genmer_duplicate_audit_tsv_text(duplicate_records))?;
+        suffix.push_str(&format!("; wrote duplicate audit {}", path.display()));
+    }
+    if let Some(path) = &options.assembly_table_path {
+        write_report(path, &genmer_assembly_table_tsv_text(records))?;
+        suffix.push_str(&format!("; wrote assembly table {}", path.display()));
+    }
+    if let Some(path) = &options.rejection_audit_path {
+        write_report(path, &genmer_rejection_audit_tsv_text(rejection_records))?;
+        suffix.push_str(&format!("; wrote rejection audit {}", path.display()));
+    }
+    Ok(suffix)
 }
 
 pub fn genmer_report_text(result: &GenmerResult) -> String {
@@ -486,6 +638,23 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         format!("attempts: {}", result.attempts),
         format!("partial_output: {}", result.partial),
         format!("allow_partial: {}", result.allow_partial),
+        "generation_summary:".to_string(),
+        format!(
+            "  requested={} accepted={} attempts={} total_rejected={} acceptance_rate={:.2}%",
+            result.requested_count,
+            result.frame_count,
+            result.attempts,
+            genmer_total_rejected(result),
+            genmer_acceptance_rate_percent(result)
+        ),
+        format!(
+            "  rejection_counts: {}",
+            genmer_rejection_counts_label(result)
+        ),
+        format!(
+            "  dominant_rejections: {}",
+            genmer_dominant_rejections_label(&genmer_rejection_count_pairs(result))
+        ),
         format!("rejected_collision: {}", result.rejected_collisions),
         format!(
             "rejected_distance_constraint: {}",
@@ -808,6 +977,49 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
         ),
         format!("dedup_mode: {}", result.dedup_mode.as_str()),
         format!(
+            "dedup_quantize: {}",
+            result
+                .dedup_quantize
+                .map(|quantize| format!("{:.6}", quantize))
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "dedup_audit: {}",
+            result
+                .dedup_audit_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "assembly_table: {}",
+            result
+                .assembly_table_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "rejection_audit: {}",
+            result
+                .rejection_audit_path
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "off".to_string())
+        ),
+        format!(
+            "dedup_duplicate_audit: showing {} of {}",
+            result
+                .duplicate_records
+                .len()
+                .min(GENMER_DUPLICATE_DIAGNOSTIC_LIMIT),
+            result.rejected_geometry_duplicates
+        ),
+        format!(
+            "dedup_duplicate_audit_limit: {}",
+            GENMER_DUPLICATE_DIAGNOSTIC_LIMIT
+        ),
+        format!(
             "fragment_labels: {}",
             genmer_fragment_label_list_label(&result.fragment_labels)
         ),
@@ -833,8 +1045,319 @@ pub fn genmer_report_text(result: &GenmerResult) -> String {
             record.output_index, record.attempt, record.atom_count
         ));
     }
+    if !result.duplicate_records.is_empty() {
+        lines.push("duplicate_match_summary:".to_string());
+        for summary in genmer_duplicate_match_summary(&result.duplicate_records) {
+            lines.push(format!(
+                "  accepted_frame={} count={} first_attempt={} last_attempt={} min_rms_delta={:.6} mean_rms_delta={:.6} max_rms_delta={:.6} threshold={:.6} mode={} fingerprint_len={}",
+                summary.accepted_frame,
+                summary.count,
+                summary.first_attempt,
+                summary.last_attempt,
+                summary.min_rms_delta,
+                summary.mean_rms_delta(),
+                summary.max_rms_delta,
+                summary.threshold,
+                summary.mode.as_str(),
+                summary.fingerprint_len
+            ));
+        }
+        lines.push("duplicate_matches:".to_string());
+        for record in result
+            .duplicate_records
+            .iter()
+            .take(GENMER_DUPLICATE_DIAGNOSTIC_LIMIT)
+        {
+            lines.push(format!(
+                "  attempt={} accepted_frame={} rms_delta={:.6} threshold={:.6} mode={} fingerprint_len={}",
+                record.attempt,
+                record.accepted_frame,
+                record.rms_delta,
+                record.threshold,
+                record.mode.as_str(),
+                record.fingerprint_len
+            ));
+        }
+    }
     lines.push(String::new());
     lines.join("\n")
+}
+
+fn genmer_assembly_table_tsv_text(records: &[GenmerFrameRecord]) -> String {
+    // This table is deliberately narrower than the human report. It is the
+    // stable machine-readable ledger of accepted assemblies: frame numbering is
+    // 1-based to match the output XYZ, and `attempt` links an accepted frame
+    // back to the stochastic placement loop without exposing internal geometry
+    // fingerprints that may change as dedup modes evolve.
+    let mut lines = vec!["frame\tattempt\tatom_count".to_string()];
+    for record in records {
+        lines.push(format!(
+            "{}\t{}\t{}",
+            record.output_index, record.attempt, record.atom_count
+        ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn genmer_rejection_audit_tsv_text(records: &[GenmerRejectionRecord]) -> String {
+    // The aggregate counters and adaptive hints are intentionally compact, but
+    // strict placement jobs sometimes need the complete rejection trail to
+    // decide whether one constraint is impossible or merely too tight. This
+    // TSV is the lossless attempt-level stream; keep the human report bounded
+    // and put high-volume diagnostics here instead.
+    let mut lines = vec!["attempt\tcategory\treason\tdetail".to_string()];
+    for record in records {
+        lines.push(format!(
+            "{}\t{}\t{}\t{}",
+            record.attempt,
+            tsv_cell(&record.category),
+            tsv_cell(&record.reason),
+            record.detail.as_deref().map(tsv_cell).unwrap_or_default()
+        ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn tsv_cell(value: &str) -> String {
+    value.replace(['\t', '\n', '\r'], " ")
+}
+
+fn genmer_total_rejected(result: &GenmerResult) -> usize {
+    genmer_rejection_count_pairs(result)
+        .iter()
+        .map(|(_, count)| *count)
+        .sum()
+}
+
+fn genmer_acceptance_rate_percent(result: &GenmerResult) -> f64 {
+    if result.attempts == 0 {
+        0.0
+    } else {
+        (result.frame_count as f64 / result.attempts as f64) * 100.0
+    }
+}
+
+fn genmer_rejection_counts_label(result: &GenmerResult) -> String {
+    genmer_rejection_count_pairs(result)
+        .iter()
+        .map(|(label, count)| format!("{label}={count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn genmer_rejection_count_pairs(result: &GenmerResult) -> Vec<(&'static str, usize)> {
+    vec![
+        ("collision", result.rejected_collisions),
+        ("distance_constraint", result.rejected_distance_constraints),
+        ("quota_constraint", result.rejected_quota_constraints),
+        (
+            "pair_distance_constraint",
+            result.rejected_pair_distance_constraints,
+        ),
+        (
+            "pair_centroid_distance_constraint",
+            result.rejected_pair_centroid_distance_constraints,
+        ),
+        ("geometry_duplicate", result.rejected_geometry_duplicates),
+    ]
+}
+
+fn genmer_dominant_rejections_label(counts: &[(&'static str, usize)]) -> String {
+    // Preserve the fixed category order from genmer_rejection_count_pairs while
+    // still showing ties. The summary is a report-only lens over the counters,
+    // not a replacement for the detailed diagnostics below it.
+    let max_count = counts.iter().map(|(_, count)| *count).max().unwrap_or(0);
+    if max_count == 0 {
+        return "none".to_string();
+    }
+    counts
+        .iter()
+        .filter(|(_, count)| *count == max_count)
+        .map(|(label, count)| format!("{label}={count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+#[derive(Clone, Debug)]
+struct GenmerDuplicateSummary {
+    accepted_frame: usize,
+    count: usize,
+    first_attempt: usize,
+    last_attempt: usize,
+    min_rms_delta: f64,
+    max_rms_delta: f64,
+    sum_rms_delta: f64,
+    threshold: f64,
+    mode: GenmerDedupMode,
+    fingerprint_len: usize,
+}
+
+impl GenmerDuplicateSummary {
+    fn new(record: &GenmerDuplicateRecord) -> Self {
+        Self {
+            accepted_frame: record.accepted_frame,
+            count: 1,
+            first_attempt: record.attempt,
+            last_attempt: record.attempt,
+            min_rms_delta: record.rms_delta,
+            max_rms_delta: record.rms_delta,
+            sum_rms_delta: record.rms_delta,
+            threshold: record.threshold,
+            mode: record.mode,
+            fingerprint_len: record.fingerprint_len,
+        }
+    }
+
+    fn record(&mut self, record: &GenmerDuplicateRecord) {
+        self.count += 1;
+        self.first_attempt = self.first_attempt.min(record.attempt);
+        self.last_attempt = self.last_attempt.max(record.attempt);
+        self.min_rms_delta = self.min_rms_delta.min(record.rms_delta);
+        self.max_rms_delta = self.max_rms_delta.max(record.rms_delta);
+        self.sum_rms_delta += record.rms_delta;
+        self.threshold = self.threshold.max(record.threshold);
+        self.fingerprint_len = self.fingerprint_len.max(record.fingerprint_len);
+    }
+
+    fn mean_rms_delta(&self) -> f64 {
+        self.sum_rms_delta / self.count as f64
+    }
+}
+
+fn genmer_duplicate_match_summary(
+    records: &[GenmerDuplicateRecord],
+) -> Vec<GenmerDuplicateSummary> {
+    // This summary is derived only for report readability. The duplicate
+    // decision has already happened by this point, so grouping must not feed
+    // back into acceptance, TSV export, or retry behavior.
+    let mut by_frame = std::collections::BTreeMap::<usize, GenmerDuplicateSummary>::new();
+    for record in records {
+        by_frame
+            .entry(record.accepted_frame)
+            .and_modify(|summary| summary.record(record))
+            .or_insert_with(|| GenmerDuplicateSummary::new(record));
+    }
+    let mut summaries = by_frame.into_values().collect::<Vec<_>>();
+    summaries.sort_by(|left, right| {
+        right
+            .count
+            .cmp(&left.count)
+            .then_with(|| left.accepted_frame.cmp(&right.accepted_frame))
+    });
+    summaries
+}
+
+fn genmer_duplicate_audit_tsv_text(records: &[GenmerDuplicateRecord]) -> String {
+    // The human report intentionally shows only the first few duplicate
+    // examples, but large host/guest jobs often need the full rejection trail
+    // to tune thresholds. TSV keeps that complete audit machine-readable
+    // without changing the report into a giant log file.
+    let mut lines =
+        vec!["attempt\taccepted_frame\trms_delta\tthreshold\tmode\tfingerprint_len".to_string()];
+    for record in records {
+        lines.push(format!(
+            "{}\t{}\t{:.6}\t{:.6}\t{}\t{}",
+            record.attempt,
+            record.accepted_frame,
+            record.rms_delta,
+            record.threshold,
+            record.mode.as_str(),
+            record.fingerprint_len
+        ));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn record_genmer_duplicate(
+    records: &mut Vec<GenmerDuplicateRecord>,
+    attempt: usize,
+    duplicate: super::fingerprint::GeometryDuplicateMatch,
+    threshold: f64,
+    mode: GenmerDedupMode,
+    fingerprint_len: usize,
+) {
+    // Keep every duplicate match in memory so optional TSV export can audit a
+    // strict run completely. Report rendering remains bounded separately; do
+    // not reintroduce truncation here or `--dedup-audit` will silently lose the
+    // records users asked to preserve.
+    records.push(GenmerDuplicateRecord {
+        attempt,
+        accepted_frame: duplicate.accepted_index + 1,
+        rms_delta: duplicate.rms_delta,
+        threshold,
+        mode,
+        fingerprint_len,
+    });
+}
+
+fn record_genmer_rejection(
+    records: &mut Vec<GenmerRejectionRecord>,
+    attempt: usize,
+    category: &str,
+    reason: &str,
+    detail: Option<String>,
+) {
+    records.push(GenmerRejectionRecord {
+        attempt,
+        category: category.to_string(),
+        reason: reason.to_string(),
+        detail,
+    });
+}
+
+fn genmer_host_guest_distance_rejection_reason(
+    reason: GenmerHostGuestDistanceReject,
+) -> &'static str {
+    match reason {
+        GenmerHostGuestDistanceReject::Minimum => "host_guest_min_distance",
+        GenmerHostGuestDistanceReject::Maximum => "host_guest_max_distance",
+        GenmerHostGuestDistanceReject::Window => "host_guest_distance_window",
+        GenmerHostGuestDistanceReject::RegionWindow => "host_guest_region_window",
+        GenmerHostGuestDistanceReject::RegionRequirement => "host_guest_region_requirement",
+    }
+}
+
+fn genmer_host_guest_centroid_rejection_reason(
+    reason: GenmerHostGuestDistanceReject,
+) -> &'static str {
+    match reason {
+        GenmerHostGuestDistanceReject::Minimum => "host_guest_centroid_min_distance",
+        GenmerHostGuestDistanceReject::Maximum => "host_guest_centroid_max_distance",
+        GenmerHostGuestDistanceReject::Window => "host_guest_centroid_distance_window",
+        GenmerHostGuestDistanceReject::RegionWindow => "host_guest_centroid_region_window",
+        GenmerHostGuestDistanceReject::RegionRequirement => {
+            "host_guest_centroid_region_requirement"
+        }
+    }
+}
+
+fn genmer_host_guest_region_rejection_reason(reason: GenmerHostGuestRegionReject) -> &'static str {
+    match reason {
+        GenmerHostGuestRegionReject::AxisMinProjection => "host_guest_axis_min_projection",
+        GenmerHostGuestRegionReject::AxisMaxProjection => "host_guest_axis_max_projection",
+        GenmerHostGuestRegionReject::AxisMinRadius => "host_guest_axis_min_radius",
+        GenmerHostGuestRegionReject::AxisMaxRadius => "host_guest_axis_max_radius",
+        GenmerHostGuestRegionReject::PlaneSide => "host_guest_plane_side",
+    }
+}
+
+fn genmer_pair_distance_rejection_reason(reason: GenmerPairDistanceReject) -> &'static str {
+    match reason {
+        GenmerPairDistanceReject::Minimum => "pair_min_distance",
+        GenmerPairDistanceReject::Maximum => "pair_max_distance",
+        GenmerPairDistanceReject::Window => "pair_distance_window",
+    }
+}
+
+fn genmer_pair_centroid_rejection_reason(reason: GenmerPairDistanceReject) -> &'static str {
+    match reason {
+        GenmerPairDistanceReject::Minimum => "pair_centroid_min_distance",
+        GenmerPairDistanceReject::Maximum => "pair_centroid_max_distance",
+        GenmerPairDistanceReject::Window => "pair_centroid_distance_window",
+    }
 }
 
 pub fn genmer_options_with_placement_preset(options: &GenmerOptions) -> Result<GenmerOptions> {
@@ -1161,6 +1684,13 @@ fn validate_genmer_options(options: &GenmerOptions) -> Result<()> {
         if !threshold.is_finite() || threshold < 0.0 {
             return Err(SayukiError::new(
                 "--dedup-thresh must be a non-negative number",
+            ));
+        }
+    }
+    if let Some(quantize) = options.dedup_quantize {
+        if !quantize.is_finite() || quantize <= 0.0 {
+            return Err(SayukiError::new(
+                "--dedup-quantize must be a positive finite number",
             ));
         }
     }
@@ -2473,6 +3003,7 @@ fn genmer_multiplicity(fragments: &[LoadedGenmerFragment]) -> Option<i32> {
 
 fn genmer_comment(
     index: usize,
+    attempt: usize,
     options: &GenmerOptions,
     fragments: &[LoadedGenmerFragment],
     frame: &Frame,
@@ -2493,6 +3024,10 @@ fn genmer_comment(
         .map(|threshold| format!(" genmer_dedup_thresh={:.6}", threshold))
         .unwrap_or_default();
     let dedup_mode_comment = format!(" genmer_dedup_mode={}", options.dedup_mode.as_str());
+    let dedup_quantize_comment = options
+        .dedup_quantize
+        .map(|quantize| format!(" genmer_dedup_quantize={:.6}", quantize))
+        .unwrap_or_default();
     let preset_comment = options
         .placement_preset
         .map(|preset| format!(" genmer_placement_preset={}", preset.as_str()))
@@ -2700,9 +3235,10 @@ fn genmer_comment(
         )
     };
     format!(
-        "{}generator=genmer genmer_index={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
+        "{}generator=genmer genmer_index={} genmer_attempt={} seed={} genmer_fragments='{}' genmer_fragment_types={} genmer_total_copies={} genmer_box_size={:.6} genmer_min_distance={:.6}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}",
         spin_prefix,
         index,
+        attempt,
         options.seed,
         fragment_summary,
         fragments.len(),
@@ -2712,6 +3248,7 @@ fn genmer_comment(
         preset_comment,
         dedup_comment,
         dedup_mode_comment,
+        dedup_quantize_comment,
         fragment_labels_comment,
         acceptance_quotas_comment,
         fixed_comment,
@@ -2754,7 +3291,7 @@ pub(super) fn genmer_distance_fingerprint(
     candidate: &GenmerCandidate,
     options: &GenmerOptions,
 ) -> Vec<f64> {
-    match options.dedup_mode {
+    let fingerprint = match options.dedup_mode {
         GenmerDedupMode::Distance => distance_fingerprint(&candidate.frame),
         GenmerDedupMode::Fragment => fragment_type_distance_fingerprint(
             &candidate.frame,
@@ -2762,7 +3299,23 @@ pub(super) fn genmer_distance_fingerprint(
         ),
         GenmerDedupMode::Centroid => fragment_centroid_distance_fingerprint(candidate, options),
         GenmerDedupMode::Symmetry => fragment_symmetry_distance_fingerprint(candidate, options),
+        GenmerDedupMode::Shape => fragment_shape_distance_fingerprint(candidate, options),
+    };
+    quantize_genmer_fingerprint(fingerprint, options.dedup_quantize)
+}
+
+fn quantize_genmer_fingerprint(mut fingerprint: Vec<f64>, quantum: Option<f64>) -> Vec<f64> {
+    let Some(quantum) = quantum else {
+        return fingerprint;
+    };
+    // Quantization is intentionally applied after the selected fingerprint mode
+    // finishes grouping and sorting distances. That preserves each mode's
+    // chemical or assembly semantics and only changes the numerical tolerance
+    // of the final duplicate vector.
+    for value in &mut fingerprint {
+        *value = (*value / quantum).round() * quantum;
     }
+    fingerprint
 }
 
 fn genmer_labeled_fragment_type_ids(
@@ -3262,6 +3815,20 @@ fn atom_position(atom: &Atom) -> [f64; 3] {
     [atom.x, atom.y, atom.z]
 }
 
+fn atom_element_key(atom: &Atom) -> String {
+    atom.symbol.trim().to_ascii_uppercase()
+}
+
+fn atom_element_pair_key(left: &Atom, right: &Atom) -> (String, String) {
+    let left = atom_element_key(left);
+    let right = atom_element_key(right);
+    if left <= right {
+        (left, right)
+    } else {
+        (right, left)
+    }
+}
+
 fn local_atom_position(atom: &Atom, center: [f64; 3]) -> [f64; 3] {
     [atom.x - center[0], atom.y - center[1], atom.z - center[2]]
 }
@@ -3341,4 +3908,137 @@ fn fragment_centroid_distance_fingerprint(
         .into_iter()
         .map(|(_, distance)| distance)
         .collect()
+}
+
+fn fragment_shape_distance_fingerprint(
+    candidate: &GenmerCandidate,
+    options: &GenmerOptions,
+) -> Vec<f64> {
+    // `shape` is a deliberately lightweight middle ground between centroid
+    // topology and full graph isomorphism. It groups distances by user-facing
+    // fragment labels plus atom-element pairs, then sorts within each group.
+    // That makes simple atom-order and same-copy exchange irrelevant while
+    // still keeping heteroatom placement visible in the dedup fingerprint.
+    let label_ids = genmer_fragment_label_ids(
+        options,
+        candidate
+            .fragment_type_ids
+            .iter()
+            .copied()
+            .max()
+            .unwrap_or(0),
+    );
+    let instances = genmer_fragment_instances(candidate, &label_ids);
+    let site_matches = genmer_binding_site_matches(&instances, options);
+    let mut fingerprint = Vec::new();
+
+    let mut internal_records = HashMap::<(usize, (String, String)), Vec<f64>>::new();
+    for fragment in &instances {
+        for left in 0..fragment.atom_indices.len() {
+            for right in (left + 1)..fragment.atom_indices.len() {
+                let left_atom = &candidate.frame.atoms[fragment.atom_indices[left]];
+                let right_atom = &candidate.frame.atoms[fragment.atom_indices[right]];
+                internal_records
+                    .entry((
+                        fragment.label_id,
+                        atom_element_pair_key(left_atom, right_atom),
+                    ))
+                    .or_default()
+                    .push(distance(left_atom, right_atom));
+            }
+        }
+    }
+    extend_grouped_distances(&mut fingerprint, internal_records);
+
+    if !site_matches.is_empty() {
+        let mut site_records = HashMap::<(usize, usize, String), Vec<f64>>::new();
+        for fragment in &instances {
+            if let Some(site) = site_matches.get(&fragment.fragment_id) {
+                for atom_index in &fragment.atom_indices {
+                    let atom = &candidate.frame.atoms[*atom_index];
+                    site_records
+                        .entry((site.label_id, fragment.label_id, atom_element_key(atom)))
+                        .or_default()
+                        .push(point_distance(site.center, atom_position(atom)));
+                }
+            }
+        }
+        extend_grouped_distances(&mut fingerprint, site_records);
+    }
+
+    let mut pair_records =
+        HashMap::<(((usize, usize), (usize, usize)), (String, String)), Vec<f64>>::new();
+    for left in 0..instances.len() {
+        for right in (left + 1)..instances.len() {
+            let left_site = site_matches.get(&instances[left].fragment_id);
+            let right_site = site_matches.get(&instances[right].fragment_id);
+            let label_pair = genmer_symmetry_pair_key(
+                instances[left].label_id,
+                left_site,
+                instances[right].label_id,
+                right_site,
+            );
+            for left_atom in &instances[left].atom_indices {
+                for right_atom in &instances[right].atom_indices {
+                    let left_atom_ref = &candidate.frame.atoms[*left_atom];
+                    let right_atom_ref = &candidate.frame.atoms[*right_atom];
+                    let distance_value = match (left_site, right_site) {
+                        (Some(left_site), Some(right_site)) => point_distance(
+                            local_atom_position(left_atom_ref, left_site.center),
+                            local_atom_position(right_atom_ref, right_site.center),
+                        ),
+                        (None, None) => distance(left_atom_ref, right_atom_ref),
+                        _ => continue,
+                    };
+                    pair_records
+                        .entry((
+                            label_pair,
+                            atom_element_pair_key(left_atom_ref, right_atom_ref),
+                        ))
+                        .or_default()
+                        .push(distance_value);
+                }
+            }
+        }
+    }
+    extend_grouped_distances(&mut fingerprint, pair_records);
+
+    fingerprint
+}
+
+fn extend_grouped_distances<K>(fingerprint: &mut Vec<f64>, records: HashMap<K, Vec<f64>>)
+where
+    K: Ord,
+{
+    let mut records = records.into_iter().collect::<Vec<_>>();
+    for (_, distances) in &mut records {
+        distances.sort_by(f64::total_cmp);
+    }
+    records.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| cmp_f64_slice(&left.1, &right.1))
+    });
+    for (_, distances) in records {
+        fingerprint.extend(distances);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quantize_genmer_fingerprint;
+
+    #[test]
+    fn genmer_dedup_quantization_rounds_final_fingerprint_distances() {
+        let rounded = quantize_genmer_fingerprint(vec![1.02, 1.06, 2.24, 2.26], Some(0.1));
+        let expected = [1.0, 1.1, 2.2, 2.3];
+        for (actual, expected) in rounded.iter().zip(expected) {
+            assert!((actual - expected).abs() < 1.0e-12);
+        }
+
+        assert_eq!(
+            quantize_genmer_fingerprint(vec![1.02, 1.06], None),
+            vec![1.02, 1.06]
+        );
+    }
 }

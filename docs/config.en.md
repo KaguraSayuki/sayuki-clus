@@ -111,7 +111,18 @@ count = 24
 seed = 1
 dedup_thresh = 0.05
 report = "outputs/gentor-report.txt"
+angle_table = "outputs/gentor-angles.tsv"
+rotor_audit = "outputs/gentor-rotors.tsv"
 ```
+
+`angle_table` is optional. It writes a TSV audit/export file for the accepted
+torsion angles and is equivalent to `--angle-table`; it does not affect which
+rotors are detected or which frames are accepted.
+`rotor_audit` is also optional. It writes every automatic rotor decision as TSV
+and is equivalent to `--rotor-audit`; it does not affect explicit torsion files,
+rotor perception, or candidate acceptance.
+When `report` is enabled for automatic torsions, the report includes a compact
+`auto_rotor_summary` before the detailed per-bond decision list.
 
 Fragment assembly normally lives in `[genmer]`. Use arrays for fragments and
 copy counts so the task file stays readable:
@@ -126,6 +137,9 @@ count = 50
 seed = 1
 output = "traj.xyz"
 report = "outputs/genmer-report.txt"
+dedup_audit = "outputs/genmer-duplicates.tsv"
+assembly_table = "outputs/genmer-assemblies.tsv"
+rejection_audit = "outputs/genmer-rejections.tsv"
 ```
 
 Advanced host/guest tasks can name regions and equivalent labels in the same
@@ -142,8 +156,32 @@ host_guest_region_labels = ["1:pocket", "2:pocket"]
 host_guest_region_requirements = ["site:pocket=1"]
 fragment_labels = ["2:guest", "3:guest"]
 dedup_mode = "symmetry"
+dedup_quantize = 0.01
 allow_partial = true
 ```
+
+Use `dedup_mode = "shape"` when element placement inside otherwise equivalent
+fragments should affect duplicate filtering. `shape` is still a native
+grouped-distance approximation, not full graph-isomorphism or SMARTS matching.
+Use `dedup_quantize` only when you want to coarsen duplicate comparison after
+the chosen mode has already built its fingerprint; it rounds final fingerprint
+distances to the selected Angstrom step and is off by default.
+When `report` is set, `genmer` starts with `generation_summary` so strict jobs
+show requested frames, accepted frames, attempts, total rejections, acceptance
+rate, and dominant rejection categories before the detailed counters. Duplicate
+rejections also include a bounded `duplicate_match_summary` grouped by matched
+accepted frame plus `duplicate_matches` examples with the matched accepted frame
+and fingerprint RMS delta. Use them to decide whether to loosen `dedup_thresh`
+or switch modes.
+Set `dedup_audit` when the bounded report is not enough. The value is a TSV
+path; SayukiClus writes every duplicate match there on successful, partial, or
+diagnostic-failure runs, while dry runs do not create files.
+Set `assembly_table` when scripts need the accepted-frame ledger. It writes a
+TSV with `frame`, `attempt`, and `atom_count` columns on successful, partial,
+and diagnostic-failure runs.
+Set `rejection_audit` when strict placement tasks need every rejected attempt.
+It writes a TSV with `attempt`, `category`, `reason`, and `detail` columns on
+successful, partial, and diagnostic-failure runs.
 
 ## Minimal Single-Task Example
 
@@ -179,6 +217,26 @@ rmsd_threshold = 0.25
 report = "isostat.xtb.txt"
 ```
 
+For gas-phase g-xTB refinement, keep the backend as `xtb` and select the
+method in the same section:
+
+```toml
+[run]
+backend = "xtb"
+
+[xtb]
+bin = "/opt/gxtb/bin/xtb"
+method = "gxtb"
+opt_level = "tight"
+```
+
+`[xtb].method` currently accepts `gxtb` (with `g-xtb` as an alias). It
+conflicts with `[xtb].gfn` and with the structured `solvent`, `solvent_model`,
+and `solvent_reference` keys because the supported g-xTB path is gas-phase
+only. The same `[resources.xtb]` precedence and xcontrol keys continue to
+apply. An explicit `[run].uhf = 0` forces unrestricted g-xTB; otherwise ordinary
+closed shells omit the UHF flag.
+
 ## Resources
 
 Prefer `[resources]` for user intent:
@@ -212,6 +270,27 @@ Backend-specific resource sections override the default for the active backend.
 Backend-native keys such as Gaussian `%NProcShared` or ORCA `%pal` remain
 advanced compatibility controls. If both resource layers conflict, SayukiClus
 reports a config error instead of silently guessing.
+
+For CREST, `[resources.crest].cores_per_job` is the total thread budget passed
+as CREST `-T`. To control the iMTD-GC MTD count and derive the total thread
+budget from "routes x threads per route", put the layout under `[crest]`:
+
+```toml
+[resources.crest]
+cores_per_job = 96
+
+[crest]
+mtd_routes = 12
+threads_per_route = 8
+```
+
+SayukiClus validates `mtd_routes * threads_per_route == cores_per_job`, or
+derives the missing value when two of the three are present. `mtd_routes` is
+passed to CREST as `-nmtd`; `threads_per_route` has no independent native CREST
+flag, so SayukiClus only uses it to derive total `-T` and exposes the layout
+through `SAYUKICLUS_CREST_*` environment variables. Scheduler allocation still
+comes from `[resources]`/Slurm, and CREST still decides how to distribute the
+total thread budget internally.
 
 ## Scheduler
 

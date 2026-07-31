@@ -63,6 +63,8 @@ outputs/cluster.final-free-energy.xyz
 ```bash
 sayukiclus status
 sayukiclus status gaussian-optfreq
+sayukiclus failed gaussian-optfreq
+sayukiclus log gaussian-optfreq 12
 sayukiclus retry gaussian-optfreq
 sayukiclus collect gaussian-optfreq
 ```
@@ -78,8 +80,10 @@ sayukiclus collect gaussian-optfreq
 （`not-in-queue`）等标签，而不会让命令失败。只想读取本地 SayukiClus 文件时，
 使用 `sayukiclus status --no-query`。
 
-如果同一个帧反复失败，检查该帧的 `run.log` 和帧目录中生成的原生
-输入文件。
+如果同一个帧反复失败，使用 `sayukiclus log <阶段> <帧>` 读取该帧的
+`run.log`，不需要进入很深的工作目录。需要更长尾部时加 `--lines 120`；需要把
+路径交给编辑器或站点工具时加 `--path-only`。日志命令打印的同一个帧目录里还
+保留了后端原生输入文件。
 
 如果失败或已取消的帧目录已经不再需要，先预览清理：
 

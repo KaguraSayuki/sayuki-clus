@@ -47,11 +47,14 @@ Rust 核心只提供 RDKit 风格和 RDKit strict 风格的坐标图近似。
 - [x] 随机 seed
 - [x] 碰撞阈值
 - [x] 可选轻量距离指纹去重阈值：`--dedup-thresh`
+- [x] 可选转子审计文件：`--rotor-audit` / `[gentor].rotor_audit`，导出每个
+  自动转子决策但不改变生成规则。
 
 候选输出：
 
 - [x] `traj.xyz`
 - [x] `generator-report.txt`
+- [x] `gentor-rotors.tsv`：自动转子决策审计表。
 - [x] comment 中记录 `generator=gentor`、`seed`、`gentor_torsions`、
   `gentor_angles`、`gentor_rotor_mode`
 
@@ -69,7 +72,8 @@ sayukiclus generate gentor \
   --angle-step 60 \
   --collision-min-distance 0.75 \
   --dedup-thresh 0.05 \
-  --report gentor-report.txt
+  --report gentor-report.txt \
+  --rotor-audit gentor-rotors.tsv
 ```
 
 需要解决的问题：
@@ -171,6 +175,24 @@ sayukiclus generate gentor \
   fragment type 等价标签，供 `fragment` / `centroid` / `symmetry` 去重模式共享身份。
 - [x] 第一版 `--dedup-mode symmetry`：按 fragment type/label 分组每对 fragment
   copy 的原子距离签名，忽略同种 copy 交换和简单 atom order 对称。
+- [x] 第一版形状去重模式（`--dedup-mode shape`）：按 fragment/site label 和
+  元素对分组原子距离签名，忽略简单原子顺序和同种 copy 交换，同时保留杂原子位
+  置差异。它仍是轻量近似，不是完整图同构或 SMARTS 对称性感知。
+- [x] 第一版去重量化步长（`--dedup-quantize` / `[genmer].dedup_quantize`）：
+  在所选去重模式已经构建并排序最终指纹后，再把距离按指定埃步长取整；这是数值
+  容差层，不是新的化学感知或图同构模式。
+- [x] 第一版重复匹配审计：片段装配报告中写出有上限的
+  `duplicate_matches`，记录 rejected attempt、matched accepted frame、RMS
+  delta、threshold、mode 和 fingerprint length，帮助判断阈值过严还是指纹模式过粗。
+- [x] 第一版重复匹配汇总：`duplicate_match_summary` 按已接受帧汇总重复拒绝，
+  让大型严格任务先看到哪个种子吸收了最多候选。
+- [x] 第一版完整重复审计导出：`--dedup-audit` / `[genmer].dedup_audit` 写出制表
+  符分隔文件（TSV），用于大型严格任务追踪每一次重复拒绝；普通报告仍保持有上限。
+- [x] 第一版接受装配表导出：`--assembly-table` / `[genmer].assembly_table` 写出已
+  接受帧、来源尝试和原子数的制表符分隔文件，作为文字报告之外的脚本审计入口。
+- [x] 第一版逐尝试拒绝审计导出：`--rejection-audit` /
+  `[genmer].rejection_audit` 写出每一次被拒绝尝试的类别、原因和细节，帮
+  助严格约束任务定位最先拦截候选结构的过滤器。
 - [x] 第一版 binding-site equivalence dedup：`--host-guest-region-label I:LABEL`
   可声明显式 host/guest region 等价标签，`symmetry` 去重使用 site-local 指纹。
 - [x] 第一版 region occupancy requirements：`--host-guest-region-requirement KEY=N`

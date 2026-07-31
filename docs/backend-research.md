@@ -11,6 +11,8 @@ Primary docs:
 - <https://xtb-docs.readthedocs.io/en/latest/optimization.html>
 - <https://xtb-docs.readthedocs.io/en/latest/gbsa.html>
 - <https://xtb-docs.readthedocs.io/en/latest/xcontrol.html>
+- <https://github.com/grimme-lab/g-xtb>
+- <https://github.com/grimme-lab/g-xtb/releases/tag/v2.0.1>
 
 Important workflow details for SayukiClus:
 
@@ -22,6 +24,9 @@ Important workflow details for SayukiClus:
   energy extraction target in the SayukiClus xTB preset.
 - Charge and spin should be handled explicitly with `--chrg` and `--uhf`.
   `--uhf` is the number of unpaired electrons, not multiplicity.
+- The g-xTB-enabled xTB build selects the new method with `--gxtb`. For this
+  method the presence of `--uhf` requests an unrestricted wavefunction even
+  when its value is zero, so a normal closed shell must omit the option.
 - Solvation is first-class: ALPB is invoked with `--alpb <solvent>` and GBSA
   with `--gbsa <solvent>`. Reference states such as `reference` or `bar1M` can
   be passed after the solvent.
@@ -38,6 +43,13 @@ SayukiClus implementation choice:
   can represent them without shell parsing.
 - Resolve relative `--xtb-input` paths before entering per-frame work
   directories.
+- Model g-xTB as an xTB method, not a second backend lifecycle. Keep the first
+  supported path gas-phase only, reject simultaneous GFN and structured
+  solvent settings, probe `--gxtb` capability separately from the shared xTB
+  version string, and record the method in collected XYZ provenance.
+- Resume reuse must compare the rendered command stored in `status.json`; a
+  successful GFN result is not reusable after switching the same workdir to
+  g-xTB.
 
 ## ORCA
 

@@ -1,5 +1,5 @@
 use crate::{Result, SayukiError};
-use parser::{parse_config, ConfigValue};
+use parser::{normalize_config_key, parse_config, ConfigValue};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -91,7 +91,11 @@ impl SayukiConfig {
 
     fn get(&self, section: &str, keys: &[&str]) -> Option<&ConfigValue> {
         let items = self.sections.get(section)?;
-        keys.iter().find_map(|key| items.get(*key))
+        // Parser keys and lookup aliases share one normalization rule so
+        // compatibility spellings such as sclZPE and kebab-case keys remain
+        // reachable after the dependency-free parser canonicalizes the input.
+        keys.iter()
+            .find_map(|key| items.get(&normalize_config_key(key)))
     }
 
     fn string(&self, section: &str, keys: &[&str]) -> Result<Option<String>> {
@@ -641,6 +645,31 @@ mod tests {
     }
 
     #[test]
+    fn resources_jobs_becomes_scheduler_array_throttle_for_scheduler_arrays() {
+        let cfg = parse_config(
+            r#"
+            [resources]
+            jobs = 2
+            cores_per_job = 24
+
+            [run]
+            backend = "orca"
+
+            [scheduler]
+            kind = "slurm"
+            "#,
+        )
+        .unwrap();
+
+        let mut run = RunOptions::default();
+        cfg.apply_run(&mut run).unwrap();
+        assert_eq!(run.jobs, 2);
+        assert_eq!(run.orca_pal, Some(24));
+        assert_eq!(run.scheduler_cpus_per_task, Some(24));
+        assert_eq!(run.scheduler_array_throttle, Some(2));
+    }
+
+    #[test]
     fn resources_section_rejects_conflicting_legacy_parallel_keys() {
         let cfg = parse_config(
             r#"
@@ -702,6 +731,26 @@ mod tests {
     }
 
     #[test]
+    fn parses_gxtb_method_alias_from_xtb_section() {
+        let cfg = parse_config(
+            r#"
+            [run]
+            backend = "xtb"
+
+            [xtb]
+            model = "g-xtb"
+            bin = "/opt/gxtb/bin/xtb"
+            "#,
+        )
+        .unwrap();
+        let mut run = RunOptions::default();
+        cfg.apply_run(&mut run).unwrap();
+        assert_eq!(run.xtb_method.as_deref(), Some("g-xtb"));
+        assert!(run.uses_gxtb());
+        assert_eq!(run.xtb_bin, "/opt/gxtb/bin/xtb");
+    }
+
+    #[test]
     fn sample_resource_sections_override_global_defaults() {
         let cfg = parse_config(
             r#"
@@ -720,6 +769,30 @@ mod tests {
         let mut sample = SampleOptions::default();
         cfg.apply_sample(&mut sample).unwrap();
         assert_eq!(sample.threads, Some(10));
+    }
+
+    #[test]
+    fn crest_mtd_layout_is_read_from_crest_section() {
+        let cfg = parse_config(
+            r#"
+            [resources.crest]
+            cores_per_job = 96
+
+            [sample]
+            engine = "crest"
+
+            [crest]
+            mtd_routes = 12
+            threads_per_route = 8
+            "#,
+        )
+        .unwrap();
+
+        let mut sample = SampleOptions::default();
+        cfg.apply_sample(&mut sample).unwrap();
+        assert_eq!(sample.threads, Some(96));
+        assert_eq!(sample.crest_mtd_routes, Some(12));
+        assert_eq!(sample.crest_threads_per_route, Some(8));
     }
 
     #[test]
@@ -809,5 +882,39 @@ mod tests {
             .ase_sample_setup
             .trim_start()
             .starts_with("conda activate ase-cpu"));
+    }
+
+    #[test]
+    fn normalizes_mixed_case_thermo_compatibility_aliases_on_lookup() {
+        let cfg = parse_config(
+            r#"
+            [thermo]
+            sclZPE = 0.91
+            sclS = 0.92
+            sclCV = 0.93
+            "#,
+        )
+        .unwrap();
+
+        let mut thermo = ThermoOptions::default();
+        cfg.apply_thermo(&mut thermo).unwrap();
+        assert_eq!(thermo.zpe_scale, 0.91);
+        assert_eq!(thermo.entropy_scale, 0.92);
+        assert_eq!(thermo.cv_scale, 0.93);
+    }
+
+    #[test]
+    fn rejects_duplicate_keys_after_normalization() {
+        let error = parse_config(
+            r#"[run]
+            work-dir = "first"
+            work_dir = "second"
+            "#,
+        )
+        .unwrap_err();
+
+        let message = error.to_string();
+        assert!(message.contains("3: duplicate key [run].work_dir after normalization"));
+        assert!(message.contains("first defined on line 2"));
     }
 }

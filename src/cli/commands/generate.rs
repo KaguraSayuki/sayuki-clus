@@ -168,6 +168,23 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
                 options.report_path =
                     Some(PathBuf::from(parse_value(args, &mut index, "--report")?))
             }
+            "--angle-table" | "--angle-table-output" | "--angles-output" | "--angle-output" => {
+                options.angle_table_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--angle-table",
+                )?))
+            }
+            "--rotor-audit"
+            | "--rotor-audit-output"
+            | "--auto-rotor-audit"
+            | "--auto-rotor-audit-output" => {
+                options.rotor_audit_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--rotor-audit",
+                )?))
+            }
             "--dry-run" => options.dry_run = true,
             "-q" | "--quiet" => quiet = true,
             other => {
@@ -255,6 +272,45 @@ fn parse_generate_genmer_args(args: &[String]) -> Result<(GenmerOptions, bool)> 
             "--dedup-mode" | "--dedup-perception" => {
                 options.dedup_mode =
                     GenmerDedupMode::parse(&parse_value(args, &mut index, "--dedup-mode")?)?
+            }
+            "--dedup-quantize"
+            | "--dedup-quantum"
+            | "--fingerprint-quantize"
+            | "--fingerprint-quantum" => {
+                options.dedup_quantize = Some(parse_f64(
+                    &parse_value(args, &mut index, "--dedup-quantize")?,
+                    "--dedup-quantize",
+                )?)
+            }
+            "--dedup-audit"
+            | "--dedup-audit-output"
+            | "--duplicate-audit"
+            | "--duplicate-audit-output" => {
+                options.dedup_audit_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--dedup-audit",
+                )?))
+            }
+            "--assembly-table"
+            | "--assembly-table-output"
+            | "--accepted-table"
+            | "--accepted-table-output" => {
+                options.assembly_table_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--assembly-table",
+                )?))
+            }
+            "--rejection-audit"
+            | "--rejection-audit-output"
+            | "--reject-audit"
+            | "--reject-audit-output" => {
+                options.rejection_audit_path = Some(PathBuf::from(parse_value(
+                    args,
+                    &mut index,
+                    "--rejection-audit",
+                )?))
             }
             "--fragment-label"
             | "--fragment-labels"
@@ -780,6 +836,12 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                         "Dry run only; gentor output would write {}",
                         result.output_path.display()
                     );
+                    if let Some(path) = &result.angle_table_path {
+                        println!("Dry run only; angle table would write {}", path.display());
+                    }
+                    if let Some(path) = &result.rotor_audit_path {
+                        println!("Dry run only; rotor audit would write {}", path.display());
+                    }
                     if result.report_path.is_some() {
                         print!("{}", gentor_report_text(&result));
                     }
@@ -787,6 +849,12 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                     println!("Wrote {}", result.output_path.display());
                     if let Some(path) = result.report_path {
                         println!("Wrote report {}", path.display());
+                    }
+                    if let Some(path) = result.angle_table_path {
+                        println!("Wrote angle table {}", path.display());
+                    }
+                    if let Some(path) = result.rotor_audit_path {
+                        println!("Wrote rotor audit {}", path.display());
                     }
                 }
             }
@@ -832,8 +900,12 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                 }
                 if result.dedup_threshold.is_some()
                     || result.dedup_mode != GenmerDedupMode::Distance
+                    || result.dedup_quantize.is_some()
                 {
                     println!("Dedup mode: {}", result.dedup_mode.as_str());
+                }
+                if let Some(quantize) = result.dedup_quantize {
+                    println!("Dedup quantize: {}", quantize);
                 }
                 if !result.fragment_labels.is_empty() {
                     println!("Fragment labels: {}", result.fragment_labels.len());
@@ -999,6 +1071,24 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                         "Dry run only; genmer output would write {}",
                         result.output_path.display()
                     );
+                    if let Some(path) = &result.dedup_audit_path {
+                        println!(
+                            "Dry run only; duplicate audit would write {}",
+                            path.display()
+                        );
+                    }
+                    if let Some(path) = &result.assembly_table_path {
+                        println!(
+                            "Dry run only; assembly table would write {}",
+                            path.display()
+                        );
+                    }
+                    if let Some(path) = &result.rejection_audit_path {
+                        println!(
+                            "Dry run only; rejection audit would write {}",
+                            path.display()
+                        );
+                    }
                     if result.report_path.is_some() {
                         print!("{}", genmer_report_text(&result));
                     }
@@ -1006,6 +1096,15 @@ pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
                     println!("Wrote {}", result.output_path.display());
                     if let Some(path) = result.report_path {
                         println!("Wrote report {}", path.display());
+                    }
+                    if let Some(path) = result.dedup_audit_path {
+                        println!("Wrote duplicate audit {}", path.display());
+                    }
+                    if let Some(path) = result.assembly_table_path {
+                        println!("Wrote assembly table {}", path.display());
+                    }
+                    if let Some(path) = result.rejection_audit_path {
+                        println!("Wrote rejection audit {}", path.display());
                     }
                 }
             }

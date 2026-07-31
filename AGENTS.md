@@ -25,13 +25,13 @@ live under `docs/archive/`; the v0.4 alpha roadmap was archived as
 The current user-facing UX direction is production-command first and
 config-first underneath: present project directories and TOML files as the
 durable task state, but teach users the short production commands first:
-`new`, `check`, `plan`, `go`, `submit`, `collect`, `status`, `retry`, and
-`final`. Treat `project`, `stage`, `workflow`, `doctor`, `init`, `recipe`, and
-long CLI forms as lower-level building blocks for development, testing,
-debugging, wrappers, and custom automation. TOML field names are also part of
-the user interface; prefer readable user-facing aliases in new docs and
-generated templates while keeping older/internal keys compatible unless an
-explicit migration is planned.
+`new`, `check`, `plan`, `go`, `submit`, `collect`, `status`, `failed`, `log`,
+`retry`, and `final`. Treat `project`, `stage`, `workflow`, `doctor`,
+`init`, `recipe`, and long CLI forms as lower-level building blocks for
+development, testing, debugging, wrappers, and custom automation. TOML field
+names are also part of the user interface; prefer readable user-facing aliases
+in new docs and generated templates while keeping older/internal keys
+compatible unless an explicit migration is planned.
 
 ## Rust Module Layout
 
@@ -226,20 +226,26 @@ or compatibility intent.
 - `sayukiclus plan`: short dry-run review. In project mode it previews a stage
   via `stage dry-run`; in single-task mode it previews a TOML task via
   `workflow --config ... --dry-run`.
-- `sayukiclus go`, `submit`, `collect`, `status`, `retry`, and `final`: short
-  production aliases over `stage run`, `stage submit`, `stage collect`,
-  project/stage status, `stage retry --failed`, and the standard final
-  free-energy cleanup chain. Project `status` prints
+- `sayukiclus go`, `submit`, `collect`, `status`, `failed`, `log`, `retry`,
+  and `final`: short production aliases over `stage run`, `stage submit`,
+  `stage collect`, project/stage status, `stage failed`, `stage log`,
+  `stage retry --failed`, and the standard final free-energy cleanup chain.
+  Project `status` prints
   `STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT`; `--no-query` skips
-  Slurm/PBS queue commands and reads local SayukiClus state only.
+  Slurm/PBS queue commands and reads local SayukiClus state only. `failed`
+  lists failed/cancelled/lost frames for retry planning, and `log <stage>
+  <frame>` reads one frame's `run.log` path/tail offline without querying the
+  scheduler.
 - `sayukiclus init`: writes starter config-first task files. `--template`
   accepts `xtb`, `crest`, and `ase`; `-o/--output` selects the target path;
   existing files are not overwritten unless `--force` is passed; `--print`
   writes the template to stdout without creating a file.
 - `sayukiclus recipe`: lists and writes named stage recipes. `recipe list`
   shows available recipes. `recipe write xtb-preopt` writes an xTB
-  preoptimization task file, and `recipe write crest-sample` writes a CREST
-  sampling task file. `recipe write orca-opt` writes an ORCA DFT optimization
+  preoptimization task file, `recipe write gxtb-refine` writes a preliminary
+  gas-phase g-xTB refinement/reranking task file, and `recipe write
+  crest-sample` writes a CREST sampling task file. `recipe write orca-opt`
+  writes an ORCA DFT optimization
   task file that reads `outputs/cluster.xtb.xyz`, `recipe write orca-sp`
   writes a high-level ORCA single-point task file, and `recipe write orca-freq`
   writes an ORCA frequency-check task file; both ORCA follow-up recipes read
@@ -349,8 +355,16 @@ or compatibility intent.
   bonds without affecting explicit `--torsion` entries; pattern filters match
   central-bond element pairs such as `C-N` / `C-*`, and atom filters match
   central bonds that touch selected 1-based atoms/ranges. Gentor reports include
-  `auto_rotor_decisions` entries so users can audit every accepted/rejected
-  automatic central bond and its reason label. Complex metal
+  an `auto_rotor_summary` section with inspected/accepted/rejected totals and
+  reason counts, followed by `auto_rotor_decisions` entries so users can audit
+  every accepted/rejected automatic central bond and its reason label.
+  `--angle-table` /
+  `[gentor].angle_table` writes a deterministic TSV of accepted frame indices,
+  attempts, signatures, and one-based torsion-angle columns for audit/export;
+  `--rotor-audit` / `[gentor].rotor_audit` writes a full TSV of automatic rotor
+  decisions, including rejected central bonds, reason labels, and selected
+  torsions when available. Both audit exports must not affect rotor perception
+  or acceptance rules. Complex metal
   coordination, complete SMARTS- or RDKit-level aromatic perception, and other
   rotor edge cases are future/optional rather than current release blockers.
 - `sayukiclus generate genmer`: first standalone Molclus `genmer`-like
@@ -367,7 +381,14 @@ or compatibility intent.
   deduplication. `--dedup-mode symmetry` compares per-fragment-copy atom-distance
   signatures grouped by fragment type or label for first atom-order/copy-exchange
   symmetry-aware deduplication while preserving rigid-fragment orientation
-  differences.
+  differences. `--dedup-mode shape` groups those atom-distance signatures by
+  fragment/site labels and element pairs so simple atom-order or same-copy
+  exchange is ignored while heteroatom placement remains visible; it is still a
+  native grouped-distance approximation, not full graph isomorphism or SMARTS
+  symmetry perception. `--dedup-quantize` / `[genmer].dedup_quantize` optionally
+  rounds the final duplicate fingerprint distances after the chosen mode has
+  already built and sorted its vector; keep it as a numerical tolerance layer,
+  not as a new chemistry perception mode.
   `--fixed-fragment` keeps one 1-based fragment type fixed in its input
   coordinates, and `--fixed-fragments` keeps multiple single-copy fragment
   types fixed while placing the remaining fragments around the combined
@@ -377,19 +398,36 @@ or compatibility intent.
   center.
   `--fragment-label I:LABEL` declares first fragment-type equivalence labels
   used by `dedup-mode fragment`, `dedup-mode centroid`, and
-  `dedup-mode symmetry`.
+  `dedup-mode symmetry` / `dedup-mode shape`.
   `--host-guest-region-label I:LABEL` declares first binding-site equivalence
-  labels for explicit host/guest regions; `dedup-mode symmetry` uses site-local
-  signatures for same-label regions.
+  labels for explicit host/guest regions; `dedup-mode symmetry` and
+  `dedup-mode shape` use site-local signatures for same-label regions.
   `--host-guest-region-requirement KEY=N` adds first per-candidate region
   occupancy constraints for `all`, `region:<I|LABEL>`, and `site:<LABEL>` keys.
   `--acceptance-quota KEY=N` adds first accepted-frame quotas for `all`,
   `fragment:<I|LABEL>`, `region:<I|LABEL>`, and `site:<LABEL>` keys.
   `--allow-partial` writes non-empty partial `genmer` outputs when strict
   constraints exhaust max attempts before reaching `--count`.
-  Genmer reports and failed-attempt errors include first rejection diagnostics
-  for host/guest, pair min/max/window, quota, duplicate, and collision filters,
-  plus adaptive attempt hints when one rejection source dominates.
+  Genmer reports include a top-level `generation_summary` with requested,
+  accepted, attempts, total rejected, acceptance rate, rejection counts, and
+  dominant rejection categories. Reports and failed-attempt errors include first
+  rejection diagnostics for host/guest, pair min/max/window, quota, duplicate,
+  and collision filters, plus adaptive attempt hints when one rejection source
+  dominates. Duplicate rejection reports include a bounded `duplicate_matches`
+  audit with the rejected attempt, nearest accepted frame, fingerprint RMS
+  delta, threshold, mode, and fingerprint length, plus
+  `duplicate_match_summary` grouped by matched accepted frame; keep the detailed
+  examples bounded so strict jobs do not produce enormous reports.
+  `--dedup-audit` / `[genmer].dedup_audit` writes the full duplicate-match
+  stream as TSV for large strict jobs, and
+  `--assembly-table` / `[genmer].assembly_table` writes the accepted-frame,
+  source-attempt, and atom-count ledger as TSV. Each accepted `genmer` XYZ
+  comment also carries `genmer_attempt=<N>` with the same 1-based attempt value,
+  so copied-out frames retain their generation provenance.
+  `--rejection-audit` / `[genmer].rejection_audit` writes every rejected
+  attempt with category, reason, and optional detail. Keep these as export
+  surfaces rather than second decision paths, and do not let report truncation
+  silently truncate any TSV audit.
   `--host-guest-min-distance` / `--host-guest-max-distance` constrain each
   guest copy's nearest atom-atom distance to any fixed host, and
   `--host-guest-distance-window` allows discrete host-contact shells.
@@ -426,7 +464,8 @@ or compatibility intent.
   frame directories, protect pending/running frames unless `--include-active`
   is explicit, and do not rewrite run manifests or frame status records.
 - `sayukiclus doctor`: checks platform, config loading, input planning, xTB
-  availability/version, ORCA availability/version, Gaussian
+  availability/version, selected g-xTB `--gxtb` capability, ORCA
+  availability/version, Gaussian
   availability/version, MOPAC availability/version, Open Babel
   availability/version, optional CREST availability, and optional ASE
   Python/script/import checks for ASE run or ASE-MD sample workflows.
@@ -451,6 +490,13 @@ or compatibility intent.
   include GFN method, optimization level, SCC accuracy, electronic temperature,
   cycles, xTB parallelism, ALPB/GBSA solvent, xcontrol input, namespace, strict
   mode, copy-input, and restart control.
+  `[xtb].method = "gxtb"` / `--xtb-method gxtb` selects the preliminary g-xTB
+  method through a g-xTB-enabled xTB binary while reusing the same result and
+  energy lifecycle. The supported structured path is gas-phase only and
+  conflicts with GFN and ALPB/GBSA settings. Ordinary closed shells omit
+  `--uhf 0`, explicit `uhf = 0` still forces unrestricted, collected comments
+  include `method=gxtb`, doctor verifies `--gxtb` capability, and resume reuse
+  requires an exact rendered-command match.
 - `--backend orca`: initial ORCA optimization preset for `run` and `workflow`.
   It writes `orca.inp` beside each `input.xyz`, runs `orca orca.inp`, reads
   `orca.xyz` when present, falls back to the input geometry for successful
@@ -567,8 +613,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 - Keep the generic backend path healthy: shell command in, result XYZ plus
   optional energy regex out.
 - Add backend-specific adapters incrementally. xTB, ORCA, Gaussian, MOPAC,
-  Open Babel, and ASE have first presets; release/fake/xTB/CREST/Slurm/ORCA/
-  Gaussian/ASE CPU smokes have passed on `sayuki`.
+  Open Babel, and ASE have first presets; release/fake/xTB/g-xTB/CREST/Slurm/
+  ORCA/Gaussian/ASE CPU smokes have passed on `sayuki`.
 - Treat CREST as a sampling/CREGEN-style sorting stage, not as a hidden
   per-frame optimizer backend.
 - Treat ASE/MAPLE MLFF support as external adapters. Use Python/MAPLE
@@ -608,13 +654,13 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
   reports, and fragment-pair nearest/centroid distance windows, including first
   host/guest and pair discrete multi-region windows, plus first host/guest
   selector controls. It also has first
-  fragment-type-aware, centroid-topology, and symmetry copy-pair assembly dedup
-  modes plus first user-declared fragment-type and binding-site region
-  equivalence labels, first region occupancy constraints, first accepted-frame
-  quotas, first partial output mode, and first rejection diagnostics with
-  adaptive attempt hints. Complex
+  fragment-type-aware, centroid-topology, symmetry copy-pair, and shape
+  assembly dedup modes plus first user-declared fragment-type and binding-site
+  region equivalence labels, first region occupancy constraints, first
+  accepted-frame quotas, first partial output mode, and first rejection
+  diagnostics with adaptive attempt hints. Complex
   metal coordination / complete SMARTS- or RDKit-level rotor edge cases, richer
-  region expressions, and stronger graph-isomorphism deduplication are
+  region expressions, and full graph-isomorphism deduplication are
   future/optional generator work. If revisited, keep them in generator modules
   with their own design docs, not additions to `run.rs` or `sample.rs`.
 - When adding CREGEN-like behavior, consider topology checks, RMSD, rotational
