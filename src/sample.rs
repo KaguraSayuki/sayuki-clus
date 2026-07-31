@@ -1,5 +1,5 @@
 use crate::coordinates::read_coordinate_frames;
-use crate::xyz::{read_xyz, write_plain_xyz, Frame};
+use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1015,7 +1015,31 @@ fn annotate_sample_frames(frames: &mut [Frame], metadata: &[(&'static str, Strin
             .collect::<Vec<_>>()
             .join(" ");
         let comment = frame.comment.trim();
-        frame.comment = if comment.is_empty() {
+        // CREST writes a bare Hartree value as the whole XYZ comment. The XYZ
+        // parser deliberately accepts that legacy form only when it is the
+        // sole token, so prepending sample provenance would otherwise make a
+        // standalone `sample -> isostat` round trip lose the energy. Normalize
+        // that form to an explicit E key and retain the exact source comment;
+        // already-labelled E/G comments and non-energy comments stay untouched.
+        let numeric_only_energy = frame.energy_hartree.filter(|_| {
+            !comment.is_empty()
+                && comment.split_whitespace().count() == 1
+                && parse_float(comment).is_ok()
+        });
+        frame.comment = if let Some(energy) = numeric_only_energy {
+            let energy_text = format!("{:.12}", energy);
+            let original_comment = comment.to_string();
+            frame.metadata.insert("E".to_string(), energy_text.clone());
+            frame
+                .metadata
+                .insert("original_comment".to_string(), original_comment.clone());
+            format!(
+                "E={} {} original_comment={}",
+                energy_text,
+                prefix,
+                quote_comment_value(&original_comment)
+            )
+        } else if comment.is_empty() {
             prefix
         } else {
             format!("{} {}", prefix, comment)

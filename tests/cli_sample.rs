@@ -140,12 +140,13 @@ fn cli_sample_dry_run_prints_plan_without_side_effects() {
     let _ = fs::remove_dir_all(dir);
 }
 #[test]
-fn cli_sample_collects_fake_crest_conformers() {
+fn cli_sample_preserves_numeric_crest_energy_for_isostat() {
     let dir = temp_dir("cli-sample");
     let input = dir.join("input.xyz");
     let output = dir.join("sampled.xyz");
+    let cluster = dir.join("cluster.xyz");
     let workdir = dir.join("sample-work");
-    fs::write(&input, "1\nE=-1.0\nH 0 0 0\n").unwrap();
+    fs::write(&input, "1\n-1.0\nH 0 0 0\n").unwrap();
 
     let status = Command::new(bin())
         .args([
@@ -166,8 +167,42 @@ fn cli_sample_collects_fake_crest_conformers() {
     let frames = read_xyz(&output, None).unwrap();
     assert_eq!(frames.len(), 1);
     assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    assert!(frames[0].comment.contains("E=-1.000000000000"));
+    assert!(frames[0].comment.contains("original_comment=-1.0"));
+    assert_eq!(
+        frames[0].metadata.get("E").map(String::as_str),
+        Some("-1.000000000000")
+    );
+    assert_eq!(
+        frames[0].metadata.get("sample_engine").map(String::as_str),
+        Some("crest")
+    );
+    assert_eq!(
+        frames[0].metadata.get("sample_stride").map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
+            .get("original_comment")
+            .map(String::as_str),
+        Some("-1.0")
+    );
     let log = fs::read_to_string(workdir.join("sample.log")).unwrap();
     assert!(log.contains("crest-ok"));
+
+    let isostat = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            output.to_str().unwrap(),
+            "-o",
+            cluster.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(isostat.success());
+    assert_eq!(read_xyz(&cluster, None).unwrap().len(), 1);
 
     let resumed = Command::new(bin())
         .args([
