@@ -209,6 +209,11 @@ sayukiclus isostat \
 
 In generated projects, `sayukiclus final` already performs this final chain.
 
+To review the result, add `--html isostat.html` and copy that one file to your
+own machine. It shows the energies, the population, a 3D overlay of each cluster,
+and how the cluster count responds to the thresholds. See the manual's
+[isostat result files](manual.en.md#441-result-files-threshold-sweeps-and-the-html-report).
+
 ## Choosing Commands
 
 | If you are doing this | Use |

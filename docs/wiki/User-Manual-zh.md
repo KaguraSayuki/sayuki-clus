@@ -716,6 +716,71 @@ sayukiclus isostat \
 还会显示观察到哪些热化学标签，帮助确认实际使用的是 `G`，而不是较低级别的电
 子能。
 
+#### 4.4.1. 结果文件、阈值扫描和 HTML 报告
+
+结果通常在没有显示器的服务器上产生，所以 `isostat` 可以写出能就地使用或拷回本
+地的文件。这些文件都不改变聚类，`--report` 和 stdout 表格的格式也保持不变。
+
+```bash
+sayukiclus isostat \
+  -i isomers.xtb.xyz \
+  -o cluster.xtb.xyz \
+  --energy-key E \
+  --json isostat.xtb.json \
+  --tsv isostat.xtb.tsv \
+  --html isostat.xtb.html \
+  --extract-clusters 1-3 \
+  --extract-output cluster.xtb-members.xyz
+```
+
+`--json` 写出完整结果：簇、成员帧、能量、权重、阈值和来源信息。文件带
+`schema_version`，字段名包含单位。`--tsv` 每个成员帧一行，开头是若干 `#` 行。
+两者的编号都与 `cluster.xyz` 一致：簇从 1 开始，按所有过滤之后的能量顺序编号；
+帧是输入文件中从 1 开始的位置。簇的第一个成员就是代表结构。每个成员还给出到代
+表结构的最佳叠合 RMSD；`cregen` 模式下，`mirror_match` 标记只以镜像形式匹配的
+成员。
+
+`--sweep` 回答“到底是哪个阈值在起作用”。它在能量、指纹和 RMSD 阈值网格上统计
+簇数，网格总是包含本次运行自己的取值，并为每个阈值打印一行结论：
+
+```text
+Threshold sweep: 125 grid point(s), counted before --top and population filters
+Current thresholds: 190 cluster(s)
+  energy   0.05:190 0.1:190 [0.25:190] 0.5:190 1:190 (kcal/mol)
+           plateau: 190 clusters over 0.05 to 1 kcal/mol; no effect at the current thresholds; changes the count on 10 of 25 grid lines
+  geometry 0.025:1752 0.05:779 [0.1:190] 0.2:186 0.4:186 (Angstrom)
+           plateau: 186 clusters over 0.2 to 0.4 Angstrom; changes the count at the current thresholds and on 25 of 25 grid lines
+```
+
+方括号标出当前取值。平台区越长，说明这个阈值在那里已经不起作用，取其中任何值
+都稳健。如果当前值旁边就有突变，说明结果依赖这个数字。一条 grid line 是固定另
+外两个阈值、只改变一个阈值得到的一行网格点，所以 “10 of 25” 表示这个阈值在整
+个网格上有多常起作用。
+
+每个网格点都走真实运行的同一段判定代码，用相同阈值实际运行会得到相同的簇数。
+扫描使用本次运行的构象集：能量窗口和拓扑过滤保持开启，`--top` 和布居过滤不参
+与，因为它们会从外部限制簇数。`cregen` 模式不使用指纹阈值，所以不扫描这个轴。
+转动常数阈值固定为本次运行的值。平台区指簇数相同，其中仍可能有帧换到别的簇。
+
+`--extract-clusters` 把选定簇的代表结构和成员写进一个 XYZ，供外部查看器比较。成
+员通过真旋转和平移叠合到代表结构上；设置了 `--subrmsd-atoms` 时只用这些原子拟
+合。原子顺序和附加列不变，代表结构保留自身坐标。comment 记录 `cluster`、
+`role`、`source_frame`、能量标签和 `RMSD_rep`，所以文件还能再交给 `isostat`。
+镜像匹配的成员在这个文件里不会被翻转，否则会改变该帧的手性；它保留最佳的真旋
+转叠合，并带 `mirror_match = true`。需要原始坐标时使用 `--extract-align off`。
+
+`--html` 写出一个报告文件，不需要服务器、网络或 CDN。其中包含能量与布居图、按
+能量排序的簇表、每个代表结构与成员的 3D 叠合、扫描结果和运行详情。拖动可以旋
+转，滚轮可以缩放，选中成员可以高亮。页面是只读的，安全策略会阻止一切网络访
+问。页面里的每个数值都来自 `--json` 写出的同一份文档，叠合位置也由 SayukiClus
+计算，浏览器只负责显示，所以页面不可能与 `cluster.xyz` 不一致。
+
+`--html` 会自动开启扫描，因为页面有对应的部分；构象集很大时可用 `--no-sweep`
+跳过。为了控制文件大小，叠合中每个簇最多放 `--html-max-members` 个成员，按
+RMSD 均匀选取并包含最远的成员，页面会写明实际显示的数量。特别大的报告会先减
+少成员，再去掉高能量簇的 3D 数据。图表显示前 120 个簇，簇表列出全部。成员表和
+`--extract-clusters` 始终覆盖所有成员。
+
 限制：拓扑过滤基于推断键连图和共价半径；特殊配位、拉长键和反
 应性结构需要谨慎选择 `--topology-scale` 和 `--topology-reference`。等价原子来自
 颜色细化，比完整图同构轻量，也不含立体化学信息，所以置换不变 RMSD 是局部搜索

@@ -181,6 +181,87 @@ used, the provenance section also shows which thermochemistry labels were
 observed, helping confirm that `G` rather than a lower-level electronic energy
 was actually used.
 
+#### 4.4.1. Result files, threshold sweeps, and the HTML report
+
+Results usually live on a server without a display, so `isostat` writes files
+you can use there or copy back. None of them changes clustering, and `--report`
+and the stdout table keep their formats.
+
+```bash
+sayukiclus isostat \
+  -i isomers.xtb.xyz \
+  -o cluster.xtb.xyz \
+  --energy-key E \
+  --json isostat.xtb.json \
+  --tsv isostat.xtb.tsv \
+  --html isostat.xtb.html \
+  --extract-clusters 1-3 \
+  --extract-output cluster.xtb-members.xyz
+```
+
+`--json` writes the whole result: clusters, member frames, energies, weights,
+thresholds, and provenance. It carries a `schema_version`, and field names
+include their units. `--tsv` writes one row per member frame after a header of
+`#` lines. Both use the numbering of `cluster.xyz`: clusters count from 1 in
+energy order after every filter, and frames are 1-based positions in the input.
+The first member of a cluster is its representative. Each member also reports
+its best-fit RMSD to the representative, and in `cregen` mode `mirror_match`
+marks a member that only matched as a mirror image.
+
+`--sweep` answers "which threshold is doing the work?" It counts clusters over a
+grid of energy, fingerprint, and RMSD thresholds, always including the run's own
+values, and prints one line per threshold:
+
+```text
+Threshold sweep: 125 grid point(s), counted before --top and population filters
+Current thresholds: 190 cluster(s)
+  energy   0.05:190 0.1:190 [0.25:190] 0.5:190 1:190 (kcal/mol)
+           plateau: 190 clusters over 0.05 to 1 kcal/mol; no effect at the current thresholds; changes the count on 10 of 25 grid lines
+  geometry 0.025:1752 0.05:779 [0.1:190] 0.2:186 0.4:186 (Angstrom)
+           plateau: 186 clusters over 0.2 to 0.4 Angstrom; changes the count at the current thresholds and on 25 of 25 grid lines
+```
+
+Square brackets mark the current value. A long plateau means the threshold has
+stopped mattering there, so a choice inside it is robust. A sharp change next to
+the current value means the result depends on that number. A grid line is a row
+of grid points along one threshold with the other two held fixed, so "10 of 25"
+says how often that threshold matters anywhere on the grid.
+
+Every grid point goes through the same decision code as a real run, and a run
+with those thresholds gives the same count. The ensemble is the one the run used:
+energy-window and topology filters stay on, while `--top` and the population
+filters are left out because they would cap the count from outside. In `cregen`
+mode the fingerprint threshold is unused, so that axis is not swept. The rotational threshold stays
+at the value of the run. A plateau means an equal count; a frame can still change
+clusters inside one.
+
+`--extract-clusters` writes the representative and members of chosen clusters to
+one XYZ for an external viewer. Members are moved onto their representative by a
+proper rotation and translation, with the fit taken over `--subrmsd-atoms` when
+those are set. Atom order and extra columns are unchanged, and the representative
+keeps its coordinates. Comments record `cluster`, `role`, `source_frame`, the
+energy label, and `RMSD_rep`, so the file can go back through `isostat`. A mirror
+match is never reflected in this file, because that would change the chirality
+of the frame: it keeps its best proper alignment and carries `mirror_match = true`.
+Use `--extract-align off` for the original coordinates.
+
+`--html` writes one report file, with no server, network, or CDN needed. It holds
+energy and population charts, a cluster table in energy order, a 3D overlay of
+each representative with its members, the sweep, and the run details. Drag to
+rotate, scroll to zoom, and select a member to highlight it. The page is read-only
+and its security policy blocks all network access. Every value in it comes from
+the same document `--json` writes, and the overlay positions are computed by
+SayukiClus. The browser only displays them, so the page cannot disagree with
+`cluster.xyz`.
+
+`--html` turns the sweep on because the page has a section for it. Use `--no-sweep`
+to skip that on very large ensembles. To keep the file small, the overlay holds up
+to `--html-max-members` members per cluster, picked evenly by RMSD and including
+the farthest, and the page says how many it shows. Very large reports reduce
+members first and then drop 3D data from the highest-energy clusters. Charts show
+the first 120 clusters, while the table lists them all. The member table and
+`--extract-clusters` always cover every member.
+
 Limits: topology filtering is based on inferred bond graphs and covalent
 radii; unusual coordination, stretched bonds, and reactive structures need
 careful `--topology-scale` and `--topology-reference` choices. Equivalent atoms

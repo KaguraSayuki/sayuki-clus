@@ -716,6 +716,28 @@ Recommended scenarios:
 - Torsional diagnostics: add `--dihedral-pca 1-2-3-4 --kmeans 3 --report isostat.txt`; this is report-only and does not replace CREST's full automatic clustering.
 - High-level single-point ranking: keep thresholds tight and avoid Boltzmann filtering until energies are final.
 
+### Result Files And Threshold Sweep
+
+These options add files beside `cluster.xyz`. They read the finished result and never change clustering, and `--report` and the stdout table keep their formats. A bad request, such as a cluster the run did not keep, fails before any file is written. An output may not share a path with the input or with another output.
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `--json <PATH>`, `--json-output <PATH>` | none | Write clusters, member frames, energies, weights, thresholds, provenance, and the sweep when there is one. The file carries `schema_version`. | Use for scripts and notebooks. |
+| `--tsv <PATH>`, `--tsv-output <PATH>` | none | Write one row per member frame. Run-wide facts come first as `#` lines. | Use for spreadsheets, `awk`, and pandas with `comment="#"`. |
+| `--html <PATH>`, `--html-output <PATH>` | none | Write one self-contained report page with energy and population charts, the cluster table, a 3D overlay, and the sweep. Turns the sweep on. | Copy the file from the server and open it in any browser. |
+| `--html-max-members <N>` | `24` | Member structures per cluster in the 3D overlay. They are picked evenly by RMSD and include the farthest member. | Raise it to inspect one loose cluster; lower it to shrink the page. |
+| `--sweep` | off, on with `--html` | Count clusters over a threshold grid and print one line per threshold. | Use when you are unsure which threshold is doing the work. |
+| `--no-sweep` | off | Skip the sweep, including the one `--html` adds. Wins over `--sweep` when it comes later. | Use for a quick page on very large ensembles. |
+| `--sweep-energy <LIST>` | `0.05,0.1,0.25,0.5,1` | Energy grid in kcal/mol. The run's own threshold is always added. | Narrow the grid around a value you are considering. |
+| `--sweep-geom <LIST>`, `--sweep-geometry <LIST>` | `0.025,0.05,0.1,0.2,0.4` | Fingerprint grid in Angstrom. Rejected in `cregen` mode, which does not use this threshold. | Use in `fast` mode. |
+| `--sweep-rmsd <LIST>` | `off,0.0625,0.125,0.25,0.5`; no `off` for `cregen` | RMSD grid in Angstrom. `off` skips the RMSD test at that point. | Check whether an RMSD test changes anything. |
+| `--sweep-output <PATH>` | none | Write every grid point as TSV, with a `current` column marking the run's thresholds. | Use for your own plots. The grid is limited to 4096 points. |
+| `--extract-clusters <LIST>` | off | Write the representative and members of these 1-based clusters as XYZ, such as `1,3-5`. Numbers match the `cluster` field in `cluster.xyz`. | Compare structures in an external viewer. |
+| `--extract-output <PATH>` | `cluster-members.xyz` | Output file for `--extract-clusters`. | Use one file per comparison. |
+| `--extract-align <on\|off>` | `on` | Move members onto the representative. Only proper rigid motion is used, so atom order and chirality never change. | Turn off to keep the original coordinates. |
+
+Sweep counts use the same decision code as a real run, with the energy-window and topology filters applied and `--top` and the population filters left out. Read a plateau as "this threshold has stopped mattering here". It means an equal cluster count, not proof of identical membership.
+
 ## `thermo`
 
 `thermo` computes a first Shermo-like thermochemistry pass. The current engines

@@ -240,6 +240,9 @@ Production commands:
 - `final`: run or preview the standard final free-energy cleanup chain.
 - `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble,
   inside a project or on its own.
+  It can also write JSON/TSV results, count clusters over a threshold grid,
+  extract cluster members as XYZ, and write a self-contained offline HTML report
+  with charts and a 3D overlay.
 
 Development, testing, and building-block commands:
 

@@ -204,6 +204,10 @@ sayukiclus isostat \
 
 生成的生产项目中，`sayukiclus final` 已经包含这个最终链。
 
+需要复核结果时，加上 `--html isostat.html`，把这一个文件拷回本地即可。它会显示
+能量、布居、每个簇的 3D 叠合，以及簇数随阈值的变化。详见手册的
+[isostat 结果文件](manual.zh.md#441-结果文件阈值扫描和-html-报告)。
+
 ## 命令怎么选
 
 | 任务 | 使用 |

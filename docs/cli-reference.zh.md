@@ -664,6 +664,28 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 - 扭转族群诊断：加 `--dihedral-pca 1-2-3-4 --kmeans 3 --report isostat.txt`；这只是报告辅助，不替代 CREST 的完整自动聚类。
 - 高级别单点排序：阈值保持较紧；不要过早用 Boltzmann 权重删结构。
 
+### 结果文件与阈值扫描
+
+这些选项在 `cluster.xyz` 之外再写文件。它们只读取已完成的结果，不改变聚类，`--report` 和 stdout 表格的格式也保持不变。错误请求（例如指定了本次运行没有保留的簇）会在写任何文件之前失败。输出路径不能与输入或其他输出相同。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--json <PATH>`, `--json-output <PATH>` | 无 | 写出簇、成员帧、能量、权重、阈值和来源信息；有扫描时也包含扫描结果。文件带 `schema_version`。 | 给脚本和 notebook 使用。 |
+| `--tsv <PATH>`, `--tsv-output <PATH>` | 无 | 每个成员帧一行，开头用 `#` 行记录整次运行的信息。 | 给表格软件、`awk`，以及带 `comment="#"` 的 pandas 使用。 |
+| `--html <PATH>`, `--html-output <PATH>` | 无 | 写出单文件报告，包含能量与布居图、簇表、3D 叠合和扫描结果，并自动开启扫描。 | 从服务器拷回后用任意浏览器打开。 |
+| `--html-max-members <N>` | `24` | 3D 叠合中每个簇的成员结构数。按 RMSD 均匀选取，并包含最远的成员。 | 想细看松散的簇时调大；想减小文件时调小。 |
+| `--sweep` | 关闭，`--html` 时开启 | 在阈值网格上统计簇数，并为每个阈值打印一行结论。 | 不确定哪个阈值真正起作用时使用。 |
+| `--no-sweep` | 关闭 | 跳过扫描，包括 `--html` 自动开启的扫描。写在 `--sweep` 之后时优先。 | 超大构象集想快速出页面时使用。 |
+| `--sweep-energy <LIST>` | `0.05,0.1,0.25,0.5,1` | 能量网格，单位 kcal/mol。本次运行的阈值总会加入网格。 | 想细看某个候选值附近时缩小范围。 |
+| `--sweep-geom <LIST>`, `--sweep-geometry <LIST>` | `0.025,0.05,0.1,0.2,0.4` | 指纹网格，单位 Angstrom。`cregen` 模式不用这个阈值，指定时会报错。 | 用于 `fast` 模式。 |
+| `--sweep-rmsd <LIST>` | `off,0.0625,0.125,0.25,0.5`；`cregen` 不含 `off` | RMSD 网格，单位 Angstrom。`off` 表示该点不做 RMSD 判断。 | 检查 RMSD 判断是否真的改变结果。 |
+| `--sweep-output <PATH>` | 无 | 把每个网格点写成 TSV，`current` 列标出本次运行的阈值。 | 自己作图时使用。网格上限为 4096 点。 |
+| `--extract-clusters <LIST>` | 关闭 | 把指定簇（1-based，例如 `1,3-5`）的代表结构和成员写成 XYZ。编号与 `cluster.xyz` 的 `cluster` 字段一致。 | 在外部查看器里比较结构。 |
+| `--extract-output <PATH>` | `cluster-members.xyz` | `--extract-clusters` 的输出文件。 | 每次比较用一个文件。 |
+| `--extract-align <on\|off>` | `on` | 把成员叠合到代表结构上。只用真旋转加平移，原子顺序和手性都不变。 | 需要原始坐标时关闭。 |
+
+扫描计数与真实运行使用同一段判定代码，保留能量窗口和拓扑过滤，不计 `--top` 和布居过滤。平台区的含义是“这个阈值在这里已经不起作用了”。它指簇数相同，并不证明成员完全相同。
+
 ## `thermo`
 
 `thermo` 执行第一版 Shermo-like 热化学计算。当前 engine 支持 `orca` 和

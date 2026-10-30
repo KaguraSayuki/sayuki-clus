@@ -240,6 +240,38 @@ only. The same `[resources.xtb]` precedence and xcontrol keys continue to
 apply. An explicit `[run].uhf = 0` forces unrestricted g-xTB; otherwise ordinary
 closed shells omit the UHF flag.
 
+## Isostat Result Files
+
+`[isostat]` can request the same result files as the CLI, and `workflow`,
+`stage`, and `go` write them as well. Command-line flags override these keys.
+
+```toml
+[isostat]
+input = "outputs/isomers.xtb.xyz"
+output = "outputs/cluster.xtb.xyz"
+report = "outputs/isostat.xtb.txt"
+json = "outputs/isostat.xtb.json"
+tsv = "outputs/isostat.xtb.tsv"
+html = "outputs/isostat.xtb.html"
+html_max_members = 24
+sweep_energy = [0.05, 0.1, 0.25, 0.5, 1.0]
+sweep_geometry = [0.025, 0.05, 0.1, 0.2, 0.4]
+sweep_rmsd = ["off", 0.125, 0.25]
+sweep_output = "outputs/isostat.xtb-sweep.tsv"
+extract_clusters = "1-3"
+extract_output = "outputs/cluster.xtb-members.xyz"
+extract_align = true
+```
+
+| Key | Meaning |
+| --- | --- |
+| `json`, `tsv` | Machine-readable results. `json_output` and `tsv_output` are accepted as aliases. |
+| `html`, `html_max_members` | Self-contained report page and its member limit per cluster. |
+| `sweep` | `true` or `false`. Left unset, the sweep runs when `html`, `sweep_output`, or a grid key is present. `false` keeps the grid in the file but skips the sweep. |
+| `sweep_energy`, `sweep_geometry`, `sweep_rmsd` | Threshold grids, as arrays or comma-separated strings. `"off"` is only valid for `sweep_rmsd`. `sweep_geometry` and `"off"` are errors in `cregen` mode. |
+| `sweep_output` | TSV with every grid point. |
+| `extract_clusters`, `extract_output`, `extract_align` | Clusters to write as XYZ, the output file, and whether members are moved onto their representative. `extract_output` needs `extract_clusters`. |
+
 ## Resources
 
 Prefer `[resources]` for user intent:

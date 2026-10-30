@@ -83,6 +83,20 @@ compatible unless an explicit migration is planned.
   `fingerprint.rs`, `rng.rs`, `parse.rs`, and `report_io.rs`: shared generator
   internals. Keep comments on 0-based internal indices vs 1-based user labels,
   deterministic RNG, bonding cutoffs, and approximation limits.
+- `src/isostat/permutation.rs`: permutation-invariant RMSD and the superposition
+  behind it. It knows nothing about energies, thresholds, or clustering policy.
+- `src/isostat/sweep.rs`: threshold grids, per-point cluster counts, and plateau
+  summaries. Every grid point must go through `leader_clusters`; never add a
+  second duplicate test here.
+- `src/isostat/export.rs`: JSON/TSV views of `IsostatResult`, member alignment,
+  member-frame extraction, and `run_isostat_outputs`, which validates a request
+  before the first file is written. Exports report decisions and must not make
+  them. JSON is hand-written through its small `Json` type so the crate keeps
+  `regex` as its only runtime dependency.
+- `src/isostat/html.rs` and `src/isostat/report_template.html`: the offline
+  single-file report. Rust computes and the page displays: the template must not
+  compare structures, perceive bonds, or fit anything, must build its DOM with
+  `textContent`, and must not load anything from outside the file.
 - `src/config.rs`: lightweight `SayukiConfig` entrypoint, config section/key
   lookup, typed accessors, and workflow/isostat path getters. Keep it
   dependency-free unless a stronger TOML need clearly appears.
@@ -299,6 +313,15 @@ or compatibility intent.
   controls. `--dihedral-pca` accepts explicit 1-based dihedrals as sin/cos PCA
   features, and `--kmeans` adds report-only torsional family labels in the full
   sin/cos space without changing duplicate filtering.
+  `--json` and `--tsv` write machine-readable results; `--sweep` counts clusters
+  over energy, fingerprint, and RMSD grids through the real decision loop;
+  `--extract-clusters` writes representatives and members as XYZ, using proper
+  rigid motion only, so a mirror match never flips a frame's chirality; `--html`
+  writes a self-contained offline report that embeds the `--json` document plus
+  coordinates aligned by Rust, and turns on the sweep unless `--no-sweep` is
+  given. `[isostat]` and `workflow` accept the same outputs through
+  `apply_isostat_outputs` and `parse_isostat_output_arg`. Stdout and `--report`
+  stay unchanged unless one of these is requested.
 - `sayukiclus thermo`: currently supports `thermo orca`, `thermo gaussian`,
   `thermo combine`, `thermo import`, `thermo ensemble`, and `shermo` aliases as
   a first independent RRHO/qRRHO thermochemistry subset plus high-level
