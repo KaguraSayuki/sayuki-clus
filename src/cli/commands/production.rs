@@ -40,12 +40,16 @@ pub(crate) fn cmd_new(args: &[String]) -> Result<()> {
         println!("Wrote {} file(s)", result.files.len());
         println!("Next:");
         println!("  cd {}", result.output_dir.display());
+        println!("  # copy your .xyz, .gjf, or .inp coordinate file here");
         println!("  sayukiclus check");
         match result.template {
             ProjectTemplate::LabGaussianOrca => {
                 println!("  sayukiclus plan crest");
+                println!("  sayukiclus go crest");
                 println!("  sayukiclus submit gaussian-optfreq");
                 println!("  sayukiclus collect gaussian-optfreq");
+                println!("  sayukiclus submit orca-final-sp");
+                println!("  sayukiclus collect orca-final-sp");
                 println!("  sayukiclus final");
             }
             ProjectTemplate::LabQuick => {

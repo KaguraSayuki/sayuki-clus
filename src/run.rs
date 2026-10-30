@@ -52,50 +52,7 @@ pub use scheduler_state::{
     SchedulerState as RunSchedulerState,
 };
 
-const KCAL_MOL_TO_HARTREE: f64 = 1.0 / 627.5094740631;
-const KJ_MOL_TO_HARTREE: f64 = 1.0 / 2625.4996394799;
-const EV_TO_HARTREE: f64 = 1.0 / 27.211386245988;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EnergyUnit {
-    Hartree,
-    KcalMol,
-    KjMol,
-    Ev,
-}
-
-impl EnergyUnit {
-    pub fn to_hartree_factor(self) -> f64 {
-        match self {
-            Self::Hartree => 1.0,
-            Self::KcalMol => KCAL_MOL_TO_HARTREE,
-            Self::KjMol => KJ_MOL_TO_HARTREE,
-            Self::Ev => EV_TO_HARTREE,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Hartree => "hartree",
-            Self::KcalMol => "kcal/mol",
-            Self::KjMol => "kj/mol",
-            Self::Ev => "ev",
-        }
-    }
-
-    pub fn parse_label(raw: &str) -> Result<Self> {
-        match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
-            "hartree" | "ha" | "a.u." | "au" => Ok(Self::Hartree),
-            "kcal" | "kcal/mol" | "kcal-mol" | "kcalmol" => Ok(Self::KcalMol),
-            "kj" | "kj/mol" | "kj-mol" | "kjmol" => Ok(Self::KjMol),
-            "ev" | "e-v" => Ok(Self::Ev),
-            other => Err(SayukiError::new(format!(
-                "energy unit expects hartree, kcal/mol, kj/mol, or ev, got {}",
-                other
-            ))),
-        }
-    }
-}
+pub use crate::xyz::EnergyUnit;
 
 pub fn parse_frame_list(raw: &str) -> Result<Vec<usize>> {
     let mut frames = BTreeSet::new();

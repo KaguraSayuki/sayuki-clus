@@ -97,7 +97,10 @@ pub(crate) fn cmd_doctor(args: &[String]) -> Result<()> {
     }
     let mut report = run_doctor(&options);
     if let Some(project_path) = &options.project_path {
-        report.checks.extend(project_doctor_checks(project_path));
+        report.checks.extend(project_doctor_checks(
+            project_path,
+            options.probe_executables,
+        ));
     }
     print!("{}", doctor_table(&report));
     io::stdout().flush()?;

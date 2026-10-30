@@ -15,7 +15,7 @@ def write_classic_xyz(path, frames):
             energy_ev = atoms.get_potential_energy()
             handle.write(f"{len(atoms)}\n")
             handle.write(
-                f"E={energy_ev:.12f} generator=ase-lj-sampler source_frame={idx}\n"
+                f"E={energy_ev:.12f} eV generator=ase-lj-sampler source_frame={idx}\n"
             )
             for atom in atoms:
                 handle.write(

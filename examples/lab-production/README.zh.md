@@ -13,38 +13,40 @@
 最快用法：
 
 ```bash
-cp -R examples/lab-production my-job
+sayukiclus new my-job
 cd my-job
 cp /path/to/your/molecule.gjf .
 $EDITOR 00-crest-100c.toml   # 设置 [sample].input = "molecule.gjf"
 
-# 必看：按你的体系确认 Gaussian 模板；多巴胺默认模板不用改基组分组。
-$EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf
+# 必看：这些文件里的体系信息和集群设置都是示例值。
+$EDITOR templates/crest-imtd-gc-100c.toml             # chrg、uhf、溶剂
+$EDITOR 01-gaussian-optfreq.toml                      # charge、multiplicity、队列、内存
+$EDITOR 02-orca-final-sp.toml                         # charge、multiplicity、队列、内存
+$EDITOR templates/gaussian-pbe0-631gdp-dcm.gjf        # 方法、基组、溶剂
+$EDITOR templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp  # 方法、基组、溶剂
 
-# 可选：按服务器 CREST 版本修正 CREST 原生 TOML 和剩余 raw args。
-$EDITOR templates/crest-imtd-gc-100c.toml
-$EDITOR 00-crest-100c.toml
-
-bash run-fast.sh crest-dry-run
-bash run-fast.sh crest
-bash run-fast.sh gaussian-dry-run
-bash run-fast.sh gaussian-submit
+sayukiclus check
+sayukiclus plan crest
+sayukiclus go crest
+sayukiclus plan gaussian-optfreq
+sayukiclus submit gaussian-optfreq
 # 等 Slurm Gaussian array 完成：
-bash run-fast.sh gaussian-collect
-bash run-fast.sh gaussian-thermo
+sayukiclus collect gaussian-optfreq
+sayukiclus go gaussian-thermo
 # 如果只需要 Gaussian optfreq 热化学结果，到这里读取 outputs/cluster.gaussian-thermo.xyz。
-bash run-fast.sh orca-dry-run
-bash run-fast.sh orca-submit
+sayukiclus plan orca-final-sp
+sayukiclus submit orca-final-sp
 # 等 Slurm ORCA array 完成：
-bash run-fast.sh orca-collect
-sayukiclus stage run final
+sayukiclus collect orca-final-sp
+sayukiclus final --dry-run
+sayukiclus final
 ```
 
-`stage run final` 等价于顺序执行 `gaussian-thermo -> combine-free-energy ->
-final-isostat`。如果你想先审核收尾链，用 `sayukiclus stage dry-run final`。
+`final` 等价于顺序执行 `gaussian-thermo -> combine-free-energy -> final-isostat`。
+`run-fast.sh` 是同一流程的脚本版本，需要外层包装时使用。
 
-如果你已经在交互式计算节点上运行 CREST，`crest` 步会直接占用当前节点；如果要通过
-Slurm 包一层，可以用 `srun -c 96 bash run-fast.sh crest` 或把 `[crest].bin`
+如果你已经在交互式计算节点上运行 CREST，`go crest` 会直接占用当前节点；如果要通过
+Slurm 包一层，可以用 `srun -c 96 sayukiclus go crest` 或把 `[crest].bin`
 改成站点 wrapper。模板里的 `[crest].mtd_routes = 12` 会传给 CREST `-nmtd 12`；
 `threads_per_route = 8` 用于校验/推导总 `-T 96`。CREST 没有独立的每条 MTD
 绑核参数，实际线程分配仍由 CREST 内部逻辑和 Slurm 请求共同决定。
@@ -59,6 +61,10 @@ Slurm 包一层，可以用 `srun -c 96 bash run-fast.sh crest` 或把 `[crest].
   ORCA 尽量读自己的原生输入文件。CREST 3 细节在
   `templates/crest-imtd-gc-100c.toml`；如果你另设 xTB 预优化阶段，可用
   `templates/xtb-preopt.xcontrol` 并在对应阶段写 `[xtb].input = ".../xtb-preopt.xcontrol"`。
+- 电荷和多重度写在 `templates/crest-imtd-gc-100c.toml`、`01-gaussian-optfreq.toml`
+  和 `02-orca-final-sp.toml` 三处。它们与 `.gjf`/`.inp` 输入不一致时，`check` 会报错。
+- `check` 查不到 `crest` 时报错；`g16` 和 `orca` 由 `[scheduler].prelude` 在作业里
+  加载，登录节点查不到时只显示 `WARN`。
 - CREST 阶段的 `chrg/uhf` 放在 `templates/crest-imtd-gc-100c.toml`，不要同时在
   `[sample]` 里写 `charge/uhf`，否则命令行参数会覆盖 CREST TOML。
 - `00-crest-100c.toml` 里的 `-mdlen 10000` 是按“采样长度 10000 ps”写的占位项；

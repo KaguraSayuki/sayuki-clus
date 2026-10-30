@@ -100,6 +100,9 @@ pub(crate) fn print_isostat_plan(
         options.temperature.unwrap_or(DEFAULT_TEMPERATURE_K)
     );
     println!("Isostat mode: {}", options.mode.as_str());
+    if let Some(unit) = options.energy_unit {
+        println!("Isostat input energy unit: {}", unit.as_str());
+    }
     if let Some(window) = options.energy_window_kcal {
         println!("Isostat energy window: {} kcal/mol", window);
     }

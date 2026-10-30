@@ -9,8 +9,8 @@ use crate::cli::parse::{
     split_energy_keys, RunResourceCliOverrides, SampleResourceCliOverrides, WorkflowSource,
 };
 use sayuki_clus::isostat::{
-    parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
-    run_isostat, summary_table, IsostatOptions, TopologyMode,
+    check_topology_reference, parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection,
+    parse_isostat_mode, run_isostat, summary_table, IsostatOptions, TopologyMode,
 };
 use sayuki_clus::run::{
     parse_frame_list, parse_run_scheduler, parse_run_scheduler_mode, plan_batch, plan_table,
@@ -948,6 +948,13 @@ pub(crate) fn cmd_workflow(args: &[String]) -> Result<()> {
                 return Err(SayukiError::new(
                     "workflow with slurm/pbs scheduler cannot continue to isostat until jobs are collected; run scheduler submit first, then rerun workflow with --scheduler-collect",
                 ));
+            }
+            // Isostat runs after the frame jobs, so a bad reference must stop the
+            // stage here instead of after the jobs have spent their queue time.
+            // Collect is exempt: those jobs are already finished, and collecting
+            // them must not be blocked on a reference the user can still fix.
+            if !workflow.run_options.scheduler_collect {
+                check_topology_reference(&workflow.iso_options)?;
             }
             let run_result = run_batch_detailed(&workflow.run_options)?;
             if matches!(

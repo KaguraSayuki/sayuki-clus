@@ -3,6 +3,7 @@ use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
     IsostatOptions, TopologyMode,
 };
+use crate::xyz::EnergyUnit;
 use crate::{Result, SayukiError};
 
 // Isostat config maps CREGEN-like cleanup controls into the strongly typed
@@ -93,6 +94,9 @@ impl SayukiConfig {
             if !value.is_empty() {
                 options.energy_keys = Some(value);
             }
+        }
+        if let Some(value) = self.string("isostat", &["energy_unit"])? {
+            options.energy_unit = Some(EnergyUnit::parse_label(&value)?);
         }
         if let Some(value) = self.string_list(
             "isostat",

@@ -617,3 +617,36 @@ fn cli_workflow_runs_sample_then_isostat() {
     assert!(log.contains("sample-ok"));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn cli_workflow_rejects_bad_topology_reference_before_running_frames() {
+    let dir = temp_dir("cli-workflow-bad-reference");
+    let input = dir.join("traj.xyz");
+    let marker = dir.join("frame-ran");
+    fs::write(&input, "1\nframe1\nH 0 0 0\n").unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "workflow",
+            "-i",
+            input.to_str().unwrap(),
+            "--command",
+            &format!("touch {} && cp input.xyz result.xyz", marker.display()),
+            "--result-xyz",
+            "result.xyz",
+            "--workdir",
+            dir.join("work").to_str().unwrap(),
+            "-o",
+            dir.join("cluster.xyz").to_str().unwrap(),
+            "--isomers-output",
+            dir.join("isomers.xyz").to_str().unwrap(),
+            "--topology-reference",
+            dir.join("missing.xyz").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not found"));
+    assert!(!marker.exists());
+    let _ = fs::remove_dir_all(dir);
+}

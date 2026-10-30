@@ -1,6 +1,6 @@
 mod common;
 
-use common::{bin, temp_dir};
+use common::{bin, path_with_only_stub_programs, path_with_stub_programs, temp_dir};
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -20,6 +20,10 @@ fn cli_doctor_project_checks_stage_links() {
 
     let doctor = Command::new(bin())
         .current_dir(&project)
+        .env(
+            "PATH",
+            path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]),
+        )
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();
@@ -81,6 +85,126 @@ fn cli_doctor_project_fails_on_cross_stage_charge_mismatch() {
 }
 
 #[test]
+fn cli_doctor_project_compares_gjf_charge_with_stages() {
+    let dir = temp_dir("cli-doctor-project-input-charge");
+    let project = dir.join("job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let gjf = |charge: i32| format!("# hf/3-21g\n\nion\n\n{} 1\nH 0 0 0\nH 0 0 0.74\n\n", charge);
+    let path = path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]);
+    let config = fs::read_to_string(project.join("00-crest-100c.toml")).unwrap();
+    fs::write(
+        project.join("00-crest-100c.toml"),
+        config.replacen("input = \"input.xyz\"", "input = \"mol.gjf\"", 1),
+    )
+    .unwrap();
+
+    // A neutral .gjf is the manual's first path, and must pass as written.
+    fs::write(project.join("mol.gjf"), gjf(0)).unwrap();
+    let matched = Command::new(bin())
+        .current_dir(&project)
+        .env("PATH", &path)
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(
+        matched.status.success(),
+        "{}",
+        String::from_utf8_lossy(&matched.stdout)
+    );
+    let stdout = String::from_utf8_lossy(&matched.stdout);
+    assert!(stdout.contains("charge consistent: input mol.gjf=0"));
+    assert!(stdout.contains("topology_reference linked from earlier stage"));
+
+    fs::write(project.join("mol.gjf"), gjf(1)).unwrap();
+    let mismatched = Command::new(bin())
+        .current_dir(&project)
+        .env("PATH", &path)
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(!mismatched.status.success());
+    let stdout = String::from_utf8_lossy(&mismatched.stdout);
+    assert!(stdout.contains("charge mismatch across stages: input mol.gjf=1"));
+    assert!(stdout.contains("crest sample.crest TOML=0"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_reports_missing_stage_programs() {
+    let dir = temp_dir("cli-doctor-project-programs");
+    let project = dir.join("job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+
+    // Nothing installed: crest has no setup to rescue it, and the scheduler stages
+    // cannot submit. g16 and orca only warn, because the templates load them
+    // through [scheduler].prelude, which a login shell cannot verify.
+    let missing = Command::new(bin())
+        .current_dir(&project)
+        .env("PATH", path_with_only_stub_programs(&dir, &[]))
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    let stdout = String::from_utf8_lossy(&missing.stdout);
+    assert!(stdout.contains("FAIL   stage:crest"));
+    assert!(stdout.contains("crest: not found in PATH; install it, add it to PATH"));
+    assert!(stdout.contains("sbatch: not found in PATH; submit this stage from a machine"));
+    assert!(stdout.contains("g16: not found in PATH here; expected from [scheduler].prelude"));
+    assert!(stdout.contains("orca: not found in PATH here; expected from [scheduler].prelude"));
+
+    // Those warnings alone must not fail the check.
+    let available = Command::new(bin())
+        .current_dir(&project)
+        .env(
+            "PATH",
+            path_with_only_stub_programs(&dir, &["crest", "sbatch"]),
+        )
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(available.status.success());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_fails_on_unreadable_topology_reference() {
+    let dir = temp_dir("cli-doctor-project-bad-reference");
+    fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(dir.join("notes.txt"), "not coordinates\n").unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"bad-reference\"\n\n[stage.clean]\ncommand = \"isostat\"\nconfig = \"clean.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("clean.toml"),
+        "[isostat]\ninput = \"input.xyz\"\noutput = \"cluster.xyz\"\ntopology_reference = \"notes.txt\"\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(!doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("topology_reference cannot be read"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_doctor_project_fails_when_orca_sp_skips_optfreq_geometry() {
     let dir = temp_dir("cli-doctor-project-orca-sp-source");
     fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
@@ -134,6 +258,7 @@ fn cli_doctor_project_accepts_orca_sp_from_orca_optfreq_geometry() {
 
     let doctor = Command::new(bin())
         .current_dir(&dir)
+        .env("PATH", path_with_stub_programs(&dir, &["orca"]))
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();
@@ -165,6 +290,7 @@ fn cli_doctor_project_accepts_gaussian_optfreq_direct_thermo() {
 
     let doctor = Command::new(bin())
         .current_dir(&dir)
+        .env("PATH", path_with_stub_programs(&dir, &["g16"]))
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();
@@ -199,6 +325,7 @@ fn cli_doctor_project_warns_when_sample_overrides_crest_toml_charge() {
 
     let doctor = Command::new(bin())
         .current_dir(&dir)
+        .env("PATH", path_with_stub_programs(&dir, &["crest"]))
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();
@@ -265,6 +392,7 @@ fn cli_doctor_project_accepts_common_gaussian_link0_prefixes() {
 
     let doctor = Command::new(bin())
         .current_dir(&dir)
+        .env("PATH", path_with_stub_programs(&dir, &["g16"]))
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();
@@ -299,6 +427,7 @@ fn cli_doctor_project_accepts_genecp_sdd_for_period4_plus_elements() {
 
     let doctor = Command::new(bin())
         .current_dir(&dir)
+        .env("PATH", path_with_stub_programs(&dir, &["g16"]))
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();

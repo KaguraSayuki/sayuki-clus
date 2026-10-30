@@ -1,8 +1,9 @@
 mod permutation;
 
+use crate::coordinates::read_coordinate_frames;
 use crate::xyz::{
-    energy_kind, parse_float, read_xyz, validate_finite_coordinates, write_xyz, EnergyKind, Frame,
-    DEFAULT_ENERGY_KEYS,
+    energy_kind, parse_float, read_xyz_in_unit, validate_finite_coordinates, write_xyz, EnergyKind,
+    EnergyUnit, Frame, DEFAULT_ENERGY_KEYS,
 };
 use crate::{Result, SayukiError};
 use permutation::{permutation_rmsd, AtomClasses};
@@ -317,6 +318,8 @@ pub struct IsostatResult {
     pub pca: Option<PcaAnalysis>,
     pub dihedral_pca: Option<DihedralPcaAnalysis>,
     pub provenance: IsostatProvenance,
+    // The explicit `energy_unit` option, if any. Stored energies are Hartree.
+    pub input_energy_unit: Option<EnergyUnit>,
 }
 
 #[derive(Clone, Debug)]
@@ -336,6 +339,9 @@ pub struct IsostatOptions {
     pub temperature: Option<f64>,
     pub top: Option<usize>,
     pub energy_keys: Option<Vec<String>>,
+    // Unit of energies whose comment states none. `None` means Hartree, except
+    // that extended XYZ is refused: see `reject_unstated_extxyz_energies`.
+    pub energy_unit: Option<EnergyUnit>,
     pub topology_mode: TopologyMode,
     pub topology_scale: f64,
     pub topology_reference: Option<Frame>,
@@ -364,6 +370,7 @@ impl Default for IsostatOptions {
             temperature: None,
             top: None,
             energy_keys: None,
+            energy_unit: None,
             topology_mode: TopologyMode::Off,
             topology_scale: 1.25,
             topology_reference: None,
@@ -424,7 +431,9 @@ fn resolve_topology_reference(options: &IsostatOptions) -> Result<IsostatOptions
     }
     if resolved.topology_reference.is_none() {
         if let Some(path) = &resolved.topology_reference_path {
-            let mut frames = read_xyz(path, None)?;
+            // Only the geometry matters here, so a reference may be the same
+            // .gjf or .inp file the project started from.
+            let mut frames = read_coordinate_frames(path)?;
             let reference = frames.remove(0);
             resolved.topology_reference = Some(reference);
             resolved.topology_reference_label = Some(path.display().to_string());
@@ -434,6 +443,13 @@ fn resolve_topology_reference(options: &IsostatOptions) -> Result<IsostatOptions
         resolved.topology_reference_label = Some("provided reference".to_string());
     }
     Ok(resolved)
+}
+
+/// Read the configured topology reference without clustering anything. Workflows
+/// call this before their source stage: isostat runs last, so an unreadable
+/// reference would otherwise surface only after the expensive jobs had finished.
+pub fn check_topology_reference(options: &IsostatOptions) -> Result<()> {
+    resolve_topology_reference(options).map(|_| ())
 }
 
 /// Interatomic distances sorted within each element pair.
@@ -1711,17 +1727,30 @@ fn compute_dihedral_pca_analysis(
     })
 }
 
-fn require_energies(frames: &[Frame]) -> Result<()> {
+// This is the usual first error on a file from another program, so it shows what
+// was searched for and what the comment line actually held.
+fn require_energies(frames: &[Frame], options: &IsostatOptions) -> Result<()> {
     let missing = frames
         .iter()
         .filter(|frame| frame.energy_hartree.is_none())
-        .map(|frame| frame.source_index.to_string())
-        .take(8)
         .collect::<Vec<_>>();
-    if !missing.is_empty() {
+    if let Some(first) = missing.first() {
+        let listed = missing
+            .iter()
+            .take(8)
+            .map(|frame| frame.source_index.to_string())
+            .collect::<Vec<_>>();
+        let keys = options
+            .energy_keys
+            .as_ref()
+            .map(|keys| keys.join(","))
+            .unwrap_or_else(|| DEFAULT_ENERGY_KEYS.join(","));
         return Err(SayukiError::new(format!(
-            "isostat requires energies in all frames; missing frame(s): {}",
-            missing.join(", ")
+            "isostat requires energies in all frames; missing frame(s): {}. Looked for {}; frame {} comment is {:?}. Supported comments: KEY=value, 'Energy = value a.u.', 'energy: value' (xTB), a bare number (CREST), 'ORCA-job NAME E value'; use --energy-key for another label",
+            listed.join(", "),
+            keys,
+            first.source_index,
+            first.comment.chars().take(80).collect::<String>()
         )));
     }
 
@@ -1949,7 +1978,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
     if frames.is_empty() {
         return Err(SayukiError::new("isostat input has no frames"));
     }
-    require_energies(frames)?;
+    require_energies(frames, options)?;
     let energy_kind = ensemble_energy_kind(frames)?;
     let temperature = resolve_temperature(frames, options, energy_kind)?;
     let energy_threshold = options
@@ -2204,6 +2233,7 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         pca,
         dihedral_pca,
         provenance,
+        input_energy_unit: options.energy_unit,
     })
 }
 
@@ -2614,6 +2644,12 @@ pub fn summary_table(result: &IsostatResult) -> String {
             format_list_or_na(&result.provenance.observed_energy_keys)
         ));
     }
+    if let Some(unit) = result.input_energy_unit {
+        lines.push(format!(
+            "Input unit:   {} (converted to Hartree)",
+            unit.as_str()
+        ));
+    }
     if let Some(source) = provenance_value(&result.provenance, "thermo_source") {
         let mut thermo = format!("source={}", source);
         if let Some(engine) = provenance_value(&result.provenance, "thermo_engine") {
@@ -2962,6 +2998,13 @@ pub fn report_text(
         "observed_energy_keys: {}",
         format_list_or_na(&result.provenance.observed_energy_keys)
     ));
+    lines.push(format!(
+        "assumed_energy_unit: {}",
+        result
+            .input_energy_unit
+            .unwrap_or(EnergyUnit::Hartree)
+            .as_str()
+    ));
     for summary in &result.provenance.thermo_metadata {
         lines.push(format!(
             "{}: {}",
@@ -3141,17 +3184,41 @@ pub fn run_isostat(
     output_path: impl AsRef<Path>,
     options: &IsostatOptions,
 ) -> Result<IsostatResult> {
-    let frames = read_xyz(input_path, options.energy_keys.as_deref())?;
+    let frames = read_xyz_in_unit(
+        input_path,
+        options.energy_keys.as_deref(),
+        options.energy_unit.unwrap_or(EnergyUnit::Hartree),
+    )?;
+    if options.energy_unit.is_none() {
+        reject_unstated_extxyz_energies(&frames)?;
+    }
     let options = resolve_topology_reference(options)?;
     let result = cluster_frames(&frames, &options)?;
     write_cluster_xyz(output_path, &result)?;
     Ok(result)
 }
 
+// Extended XYZ energies state no unit, and ASE writes them in eV while everything
+// else here defaults to Hartree. Guessing either way is unsafe: a 0.05 eV gap read
+// as Hartree becomes 31 kcal/mol and an energy window silently deletes the frame.
+// So this one format has to name its unit. `Properties=` identifies extended XYZ.
+fn reject_unstated_extxyz_energies(frames: &[Frame]) -> Result<()> {
+    let extxyz = frames
+        .iter()
+        .find(|frame| frame.energy_hartree.is_some() && frame.metadata.contains_key("Properties"));
+    match extxyz {
+        Some(frame) => Err(SayukiError::new(format!(
+            "frame {} is extended XYZ, whose energies state no unit (ASE writes eV); pass --energy-unit ev or --energy-unit hartree, or set [isostat].energy_unit",
+            frame.source_index
+        ))),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::xyz::Atom;
+    use crate::xyz::{read_xyz, Atom};
 
     fn sample_frames() -> Vec<Frame> {
         read_xyz("examples/isomers.xyz", None).unwrap()

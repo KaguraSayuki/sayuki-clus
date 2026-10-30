@@ -20,6 +20,51 @@ pub const DEFAULT_ENERGY_KEYS: &[&str] = &[
     "energy",
 ];
 
+const KCAL_MOL_TO_HARTREE: f64 = 1.0 / 627.5094740631;
+const KJ_MOL_TO_HARTREE: f64 = 1.0 / 2625.4996394799;
+const EV_TO_HARTREE: f64 = 1.0 / 27.211386245988;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EnergyUnit {
+    Hartree,
+    KcalMol,
+    KjMol,
+    Ev,
+}
+
+impl EnergyUnit {
+    pub fn to_hartree_factor(self) -> f64 {
+        match self {
+            Self::Hartree => 1.0,
+            Self::KcalMol => KCAL_MOL_TO_HARTREE,
+            Self::KjMol => KJ_MOL_TO_HARTREE,
+            Self::Ev => EV_TO_HARTREE,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hartree => "hartree",
+            Self::KcalMol => "kcal/mol",
+            Self::KjMol => "kj/mol",
+            Self::Ev => "ev",
+        }
+    }
+
+    pub fn parse_label(raw: &str) -> Result<Self> {
+        match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
+            "hartree" | "hartrees" | "ha" | "eh" | "a.u." | "a.u" | "au" => Ok(Self::Hartree),
+            "kcal" | "kcal/mol" | "kcal-mol" | "kcalmol" => Ok(Self::KcalMol),
+            "kj" | "kj/mol" | "kj-mol" | "kjmol" => Ok(Self::KjMol),
+            "ev" | "e-v" => Ok(Self::Ev),
+            other => Err(SayukiError::new(format!(
+                "energy unit expects hartree, kcal/mol, kj/mol, or ev, got {}",
+                other
+            ))),
+        }
+    }
+}
+
 /// Physical meaning of an energy label. Frames sorted together must share one
 /// kind: comparing a Gibbs free energy with an electronic energy produces a
 /// number that looks like a conformer gap but has no thermodynamic meaning.
@@ -301,7 +346,49 @@ fn mask_quoted_segments(comment: &str) -> String {
     out
 }
 
+// Find the unit written right after a labelled energy, such as the `eV` in
+// `E = -31.8 eV`. Matching the label as well as the value keeps a neighbour like
+// `DE = -1.0 kcal/mol E = -1.0` from lending its unit to `E`. Tokens are scanned
+// without a regex because this runs once per frame on the common parse path.
+fn declared_energy_unit(comment: &str, key: Option<&str>, value: &str) -> Option<EnergyUnit> {
+    let key = key?;
+    let tokens: Vec<&str> = comment.split_whitespace().collect();
+    for (idx, raw) in tokens.iter().enumerate() {
+        let token = raw.trim_end_matches([',', ';']);
+        let labelled = match token.rsplit_once(['=', ':']) {
+            Some((label, text)) => text == value && label.eq_ignore_ascii_case(key),
+            None => {
+                token == value
+                    && tokens[..idx]
+                        .iter()
+                        .rev()
+                        .map(|item| item.trim_end_matches(['=', ':']))
+                        .find(|item| !item.is_empty())
+                        .is_some_and(|label| label.eq_ignore_ascii_case(key))
+            }
+        };
+        if labelled {
+            let unit = tokens.get(idx + 1)?.trim_end_matches([',', ';']);
+            return EnergyUnit::parse_label(unit).ok();
+        }
+    }
+    None
+}
+
 pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<CommentData> {
+    parse_comment_in_unit(comment, energy_keys, EnergyUnit::Hartree)
+}
+
+/// Parse a comment line, converting its energy to Hartree.
+///
+/// A unit written beside the value always wins. `default_unit` covers values that
+/// state none, which is what almost every XYZ convention does, so the caller has
+/// to know what the file holds. ORCA comments are always Hartree.
+pub fn parse_comment_in_unit(
+    comment: &str,
+    energy_keys: Option<&[String]>,
+    default_unit: EnergyUnit,
+) -> Result<CommentData> {
     let keys: Vec<String> = energy_keys.map(|items| items.to_vec()).unwrap_or_else(|| {
         DEFAULT_ENERGY_KEYS
             .iter()
@@ -323,11 +410,14 @@ pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<Co
 
     let mut energy = None;
     let mut energy_key = None;
+    // The value as written, kept to locate a unit printed beside it.
+    let mut energy_text = None;
     for key in &keys {
         if let Some(value) = metadata.get(key) {
             if let Ok(parsed) = parse_float(value) {
                 energy = Some(parsed);
                 energy_key = Some(key.clone());
+                energy_text = Some(value.clone());
                 break;
             }
         }
@@ -344,6 +434,7 @@ pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<Co
         if let Some(caps) = label_re.captures(&top_level_comment) {
             energy = Some(parse_float(caps.get(2).unwrap().as_str())?);
             energy_key = Some(caps.get(1).unwrap().as_str().to_string());
+            energy_text = Some(caps.get(2).unwrap().as_str().to_string());
         }
     }
 
@@ -361,6 +452,20 @@ pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<Co
         if let Some(caps) = energy_re.captures(&top_level_comment) {
             energy = Some(parse_float(caps.get(1).unwrap().as_str())?);
             energy_key = Some("Energy".to_string());
+            energy_text = Some(caps.get(1).unwrap().as_str().to_string());
+        }
+    }
+
+    // ORCA writes `Coordinates from ORCA-job NAME E -123.4`, with no `=` or `:`.
+    // The bare `E` is too loose a pattern for general text, so it only counts
+    // behind the `ORCA-job` marker. Newer versions add a comma after NAME.
+    let mut from_orca = false;
+    if energy.is_none() && accepts_unlabeled && top_level_comment.contains("ORCA-job") {
+        let orca_re = Regex::new(&format!(r"\bORCA-job\b.*\sE\s+({})", FLOAT_PATTERN))?;
+        if let Some(caps) = orca_re.captures(&top_level_comment) {
+            energy = Some(parse_float(caps.get(1).unwrap().as_str())?);
+            energy_key = Some("E".to_string());
+            from_orca = true;
         }
     }
 
@@ -370,8 +475,17 @@ pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<Co
         }
     }
 
+    let unit = if from_orca {
+        EnergyUnit::Hartree
+    } else {
+        energy_text
+            .as_deref()
+            .and_then(|text| declared_energy_unit(&top_level_comment, energy_key.as_deref(), text))
+            .unwrap_or(default_unit)
+    };
+
     Ok(CommentData {
-        energy_hartree: energy,
+        energy_hartree: energy.map(|value| value * unit.to_hartree_factor()),
         energy_key,
         charge,
         multiplicity,
@@ -380,6 +494,16 @@ pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<Co
 }
 
 pub fn read_xyz(path: impl AsRef<Path>, energy_keys: Option<&[String]>) -> Result<Vec<Frame>> {
+    read_xyz_in_unit(path, energy_keys, EnergyUnit::Hartree)
+}
+
+/// Read a multi-frame XYZ whose unlabeled energies are in `default_unit`. See
+/// `parse_comment_in_unit` for how units are resolved.
+pub fn read_xyz_in_unit(
+    path: impl AsRef<Path>,
+    energy_keys: Option<&[String]>,
+    default_unit: EnergyUnit,
+) -> Result<Vec<Frame>> {
     let path = path.as_ref();
     let bytes = fs::read(path).map_err(|err| {
         if err.kind() == std::io::ErrorKind::NotFound {
@@ -504,7 +628,7 @@ pub fn read_xyz(path: impl AsRef<Path>, energy_keys: Option<&[String]>) -> Resul
             });
         }
 
-        let parsed = parse_comment(&comment, energy_keys)?;
+        let parsed = parse_comment_in_unit(&comment, energy_keys, default_unit)?;
         frames.push(Frame {
             atoms,
             comment,
@@ -624,6 +748,62 @@ mod tests {
         );
         assert!(!parsed.metadata.contains_key("G"));
         assert_eq!(parsed.metadata.get("E").map(String::as_str), Some("-3.0"));
+    }
+
+    #[test]
+    fn converts_energy_units_stated_in_the_comment() {
+        let hartree = |comment: &str| {
+            parse_comment(comment, None)
+                .unwrap()
+                .energy_hartree
+                .unwrap()
+        };
+        let close = |left: f64, right: f64| (left - right).abs() < 1e-9;
+        assert!(close(hartree("E = -627.5094740631 kcal/mol"), -1.0));
+        assert!(close(hartree("E=-27.211386245988 eV source_frame=3"), -1.0));
+        assert!(close(hartree("Energy: -2625.4996394799 kJ/mol"), -1.0));
+        assert_eq!(hartree("Energy = -1.5 a.u. DE = 0.0 kcal/mol"), -1.5);
+        // A neighbour's unit must not attach to the energy.
+        assert_eq!(hartree("DE = -1.5 kcal/mol E = -1.5"), -1.5);
+        // xTB follows its energy with other labels, not a unit.
+        assert_eq!(hartree(" energy: -1.5 gnorm: 0.0003 xtb: 6.7.1"), -1.5);
+    }
+
+    #[test]
+    fn default_unit_only_covers_energies_that_state_none() {
+        let hartree = |comment: &str, unit: EnergyUnit| {
+            parse_comment_in_unit(comment, None, unit)
+                .unwrap()
+                .energy_hartree
+                .unwrap()
+        };
+        let ev = 1.0 / 27.211386245988;
+        assert!((hartree("E=-1.0", EnergyUnit::Ev) + ev).abs() < 1e-12);
+        assert!((hartree("-1.0", EnergyUnit::Ev) + ev).abs() < 1e-12);
+        assert_eq!(hartree("Energy = -1.0 a.u.", EnergyUnit::Ev), -1.0);
+    }
+
+    #[test]
+    fn reads_orca_comments_as_hartree_electronic_energies() {
+        for comment in [
+            "Coordinates from ORCA-job orca E -1.170000000000",
+            "Coordinates from ORCA-job orca_opt, E -1.170000000000",
+        ] {
+            let parsed = parse_comment_in_unit(comment, None, EnergyUnit::Ev).unwrap();
+            assert_eq!(parsed.energy_hartree, Some(-1.17));
+            assert_eq!(parsed.energy_key.as_deref(), Some("E"));
+        }
+        // The ORCA energy is electronic, so it must not answer a request for G.
+        let keys = vec!["G".to_string()];
+        let parsed = parse_comment("Coordinates from ORCA-job orca E -1.17", Some(&keys)).unwrap();
+        assert_eq!(parsed.energy_hartree, None);
+        // A lone `E value` outside an ORCA comment stays unrecognised.
+        assert_eq!(
+            parse_comment("structure E -1.17", None)
+                .unwrap()
+                .energy_hartree,
+            None
+        );
     }
 
     #[test]

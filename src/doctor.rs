@@ -599,6 +599,31 @@ fn check_program(program: &str, required: bool, probe_executables: bool) -> Vec<
     checks
 }
 
+/// Check a program that a project stage will start.
+///
+/// `runtime_setup` names the config that prepares the environment at run time,
+/// such as `[scheduler].prelude`. A program it provides is often absent from the
+/// login shell, as with `module load gaussian`, so that case is a warning: the
+/// lookup proves nothing either way. With no such config, a missing program is a
+/// failure, because the stage cannot start.
+pub fn check_stage_program(
+    program: &str,
+    runtime_setup: Option<&str>,
+    probe_executables: bool,
+) -> Vec<DoctorCheck> {
+    match (resolve_program(program), runtime_setup) {
+        (ProgramResolution::Missing, Some(setup)) => vec![check(
+            CheckStatus::Warn,
+            program_name(program),
+            format!(
+                "not found in PATH here; expected from {} at run time",
+                setup
+            ),
+        )],
+        _ => check_program(program, true, probe_executables),
+    }
+}
+
 enum ProgramResolution {
     Path(PathBuf),
     CustomCommand,

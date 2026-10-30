@@ -47,5 +47,6 @@ energy_key = "E"
 energy_window = 5.0
 rmsd_threshold = 0.20
 # DFT optimization can rearrange a structure, so compare against the input molecule.
+# The crest stage writes this XYZ copy whether the input was .xyz, .gjf, or .inp.
 topology_check = "filter"
-topology_reference = "input.xyz"
+topology_reference = ".sayukiclus/crest-100c/input.xyz"

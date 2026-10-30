@@ -540,3 +540,205 @@ fn cli_isostat_free_energy_output_can_be_read_back_as_free_energy() {
     assert_eq!(frames[0].energy_hartree, Some(-99.9));
     let _ = fs::remove_dir_all(dir);
 }
+
+// Two H2 frames whose bond lengths differ, so they never merge.
+fn two_frame_xyz(first_comment: &str, second_comment: &str) -> String {
+    format!(
+        "2\n{}\nH 0 0 0\nH 0 0 0.74\n2\n{}\nH 0 0 0\nH 0 0 0.90\n",
+        first_comment, second_comment
+    )
+}
+
+#[test]
+fn cli_isostat_converts_stated_and_requested_energy_units() {
+    let dir = temp_dir("cli-isostat-energy-units");
+    let input = dir.join("isomers.xyz");
+    let output = dir.join("cluster.xyz");
+    let report = dir.join("report.txt");
+
+    // 0.05 eV is 1.15 kcal/mol. Read as Hartree it would be 31 kcal/mol, and the
+    // energy window would delete the second frame.
+    fs::write(&input, two_frame_xyz("E=-31.84", "E=-31.79")).unwrap();
+    let run = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--report",
+            report.to_str().unwrap(),
+            "--energy-window",
+            "5",
+            "--energy-unit",
+            "ev",
+        ])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("Input unit:   ev (converted to Hartree)"));
+    assert!(stdout.contains("1.153"));
+    assert_eq!(read_xyz(&output, None).unwrap().len(), 2);
+    assert!(fs::read_to_string(&report)
+        .unwrap()
+        .contains("assumed_energy_unit: ev"));
+
+    // A unit in the comment needs no option, and beats one if both are given.
+    fs::write(
+        &input,
+        two_frame_xyz("E = -734.2 kcal/mol", "E = -727.9 kcal/mol"),
+    )
+    .unwrap();
+    let stated = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--energy-unit",
+            "ev",
+        ])
+        .output()
+        .unwrap();
+    assert!(stated.status.success());
+    assert!(String::from_utf8_lossy(&stated.stdout).contains("6.300"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_refuses_extended_xyz_without_a_unit() {
+    let dir = temp_dir("cli-isostat-extxyz");
+    let input = dir.join("isomers.xyz");
+    let output = dir.join("cluster.xyz");
+    fs::write(
+        &input,
+        two_frame_xyz(
+            "Properties=species:S:1:pos:R:3 energy=-31.84 pbc=\"F F F\"",
+            "Properties=species:S:1:pos:R:3 energy=-31.79 pbc=\"F F F\"",
+        ),
+    )
+    .unwrap();
+
+    let refused = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("extended XYZ"));
+    assert!(stderr.contains("--energy-unit ev"));
+    assert!(!output.exists());
+
+    // [isostat].energy_unit answers the same question for task files.
+    let config = dir.join("task.toml");
+    fs::write(&config, "[isostat]\nenergy_unit = \"ev\"\n").unwrap();
+    let accepted = Command::new(bin())
+        .args([
+            "isostat",
+            "--config",
+            config.to_str().unwrap(),
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(accepted.status.success());
+    assert!(String::from_utf8_lossy(&accepted.stdout).contains("1.153"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_reads_orca_comments_and_explains_missing_energies() {
+    let dir = temp_dir("cli-isostat-comments");
+    let input = dir.join("isomers.xyz");
+    let output = dir.join("cluster.xyz");
+
+    fs::write(
+        &input,
+        two_frame_xyz(
+            "Coordinates from ORCA-job orca E -1.170000000000",
+            "Coordinates from ORCA-job orca_opt, E -1.160000000000",
+        ),
+    )
+    .unwrap();
+    let orca = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(orca.status.success());
+    assert!(String::from_utf8_lossy(&orca.stdout).contains("6.275"));
+
+    let wrong_key = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--energy-key",
+            "G",
+        ])
+        .output()
+        .unwrap();
+    assert!(!wrong_key.status.success());
+    let stderr = String::from_utf8_lossy(&wrong_key.stderr);
+    assert!(stderr.contains("missing frame(s): 1, 2"));
+    assert!(stderr.contains("Looked for G"));
+    assert!(stderr.contains("ORCA-job orca E -1.170000000000"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_accepts_gaussian_input_as_topology_reference() {
+    let dir = temp_dir("cli-isostat-gjf-reference");
+    let input = dir.join("isomers.xyz");
+    let reference = dir.join("reference.gjf");
+    let output = dir.join("cluster.xyz");
+    fs::write(
+        &reference,
+        "# hf/3-21g\n\nreference\n\n0 1\nH 0 0 0\nH 0 0 0.70\n\n",
+    )
+    .unwrap();
+    fs::write(
+        &input,
+        "2\nE=-1.000000\nH 0 0 0\nH 0 0 2.00\n2\nE=-0.999900\nH 0 0 0\nH 0 0 0.70\n",
+    )
+    .unwrap();
+
+    let run = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--topology-reference",
+            reference.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let frames = read_xyz(output, None).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(
+        frames[0].metadata.get("source_frame").map(String::as_str),
+        Some("2")
+    );
+    let _ = fs::remove_dir_all(dir);
+}

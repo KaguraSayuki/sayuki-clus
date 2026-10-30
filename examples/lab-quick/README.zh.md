@@ -5,17 +5,19 @@
 最快用法：
 
 ```bash
-cp -R examples/lab-quick my-quick-job
+sayukiclus new --quick my-quick-job
 cd my-quick-job
 cp /path/to/molecule.gjf .
-$EDITOR 00-crest-xtb.toml   # 设置 [sample].input = "molecule.gjf"
+$EDITOR 00-crest-xtb.toml   # 设置 [sample].input = "molecule.gjf"，并按机器改线程数
 
-$EDITOR templates/crest-imtd-gc-100c.toml
-$EDITOR 00-crest-xtb.toml
+$EDITOR templates/crest-imtd-gc-100c.toml   # chrg、uhf、溶剂
 
-bash run-quick.sh dry-run
-bash run-quick.sh run
+sayukiclus check
+sayukiclus plan crest-xtb
+sayukiclus go crest-xtb
 ```
+
+`run-quick.sh` 是同一流程的脚本版本，需要外层包装时使用。
 
 `00-crest-xtb.toml` 里的 96 核 / 12 条路线 / 每条 8 线程是 sayuki 实机示例；
 按你的 Slurm 分配改 `[resources.crest].cores_per_job`、`[crest].mtd_routes`

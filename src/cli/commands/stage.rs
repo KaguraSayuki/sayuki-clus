@@ -8,6 +8,7 @@ use crate::cli::parse::{
     parse_generate_stage_command, parse_value, parse_workflow_source, GenerateStageKind,
     WorkflowSource,
 };
+use crate::cli::project_doctor::missing_stage_input_hint;
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::generate::{GenmerOptions, GentorOptions};
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
@@ -416,7 +417,7 @@ pub(crate) fn cmd_stage(args: &[String]) -> Result<()> {
     let previous_dir = env::current_dir()?;
     env::set_current_dir(&project.root_dir)?;
     let result = match stage {
-        Ok(stage) => run_project_stage(&stage, &options),
+        Ok(stage) => run_project_stage(&project, &stage, &options),
         Err(err) => {
             if let Some(chain) = project_stage_chain(stage_name) {
                 run_project_stage_chain(&project, stage_name, chain, &options)
@@ -462,7 +463,7 @@ fn run_project_stage_chain(
     println!("Stage chain {}: {}", chain_name, stage_names.join(" -> "));
     for stage_name in stage_names {
         let stage = project.stage(stage_name)?;
-        run_project_stage(stage, options)?;
+        run_project_stage(project, stage, options)?;
     }
     Ok(())
 }
@@ -825,7 +826,11 @@ fn config_path_value(
     Ok(config.get_string_value(section, keys)?.map(PathBuf::from))
 }
 
-fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()> {
+fn run_project_stage(
+    project: &ProjectDefinition,
+    stage: &ProjectStage,
+    options: &StageOptions,
+) -> Result<()> {
     println!(
         "Stage {}: {} --config {}",
         stage.name,
@@ -836,6 +841,16 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
     let command = stage.command.split_whitespace().collect::<Vec<_>>();
     let action = options.action;
     let generate_stage = parse_generate_stage_command(&command);
+    // Stages are run by hand, so skipping one is the common mistake. Dry runs
+    // stay exempt: reviewing a later stage before earlier ones ran is their point.
+    if matches!(
+        action,
+        StageAction::Run | StageAction::Submit | StageAction::Collect
+    ) {
+        if let Some(hint) = missing_stage_input_hint(project, stage)? {
+            return Err(SayukiError::new(hint));
+        }
+    }
     match command.as_slice() {
         ["workflow"] => {
             let mut args = vec!["--config".to_string(), config.clone()];

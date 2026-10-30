@@ -1,8 +1,8 @@
 use crate::cli::help::print_isostat_help;
 use crate::cli::output::{print_isostat_plan, write_optional_report};
 use crate::cli::parse::{
-    load_config_arg, parse_f64, parse_on_off, parse_topology_mode, parse_usize, parse_value,
-    split_energy_keys,
+    load_config_arg, parse_energy_unit, parse_f64, parse_on_off, parse_topology_mode, parse_usize,
+    parse_value, split_energy_keys,
 };
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -179,6 +179,13 @@ fn parse_isostat_args(
                 if !keys.is_empty() {
                     options.energy_keys = Some(keys);
                 }
+            }
+            "--energy-unit" => {
+                options.energy_unit = Some(parse_energy_unit(&parse_value(
+                    args,
+                    &mut index,
+                    "--energy-unit",
+                )?)?)
             }
             "-q" | "--quiet" => quiet = true,
             other => {
