@@ -7,10 +7,10 @@ use sayuki_clus::isostat::IsostatOptions;
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{parse_run_scheduler, RunBackend, RunOptions, RunScheduler};
 use sayuki_clus::sample::{SampleEngine, SampleOptions};
+use sayuki_clus::text_file::read_user_text;
 use sayuki_clus::thermo::{parse_thermo_engine, ThermoCombineOptions, ThermoOptions};
 use sayuki_clus::Result;
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 // Project doctor validates the project-level wiring that ordinary command
@@ -489,7 +489,7 @@ fn project_stage_spin_snapshot(
             if options.engine == SampleEngine::Crest {
                 if let Some(path) = options.crest_input.as_deref() {
                     let resolved = project_resolve_path(root, path);
-                    if let Ok(text) = fs::read_to_string(&resolved) {
+                    if let Ok(text) = read_project_text(&resolved) {
                         if charge.is_none() {
                             charge = crest_toml_i32_value(&text, &["chrg", "charge"]);
                         }
@@ -789,7 +789,7 @@ fn check_project_workflow_stage(
                 checks,
             );
             check_sample_auxiliary_files(root, stage, &sample_options, checks);
-            check_sample_stage_programs(stage, &sample_options, probe_executables, checks);
+            check_sample_stage_programs(stage, config, &sample_options, probe_executables, checks);
             add_project_output(
                 root,
                 stage,
@@ -1169,12 +1169,28 @@ fn check_run_stage_programs(
     Ok(())
 }
 
+// A sample stage with a scheduler runs as a stage job, so its prelude prepares the
+// program the same way it does for a run stage, and the submit command has to be
+// here for the same reason.
 fn check_sample_stage_programs(
     stage: &ProjectStage,
+    config: &SayukiConfig,
     options: &SampleOptions,
     probe_executables: bool,
     checks: &mut Vec<DoctorCheck>,
 ) {
+    let scheduler = config
+        .get_string_value("scheduler", &["kind", "type", "scheduler"])
+        .ok()
+        .flatten()
+        .or_else(|| stage.scheduler.clone())
+        .and_then(|name| parse_run_scheduler(&name).ok())
+        .unwrap_or(RunScheduler::Local);
+    let prelude = config
+        .get_string_value("scheduler", &["prelude", "module_load"])
+        .ok()
+        .flatten()
+        .filter(|prelude| scheduler != RunScheduler::Local && !prelude.trim().is_empty());
     let (fix, program, setups) = match options.engine {
         SampleEngine::Crest => (
             program_fix("crest", "bin"),
@@ -1194,7 +1210,8 @@ fn check_sample_stage_programs(
         .into_iter()
         .chain([(&options.sample_setup, "[sample].setup")])
         .find(|(setup, _)| !setup.trim().is_empty())
-        .map(|(_, label)| label);
+        .map(|(_, label)| label)
+        .or(prelude.map(|_| "[scheduler].prelude"));
     check_project_stage_program(
         stage,
         &fix,
@@ -1203,6 +1220,10 @@ fn check_sample_stage_programs(
         probe_executables,
         checks,
     );
+    if let Some(submit) = scheduler.submit_program() {
+        let fix = format!("submit this stage from a machine that has {}", submit);
+        check_project_stage_program(stage, &fix, submit, None, false, checks);
+    }
 }
 
 fn program_fix(section: &str, program_key: &str) -> String {
@@ -1292,7 +1313,7 @@ fn check_sample_crest_overrides(
         return;
     };
     let resolved = project_resolve_path(root, path);
-    let Ok(text) = fs::read_to_string(&resolved) else {
+    let Ok(text) = read_project_text(&resolved) else {
         return;
     };
     let crest_chrg = crest_toml_i32_value(&text, &["chrg", "charge"]);
@@ -1453,7 +1474,7 @@ fn gaussian_stage_text(root: &Path, stage: &ProjectStage, options: &RunOptions) 
     );
     if let Some(template_path) = options.gaussian_template.as_deref() {
         let resolved = project_resolve_path(root, template_path);
-        if let Ok(template) = fs::read_to_string(resolved) {
+        if let Ok(template) = read_project_text(&resolved) {
             text.push('\n');
             text.push_str(&template);
         }
@@ -1464,7 +1485,7 @@ fn gaussian_stage_text(root: &Path, stage: &ProjectStage, options: &RunOptions) 
 fn orca_stage_text(root: &Path, options: &RunOptions) -> String {
     if let Some(template_path) = options.orca_template.as_deref() {
         let resolved = project_resolve_path(root, template_path);
-        if let Ok(template) = fs::read_to_string(resolved) {
+        if let Ok(template) = read_project_text(&resolved) {
             return template;
         }
     }
@@ -1869,6 +1890,12 @@ fn normalize_known_element_symbol(raw: &str) -> Option<String> {
     }
 }
 
+// Templates and task files are hand-edited, so these reads must tolerate what
+// Notepad saves, or a check would silently skip a file that runs fine.
+fn read_project_text(path: &Path) -> std::io::Result<String> {
+    read_user_text(path).map(|decoded| decoded.text)
+}
+
 fn is_period_1_to_3(symbol: &str) -> bool {
     const PERIOD_1_TO_3: &str = "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar";
     PERIOD_1_TO_3
@@ -2040,7 +2067,7 @@ fn read_project_template(
     checks: &mut Vec<DoctorCheck>,
 ) -> Option<String> {
     let resolved = project_resolve_path(root, path);
-    match fs::read_to_string(&resolved) {
+    match read_project_text(&resolved) {
         Ok(text) => Some(text),
         Err(err) => {
             checks.push(doctor_check(

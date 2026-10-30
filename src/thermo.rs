@@ -1,3 +1,4 @@
+use crate::text_file::read_user_text;
 use crate::xyz::{
     is_valid_metadata_key, parse_float, read_xyz, validate_finite_coordinates, write_xyz, Frame,
 };
@@ -1269,8 +1270,9 @@ fn read_thermo_import_table(
     energy_key: &str,
     align_by: Option<&str>,
 ) -> Result<Vec<ThermoImportTableRow>> {
-    let text = fs::read_to_string(path)
-        .map_err(|err| SayukiError::new(format!("failed to read {}: {}", path.display(), err)))?;
+    let text = read_user_text(path)
+        .map_err(|err| SayukiError::new(format!("failed to read {}: {}", path.display(), err)))?
+        .text;
     let delimiter = table_delimiter(path, &text);
     let mut header: Option<Vec<String>> = None;
     let mut values = Vec::new();

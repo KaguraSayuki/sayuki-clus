@@ -8,8 +8,8 @@ use super::{
     GenmerFragmentLabel, GenmerPairDistance, GenmerPairDistanceWindow, GenmerRegionLabel,
     GenmerRegionRequirement, GentorBondPattern, Torsion,
 };
+use crate::text_file::read_user_text;
 use crate::{Result, SayukiError};
-use std::fs;
 use std::path::Path;
 
 pub fn parse_torsion_spec(raw: &str) -> Result<Vec<Torsion>> {
@@ -46,13 +46,15 @@ pub fn parse_torsion_spec(raw: &str) -> Result<Vec<Torsion>> {
 }
 
 pub fn parse_torsion_file(path: &Path) -> Result<Vec<Torsion>> {
-    let text = fs::read_to_string(path).map_err(|err| {
-        SayukiError::new(format!(
-            "failed to read torsion file {}: {}",
-            path.display(),
-            err
-        ))
-    })?;
+    let text = read_user_text(path)
+        .map_err(|err| {
+            SayukiError::new(format!(
+                "failed to read torsion file {}: {}",
+                path.display(),
+                err
+            ))
+        })?
+        .text;
     parse_torsion_file_text(&text, &path.display().to_string())
 }
 

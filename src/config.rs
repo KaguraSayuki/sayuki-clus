@@ -1,10 +1,11 @@
+use crate::text_file::read_user_text;
 use crate::{Result, SayukiError};
-use parser::{normalize_config_key, parse_config, ConfigValue};
+use parser::{line_with_undecoded_value, normalize_config_key, parse_config, ConfigValue};
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use value::{config_bool, config_f64, config_i64, config_string, config_string_list, typed_error};
 
+pub mod edit;
 mod generate;
 mod isostat;
 mod parser;
@@ -21,13 +22,22 @@ pub struct SayukiConfig {
 
 impl SayukiConfig {
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
-        parse_config(&fs::read_to_string(path.as_ref()).map_err(|err| {
-            SayukiError::new(format!(
-                "failed to read {}: {}",
-                path.as_ref().display(),
-                err
-            ))
-        })?)
+        let path = path.as_ref();
+        let decoded = read_user_text(path).map_err(|err| {
+            SayukiError::new(format!("failed to read {}: {}", path.display(), err))
+        })?;
+        // Comments may be in any encoding, but a value is used as written, and
+        // guessing at a broken path or solvent name would fail much later.
+        if decoded.lossy {
+            if let Some(line) = line_with_undecoded_value(&decoded.text) {
+                return Err(SayukiError::new(format!(
+                    "{}:{}: this value contains text that is not UTF-8; save the file as UTF-8 or use ASCII here",
+                    path.display(),
+                    line
+                )));
+            }
+        }
+        parse_config(&decoded.text)
     }
 
     pub fn section_names(&self) -> Vec<String> {

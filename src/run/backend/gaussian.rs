@@ -1,8 +1,8 @@
 use super::{generated_input_path, render_input_template, shell_word, FrameSpinState};
 use crate::run::RunOptions;
+use crate::text_file::read_user_text;
 use crate::xyz::{parse_float, Atom, Frame};
 use crate::{Result, SayukiError};
-use std::fs;
 use std::path::PathBuf;
 
 pub(super) const ENERGY_REGEX: &str = r"(?i)(?:SCF Done:\s+E\([^)]+\)\s*=|EUMP[23]\s*=|UMP4\([^)]*\)\s*=|\bMP5\s*=|E\(CORR\)\s*=|CCSD\(T\)\s*=|Total Energy,\s*E\(TD-HF/TD-DFT\)\s*=)\s*([-+0-9.EeDd]+)";
@@ -47,13 +47,15 @@ fn build_input(options: &RunOptions, frame: &Frame, spin: FrameSpinState) -> Res
     validate_options(options)?;
 
     if let Some(template_path) = &options.gaussian_template {
-        let template = fs::read_to_string(template_path).map_err(|err| {
-            SayukiError::new(format!(
-                "failed to read Gaussian template {}: {}",
-                template_path.display(),
-                err
-            ))
-        })?;
+        let template = read_user_text(template_path)
+            .map_err(|err| {
+                SayukiError::new(format!(
+                    "failed to read Gaussian template {}: {}",
+                    template_path.display(),
+                    err
+                ))
+            })?
+            .text;
         return Ok(render_input_template(
             &template,
             Some(frame),

@@ -1,4 +1,5 @@
 use crate::safe_write::atomic_write;
+use crate::text_file::decode_user_text;
 use crate::{Result, SayukiError};
 use regex::Regex;
 use std::collections::HashMap;
@@ -512,7 +513,7 @@ pub fn read_xyz_in_unit(
             SayukiError::new(format!("failed to read {}: {}", path.display(), err))
         }
     })?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = decode_user_text(&bytes).text;
     let lines: Vec<&str> = text.lines().collect();
     let mut frames = Vec::new();
     let mut line_no = 0usize;

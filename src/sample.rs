@@ -1,4 +1,5 @@
 use crate::coordinates::read_coordinate_frames;
+use crate::text_file::read_user_text;
 use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
 use std::fs;
@@ -1086,6 +1087,18 @@ fn can_reuse(plan: &SamplePlan) -> bool {
     plan.collect_paths.iter().all(|item| item.path.exists())
 }
 
+// CREST reads this copy with its own TOML parser, which a byte-order mark from
+// Notepad would stop. Legacy bytes stay as they are: they can only be in comments,
+// and rewriting them here would lose them.
+fn copy_crest_input(source: &Path, destination: &Path) -> Result<()> {
+    copy_required_file(source, destination, "CREST input")?;
+    let decoded = read_user_text(source)?;
+    if !decoded.lossy {
+        fs::write(destination, decoded.text)?;
+    }
+    Ok(())
+}
+
 fn copy_required_file(source: &Path, destination: &Path, label: &str) -> Result<()> {
     if !source.exists() {
         return Err(SayukiError::new(format!(
@@ -1180,7 +1193,7 @@ pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
             plan.crest_input_path.as_ref(),
             plan.crest_input_copy.as_ref(),
         ) {
-            copy_required_file(source, destination, "CREST input")?;
+            copy_crest_input(source, destination)?;
         }
         write_crest_cinp(&plan)?;
         if let (Some(source), Some(destination)) =

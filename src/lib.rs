@@ -10,6 +10,7 @@ pub mod recipe;
 pub mod run;
 pub mod sample;
 pub mod script;
+pub mod text_file;
 pub mod thermo;
 pub mod xyz;
 
