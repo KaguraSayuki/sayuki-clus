@@ -18,8 +18,8 @@ Usage:
 
 Outputs:
   outputs/sampled.crest-100c.xyz
-  outputs/cluster.crest-pop5.xyz
-  outputs/isostat.crest-pop5.txt
+  outputs/cluster.crest-screened.xyz
+  outputs/isostat.crest-screened.txt
 USAGE
     ;;
 esac

@@ -1,7 +1,8 @@
 use crate::cli::help::print_isostat_help;
 use crate::cli::output::{print_isostat_plan, write_optional_report};
 use crate::cli::parse::{
-    load_config_arg, parse_f64, parse_topology_mode, parse_usize, parse_value, split_energy_keys,
+    load_config_arg, parse_f64, parse_on_off, parse_topology_mode, parse_usize, parse_value,
+    split_energy_keys,
 };
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
@@ -68,10 +69,10 @@ fn parse_isostat_args(
                 )?
             }
             "--energy-thresh" => {
-                options.energy_threshold_kcal = parse_f64(
+                options.energy_threshold_kcal = Some(parse_f64(
                     &parse_value(args, &mut index, "--energy-thresh")?,
                     "--energy-thresh",
-                )?
+                )?)
             }
             "--energy-window" | "--ewin" => {
                 options.energy_window_kcal = Some(parse_f64(
@@ -131,6 +132,16 @@ fn parse_isostat_args(
                     "--boltzmann-thresh",
                 )?)
             }
+            "--cumulative-population" | "--cum-pop" => {
+                options.cumulative_population = Some(parse_f64(
+                    &parse_value(args, &mut index, "--cumulative-population")?,
+                    "--cumulative-population",
+                )?)
+            }
+            "--mirror-degeneracy" => {
+                options.mirror_degeneracy =
+                    parse_on_off(&parse_value(args, &mut index, "--mirror-degeneracy")?)?
+            }
             "--topology-check" | "--topology" => {
                 options.topology_mode =
                     parse_topology_mode(&parse_value(args, &mut index, "--topology-check")?)?
@@ -155,7 +166,7 @@ fn parse_isostat_args(
                 }
             }
             "-T" | "--temperature" => {
-                options.temperature = parse_f64(&parse_value(args, &mut index, "-T")?, "-T")?
+                options.temperature = Some(parse_f64(&parse_value(args, &mut index, "-T")?, "-T")?)
             }
             "--top" => {
                 options.top = Some(parse_usize(

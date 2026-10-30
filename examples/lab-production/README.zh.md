@@ -3,7 +3,7 @@
 这个目录把一条常见的生产链拆成可复用阶段：
 
 1. CREST/GFN2-xTB 在 100 C、DCM 中采样。
-2. 保留 Boltzmann 权重大于 5% 的构象。
+2. 在 6 kcal/mol 能量窗口内，按能量保留累积布居达到 99% 的构象。
 3. Gaussian PBE0-D3(BJ) optfreq，默认模板适用于多巴胺这类只含 1-3 周期元素的体系：全体系使用 6-31G(d,p)，IEFPCM/DCM。
 4. `workflow --source thermo` 从 Gaussian 频率日志写出 `G=`，并按 `G` 做 Gaussian
    热化学排序；不想再算高精度单点时，到这一步即可收尾。

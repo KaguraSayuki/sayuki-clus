@@ -1,4 +1,6 @@
-use sayuki_clus::isostat::{write_report, IsostatOptions, IsostatResult, TopologyMode};
+use sayuki_clus::isostat::{
+    write_report, IsostatOptions, IsostatResult, TopologyMode, DEFAULT_TEMPERATURE_K,
+};
 use sayuki_clus::run::{RunBatchMode, RunBatchResult, RunOptions};
 use sayuki_clus::sample::SampleSplitOutput;
 use sayuki_clus::Result;
@@ -93,13 +95,15 @@ pub(crate) fn print_isostat_plan(
     );
     println!(
         "Isostat thresholds: geometry={} Angstrom, energy={} kcal/mol, T={} K",
-        options.geom_threshold, options.energy_threshold_kcal, options.temperature
+        options.geom_threshold,
+        options.planned_energy_threshold(),
+        options.temperature.unwrap_or(DEFAULT_TEMPERATURE_K)
     );
     println!("Isostat mode: {}", options.mode.as_str());
     if let Some(window) = options.energy_window_kcal {
         println!("Isostat energy window: {} kcal/mol", window);
     }
-    if let Some(threshold) = options.rmsd_threshold_angstrom {
+    if let Some(threshold) = options.planned_rmsd_threshold() {
         println!("Isostat RMSD threshold: {} Angstrom", threshold);
     }
     if let Some(atoms) = &options.subrmsd_atoms {
@@ -138,11 +142,14 @@ pub(crate) fn print_isostat_plan(
             println!("Isostat dihedral k-means groups: {}", k);
         }
     }
-    if let Some(threshold) = options.rotational_threshold {
+    if let Some(threshold) = options.planned_rotational_threshold() {
         println!("Isostat rotational threshold: {}", threshold);
     }
     if let Some(threshold) = options.boltzmann_threshold {
         println!("Isostat Boltzmann threshold: {}", threshold);
+    }
+    if let Some(target) = options.cumulative_population {
+        println!("Isostat cumulative population: {}", target);
     }
     if options.topology_mode != TopologyMode::Off {
         println!(

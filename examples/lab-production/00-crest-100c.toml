@@ -1,8 +1,8 @@
 [workflow]
 source = "sample"
 sample_output = "outputs/sampled.crest-100c.xyz"
-output = "outputs/cluster.crest-pop5.xyz"
-report = "outputs/isostat.crest-pop5.txt"
+output = "outputs/cluster.crest-screened.xyz"
+report = "outputs/isostat.crest-screened.txt"
 
 [resources.crest]
 cores_per_job = 96
@@ -35,11 +35,14 @@ args = "-mdlen 10000"
 
 [isostat]
 input = "outputs/sampled.crest-100c.xyz"
-output = "outputs/cluster.crest-pop5.xyz"
-report = "outputs/isostat.crest-pop5.txt"
+output = "outputs/cluster.crest-screened.xyz"
+report = "outputs/isostat.crest-screened.txt"
 mode = "cregen"
 temperature = 373.15
 energy_key = "E"
-boltzmann_threshold = 0.05
-energy_window = 10.0
+# Conformer energies from GFN2 can be wrong by about 2 kcal/mol, so this stage
+# keeps a wide margin instead of a per-conformer population cut. At 373 K a 5%
+# weight would allow at most 2.2 kcal/mol and could drop the true minimum.
+energy_window = 6.0
+cumulative_population = 0.99
 rmsd_threshold = 0.25

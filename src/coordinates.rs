@@ -294,6 +294,7 @@ fn coordinate_frame(
         ),
         source_index: 1,
         energy_hartree: None,
+        energy_key: None,
         charge: Some(charge),
         multiplicity: Some(multiplicity),
         metadata,

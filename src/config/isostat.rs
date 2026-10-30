@@ -32,7 +32,7 @@ impl SayukiConfig {
             "isostat",
             &["energy_threshold", "energy_threshold_kcal", "energy_thresh"],
         )? {
-            options.energy_threshold_kcal = value;
+            options.energy_threshold_kcal = Some(value);
         }
         if let Some(value) =
             self.f64("isostat", &["energy_window", "energy_window_kcal", "ewin"])?
@@ -69,8 +69,22 @@ impl SayukiConfig {
         )? {
             options.boltzmann_threshold = Some(value);
         }
+        if let Some(value) = self.f64(
+            "isostat",
+            &[
+                "cumulative_population",
+                "population_coverage",
+                "cumulative_boltzmann",
+                "cum_pop",
+            ],
+        )? {
+            options.cumulative_population = Some(value);
+        }
+        if let Some(value) = self.bool("isostat", &["mirror_degeneracy", "mirror_degen"])? {
+            options.mirror_degeneracy = value;
+        }
         if let Some(value) = self.f64("isostat", &["temperature", "t"])? {
-            options.temperature = value;
+            options.temperature = Some(value);
         }
         if let Some(value) = self.usize("isostat", &["top"])? {
             options.top = Some(value);

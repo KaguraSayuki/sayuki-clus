@@ -407,7 +407,7 @@ mod tests {
         cfg.apply_isostat(&mut iso).unwrap();
         assert_eq!(iso.mode.as_str(), "cregen");
         assert_eq!(iso.geom_threshold, 0.12);
-        assert_eq!(iso.energy_threshold_kcal, 0.3);
+        assert_eq!(iso.energy_threshold_kcal, Some(0.3));
         assert_eq!(iso.energy_window_kcal, Some(6.0));
         assert_eq!(iso.rmsd_threshold_angstrom, Some(0.25));
         assert_eq!(iso.rotational_threshold, Some(0.01));
@@ -602,7 +602,7 @@ mod tests {
         let mut iso = IsostatOptions::default();
         cfg.apply_isostat(&mut iso).unwrap();
         assert_eq!(iso.geom_threshold, 0.2);
-        assert_eq!(iso.energy_threshold_kcal, 0.4);
+        assert_eq!(iso.energy_threshold_kcal, Some(0.4));
         assert_eq!(iso.rmsd_threshold_angstrom, Some(0.3));
         assert_eq!(iso.rotational_threshold, Some(0.02));
         assert_eq!(iso.boltzmann_threshold, Some(0.01));

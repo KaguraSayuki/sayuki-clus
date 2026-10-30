@@ -20,6 +20,44 @@ pub const DEFAULT_ENERGY_KEYS: &[&str] = &[
     "energy",
 ];
 
+/// Physical meaning of an energy label. Frames sorted together must share one
+/// kind: comparing a Gibbs free energy with an electronic energy produces a
+/// number that looks like a conformer gap but has no thermodynamic meaning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EnergyKind {
+    Electronic,
+    Free,
+    Other,
+}
+
+impl EnergyKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Electronic => "electronic",
+            Self::Free => "free",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// Classify an energy label. Matching is case-insensitive because the comment
+/// regex in `parse_comment` is. Anything unknown stays `Other`, so user-defined
+/// keys such as `Gcorr` are never silently treated as total energies.
+pub fn energy_kind(key: &str) -> EnergyKind {
+    let matches_any = |labels: &[&str]| {
+        labels
+            .iter()
+            .any(|label| label.eq_ignore_ascii_case(key.trim()))
+    };
+    if matches_any(&["E", "Energy"]) {
+        EnergyKind::Electronic
+    } else if matches_any(&["G", "FreeEnergy", "free_energy", "Gibbs"]) {
+        EnergyKind::Free
+    } else {
+        EnergyKind::Other
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Atom {
     pub symbol: String,
@@ -35,6 +73,9 @@ pub struct Frame {
     pub comment: String,
     pub source_index: usize,
     pub energy_hartree: Option<f64>,
+    // Label that supplied `energy_hartree`. `None` means unlabeled, which only
+    // happens for frames built in memory or a bare-number comment line.
+    pub energy_key: Option<String>,
     pub charge: Option<i32>,
     pub multiplicity: Option<i32>,
     pub metadata: HashMap<String, String>,
@@ -49,6 +90,7 @@ impl Frame {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommentData {
     pub energy_hartree: Option<f64>,
+    pub energy_key: Option<String>,
     pub charge: Option<i32>,
     pub multiplicity: Option<i32>,
     pub metadata: HashMap<String, String>,
@@ -280,10 +322,12 @@ pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<Co
         .filter(|value| *value >= 1);
 
     let mut energy = None;
+    let mut energy_key = None;
     for key in &keys {
         if let Some(value) = metadata.get(key) {
             if let Ok(parsed) = parse_float(value) {
                 energy = Some(parsed);
+                energy_key = Some(key.clone());
                 break;
             }
         }
@@ -295,21 +339,32 @@ pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<Co
             .map(|key| regex::escape(key))
             .collect::<Vec<_>>()
             .join("|");
-        let pattern = format!(r"(?i)\b(?:{})\b\s*(?:=|:)\s*({})", labels, FLOAT_PATTERN);
+        let pattern = format!(r"(?i)\b({})\b\s*(?:=|:)\s*({})", labels, FLOAT_PATTERN);
         let label_re = Regex::new(&pattern)?;
         if let Some(caps) = label_re.captures(&top_level_comment) {
-            energy = Some(parse_float(caps.get(1).unwrap().as_str())?);
+            energy = Some(parse_float(caps.get(2).unwrap().as_str())?);
+            energy_key = Some(caps.get(1).unwrap().as_str().to_string());
         }
     }
 
-    if energy.is_none() {
+    // The two fallbacks below read values that carry no thermodynamic label,
+    // such as `Energy = ...` or a bare number. They exist for electronic-energy
+    // XYZ conventions, so they only apply when an electronic key was requested.
+    // A request for `G` or a custom key must fail on a frame without that key
+    // rather than quietly sort an electronic energy as if it were a free energy.
+    let accepts_unlabeled = keys
+        .iter()
+        .any(|key| energy_kind(key) == EnergyKind::Electronic);
+
+    if energy.is_none() && accepts_unlabeled {
         let energy_re = Regex::new(&format!(r"(?i)\bEnergy\b\s*(?:=|:)\s*({})", FLOAT_PATTERN))?;
         if let Some(caps) = energy_re.captures(&top_level_comment) {
             energy = Some(parse_float(caps.get(1).unwrap().as_str())?);
+            energy_key = Some("Energy".to_string());
         }
     }
 
-    if energy.is_none() && tokens.len() == 1 {
+    if energy.is_none() && accepts_unlabeled && tokens.len() == 1 {
         if let Ok(parsed) = parse_float(tokens[0]) {
             energy = Some(parsed);
         }
@@ -317,6 +372,7 @@ pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<Co
 
     Ok(CommentData {
         energy_hartree: energy,
+        energy_key,
         charge,
         multiplicity,
         metadata,
@@ -454,6 +510,7 @@ pub fn read_xyz(path: impl AsRef<Path>, energy_keys: Option<&[String]>) -> Resul
             comment,
             source_index: frame_index,
             energy_hartree: parsed.energy_hartree,
+            energy_key: parsed.energy_key,
             charge: parsed.charge,
             multiplicity: parsed.multiplicity,
             metadata: parsed.metadata,
@@ -580,6 +637,61 @@ mod tests {
         let parsed = parse_comment("G=-4.0 original_comment='old G=-1.0'", Some(&g_key)).unwrap();
         assert_eq!(parsed.energy_hartree, Some(-4.0));
         assert_eq!(parsed.metadata.get("G").map(String::as_str), Some("-4.0"));
+    }
+
+    #[test]
+    fn explicit_free_energy_key_rejects_unlabeled_energies() {
+        let g_key = vec!["G".to_string()];
+        for comment in ["Energy = -40.125 a.u.", "-12.5"] {
+            let parsed = parse_comment(comment, Some(&g_key)).unwrap();
+            assert_eq!(parsed.energy_hartree, None, "{comment}");
+        }
+
+        let custom_key = vec!["Gcorr".to_string()];
+        assert_eq!(
+            parse_comment("Energy = -40.125", Some(&custom_key))
+                .unwrap()
+                .energy_hartree,
+            None
+        );
+    }
+
+    #[test]
+    fn electronic_key_keeps_accepting_energy_label_and_bare_number() {
+        let e_key = vec!["E".to_string()];
+        assert_eq!(
+            parse_comment("Energy = -40.125 a.u.", Some(&e_key))
+                .unwrap()
+                .energy_hartree,
+            Some(-40.125)
+        );
+        assert_eq!(
+            parse_comment("-12.5", Some(&e_key)).unwrap().energy_hartree,
+            Some(-12.5)
+        );
+    }
+
+    #[test]
+    fn records_which_label_supplied_the_energy() {
+        let cases = [
+            ("E=-3.0 G=-2.0", Some("G")),
+            ("E=-3.0", Some("E")),
+            ("Energy = -3.0 a.u.", Some("Energy")),
+            ("-3.0", None),
+        ];
+        for (comment, expected) in cases {
+            let parsed = parse_comment(comment, None).unwrap();
+            assert_eq!(parsed.energy_key.as_deref(), expected, "{comment}");
+        }
+    }
+
+    #[test]
+    fn energy_kind_separates_free_electronic_and_custom_labels() {
+        assert_eq!(energy_kind("E"), EnergyKind::Electronic);
+        assert_eq!(energy_kind("energy"), EnergyKind::Electronic);
+        assert_eq!(energy_kind("G"), EnergyKind::Free);
+        assert_eq!(energy_kind("free_energy"), EnergyKind::Free);
+        assert_eq!(energy_kind("Gcorr"), EnergyKind::Other);
     }
 
     #[test]

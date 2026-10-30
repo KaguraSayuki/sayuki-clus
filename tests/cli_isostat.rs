@@ -172,7 +172,7 @@ fn cli_isostat_applies_rmsd_threshold() {
     let output = dir.join("cluster.xyz");
     fs::write(
         &input,
-        "4\nE=-1.000000\nH 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 1\n4\nE=-0.999900\nH 0 0 0\nH 1 0 0\nH 0 1 0\nH 0 0 -1\n",
+        "5\nE=-1.000000\nC 0 0 0\nH 0.63 0.63 0.63\nF -0.8 -0.8 0.8\nCl -1 1 -1\nBr 1.1 -1.1 -1.1\n5\nE=-0.999900\nC 0 0 0\nH -0.63 0.63 0.63\nF 0.8 -0.8 0.8\nCl 1 1 -1\nBr -1.1 -1.1 -1.1\n",
     )
     .unwrap();
 
@@ -367,7 +367,7 @@ fn cli_isostat_applies_rotational_threshold() {
     let output = dir.join("cluster.xyz");
     fs::write(
         &input,
-        "3\nE=-1.000000\nC 0 0 0\nH 1 0 0\nH 0 1 0\n3\nE=-0.999900\nH 0 0 0\nC 1 0 0\nH 0 1 0\n",
+        "3\nE=-1.000000\nC 0 0 0\nH 1 0 0\nH 0 1 0\n3\nE=-0.999900\nC 0 0 0\nH 1.15 0 0\nH 0 1.15 0\n",
     )
     .unwrap();
 
@@ -379,7 +379,7 @@ fn cli_isostat_applies_rotational_threshold() {
             "-o",
             output.to_str().unwrap(),
             "--geom-thresh",
-            "0.001",
+            "0.5",
             "--energy-thresh",
             "10",
             "--rot-thresh",
@@ -392,5 +392,151 @@ fn cli_isostat_applies_rotational_threshold() {
     let frames = read_xyz(output, None).unwrap();
     assert_eq!(frames.len(), 2);
     assert!(frames[0].metadata.contains_key("DRmin"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+// Two three-atom frames that stay distinct under the default fast thresholds.
+const TWO_DISTINCT_FRAMES: &str =
+    "3\nE=-1.000000\nH 0 0 0\nH 1 0 0\nH 0 2 0\n3\nE=-0.999000\nH 0 0 0\nH 3 0 0\nH 0 2 0\n";
+
+fn run_isostat(dir: &std::path::Path, input: &str, extra: &[&str]) -> std::process::Output {
+    let input_path = dir.join("isomers.xyz");
+    fs::write(&input_path, input).unwrap();
+    let output = dir.join("cluster.xyz");
+    let mut args = vec![
+        "isostat".to_string(),
+        "-i".to_string(),
+        input_path.to_str().unwrap().to_string(),
+        "-o".to_string(),
+        output.to_str().unwrap().to_string(),
+        "-q".to_string(),
+    ];
+    args.extend(extra.iter().map(|item| (*item).to_string()));
+    Command::new(bin()).args(args).output().unwrap()
+}
+
+#[test]
+fn cli_isostat_explicit_free_energy_key_rejects_unlabeled_energies() {
+    let dir = temp_dir("cli-isostat-strict-key");
+    for comment in ["Energy = -100.01 a.u.", "-100.02"] {
+        let input = format!(
+            "2\nG=-100.0\nH 0 0 0\nH 1 0 0\n2\n{}\nH 0 0 0\nH 2 0 0\n",
+            comment
+        );
+        let run = run_isostat(&dir, &input, &["--energy-key", "G"]);
+        assert!(!run.status.success(), "accepted {comment}");
+        let stderr = String::from_utf8_lossy(&run.stderr);
+        assert!(stderr.contains("requires energies"), "{stderr}");
+    }
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_rejects_mixed_energy_kinds_with_default_keys() {
+    let dir = temp_dir("cli-isostat-mixed-keys");
+    let input = "2\nE=-100.0 G=-99.9\nH 0 0 0\nH 1 0 0\n2\nE=-100.001\nH 0 0 0\nH 2 0 0\n";
+    let run = run_isostat(&dir, input, &[]);
+    assert!(!run.status.success());
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("energy kinds"), "{stderr}");
+
+    assert!(run_isostat(&dir, input, &["--energy-key", "E"])
+        .status
+        .success());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_fails_instead_of_writing_an_empty_cluster_file() {
+    let dir = temp_dir("cli-isostat-all-filtered");
+    let reference = dir.join("reference.xyz");
+    fs::write(&reference, "2\nreference\nH 0 0 0\nH 0.7 0 0\n").unwrap();
+    let run = run_isostat(
+        &dir,
+        TWO_DISTINCT_FRAMES,
+        &["--topology-reference", reference.to_str().unwrap()],
+    );
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("filtered out"));
+    assert!(!dir.join("cluster.xyz").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_top_keeps_true_weights() {
+    let dir = temp_dir("cli-isostat-top-weights");
+    let weight_of = |extra: &[&str]| {
+        assert!(run_isostat(&dir, TWO_DISTINCT_FRAMES, extra)
+            .status
+            .success());
+        read_xyz(dir.join("cluster.xyz"), None).unwrap()[0]
+            .metadata
+            .get("Boltzmann_w")
+            .unwrap()
+            .parse::<f64>()
+            .unwrap()
+    };
+    let all = weight_of(&[]);
+    let truncated = weight_of(&["--top", "1"]);
+    assert!(all < 1.0);
+    assert_eq!(all, truncated);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_applies_cumulative_population() {
+    let dir = temp_dir("cli-isostat-cumulative");
+    let run = run_isostat(
+        &dir,
+        TWO_DISTINCT_FRAMES,
+        &["--cumulative-population", "0.5"],
+    );
+    assert!(run.status.success());
+    assert_eq!(read_xyz(dir.join("cluster.xyz"), None).unwrap().len(), 1);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_reports_mirror_degeneracy_and_can_disable_it() {
+    let dir = temp_dir("cli-isostat-degeneracy");
+    let chiral =
+        "5\nE=-1.0\nC 0 0 0\nH 0.63 0.63 0.63\nF -0.8 -0.8 0.8\nCl -1 1 -1\nBr 1.1 -1.1 -1.1\n";
+    let degeneracy_of = |extra: &[&str]| {
+        assert!(run_isostat(&dir, chiral, extra).status.success());
+        read_xyz(dir.join("cluster.xyz"), None).unwrap()[0]
+            .metadata
+            .get("degeneracy")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(degeneracy_of(&[]), "2");
+    assert_eq!(degeneracy_of(&["--mirror-degeneracy", "off"]), "1");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_cregen_mode_changes_the_duplicate_rules() {
+    let dir = temp_dir("cli-isostat-cregen-rules");
+    let input =
+        "3\nE=-1.000000\nC 0 0 0\nH 1 0 0\nH 0 1 0\n3\nE=-0.999990\nC 0 0 0\nH 1.12 0 0\nH 0 1 0\n";
+    let count = |mode: &str| {
+        assert!(run_isostat(&dir, input, &["--mode", mode]).status.success());
+        read_xyz(dir.join("cluster.xyz"), None).unwrap().len()
+    };
+    assert_eq!(count("fast"), 2);
+    assert_eq!(count("cregen"), 1);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_free_energy_output_can_be_read_back_as_free_energy() {
+    let dir = temp_dir("cli-isostat-g-round-trip");
+    let input = "2\nE=-100.0 G=-99.9 T=373.15\nH 0 0 0\nH 1 0 0\n";
+    assert!(run_isostat(&dir, input, &["--energy-key", "G"])
+        .status
+        .success());
+    let keys = vec!["G".to_string()];
+    let frames = read_xyz(dir.join("cluster.xyz"), Some(&keys)).unwrap();
+    assert_eq!(frames[0].energy_hartree, Some(-99.9));
     let _ = fs::remove_dir_all(dir);
 }

@@ -5,7 +5,7 @@ use crate::cli::output::{
 };
 use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_f64, parse_i32,
-    parse_topology_mode, parse_u64, parse_usize, parse_value, parse_workflow_source,
+    parse_on_off, parse_topology_mode, parse_u64, parse_usize, parse_value, parse_workflow_source,
     split_energy_keys, RunResourceCliOverrides, SampleResourceCliOverrides, WorkflowSource,
 };
 use sayuki_clus::isostat::{
@@ -635,10 +635,10 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 )?
             }
             "--energy-thresh" => {
-                iso_options.energy_threshold_kcal = parse_f64(
+                iso_options.energy_threshold_kcal = Some(parse_f64(
                     &parse_value(args, &mut index, "--energy-thresh")?,
                     "--energy-thresh",
-                )?
+                )?)
             }
             "--energy-window" | "--ewin" => {
                 iso_options.energy_window_kcal = Some(parse_f64(
@@ -698,6 +698,16 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                     "--boltzmann-thresh",
                 )?)
             }
+            "--cumulative-population" | "--cum-pop" => {
+                iso_options.cumulative_population = Some(parse_f64(
+                    &parse_value(args, &mut index, "--cumulative-population")?,
+                    "--cumulative-population",
+                )?)
+            }
+            "--mirror-degeneracy" => {
+                iso_options.mirror_degeneracy =
+                    parse_on_off(&parse_value(args, &mut index, "--mirror-degeneracy")?)?
+            }
             "--topology-check" | "--topology" => {
                 iso_options.topology_mode =
                     parse_topology_mode(&parse_value(args, &mut index, "--topology-check")?)?
@@ -720,7 +730,7 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             }
             "-T" | "--temperature" => {
                 let value = parse_f64(&parse_value(args, &mut index, "-T")?, "-T")?;
-                iso_options.temperature = value;
+                iso_options.temperature = Some(value);
                 thermo_options.temperature = value;
             }
             "--pressure" => {

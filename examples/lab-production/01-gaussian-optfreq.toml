@@ -12,7 +12,7 @@ memory_per_job = "240G"
 walltime = "48:00:00"
 
 [run]
-input = "outputs/cluster.crest-pop5.xyz"
+input = "outputs/cluster.crest-screened.xyz"
 output = "outputs/isomers.gaussian-optfreq.xyz"
 backend = "gaussian"
 work_dir = ".sayukiclus/gaussian-optfreq"
@@ -46,3 +46,6 @@ mode = "cregen"
 energy_key = "E"
 energy_window = 5.0
 rmsd_threshold = 0.20
+# DFT optimization can rearrange a structure, so compare against the input molecule.
+topology_check = "filter"
+topology_reference = "input.xyz"

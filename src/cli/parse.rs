@@ -198,6 +198,17 @@ pub(crate) fn parse_energy_unit(raw: &str) -> Result<EnergyUnit> {
 // Boolean-like words stay CLI-only aliases for --topology-check. Config files
 // should continue using the explicit topology mode names so task files remain
 // clear when read later.
+pub(crate) fn parse_on_off(raw: &str) -> Result<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "yes" => Ok(true),
+        "off" | "false" | "no" => Ok(false),
+        other => Err(SayukiError::new(format!(
+            "--mirror-degeneracy expects on or off, got {}",
+            other
+        ))),
+    }
+}
+
 pub(crate) fn parse_topology_mode(raw: &str) -> Result<TopologyMode> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "off" | "none" | "false" | "no" => Ok(TopologyMode::Off),
