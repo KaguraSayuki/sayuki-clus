@@ -36,6 +36,23 @@ EOF
 test -s "$tmp/cluster.xyz"
 grep -q '^\[pca\]' "$tmp/isostat-report.txt"
 
+"$bin" isostat \
+  -i "$tmp/isomers.xyz" \
+  -o "$tmp/cluster-outputs.xyz" \
+  --json "$tmp/isostat.json" \
+  --tsv "$tmp/isostat.tsv" \
+  --html "$tmp/isostat.html" \
+  --sweep-output "$tmp/isostat-sweep.tsv" \
+  --extract-clusters 1 \
+  --extract-output "$tmp/isostat-members.xyz" \
+  -q
+
+grep -q '"schema_version": 1' "$tmp/isostat.json"
+grep -q '^cluster' "$tmp/isostat.tsv"
+grep -q "default-src 'none'" "$tmp/isostat.html"
+grep -q '^energy_kcal_mol' "$tmp/isostat-sweep.tsv"
+test -s "$tmp/isostat-members.xyz"
+
 cat >"$tmp/traj.xyz" <<'EOF'
 1
 E=-1.000000

@@ -26,7 +26,7 @@
 //!   from anchor atoms rather than principal axes, because principal axes are
 //!   arbitrary for symmetric and spherical tops.
 
-use super::{centered_coordinates, horn_key_matrix, largest_symmetric_eigenpair_4};
+use super::{centered_coordinates, centroid, horn_key_matrix, largest_symmetric_eigenpair_4};
 use std::collections::BTreeSet;
 
 // Anchor triples whose distances differ by more than this cannot describe the
@@ -152,6 +152,52 @@ fn count_distinct(labels: &[usize]) -> usize {
     labels.iter().collect::<BTreeSet<_>>().len()
 }
 
+/// Rigid motion that carries one structure onto another, together with the
+/// RMSD it reaches. Exporters use it to place a member on its representative,
+/// so the overlay a user inspects is the alignment the comparison measured
+/// rather than a second fit computed somewhere else.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Superposition {
+    pub(super) rmsd: f64,
+    rotation: Rotation,
+    left_center: [f64; 3],
+    right_center: [f64; 3],
+}
+
+impl Superposition {
+    /// Move one point of the `right` structure into the frame of `left`.
+    pub(super) fn apply(&self, point: [f64; 3]) -> [f64; 3] {
+        let shifted = [
+            point[0] - self.right_center[0],
+            point[1] - self.right_center[1],
+            point[2] - self.right_center[2],
+        ];
+        let mut moved = self.left_center;
+        for (axis, row) in self.rotation.iter().enumerate() {
+            moved[axis] += row[0] * shifted[0] + row[1] * shifted[1] + row[2] * shifted[2];
+        }
+        moved
+    }
+}
+
+// Best rotation met so far in the centered frame. Keeping the pair together
+// guarantees the reported RMSD belongs to the rotation handed back.
+#[derive(Clone, Copy)]
+struct Fit {
+    rmsd: f64,
+    rotation: Rotation,
+}
+
+impl Fit {
+    fn better_of(self, other: Self) -> Self {
+        if other.rmsd < self.rmsd {
+            other
+        } else {
+            self
+        }
+    }
+}
+
 /// Smallest RMSD found between two structures over proper rotations and
 /// within-class atom exchanges. Mirror images stay distinct because only proper
 /// rotations are searched; pass mirrored coordinates to test for them.
@@ -165,38 +211,76 @@ pub(super) fn permutation_rmsd(
     classes: &AtomClasses,
     stop_below: f64,
 ) -> f64 {
+    permutation_superposition(left, right, classes, stop_below).rmsd
+}
+
+/// `permutation_rmsd` with the winning rigid motion. The rotation comes from
+/// the best atom assignment, but `apply` moves atoms under their own indices,
+/// so exchanged equivalent atoms land on each other's positions without any
+/// frame being renumbered.
+pub(super) fn permutation_superposition(
+    left: &[[f64; 3]],
+    right: &[[f64; 3]],
+    classes: &AtomClasses,
+    stop_below: f64,
+) -> Superposition {
     debug_assert_eq!(left.len(), right.len());
     debug_assert_eq!(left.len(), classes.atom_count());
+    let left_center = centroid(left);
+    let right_center = centroid(right);
+    let identity_rotation = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     if left.is_empty() {
-        return 0.0;
+        return Superposition {
+            rmsd: 0.0,
+            rotation: identity_rotation,
+            left_center,
+            right_center,
+        };
     }
     let left = centered_coordinates(left);
     let right = centered_coordinates(right);
+    let fit = search_rotations(&left, &right, classes, stop_below);
+    Superposition {
+        rmsd: fit.rmsd,
+        rotation: fit.rotation,
+        left_center,
+        right_center,
+    }
+}
 
+fn search_rotations(
+    left: &[[f64; 3]],
+    right: &[[f64; 3]],
+    classes: &AtomClasses,
+    stop_below: f64,
+) -> Fit {
     // The identity assignment is both the cheap common case and a guarantee
     // that this value can never exceed ordered best-fit RMSD.
     let identity = (0..left.len()).collect::<Vec<_>>();
-    let (ordered_msd, ordered_rotation) = superpose(&left, &right, &identity);
-    let mut best = ordered_msd.sqrt();
-    if best < stop_below || !classes.has_equivalent_atoms() {
+    let (ordered_msd, ordered_rotation) = superpose(left, right, &identity);
+    let mut best = Fit {
+        rmsd: ordered_msd.sqrt(),
+        rotation: ordered_rotation,
+    };
+    if best.rmsd < stop_below || !classes.has_equivalent_atoms() {
         return best;
     }
 
-    best = best.min(refine_assignment(
-        &left,
-        &right,
+    best = best.better_of(refine_assignment(
+        left,
+        right,
         classes,
         ordered_rotation,
         stop_below,
     ));
-    if best < stop_below {
+    if best.rmsd < stop_below {
         return best;
     }
-    for rotation in anchor_rotations(&left, &right, classes) {
-        best = best.min(refine_assignment(
-            &left, &right, classes, rotation, stop_below,
+    for rotation in anchor_rotations(left, right, classes) {
+        best = best.better_of(refine_assignment(
+            left, right, classes, rotation, stop_below,
         ));
-        if best < stop_below {
+        if best.rmsd < stop_below {
             break;
         }
     }
@@ -211,8 +295,11 @@ fn refine_assignment(
     classes: &AtomClasses,
     mut rotation: Rotation,
     stop_below: f64,
-) -> f64 {
-    let mut best = f64::INFINITY;
+) -> Fit {
+    let mut best = Fit {
+        rmsd: f64::INFINITY,
+        rotation,
+    };
     let mut previous: Option<Vec<usize>> = None;
     for _ in 0..MAX_ASSIGNMENT_ROUNDS {
         let rotated = rotate_all(&rotation, right);
@@ -221,8 +308,11 @@ fn refine_assignment(
             break;
         }
         let (msd, next_rotation) = superpose(left, right, &mapping);
-        best = best.min(msd.sqrt());
-        if best < stop_below {
+        best = best.better_of(Fit {
+            rmsd: msd.sqrt(),
+            rotation: next_rotation,
+        });
+        if best.rmsd < stop_below {
             break;
         }
         rotation = next_rotation;
@@ -655,6 +745,31 @@ mod tests {
         let aligned = rotate_all(&rotation, &right);
         for (a, b) in left.iter().zip(aligned.iter()) {
             assert!(squared_distance(*a, *b) < 1e-20);
+        }
+    }
+
+    #[test]
+    fn superposition_moves_right_onto_left_in_the_original_frame() {
+        let (symbols, bonds, left) = methanol();
+        let classes = AtomClasses::from_bond_graph(&symbols, &bonds);
+        let mut right = rotate_x(&rotate_z(&left, 37.0), 112.0);
+        for point in &mut right {
+            point[0] += 4.0;
+            point[1] -= 2.5;
+            point[2] += 1.25;
+        }
+        // Exchange two methyl hydrogens so only the assignment search can win.
+        right.swap(2, 3);
+
+        let fit = permutation_superposition(&left, &right, &classes, 0.0);
+        assert!(fit.rmsd < 1e-6, "rmsd {}", fit.rmsd);
+        for (atom, point) in right.iter().enumerate() {
+            let moved = fit.apply(*point);
+            let nearest = left
+                .iter()
+                .map(|target| squared_distance(moved, *target).sqrt())
+                .fold(f64::INFINITY, f64::min);
+            assert!(nearest < 1e-6, "atom {atom} stayed {nearest} away");
         }
     }
 

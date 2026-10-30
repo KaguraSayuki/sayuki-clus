@@ -1,5 +1,6 @@
 use sayuki_clus::isostat::{
-    write_report, IsostatOptions, IsostatResult, TopologyMode, DEFAULT_TEMPERATURE_K,
+    planned_sweep_grid, run_isostat_outputs, summary_table, write_report, IsostatOptions,
+    IsostatOutputs, IsostatResult, IsostatRun, TopologyMode, DEFAULT_TEMPERATURE_K,
 };
 use sayuki_clus::run::{RunBatchMode, RunBatchResult, RunOptions};
 use sayuki_clus::sample::SampleSplitOutput;
@@ -87,7 +88,9 @@ pub(crate) fn print_isostat_plan(
     output: &Path,
     report_output: Option<&Path>,
     options: &IsostatOptions,
-) {
+    outputs: &IsostatOutputs,
+) -> Result<()> {
+    outputs.validate(input, output, report_output)?;
     println!(
         "Dry run: isostat would read {} and write {}",
         input.display(),
@@ -167,6 +170,35 @@ pub(crate) fn print_isostat_plan(
     if let Some(path) = report_output {
         println!("Dry run: report would write {}", path.display());
     }
+    if outputs.sweep_wanted() {
+        let grid = planned_sweep_grid(options, &outputs.sweep)?;
+        let rmsd = grid
+            .rmsd_angstrom
+            .iter()
+            .map(|value| {
+                value
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "off".to_string())
+            })
+            .collect::<Vec<_>>();
+        println!(
+            "Isostat sweep: {} grid point(s), energy={:?} kcal/mol, geometry={:?} Angstrom, rmsd=[{}] Angstrom",
+            grid.point_count(),
+            grid.energy_kcal,
+            grid.geometry_angstrom,
+            rmsd.join(", ")
+        );
+    }
+    if let Some(clusters) = &outputs.extract_clusters {
+        println!(
+            "Isostat extract clusters: {}",
+            format_frame_indices(clusters)
+        );
+    }
+    for (label, path) in outputs.targets() {
+        println!("Dry run: {} would write {}", label, path.display());
+    }
+    Ok(())
 }
 
 // Report writing is a CLI-side companion to stdout formatting. The isostat
@@ -187,4 +219,38 @@ pub(crate) fn write_optional_report(
         }
     }
     Ok(())
+}
+
+// Single entry point for every command that ends in isostat, so standalone
+// cleanup and all workflow sources write the same files in the same order.
+// `--quiet` silences these lines and nothing else, as it does for `--report`.
+// The report goes after the library call to keep its existing position in
+// stdout, ahead of the summary table.
+pub(crate) fn run_isostat_stage(
+    input: &Path,
+    output: &Path,
+    report_output: &Option<std::path::PathBuf>,
+    options: &IsostatOptions,
+    outputs: &IsostatOutputs,
+    quiet: bool,
+) -> Result<IsostatRun> {
+    let run = run_isostat_outputs(input, output, report_output.as_deref(), options, outputs)?;
+    write_optional_report(report_output, &run.result, input, output, quiet)?;
+    if !quiet {
+        for (label, path) in &run.written {
+            println!("Wrote {} {}", label, path.display());
+        }
+    }
+    Ok(run)
+}
+
+// The table and the final `Wrote` line are a stdout contract. A sweep only adds
+// its block between them when one was requested, so runs without it print
+// exactly what they always did.
+pub(crate) fn print_isostat_summary(run: &IsostatRun, output: &Path) {
+    print!("{}", summary_table(&run.result));
+    if let Some(table) = run.sweep_table() {
+        print!("{}", table);
+    }
+    println!("\nWrote {}", output.display());
 }

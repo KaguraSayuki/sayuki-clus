@@ -19,7 +19,8 @@ use regex::Regex;
 use scheduler_state::{
     collect_summary_from_runs, parse_scheduler_job_id, write_scheduler_state, SchedulerState,
 };
-use state_json::{json_escape, json_unescape};
+pub(crate) use state_json::json_escape;
+use state_json::json_unescape;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};

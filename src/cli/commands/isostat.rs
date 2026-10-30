@@ -1,34 +1,113 @@
 use crate::cli::help::print_isostat_help;
-use crate::cli::output::{print_isostat_plan, write_optional_report};
+use crate::cli::output::{print_isostat_plan, print_isostat_summary, run_isostat_stage};
 use crate::cli::parse::{
     load_config_arg, parse_energy_unit, parse_f64, parse_on_off, parse_topology_mode, parse_usize,
     parse_value, split_energy_keys,
 };
 use sayuki_clus::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
-    run_isostat, summary_table, IsostatOptions, TopologyMode,
+    IsostatOptions, IsostatOutputs, SweepRequest, TopologyMode,
 };
 use sayuki_clus::{Result, SayukiError};
 use std::path::PathBuf;
+
+// Extra result files are parsed in one place because `isostat` and `workflow`
+// must accept the same flags: workflow's final stage is advertised as the same
+// cleanup, and config-first tasks move between the two commands freely.
+//
+// Returns false for a flag this function does not own, so each command keeps
+// its own "unknown option" error text. `--sweep-*` and `--sweep-output` turn the
+// sweep on because asking for its grid or its file can only mean that. The last
+// of `--sweep` and `--no-sweep` wins, which lets a CLI flag override a task file.
+pub(crate) fn parse_isostat_output_arg(
+    args: &[String],
+    index: &mut usize,
+    outputs: &mut IsostatOutputs,
+) -> Result<bool> {
+    match args[*index].as_str() {
+        "--json" | "--json-output" => {
+            outputs.json = Some(PathBuf::from(parse_value(args, index, "--json")?))
+        }
+        "--tsv" | "--tsv-output" => {
+            outputs.tsv = Some(PathBuf::from(parse_value(args, index, "--tsv")?))
+        }
+        "--html" | "--html-output" => {
+            outputs.html = Some(PathBuf::from(parse_value(args, index, "--html")?))
+        }
+        "--html-max-members" => {
+            outputs.html_max_members = parse_usize(
+                &parse_value(args, index, "--html-max-members")?,
+                "--html-max-members",
+            )?
+        }
+        "--sweep" => outputs.sweep.enabled = Some(true),
+        "--no-sweep" => outputs.sweep.enabled = Some(false),
+        "--sweep-energy" => {
+            outputs.sweep.energy_kcal = Some(SweepRequest::parse_thresholds(
+                &parse_value(args, index, "--sweep-energy")?,
+                "--sweep-energy",
+            )?);
+            outputs.sweep.enabled = Some(true);
+        }
+        "--sweep-geom" | "--sweep-geometry" => {
+            outputs.sweep.geometry_angstrom = Some(SweepRequest::parse_thresholds(
+                &parse_value(args, index, "--sweep-geom")?,
+                "--sweep-geom",
+            )?);
+            outputs.sweep.enabled = Some(true);
+        }
+        "--sweep-rmsd" => {
+            outputs.sweep.rmsd_angstrom = Some(SweepRequest::parse_rmsd_thresholds(
+                &parse_value(args, index, "--sweep-rmsd")?,
+                "--sweep-rmsd",
+            )?);
+            outputs.sweep.enabled = Some(true);
+        }
+        "--sweep-output" => {
+            outputs.sweep_output = Some(PathBuf::from(parse_value(args, index, "--sweep-output")?));
+            outputs.sweep.enabled = Some(true);
+        }
+        "--extract-clusters" => {
+            outputs.extract_clusters = Some(IsostatOutputs::parse_cluster_list(
+                &parse_value(args, index, "--extract-clusters")?,
+                "--extract-clusters",
+            )?)
+        }
+        "--extract-output" => {
+            outputs.extract_output =
+                Some(PathBuf::from(parse_value(args, index, "--extract-output")?))
+        }
+        "--extract-align" => {
+            outputs.extract_align = parse_on_off(
+                &parse_value(args, index, "--extract-align")?,
+                "--extract-align",
+            )?
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+struct IsostatArgs {
+    input: PathBuf,
+    output: PathBuf,
+    report_output: Option<PathBuf>,
+    options: IsostatOptions,
+    outputs: IsostatOutputs,
+    quiet: bool,
+    dry_run: bool,
+}
 
 // Isostat is the config-first cleanup command: task files establish paths and
 // thresholds, then CLI flags override them for quick experiments. Keep this
 // precedence identical to workflow's embedded isostat stage so dry-run plans
 // and standalone cleanup stay interchangeable.
-fn parse_isostat_args(
-    args: &[String],
-) -> Result<(
-    PathBuf,
-    PathBuf,
-    Option<PathBuf>,
-    IsostatOptions,
-    bool,
-    bool,
-)> {
+fn parse_isostat_args(args: &[String]) -> Result<IsostatArgs> {
     let mut input = PathBuf::from("isomers.xyz");
     let mut output = PathBuf::from("cluster.xyz");
     let mut report_output = None;
     let mut options = IsostatOptions::default();
+    let mut outputs = IsostatOutputs::default();
     if let Some(config) = load_config_arg(args)? {
         if let Some(value) = config.isostat_input()? {
             input = value;
@@ -40,6 +119,7 @@ fn parse_isostat_args(
             report_output = Some(value);
         }
         config.apply_isostat(&mut options)?;
+        config.apply_isostat_outputs(&mut outputs)?;
     }
     let mut quiet = false;
     let mut dry_run = false;
@@ -139,8 +219,10 @@ fn parse_isostat_args(
                 )?)
             }
             "--mirror-degeneracy" => {
-                options.mirror_degeneracy =
-                    parse_on_off(&parse_value(args, &mut index, "--mirror-degeneracy")?)?
+                options.mirror_degeneracy = parse_on_off(
+                    &parse_value(args, &mut index, "--mirror-degeneracy")?,
+                    "--mirror-degeneracy",
+                )?
             }
             "--topology-check" | "--topology" => {
                 options.topology_mode =
@@ -189,31 +271,53 @@ fn parse_isostat_args(
             }
             "-q" | "--quiet" => quiet = true,
             other => {
-                return Err(SayukiError::new(format!(
-                    "unknown isostat option: {}",
-                    other
-                )))
+                if !parse_isostat_output_arg(args, &mut index, &mut outputs)? {
+                    return Err(SayukiError::new(format!(
+                        "unknown isostat option: {}",
+                        other
+                    )));
+                }
             }
         }
         index += 1;
     }
-    Ok((input, output, report_output, options, quiet, dry_run))
+    Ok(IsostatArgs {
+        input,
+        output,
+        report_output,
+        options,
+        outputs,
+        quiet,
+        dry_run,
+    })
 }
 
 pub(crate) fn cmd_isostat(args: &[String]) -> Result<()> {
-    let (input, output, report_output, options, quiet, dry_run) = parse_isostat_args(args)?;
+    let IsostatArgs {
+        input,
+        output,
+        report_output,
+        options,
+        outputs,
+        quiet,
+        dry_run,
+    } = parse_isostat_args(args)?;
     if dry_run {
         if !quiet {
-            print_isostat_plan(&input, &output, report_output.as_deref(), &options);
+            print_isostat_plan(
+                &input,
+                &output,
+                report_output.as_deref(),
+                &options,
+                &outputs,
+            )?;
             println!("Dry run only; no isostat output was written.");
         }
         return Ok(());
     }
-    let result = run_isostat(&input, &output, &options)?;
-    write_optional_report(&report_output, &result, &input, &output, quiet)?;
+    let run = run_isostat_stage(&input, &output, &report_output, &options, &outputs, quiet)?;
     if !quiet {
-        print!("{}", summary_table(&result));
-        println!("\nWrote {}", output.display());
+        print_isostat_summary(&run, &output);
     }
     Ok(())
 }

@@ -1,4 +1,7 @@
+mod export;
+mod html;
 mod permutation;
+mod sweep;
 
 use crate::coordinates::read_coordinate_frames;
 use crate::xyz::{
@@ -6,11 +9,23 @@ use crate::xyz::{
     EnergyUnit, Frame, DEFAULT_ENERGY_KEYS,
 };
 use crate::{Result, SayukiError};
-use permutation::{permutation_rmsd, AtomClasses};
+use permutation::{permutation_rmsd, permutation_superposition, AtomClasses, Superposition};
+use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+pub use export::{
+    align_members, extraction_frames, isostat_json, isostat_tsv, run_isostat_outputs,
+    validate_extraction, write_cluster_members, ExportPaths, IsostatOutputs, IsostatRun,
+    MemberAlignment, DEFAULT_EXTRACT_OUTPUT,
+};
+pub use html::{isostat_html, DEFAULT_HTML_MAX_MEMBERS};
+pub use sweep::{
+    planned_sweep_grid, sweep_table, sweep_thresholds, sweep_tsv, SweepAxis, SweepAxisSummary,
+    SweepGrid, SweepPlateau, SweepPoint, SweepRequest, SweepResult,
+};
 
 pub const HARTREE_TO_KCAL_MOL: f64 = 627.5094740631;
 pub const KB_HARTREE_PER_K: f64 = 3.166811563e-6;
@@ -698,6 +713,58 @@ fn fingerprint_gap(left: &DistanceFingerprint, right: &DistanceFingerprint) -> F
     FingerprintGap { largest, rms }
 }
 
+// The two helpers below answer the same questions as `fingerprint_gap` for the
+// duplicate test, stopping at the first value that settles the answer. Every
+// comparison of two frames passes through one of them, and a threshold sweep
+// repeats that for each grid point, so reading all N(N-1)/2 distances of every
+// pair would dominate the run time. The verdicts must stay equal to the full
+// computation: both running quantities only grow, so an early exit cannot be
+// overturned by the values it skipped.
+
+// Same verdict as `fingerprint_gap(left, right).largest < limit`.
+fn fingerprints_within(
+    left: &DistanceFingerprint,
+    right: &DistanceFingerprint,
+    limit: f64,
+) -> bool {
+    // Distances first: nearly every pair fails on its first few values, while
+    // comparing element labels costs string comparisons on every call.
+    left.values.len() == right.values.len()
+        && left
+            .values
+            .iter()
+            .zip(right.values.iter())
+            .all(|(a, b)| (a - b).abs() < limit)
+        && left.element_pairs == right.element_pairs
+}
+
+// Same verdict as `fingerprint_gap(left, right).rmsd_lower_bound(atoms) >= bound`.
+fn rmsd_bound_reaches(
+    left: &DistanceFingerprint,
+    right: &DistanceFingerprint,
+    atom_count: usize,
+    bound: f64,
+) -> bool {
+    if atom_count < 2 {
+        return false;
+    }
+    if left.element_pairs != right.element_pairs {
+        return true;
+    }
+    let atoms = atom_count as f64;
+    let largest_limit = bound * (2.0 * atoms).sqrt();
+    let sum_limit = bound * bound * left.values.len().max(1) as f64 * (2.0 * atoms) / (atoms - 1.0);
+    let mut sum_squares = 0.0;
+    for (a, b) in left.values.iter().zip(right.values.iter()) {
+        let gap = (a - b).abs();
+        sum_squares += gap * gap;
+        if gap >= largest_limit || sum_squares >= sum_limit {
+            return true;
+        }
+    }
+    false
+}
+
 fn atomic_mass(symbol: &str) -> f64 {
     match normalized_symbol(symbol).as_str() {
         "H" => 1.00784,
@@ -1091,6 +1158,32 @@ struct GeometryComparison<'a> {
     subset: Option<&'a [usize]>,
     reference_symbols: Vec<String>,
     classes: AtomClasses,
+    memo: Option<RefCell<HashMap<RmsdPair, KnownRmsd>>>,
+}
+
+// One structure pair, identified by frame address, and whether the second frame
+// was mirrored. Only a sweep keeps a memo, and the prepared frames it compares
+// do not move while it runs, so an address names a frame for the memo's lifetime.
+type RmsdPair = (usize, usize, bool);
+
+fn rmsd_pair(left: &Frame, right: &Frame, mirrored: bool) -> RmsdPair {
+    (
+        std::ptr::from_ref(left) as usize,
+        std::ptr::from_ref(right) as usize,
+        mirrored,
+    )
+}
+
+// What an earlier rotation search proved. A search asked to stop below a limit
+// either stops on a value under it, which is only an upper bound on the minimum,
+// or runs to the end, which gives the minimum. Both answer later questions:
+// `Exact` always, and `Below` for any limit above its value. A sweep visits RMSD
+// thresholds in rising order, so each pair is searched about once however many
+// grid points ask about it, and every answer matches a fresh search.
+#[derive(Clone, Copy)]
+enum KnownRmsd {
+    Exact(f64),
+    Below(f64),
 }
 
 impl<'a> GeometryComparison<'a> {
@@ -1105,7 +1198,33 @@ impl<'a> GeometryComparison<'a> {
             subset,
             reference_symbols: graph.symbols,
             classes,
+            memo: None,
         }
+    }
+
+    // Keep rotation-search results for repeated questions about the same pairs.
+    fn remembering(mut self) -> Self {
+        self.memo = Some(RefCell::new(HashMap::new()));
+        self
+    }
+
+    fn remembered(&self, pair: RmsdPair, stop_below: f64, search: impl FnOnce() -> f64) -> f64 {
+        let Some(memo) = &self.memo else {
+            return search();
+        };
+        match memo.borrow().get(&pair).copied() {
+            Some(KnownRmsd::Exact(value)) => return value,
+            Some(KnownRmsd::Below(value)) if value < stop_below => return value,
+            _ => {}
+        }
+        let value = search();
+        let known = if value < stop_below {
+            KnownRmsd::Below(value)
+        } else {
+            KnownRmsd::Exact(value)
+        };
+        memo.borrow_mut().insert(pair, known);
+        value
     }
 
     fn atom_count(&self, frame: &Frame) -> usize {
@@ -1148,17 +1267,32 @@ impl<'a> GeometryComparison<'a> {
 
     // Proper rotations only, so mirror images count as different structures.
     fn rmsd(&self, left: &Frame, right: &Frame, stop_below: f64) -> f64 {
+        self.remembered(rmsd_pair(left, right, false), stop_below, || {
+            self.search_rmsd(left, right, stop_below)
+        })
+    }
+
+    fn search_rmsd(&self, left: &Frame, right: &Frame, stop_below: f64) -> f64 {
+        self.superposition(left, right, stop_below)
+            .map(|fit| fit.rmsd)
+            .unwrap_or(f64::INFINITY)
+    }
+
+    // The fit is taken over the compared atoms only. Applied to a whole frame it
+    // keeps the selected region overlaid, which is what `--subrmsd-atoms` asks
+    // the comparison to care about. `None` means the atoms do not correspond.
+    fn superposition(&self, left: &Frame, right: &Frame, stop_below: f64) -> Option<Superposition> {
         if !self.compared_elements_match(left, right) {
-            return f64::INFINITY;
+            return None;
         }
         let left_points = self.points(left);
         let right_points = self.points(right);
-        if self.matches_perceived_molecule(left) {
-            permutation_rmsd(&left_points, &right_points, &self.classes, stop_below)
+        Some(if self.matches_perceived_molecule(left) {
+            permutation_superposition(&left_points, &right_points, &self.classes, stop_below)
         } else {
             let classes = AtomClasses::singletons(left_points.len());
-            permutation_rmsd(&left_points, &right_points, &classes, stop_below)
-        }
+            permutation_superposition(&left_points, &right_points, &classes, stop_below)
+        })
     }
 
     // CREGEN's comparison: a structure also matches the mirror image of the
@@ -1168,7 +1302,11 @@ impl<'a> GeometryComparison<'a> {
         if proper < stop_below {
             return proper;
         }
-        proper.min(self.rmsd(left, &mirrored_frame(right), stop_below))
+        proper.min(
+            self.remembered(rmsd_pair(left, right, true), stop_below, || {
+                self.search_rmsd(left, &mirrored_frame(right), stop_below)
+            }),
+        )
     }
 
     fn duplicate_rmsd(
@@ -1930,7 +2068,25 @@ fn topology_signature(frame: &Frame, scale: f64) -> TopologySignature {
     TopologySignature { symbols, bonds }
 }
 
-pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<IsostatResult> {
+// Frames that reach duplicate detection, with every per-frame quantity the
+// comparison needs and the thresholds resolved from the data. Nothing here
+// depends on the duplicate thresholds being tried, which is what lets a sweep
+// prepare once and then run the decision loop for each grid point.
+struct PreparedEnsemble {
+    frames: Vec<Frame>,
+    fingerprints: Vec<DistanceFingerprint>,
+    rotational: Vec<[f64; 3]>,
+    energy_threshold: f64,
+    rmsd_threshold: Option<f64>,
+    rotational_threshold: Option<f64>,
+    temperature: f64,
+    subrmsd_atoms: Option<Vec<usize>>,
+    topology_reference_label: Option<String>,
+    topology_filtered_count: usize,
+    energy_window_filtered_count: usize,
+}
+
+fn prepare_ensemble(frames: &[Frame], options: &IsostatOptions) -> Result<PreparedEnsemble> {
     if !options.geom_threshold.is_finite() || options.geom_threshold <= 0.0 {
         return Err(SayukiError::new("geometry threshold must be positive"));
     }
@@ -2067,55 +2223,144 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         )));
     }
 
+    let fingerprints = selected
+        .iter()
+        .map(|frame| comparison_fingerprint(frame, subrmsd_atoms.as_deref()))
+        .collect();
+    let rotational = selected
+        .iter()
+        .map(|frame| comparison_rotational_constants(frame, subrmsd_atoms.as_deref()))
+        .collect();
+    Ok(PreparedEnsemble {
+        frames: selected,
+        fingerprints,
+        rotational,
+        energy_threshold,
+        rmsd_threshold,
+        rotational_threshold,
+        temperature,
+        subrmsd_atoms,
+        topology_reference_label,
+        topology_filtered_count,
+        energy_window_filtered_count,
+    })
+}
+
+// One structure as the duplicate test sees it.
+struct ComparedStructure<'a> {
+    frame: &'a Frame,
+    fingerprint: &'a DistanceFingerprint,
+    rotational: &'a [f64; 3],
+}
+
+impl PreparedEnsemble {
+    fn compared(&self, index: usize) -> ComparedStructure<'_> {
+        ComparedStructure {
+            frame: &self.frames[index],
+            fingerprint: &self.fingerprints[index],
+            rotational: &self.rotational[index],
+        }
+    }
+
+    fn comparison(&self, bond_scale: f64) -> GeometryComparison<'_> {
+        GeometryComparison::new(&self.frames[0], self.subrmsd_atoms.as_deref(), bond_scale)
+    }
+}
+
+// Leader clustering over energy-sorted frames: each frame joins the first
+// representative it duplicates or starts a new cluster. Comparing against
+// representatives only prevents chains of near matches from drifting, and
+// sorting makes every representative the lowest-energy member of its cluster.
+//
+// Returns frame indices per cluster with the representative first. This loop is
+// the only place duplicates are decided: `cluster_frames` and the threshold
+// sweep both come through here, so a sweep cannot disagree with a real run.
+fn leader_clusters(
+    ensemble: &PreparedEnsemble,
+    comparison: &GeometryComparison,
+    mode: IsostatMode,
+    energy_threshold: f64,
+    thresholds: &DuplicateThresholds,
+) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    // Leaders are created in energy order, so those within the energy threshold
+    // of a frame form one run at the end of this list. Bisecting to its start
+    // skips every leader the energy test would reject, without visiting them.
+    let mut leader_energies: Vec<f64> = Vec::new();
+    for index in 0..ensemble.frames.len() {
+        let candidate = ensemble.compared(index);
+        let energy = candidate.frame.energy_hartree.unwrap();
+        let first = leader_energies
+            .partition_point(|leader| (energy - leader) * HARTREE_TO_KCAL_MOL >= energy_threshold);
+        let matched = groups[first..].iter().position(|group| {
+            let leader = ensemble.compared(group[0]);
+            is_duplicate(mode, thresholds, comparison, &candidate, &leader)
+        });
+        match matched {
+            Some(position) => groups[first + position].push(index),
+            None => {
+                groups.push(vec![index]);
+                leader_energies.push(energy);
+            }
+        }
+    }
+    groups
+}
+
+pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<IsostatResult> {
+    let ensemble = prepare_ensemble(frames, options)?;
+    let groups = {
+        let comparison = ensemble.comparison(options.topology_scale);
+        let thresholds = DuplicateThresholds {
+            geometry: options.geom_threshold,
+            rmsd: ensemble.rmsd_threshold,
+            rotational: ensemble.rotational_threshold,
+        };
+        leader_clusters(
+            &ensemble,
+            &comparison,
+            options.mode,
+            ensemble.energy_threshold,
+            &thresholds,
+        )
+    };
+    let PreparedEnsemble {
+        frames: selected,
+        fingerprints,
+        rotational,
+        energy_threshold,
+        rmsd_threshold,
+        rotational_threshold,
+        temperature,
+        subrmsd_atoms,
+        topology_reference_label,
+        topology_filtered_count,
+        energy_window_filtered_count,
+    } = ensemble;
+
     let comparison = GeometryComparison::new(
         &selected[0],
         subrmsd_atoms.as_deref(),
         options.topology_scale,
     );
-    let thresholds = DuplicateThresholds {
-        geometry: options.geom_threshold,
-        rmsd: rmsd_threshold,
-        rotational: rotational_threshold,
-    };
-
-    // Leader clustering over energy-sorted frames: each frame joins the first
-    // representative it duplicates or starts a new cluster. Comparing against
-    // representatives only prevents chains of near matches from drifting, and
-    // sorting makes every representative the lowest-energy member of its cluster.
-    let mut clusters: Vec<Cluster> = Vec::new();
-    for frame in selected {
-        let fingerprint = comparison_fingerprint(&frame, subrmsd_atoms.as_deref());
-        let rotational = comparison_rotational_constants(&frame, subrmsd_atoms.as_deref());
-        let mut matched = None;
-
-        for (idx, cluster) in clusters.iter().enumerate() {
-            let delta_e = (frame.energy_hartree.unwrap()
-                - cluster.representative.energy_hartree.unwrap())
-            .abs()
-                * HARTREE_TO_KCAL_MOL;
-            if delta_e >= energy_threshold {
-                continue;
-            }
-            if is_duplicate(
-                options.mode,
-                &thresholds,
-                &comparison,
-                &frame,
-                &fingerprint,
-                &rotational,
-                cluster,
-            ) {
-                matched = Some(idx);
-                break;
-            }
-        }
-
-        if let Some(idx) = matched {
-            clusters[idx].members.push(frame);
-        } else {
-            clusters.push(Cluster::new(frame, fingerprint, rotational));
-        }
-    }
+    // Frames move into their clusters, so a large ensemble is never held twice.
+    let mut slots = selected.into_iter().map(Some).collect::<Vec<_>>();
+    let clusters = groups
+        .iter()
+        .map(|group| {
+            let mut members = group
+                .iter()
+                .map(|&index| slots[index].take().expect("a frame joins one cluster"));
+            let representative = members.next().expect("every group holds its leader");
+            let mut cluster = Cluster::new(
+                representative,
+                fingerprints[group[0]].clone(),
+                rotational[group[0]],
+            );
+            cluster.members.extend(members);
+            cluster
+        })
+        .collect::<Vec<_>>();
 
     // A mirror test on a subset has no physical meaning: the unselected atoms
     // are usually what breaks the symmetry, such as a surface or a constraint.
@@ -2334,35 +2579,42 @@ fn is_duplicate(
     mode: IsostatMode,
     thresholds: &DuplicateThresholds,
     comparison: &GeometryComparison,
-    frame: &Frame,
-    fingerprint: &DistanceFingerprint,
-    rotational: &[f64; 3],
-    cluster: &Cluster,
+    candidate: &ComparedStructure,
+    leader: &ComparedStructure,
 ) -> bool {
-    let gap = fingerprint_gap(fingerprint, &cluster.fingerprint);
+    let frame = candidate.frame;
     let rotational_gap =
-        rotational_constants_diff_values(rotational, &cluster.rotational_constants);
+        || rotational_constants_diff_values(candidate.rotational, leader.rotational);
     match mode {
         IsostatMode::Fast => {
-            if gap.largest >= thresholds.geometry {
+            if !fingerprints_within(
+                candidate.fingerprint,
+                leader.fingerprint,
+                thresholds.geometry,
+            ) {
                 return false;
             }
             if let Some(limit) = thresholds.rmsd {
-                if comparison.rmsd(frame, &cluster.representative, limit) >= limit {
+                if comparison.rmsd(frame, leader.frame, limit) >= limit {
                     return false;
                 }
             }
-            !matches!(thresholds.rotational, Some(limit) if rotational_gap >= limit)
+            !matches!(thresholds.rotational, Some(limit) if rotational_gap() >= limit)
         }
         IsostatMode::Cregen => {
             let rmsd_limit = thresholds.rmsd.unwrap_or(CREGEN_RMSD_THRESHOLD_ANGSTROM);
             let rotational_limit = thresholds.rotational.unwrap_or(CREGEN_ROTATIONAL_THRESHOLD);
-            if gap.rmsd_lower_bound(comparison.atom_count(frame)) >= 2.0 * rmsd_limit {
+            if rmsd_bound_reaches(
+                candidate.fingerprint,
+                leader.fingerprint,
+                comparison.atom_count(frame),
+                2.0 * rmsd_limit,
+            ) {
                 return false;
             }
-            let rmsd = comparison.rmsd_or_mirror(frame, &cluster.representative, rmsd_limit);
+            let rmsd = comparison.rmsd_or_mirror(frame, leader.frame, rmsd_limit);
             rmsd < rmsd_limit
-                || (rmsd < 2.0 * rmsd_limit && rotational_gap < 0.5 * rotational_limit)
+                || (rmsd < 2.0 * rmsd_limit && rotational_gap() < 0.5 * rotational_limit)
         }
     }
 }
@@ -3179,11 +3431,20 @@ pub fn write_report(
     Ok(())
 }
 
-pub fn run_isostat(
+/// Everything one isostat run knows before it writes a file. The frames and
+/// resolved options stay with the result because a threshold sweep has to
+/// re-enter the decision loop with exactly the ensemble this run used.
+#[derive(Clone, Debug)]
+pub struct IsostatAnalysis {
+    pub frames: Vec<Frame>,
+    pub options: IsostatOptions,
+    pub result: IsostatResult,
+}
+
+pub fn analyze_isostat(
     input_path: impl AsRef<Path>,
-    output_path: impl AsRef<Path>,
     options: &IsostatOptions,
-) -> Result<IsostatResult> {
+) -> Result<IsostatAnalysis> {
     let frames = read_xyz_in_unit(
         input_path,
         options.energy_keys.as_deref(),
@@ -3194,8 +3455,21 @@ pub fn run_isostat(
     }
     let options = resolve_topology_reference(options)?;
     let result = cluster_frames(&frames, &options)?;
-    write_cluster_xyz(output_path, &result)?;
-    Ok(result)
+    Ok(IsostatAnalysis {
+        frames,
+        options,
+        result,
+    })
+}
+
+pub fn run_isostat(
+    input_path: impl AsRef<Path>,
+    output_path: impl AsRef<Path>,
+    options: &IsostatOptions,
+) -> Result<IsostatResult> {
+    let analysis = analyze_isostat(input_path, options)?;
+    write_cluster_xyz(output_path, &analysis.result)?;
+    Ok(analysis.result)
 }
 
 // Extended XYZ energies state no unit, and ASE writes them in eV while everything
@@ -3282,6 +3556,31 @@ mod tests {
             .metadata
             .insert("imag_freqs".to_string(), imag_freqs.to_string());
         frame
+    }
+
+    // The early exits in the duplicate test must agree with the full gap at
+    // every threshold, including values exactly on the observed gaps.
+    #[test]
+    fn early_exit_verdicts_match_the_full_fingerprint_gap() {
+        let frames = sample_frames();
+        let fingerprints = frames.iter().map(distance_fingerprint).collect::<Vec<_>>();
+        let atom_count = frames[0].atoms.len();
+        for left in &fingerprints {
+            for right in &fingerprints {
+                let gap = fingerprint_gap(left, right);
+                let bound = gap.rmsd_lower_bound(atom_count);
+                for limit in [0.001, 0.01, 0.1, 0.5, 2.0, gap.largest, bound] {
+                    if limit > 0.0 {
+                        assert_eq!(fingerprints_within(left, right, limit), gap.largest < limit);
+                        assert_eq!(
+                            rmsd_bound_reaches(left, right, atom_count, limit),
+                            bound >= limit,
+                            "limit {limit}, bound {bound}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

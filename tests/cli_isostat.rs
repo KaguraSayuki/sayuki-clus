@@ -742,3 +742,401 @@ fn cli_isostat_accepts_gaussian_input_as_topology_reference() {
     );
     let _ = fs::remove_dir_all(dir);
 }
+
+// Output files must exist together, so they share one directory per test.
+fn outputs_of(dir: &std::path::Path, name: &str) -> String {
+    dir.join(name).to_str().unwrap().to_string()
+}
+
+#[test]
+fn cli_isostat_writes_machine_readable_outputs_without_changing_stdout() {
+    let dir = temp_dir("cli-isostat-json-tsv");
+    let plain = Command::new(bin())
+        .args(["isostat", "-i", "examples/isomers.xyz"])
+        .args(["-o", &outputs_of(&dir, "plain.xyz")])
+        .output()
+        .unwrap();
+    assert!(plain.status.success());
+
+    let json = outputs_of(&dir, "isostat.json");
+    let tsv = outputs_of(&dir, "isostat.tsv");
+    let run = Command::new(bin())
+        .args(["isostat", "-i", "examples/isomers.xyz"])
+        .args(["-o", &outputs_of(&dir, "plain.xyz")])
+        .args(["--json", &json, "--tsv", &tsv])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+
+    // Only the two announcement lines may be added to the old stdout.
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    let announced = format!("Wrote json {}\nWrote tsv {}\n", json, tsv);
+    assert_eq!(
+        stdout.replace(&announced, ""),
+        String::from_utf8_lossy(&plain.stdout)
+    );
+
+    let document = fs::read_to_string(&json).unwrap();
+    assert!(document.contains("\"schema_version\": 1"));
+    assert!(document.contains("\"energy_kcal_mol\": 0.25"));
+    assert!(document.contains("\"energy_keys\":"));
+    assert!(document.contains("\"boltzmann_weight\":"));
+    assert!(document.contains("{\"frame\":2,\"representative\":false"));
+    assert!(document.contains("\"assumed_energy_unit\": \"hartree\""));
+    assert!(document.contains("\"input_energy_unit\": null"));
+
+    let table = fs::read_to_string(&tsv).unwrap();
+    assert!(table.contains("# energy_kcal_mol: 0.250000"));
+    assert!(table.contains("# assumed_energy_unit: hartree"));
+    assert!(table.contains("\n1\tmember\t2\t"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_quiet_writes_outputs_silently() {
+    let dir = temp_dir("cli-isostat-quiet-outputs");
+    let json = outputs_of(&dir, "isostat.json");
+    let run = Command::new(bin())
+        .args(["isostat", "-i", "examples/isomers.xyz"])
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--json", &json, "--sweep", "-q"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    assert!(run.stdout.is_empty());
+    assert!(fs::read_to_string(&json).unwrap().contains("\"sweep\""));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_sweep_reports_each_axis_and_writes_the_grid() {
+    let dir = temp_dir("cli-isostat-sweep");
+    let grid = outputs_of(&dir, "sweep.tsv");
+    let run = Command::new(bin())
+        .args(["isostat", "-i", "examples/isomers.xyz"])
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--sweep-energy", "0.0001,0.25", "--sweep-geom", "0.001,0.1"])
+        .args(["--sweep-rmsd", "off", "--sweep-output", &grid])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("Threshold sweep: 4 grid point(s)"));
+    assert!(stdout.contains("[0.25:3]"));
+    assert!(stdout.contains("Current thresholds: 3 cluster(s)"));
+
+    let rows = fs::read_to_string(&grid).unwrap();
+    assert_eq!(rows.lines().count(), 5);
+    // Tightening either threshold splits the one duplicate pair in the file.
+    assert!(rows.contains("0.0001\t0.1\toff\t4\t1\t0"));
+    assert!(rows.contains("0.25\t0.001\toff\t4\t1\t0"));
+    assert!(rows.contains("0.25\t0.1\toff\t3\t2\t1"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_cregen_sweep_rejects_a_geometry_grid() {
+    let dir = temp_dir("cli-isostat-sweep-cregen");
+    let run = Command::new(bin())
+        .args(["isostat", "-i", "examples/isomers.xyz"])
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--mode", "cregen", "--sweep-geom", "0.1"])
+        .output()
+        .unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("no effect in cregen"));
+    assert!(!dir.join("cluster.xyz").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_extracts_representative_and_members_for_a_viewer() {
+    let dir = temp_dir("cli-isostat-extract");
+    let members = dir.join("members.xyz");
+    let run = Command::new(bin())
+        .args(["isostat", "-i", "examples/isomers.xyz"])
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--extract-clusters", "1", "--extract-output"])
+        .arg(&members)
+        .args(["-q"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let frames = read_xyz(&members, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    let role = |index: usize, key: &str| frames[index].metadata.get(key).cloned().unwrap();
+    assert_eq!(role(0, "role"), "representative");
+    assert_eq!(role(0, "source_frame"), "1");
+    assert_eq!(role(1, "role"), "member");
+    assert_eq!(role(1, "source_frame"), "2");
+    assert_eq!(role(1, "cluster"), "1");
+    assert_eq!(role(1, "aligned"), "true");
+    assert!(frames[0].energy_hartree.is_some());
+
+    let raw = dir.join("raw.xyz");
+    let run = Command::new(bin())
+        .args(["isostat", "-i", "examples/isomers.xyz"])
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--extract-clusters", "1", "--extract-align", "off"])
+        .args(["--extract-output"])
+        .arg(&raw)
+        .args(["-q"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let input = read_xyz("examples/isomers.xyz", None).unwrap();
+    assert_eq!(read_xyz(&raw, None).unwrap()[1].atoms, input[1].atoms);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_rejects_a_missing_cluster_before_writing_anything() {
+    let dir = temp_dir("cli-isostat-extract-missing");
+    let run = Command::new(bin())
+        .args(["isostat", "-i", "examples/isomers.xyz"])
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--json", &outputs_of(&dir, "isostat.json")])
+        .args(["--extract-clusters", "9"])
+        .output()
+        .unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("kept 3 cluster"));
+    assert!(!dir.join("cluster.xyz").exists());
+    assert!(!dir.join("isostat.json").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_refuses_to_overwrite_its_input_with_an_output() {
+    let dir = temp_dir("cli-isostat-output-collision");
+    let run = Command::new(bin())
+        .args(["isostat", "-i", "examples/isomers.xyz"])
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--html", "examples/isomers.xyz"])
+        .output()
+        .unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("must differ"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_html_is_self_contained_and_includes_the_sweep() {
+    let dir = temp_dir("cli-isostat-html");
+    let html = dir.join("report.html");
+    let run = Command::new(bin())
+        .args(["isostat", "-i", "examples/isomers.xyz"])
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--html"])
+        .arg(&html)
+        .args(["-q"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let page = fs::read_to_string(&html).unwrap();
+    assert!(page.starts_with("<!doctype html>"));
+    assert!(page.contains("default-src 'none'"));
+    assert!(page.contains("\"sweep\":{"));
+    assert!(page.contains("\"viewer\":{"));
+    assert!(!page.contains("__ISOSTAT_DATA__"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_no_sweep_leaves_the_sweep_out_of_the_html() {
+    let dir = temp_dir("cli-isostat-html-no-sweep");
+    let html = dir.join("report.html");
+    let run = Command::new(bin())
+        .args(["isostat", "-i", "examples/isomers.xyz"])
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--html"])
+        .arg(&html)
+        .args(["--no-sweep", "-q"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    assert!(!fs::read_to_string(&html).unwrap().contains("\"sweep\":{"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_dry_run_lists_outputs_without_writing_them() {
+    let dir = temp_dir("cli-isostat-outputs-dry-run");
+    let html = dir.join("report.html");
+    let run = Command::new(bin())
+        .args(["isostat", "-i", "missing.xyz"])
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--html"])
+        .arg(&html)
+        .args(["--extract-clusters", "1-2", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("Isostat sweep: 125 grid point(s)"));
+    assert!(stdout.contains("Isostat extract clusters: 1,2"));
+    assert!(stdout.contains("Dry run: html would write"));
+    assert!(stdout.contains("Dry run: cluster members would write cluster-members.xyz"));
+    assert!(!html.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_reads_outputs_from_config_and_lets_flags_override() {
+    let dir = temp_dir("cli-isostat-outputs-config");
+    let config = dir.join("sayuki.toml");
+    fs::write(
+        &config,
+        format!(
+            "[isostat]\ninput = \"examples/isomers.xyz\"\noutput = \"{}\"\njson = \"{}\"\nhtml = \"{}\"\nhtml_max_members = 4\nsweep = false\nsweep_energy = [0.1, 0.25]\nsweep_rmsd = [\"off\", 0.25]\nsweep_output = \"{}\"\nextract_clusters = \"1\"\nextract_output = \"{}\"\nextract_align = false\n",
+            outputs_of(&dir, "cluster.xyz"),
+            outputs_of(&dir, "isostat.json"),
+            outputs_of(&dir, "report.html"),
+            outputs_of(&dir, "sweep.tsv"),
+            outputs_of(&dir, "members.xyz"),
+        ),
+    )
+    .unwrap();
+
+    let run = Command::new(bin())
+        .args(["isostat", "--config", config.to_str().unwrap(), "-q"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    assert!(dir.join("isostat.json").exists());
+    assert!(dir.join("report.html").exists());
+    assert!(!dir.join("sweep.tsv").exists());
+    let member = &read_xyz(dir.join("members.xyz"), None).unwrap()[1];
+    assert_eq!(
+        member.metadata.get("aligned").map(String::as_str),
+        Some("false")
+    );
+
+    let run = Command::new(bin())
+        .args(["isostat", "--config", config.to_str().unwrap(), "--sweep"])
+        .args(["-q"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let rows = fs::read_to_string(dir.join("sweep.tsv")).unwrap();
+    assert_eq!(rows.lines().count(), 1 + 2 * 5 * 2);
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_workflow_isostat_source_accepts_the_same_outputs() {
+    let dir = temp_dir("cli-workflow-isostat-outputs");
+    let run = Command::new(bin())
+        .args([
+            "workflow",
+            "--source",
+            "isostat",
+            "-i",
+            "examples/isomers.xyz",
+        ])
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--json", &outputs_of(&dir, "isostat.json")])
+        .args(["--html", &outputs_of(&dir, "report.html")])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(stdout.contains("Workflow source: isostat"));
+    assert!(stdout.contains("Threshold sweep:"));
+    assert!(dir.join("isostat.json").exists());
+    assert!(dir.join("report.html").exists());
+
+    let plan = Command::new(bin())
+        .args(["workflow", "--source", "isostat", "-i", "missing.xyz"])
+        .args(["--tsv", &outputs_of(&dir, "isostat.tsv"), "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(plan.status.success());
+    assert!(String::from_utf8_lossy(&plan.stdout).contains("Dry run: tsv would write"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_workflow_rejects_a_bad_output_request_before_the_frame_jobs_run() {
+    let dir = temp_dir("cli-workflow-outputs-preflight");
+    let isomers = dir.join("isomers.xyz");
+    let run = Command::new(bin())
+        .args(["workflow", "-i", "examples/traj.xyz"])
+        .args(["--command", "cp input.xyz result.xyz && echo E=-1.0"])
+        .args([
+            "--result-xyz",
+            "result.xyz",
+            "--energy-regex",
+            "E=([-+0-9.]+)",
+        ])
+        .args(["--workdir", &outputs_of(&dir, "work")])
+        .arg("--isomers-output")
+        .arg(&isomers)
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--mode", "cregen", "--sweep-geom", "0.1"])
+        .output()
+        .unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("no effect in cregen"));
+    assert!(!isomers.exists());
+    assert!(!dir.join("work").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_isostat_outputs_honor_the_input_energy_unit() {
+    let dir = temp_dir("cli-isostat-outputs-unit");
+    let input = dir.join("isomers.xyz");
+    fs::write(
+        &input,
+        "2\nE=-27.0\nH 0 0 0\nH 1 0 0\n2\nE=-26.0\nH 0 0 0\nH 2 0 0\n",
+    )
+    .unwrap();
+    let json = dir.join("isostat.json");
+    let tsv = dir.join("isostat.tsv");
+    let run = Command::new(bin())
+        .args(["isostat", "--energy-unit", "ev", "-i"])
+        .arg(&input)
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .arg("--json")
+        .arg(&json)
+        .arg("--tsv")
+        .arg(&tsv)
+        .args(["--sweep", "-q"])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    let document = fs::read_to_string(&json).unwrap();
+    assert!(document.contains("\"assumed_energy_unit\": \"ev\""));
+    assert!(document.contains("\"input_energy_unit\": \"ev\""));
+    assert!(fs::read_to_string(&tsv)
+        .unwrap()
+        .contains("# assumed_energy_unit: ev"));
+    // 1 eV is 23.06 kcal/mol, which only appears if the unit reached the export.
+    assert!(document.contains("\"delta_e_kcal_mol\": 23.06"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+// An ASE-style extended XYZ states no unit. Going through the result-file path
+// must not skip the refusal that protects energy windows from a wrong guess.
+#[test]
+fn cli_isostat_outputs_keep_the_extended_xyz_unit_check() {
+    let dir = temp_dir("cli-isostat-outputs-extxyz");
+    let input = dir.join("isomers.xyz");
+    fs::write(
+        &input,
+        "2\nProperties=species:S:1:pos:R:3 energy=-27.0\nH 0 0 0\nH 1 0 0\n",
+    )
+    .unwrap();
+    let run = Command::new(bin())
+        .args(["isostat", "-i"])
+        .arg(&input)
+        .args(["-o", &outputs_of(&dir, "cluster.xyz")])
+        .args(["--html", &outputs_of(&dir, "report.html")])
+        .output()
+        .unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("--energy-unit"));
+    assert!(!dir.join("report.html").exists());
+    let _ = fs::remove_dir_all(dir);
+}
