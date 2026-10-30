@@ -22,10 +22,13 @@ This alpha focuses on generator usability, optional RDKit-assisted torsion prepa
 
 ## Quick Start
 
-Install a prerelease binary on a Linux server without Rust:
+Install a prerelease binary on a Linux server without Rust. The repository is
+private, so your GitHub account needs read access to it:
 
 ```bash
 gh auth login
+gh repo clone KaguraSayuki/sayuki-clus
+cd sayuki-clus
 scripts/install-release.sh v0.4.0-alpha.4 --prefix ~/.local --force
 ```
 
@@ -72,6 +75,16 @@ sayukiclus check
 sayukiclus plan crest-xtb
 sayukiclus go crest-xtb
 ```
+
+Clean up an existing multi-frame XYZ without creating a project:
+
+```bash
+sayukiclus isostat -i isomers.xyz -o cluster.xyz --report isostat.txt
+```
+
+Energies are read as Hartree unless the comment states a unit. Pass
+`--energy-unit ev` for files that hold eV without saying so; extended XYZ from
+ASE must set it.
 
 Edit the generated TOML files for project settings. Resource settings start
 from user-facing `[resources]` values and can be overridden per program:
@@ -170,7 +183,6 @@ debugging, wrapper-internal, or one-off override tools:
 ```bash
 sayukiclus workflow --config sayuki.toml --jobs 32
 sayukiclus run --config sayuki.toml --first 1 --dry-run
-sayukiclus isostat -i isomers.xyz -o cluster.xyz
 ```
 
 When developing from source, replace `sayukiclus` with `cargo run --`.
@@ -211,7 +223,9 @@ Additional developer and roadmap notes:
 Production commands:
 
 - `new`: create a production project directory.
-- `check`: run strict preflight checks before spending server time.
+- `check`: run strict preflight checks before spending server time, including
+  stage file links, whether each stage's program can be found, and whether a
+  `.gjf`/`.inp` input agrees with the charge and spin set for the stages.
 - `plan`: preview a project stage or single task file.
 - `go`: run a project stage or single task file.
 - `submit`: submit a scheduler-backed project stage.
@@ -224,6 +238,8 @@ Production commands:
 - `archive`: move failed/cancelled/lost frame work directories aside.
 - `clean`: remove selected frame work directories after preview.
 - `final`: run or preview the standard final free-energy cleanup chain.
+- `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble,
+  inside a project or on its own.
 
 Development, testing, and building-block commands:
 
@@ -246,7 +262,6 @@ Development, testing, and building-block commands:
   duplicate filtering, optional fingerprint quantization, report-level
   rejection summaries, plus optional full duplicate-audit, accepted-assembly,
   and rejection-audit TSV export for large strict assembly jobs.
-- `isostat`: deduplicate, sort, filter, and report a multi-frame XYZ ensemble.
 - `thermo`: compute a first Shermo-like ORCA/Gaussian RRHO or qRRHO
   thermochemistry pass and write correction, frequency diagnostic, `H=`, and
   `G=` labels into XYZ comments; `thermo combine` can add Gaussian

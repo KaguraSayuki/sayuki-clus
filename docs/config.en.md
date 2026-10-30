@@ -217,6 +217,9 @@ rmsd_threshold = 0.25
 report = "isostat.xtb.txt"
 ```
 
+`isostat` reads energies with no stated unit as Hartree. Set `energy_unit = "ev"`
+or another `[run].energy_unit` value for other files. Extended XYZ must set it.
+
 For gas-phase g-xTB refinement, keep the backend as `xtb` and select the
 method in the same section:
 

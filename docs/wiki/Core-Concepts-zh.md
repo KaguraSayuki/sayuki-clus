@@ -37,10 +37,10 @@ SayukiClus 把流程编排和科学模型定义分开，这是有意设计：
 | `log` | 显示某个帧的后端日志路径和尾部内容。 |
 | `retry` | 只恢复失败帧。 |
 | `final` | 执行标准自由能收尾链。 |
+| `isostat` | 在项目内外清理已有的多帧 XYZ。 |
 
-`workflow`、`run`、`sample`、`isostat`、`thermo`、`project`、`stage`、
-`doctor` 等低层命令仍然公开。它们是测试、wrapper、调试和自定义自动化使用的构
-件。
+`workflow`、`run`、`sample`、`thermo`、`project`、`stage`、`doctor` 等低层命令
+仍然公开。它们是测试、wrapper、调试和自定义自动化使用的构件。
 
 ### 2.3. 薄适配器，而不是隐藏化学
 

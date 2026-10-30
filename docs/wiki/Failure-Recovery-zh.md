@@ -147,6 +147,10 @@ energy_unit = "hartree"
 最终自由能排序时，确认最终 XYZ comment 里有 `G=`，并用 `energy_key = "G"` 或
 `--energy-key G` 跑 `isostat`。
 
+`isostat` 报能量缺失时，错误信息会列出查找的键和第一个缺失帧的注释。文件来自其他
+程序时用 `--energy-key` 指定标签。能量不是 Hartree 时在注释里写明单位，或传
+`--energy-unit`。扩展 XYZ 不写单位会被拒绝，避免把 eV 当成 Hartree。
+
 ## Gaussian frame 失败
 
 包含 `Error termination` 的 Gaussian 日志会让 frame 失败。检查：
@@ -217,7 +221,7 @@ topology_check = "off"
 # or
 topology_check = "filter"
 topology_scale = 1.35
-topology_reference = "input.xyz"
+topology_reference = "input.xyz"   # 也可以是 .gjf 或 .inp
 ```
 
 ## 仍然卡住

@@ -1,6 +1,6 @@
 # SayukiClus Active Plan
 
-Updated: 2026-07-13.
+Updated: 2026-10-30.
 
 This file is the current decision source for active development after
 `v0.4.0-alpha.4`. The completed alpha3 roadmap was archived to
@@ -27,6 +27,25 @@ Continue the post-alpha4 generator quality pass without reopening server-blocked
 - Treat `docs/` as the canonical documentation source. Regenerate
   `docs/wiki/*.md` with `scripts/sync-wiki-docs.sh` after manual, backend, or
   troubleshooting changes instead of maintaining long Wiki pages by hand.
+
+## Completed Phase U9: First-Run Fixes
+
+Goal: make the documented first run work as written, and stop isostat from
+silently misreading energies from other programs.
+
+- [x] Let `topology_reference` read `.gjf` and `.inp`, point the production
+  template at the XYZ copy the crest stage writes, and reject bad references in
+  `check` and before a workflow starts its frame jobs.
+- [x] Make project `check` look up stage programs and `sbatch`/`qsub`. A missing
+  program fails unless `setup` or `[scheduler].prelude` may provide it at run time,
+  where it warns, because `module load` cannot be verified from a login shell.
+- [x] Compare `.gjf`/`.inp` charge and spin with the stage settings in `check`.
+- [x] Print the full stage order from `new`, and name the stage to run when
+  `go`, `submit`, `collect`, or `final` find an input from a skipped stage.
+- [x] Honor units written in XYZ comments, add `--energy-unit` and
+  `[isostat].energy_unit`, refuse extended XYZ with no unit, and read ORCA comments.
+- [x] Move `isostat` into the production command group and fix the install steps
+  and generated project READMEs.
 
 ## Completed Phase B1: Preliminary Gas-Phase g-xTB Refinement
 

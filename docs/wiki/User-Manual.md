@@ -41,10 +41,13 @@ project -> check -> plan -> run/submit -> collect -> retry if needed -> final
 
 ### 1.2. Installation
 
-Release binaries are intended for Linux servers that do not have Rust:
+Release binaries are intended for Linux servers that do not have Rust. The
+repository is private, so your GitHub account needs read access to it:
 
 ```bash
 gh auth login
+gh repo clone KaguraSayuki/sayuki-clus
+cd sayuki-clus
 scripts/install-release.sh latest --prefix ~/.local --force
 sayukiclus --version
 ```
@@ -87,6 +90,12 @@ sayukiclus check
 sayukiclus status
 sayukiclus plan crest
 ```
+
+`check` does not run chemistry programs. It checks the file links between stages,
+looks up each stage's program in PATH, and compares the charge and spin in a
+`.gjf`/`.inp` input with the CREST template and `[run]` settings. A program that
+`setup` or `[scheduler].prelude` loads at run time only warns when the login shell
+cannot find it; with neither configured, a missing program fails the check.
 
 Run the standard route:
 
@@ -157,9 +166,10 @@ production commands operate that state:
 | `log` | Show the path and tail of one frame's backend log. |
 | `retry` | Recover only failed frames. |
 | `final` | Execute the standard free-energy cleanup chain. |
+| `isostat` | Clean an existing multi-frame XYZ, inside a project or on its own. |
 
-Lower-level commands such as `workflow`, `run`, `sample`, `isostat`, `thermo`,
-`project`, `stage`, and `doctor` are still public. They are the building blocks
+Lower-level commands such as `workflow`, `run`, `sample`, `thermo`, `project`,
+`stage`, and `doctor` are still public. They are the building blocks
 used by tests, wrappers, debugging sessions, and custom automation.
 
 ### 2.3. Thin Adapters Instead Of Hidden Chemistry
@@ -768,6 +778,17 @@ pattern in `fast` mode is: if too many structures merge, lower the geometry
 threshold or add RMSD; if too few merge, loosen geometry first, then inspect
 whether the energy threshold is splitting frames that are structurally the
 same.
+
+Energies are read as Hartree by default. A unit stated in the comment takes
+precedence, as in `E = -734.2 kcal/mol` or `E=-31.8 eV`. Files that state none take
+`--energy-unit` (`[isostat].energy_unit`). Extended XYZ, whose comment contains
+`Properties=`, must set it: ASE writes eV without saying so, and reading that as
+Hartree inflates energy gaps about 27 times, so an energy window deletes the
+structures.
+
+Recognised comments include `KEY=value`, `Energy = value a.u.`, xTB's
+`energy: value`, CREST's bare number, and ORCA's
+`Coordinates from ORCA-job NAME E value`. Name other labels with `--energy-key`.
 
 The most important choice is the energy key. Early stages often use `E`.
 Free-energy stages should use `G`:

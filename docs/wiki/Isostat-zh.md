@@ -83,6 +83,15 @@ RMSD 是置换不变的：除最佳叠合外，还会在化学等价原子之间
 模式下常见的调试顺序是：如果合并太多，降低几何阈值或加入 RMSD；如果合并太
 少，先放宽几何阈值，再检查能量阈值是否把结构相同的帧分开了。
 
+能量默认按 Hartree 读取。注释写明单位时以注释为准，例如 `E = -734.2 kcal/mol`
+或 `E=-31.8 eV`。没有写单位的文件用 `--energy-unit`（`[isostat].energy_unit`）
+指定。扩展 XYZ（注释含 `Properties=`）必须指定：ASE 写的是 eV，但文件本身不说
+明，当成 Hartree 读会把能量差放大约 27 倍，能量窗口会直接删掉这些结构。
+
+可识别的注释包括 `KEY=value`、`Energy = value a.u.`、xTB 的 `energy: value`、
+CREST 的纯数字，以及 ORCA 的 `Coordinates from ORCA-job NAME E value`。其他标签
+用 `--energy-key` 指定。
+
 最重要的选择是能量键。早期阶段常用 `E`；自由能阶段应使用 `G`：
 
 ```bash

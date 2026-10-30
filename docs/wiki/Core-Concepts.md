@@ -41,9 +41,10 @@ production commands operate that state:
 | `log` | Show the path and tail of one frame's backend log. |
 | `retry` | Recover only failed frames. |
 | `final` | Execute the standard free-energy cleanup chain. |
+| `isostat` | Clean an existing multi-frame XYZ, inside a project or on its own. |
 
-Lower-level commands such as `workflow`, `run`, `sample`, `isostat`, `thermo`,
-`project`, `stage`, and `doctor` are still public. They are the building blocks
+Lower-level commands such as `workflow`, `run`, `sample`, `thermo`, `project`,
+`stage`, and `doctor` are still public. They are the building blocks
 used by tests, wrappers, debugging sessions, and custom automation.
 
 ### 2.3. Thin Adapters Instead Of Hidden Chemistry

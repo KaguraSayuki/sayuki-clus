@@ -104,6 +104,11 @@ sayukiclus final --dry-run
 sayukiclus final
 ```
 
+`check` verifies stage file links, looks up stage programs and `sbatch`/`qsub` in
+PATH, and compares `.gjf`/`.inp` charge and spin with the stage settings. A program
+provided by `setup` or `[scheduler].prelude` only warns when it cannot be found.
+`--probe-executables` also runs version probes.
+
 | Production command | Lower-level equivalent |
 | --- | --- |
 | `new dopamine-job` | `project init lab-gaussian-orca -o dopamine-job` |
@@ -696,10 +701,11 @@ for quick threshold comparisons or script overrides.
 | `--mirror-degeneracy <on\|off>` | `on` | Count mirror-image conformers that are not clusters of their own in the weights. | Leave on; turn off only to get bare Boltzmann weights. |
 | `--topology-check <MODE>`, `--topology` | `off` | Filter structures whose inferred bond graph differs from the reference. Accepted values: `off`, `filter`. | Use after quantum optimizations that may dissociate or rearrange. |
 | `--topology-scale <VALUE>`, `--bond-scale` | `1.25` | Bond cutoff scale for topology inference. | Increase only when normal bonds are missed; lowering can over-filter. |
-| `--topology-reference <PATH>`, `--reference`, `--origin` | bond graph shared by the most frames | Reference XYZ for topology filtering. Enables topology filtering if it was off. | Use an initial reactant/product geometry when the minimum frame is not the desired topology. |
+| `--topology-reference <PATH>`, `--reference`, `--origin` | bond graph shared by the most frames | Reference `.xyz`, `.gjf`, or `.inp` for topology filtering. Enables topology filtering if it was off. | Use an initial reactant/product geometry when the minimum frame is not the desired topology. |
 | `-T <VALUE>`, `--temperature <VALUE>` | `T` of free-energy frames, else `298.15` | Temperature in K for Boltzmann weights. Disagreeing with the `T` of free energies is an error. | Match the experimental or simulation temperature. |
 | `--top <N>` | off | Keep first `N` clusters after energy sorting. Weights are not renormalized. | Quickly export a small candidate set for expensive single points. |
 | `--energy-key <KEYS>` | built-in keys | Comment keys used as energy labels, comma or space separated. The default order prefers thermochemistry keys, so `G`/free-energy labels win over `E` when present. A file mixing free and electronic energies is an error, and an explicit `G` never falls back to `Energy =` or a bare number. | Set `E` explicitly for CREST/xTB stages; use the default or `G` when Gaussian/ORCA thermochemistry is present. |
+| `--energy-unit <UNIT>` | `hartree` | Unit of energies whose comment states none: `hartree`, `kcal/mol`, `kj/mol`, or `ev`. A unit in the comment wins. Extended XYZ (with `Properties=`) must set it. | ASE and MLFF results are usually `ev`. |
 | `-q`, `--quiet` | false | Suppress table output. | Use in scripts that only need files and exit codes. |
 
 Recommended scenarios:

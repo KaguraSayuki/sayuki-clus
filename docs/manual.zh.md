@@ -29,10 +29,13 @@ input.xyz -> 候选结构 -> 帧任务 -> isomers.xyz -> cluster.xyz
 
 ### 1.2. 安装
 
-发布二进制包面向没有 Rust 的 Linux 服务器：
+发布二进制包面向没有 Rust 的 Linux 服务器。仓库是私有的，GitHub 账号需要有读
+取权限：
 
 ```bash
 gh auth login
+gh repo clone KaguraSayuki/sayuki-clus
+cd sayuki-clus
 scripts/install-release.sh latest --prefix ~/.local --force
 sayukiclus --version
 ```
@@ -74,6 +77,11 @@ sayukiclus check
 sayukiclus status
 sayukiclus plan crest
 ```
+
+`check` 不运行计算程序。它检查阶段之间的文件衔接，在 PATH 里查找各阶段要启动的
+程序，并比较 `.gjf`/`.inp` 里的电荷和自旋与 CREST 模板、`[run]` 设置是否一致。
+程序由 `setup` 或 `[scheduler].prelude` 在运行时加载时，登录节点上查不到只显示
+`WARN`；没有这类设置时查不到程序是 `FAIL`。
 
 运行标准路线：
 
@@ -138,10 +146,10 @@ SayukiClus 把流程编排和科学模型定义分开，这是有意设计：
 | `log` | 显示某个帧的后端日志路径和尾部内容。 |
 | `retry` | 只恢复失败帧。 |
 | `final` | 执行标准自由能收尾链。 |
+| `isostat` | 在项目内外清理已有的多帧 XYZ。 |
 
-`workflow`、`run`、`sample`、`isostat`、`thermo`、`project`、`stage`、
-`doctor` 等低层命令仍然公开。它们是测试、wrapper、调试和自定义自动化使用的构
-件。
+`workflow`、`run`、`sample`、`thermo`、`project`、`stage`、`doctor` 等低层命令
+仍然公开。它们是测试、wrapper、调试和自定义自动化使用的构件。
 
 ### 2.3. 薄适配器，而不是隐藏化学
 
@@ -644,6 +652,15 @@ RMSD 是置换不变的：除最佳叠合外，还会在化学等价原子之间
 `--rmsd-thresh` 是考虑原子置换后的坐标测试。`--rot-thresh` 比较转动常数。`fast`
 模式下常见的调试顺序是：如果合并太多，降低几何阈值或加入 RMSD；如果合并太
 少，先放宽几何阈值，再检查能量阈值是否把结构相同的帧分开了。
+
+能量默认按 Hartree 读取。注释写明单位时以注释为准，例如 `E = -734.2 kcal/mol`
+或 `E=-31.8 eV`。没有写单位的文件用 `--energy-unit`（`[isostat].energy_unit`）
+指定。扩展 XYZ（注释含 `Properties=`）必须指定：ASE 写的是 eV，但文件本身不说
+明，当成 Hartree 读会把能量差放大约 27 倍，能量窗口会直接删掉这些结构。
+
+可识别的注释包括 `KEY=value`、`Energy = value a.u.`、xTB 的 `energy: value`、
+CREST 的纯数字，以及 ORCA 的 `Coordinates from ORCA-job NAME E value`。其他标签
+用 `--energy-key` 指定。
 
 最重要的选择是能量键。早期阶段常用 `E`；自由能阶段应使用 `G`：
 

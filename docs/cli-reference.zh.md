@@ -97,6 +97,10 @@ sayukiclus final --dry-run
 sayukiclus final
 ```
 
+`check` 检查阶段文件衔接，在 PATH 里查找阶段程序和 `sbatch`/`qsub`，并比较
+`.gjf`/`.inp` 的电荷自旋与各阶段设置。由 `setup` 或 `[scheduler].prelude` 提供的
+程序查不到时只是 `WARN`。`--probe-executables` 还会运行版本探测。
+
 | 生产命令 | 对应低层命令 |
 | --- | --- |
 | `new dopamine-job` | `project init lab-gaussian-orca -o dopamine-job` |
@@ -645,10 +649,11 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 | `--mirror-degeneracy <on\|off>` | `on` | 权重是否计入未单独成簇的镜像构象。 | 一般保持开启；只有需要裸 Boltzmann 权重时才关闭。 |
 | `--topology-check <MODE>`, `--topology` | `off` | 按推断键连通关系过滤拓扑变化结构；可选值：`off`、`filter`。 | 量化优化可能断键、重排、解离时使用。 |
 | `--topology-scale <VALUE>`, `--bond-scale` | `1.25` | 推断成键时的半径放大因子。 | 正常键被漏判时略增；过小会误删结构。 |
-| `--topology-reference <PATH>`, `--reference`, `--origin` | 帧数最多的键连图 | 用外部 XYZ 作为拓扑参考；若 topology 关闭则自动启用。 | 知道目标结构时优先显式给出，例如初始反应物。 |
+| `--topology-reference <PATH>`, `--reference`, `--origin` | 帧数最多的键连图 | 用外部 `.xyz`、`.gjf` 或 `.inp` 作为拓扑参考；若 topology 关闭则自动启用。 | 知道目标结构时优先显式给出，例如初始反应物。 |
 | `-T <VALUE>`, `--temperature <VALUE>` | 自由能帧的 `T`，否则 `298.15` | Boltzmann 权重温度，单位 K。与自由能的 `T` 不一致时报错。 | 与实验或模拟温度一致。 |
 | `--top <N>` | 关闭 | 能量排序后只保留前 `N` 个 cluster；权重不重新归一化。 | 给昂贵单点快速导出少量候选。 |
 | `--energy-key <KEYS>` | 内置 key | XYZ comment 中用于识别能量的 key，逗号或空格分隔；默认热化学 key 优先，`G`/free-energy 存在时会先于 `E`。同一文件混有自由能和电子能时报错；显式 `G` 不会回退到 `Energy =` 或纯数字注释。 | CREST/xTB 阶段显式用 `E`；Gaussian/ORCA 有热化学数据时用默认或 `G`。 |
+| `--energy-unit <UNIT>` | `hartree` | 注释未写单位的能量所用单位：`hartree`、`kcal/mol`、`kj/mol`、`ev`。注释写明的单位优先。扩展 XYZ（含 `Properties=`）必须设置。 | ASE 和 MLFF 结果通常用 `ev`。 |
 | `-q`, `--quiet` | false | 不打印表格。 | 批处理脚本只关心文件和退出码时使用。 |
 
 推荐组合：

@@ -24,10 +24,13 @@ input.xyz -> 候选结构 -> 帧任务 -> isomers.xyz -> cluster.xyz
 
 ### 1.2. 安装
 
-发布二进制包面向没有 Rust 的 Linux 服务器：
+发布二进制包面向没有 Rust 的 Linux 服务器。仓库是私有的，GitHub 账号需要有读
+取权限：
 
 ```bash
 gh auth login
+gh repo clone KaguraSayuki/sayuki-clus
+cd sayuki-clus
 scripts/install-release.sh latest --prefix ~/.local --force
 sayukiclus --version
 ```
@@ -69,6 +72,11 @@ sayukiclus check
 sayukiclus status
 sayukiclus plan crest
 ```
+
+`check` 不运行计算程序。它检查阶段之间的文件衔接，在 PATH 里查找各阶段要启动的
+程序，并比较 `.gjf`/`.inp` 里的电荷和自旋与 CREST 模板、`[run]` 设置是否一致。
+程序由 `setup` 或 `[scheduler].prelude` 在运行时加载时，登录节点上查不到只显示
+`WARN`；没有这类设置时查不到程序是 `FAIL`。
 
 运行标准路线：
 

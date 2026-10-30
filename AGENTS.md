@@ -26,8 +26,10 @@ The current user-facing UX direction is production-command first and
 config-first underneath: present project directories and TOML files as the
 durable task state, but teach users the short production commands first:
 `new`, `check`, `plan`, `go`, `submit`, `collect`, `status`, `failed`, `log`,
-`retry`, and `final`. Treat `project`, `stage`, `workflow`, `doctor`,
-`init`, `recipe`, and long CLI forms as lower-level building blocks for
+`retry`, and `final`. `isostat` is also a first-class entry point, because
+cleaning an existing ensemble needs no project. Treat `project`, `stage`,
+`workflow`, `doctor`, `init`, `recipe`, and long CLI forms as lower-level
+building blocks for
 development, testing, debugging, wrappers, and custom automation. TOML field
 names are also part of the user interface; prefer readable user-facing aliases
 in new docs and generated templates while keeping older/internal keys
@@ -223,6 +225,12 @@ or compatibility intent.
   and should not grow a separate execution model.
 - `sayukiclus check`: short strict preflight. In a project directory it checks
   `sayuki.project.toml`; in a single-task directory it checks `sayuki.toml`.
+  Project checks stay side-effect free but look stage programs and
+  `sbatch`/`qsub` up in PATH: a missing program fails unless `setup` or
+  `[scheduler].prelude` may provide it at run time, which only warns because
+  `module load` cannot be verified from a login shell. They also compare a
+  `.gjf`/`.inp` input's charge and spin with the stage settings. `go`, `submit`,
+  `collect`, and `final` name the earlier stage to run when an input is missing.
 - `sayukiclus plan`: short dry-run review. In project mode it previews a stage
   via `stage dry-run`; in single-task mode it previews a TOML task via
   `workflow --config ... --dry-run`.
@@ -275,9 +283,11 @@ or compatibility intent.
   once and never renormalized, so `--top` and population filters report the same
   values. Explicit `--energy-key G` never falls back to unlabeled energies, mixed
   energy kinds are an error, and free energies supply the Boltzmann temperature.
-  `--topology-reference <xyz>` can compare candidate structures against an
-  explicit reference/origin structure instead of the bond graph shared by the
-  most frames.
+  `--topology-reference <path>` can compare candidate structures against an
+  explicit reference/origin `.xyz`, `.gjf`, or `.inp` instead of the bond graph
+  shared by the most frames. A unit written beside an energy in the comment wins;
+  `--energy-unit` / `[isostat].energy_unit` covers comments that state none, and
+  extended XYZ must set it because ASE writes eV without saying so.
   `--subrmsd-atoms <list>` restricts geometry fingerprints, RMSD, and rotational
   constants to selected 1-based atoms/ranges for constrained or surface-bound
   systems, and disables mirror degeneracy.
@@ -575,6 +585,7 @@ Default isostat parameters:
 
 - mode: `fast`
 - geometry threshold: `0.1 Angstrom`, `fast` only
+- energy unit: Hartree unless the comment states one
 - energy threshold: `0.25 kcal/mol`; `0.05` for `cregen` on electronic energies
 - temperature: `T` of free-energy frames, else `298.15 K`
 - energy window: disabled

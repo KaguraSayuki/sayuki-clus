@@ -210,6 +210,9 @@ rmsd_threshold = 0.25
 report = "isostat.xtb.txt"
 ```
 
+`isostat` 把没有写单位的能量当作 Hartree。其他文件设置 `energy_unit = "ev"`，可
+选值与 `[run].energy_unit` 相同。扩展 XYZ 必须设置。
+
 气相 g-xTB 精修仍使用 `xtb` backend，并在同一 section 选择 method：
 
 ```toml

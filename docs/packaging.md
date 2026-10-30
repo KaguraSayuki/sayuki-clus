@@ -47,9 +47,12 @@ Recommended path with GitHub CLI on the server:
 
 ```bash
 gh auth login
+gh repo clone KaguraSayuki/sayuki-clus
+cd sayuki-clus
 scripts/install-release.sh v0.4.0-alpha.4 --prefix ~/.local --force
 ```
 
+The installer is not part of the release archive, so it comes from this checkout.
 The installer prefers `gh release download`, installs the binary into
 `$PREFIX/bin`, and runs `scripts/smoke-release.sh` against the installed binary.
 Use `--no-smoke` only when the server cannot run the smoke checks for a known

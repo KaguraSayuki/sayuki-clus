@@ -26,10 +26,13 @@ project -> check -> plan -> run/submit -> collect -> retry if needed -> final
 
 ### 1.2. Installation
 
-Release binaries are intended for Linux servers that do not have Rust:
+Release binaries are intended for Linux servers that do not have Rust. The
+repository is private, so your GitHub account needs read access to it:
 
 ```bash
 gh auth login
+gh repo clone KaguraSayuki/sayuki-clus
+cd sayuki-clus
 scripts/install-release.sh latest --prefix ~/.local --force
 sayukiclus --version
 ```
@@ -72,6 +75,12 @@ sayukiclus check
 sayukiclus status
 sayukiclus plan crest
 ```
+
+`check` does not run chemistry programs. It checks the file links between stages,
+looks up each stage's program in PATH, and compares the charge and spin in a
+`.gjf`/`.inp` input with the CREST template and `[run]` settings. A program that
+`setup` or `[scheduler].prelude` loads at run time only warns when the login shell
+cannot find it; with neither configured, a missing program fails the check.
 
 Run the standard route:
 

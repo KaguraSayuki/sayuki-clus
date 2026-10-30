@@ -152,6 +152,12 @@ Accepted units include `hartree`, `kcal/mol`, `kj/mol`, and `ev`.
 For final free-energy sorting, ensure the final XYZ comments contain `G=` and
 run `isostat` with `energy_key = "G"` or `--energy-key G`.
 
+When `isostat` reports missing energies, the error lists the keys it searched and
+the comment of the first affected frame. For files from other programs, name the
+label with `--energy-key`. If energies are not Hartree, state the unit in the
+comment or pass `--energy-unit`. Extended XYZ without a unit is refused, so that eV
+is never read as Hartree.
+
 ## Gaussian Frame Fails
 
 Gaussian logs containing `Error termination` fail the frame. Check:
@@ -223,7 +229,7 @@ topology_check = "off"
 # or
 topology_check = "filter"
 topology_scale = 1.35
-topology_reference = "input.xyz"
+topology_reference = "input.xyz"   # may also be .gjf or .inp
 ```
 
 ## Still Stuck
