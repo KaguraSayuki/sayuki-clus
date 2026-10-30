@@ -2,6 +2,7 @@
 input = "outputs/isomers.final-free-energy.xyz"
 output = "outputs/cluster.final-free-energy.xyz"
 report = "outputs/isostat.final-free-energy.txt"
+html = "outputs/report.html"
 mode = "cregen"
 energy_key = "G"
 energy_window = 5.0

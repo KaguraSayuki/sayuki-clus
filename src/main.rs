@@ -15,11 +15,18 @@ use crate::cli::commands::utility::{cmd_inspect, cmd_run_pool, cmd_run_worker};
 use crate::cli::commands::workflow::cmd_workflow;
 use crate::cli::commands::writers::{cmd_init, cmd_project, cmd_recipe, cmd_script};
 use crate::cli::help::{print_help, print_version};
+use crate::cli::menu::cmd_menu;
 use sayuki_clus::{Result, SayukiError};
 use std::env;
+use std::io::{self, IsTerminal};
 
 fn run() -> Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
+    // Bare `sayukiclus` at a terminal is the guided menu. Anything piped or captured
+    // keeps getting the help text, which wrappers and tests have always received.
+    if args.is_empty() && io::stdin().is_terminal() && io::stdout().is_terminal() {
+        return cmd_menu(&[]);
+    }
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
         print_help();
         return Ok(());
@@ -29,6 +36,7 @@ fn run() -> Result<()> {
         return Ok(());
     }
     match args[0].as_str() {
+        "menu" => cmd_menu(&args[1..]),
         "project" => cmd_project(&args[1..]),
         "stage" => cmd_stage(&args[1..]),
         "new" => cmd_new(&args[1..]),

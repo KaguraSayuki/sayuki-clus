@@ -1,7 +1,7 @@
 // Keep long help text away from parser and command-execution refactors.
 pub(crate) fn print_help() {
     println!(
-        "sayukiclus\n\nUSAGE:\n  sayukiclus <COMMAND> [OPTIONS]\n\nPRODUCTION QUICK START:\n  sayukiclus new dopamine-job\n  cd dopamine-job\n  sayukiclus check\n  sayukiclus plan crest\n  sayukiclus go crest\n\nPRODUCTION COMMANDS:\n  new       Create a production project directory\n  check     Run strict preflight checks for a project or task file\n  plan      Preview a project stage or task file without running it\n  go        Run a project stage or task file\n  seed      Generate initial traj.xyz structures from torsions or fragments\n  submit    Submit a scheduler-backed project stage\n  collect   Collect a finished scheduler-backed project stage\n  status    List project stages or show frame job status\n  failed    Show failed/cancelled/lost frames for a project stage\n  log       Show the path and tail of a frame run.log\n  stop      Request cancellation of selected running/pending frame jobs\n  retry     Retry failed frame jobs for a project stage\n  clean     Remove failed/cancelled/lost frame work directories\n  archive   Move failed/cancelled/lost frame work directories aside\n  final     Run or preview the standard final free-energy cleanup chain\n  isostat   Deduplicate, sort, and filter a multi-frame XYZ ensemble\n\nDEVELOPMENT AND TEST COMMANDS:\n  init      Write a single sayuki.toml task file\n  project   Create and inspect project-level templates\n  stage     Run low-level project stage actions\n  recipe    List and write named workflow recipes\n  script    Write Linux/POSIX workflow wrapper scripts\n  doctor    Check server environment and planned backend commands\n  inspect   Inspect a .sayukiclus run directory\n\nBUILDING BLOCKS:\n  workflow  Run a config-first source pipeline and then isostat\n  generate  Generate initial traj.xyz structures; alias: seed, gen\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n\nRun 'sayukiclus <COMMAND> --help' for command options."
+        "sayukiclus\n\nUSAGE:\n  sayukiclus                Open the guided menu (at a terminal)\n  sayukiclus <COMMAND> [OPTIONS]\n\nPRODUCTION QUICK START:\n  sayukiclus new dopamine-job\n  cd dopamine-job\n  sayukiclus check\n  sayukiclus plan crest\n  sayukiclus go crest\n\nPRODUCTION COMMANDS:\n  menu      Guided menu: create a project and take the next step\n  new       Create a production project directory\n  check     Run strict preflight checks for a project or task file\n  plan      Preview a project stage or task file without running it\n  go        Run a project stage or task file\n  seed      Generate initial traj.xyz structures from torsions or fragments\n  submit    Submit a scheduler-backed project stage\n  collect   Collect a finished scheduler-backed project stage\n  status    List project stages or show frame job status\n  failed    Show failed/cancelled/lost frames for a project stage\n  log       Show the path and tail of a frame run.log\n  stop      Request cancellation of selected running/pending frame jobs\n  retry     Retry failed frame jobs for a project stage\n  clean     Remove failed/cancelled/lost frame work directories\n  archive   Move failed/cancelled/lost frame work directories aside\n  final     Run or preview the standard final free-energy cleanup chain\n  isostat   Deduplicate, sort, and filter a multi-frame XYZ ensemble\n\nDEVELOPMENT AND TEST COMMANDS:\n  init      Write a single sayuki.toml task file\n  project   Create and inspect project-level templates\n  stage     Run low-level project stage actions\n  recipe    List and write named workflow recipes\n  script    Write Linux/POSIX workflow wrapper scripts\n  doctor    Check server environment and planned backend commands\n  inspect   Inspect a .sayukiclus run directory\n\nBUILDING BLOCKS:\n  workflow  Run a config-first source pipeline and then isostat\n  generate  Generate initial traj.xyz structures; alias: seed, gen\n  run       Split traj.xyz, run an external command per frame, collect isomers.xyz\n  sample    Run a conformer sampling engine and collect sampled.xyz\n  thermo    Compute Shermo-like thermochemistry and write XYZ labels\n\nRun 'sayukiclus <COMMAND> --help' for command options."
     );
 }
 
@@ -111,6 +111,12 @@ pub(crate) fn print_init_help() {
     );
 }
 
+pub(crate) fn print_menu_help() {
+    println!(
+        "USAGE:\n  sayukiclus\n  sayukiclus menu [OPTIONS]\n\nOpen the guided menu. It finds molecule files and job scripts in this folder,\ncreates a project from a few questions, and then shows the next step. Run it\nagain at any time to see progress. With no command, sayukiclus opens it at a\nterminal and prints help otherwise.\n\nOPTIONS:\n      --lang <zh|en>          Menu language [default: last choice, else zh]\n  -h, --help                  Show this help"
+    );
+}
+
 pub(crate) fn print_new_help() {
     println!(
         "USAGE:\n  sayukiclus new [DIR] [OPTIONS]\n\nCreate a production project. This is the short user-facing entry point for\n'sayukiclus project init lab-gaussian-orca -o DIR'.\n\nOPTIONS:\n      --quick                 Use the quick CREST/xTB project template\n      --standard, --full      Use the full Gaussian/ORCA production template [default]\n      --template <NAME>       Project template: lab-gaussian-orca, lab-quick\n  -o, --output <DIR>          Output project directory\n      --force                 Overwrite existing generated files\n      --print                 Print sayuki.project.toml to stdout instead of writing files\n  -h, --help                  Show this help\n\nEXAMPLES:\n  sayukiclus new dopamine-job\n  sayukiclus new --quick quick-job\n  sayukiclus new quick -o quick-job"
@@ -137,13 +143,13 @@ pub(crate) fn print_go_help() {
 
 pub(crate) fn print_submit_help() {
     println!(
-        "USAGE:\n  sayukiclus submit <STAGE> [OPTIONS]\n\nSubmit a scheduler-backed project stage. This is a short production alias for\n'stage submit STAGE'.\n\nEXAMPLES:\n  sayukiclus submit gaussian-optfreq\n  sayukiclus submit orca-sp"
+        "USAGE:\n  sayukiclus submit <STAGE> [OPTIONS]\n\nSubmit a scheduler-backed project stage. This is a short production alias for\n'stage submit STAGE'. A sampling stage such as CREST goes as one job, which needs\n[scheduler] in its task file.\n\nEXAMPLES:\n  sayukiclus submit gaussian-optfreq\n  sayukiclus submit orca-sp"
     );
 }
 
 pub(crate) fn print_collect_help() {
     println!(
-        "USAGE:\n  sayukiclus collect <STAGE> [OPTIONS]\n\nCollect a finished scheduler-backed project stage. This is a short production\nalias for 'stage collect STAGE'.\n\nEXAMPLES:\n  sayukiclus collect gaussian-optfreq\n  sayukiclus collect orca-sp"
+        "USAGE:\n  sayukiclus collect <STAGE> [OPTIONS]\n\nCollect a finished scheduler-backed project stage. This is a short production\nalias for 'stage collect STAGE'.\n\nOPTIONS:\n      --allow-failed          Continue with the frames that worked instead of stopping\n\nEXAMPLES:\n  sayukiclus collect gaussian-optfreq\n  sayukiclus collect gaussian-optfreq --allow-failed\n  sayukiclus collect orca-sp"
     );
 }
 

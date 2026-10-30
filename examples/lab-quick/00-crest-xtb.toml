@@ -33,6 +33,7 @@ args = "-mdlen 10000"
 input = "outputs/sampled.crest-100c.xyz"
 output = "outputs/cluster.crest-screened.xyz"
 report = "outputs/isostat.crest-screened.txt"
+html = "outputs/report.html"
 mode = "cregen"
 temperature = 373.15
 energy_key = "E"

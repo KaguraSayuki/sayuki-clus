@@ -88,4 +88,13 @@ grep -q 'E=-1.234' "$tmp/maple-isomers.xyz"
 grep -q '^#model=ani2x' "$tmp/maple-work/frame_000001/maple.inp"
 test -s "$tmp/maple-work/frame_000001/maple_opt.xyz"
 
+# The menu has to start and leave cleanly on a server, with no terminal attached.
+mkdir -p "$tmp/menu"
+case "$bin" in
+  */*) menu_bin=$(cd "$(dirname "$bin")" && pwd)/$(basename "$bin") ;;
+  *) menu_bin=$bin ;;
+esac
+(cd "$tmp/menu" && "$menu_bin" menu --lang en </dev/null) | grep -q 'no molecule file yet'
+"$bin" </dev/null | grep -q 'Guided menu'
+
 echo "SayukiClus release smoke test passed."
