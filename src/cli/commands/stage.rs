@@ -15,10 +15,11 @@ use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{
     cleanup_run_workdirs, default_cleanup_statuses, inspect_run, inspect_table, is_failed_status,
     parse_cleanup_status_list, parse_frame_list, parse_run_scheduler, query_scheduler_queue_state,
-    read_scheduler_state, request_frame_cancellation, RunCleanupAction, RunCleanupOptions,
-    RunCleanupStatus, RunInspectSummary, RunScheduler, CANCELLED_STATUS, LOST_STATUS,
-    PENDING_STATUS, RUNNING_STATUS,
+    read_scheduler_state, request_frame_cancellation, submit_stage_job, RunCleanupAction,
+    RunCleanupOptions, RunCleanupStatus, RunInspectSummary, RunScheduler, StageJobOptions,
+    CANCELLED_STATUS, LOST_STATUS, PENDING_STATUS, RUNNING_STATUS,
 };
+use sayuki_clus::sample::SampleOptions;
 use sayuki_clus::thermo::ThermoOptions;
 use sayuki_clus::{Result, SayukiError};
 use std::collections::BTreeSet;
@@ -79,6 +80,7 @@ struct StageOptions {
     log_frame: Option<usize>,
     log_lines: usize,
     log_path_only: bool,
+    collect_allow_failed: bool,
     stop_frames: Vec<usize>,
     query_scheduler: bool,
     cleanup_force: bool,
@@ -96,6 +98,7 @@ fn is_action_specific_option(option: &str) -> bool {
     matches!(
         option,
         "--no-query"
+            | "--allow-failed"
             | "--path-only"
             | "--lines"
             | "--force"
@@ -171,6 +174,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
     let mut log_frame = None;
     let mut log_lines = 80usize;
     let mut log_path_only = false;
+    let mut collect_allow_failed = false;
     let mut stop_frames = Vec::new();
     let mut query_scheduler = true;
     let mut cleanup_force = false;
@@ -196,6 +200,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                 query_scheduler = false;
             }
             "--path-only" if action == StageAction::Log => log_path_only = true,
+            "--allow-failed" if action == StageAction::Collect => collect_allow_failed = true,
             "--lines" if action == StageAction::Log => {
                 let raw = parse_value(args, &mut index, "--lines")?;
                 log_lines = raw.parse::<usize>().map_err(|_| {
@@ -367,6 +372,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
         log_frame,
         log_lines,
         log_path_only,
+        collect_allow_failed,
         stop_frames,
         query_scheduler,
         cleanup_force,
@@ -483,15 +489,29 @@ fn print_stage_list(stages: &[ProjectStage]) {
 }
 
 #[derive(Clone, Debug)]
-struct ProjectStatusRow {
-    stage: String,
-    command: String,
-    scheduler: String,
-    job: String,
-    queue: String,
-    frames: String,
-    output: String,
-    next: String,
+pub(crate) struct ProjectStatusRow {
+    pub(crate) stage: String,
+    pub(crate) command: String,
+    pub(crate) scheduler: String,
+    pub(crate) job: String,
+    pub(crate) queue: String,
+    pub(crate) frames: String,
+    pub(crate) output: String,
+    pub(crate) next: String,
+    pub(crate) counts: Option<StageFrameCounts>,
+    // True when the stage runs a chemistry program, as opposed to post-processing
+    // that finishes in moments.
+    pub(crate) computes: bool,
+}
+
+// The `frames` column is display text. The guided menu has to compare these
+// numbers, so they travel beside it instead of being parsed back out.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct StageFrameCounts {
+    pub(crate) total: usize,
+    pub(crate) ok: usize,
+    pub(crate) failed: usize,
+    pub(crate) active: usize,
 }
 
 // Project status is the production overview surface. It intentionally reads
@@ -515,10 +535,21 @@ pub(crate) fn cmd_project_status(project_path: PathBuf, query_scheduler: bool) -
     }
 }
 
+// Callers must already be in the project root: stage paths are relative to it.
+pub(crate) fn project_status_rows(
+    project: &ProjectDefinition,
+    query_scheduler: bool,
+) -> Vec<ProjectStatusRow> {
+    project
+        .stages
+        .iter()
+        .map(|stage| project_status_row(stage, query_scheduler))
+        .collect()
+}
+
 fn print_project_status(project: &ProjectDefinition, query_scheduler: bool) {
     println!("STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT");
-    for stage in &project.stages {
-        let row = project_status_row(stage, query_scheduler);
+    for row in project_status_rows(project, query_scheduler) {
         println!(
             "{:<22} {:<16} {:<7} {:<12} {:<8} {:<42} {:<8} {}",
             row.stage,
@@ -545,6 +576,8 @@ fn project_status_row(stage: &ProjectStage, query_scheduler: bool) -> ProjectSta
             frames: "unknown".to_string(),
             output: "unknown".to_string(),
             next: "inspect".to_string(),
+            counts: None,
+            computes: false,
         },
     }
 }
@@ -567,6 +600,9 @@ fn project_status_row_inner(
     if command.as_slice() == ["workflow"] && source == WorkflowSource::Run {
         return workflow_run_project_status(stage, &config, query_scheduler);
     }
+    if command.as_slice() == ["workflow"] && source == WorkflowSource::Sample {
+        return workflow_sample_project_status(stage, &config, query_scheduler);
+    }
 
     let output_path = primary_output_path(stage, &config, source)?;
     let output = output_state(output_path.as_deref()).to_string();
@@ -580,6 +616,56 @@ fn project_status_row_inner(
         frames: "-".to_string(),
         output,
         next: next.to_string(),
+        counts: None,
+        computes: false,
+    })
+}
+
+// A sample stage has no frames to count, so the job record and the output file
+// are all there is to read. Only a queue state that says the job has ended turns
+// a missing output into a problem: when the queue cannot be asked, the job may
+// well still be running, and offering to start it again would race it.
+fn workflow_sample_project_status(
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+    query_scheduler: bool,
+) -> Result<ProjectStatusRow> {
+    let configured = configured_scheduler(stage, config)?;
+    let output_path = primary_output_path(stage, config, WorkflowSource::Sample)?;
+    let output = output_state(output_path.as_deref()).to_string();
+    let work_root = config_path_value(config, "sample", &["work_dir", "workdir", "work_root"])?;
+    let job_status = scheduler_job_status(
+        work_root.as_deref(),
+        configured.as_deref().unwrap_or("-"),
+        query_scheduler,
+    )?;
+    let schedulable = configured
+        .as_deref()
+        .and_then(|name| parse_run_scheduler(name).ok())
+        .is_some_and(|scheduler| scheduler != RunScheduler::Local);
+    let next = if output == "ok" {
+        "done"
+    } else if job_status.job != "-" {
+        match job_status.queue.as_str() {
+            "completed" | "failed" | "cancelled" | "not-in-queue" => "inspect",
+            _ => "wait",
+        }
+    } else if schedulable {
+        "submit"
+    } else {
+        "plan"
+    };
+    Ok(ProjectStatusRow {
+        stage: stage.name.clone(),
+        command: stage.command.clone(),
+        scheduler: job_status.scheduler,
+        job: job_status.job,
+        queue: job_status.queue,
+        frames: "-".to_string(),
+        output,
+        next: next.to_string(),
+        counts: None,
+        computes: true,
     })
 }
 
@@ -601,6 +687,8 @@ fn workflow_run_project_status(
             frames: "not-started".to_string(),
             output: output_state(output_path.as_deref()).to_string(),
             next: "plan".to_string(),
+            counts: None,
+            computes: true,
         });
     };
 
@@ -622,6 +710,8 @@ fn workflow_run_project_status(
             frames: "not-started".to_string(),
             output,
             next: next.to_string(),
+            counts: None,
+            computes: true,
         });
     };
     let counts = frame_status_counts(&summary);
@@ -634,6 +724,13 @@ fn workflow_run_project_status(
         frames: frame_counts_text(&counts),
         output: output.clone(),
         next: next_for_run_stage(&counts, &output),
+        counts: Some(StageFrameCounts {
+            total: counts.total,
+            ok: counts.ok,
+            failed: counts.failed + counts.cancelled + counts.lost,
+            active: counts.running + counts.pending,
+        }),
+        computes: true,
     })
 }
 
@@ -858,8 +955,16 @@ fn run_project_stage(
                 StageAction::List => unreachable!("list handled before dispatch"),
                 StageAction::DryRun => args.push("--dry-run".to_string()),
                 StageAction::Run => {}
+                StageAction::Submit if is_sample_stage(stage)? => {
+                    return submit_sample_stage(stage);
+                }
                 StageAction::Submit => args.push("--scheduler-submit".to_string()),
-                StageAction::Collect => args.push("--scheduler-collect".to_string()),
+                StageAction::Collect => {
+                    args.push("--scheduler-collect".to_string());
+                    if options.collect_allow_failed {
+                        args.push("--allow-failed".to_string());
+                    }
+                }
                 StageAction::Status => {
                     return stage_status(stage, &config, false, options.query_scheduler);
                 }
@@ -956,6 +1061,73 @@ fn run_project_stage(
             stage.name, stage.command
         ))),
     }
+}
+
+fn is_sample_stage(stage: &ProjectStage) -> Result<bool> {
+    let source = SayukiConfig::load(&stage.config_path)?.workflow_source()?;
+    Ok(source.as_deref().map(parse_workflow_source).transpose()? == Some(WorkflowSource::Sample))
+}
+
+// `submit` promises the work leaves this machine. A sample stage used to ignore
+// that and run here in the foreground, so with no scheduler configured this now
+// refuses and names `go` instead of quietly starting CREST on a login node.
+fn submit_sample_stage(stage: &ProjectStage) -> Result<()> {
+    let config = SayukiConfig::load(&stage.config_path)?;
+    let scheduler = configured_scheduler(stage, &config)?
+        .as_deref()
+        .map(parse_run_scheduler)
+        .transpose()?
+        .filter(|scheduler| *scheduler != RunScheduler::Local)
+        .ok_or_else(|| {
+            SayukiError::new(format!(
+                "stage {} has no scheduler; add [scheduler] kind = \"slurm\" or \"pbs\" to {}, or run it on this machine with: sayukiclus go {}",
+                stage.name,
+                stage.config_path.display(),
+                stage.name
+            ))
+        })?;
+    let work_root = config_path_value(&config, "sample", &["work_dir", "workdir", "work_root"])?
+        .unwrap_or_else(|| PathBuf::from(".sayukiclus").join(&stage.name));
+
+    // A second job would race the first in the same work directory.
+    let job = scheduler_job_status(Some(&work_root), scheduler.as_str(), true)?;
+    if matches!(job.queue.as_str(), "running" | "pending" | "suspended") {
+        return Err(SayukiError::new(format!(
+            "stage {} is already in the queue as job {} ({})",
+            stage.name, job.job, job.queue
+        )));
+    }
+
+    let mut sample = SampleOptions::default();
+    config.apply_sample(&mut sample)?;
+    let (mem, time) = config.sample_job_limits(sample.engine)?;
+    let submission = submit_stage_job(
+        &work_root,
+        &StageJobOptions {
+            scheduler,
+            project_dir: env::current_dir()?,
+            stage: stage.name.clone(),
+            job_name: config
+                .get_string_value("scheduler", &["job_name", "name"])?
+                .unwrap_or_else(|| format!("sayuki-{}", stage.name)),
+            queue: config.get_string_value("scheduler", &["queue", "partition"])?,
+            account: config.get_string_value("scheduler", &["account", "project"])?,
+            time,
+            mem,
+            cpus: sample.threads.unwrap_or(1),
+            prelude: config
+                .get_string_value("scheduler", &["prelude", "module_load"])?
+                .unwrap_or_default(),
+            bin: config.get_string_value("scheduler", &["bin", "sayukiclus_bin"])?,
+        },
+    )?;
+    println!("Stage job script: {}", submission.script.display());
+    print!("{}", submission.output);
+    if !submission.output.ends_with('\n') {
+        println!();
+    }
+    println!("Check it with: sayukiclus status");
+    Ok(())
 }
 
 fn workflow_run_args_for_stage(stage: &ProjectStage, config: &str) -> Result<WorkflowArgs> {

@@ -472,6 +472,7 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
             }
             "--scheduler-submit" => run_options.scheduler_submit = true,
             "--scheduler-collect" => run_options.scheduler_collect = true,
+            "--allow-failed" => run_options.scheduler_allow_failed = true,
             "--scheduler-array-throttle" | "--array-throttle" => {
                 run_options.scheduler_array_throttle = Some(parse_usize(
                     &parse_value(args, &mut index, "--scheduler-array-throttle")?,

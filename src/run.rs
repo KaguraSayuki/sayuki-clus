@@ -42,8 +42,8 @@ pub use inspect::{inspect_run, inspect_table, is_failed_status, status_label, Ru
 pub use manifest::{write_manifest, FrameRun};
 use scheduler::{backend_parallelism, effective_cpus_per_task, omp_threads_for_backend};
 pub use scheduler::{
-    parse_run_scheduler, parse_run_scheduler_mode, scheduler_plan_table, RunScheduler,
-    RunSchedulerMode,
+    parse_run_scheduler, parse_run_scheduler_mode, render_stage_job_script, scheduler_plan_table,
+    submit_stage_job, RunScheduler, RunSchedulerMode, StageJobOptions, StageJobSubmission,
 };
 pub use scheduler_query::{
     normalize_scheduler_queue_state, query_scheduler_queue_state, SchedulerQueueState,
@@ -133,6 +133,7 @@ pub struct RunOptions {
     pub scheduler_mode: RunSchedulerMode,
     pub scheduler_submit: bool,
     pub scheduler_collect: bool,
+    pub scheduler_allow_failed: bool,
     pub scheduler_array_throttle: Option<usize>,
     pub scheduler_queue: Option<String>,
     pub scheduler_account: Option<String>,
@@ -261,6 +262,7 @@ impl Default for RunOptions {
             scheduler_mode: RunSchedulerMode::Array,
             scheduler_submit: false,
             scheduler_collect: false,
+            scheduler_allow_failed: false,
             scheduler_array_throttle: None,
             scheduler_queue: None,
             scheduler_account: None,
@@ -1784,11 +1786,19 @@ fn collect_scheduler_outputs(
     // useful even when another task is failed, pending, or lost. Persist them
     // before reporting the first incomplete frame, but leave an existing
     // output untouched when nothing was collectable.
-    if !collected.is_empty() {
+    let any_collected = !collected.is_empty();
+    if any_collected {
         write_run_output(&options.output_path, collected, options.append)?;
     }
-    if let Some(error) = first_error {
-        return Err(SayukiError::new(error));
+    // A conformer that never converges should not hold the rest of a project back,
+    // but leaving it out changes the ensemble, so that takes an explicit request.
+    // With nothing collected there is nothing to continue with either way.
+    match first_error {
+        Some(error) if options.scheduler_allow_failed && any_collected => {
+            eprintln!("warning: continuing without failed frames: {}", error);
+        }
+        Some(error) => return Err(SayukiError::new(error)),
+        None => {}
     }
     Ok(RunBatchResult {
         runs,
