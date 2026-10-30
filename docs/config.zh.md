@@ -324,6 +324,8 @@ SayukiClus 会校验 `mtd_routes * threads_per_route == cores_per_job`，或在�
 kind = "local"
 ```
 
+`source = "sample"` 的阶段也可以写 `[scheduler]`，这样 `sayukiclus submit <stage>` 会把整个阶段作为一个作业提交，核数、内存和时间来自 `[resources.crest]`。
+
 队列阶段用 Slurm 或 PBS：
 
 ```toml

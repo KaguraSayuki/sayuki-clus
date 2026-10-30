@@ -46,12 +46,13 @@ wrapper 和实现检查。
 
 | 命令 | 主要作用 | 常见输入 | 常见输出 | 适合场景 |
 | --- | --- | --- | --- | --- |
+| `menu` | 数字菜单 | 文件夹里的分子文件或项目 | 项目和下一步操作 | 不想记命令和配置。直接输入 `sayukiclus` 也会打开它。 |
 | `new` | 创建生产项目目录 | 项目名或模板 | 项目目录 | 想用正常用户入口开始，不想记 `project init ...`。 |
 | `check` | 严格预检查 | 项目或任务文件 | 终端诊断 | 上服务器花时间前检查输入、配置和程序路径。 |
 | `plan` | 预览项目阶段或任务文件 | stage 名或 TOML | 计划命令 | 想审核阶段，但不写 workdir、不提交任务。 |
 | `go` | 运行本地阶段或任务文件 | stage 名或 TOML | 阶段输出 | 已确认 plan，准备真正运行本地步骤。 |
-| `submit` | 提交 scheduler 阶段 | stage 名 | scheduler job | 需要 Slurm/PBS 跑配置好的阶段。 |
-| `collect` | 收集 scheduler 阶段 | stage 名 | 阶段输出 | 已提交的任务结束，需要 SayukiClus 汇总结果。 |
+| `submit` | 提交 scheduler 阶段 | stage 名 | scheduler job | 需要 Slurm/PBS 跑配置好的阶段。CREST 这类采样阶段作为一个作业提交。 |
+| `collect` | 收集 scheduler 阶段 | stage 名 | 阶段输出 | 已提交的任务结束，需要 SayukiClus 汇总结果。有失败帧时默认报错；`--allow-failed` 用成功的帧继续。 |
 | `status` | 显示项目或帧状态 | 项目/阶段 | 终端表格 | 想看阶段是否计划、排队、运行、已取消、失败或完成。 |
 | `stop` | 请求停止指定帧 | stage 名和帧列表 | 取消标记 | 某个排队或运行中的帧卡住，但不想重提交整个阶段。 |
 | `failed` | 列出失败帧 | stage 名 | 失败帧表格 | 只想拿到需要回炉的失败、已取消和失联帧。 |
@@ -76,6 +77,27 @@ wrapper 和实现检查。
 | `workflow` | source stage 加 `isostat` | `traj.xyz`、`.gjf`、`.inp` 或下游 XYZ | `cluster.xyz` | 一条命令完成 `run -> isostat` 或 `sample -> isostat`。 |
 | `inspect` | 查看之前的 frame jobs | `.sayukiclus` | 终端表格 | 想知道哪些 frame 成功、失败或被复用。 |
 | `doctor` | 检查环境和计划命令 | config/input | 终端表格 | 测试、调试，或需要 `check` 背后的低层检查器。 |
+
+## `menu`
+
+```bash
+sayukiclus
+sayukiclus menu
+sayukiclus menu --lang en
+```
+
+在终端里不带命令运行 `sayukiclus` 就会打开菜单；输出被管道或文件接走时仍然打印帮助，脚本不受影响。
+
+| 选项 | 含义 |
+| --- | --- |
+| `--lang <zh\|en>` | 菜单语言。默认用上次的选择，否则中文。菜单里输入 `e` 也能切换。 |
+
+项目外，菜单列出子文件夹里的项目和当前文件夹的单结构分子文件。项目内，它显示进度和下一步，并调用对应的生产命令。提交前会先做 `check` 的检查，当前阶段有 `FAIL` 时不提交。
+
+| 文件或变量 | 含义 |
+| --- | --- |
+| `~/.sayukiclus/defaults.toml` | 保存集群设置和语言。可以复制给同组的人。 |
+| `SAYUKICLUS_HOME` | 用这个文件夹代替 `~/.sayukiclus`。 |
 
 ## 生产命令
 
@@ -204,8 +226,8 @@ sayukiclus stage run final
 | `list` | 列出 stage 名、配置文件、底层命令、scheduler 和摘要。 |
 | `plan`, `dry-run` | 给对应阶段追加 dry-run 参数并审核计划。 |
 | `run` | 运行本地阶段，或运行不需要 submit/collect 的阶段。 |
-| `submit` | 给 `workflow` scheduler 阶段追加 `--scheduler-submit`。 |
-| `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。 |
+| `submit` | 给 `workflow` scheduler 阶段追加 `--scheduler-submit`。`source = "sample"` 的阶段写一个运行 `sayukiclus go <stage>` 的作业脚本并提交，需要 `[scheduler]`，作业记录在工作目录的 `scheduler.json`。 |
+| `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。`--allow-failed` 在有失败帧时继续运行 `isostat`，只要至少有一帧成功。 |
 | `status` | 对 `workflow` 且 `source = "run"` 的阶段读取 `[run].workdir`，先显示调度器、任务编号和队列状态，再显示全部帧状态，包括失败、已取消、失联、运行中和等待中。 |
 | `failed` | 先显示同样的调度器/任务摘要，再只显示失败、已取消和失联的帧任务，供重试规划使用。 |
 | `log` | 显示选定帧的工作目录、`run.log` 路径、帧状态和日志尾部内容。它是离线读取命令，不查询 Slurm/PBS。 |

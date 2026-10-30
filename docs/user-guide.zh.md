@@ -3,6 +3,10 @@
 这份指南记录常用流程。完整教学顺序见 [SayukiClus 手册](manual.zh.md)，精确选
 项见 [CLI 参考](cli-reference.zh.md)。
 
+## 用菜单代替下面的流程
+
+下面的流程都可以不记命令：把分子文件和提交脚本上传到一个文件夹，输入 `sayukiclus`，按提示操作。详见[手册 1.3 节](manual.zh.md)。
+
 ## 流程 1：快速 CREST/xTB 粗筛
 
 需要便宜的第一批构象时使用：

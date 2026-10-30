@@ -27,7 +27,10 @@ config-first underneath: present project directories and TOML files as the
 durable task state, but teach users the short production commands first:
 `new`, `check`, `plan`, `go`, `submit`, `collect`, `status`, `failed`, `log`,
 `retry`, and `final`. `isostat` is also a first-class entry point, because
-cleaning an existing ensemble needs no project. Treat `project`, `stage`,
+cleaning an existing ensemble needs no project. Above those sits the numbered
+menu, `sayukiclus` alone at a terminal, for users who should not need to learn
+any of this. It is a front end only: every action calls a production command and
+every setting lands in the task files. Treat `project`, `stage`,
 `workflow`, `doctor`, `init`, `recipe`, and long CLI forms as lower-level
 building blocks for
 development, testing, debugging, wrappers, and custom automation. TOML field
@@ -53,7 +56,8 @@ compatible unless an explicit migration is planned.
   `status.json` here rather than in project/stage command code.
 - `src/run/scheduler.rs`: Slurm/PBS/local scheduler planning. Keep scheduler
   script generation here, and keep backend chemistry out of generated shell
-  scripts. Array jobs should call `sayukiclus run-worker` for frame execution.
+  scripts. Array jobs should call `sayukiclus run-worker` for frame execution,
+  and a stage job for a whole stage such as CREST should call `sayukiclus go`.
 - `src/run/scheduler_state.rs`: internal `scheduler.json` read/write for
   prepared/submitted/collected scheduler stages. This is operational state for
   status display, not a user-authored config format and not a replacement for
@@ -67,6 +71,16 @@ compatible unless an explicit migration is planned.
   engine-specific logic in `src/sample/` modules.
 - `src/main.rs`: thin binary entrypoint for top-level dispatch, error printing,
   and process exit.
+- `src/cli/menu.rs` and `src/cli/menu/`: the guided menu. `next.rs` turns the
+  rows `status` prints into one recommended step, `settings.rs` maps a few
+  decisions onto the task files that hold them, `job_script.rs` reads site facts
+  from a user's Slurm/PBS script, `profile.rs` keeps per-user answers, and
+  `ui.rs` owns all input. Keep the menu free of execution logic, and keep its
+  files the only state: it must read everything back from the task files.
+- `src/text_file.rs`: decoding for files people edit (BOM, UTF-16, legacy code
+  pages). Anything a person may have saved in Notepad is read through it.
+- `src/config/edit.rs`: line-level edits that preserve comments, ordering, and
+  legacy-encoded bytes in hand-edited files.
 - `src/cli/`: hand-written CLI parsing, help text, command execution wrappers,
   writer commands, and project-doctor plumbing. Keep parser compatibility
   comments close to the command modules; do not introduce `clap` during the
@@ -233,6 +247,14 @@ or compatibility intent.
 
 ## Current Capabilities
 
+- `sayukiclus` at a terminal, or `sayukiclus menu`: the numbered guided menu. It
+  creates a project in a subfolder from a molecule file (route, charge and
+  spin, solvent, cluster settings), reads cluster settings from a local
+  `#SBATCH`/`#PBS` script, saves them in `~/.sayukiclus/defaults.toml`
+  (`SAYUKICLUS_HOME` overrides), then shows progress and takes the next step.
+  Piped or captured, bare `sayukiclus` still prints help. It cannot yet change
+  the method, basis set, or sampling temperature, or start from a multi-structure
+  file.
 - `sayukiclus new`: short production entry point for project scaffolds. By
   default it writes the full Gaussian/ORCA production project; `--quick` writes
   the CREST/xTB prescreening project. It is a thin wrapper over `project init`
@@ -258,6 +280,13 @@ or compatibility intent.
   lists failed/cancelled/lost frames for retry planning, and `log <stage>
   <frame>` reads one frame's `run.log` path/tail offline without querying the
   scheduler.
+- `sayukiclus submit <sample stage>`: submits the whole stage as one job whose
+  script runs `sayukiclus go <stage>`, recorded in the work directory's
+  `scheduler.json` with mode `stage`. Without `[scheduler]` it refuses rather
+  than run on the current machine. `status` shows such a stage as `wait` until
+  the output appears, or `inspect` once the queue says the job ended without one.
+- `sayukiclus collect <stage> --allow-failed`: continues to `isostat` with the
+  frames that worked. Plain `collect` still stops on the first failed frame.
 - `sayukiclus init`: writes starter config-first task files. `--template`
   accepts `xtb`, `crest`, and `ase`; `-o/--output` selects the target path;
   existing files are not overwritten unless `--force` is passed; `--print`
@@ -721,6 +750,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 Integration tests are split by CLI surface:
 
 - `tests/cli_init.rs`: version and `init` behavior.
+- `tests/cli_menu.rs`: the guided menu, driven through stdin with a fake scheduler.
+- `tests/cli_text_files.rs`: reading files saved by Notepad.
 - `tests/cli_project.rs`: `project init` templates.
 - `tests/cli_stage.rs`: project stage list/dry-run/run/retry/submit/collect.
 - `tests/cli_doctor.rs`: project and backend doctor checks.

@@ -10,6 +10,8 @@
 5. 可选 ORCA wB97M-V/def2-TZVPP SMD/DCM single point。
 6. `thermo combine` 拼接 ORCA 单点能和 Gaussian 频率校正，再按 `G` 做最终 `isostat`。
 
+不想记命令时，在这个文件夹里输入 `sayukiclus`，按菜单提示操作，下面的文件和命令都不用手动处理。
+
 最快用法：
 
 ```bash

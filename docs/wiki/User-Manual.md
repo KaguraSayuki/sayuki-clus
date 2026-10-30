@@ -59,7 +59,33 @@ cargo test
 cargo run -- --help
 ```
 
-### 1.3. First Production Project
+### 1.3. Start With The Menu
+
+If you would rather not learn the commands and configuration files, use the menu. Upload a `.gjf`, `.xyz`, or `.inp` file to a folder on the server, ideally with a job script that already works there, then type:
+
+```bash
+cd my-molecule
+sayukiclus
+```
+
+The menu is numbered: type a number and press Enter, or press Enter alone to take the value in brackets. A new project needs four answers:
+
+| Question | How it is answered |
+| --- | --- |
+| Route | The full route, or CREST/xTB prescreening only. |
+| Charge and multiplicity | Confirmed from a `.gjf` or `.inp`; typed for an `.xyz`. |
+| Solvent | Chosen from a list. |
+| Cluster settings | Read from a script in the folder with `#SBATCH` or `#PBS` lines: queue, cores, memory, time, and `module load` lines. Anything it cannot find is asked. |
+
+Cluster settings are saved in `~/.sayukiclus/defaults.toml`, so the next molecule skips them, and the file can be shared with your group. The project is created in a subfolder named after the molecule, and your original file is left alone.
+
+Later, go back to the project folder and type `sayukiclus` again. The menu shows progress and the next step, and Enter takes it: submit, collect results, or rerun failed structures. You can exit while jobs are queued or running. If a structure keeps failing, you can continue with the ones that worked. When everything is done, download `outputs/report.html` and double-click it to see the results.
+
+The menu is not a separate workflow. It calls the commands described below and writes the same TOML files, so you can switch to commands or hand edits at any time.
+
+The menu cannot yet change the method, basis set, or sampling temperature, or start from a multi-structure file. Change the method and basis set in the project's `templates` folder. The full route's default basis sets only suit H to Ar, and the menu warns when a molecule has heavier elements.
+
+### 1.4. First Production Project
 
 Create a standard Gaussian/ORCA project:
 
@@ -109,7 +135,7 @@ sayukiclus final --dry-run
 sayukiclus final
 ```
 
-### 1.4. Fast Prescreening Project
+### 1.5. Fast Prescreening Project
 
 Use the quick template when the scientific question only needs a first
 CREST/xTB prescreen:
@@ -263,6 +289,8 @@ Slurm/PBS task resources. If a backend-native key conflicts with
 Scheduler scripts are not chemistry scripts. They prepare queue execution; the
 backend adapter still creates input files, runs the external program, and
 parses outputs.
+
+A sampling stage such as CREST cannot be split into frame tasks. `sayukiclus submit crest` submits the whole stage as one job: the script sets resources and runs `sayukiclus go crest` on a compute node. The stage needs a `[scheduler]` section; without one, `submit` stops with an error instead of running on the current machine.
 
 This design keeps resume, retry, and collect semantics consistent:
 

@@ -2,6 +2,8 @@
 
 这个目录只做 CREST/GFN2-xTB 采样和初筛，不进入 Gaussian 或 ORCA。
 
+不想记命令时，在这个文件夹里输入 `sayukiclus`，按菜单提示操作，下面的文件和命令都不用手动处理。
+
 最快用法：
 
 ```bash

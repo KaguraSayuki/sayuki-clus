@@ -51,12 +51,13 @@ Production commands:
 
 | Command | Main purpose | Typical input | Typical output | Use when |
 | --- | --- | --- | --- | --- |
+| `menu` | Numbered guided menu | molecule files or a project in the folder | project and next step | You do not want to learn the commands or config. Plain `sayukiclus` opens it too. |
 | `new` | Create a production project directory | project name or template | project directory | You want the normal user-facing start instead of remembering `project init ...`. |
 | `check` | Run strict preflight checks | project or task file | terminal diagnostics | You want to catch missing inputs, bad configs, and missing programs before spending server time. |
 | `plan` | Preview a project stage or task file | stage name or TOML | planned commands | You want to review a stage without writing work directories or submitting jobs. |
 | `go` | Run a local stage or task file | stage name or TOML | stage outputs | You reviewed the plan and want the local step to run now. |
-| `submit` | Submit a scheduler-backed stage | stage name | scheduler job | You want Slurm/PBS to run a configured stage. |
-| `collect` | Collect a scheduler-backed stage | stage name | stage outputs | Submitted jobs have finished and you want SayukiClus to gather results. |
+| `submit` | Submit a scheduler-backed stage | stage name | scheduler job | You want Slurm/PBS to run a configured stage. A sampling stage such as CREST goes as one job. |
+| `collect` | Collect a scheduler-backed stage | stage name | stage outputs | Submitted jobs have finished and you want SayukiClus to gather results. Failed frames stop it unless you pass `--allow-failed`, which continues with the frames that worked. |
 | `status` | Show project or frame job status | project/stage | terminal table | You need to see planned, queued, running, cancelled, failed, or completed stages. |
 | `stop` | Request frame cancellation | stage name plus frame list | cancel markers | A queued or running frame is stuck and should stop without resubmitting the whole stage. |
 | `failed` | List failed frames | stage name | failed-frame table | You need the retry set without reading the full status table. |
@@ -81,6 +82,27 @@ Development, testing, and building-block commands:
 | `workflow` | Source stage plus `isostat` | `traj.xyz`, `.gjf`, `.inp`, or downstream XYZ | `cluster.xyz` | You want one command for `run -> isostat` or `sample -> isostat`. |
 | `inspect` | Summarize prior frame jobs | `.sayukiclus` | terminal table | You need to see which frames failed or were reused. |
 | `doctor` | Check environment and planned commands | config/input paths | terminal table | You are testing, debugging, or need the lower-level checker behind `check`. |
+
+## `menu`
+
+```bash
+sayukiclus
+sayukiclus menu
+sayukiclus menu --lang en
+```
+
+`sayukiclus` with no command opens the menu at a terminal. When its output is piped or captured it prints help as before, so scripts are unaffected.
+
+| Option | Meaning |
+| --- | --- |
+| `--lang <zh\|en>` | Menu language. Defaults to your last choice, then Chinese. Typing `e` in the menu also switches. |
+
+Outside a project, the menu lists projects in subfolders and single-structure molecule files in the current folder. Inside one, it shows progress and the next step, and calls the matching production command. It runs the `check` checks first and does not submit when the current stage has a `FAIL`.
+
+| File or variable | Meaning |
+| --- | --- |
+| `~/.sayukiclus/defaults.toml` | Saved cluster settings and language. It can be copied to group members. |
+| `SAYUKICLUS_HOME` | Use this folder instead of `~/.sayukiclus`. |
 
 ## Production Commands
 
@@ -217,8 +239,8 @@ sayukiclus stage run final
 | `list` | List stage names, config files, underlying commands, scheduler hints, and summaries. |
 | `plan`, `dry-run` | Add dry-run flags for the selected stage and review the plan. |
 | `run` | Run a local stage or a stage that does not need submit/collect. |
-| `submit` | Add `--scheduler-submit` for a `workflow` scheduler stage. |
-| `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. |
+| `submit` | Add `--scheduler-submit` for a `workflow` scheduler stage. A `source = "sample"` stage instead gets a job script that runs `sayukiclus go <stage>`. It needs `[scheduler]`, and the job is recorded in the work directory's `scheduler.json`. |
+| `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. With `--allow-failed`, `isostat` still runs after failed frames, as long as at least one frame worked. |
 | `status` | For a `workflow` stage with `source = "run"`, read `[run].workdir`, print scheduler/job/queue information, and show all frame status, including failed, cancelled, lost, running, and pending frames. |
 | `failed` | Print the same scheduler/job summary, then show only failed, cancelled, and lost frame jobs for retry planning. |
 | `log` | Print the selected frame work directory, `run.log` path, frame status, and a bounded tail of the log. It is offline and does not query Slurm/PBS. |

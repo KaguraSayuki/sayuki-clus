@@ -32,7 +32,16 @@ cd sayuki-clus
 scripts/install-release.sh v0.4.0-alpha.4 --prefix ~/.local --force
 ```
 
-Create a production project:
+The easiest way to start is the numbered menu. Upload a `.gjf`, `.xyz`, or `.inp` file to a folder on the server, ideally with a job script that works there, then:
+
+```bash
+cd my-molecule
+sayukiclus
+```
+
+It asks a few questions, creates the project, and from then on shows progress and takes the next step when you press Enter.
+
+To work with commands instead, create a production project:
 
 ```bash
 sayukiclus new dopamine-job

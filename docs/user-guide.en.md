@@ -4,6 +4,10 @@ Use this guide for common workflows. For the full teaching sequence, read the
 [SayukiClus Manual](manual.en.md). For exact options, use the
 [CLI Reference](cli-reference.en.md).
 
+## The Menu Covers These Workflows
+
+You can follow these workflows without the commands: upload a molecule file and a job script to a folder, type `sayukiclus`, and follow the prompts. See [section 1.3 of the manual](manual.en.md).
+
 ## Workflow 1: Quick CREST/xTB Prescreening
 
 Use this when you want a cheap first conformer set.

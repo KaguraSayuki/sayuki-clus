@@ -28,6 +28,23 @@ Continue the post-alpha4 generator quality pass without reopening server-blocked
   `docs/wiki/*.md` with `scripts/sync-wiki-docs.sh` after manual, backend, or
   troubleshooting changes instead of maintaining long Wiki pages by hand.
 
+## Completed Phase U10: Guided Menu
+
+Goal: let a user who knows only `cd`, `sbatch`, and Xftp run a project without learning the commands or the task files.
+
+Done:
+
+- `sayukiclus` at a terminal opens a numbered menu that creates a project from a molecule file and then takes the next step. It is a front end over the production commands and the task files.
+- Cluster settings come from a user's own `#SBATCH`/`#PBS` script and are remembered per user.
+- `submit` works for sampling stages through a stage job, so CREST no longer has to run on a login node. It used to ignore the request and run in the foreground.
+- `collect --allow-failed` lets one failed conformer stop holding back a project.
+- Files saved by Notepad are read: BOM, UTF-16, and GBK. A coordinate file that cannot be read is named instead of skipped silently.
+- Both project templates write `outputs/report.html` at the end.
+
+Not done, in rough order: changing the method and sampling temperature from the menu, starting from a multi-structure ensemble, a project-level report, and submitting a whole route at once. Generator and post-processing modes stay out of the menu for now and may become separate tools. A desktop client stays deferred until real users show that the terminal itself is what stops them.
+
+Unverified: the menu has only run against fake schedulers and programs, not on a real cluster or with real users.
+
 ## Completed Phase U9: First-Run Fixes
 
 Goal: make the documented first run work as written, and stop isostat from

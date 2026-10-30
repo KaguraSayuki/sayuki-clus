@@ -26,6 +26,12 @@ sayukiclus archive <stage>
 态。登录节点队列命令不可用或很慢时，使用 `sayukiclus status --no-query` 或
 `sayukiclus status <stage> --no-query`。
 
+## 记事本保存的文件
+
+配置、`.xyz`、`.gjf`、`.inp`、模板都可以用记事本编辑。BOM、Windows 换行符、“Unicode”和 ANSI（GBK）编码都能读取，注释和标题里的中文不影响计算。
+
+路径这类取值例外：如果 ANSI 编码的配置文件里有中文取值，SayukiClus 会报出行号，并提示 `save the file as UTF-8`。把文件另存为 UTF-8，或者这一行改用英文。
+
 ## 大任务前
 
 先跑：
@@ -86,6 +92,14 @@ sayukiclus log <stage> <frame>
 sayukiclus retry <stage>
 sayukiclus collect <stage>
 ```
+
+如果某个结构一直算不成，不想再等，可以用成功的帧继续：
+
+```bash
+sayukiclus collect <stage> --allow-failed
+```
+
+失败的结构不会进入后续阶段。菜单里对应“不再重算，用成功的结构继续”。
 
 如果重试仍失败，检查具体帧：
 

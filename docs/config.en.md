@@ -336,6 +336,8 @@ Use local mode for laptop checks and small jobs:
 kind = "local"
 ```
 
+A `source = "sample"` stage can have `[scheduler]` too. `sayukiclus submit <stage>` then submits the whole stage as one job, with cores, memory, and time from `[resources.crest]`.
+
 Use Slurm or PBS for queue-backed stages:
 
 ```toml

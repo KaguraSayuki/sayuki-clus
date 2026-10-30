@@ -25,6 +25,12 @@ recorded scheduler job id; `FRAMES` is local SayukiClus state from the run
 workdir. If queue commands are unavailable or slow on the login node, use
 `sayukiclus status --no-query` or `sayukiclus status <stage> --no-query`.
 
+## Files Saved In Notepad
+
+Config files, `.xyz`, `.gjf`, `.inp`, and templates can all be edited in Notepad. A byte-order mark, Windows line endings, "Unicode", and ANSI (GBK) are all read, and Chinese in comments and titles has no effect on the calculation.
+
+Values such as paths are the exception. If a config saved as ANSI has Chinese in a value, SayukiClus names the line and says `save the file as UTF-8`. Save it as UTF-8, or use English on that line.
+
 ## Before A Large Job
 
 Run:
@@ -87,6 +93,14 @@ sayukiclus log <stage> <frame>
 sayukiclus retry <stage>
 sayukiclus collect <stage>
 ```
+
+If one structure keeps failing and you do not want to wait for it, continue with the frames that worked:
+
+```bash
+sayukiclus collect <stage> --allow-failed
+```
+
+The failed structures do not enter later stages. In the menu this is "Continue with the structures that worked".
 
 If retry still fails, inspect the specific frame:
 
