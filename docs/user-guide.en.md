@@ -26,8 +26,8 @@ blocks. If the default `input.xyz` is missing, interactive `check`, `plan`, and
 
 Check:
 
-- `outputs/cluster.crest-pop5.xyz`
-- `outputs/isostat.crest-pop5.txt`
+- `outputs/cluster.crest-screened.xyz`
+- `outputs/isostat.crest-screened.txt`
 - `.sayukiclus/crest-xtb/` logs if the stage fails.
 
 Good for:
@@ -69,7 +69,7 @@ Stage logic:
 
 | Stage | Why it exists | Main output |
 | --- | --- | --- |
-| `crest` | Sample and prescreen conformers cheaply. | `outputs/cluster.crest-pop5.xyz` |
+| `crest` | Sample and prescreen conformers cheaply. | `outputs/cluster.crest-screened.xyz` |
 | `gaussian-optfreq` | Optimize and compute frequency corrections. | `outputs/isomers.gaussian-optfreq.xyz` |
 | `orca-final-sp` | Compute higher-level single-point energies. | `outputs/isomers.orca-sp-final.xyz` |
 | `final` | Combine ORCA energies with Gaussian corrections and sort by `G`. | `outputs/cluster.final-free-energy.xyz` |

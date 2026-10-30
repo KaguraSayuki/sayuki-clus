@@ -23,46 +23,94 @@ energy gap and the structural fingerprint are close enough. Optional RMSD,
 rotational-constant, topology, and Boltzmann filters add stricter layers when
 the workflow needs them.
 
-The default structural fingerprint is the sorted list of interatomic
-distances. It is fast, translation/rotation invariant, and independent of the
-absolute coordinate frame. It is not full graph isomorphism and it does not
-understand chemical labels beyond the atom order already present in the XYZ
-file. Use optional RMSD when mirror-image or permutation-like cases matter, and
-use topology filtering when failed optimizations might dissociate or rearrange
-bonds.
+The default structural fingerprint lists interatomic distances grouped by
+element pair and sorted within each group. It is fast, independent of
+translation, rotation, and atom numbering, and it separates structures that
+place elements differently, such as Au2Ag2 homotops. It cannot see mirror images
+and it is not full graph isomorphism, so use topology filtering when
+optimizations might dissociate or rearrange bonds.
+
+RMSD is permutation invariant: besides best-fit superposition, it searches for
+the best matching between chemically equivalent atoms. Equivalent atoms come
+from colour refinement on the bonding graph, each class is assigned with the
+Hungarian algorithm, and identical fragments may exchange as a whole. A methyl
+rotation by 120 degrees, a chain reversed end to end, or identical molecules
+swapping places in a cluster therefore no longer count as different structures.
+Only proper rotations are used, so mirror images keep a non-zero RMSD in `fast`
+mode.
+
+The two modes use different duplicate rules:
+
+| Mode | Frames are duplicates when | Default thresholds |
+| --- | --- | --- |
+| `fast` | The energy gap and fingerprint gap are both below their thresholds, and every enabled RMSD and rotational test also passes. | Energy 0.25 kcal/mol, geometry 0.1 Angstrom, RMSD and rotational constants off. |
+| `cregen` | The energy gap is below its threshold and RMSD, including the mirror image, is below `rthr`; or RMSD is below 2 `rthr` and rotational constants differ by less than 0.5 `bthr`. | Electronic energies 0.05 and free energies 0.25 kcal/mol, RMSD 0.125 Angstrom, rotational constants 0.01. |
+
+The `cregen` rules and defaults come from CREGEN in CREST, without its
+rotational-anisotropy correction, and `--geom-thresh` has no effect there. Free
+energies keep the 0.25 default because low-frequency modes add noise to `G`, so
+one structure optimized twice can differ by more than 0.05 kcal/mol.
 
 The default clustering logic is:
 
-1. Read all frames and resolve the energy key. The default key order prefers
-   thermochemistry labels such as `G` when they are present; users can force
-   `E` or `G` with `--energy-key`.
+1. Read all frames and resolve the energy key. Default keys resolve per frame
+   and prefer thermochemistry labels such as `G`. A file that mixes free and
+   electronic energies is an error; pick one with `--energy-key`. After
+   requesting `G`, a frame that only has `Energy =` or a bare number is also an
+   error rather than being treated as a free energy.
 2. Sort frames by energy.
-3. Optionally remove frames outside `--energy-window` from the minimum.
-4. Optionally remove frames whose inferred bond topology differs from a
-   reference graph.
-5. Build a sorted interatomic distance fingerprint for each remaining frame,
-   or for `--subrmsd-atoms` when only a subset should define geometry.
-6. Compare each frame with existing representatives. Two frames merge only if
-   their energy difference is below `--energy-thresh` and their fingerprint
-   difference is below `--geom-thresh`.
-7. If requested, also require best-fit RMSD and/or rotational-constant
-   similarity.
-8. Compute Boltzmann weights at the selected temperature.
-9. Optionally remove clusters below `--boltzmann-thresh` or keep only
-   `--top N`.
-10. Optionally compute report-only PCA or dihedral PCA/k-means labels.
+3. Optionally remove frames whose inferred bond topology differs from a
+   reference graph. Without a reference structure, the reference is the bond
+   graph shared by the most frames, with ties going to the lower energy.
+4. Optionally remove frames outside `--energy-window`. The window starts at the
+   lowest frame that passed the topology filter, so a low-energy rearranged
+   structure cannot push real conformers out of it. If every frame is removed
+   the command fails instead of writing an empty file.
+5. Build a distance fingerprint for each remaining frame. With `--subrmsd-atoms`,
+   fingerprints, RMSD, and rotational constants all use the selected atoms only.
+6. Compare each frame with existing representatives using the rules of the
+   selected mode.
+7. Compute mirror degeneracies and Boltzmann weights at the selected temperature.
+8. Optionally filter with `--boltzmann-thresh` or `--cumulative-population`, or
+   keep only `--top N`. Weights are computed once and never renormalized, so a
+   cluster reports the same weight whichever option kept it.
+   `retained_population` gives the total population of the kept clusters.
+9. Optionally compute report-only PCA or dihedral PCA/k-means labels.
 
 The representative of a cluster is the first accepted frame for that cluster
 after energy sorting, so it is the lowest-energy member encountered for that
 cluster. Members remain listed in the report.
 
+Boltzmann weights include a mirror degeneracy `g`, so a weight is proportional
+to `g * exp(-E/RT)`. A chiral conformer, which cannot be superimposed on its own
+mirror image, stands for two wells of equal energy, while a conformer with a
+mirror plane or inversion center is one well. Butane is the textbook case: one
+anti well and two gauche wells. If the mirror partner is already a cluster of its
+own, both take `g = 1`, so the result does not depend on sampling both forms.
+Every conformer of a chiral molecule has `g = 2`, and that common factor cancels.
+Degeneracy is skipped with `--subrmsd-atoms` and can be disabled with
+`--mirror-degeneracy off`. Rotational symmetry numbers are not handled here; they
+belong to the thermochemistry stage.
+
+Weights must use the temperature of the energies. When free-energy frames carry
+a `T` label, that value is adopted if `-T` is not given. An explicit `-T` that
+disagrees, or frames with different `T` values, is an error.
+
+There are two population filters. `--boltzmann-thresh` is a lower limit on one
+conformer's weight, and it depends on how many conformers exist: a flexible
+molecule spreads its population so widely that all weights can fall below the
+limit, which is an error. `--cumulative-population` keeps conformers in energy
+order until they account for the target share, and suits prescreening better.
+Leave a margin when filtering on low-level energies: conformer energies from
+methods such as GFN2 can be wrong by around 2 kcal/mol, while a 5% weight at 373 K
+allows at most 2.2 kcal/mol, so the true minimum is easily lost.
+
 Thresholds have different meanings and should not be tuned as if they were one
 number. `--energy-thresh` is a kcal/mol tolerance against the current cluster
-representative. `--geom-thresh` is the maximum difference between sorted
-distance fingerprints, in Angstrom. `--rmsd-thresh` is a best-fit coordinate
-test after the fingerprint test. `--rot-thresh` compares rotational constants
-and is mainly useful when CREGEN-like rotational filtering is desired. A common
-debugging pattern is: if too many structures merge, lower the geometry
+representative. `--geom-thresh` is the maximum difference between distance
+fingerprints, in Angstrom. `--rmsd-thresh` is a coordinate test that allows for
+atom exchange. `--rot-thresh` compares rotational constants. A common debugging
+pattern in `fast` mode is: if too many structures merge, lower the geometry
 threshold or add RMSD; if too few merge, loosen geometry first, then inspect
 whether the energy threshold is splitting frames that are structurally the
 same.
@@ -110,19 +158,23 @@ sayukiclus isostat \
 
 The PCA and dihedral k-means options are diagnostic. They help describe
 ensemble diversity and torsional families, but they do not replace clustering
-criteria or thermochemistry.
+criteria or thermochemistry. `--kmeans` groups in the full sin/cos feature space
+and is not affected by `--pca-components`.
 
 The report is the best way to audit a filtering decision. The header records
 input/output paths, frame counts, selected energy keys, thresholds, topology
 mode, and optional population filtering. The cluster section lists each
-representative, its source frame, member frames, member energies, Boltzmann
-weight, and optional PCA/dihedral labels. When a final free-energy workflow is
+representative, its source frame, member frames, member energies, mirror
+degeneracy, Boltzmann weight, and optional PCA/dihedral labels. When a final free-energy workflow is
 used, the provenance section also shows which thermochemistry labels were
 observed, helping confirm that `G` rather than a lower-level electronic energy
 was actually used.
 
 Limits: topology filtering is based on inferred bond graphs and covalent
 radii; unusual coordination, stretched bonds, and reactive structures need
-careful `--topology-scale` and `--topology-reference` choices. Boltzmann
-filtering should only be used once the energy model is reliable enough for
-population interpretation.
+careful `--topology-scale` and `--topology-reference` choices. Equivalent atoms
+come from colour refinement, which is lighter than full graph isomorphism and
+ignores stereochemistry, and the permutation-invariant RMSD is a local search
+result, so it is an upper bound on the true minimum. Boltzmann filtering should
+only be used once the energy model is reliable enough for population
+interpretation.

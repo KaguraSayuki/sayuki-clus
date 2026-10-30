@@ -145,7 +145,7 @@ Available project templates:
 | Template | Default output directory | Purpose |
 | --- | --- | --- |
 | `lab-gaussian-orca` | `sayuki-lab-gaussian-orca` | CREST/GFN2-xTB sampling, Gaussian optfreq, ORCA high-level single points, `thermo combine`, and final `isostat`. |
-| `lab-quick` | `sayuki-lab-quick` | CREST/GFN2-xTB sampling and 5% Boltzmann prescreening only; no Gaussian/ORCA stages. |
+| `lab-quick` | `sayuki-lab-quick` | CREST/GFN2-xTB sampling with energy-window and cumulative-population prescreening only; no Gaussian/ORCA stages. |
 
 Write options:
 
@@ -679,30 +679,32 @@ for quick threshold comparisons or script overrides.
 | `-o`, `--output <PATH>` | `cluster.xyz` | Output clustered XYZ. | Use a run-specific name when comparing thresholds. |
 | `--report <PATH>`, `--report-output <PATH>` | none | Write a text report with filters, representatives, members, weights, energy-key provenance, and thermo metadata when present. | Recommended for serious runs and later review. |
 | `--dry-run` | false | Print the planned input, output, report, and filter thresholds without reading or writing XYZ. | Use when checking final-stage scripts. |
-| `--mode <MODE>` | `fast` | Select sorter mode label. Accepted values: `fast`, `cregen`. Current behavior keeps the fast distance-matrix path while enabling CREGEN-like reporting/filter options. | Use `cregen` when documenting CREST/CREGEN-style cleanup. |
-| `--geom-thresh <VALUE>` | `0.1` | Distance-matrix geometry threshold in Angstrom. | Tighten for rigid molecules; loosen when noisy optimizations split duplicates. |
-| `--energy-thresh <VALUE>` | `0.25` | Maximum energy difference in kcal/mol for structures to merge as duplicates. | Increase slightly for noisy semiempirical jobs; keep small for high-level single points. |
+| `--mode <MODE>` | `fast` | Select the duplicate rules. Accepted values: `fast` (the distance fingerprint decides, and RMSD and rotational constants can only tighten it), `cregen` (the RMSD and rotational rules of CREGEN in CREST, including the mirror image). | Use `cregen` when documenting CREST/CREGEN-style cleanup. |
+| `--geom-thresh <VALUE>` | `0.1` | Distance-fingerprint threshold in Angstrom, `fast` mode only. | Tighten for rigid molecules; loosen when noisy optimizations split duplicates. |
+| `--energy-thresh <VALUE>` | `0.25`; `0.05` for `cregen` on electronic energies | Maximum energy difference in kcal/mol for structures to merge as duplicates. | Increase slightly for noisy semiempirical jobs; keep small for high-level single points. |
 | `--energy-window <VALUE>`, `--ewin <VALUE>` | off | Keep only frames within this kcal/mol window from the minimum. | Common CREGEN-like cleanup uses around `6.0`. |
-| `--rmsd-thresh <VALUE>`, `--rmsd-threshold`, `--rmsd` | off | Best-fit RMSD threshold in Angstrom. | Use with flexible molecules where distance fingerprints alone are too permissive. |
-| `--subrmsd-atoms <LIST>`, `--subrmsd` | off | Restrict geometry and RMSD comparison to selected atoms. | Use for surface-bound species, constrained scans, or ignoring labile solvent/protons. |
+| `--rmsd-thresh <VALUE>`, `--rmsd-threshold`, `--rmsd` | off; `0.125` for `cregen` | Permutation-invariant RMSD threshold in Angstrom. Chemically equivalent atoms are matched as well as superimposed, so a methyl rotation is not a new structure. | Use to separate mirror images or when distance fingerprints alone are too permissive. |
+| `--subrmsd-atoms <LIST>`, `--subrmsd` | off | Restrict fingerprint, RMSD, and rotational comparison to selected atoms, and turn off mirror degeneracy. | Use for surface-bound species, constrained scans, or ignoring labile solvent/protons. |
 | `--pca`, `--cluster-analysis` | false | Add distance-fingerprint PCA coordinates to summary/report. | Use for diagnosing ensemble diversity, not for final thermochemistry. |
 | `--pca-components <N>`, `--pccap`, `--pc-cap` | `2` | Number of PCA components to report. | Use `2` for quick plots, `3` when a third coordinate helps separate families. |
 | `--pca-exclude-atoms <LIST>`, `--pcaex`, `--pca-exclude` | off | Exclude atoms from PCA setup. | Ignore counterions, surface atoms, or a fixed scaffold in diagnostic PCA. |
 | `--dihedral-pca <LIST>`, `--dihedral-pca-dihedrals`, `--dihedrals` | off | Add explicit 1-based dihedrals, such as `1-2-3-4,2-3-4-5`, as sin/cos PCA report features. | Diagnose torsional families without changing duplicate filtering. |
-| `--kmeans <N>`, `--k-means`, `--dihedral-kmeans` | off | Group dihedral PCA coordinates into `N` report-only families. | Use after `--dihedral-pca` when a torsional ensemble needs rough labels. |
-| `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | off | Relative rotational-constant threshold. | Add to reduce false duplicates for compact molecules with similar distance fingerprints. |
-| `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | off | Drop clusters with Boltzmann weight below fraction `F`. | Use only after energies are reliable; e.g. `0.001` for tiny populations. |
+| `--kmeans <N>`, `--k-means`, `--dihedral-kmeans` | off | Group the full sin/cos feature space into `N` report-only families, independent of `--pca-components`. | Use after `--dihedral-pca` when a torsional ensemble needs rough labels. |
+| `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | off; `0.01` for `cregen` | Relative rotational-constant threshold. | Add to reduce false duplicates for compact molecules with similar distance fingerprints. |
+| `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | off | Drop clusters with Boltzmann weight below fraction `F`. If the population is so spread out that all weights fall below it, the command fails. | Use only after energies are reliable, e.g. `0.001`; prefer `--cumulative-population` for prescreening. |
+| `--cumulative-population <F>`, `--cum-pop` | off | Keep clusters in energy order until they cover population share `F` (0 to 1). | Use `0.99` with `--energy-window` for prescreening. |
+| `--mirror-degeneracy <on\|off>` | `on` | Count mirror-image conformers that are not clusters of their own in the weights. | Leave on; turn off only to get bare Boltzmann weights. |
 | `--topology-check <MODE>`, `--topology` | `off` | Filter structures whose inferred bond graph differs from the reference. Accepted values: `off`, `filter`. | Use after quantum optimizations that may dissociate or rearrange. |
 | `--topology-scale <VALUE>`, `--bond-scale` | `1.25` | Bond cutoff scale for topology inference. | Increase only when normal bonds are missed; lowering can over-filter. |
-| `--topology-reference <PATH>`, `--reference`, `--origin` | minimum-energy frame | Reference XYZ for topology filtering. Enables topology filtering if it was off. | Use an initial reactant/product geometry when the minimum frame is not the desired topology. |
-| `-T <VALUE>`, `--temperature <VALUE>` | `298.15` | Temperature in K for Boltzmann weights. | Match the experimental or simulation temperature. |
-| `--top <N>` | off | Keep first `N` clusters after energy sorting. | Quickly export a small candidate set for expensive single points. |
-| `--energy-key <KEYS>` | built-in keys | Comment keys used as energy labels, comma or space separated. The default order prefers thermochemistry keys, so `G`/free-energy labels win over `E` when present. | Set `E` explicitly for CREST/xTB stages; use the default or `G` when Gaussian/ORCA thermochemistry is present. |
+| `--topology-reference <PATH>`, `--reference`, `--origin` | bond graph shared by the most frames | Reference XYZ for topology filtering. Enables topology filtering if it was off. | Use an initial reactant/product geometry when the minimum frame is not the desired topology. |
+| `-T <VALUE>`, `--temperature <VALUE>` | `T` of free-energy frames, else `298.15` | Temperature in K for Boltzmann weights. Disagreeing with the `T` of free energies is an error. | Match the experimental or simulation temperature. |
+| `--top <N>` | off | Keep first `N` clusters after energy sorting. Weights are not renormalized. | Quickly export a small candidate set for expensive single points. |
+| `--energy-key <KEYS>` | built-in keys | Comment keys used as energy labels, comma or space separated. The default order prefers thermochemistry keys, so `G`/free-energy labels win over `E` when present. A file mixing free and electronic energies is an error, and an explicit `G` never falls back to `Energy =` or a bare number. | Set `E` explicitly for CREST/xTB stages; use the default or `G` when Gaussian/ORCA thermochemistry is present. |
 | `-q`, `--quiet` | false | Suppress table output. | Use in scripts that only need files and exit codes. |
 
 Recommended scenarios:
 
-- First pass after xTB/CREST: `--mode cregen --energy-window 6.0 --rmsd-thresh 0.25 --report isostat.txt`.
+- First pass after xTB/CREST: `--mode cregen --energy-window 6.0 --cumulative-population 0.99 --rmsd-thresh 0.25 --report isostat.txt`.
 - Fragile reactions or dissociation risk: add `--topology-check filter --topology-reference input.xyz`.
 - Surface or constrained systems: use `--subrmsd-atoms` and possibly `--pca-exclude-atoms` to ignore fixed atoms.
 - Torsional diagnostics: add `--dihedral-pca 1-2-3-4 --kmeans 3 --report isostat.txt`; this is report-only and does not replace CREST's full automatic clustering.

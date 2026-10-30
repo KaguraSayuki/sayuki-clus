@@ -20,7 +20,7 @@ sayukiclus go crest-xtb
 Expected output:
 
 ```text
-outputs/cluster.crest-pop5.xyz
+outputs/cluster.crest-screened.xyz
 ```
 
 Interpretation: this is a reduced, cheaply evaluated ensemble. It is a good
@@ -47,7 +47,7 @@ sayukiclus final
 Expected outputs:
 
 ```text
-outputs/cluster.crest-pop5.xyz
+outputs/cluster.crest-screened.xyz
 outputs/isomers.gaussian-optfreq.xyz
 outputs/isomers.orca-sp-final.xyz
 outputs/isomers.final-free-energy.xyz

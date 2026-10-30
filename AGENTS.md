@@ -263,23 +263,32 @@ or compatibility intent.
   `workflow --config`. Windows batch/PowerShell wrapper generation is not in
   scope while the packaged production target is Linux servers.
 - `sayukiclus isostat`: reads multi-frame `isomers.xyz`, clusters structures
-  using energy plus sorted distance-matrix fingerprints, computes Boltzmann
-  weights, and writes `cluster.xyz`. It also has optional energy-window, RMSD,
-  rotational-constant, Boltzmann-weight, and topology filters for CREGEN-like
-  cleanup and deduplication. `--mode` accepts `fast` and `cregen`; `cregen`
-  currently marks the richer sorting path without changing cluster behavior.
+  using energy plus element-resolved sorted distance fingerprints, computes
+  Boltzmann weights with mirror degeneracy, and writes `cluster.xyz`. Frames are
+  filtered by topology before the energy window, and an empty result is an
+  error. It also has optional energy-window, permutation-invariant RMSD
+  (`src/isostat/permutation.rs`), rotational-constant, Boltzmann-weight,
+  cumulative-population, and topology filters. `--mode fast` makes the
+  fingerprint the gate and lets RMSD and rotational constants only tighten it.
+  `--mode cregen` applies the RMSD and rotational rules and defaults of CREGEN,
+  including the mirror image, and ignores `--geom-thresh`. Weights are computed
+  once and never renormalized, so `--top` and population filters report the same
+  values. Explicit `--energy-key G` never falls back to unlabeled energies, mixed
+  energy kinds are an error, and free energies supply the Boltzmann temperature.
   `--topology-reference <xyz>` can compare candidate structures against an
-  explicit reference/origin structure instead of the minimum-energy input frame.
-  `--subrmsd-atoms <list>` restricts geometry fingerprints and RMSD checks to
-  selected 1-based atoms/ranges for constrained or surface-bound systems.
+  explicit reference/origin structure instead of the bond graph shared by the
+  most frames.
+  `--subrmsd-atoms <list>` restricts geometry fingerprints, RMSD, and rotational
+  constants to selected 1-based atoms/ranges for constrained or surface-bound
+  systems, and disables mirror degeneracy.
   `--report <path>` writes a CREGEN-like text report with filter counts,
   thresholds, cluster representatives, member frame indices, weights,
   energy-key provenance, and thermo metadata when available.
   `--pca` adds distance-fingerprint PCA coordinates and explained variance to
   the summary/report; `--pccap` and `--pcaex` mirror the first CREST-style PCA
   controls. `--dihedral-pca` accepts explicit 1-based dihedrals as sin/cos PCA
-  features, and `--kmeans` adds report-only torsional family labels without
-  changing duplicate filtering.
+  features, and `--kmeans` adds report-only torsional family labels in the full
+  sin/cos space without changing duplicate filtering.
 - `sayukiclus thermo`: currently supports `thermo orca`, `thermo gaussian`,
   `thermo combine`, `thermo import`, `thermo ensemble`, and `shermo` aliases as
   a first independent RRHO/qRRHO thermochemistry subset plus high-level
@@ -565,15 +574,17 @@ Default Molclus-like file names:
 Default isostat parameters:
 
 - mode: `fast`
-- geometry threshold: `0.1 Angstrom`
-- energy threshold: `0.25 kcal/mol`
-- temperature: `298.15 K`
+- geometry threshold: `0.1 Angstrom`, `fast` only
+- energy threshold: `0.25 kcal/mol`; `0.05` for `cregen` on electronic energies
+- temperature: `T` of free-energy frames, else `298.15 K`
 - energy window: disabled
-- RMSD threshold: disabled
-- rotational threshold: disabled
+- RMSD threshold: disabled; `0.125 Angstrom` for `cregen`
+- rotational threshold: disabled; `0.01` for `cregen`
 - Boltzmann threshold: disabled
+- cumulative population: disabled
+- mirror degeneracy: on
 - topology filter: disabled
-- topology reference: disabled
+- topology reference: bond graph shared by the most frames
 
 ## Development Commands
 

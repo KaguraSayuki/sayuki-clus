@@ -24,8 +24,8 @@ sayukiclus go crest-xtb
 
 检查：
 
-- `outputs/cluster.crest-pop5.xyz`
-- `outputs/isostat.crest-pop5.txt`
+- `outputs/cluster.crest-screened.xyz`
+- `outputs/isostat.crest-screened.txt`
 - 阶段失败时看 `.sayukiclus/crest-xtb/` 日志。
 
 适合：
@@ -67,7 +67,7 @@ sayukiclus final
 
 | 阶段 | 为什么存在 | 主要输出 |
 | --- | --- | --- |
-| `crest` | 便宜采样和粗筛构象。 | `outputs/cluster.crest-pop5.xyz` |
+| `crest` | 便宜采样和粗筛构象。 | `outputs/cluster.crest-screened.xyz` |
 | `gaussian-optfreq` | 优化并计算频率校正。 | `outputs/isomers.gaussian-optfreq.xyz` |
 | `orca-final-sp` | 计算更高等级单点能。 | `outputs/isomers.orca-sp-final.xyz` |
 | `final` | ORCA 能量 + Gaussian 校正，再按 `G` 排序。 | `outputs/cluster.final-free-energy.xyz` |

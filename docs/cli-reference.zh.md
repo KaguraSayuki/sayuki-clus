@@ -136,7 +136,7 @@ sayukiclus project init --print
 | Template | 默认输出目录 | 用途 |
 | --- | --- | --- |
 | `lab-gaussian-orca` | `sayuki-lab-gaussian-orca` | CREST/GFN2-xTB 采样、Gaussian optfreq、ORCA 高等级单点、`thermo combine` 和最终 `isostat`。 |
-| `lab-quick` | `sayuki-lab-quick` | 只做 CREST/GFN2-xTB 采样和 5% Boltzmann 粗筛，不进入 Gaussian/ORCA。 |
+| `lab-quick` | `sayuki-lab-quick` | 只做 CREST/GFN2-xTB 采样，按能量窗口和累积布居粗筛，不进入 Gaussian/ORCA。 |
 
 写入选项：
 
@@ -628,31 +628,33 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 | `-o`, `--output <PATH>` | `cluster.xyz` | 输出聚类后的 XYZ。 | 比较不同阈值时使用不同文件名。 |
 | `--report <PATH>`, `--report-output <PATH>` | 无 | 写出筛选统计、代表结构、成员 frame、权重、能量 key provenance；存在 thermo metadata 时也会记录来源。 | 正式任务建议总是开启。 |
 | `--dry-run` | false | 只打印输入、输出、报告和筛选阈值计划，不读取或写入 XYZ。 | 检查最终阶段脚本时使用。 |
-| `--mode <MODE>` | `fast` | 选择 sorter 模式标签；可选值：`fast`、`cregen`。目前仍保留快速距离矩阵路径，同时支持 CREGEN-like 过滤和报告。 | 想按 CREST/CREGEN 风格记录后处理时用 `cregen`。 |
-| `--geom-thresh <VALUE>` | `0.1` | 距离矩阵几何阈值，单位 Angstrom。 | 刚性分子可收紧；优化噪声大时可略放宽。 |
-| `--energy-thresh <VALUE>` | `0.25` | 合并重复结构时允许的能量差，单位 kcal/mol。 | 半经验噪声大可略增；高精度单点后保持较小。 |
+| `--mode <MODE>` | `fast` | 选择重复判据；可选值：`fast`（距离指纹把关，RMSD 和转动常数只能进一步收紧）、`cregen`（CREST CREGEN 的 RMSD 与转动常数判据，含镜像比较）。 | 大型系综去重用 `fast`；想用 CREGEN 判据和默认阈值时用 `cregen`。 |
+| `--geom-thresh <VALUE>` | `0.1` | 距离指纹阈值，单位 Angstrom，只用于 `fast` 模式。 | 刚性分子可收紧；优化噪声大时可略放宽。 |
+| `--energy-thresh <VALUE>` | `0.25`；`cregen` 处理电子能时为 `0.05` | 合并重复结构时允许的能量差，单位 kcal/mol。 | 半经验噪声大可略增；高精度单点后保持较小。 |
 | `--energy-window <VALUE>`, `--ewin` | 关闭 | 只保留相对最低能在该 kcal/mol 窗口内的结构。 | CREGEN-like 常用 `6.0` 左右先清低贡献结构。 |
-| `--rmsd-thresh <VALUE>`, `--rmsd-threshold`, `--rmsd` | 关闭 | 最佳叠合 RMSD 阈值，单位 Angstrom。 | 柔性分子只靠距离指纹不够时启用。 |
-| `--subrmsd-atoms <LIST>`, `--subrmsd` | 关闭 | 只用选定原子做几何/RMSD 比较。 | 表面体系、约束扫描、想忽略溶剂/质子时使用。 |
+| `--rmsd-thresh <VALUE>`, `--rmsd-threshold`, `--rmsd` | 关闭；`cregen` 为 `0.125` | 置换不变 RMSD 阈值，单位 Angstrom：除最佳叠合外还匹配化学等价原子，所以甲基转动不算不同结构。 | 需要区分镜像，或距离指纹不够时启用。 |
+| `--subrmsd-atoms <LIST>`, `--subrmsd` | 关闭 | 只用选定原子做指纹、RMSD 和转动常数比较，并关闭镜像简并度。 | 表面体系、约束扫描、想忽略溶剂/质子时使用。 |
 | `--pca`, `--cluster-analysis` | false | 在 summary/report 中加入距离指纹 PCA 坐标。 | 用于诊断构象多样性，不建议作为最终热化学依据。 |
 | `--pca-components <N>`, `--pccap`, `--pc-cap` | `2` | 输出 PCA 主成分数量。 | 快速画图用 `2`；族群分离不清可用 `3`。 |
 | `--pca-exclude-atoms <LIST>`, `--pcaex`, `--pca-exclude` | 关闭 | PCA 构建时排除指定原子。 | 忽略 counterion、表面原子或固定骨架。 |
 | `--dihedral-pca <LIST>`, `--dihedral-pca-dihedrals`, `--dihedrals` | 关闭 | 用显式 1-based 二面角（如 `1-2-3-4,2-3-4-5`）构建 sin/cos PCA 报告特征。 | 诊断扭转构象族群，不改变去重筛选。 |
-| `--kmeans <N>`, `--k-means`, `--dihedral-kmeans` | 关闭 | 将二面角 PCA 坐标分成 `N` 个仅用于报告的 k-means 组。 | 配合 `--dihedral-pca` 给扭转 ensemble 粗略贴标签。 |
-| `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | 关闭 | 相对转动常数阈值。 | 距离指纹相近但形状不同的小分子可加这一项。 |
-| `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | 关闭 | 删除 Boltzmann 权重小于 `F` 的 cluster。 | 只有能量可靠后再用，例如 `0.001`。 |
+| `--kmeans <N>`, `--k-means`, `--dihedral-kmeans` | 关闭 | 在完整 sin/cos 特征空间中分成 `N` 个仅用于报告的 k-means 组，不受 `--pca-components` 影响。 | 配合 `--dihedral-pca` 给扭转 ensemble 粗略贴标签。 |
+| `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | 关闭；`cregen` 为 `0.01` | 相对转动常数阈值。 | 距离指纹相近但形状不同的小分子可加这一项。 |
+| `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | 关闭 | 删除 Boltzmann 权重小于 `F` 的 cluster。权重分散时可能全部低于阈值，此时报错。 | 只有能量可靠后再用，例如 `0.001`；粗筛优先用 `--cumulative-population`。 |
+| `--cumulative-population <F>`, `--cum-pop` | 关闭 | 按能量从低到高保留 cluster，直到累计布居达到 `F`（0 到 1）。 | 粗筛用 `0.99` 并配合 `--energy-window`。 |
+| `--mirror-degeneracy <on\|off>` | `on` | 权重是否计入未单独成簇的镜像构象。 | 一般保持开启；只有需要裸 Boltzmann 权重时才关闭。 |
 | `--topology-check <MODE>`, `--topology` | `off` | 按推断键连通关系过滤拓扑变化结构；可选值：`off`、`filter`。 | 量化优化可能断键、重排、解离时使用。 |
 | `--topology-scale <VALUE>`, `--bond-scale` | `1.25` | 推断成键时的半径放大因子。 | 正常键被漏判时略增；过小会误删结构。 |
-| `--topology-reference <PATH>`, `--reference`, `--origin` | 最低能 frame | 用外部 XYZ 作为拓扑参考；若 topology 关闭则自动启用。 | 最低能结构不是目标拓扑时，用初始反应物/产物作参考。 |
-| `-T <VALUE>`, `--temperature <VALUE>` | `298.15` | Boltzmann 权重温度，单位 K。 | 与实验或模拟温度一致。 |
-| `--top <N>` | 关闭 | 能量排序后只保留前 `N` 个 cluster。 | 给昂贵单点快速导出少量候选。 |
-| `--energy-key <KEYS>` | 内置 key | XYZ comment 中用于识别能量的 key，逗号或空格分隔；默认热化学 key 优先，`G`/free-energy 存在时会先于 `E`。 | CREST/xTB 阶段显式用 `E`；Gaussian/ORCA 有热化学数据时用默认或 `G`。 |
+| `--topology-reference <PATH>`, `--reference`, `--origin` | 帧数最多的键连图 | 用外部 XYZ 作为拓扑参考；若 topology 关闭则自动启用。 | 知道目标结构时优先显式给出，例如初始反应物。 |
+| `-T <VALUE>`, `--temperature <VALUE>` | 自由能帧的 `T`，否则 `298.15` | Boltzmann 权重温度，单位 K。与自由能的 `T` 不一致时报错。 | 与实验或模拟温度一致。 |
+| `--top <N>` | 关闭 | 能量排序后只保留前 `N` 个 cluster；权重不重新归一化。 | 给昂贵单点快速导出少量候选。 |
+| `--energy-key <KEYS>` | 内置 key | XYZ comment 中用于识别能量的 key，逗号或空格分隔；默认热化学 key 优先，`G`/free-energy 存在时会先于 `E`。同一文件混有自由能和电子能时报错；显式 `G` 不会回退到 `Energy =` 或纯数字注释。 | CREST/xTB 阶段显式用 `E`；Gaussian/ORCA 有热化学数据时用默认或 `G`。 |
 | `-q`, `--quiet` | false | 不打印表格。 | 批处理脚本只关心文件和退出码时使用。 |
 
 推荐组合：
 
-- xTB/CREST 后第一轮：`--mode cregen --energy-window 6.0 --rmsd-thresh 0.25 --report isostat.txt`。
-- 担心断键或异构化：加 `--topology-check filter --topology-reference input.xyz`。
+- xTB/CREST 后第一轮：`--mode cregen --energy-window 6.0 --cumulative-population 0.99 --rmsd-thresh 0.25 --report isostat.txt`。
+- 担心断键或异构化：加 `--topology-reference input.xyz`。
 - 表面/约束体系：用 `--subrmsd-atoms`，必要时再用 `--pca-exclude-atoms`。
 - 扭转族群诊断：加 `--dihedral-pca 1-2-3-4 --kmeans 3 --report isostat.txt`；这只是报告辅助，不替代 CREST 的完整自动聚类。
 - 高级别单点排序：阈值保持较紧；不要过早用 Boltzmann 权重删结构。

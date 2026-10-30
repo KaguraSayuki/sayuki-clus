@@ -288,8 +288,9 @@ conformer generation scripts.
 Implemented highlights:
 
 - multi-frame XYZ read/write with energy, charge, and spin parsing
-- CREGEN-like filters: energy window, RMSD, rotational constants, topology,
-  Boltzmann weights, atom-subset RMSD, distance/dihedral PCA report aids, and
+- CREGEN-like filters: energy window, permutation-invariant RMSD, rotational
+  constants, topology, Boltzmann weights with mirror degeneracy, cumulative
+  population screening, atom-subset RMSD, distance/dihedral PCA report aids, and
   text reports
 - directory-independent frame runner with parallel jobs, resume, manifests,
   inspection, config files, dry runs, and command placeholders
