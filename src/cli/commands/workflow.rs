@@ -793,8 +793,10 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                 )?
             }
             "--symmetry" | "--symmetry-number" => {
-                thermo_options.symmetry_number =
-                    parse_usize(&parse_value(args, &mut index, "--symmetry")?, "--symmetry")?
+                thermo_options.symmetry_number = Some(parse_usize(
+                    &parse_value(args, &mut index, "--symmetry")?,
+                    "--symmetry",
+                )?)
             }
             "--top" => {
                 iso_options.top = Some(parse_usize(

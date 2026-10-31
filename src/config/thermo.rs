@@ -90,7 +90,7 @@ impl SayukiConfig {
             options.qrrho_alpha = value;
         }
         if let Some(value) = self.usize("thermo", &["symmetry", "symmetry_number", "sigma"])? {
-            options.symmetry_number = value;
+            options.symmetry_number = Some(value);
         }
         if let Some(value) = self.bool("thermo", &["dry_run", "dry-run"])? {
             options.dry_run = value;

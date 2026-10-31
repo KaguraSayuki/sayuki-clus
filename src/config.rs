@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(thermo.frequency_floor_cm, 25.0);
         assert_eq!(thermo.qrrho_cutoff_cm, 120.0);
         assert_eq!(thermo.qrrho_alpha, 4.0);
-        assert_eq!(thermo.symmetry_number, 2);
+        assert_eq!(thermo.symmetry_number, Some(2));
         assert!(thermo.dry_run);
 
         let mut combine = ThermoCombineOptions::default();

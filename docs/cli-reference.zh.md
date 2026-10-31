@@ -765,7 +765,7 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--freq-floor <CM-1>` | `0` | 对低于阈值的正频率抬高后再计算振动项。 | Truhlar-style floor；使用 qRRHO 插值时通常保持 `0`。 |
 | `--qrrho-cutoff <CM-1>` | `100` | qRRHO 低频熵插值阻尼阈值。 | 仅 `--thermo-model qrrho` 使用。 |
 | `--qrrho-alpha <VALUE>` | `4` | qRRHO 阻尼指数。 | 除非复现实验协议，否则保持默认。 |
-| `--symmetry <N>` | `1` | 转动对称数。 | 对称分子需要手动设置。 |
+| `--symmetry <N>` | 读取每帧日志，读不到时为 `1` | 转动对称数。 | 设置后所有帧使用同一个值；`1` 表示忽略日志。取值和来源写入 `symmetry_number=` 与 `symmetry_source=`（`log`、`config` 或 `default`）。日志反映的是实际计算的几何，所以带微小数值不对称的 CREST 结构会保持 `1`，需要时请手动设置。 |
 | `--dry-run` | false | 只打印计划写入，不读取输入 XYZ/频率日志或生成输出。 | 检查阶段路径和输出标签。 |
 | `-q`, `--quiet` | false | 不打印每个 frame。 | 批处理脚本。 |
 

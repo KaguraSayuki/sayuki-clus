@@ -303,8 +303,10 @@ pub(crate) fn parse_thermo_args(args: &[String]) -> Result<(ThermoCommand, bool)
                 )?
             }
             "--symmetry" | "--symmetry-number" => {
-                options.symmetry_number =
-                    parse_usize(&parse_value(args, &mut index, "--symmetry")?, "--symmetry")?
+                options.symmetry_number = Some(parse_usize(
+                    &parse_value(args, &mut index, "--symmetry")?,
+                    "--symmetry",
+                )?)
             }
             "--dry-run" => options.dry_run = true,
             "-q" | "--quiet" => quiet = true,

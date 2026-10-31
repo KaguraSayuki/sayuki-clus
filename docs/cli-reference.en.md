@@ -830,7 +830,7 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--freq-floor <CM-1>` | `0` | Raise positive frequencies below this value before vibrational terms. | Truhlar-style floor; usually leave at `0` when using qRRHO interpolation. |
 | `--qrrho-cutoff <CM-1>` | `100` | qRRHO damping cutoff for low-frequency entropy interpolation. | Used only by `--thermo-model qrrho`. |
 | `--qrrho-alpha <VALUE>` | `4` | qRRHO damping exponent. | Keep the default unless matching a published protocol. |
-| `--symmetry <N>` | `1` | Rotational symmetry number. | Set manually for symmetric molecules. |
+| `--symmetry <N>` | read from each frame's log, else `1` | Rotational symmetry number. | Set it to hold one value for every frame; `1` ignores the log. The value and its source are written as `symmetry_number=` and `symmetry_source=` (`log`, `config`, or `default`). A log reports the geometry as computed, so a CREST structure with slight numerical asymmetry stays at `1` until you set it. |
 | `--dry-run` | false | Print the planned write without reading input XYZ/frequency logs or creating output. | Check stage paths and output labels. |
 | `-q`, `--quiet` | false | Suppress per-frame output. | Use in scripts. |
 
