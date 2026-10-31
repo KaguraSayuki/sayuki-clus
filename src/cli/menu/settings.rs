@@ -1,8 +1,8 @@
-use super::ui::{Lang, Ui};
 use sayuki_clus::config::edit::{
     replace_in_file, set_config_value, set_first_config_value, ConfigScalar,
 };
 use sayuki_clus::config::SayukiConfig;
+use sayuki_clus::doctor::{module_system_present, prelude_module_lines, stage_program_ready};
 use sayuki_clus::project::ProjectDefinition;
 use sayuki_clus::run::{parse_run_scheduler, RunScheduler};
 use sayuki_clus::text_file::read_user_text;
@@ -28,6 +28,7 @@ pub(super) struct ProjectFiles {
     pub(super) crest: Option<StageFile>,
     pub(super) gaussian: Option<StageFile>,
     pub(super) orca: Option<StageFile>,
+    pub(super) combine: Option<PathBuf>,
     pub(super) crest_toml: Option<PathBuf>,
     pub(super) gaussian_template: Option<PathBuf>,
     pub(super) orca_template: Option<PathBuf>,
@@ -43,6 +44,9 @@ impl ProjectFiles {
             ..Self::default()
         };
         for stage in &project.stages {
+            if stage.command == "thermo combine" {
+                files.combine = Some(stage.config_path.clone());
+            }
             if stage.command != "workflow" {
                 continue;
             }
@@ -88,8 +92,7 @@ impl ProjectFiles {
 // short table of solvents all three share. `dichloromethane` is the spelling the
 // project's CREST template was validated with.
 pub(super) struct Solvent {
-    zh: &'static str,
-    en: &'static str,
+    pub(super) name: &'static str,
     gaussian: &'static str,
     orca: &'static str,
     crest: &'static str,
@@ -97,71 +100,54 @@ pub(super) struct Solvent {
 
 pub(super) const SOLVENTS: &[Solvent] = &[
     Solvent {
-        zh: "二氯甲烷",
-        en: "Dichloromethane",
+        name: "Dichloromethane",
         gaussian: "Dichloromethane",
         orca: "CH2Cl2",
         crest: "dichloromethane",
     },
     Solvent {
-        zh: "水",
-        en: "Water",
+        name: "Water",
         gaussian: "Water",
         orca: "water",
         crest: "water",
     },
     Solvent {
-        zh: "甲醇",
-        en: "Methanol",
+        name: "Methanol",
         gaussian: "Methanol",
         orca: "methanol",
         crest: "methanol",
     },
     Solvent {
-        zh: "乙腈",
-        en: "Acetonitrile",
+        name: "Acetonitrile",
         gaussian: "Acetonitrile",
         orca: "acetonitrile",
         crest: "acetonitrile",
     },
     Solvent {
-        zh: "氯仿",
-        en: "Chloroform",
+        name: "Chloroform",
         gaussian: "Chloroform",
         orca: "chloroform",
         crest: "chcl3",
     },
     Solvent {
-        zh: "甲苯",
-        en: "Toluene",
+        name: "Toluene",
         gaussian: "Toluene",
         orca: "toluene",
         crest: "toluene",
     },
     Solvent {
-        zh: "四氢呋喃",
-        en: "Tetrahydrofuran",
+        name: "Tetrahydrofuran",
         gaussian: "TetraHydroFuran",
         orca: "THF",
         crest: "thf",
     },
     Solvent {
-        zh: "二甲基亚砜",
-        en: "DMSO",
+        name: "DMSO",
         gaussian: "DiMethylSulfoxide",
         orca: "DMSO",
         crest: "dmso",
     },
 ];
-
-impl Solvent {
-    pub(super) fn label(&self, lang: Lang) -> &'static str {
-        match lang {
-            Lang::Zh => self.zh,
-            Lang::En => self.en,
-        }
-    }
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct ClusterSettings {
@@ -177,8 +163,8 @@ pub(super) struct ClusterSettings {
 }
 
 impl ClusterSettings {
-    // Starting values are the generated project's own, so pressing Enter through
-    // the questions leaves a project equal to what `sayukiclus new` writes.
+    // Starting values are the generated project's own, except where they would stop
+    // a job on this machine; see `starting_load`.
     pub(super) fn starting_values() -> Self {
         Self {
             scheduler: detect_scheduler(),
@@ -187,22 +173,43 @@ impl ClusterSettings {
             cores: 24,
             memory_gb: 240,
             walltime: "48:00:00".to_string(),
-            gaussian_load: "module load gaussian".to_string(),
-            orca_load: "module load orca".to_string(),
-            crest_load: "module load crest".to_string(),
+            gaussian_load: starting_load("g16", "gaussian"),
+            orca_load: starting_load("orca", "orca"),
+            crest_load: starting_load("crest", "crest"),
         }
     }
 
-    pub(super) fn summary(&self, ui: &Ui) -> String {
+    // A saved profile or a job script can carry `module` lines from another machine.
+    // On one with no module system those lines would end every job at once.
+    pub(super) fn drop_unusable_loads(&mut self) {
+        if module_system_present() {
+            return;
+        }
+        for load in [
+            &mut self.gaussian_load,
+            &mut self.orca_load,
+            &mut self.crest_load,
+        ] {
+            let dead = prelude_module_lines(load)
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>();
+            *load = load
+                .lines()
+                .filter(|line| !dead.iter().any(|item| item == line.trim()))
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+    }
+
+    pub(super) fn summary(&self) -> String {
         match self.scheduler {
-            RunScheduler::Local => ui.t("在这台机器上运行", "runs on this machine").to_string(),
+            RunScheduler::Local => "runs on this machine".to_string(),
             scheduler => format!(
-                "{} {} {}, {} {}, {} GB, {}",
+                "{} queue {}, {} cores, {} GB, {}",
                 scheduler.as_str(),
-                ui.t("队列", "queue"),
-                display_or_none(ui, &self.queue),
+                display_or_none(&self.queue),
                 self.cores,
-                ui.t("核", "cores"),
                 self.memory_gb,
                 self.walltime
             ),
@@ -210,9 +217,19 @@ impl ClusterSettings {
     }
 }
 
-pub(super) fn display_or_none<'a>(ui: &'a Ui, value: &'a str) -> &'a str {
+// A `module load` guess only helps where modules exist and the program is not
+// already there. Anywhere else it is a line that stops the job.
+fn starting_load(program: &str, module: &str) -> String {
+    if !stage_program_ready(program) && module_system_present() {
+        format!("module load {}", module)
+    } else {
+        String::new()
+    }
+}
+
+pub(super) fn display_or_none(value: &str) -> &str {
     if value.is_empty() {
-        ui.t("（未设置）", "(not set)")
+        "(not set)"
     } else {
         value
     }
@@ -233,10 +250,59 @@ fn detect_scheduler() -> RunScheduler {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct GaussianLevel {
+    pub(super) method: String,
+    pub(super) basis: String,
+    // The value of EmpiricalDispersion=, empty when the route has none.
+    pub(super) dispersion: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct OrcaLevel {
+    pub(super) method: String,
+    // Empty for a composite method such as r2SCAN-3c.
+    pub(super) basis: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct Sampling {
+    pub(super) temperature: String,
+    // The value of CREST's -mdlen, or None to let CREST choose.
+    pub(super) length: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct ChemistrySettings {
     pub(super) charge: i64,
     pub(super) multiplicity: i64,
     pub(super) solvent: String,
+    pub(super) gaussian: Option<GaussianLevel>,
+    pub(super) orca: Option<OrcaLevel>,
+    pub(super) sampling: Option<Sampling>,
+}
+
+impl GaussianLevel {
+    pub(super) fn label(&self) -> String {
+        format!("{}/{}", self.method_with_dispersion(), self.basis)
+    }
+
+    fn method_with_dispersion(&self) -> String {
+        if self.dispersion.is_empty() {
+            self.method.clone()
+        } else {
+            format!("{}-{}", self.method, self.dispersion)
+        }
+    }
+}
+
+impl OrcaLevel {
+    pub(super) fn label(&self) -> String {
+        if self.basis.is_empty() {
+            self.method.clone()
+        } else {
+            format!("{}/{}", self.method, self.basis)
+        }
+    }
 }
 
 fn file_text(path: Option<&PathBuf>) -> String {
@@ -253,8 +319,84 @@ fn captured(text: &str, pattern: &str) -> Option<String> {
         .map(|item| item.as_str().to_string())
 }
 
-pub(super) fn load_chemistry(files: &ProjectFiles, lang: Lang) -> Result<ChemistrySettings> {
+const GAUSSIAN_ROUTE: &str = r"(?im)^#\S*\s+(\S+)/(\S+)";
+const GAUSSIAN_DISPERSION: &str = r"(?i)EmpiricalDispersion=([A-Za-z0-9]+)";
+const ORCA_KEYWORD_LINE: &str = r"(?m)^!\s*(.*)$";
+
+// ORCA's first keywords can be a method and basis or a composite method alone, so
+// the second word counts as a basis unless it is a keyword of the standard template
+// family. A template with neither shape shows no level rather than a wrong one.
+const ORCA_NON_BASIS_KEYWORDS: &[&str] = &[
+    "tightscf",
+    "verytightscf",
+    "normalscf",
+    "xyzfile",
+    "opt",
+    "tightopt",
+    "freq",
+    "numfreq",
+    "sp",
+    "rijcosx",
+    "rij",
+    "rijk",
+    "d3bj",
+    "d4",
+    "slowconv",
+    "kdiis",
+];
+
+fn read_gaussian_level(text: &str) -> Option<GaussianLevel> {
+    let pattern = regex::Regex::new(GAUSSIAN_ROUTE).ok()?;
+    let caps = pattern.captures(text)?;
+    Some(GaussianLevel {
+        method: caps[1].to_string(),
+        basis: caps[2].to_string(),
+        dispersion: captured(text, GAUSSIAN_DISPERSION).unwrap_or_default(),
+    })
+}
+
+fn read_orca_level(text: &str) -> Option<OrcaLevel> {
+    let line = captured(text, ORCA_KEYWORD_LINE)?;
+    let mut words = line.split_whitespace();
+    let method = words.next()?.to_string();
+    let basis = words
+        .next()
+        .filter(|word| !ORCA_NON_BASIS_KEYWORDS.contains(&word.to_ascii_lowercase().as_str()))
+        .unwrap_or_default()
+        .to_string();
+    Some(OrcaLevel { method, basis })
+}
+
+// -mdlen and its short form -len are the only length flags CREST has, and everything
+// else in `args` belongs to the user.
+fn crest_length_in(args: &str) -> Option<String> {
+    let words = args.split_whitespace().collect::<Vec<_>>();
+    words
+        .windows(2)
+        .find(|pair| matches!(pair[0], "-mdlen" | "-len"))
+        .map(|pair| pair[1].to_string())
+}
+
+fn with_crest_length(args: &str, length: Option<&str>) -> String {
+    let mut kept = Vec::new();
+    let mut words = args.split_whitespace();
+    while let Some(word) = words.next() {
+        if matches!(word, "-mdlen" | "-len") {
+            words.next();
+        } else {
+            kept.push(word);
+        }
+    }
+    if let Some(length) = length {
+        kept.extend(["-mdlen", length]);
+    }
+    kept.join(" ")
+}
+
+pub(super) fn load_chemistry(files: &ProjectFiles) -> Result<ChemistrySettings> {
     let crest_toml = file_text(files.crest_toml.as_ref());
+    let gaussian_text = file_text(files.gaussian_template.as_ref());
+    let orca_text = file_text(files.orca_template.as_ref());
     let mut charge = None;
     let mut multiplicity = None;
     for stage in [&files.gaussian, &files.orca].into_iter().flatten() {
@@ -277,17 +419,213 @@ pub(super) fn load_chemistry(files: &ProjectFiles, lang: Lang) -> Result<Chemist
                 .map(|uhf| uhf + 1)
         })
         .unwrap_or(1);
-    let raw = captured(&crest_toml, r#"(?m)^\s*alpb\s*=\s*"([^"]*)""#).unwrap_or_default();
-    let solvent = SOLVENTS
-        .iter()
-        .find(|item| item.crest.eq_ignore_ascii_case(&raw))
-        .map(|item| item.label(lang).to_string())
-        .unwrap_or(raw);
+    // A project started from existing structures has no CREST input to read.
+    let crest_solvent = captured(&crest_toml, r#"(?m)^\s*alpb\s*=\s*"([^"]*)""#);
+    let gaussian_solvent = captured(&gaussian_text, GAUSSIAN_SOLVENT);
+    let solvent = crest_solvent
+        .as_deref()
+        .and_then(|raw| {
+            SOLVENTS
+                .iter()
+                .find(|item| item.crest.eq_ignore_ascii_case(raw))
+        })
+        .or_else(|| {
+            let raw = gaussian_solvent.as_deref()?;
+            SOLVENTS
+                .iter()
+                .find(|item| item.gaussian.eq_ignore_ascii_case(raw))
+        })
+        .map(|item| item.name.to_string())
+        .or(crest_solvent)
+        .or(gaussian_solvent)
+        .unwrap_or_default();
+    let sampling = match &files.crest {
+        Some(stage) => captured(&crest_toml, CREST_TEMPERATURE).map(|temperature| {
+            let args = SayukiConfig::load(&stage.config)
+                .ok()
+                .and_then(|config| config.get_string_value("crest", &["args"]).ok().flatten())
+                .unwrap_or_default();
+            Sampling {
+                temperature,
+                length: crest_length_in(&args),
+            }
+        }),
+        None => None,
+    };
     Ok(ChemistrySettings {
         charge,
         multiplicity,
         solvent,
+        gaussian: read_gaussian_level(&gaussian_text),
+        orca: read_orca_level(&orca_text),
+        sampling,
     })
+}
+
+const GAUSSIAN_SOLVENT: &str = r"(?i)Solvent=([A-Za-z0-9-]+)";
+const ORCA_SOLVENT: &str = r#"(?i)SMDsolvent\s+"([^"]*)""#;
+const CREST_TEMPERATURE: &str = r"(?m)^\s*temp\s*=\s*([0-9.]+)";
+
+// Records of what was computed live beside the templates that decide it: labels that
+// end up in every final XYZ comment, and stage summaries. They are rebuilt from the
+// templates rather than edited, so no change can leave them out of step.
+fn refresh_descriptions(files: &ProjectFiles) -> Result<()> {
+    let gaussian_text = file_text(files.gaussian_template.as_ref());
+    let orca_text = file_text(files.orca_template.as_ref());
+    let gaussian = read_gaussian_level(&gaussian_text);
+    let orca = read_orca_level(&orca_text);
+    if let (Some(path), Some(level)) = (&files.combine, &orca) {
+        let solvent = captured(&orca_text, ORCA_SOLVENT)
+            .map(|name| format!("/SMD-{}", name))
+            .unwrap_or_default();
+        let label = format!("E_ORCA({}{})", level.label(), solvent);
+        set_config_value(
+            path,
+            "thermo",
+            &["sp_method_label"],
+            "sp_method_label",
+            ConfigScalar::Text(&label),
+        )?;
+    }
+    if let (Some(path), Some(level)) = (&files.combine, &gaussian) {
+        let solvent = captured(&gaussian_text, GAUSSIAN_SOLVENT)
+            .map(|name| format!("/IEFPCM-{}", name))
+            .unwrap_or_default();
+        let label = format!("Gcorr_Gaussian({}{})", level.label(), solvent);
+        set_config_value(
+            path,
+            "thermo",
+            &["correction_method_label"],
+            "correction_method_label",
+            ConfigScalar::Text(&label),
+        )?;
+    }
+    let mut summaries = Vec::new();
+    if let (Some(stage), Some(level)) = (&files.gaussian, &gaussian) {
+        summaries.push((
+            stage,
+            format!("Gaussian {} optfreq for selected conformers", level.label()),
+        ));
+    }
+    if let (Some(stage), Some(level)) = (&files.orca, &orca) {
+        summaries.push((stage, format!("ORCA {} single points", level.label())));
+    }
+    if let (Some(stage), Some(temperature)) = (
+        &files.crest,
+        captured(&file_text(files.crest_toml.as_ref()), CREST_TEMPERATURE),
+    ) {
+        summaries.push((
+            stage,
+            format!(
+                "CREST/GFN2-xTB sampling at {} K and population cleanup",
+                temperature
+            ),
+        ));
+    }
+    for (stage, summary) in summaries {
+        set_config_value(
+            &files.project,
+            &format!("stage.{}", stage.stage),
+            &["summary"],
+            "summary",
+            ConfigScalar::Text(&summary),
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn write_gaussian_level(files: &ProjectFiles, level: &GaussianLevel) -> Result<()> {
+    let Some(path) = &files.gaussian_template else {
+        return Ok(());
+    };
+    replace_in_file(
+        path,
+        r"(?im)^(#\S*\s+)\S+/\S+",
+        &format!("${{1}}{}/{}", literal(&level.method), literal(&level.basis)),
+    )?;
+    replace_in_file(path, r"(?i)[ \t]*EmpiricalDispersion=[A-Za-z0-9]+", "")?;
+    if !level.dispersion.is_empty() {
+        replace_in_file(
+            path,
+            r"(?im)^(#\S*\s+\S+/\S+)",
+            &format!("${{1}} EmpiricalDispersion={}", literal(&level.dispersion)),
+        )?;
+    }
+    // The title goes into every Gaussian log, where a stale method misleads.
+    replace_in_file(
+        path,
+        r"(?m)^SayukiClus \S+ optfreq",
+        &format!(
+            "SayukiClus {} optfreq",
+            literal(&level.method_with_dispersion())
+        ),
+    )?;
+    refresh_descriptions(files)
+}
+
+pub(super) fn write_orca_level(files: &ProjectFiles, level: &OrcaLevel) -> Result<()> {
+    let Some(path) = &files.orca_template else {
+        return Ok(());
+    };
+    let Some(old) = read_orca_level(&file_text(Some(path))) else {
+        return Ok(());
+    };
+    let pattern = if old.basis.is_empty() {
+        format!(r"(?m)^(!\s*){}", regex::escape(&old.method))
+    } else {
+        format!(
+            r"(?m)^(!\s*){}\s+{}",
+            regex::escape(&old.method),
+            regex::escape(&old.basis)
+        )
+    };
+    let words = if level.basis.is_empty() {
+        literal(&level.method)
+    } else {
+        format!("{} {}", literal(&level.method), literal(&level.basis))
+    };
+    replace_in_file(path, &pattern, &format!("${{1}}{}", words))?;
+    refresh_descriptions(files)
+}
+
+pub(super) fn write_sampling_temperature(files: &ProjectFiles, kelvin: f64) -> Result<()> {
+    let (Some(stage), Some(path)) = (&files.crest, &files.crest_toml) else {
+        return Ok(());
+    };
+    // The cleanup after sampling weighs conformers at the temperature they were
+    // sampled at, so the two values move together.
+    replace_in_file(
+        path,
+        r"(?m)^(\s*temp\s*=\s*)[0-9.]+",
+        &format!("${{1}}{}", kelvin),
+    )?;
+    replace_in_file(
+        &stage.config,
+        r"(?m)^(temperature\s*=\s*)[0-9.]+",
+        &format!("${{1}}{}", kelvin),
+    )?;
+    refresh_descriptions(files)
+}
+
+pub(super) fn write_sampling_length(files: &ProjectFiles, length: Option<&str>) -> Result<()> {
+    let Some(stage) = &files.crest else {
+        return Ok(());
+    };
+    let args = SayukiConfig::load(&stage.config)?
+        .get_string_value("crest", &["args"])?
+        .unwrap_or_default();
+    set_config_value(
+        &stage.config,
+        "crest",
+        &["args"],
+        "args",
+        ConfigScalar::Text(&with_crest_length(&args, length)),
+    )
+}
+
+// `$` starts a group reference in a regex replacement.
+fn literal(text: &str) -> String {
+    text.replace('$', "$$")
 }
 
 pub(super) fn load_cluster(files: &ProjectFiles) -> Result<ClusterSettings> {
@@ -392,7 +730,7 @@ pub(super) fn write_solvent(files: &ProjectFiles, solvent: &Solvent) -> Result<V
         replace_in_file(
             path,
             r"(?m)^(SayukiClus .* IEFPCM) \S+$",
-            &format!("${{1}} {}", solvent.en),
+            &format!("${{1}} {}", solvent.name),
         )?;
     }
     if let Some(path) = &files.orca_template {
@@ -404,6 +742,7 @@ pub(super) fn write_solvent(files: &ProjectFiles, solvent: &Solvent) -> Result<V
             unchanged.push(path.clone());
         }
     }
+    refresh_descriptions(files)?;
     Ok(unchanged)
 }
 
@@ -531,6 +870,41 @@ pub(super) fn write_cluster(files: &ProjectFiles, cluster: &ClusterSettings) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crest_length_only_touches_its_own_flag() {
+        assert_eq!(
+            crest_length_in("-mdlen 10000 --noreftopo"),
+            Some("10000".to_string())
+        );
+        assert_eq!(crest_length_in("-len x0.5"), Some("x0.5".to_string()));
+        assert_eq!(crest_length_in("--noreftopo"), None);
+        assert_eq!(
+            with_crest_length("-mdlen 10000 --noreftopo", None),
+            "--noreftopo"
+        );
+        assert_eq!(
+            with_crest_length("--noreftopo -len 5", Some("20")),
+            "--noreftopo -mdlen 20"
+        );
+    }
+
+    #[test]
+    fn orca_levels_read_composite_methods() {
+        let plain = read_orca_level("! wB97M-V def2-TZVPP TightSCF XYZFILE\n").unwrap();
+        assert_eq!(plain.label(), "wB97M-V/def2-TZVPP");
+        let composite = read_orca_level("! r2SCAN-3c TightSCF\n").unwrap();
+        assert_eq!(composite.label(), "r2SCAN-3c");
+    }
+
+    #[test]
+    fn gaussian_levels_read_the_route_line() {
+        let level = read_gaussian_level(
+            "%Mem=1GB\n#P PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Opt Freq\n",
+        )
+        .unwrap();
+        assert_eq!(level.label(), "PBE1PBE-GD3BJ/6-31G(d,p)");
+    }
 
     #[test]
     fn crest_routes_always_divide_the_core_count() {

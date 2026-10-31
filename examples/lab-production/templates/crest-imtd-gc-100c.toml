@@ -17,7 +17,7 @@ uhf = 0
 alpb = "dichloromethane"
 
 [dynamics]
-# 100 C.
+# Sampling temperature in K (373.15 K = 100 C).
 temp = 373.15
 shake = 1
 

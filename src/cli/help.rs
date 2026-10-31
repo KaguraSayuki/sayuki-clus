@@ -113,7 +113,7 @@ pub(crate) fn print_init_help() {
 
 pub(crate) fn print_menu_help() {
     println!(
-        "USAGE:\n  sayukiclus\n  sayukiclus menu [OPTIONS]\n\nOpen the guided menu. It finds molecule files and job scripts in this folder,\ncreates a project from a few questions, and then shows the next step. Run it\nagain at any time to see progress. With no command, sayukiclus opens it at a\nterminal and prints help otherwise.\n\nOPTIONS:\n      --lang <zh|en>          Menu language [default: last choice, else zh]\n  -h, --help                  Show this help"
+        "USAGE:\n  sayukiclus\n  sayukiclus menu [OPTIONS]\n\nOpen the guided menu. It finds molecule files and job scripts in this folder,\ncreates a project from a few questions, and then shows the next step. Run it\nagain at any time to see progress. With no command, sayukiclus opens it at a\nterminal and prints help otherwise.\n\nOPTIONS:\n  -h, --help                  Show this help"
     );
 }
 

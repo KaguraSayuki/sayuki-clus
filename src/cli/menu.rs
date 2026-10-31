@@ -2,20 +2,24 @@ use crate::cli::commands::doctor::parse_doctor_args;
 use crate::cli::commands::production::{
     cmd_check, cmd_collect, cmd_failed, cmd_go, cmd_log, cmd_retry, cmd_status, cmd_submit,
 };
-use crate::cli::commands::stage::{project_status_rows, ProjectStatusRow};
+use crate::cli::commands::stage::{project_status_rows, stage_failure_report, ProjectStatusRow};
 use crate::cli::help::print_menu_help;
 use crate::cli::input_resolver::{coordinate_inputs_in, InputCandidate};
+use crate::cli::output::format_frame_indices;
 use crate::cli::project_doctor::project_doctor_checks;
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::doctor::{run_doctor, CheckStatus};
 use sayuki_clus::project::{load_project, ProjectDefinition};
 use sayuki_clus::run::read_scheduler_state;
+use sayuki_clus::thermo::imaginary_frequency_warning;
+use sayuki_clus::xyz::read_xyz;
 use sayuki_clus::{Result, SayukiError};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+mod generate;
 mod job_script;
 mod next;
 mod profile;
@@ -23,19 +27,18 @@ mod settings;
 mod setup;
 mod ui;
 
+use generate::generate_screen;
 use next::{plan_project, NextStep, ProjectPlan};
 use profile::Profile;
 use settings::{load_chemistry, load_cluster, ProjectFiles};
 use setup::{create_project, settings_screen};
-use ui::{Choice, Lang, MenuResult, MenuStop, Ui};
+use ui::{MenuResult, MenuStop, Ui};
 
 // The guided entry point: `sayukiclus` alone, in a terminal, for people who should
 // not need to learn the commands or the task files. It is a front end and owns no
 // behaviour of its own. Every action calls the production command a user could type,
 // every value lands in the task files `sayukiclus check` reads, and project state
-// comes from the rows `status` prints, so the menu cannot drift from the CLI. All the
-// text is here in both languages because this is the one surface written for them;
-// the commands it calls keep their stable English output.
+// comes from the rows `status` prints, so the menu cannot drift from the CLI.
 pub(super) const PROJECT_FILE: &str = "sayuki.project.toml";
 
 // How much of a log to show in the terminal before pointing at the file.
@@ -48,37 +51,24 @@ enum Flow {
 }
 
 pub(crate) fn cmd_menu(args: &[String]) -> Result<()> {
-    let mut requested_lang = None;
-    let mut index = 0;
-    while index < args.len() {
-        match args[index].as_str() {
-            "-h" | "--help" => {
-                print_menu_help();
-                return Ok(());
-            }
-            "--lang" => {
-                index += 1;
-                let raw = args
-                    .get(index)
-                    .ok_or_else(|| SayukiError::new("--lang expects zh or en"))?;
-                requested_lang = Some(
-                    Lang::parse(raw).ok_or_else(|| SayukiError::new("--lang expects zh or en"))?,
-                );
-            }
-            other => return Err(SayukiError::new(format!("unknown menu option: {}", other))),
+    if let Some(first) = args.first() {
+        if matches!(first.as_str(), "-h" | "--help") {
+            print_menu_help();
+            return Ok(());
         }
-        index += 1;
+        return Err(SayukiError::new(format!(
+            "unknown menu option: {}; run 'sayukiclus menu --help'",
+            first
+        )));
     }
     let mut profile = Profile::load();
-    let lang = requested_lang.or(profile.language).unwrap_or(Lang::Zh);
-    let mut ui = Ui { lang };
-    match run_menu(&mut ui, &mut profile) {
+    match run_menu(&Ui, &mut profile) {
         Ok(()) | Err(MenuStop::InputClosed) => Ok(()),
         Err(MenuStop::Failed(err)) => Err(err),
     }
 }
 
-fn run_menu(ui: &mut Ui, profile: &mut Profile) -> MenuResult<()> {
+fn run_menu(ui: &Ui, profile: &mut Profile) -> MenuResult<()> {
     let started_in = env::current_dir()?;
     loop {
         let flow = if Path::new(PROJECT_FILE).exists() {
@@ -87,7 +77,7 @@ fn run_menu(ui: &mut Ui, profile: &mut Profile) -> MenuResult<()> {
             start_screen(ui, profile)?
         };
         if flow == Flow::Exit {
-            remind_how_to_return(ui, &started_in)?;
+            remind_how_to_return(&started_in)?;
             return Ok(());
         }
     }
@@ -95,16 +85,12 @@ fn run_menu(ui: &mut Ui, profile: &mut Profile) -> MenuResult<()> {
 
 // The shell stays where the user started, so a project opened or created below it
 // is one `cd` away from where the next `sayukiclus` has to run.
-fn remind_how_to_return(ui: &Ui, started_in: &Path) -> Result<()> {
+fn remind_how_to_return(started_in: &Path) -> Result<()> {
     let here = env::current_dir()?;
     if let Ok(relative) = here.strip_prefix(started_in) {
         if !relative.as_os_str().is_empty() {
             println!(
-                "{} cd {}",
-                ui.t(
-                    "下次回到这个项目，请先输入：",
-                    "To come back to this project, first type:"
-                ),
+                "To come back to this project, first type: cd {}",
                 relative.display()
             );
         }
@@ -121,152 +107,121 @@ fn child_projects() -> Result<Vec<PathBuf>> {
     Ok(projects)
 }
 
-fn switch_language(ui: &mut Ui, profile: &mut Profile) {
-    ui.lang = match ui.lang {
-        Lang::Zh => Lang::En,
-        Lang::En => Lang::Zh,
-    };
-    profile.save_language(ui.lang);
+// What a number on the start screen does. A list instead of offsets, because the
+// screen mixes projects, molecules, and files of several structures.
+enum Start<'a> {
+    Open(&'a Path),
+    New(&'a InputCandidate),
+    Generate,
 }
 
-// "e" stays in ASCII in both languages, for the terminal that cannot show Chinese.
-fn print_language_switch(ui: &Ui) {
-    println!("   e) {}", ui.t("English", "中文"));
-}
-
-fn start_screen(ui: &mut Ui, profile: &mut Profile) -> MenuResult<Flow> {
+fn start_screen(ui: &Ui, profile: &mut Profile) -> MenuResult<Flow> {
     let projects = child_projects()?;
     let scan = coordinate_inputs_in(Path::new("."))?;
     let (molecules, ensembles): (Vec<InputCandidate>, Vec<InputCandidate>) = scan
         .candidates
         .into_iter()
         .partition(|item| item.frame_count == 1);
+    let nothing_to_start = projects.is_empty() && molecules.is_empty() && ensembles.is_empty();
 
     println!();
     println!("SayukiClus  {}", env::current_dir()?.display());
-    if projects.is_empty() && molecules.is_empty() {
-        ui.say(
-            "这个文件夹里还没有分子文件。",
-            "This folder has no molecule file yet.",
-        );
-        ui.say(
-            "请用 Xftp 把 .gjf、.xyz 或 .inp 文件上传到这里，然后再输入 sayukiclus。",
-            "Upload a .gjf, .xyz, or .inp file here, then type sayukiclus again.",
-        );
-    }
-    for item in &ensembles {
-        println!(
-            "{} {} ({} {})",
-            ui.t(
-                "暂不支持从菜单处理多结构文件：",
-                "The menu cannot start from a multi-structure file yet:"
-            ),
-            item.config_value,
-            item.frame_count,
-            ui.t("个结构", "structures")
-        );
+    if nothing_to_start {
+        println!("This folder has no molecule file yet.");
+        println!("Upload a .gjf, .xyz, or .inp file here, then type sayukiclus again.");
     }
     for (file, reason) in &scan.unreadable {
-        println!(
-            "{} {}: {}",
-            ui.t("无法读取：", "Could not read:"),
-            file,
-            reason
-        );
+        println!("Could not read: {}: {}", file, reason);
     }
-    if projects.is_empty() && molecules.is_empty() {
+    if nothing_to_start {
         return Ok(Flow::Exit);
     }
 
-    let mut number = 0;
+    let mut choices = Vec::new();
     if !projects.is_empty() {
-        ui.say("已有项目：", "Existing projects:");
+        println!("Existing projects:");
         for path in &projects {
-            number += 1;
-            println!("  {:>2}) {}", number, path.display());
+            choices.push(Start::Open(path));
+            println!("  {:>2}) {}", choices.len(), path.display());
         }
     }
     if !molecules.is_empty() {
-        ui.say("用这个分子新建项目：", "Start a project from a molecule:");
+        println!("Start a project from a molecule:");
         for item in &molecules {
-            number += 1;
+            choices.push(Start::New(item));
             println!(
-                "  {:>2}) {} ({} {})",
-                number,
+                "  {:>2}) {} ({} atoms)",
+                choices.len(),
                 item.config_value,
-                item.atom_count,
-                ui.t("个原子", "atoms")
+                item.atom_count
             );
         }
     }
-    println!("   0) {}", ui.t("退出", "Exit"));
-    print_language_switch(ui);
-
-    let choice = match ui.pick_or_switch(0..=number, 1, true)? {
-        Choice::SwitchLanguage => {
-            switch_language(ui, profile);
-            return Ok(Flow::Continue);
+    if !ensembles.is_empty() {
+        println!("Start a project from existing structures:");
+        for item in &ensembles {
+            choices.push(Start::New(item));
+            println!(
+                "  {:>2}) {} ({} structures, {} atoms each)",
+                choices.len(),
+                item.config_value,
+                item.frame_count,
+                item.atom_count
+            );
         }
-        Choice::Number(0) => return Ok(Flow::Exit),
-        Choice::Number(choice) => choice - 1,
-    };
-    if let Some(path) = projects.get(choice) {
-        env::set_current_dir(path)?;
-    } else {
-        create_project(ui, profile, &molecules[choice - projects.len()])?;
+    }
+    if !molecules.is_empty() {
+        println!("Make more structures first:");
+        choices.push(Start::Generate);
+        println!("  {:>2}) Generate structures", choices.len());
+    }
+    println!("   0) Exit");
+
+    let choice = ui.pick(0..=choices.len(), 1)?;
+    if choice == 0 {
+        return Ok(Flow::Exit);
+    }
+    match choices[choice - 1] {
+        Start::Open(path) => env::set_current_dir(path)?,
+        Start::New(item) => create_project(ui, profile, item)?,
+        // A molecule with no rotatable bond is an answer to show, as in `perform`.
+        Start::Generate => match generate_screen(ui, &molecules) {
+            Err(MenuStop::Failed(err)) => println!("That did not work: {}", err),
+            other => other?,
+        },
     }
     Ok(Flow::Continue)
 }
 
-fn stage_label<'a>(ui: &Ui, stage: &'a str) -> &'a str {
+fn stage_label(stage: &str) -> &str {
     match stage {
-        "crest" | "crest-xtb" => ui.t("CREST 构象采样", "CREST conformer sampling"),
-        "gaussian-optfreq" => ui.t(
-            "Gaussian 优化和频率",
-            "Gaussian optimization and frequencies",
-        ),
-        "orca-final-sp" => ui.t("ORCA 高精度单点", "ORCA high-level single points"),
-        "gaussian-thermo" => ui.t("Gaussian 热化学校正", "Gaussian thermochemistry"),
-        "combine-free-energy" => ui.t("合并自由能", "Combine free energies"),
-        "final-isostat" => ui.t("最终去重和排序", "Final sorting and cleanup"),
+        "crest" | "crest-xtb" => "CREST conformer sampling",
+        "gaussian-optfreq" => "Gaussian optimization and frequencies",
+        "orca-final-sp" => "ORCA high-level single points",
+        "gaussian-thermo" => "Gaussian thermochemistry",
+        "combine-free-energy" => "Combine free energies",
+        "final-isostat" => "Final sorting and cleanup",
         other => other,
     }
 }
 
-fn stage_state(ui: &Ui, row: &ProjectStatusRow) -> String {
+fn stage_state(row: &ProjectStatusRow) -> String {
     let counts = row.counts.unwrap_or_default();
     match row.next.as_str() {
-        "done" => ui.t("完成", "done").to_string(),
-        "plan" | "submit" => ui.t("未开始", "not started").to_string(),
-        "wait" => format!(
-            "{} ({} {})",
-            ui.t("排队或运行中", "queued or running"),
-            ui.t("作业", "job"),
-            row.job
-        ),
-        "collect" if counts.active > 0 => format!(
-            "{} {}/{}",
-            ui.t("运行中", "running"),
-            counts.ok,
-            counts.total
-        ),
-        "collect" => ui
-            .t("已跑完，待收集", "finished, not collected")
-            .to_string(),
+        "done" => "done".to_string(),
+        "plan" | "submit" => "not started".to_string(),
+        "wait" => format!("queued or running (job {})", row.job),
+        "collect" if counts.active > 0 => format!("running {}/{}", counts.ok, counts.total),
+        "collect" => "finished, not collected".to_string(),
         "retry" => format!(
-            "{} {}/{}, {} {}",
-            ui.t("完成", "done"),
-            counts.ok,
-            counts.total,
-            ui.t("失败", "failed"),
-            counts.failed
+            "done {}/{}, failed {}",
+            counts.ok, counts.total, counts.failed
         ),
-        _ => ui.t("需要查看", "needs a look").to_string(),
+        _ => "needs a look".to_string(),
     }
 }
 
 fn print_project(
-    ui: &Ui,
     project: &ProjectDefinition,
     files: &ProjectFiles,
     rows: &[ProjectStatusRow],
@@ -278,29 +233,35 @@ fn print_project(
     let molecule = config
         .get_string_value("project", &["default_input"])?
         .unwrap_or_default();
-    let chemistry = load_chemistry(files, ui.lang)?;
+    let chemistry = load_chemistry(files)?;
     println!();
     println!(
-        "{}  {}  {} {}  {} {}  {} {}",
-        name,
-        molecule,
-        ui.t("电荷", "charge"),
-        chemistry.charge,
-        ui.t("自旋多重度", "multiplicity"),
-        chemistry.multiplicity,
-        ui.t("溶剂", "solvent"),
-        chemistry.solvent
+        "{}  {}  charge {}  multiplicity {}  solvent {}",
+        name, molecule, chemistry.charge, chemistry.multiplicity, chemistry.solvent
     );
+    let mut levels = Vec::new();
+    if let Some(sampling) = &chemistry.sampling {
+        levels.push(format!("CREST at {} K", sampling.temperature));
+    }
+    if let Some(level) = &chemistry.gaussian {
+        levels.push(format!("Gaussian {}", level.label()));
+    }
+    if let Some(level) = &chemistry.orca {
+        levels.push(format!("ORCA {}", level.label()));
+    }
+    if !levels.is_empty() {
+        println!("{}", levels.join(", "));
+    }
     if files.has_queue_stages() {
-        println!("{}", load_cluster(files)?.summary(ui));
+        println!("{}", load_cluster(files)?.summary());
     }
     println!();
     for (index, row) in rows.iter().enumerate() {
         println!(
             "  {}. {}: {}",
             index + 1,
-            stage_label(ui, &row.stage),
-            stage_state(ui, row)
+            stage_label(&row.stage),
+            stage_state(row)
         );
     }
     Ok(())
@@ -314,80 +275,43 @@ fn runs_long_here(stage: &str, rows: &[ProjectStatusRow]) -> bool {
         .is_some_and(|row| row.computes)
 }
 
-fn print_next_step(ui: &Ui, plan: &ProjectPlan, rows: &[ProjectStatusRow]) {
+fn print_next_step(plan: &ProjectPlan, rows: &[ProjectStatusRow]) {
     println!();
     for notice in rows.iter().filter_map(|row| row.notice.as_ref()) {
         println!("{}", notice);
     }
     match &plan.step {
         NextStep::RunHere { stage } => {
-            println!(
-                "{} {}",
-                ui.t("下一步：运行", "Next: run"),
-                stage_label(ui, stage)
-            );
+            println!("Next: run {}", stage_label(stage));
             if runs_long_here(stage, rows) {
-                ui.say(
-                    "这一步在当前机器上运行，关闭终端会中断。要提交到队列，先在“修改设置”里选择调度系统。",
-                    "This runs on this machine and stops if the terminal closes. To use a queue, choose a scheduler in Change settings first.",
-                );
+                println!("This runs on this machine and stops if the terminal closes. To use a queue, choose a scheduler in Change settings first.");
             }
         }
-        NextStep::Submit { stage } => println!(
-            "{} {}",
-            ui.t("下一步：提交到队列：", "Next: submit to the queue:"),
-            stage_label(ui, stage)
-        ),
+        NextStep::Submit { stage } => println!("Next: submit to the queue: {}", stage_label(stage)),
         NextStep::Wait {
             stage,
             done,
             total,
             failed,
         } => {
-            println!(
-                "{} {}",
-                stage_label(ui, stage),
-                ui.t("正在排队或运行。", "is queued or running.")
-            );
+            println!("{} is queued or running.", stage_label(stage));
             if *total > 0 {
-                println!(
-                    "{} {}/{}, {} {}",
-                    ui.t("已完成", "Done"),
-                    done,
-                    total,
-                    ui.t("失败", "failed"),
-                    failed
-                );
+                println!("Done {}/{}, failed {}", done, total, failed);
             }
-            ui.say(
-                "现在可以退出，作业不受影响。之后再输入 sayukiclus 查看。",
-                "You can exit now; the job keeps running. Type sayukiclus later to check.",
-            );
+            println!("You can exit now; the job keeps running. Type sayukiclus later to check.");
         }
         NextStep::Collect { stage } => println!(
-            "{} {}",
-            ui.t(
-                "作业已跑完，下一步：收集结果：",
-                "The job has finished. Next: collect:"
-            ),
-            stage_label(ui, stage)
+            "The job has finished. Next: collect: {}",
+            stage_label(stage)
         ),
-        NextStep::Retry { stage, failed } => println!(
-            "{} {} {}",
-            stage_label(ui, stage),
-            failed,
-            ui.t("个结构失败。", "structure(s) failed.")
-        ),
-        NextStep::Inspect { stage, .. } => println!(
-            "{} {}",
-            stage_label(ui, stage),
-            ui.t(
-                "没有得到结果，请查看日志。",
-                "gave no result. Look at the log."
-            )
-        ),
+        NextStep::Retry { stage, failed } => {
+            println!("{} {} structure(s) failed.", stage_label(stage), failed)
+        }
+        NextStep::Inspect { stage, .. } => {
+            println!("{} gave no result. Look at the log.", stage_label(stage))
+        }
         NextStep::Finished => {
-            ui.say("全部完成。", "All steps are done.");
+            println!("All steps are done.");
         }
     }
 }
@@ -400,6 +324,7 @@ enum Action {
     Collect(String),
     CollectWithoutFailed(String),
     Retry(String),
+    ContinueFromLastGeometry(String),
     ShowFailed(String),
     ShowFrameLog(String),
     ShowStageLog(String),
@@ -408,121 +333,123 @@ enum Action {
     Check,
 }
 
-fn step_actions(ui: &Ui, plan: &ProjectPlan) -> Vec<(String, Action)> {
-    let text = |zh: &str, en: &str| ui.t(zh, en).to_string();
+fn step_actions(plan: &ProjectPlan, can_continue: bool) -> Vec<(String, Action)> {
     let mut actions = match &plan.step {
         NextStep::RunHere { stage } => {
-            vec![(text("开始运行", "Run it"), Action::RunHere(stage.clone()))]
+            vec![("Run it".to_string(), Action::RunHere(stage.clone()))]
         }
-        NextStep::Submit { stage } => vec![(
-            text("提交到队列", "Submit it"),
-            Action::Submit(stage.clone()),
-        )],
+        NextStep::Submit { stage } => {
+            vec![("Submit it".to_string(), Action::Submit(stage.clone()))]
+        }
         NextStep::Wait { stage, failed, .. } => {
-            let mut actions = vec![(text("刷新进度", "Refresh"), Action::Refresh)];
+            let mut actions = vec![("Refresh".to_string(), Action::Refresh)];
             if *failed > 0 {
                 actions.push((
-                    text("查看失败的结构", "Show failed structures"),
+                    "Show failed structures".to_string(),
                     Action::ShowFailed(stage.clone()),
                 ));
             }
             actions
         }
         NextStep::Collect { stage } => vec![(
-            text("收集结果", "Collect results"),
+            "Collect results".to_string(),
             Action::Collect(stage.clone()),
         )],
         NextStep::Retry { stage, .. } => vec![
             (
-                text("重新计算失败的结构", "Rerun the failed structures"),
+                "Rerun the failed structures".to_string(),
                 Action::Retry(stage.clone()),
             ),
             (
-                text("查看失败的结构", "Show failed structures"),
+                "Show failed structures".to_string(),
                 Action::ShowFailed(stage.clone()),
             ),
             (
-                text("查看某个结构的日志", "Show one structure's log"),
+                "Show one structure's log".to_string(),
                 Action::ShowFrameLog(stage.clone()),
             ),
             (
-                text(
-                    "不再重算，用成功的结构继续",
-                    "Continue with the structures that worked",
-                ),
+                "Continue with the structures that worked".to_string(),
                 Action::CollectWithoutFailed(stage.clone()),
             ),
         ],
         NextStep::Inspect { stage, has_frames } => {
             if *has_frames {
                 vec![(
-                    text("查看这一步的状态", "Show this step's status"),
+                    "Show this step's status".to_string(),
                     Action::ShowStatus(stage.clone()),
                 )]
             } else {
                 vec![
                     (
-                        text("查看日志", "Show the log"),
+                        "Show the log".to_string(),
                         Action::ShowStageLog(stage.clone()),
                     ),
-                    (
-                        text("重新提交", "Submit it again"),
-                        Action::Submit(stage.clone()),
-                    ),
+                    ("Submit it again".to_string(), Action::Submit(stage.clone())),
                 ]
             }
         }
-        NextStep::Finished => vec![(text("刷新", "Refresh"), Action::Refresh)],
+        NextStep::Finished => vec![("Refresh".to_string(), Action::Refresh)],
     };
+    if let Some(stage) = plan.failed_stage().filter(|_| can_continue) {
+        actions.insert(
+            0,
+            (
+                "Continue the failed structures from their last geometry".to_string(),
+                Action::ContinueFromLastGeometry(stage.to_string()),
+            ),
+        );
+    }
     if let Some((stage, failed)) = &plan.retryable {
         actions.push((
-            format!(
-                "{} {} {}",
-                ui.t("重新计算", "Rerun"),
-                failed,
-                ui.t("个失败的结构", "failed structure(s)")
-            ),
+            format!("Rerun {} failed structure(s)", failed),
             Action::Retry(stage.clone()),
         ));
     }
-    actions.push((text("修改设置", "Change settings"), Action::Settings));
-    actions.push((text("检查环境", "Check the setup"), Action::Check));
+    actions.push(("Change settings".to_string(), Action::Settings));
+    actions.push(("Check the setup".to_string(), Action::Check));
     actions
 }
 
-fn project_screen(ui: &mut Ui, profile: &mut Profile) -> MenuResult<Flow> {
+fn project_screen(ui: &Ui, profile: &mut Profile) -> MenuResult<Flow> {
     let project = load_project(PROJECT_FILE)?;
     let files = ProjectFiles::discover(&project)?;
     let rows = project_status_rows(&project, true);
     let plan = plan_project(&rows);
-    print_project(ui, &project, &files, &rows)?;
-    print_next_step(ui, &plan, &rows);
+    print_project(&project, &files, &rows)?;
+    print_next_step(&plan, &rows);
+    // Shown without being asked for: the reason is what decides the next choice here,
+    // and most programs print it far from the end of their log.
+    let failures = plan
+        .failed_stage()
+        .and_then(|stage| project.stage(stage).ok())
+        .and_then(|stage| stage_failure_report(stage).ok());
+    for line in failures.iter().flat_map(|report| &report.lines) {
+        println!("{}", line);
+    }
     if plan.step == NextStep::Finished {
-        print_results(ui, &project)?;
+        print_results(&project)?;
     }
 
     println!();
-    let actions = step_actions(ui, &plan);
+    let can_continue = failures.is_some_and(|report| report.can_continue);
+    let actions = step_actions(&plan, can_continue);
     for (index, (label, _)) in actions.iter().enumerate() {
         println!("  {:>2}) {}", index + 1, label);
     }
-    println!("   0) {}", ui.t("退出", "Exit"));
-    print_language_switch(ui);
+    println!("   0) Exit");
 
-    let action = match ui.pick_or_switch(0..=actions.len(), 1, true)? {
-        Choice::SwitchLanguage => {
-            switch_language(ui, profile);
-            return Ok(Flow::Continue);
-        }
-        Choice::Number(0) => return Ok(Flow::Exit),
-        Choice::Number(choice) => actions[choice - 1].1.clone(),
-    };
+    let choice = ui.pick(0..=actions.len(), 1)?;
+    if choice == 0 {
+        return Ok(Flow::Exit);
+    }
+    let action = actions[choice - 1].1.clone();
     println!();
     // A failed step is an answer to show, not a reason to drop out of the menu.
     match perform(ui, profile, &files, &rows, action) {
         Ok(()) => {}
         Err(MenuStop::Failed(err)) => {
-            println!("{} {}", ui.t("这一步没有成功：", "That did not work:"), err)
+            println!("That did not work: {}", err)
         }
         Err(stop) => return Err(stop),
     }
@@ -539,13 +466,13 @@ fn perform(
     match action {
         Action::Refresh => {}
         Action::RunHere(stage) => {
-            if setup_blocks_stage(ui, &stage)? {
+            if setup_blocks_stage(&stage)? {
                 return Ok(());
             }
             cmd_go(&[stage])?;
         }
         Action::Submit(stage) => {
-            if setup_blocks_stage(ui, &stage)? {
+            if setup_blocks_stage(&stage)? {
                 return Ok(());
             }
             cmd_submit(&[stage])?;
@@ -553,15 +480,16 @@ fn perform(
         Action::Collect(stage) => cmd_collect(&[stage])?,
         Action::CollectWithoutFailed(stage) => cmd_collect(&[stage, "--allow-failed".to_string()])?,
         Action::Retry(stage) => cmd_retry(&[stage])?,
+        Action::ContinueFromLastGeometry(stage) => {
+            cmd_retry(&[stage, "--from-last-geometry".to_string()])?
+        }
         Action::ShowFailed(stage) => cmd_failed(&[stage])?,
         Action::ShowStatus(stage) => cmd_status(&[stage])?,
         Action::ShowFrameLog(stage) => {
-            let frame = ui.ask_value(ui.t("结构编号", "Structure number"), 1usize, |value| {
-                *value >= 1
-            })?;
+            let frame = ui.ask_value("Structure number", 1usize, |value| *value >= 1)?;
             cmd_log(&[stage, frame.to_string()])?;
         }
-        Action::ShowStageLog(stage) => show_stage_log(ui, &stage)?,
+        Action::ShowStageLog(stage) => show_stage_log(&stage)?,
         Action::Settings => {
             let started = rows
                 .iter()
@@ -576,7 +504,7 @@ fn perform(
 // Checks run before anything is queued, because a job that dies on a typo costs a
 // day in the queue. Only failures for this stage or the whole project stop it: a
 // missing ORCA should not stand in the way of the CREST step before it.
-fn setup_blocks_stage(ui: &Ui, stage: &str) -> Result<bool> {
+fn setup_blocks_stage(stage: &str) -> Result<bool> {
     let options = parse_doctor_args(&["--project".to_string(), PROJECT_FILE.to_string()])?;
     let mut report = run_doctor(&options);
     report
@@ -592,10 +520,7 @@ fn setup_blocks_stage(ui: &Ui, stage: &str) -> Result<bool> {
     if failures.is_empty() {
         return Ok(false);
     }
-    ui.say(
-        "检查没有通过，这一步还没有开始：",
-        "A check failed, so this step has not started:",
-    );
+    println!("A check failed, so this step has not started:");
     for check in failures {
         println!("  {}: {}", check.name, check.detail);
     }
@@ -618,10 +543,10 @@ fn newest_stage_log(root: &Path) -> Option<PathBuf> {
         })
 }
 
-fn print_log_tail(ui: &Ui, path: &Path) {
-    println!("{} {}", ui.t("日志：", "Log:"), path.display());
+fn print_log_tail(path: &Path) {
+    println!("Log: {}", path.display());
     let Ok(decoded) = sayuki_clus::text_file::read_user_text(path) else {
-        ui.say("这个文件还不存在。", "This file does not exist yet.");
+        println!("This file does not exist yet.");
         return;
     };
     let lines = decoded.text.lines().collect::<Vec<_>>();
@@ -630,7 +555,7 @@ fn print_log_tail(ui: &Ui, path: &Path) {
     }
 }
 
-fn show_stage_log(ui: &Ui, stage: &str) -> Result<()> {
+fn show_stage_log(stage: &str) -> Result<()> {
     let project = load_project(PROJECT_FILE)?;
     let config = SayukiConfig::load(&project.stage(stage)?.config_path)?;
     let root = config
@@ -639,17 +564,17 @@ fn show_stage_log(ui: &Ui, stage: &str) -> Result<()> {
         .unwrap_or_else(|| PathBuf::from(".sayukiclus").join(stage));
     if let Some(state) = read_scheduler_state(&root)? {
         if let Some(job) = state.job_id {
-            println!("{} {}", ui.t("作业：", "Job:"), job);
+            println!("Job: {}", job);
         }
     }
     if let Some(path) = newest_stage_log(&root) {
-        print_log_tail(ui, &path);
+        print_log_tail(&path);
     }
-    print_log_tail(ui, &root.join("sample.log"));
+    print_log_tail(&root.join("sample.log"));
     Ok(())
 }
 
-fn print_results(ui: &Ui, project: &ProjectDefinition) -> Result<()> {
+fn print_results(project: &ProjectDefinition) -> Result<()> {
     let Some(stage) = project.stages.last() else {
         return Ok(());
     };
@@ -659,19 +584,33 @@ fn print_results(ui: &Ui, project: &ProjectDefinition) -> Result<()> {
     let here = env::current_dir()?;
     if let Some(path) = html.map(PathBuf::from).filter(|path| path.exists()) {
         println!(
-            "{} {}",
-            ui.t(
-                "用 Xftp 下载这个文件，双击打开查看结果：",
-                "Download this file and double-click it to see the results:"
-            ),
+            "Download this file and double-click it to see the results: {}",
             here.join(path).display()
         );
-    } else if let Some(path) = output {
-        println!(
-            "{} {}",
-            ui.t("结果文件：", "Results:"),
-            here.join(path).display()
-        );
+    } else if let Some(path) = &output {
+        println!("Results: {}", here.join(path).display());
+    }
+    if let Some(warning) = output.and_then(|path| imaginary_warning(&path)) {
+        println!("{}", warning);
     }
     Ok(())
+}
+
+// The last thing the menu says about a project, because the report's own note is one
+// line in a file a user may only skim for the lowest G.
+fn imaginary_warning(path: &Path) -> Option<String> {
+    let frames = read_xyz(path, None).ok()?;
+    let ranks = frames
+        .iter()
+        .enumerate()
+        .filter(|(_, frame)| {
+            frame
+                .metadata
+                .get("imag_freqs")
+                .and_then(|value| value.parse::<usize>().ok())
+                .is_some_and(|count| count > 0)
+        })
+        .map(|(index, _)| index + 1)
+        .collect::<Vec<_>>();
+    (!ranks.is_empty()).then(|| imaginary_frequency_warning(&format_frame_indices(&ranks)))
 }

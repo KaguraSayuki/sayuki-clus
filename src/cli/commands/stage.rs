@@ -1304,6 +1304,30 @@ fn failure_lines(stage: &str, groups: &[FrameFailureGroup]) -> Vec<String> {
     lines
 }
 
+pub(crate) struct StageFailureReport {
+    pub(crate) lines: Vec<String>,
+    // At least one failed frame stopped partway and left a geometry to continue from.
+    pub(crate) can_continue: bool,
+}
+
+pub(crate) fn stage_failure_report(stage: &ProjectStage) -> Result<StageFailureReport> {
+    let config = stage.config_path.display().to_string();
+    let workflow = workflow_run_args_for_stage(stage, &config)?;
+    let work_root = workflow
+        .run_options
+        .work_root
+        .as_ref()
+        .expect("work root checked above");
+    let groups = frame_failures(&inspect_run(work_root)?, &workflow.run_options.backend);
+    Ok(StageFailureReport {
+        lines: failure_lines(&stage.name, &groups),
+        can_continue: groups.iter().any(|group| {
+            group.diagnosis.as_ref().map(|found| found.remedy)
+                == Some(FailureRemedy::ContinueFromLastGeometry)
+        }),
+    })
+}
+
 // Frequencies sit in each frame's log and nothing reads them until the thermo stage,
 // which in the standard route comes after the expensive single points. Collecting is
 // the first moment a saddle point can be pointed out, and it happens once, so reading

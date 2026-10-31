@@ -40,6 +40,16 @@ pub(super) struct ProjectPlan {
     pub(super) retryable: Option<(String, usize)>,
 }
 
+impl ProjectPlan {
+    // The stage whose failed frames decide what the user does next.
+    pub(super) fn failed_stage(&self) -> Option<&str> {
+        match &self.step {
+            NextStep::Retry { stage, .. } => Some(stage),
+            _ => self.retryable.as_ref().map(|(stage, _)| stage.as_str()),
+        }
+    }
+}
+
 pub(super) fn plan_project(rows: &[ProjectStatusRow]) -> ProjectPlan {
     let mut retryable = None;
     for row in rows {

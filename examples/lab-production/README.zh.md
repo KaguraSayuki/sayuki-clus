@@ -69,10 +69,9 @@ Slurm 包一层，可以用 `srun -c 96 sayukiclus go crest` 或把 `[crest].bin
   加载，登录节点查不到时只显示 `WARN`。
 - CREST 阶段的 `chrg/uhf` 放在 `templates/crest-imtd-gc-100c.toml`，不要同时在
   `[sample]` 里写 `charge/uhf`，否则命令行参数会覆盖 CREST TOML。
-- `00-crest-100c.toml` 里的 `-mdlen 10000` 是按“采样长度 10000 ps”写的占位项；
-  sayuki 当前 CREST 3.0.2 帮助中参数名为 `-mdlen/-len`。如果你们本机脚本需要
-  更细的 CREST flag，继续放在 `[crest].args` 或站点 wrapper 中；SayukiClus
-  已建模 `mtd_routes -> -nmtd` 和总 `-T` 推导。
+- `00-crest-100c.toml` 不设 `-mdlen`，由 CREST 按分子大小和柔性决定长度。固定长度的
+  单位是 ps，不随分子大小变化，写长了小分子也可能跑几天。需要固定长度或其他 CREST
+  flag 时写进 `[crest].args`；SayukiClus 已建模 `mtd_routes -> -nmtd` 和总 `-T` 推导。
 - 当前默认 Gaussian 模板是多巴胺/轻元素版本。若体系含第四周期及以后元素，
   再把 Gaussian route 改为 `PBE1PBE/GenECP ...`，并在 GenECP basis/ECP 区只写
   实际出现的第四周期及以后元素使用 `SDD`；1-3 周期元素仍放在 `6-31G(d,p)`

@@ -8,29 +8,6 @@ use std::str::FromStr;
 // scrollback for a screenshot, needs no raw terminal mode or dependency, and can be
 // driven by a test through a pipe. Everything the user types goes through this
 // module, so closed input ends the menu from any depth instead of looping.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Lang {
-    Zh,
-    En,
-}
-
-impl Lang {
-    pub(super) fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "zh" | "zh-cn" | "cn" => Some(Self::Zh),
-            "en" | "en-us" => Some(Self::En),
-            _ => None,
-        }
-    }
-
-    pub(super) fn code(self) -> &'static str {
-        match self {
-            Self::Zh => "zh",
-            Self::En => "en",
-        }
-    }
-}
-
 pub(super) enum MenuStop {
     InputClosed,
     Failed(SayukiError),
@@ -50,28 +27,12 @@ impl From<io::Error> for MenuStop {
 
 pub(super) type MenuResult<T> = Result<T, MenuStop>;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Choice {
-    Number(usize),
-    SwitchLanguage,
-}
+// Typed to clear a value, because Enter keeps the one in brackets.
+const CLEAR_WORD: &str = "none";
 
-pub(super) struct Ui {
-    pub(super) lang: Lang,
-}
+pub(super) struct Ui;
 
 impl Ui {
-    pub(super) fn t<'a>(&self, zh: &'a str, en: &'a str) -> &'a str {
-        match self.lang {
-            Lang::Zh => zh,
-            Lang::En => en,
-        }
-    }
-
-    pub(super) fn say(&self, zh: &str, en: &str) {
-        println!("{}", self.t(zh, en));
-    }
-
     fn read_line(&self, prompt: &str) -> MenuResult<String> {
         print!("{}", prompt);
         io::stdout().flush()?;
@@ -85,36 +46,15 @@ impl Ui {
 
     // Enter takes the default, so the recommended path is only ever the Enter key.
     pub(super) fn pick(&self, range: RangeInclusive<usize>, default: usize) -> MenuResult<usize> {
-        loop {
-            if let Choice::Number(number) = self.pick_or_switch(range.clone(), default, false)? {
-                return Ok(number);
-            }
-        }
-    }
-
-    // Chinese cannot be read at all when the terminal's encoding is wrong, so the
-    // way out has to be typed in ASCII and offered on every screen.
-    pub(super) fn pick_or_switch(
-        &self,
-        range: RangeInclusive<usize>,
-        default: usize,
-        allow_switch: bool,
-    ) -> MenuResult<Choice> {
-        let prompt = format!("{} [{}]: ", self.t("请输入编号", "Enter a number"), default);
+        let prompt = format!("Enter a number [{}]: ", default);
         loop {
             let line = self.read_line(&prompt)?;
             if line.is_empty() {
-                return Ok(Choice::Number(default));
-            }
-            if allow_switch && line.eq_ignore_ascii_case("e") {
-                return Ok(Choice::SwitchLanguage);
+                return Ok(default);
             }
             match line.parse::<usize>() {
-                Ok(number) if range.contains(&number) => return Ok(Choice::Number(number)),
-                _ => self.say(
-                    "没有这个编号，请看上面的列表。",
-                    "That is not on the list above.",
-                ),
+                Ok(number) if range.contains(&number) => return Ok(number),
+                _ => println!("That is not on the list above."),
             }
         }
     }
@@ -126,6 +66,26 @@ impl Ui {
         } else {
             line
         })
+    }
+
+    pub(super) fn ask_clearable(&self, label: &str, current: &str) -> MenuResult<String> {
+        let line = self.ask_text(&format!("{} ({} to clear)", label, CLEAR_WORD), current)?;
+        Ok(if line.eq_ignore_ascii_case(CLEAR_WORD) {
+            String::new()
+        } else {
+            line
+        })
+    }
+
+    // Method and basis names go into a program's input as one token each.
+    pub(super) fn ask_word(&self, label: &str, current: &str) -> MenuResult<String> {
+        loop {
+            let line = self.ask_text(label, current)?;
+            if !line.is_empty() && !line.contains(char::is_whitespace) {
+                return Ok(line);
+            }
+            println!("Enter one word with no spaces.");
+        }
     }
 
     pub(super) fn ask_value<T>(
@@ -144,7 +104,7 @@ impl Ui {
             }
             match line.parse::<T>() {
                 Ok(value) if accepts(&value) => return Ok(value),
-                _ => self.say("这个数字不合适，请重新输入。", "That number will not work."),
+                _ => println!("That number will not work."),
             }
         }
     }

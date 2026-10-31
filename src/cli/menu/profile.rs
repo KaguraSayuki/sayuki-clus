@@ -1,5 +1,4 @@
 use super::settings::ClusterSettings;
-use super::ui::Lang;
 use sayuki_clus::config::edit::{set_config_value, ConfigScalar};
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::run::parse_run_scheduler;
@@ -15,7 +14,6 @@ const PROFILE_FILE: &str = "defaults.toml";
 
 pub(super) struct Profile {
     path: Option<PathBuf>,
-    pub(super) language: Option<Lang>,
     pub(super) cluster: Option<ClusterSettings>,
 }
 
@@ -32,7 +30,7 @@ fn read_cluster(config: &SayukiConfig) -> Result<Option<ClusterSettings>> {
     };
     let text = |key: &str| config.get_string_value("cluster", &[key]);
     let defaults = ClusterSettings::starting_values();
-    Ok(Some(ClusterSettings {
+    let mut cluster = ClusterSettings {
         scheduler: parse_run_scheduler(&kind)?,
         queue: text("queue")?.unwrap_or(defaults.queue),
         account: text("account")?.unwrap_or(defaults.account),
@@ -46,7 +44,9 @@ fn read_cluster(config: &SayukiConfig) -> Result<Option<ClusterSettings>> {
         gaussian_load: text("gaussian_load")?.unwrap_or(defaults.gaussian_load),
         orca_load: text("orca_load")?.unwrap_or(defaults.orca_load),
         crest_load: text("crest_load")?.unwrap_or(defaults.crest_load),
-    }))
+    };
+    cluster.drop_unusable_loads();
+    Ok(Some(cluster))
 }
 
 impl Profile {
@@ -56,33 +56,11 @@ impl Profile {
             .as_ref()
             .filter(|path| path.exists())
             .and_then(|path| SayukiConfig::load(path).ok());
-        let language = config
-            .as_ref()
-            .and_then(|config| config.get_string_value("menu", &["language"]).ok())
-            .flatten()
-            .and_then(|raw| Lang::parse(&raw));
         let cluster = config
             .as_ref()
             .and_then(|config| read_cluster(config).ok())
             .flatten();
-        Self {
-            path,
-            language,
-            cluster,
-        }
-    }
-
-    pub(super) fn save_language(&mut self, lang: Lang) {
-        self.language = Some(lang);
-        if let Some(path) = &self.path {
-            let _ = set_config_value(
-                path,
-                "menu",
-                &["language"],
-                "language",
-                ConfigScalar::Text(lang.code()),
-            );
-        }
+        Self { path, cluster }
     }
 
     pub(super) fn save_cluster(&mut self, cluster: &ClusterSettings) {

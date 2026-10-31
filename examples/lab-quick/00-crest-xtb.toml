@@ -27,7 +27,9 @@ bin = "crest"
 mtd_routes = 12
 threads_per_route = 8
 input = "templates/crest-imtd-gc-100c.toml"
-args = "-mdlen 10000"
+# CREST picks the metadynamics length from the size and flexibility of the molecule.
+# A fixed length is in ps and is not scaled to the molecule:
+# args = "-mdlen 500"
 
 [isostat]
 input = "outputs/sampled.crest-100c.xyz"

@@ -50,16 +50,61 @@ H 0.93 0 -0.24
 X
 "#;
 
+// The failure prints as real Gaussian prints it: the cause, the termination line,
+// and then a crash dump, so anything reading the tail of the log sees only registers.
+// Reaches a new geometry and runs out of steps once, then converges from wherever it
+// was restarted. Each run records the input it was given.
+const GAUSSIAN_OUT_OF_STEPS_ONCE: &str = r#"#!/bin/sh
+cat > received.gjf
+if [ ! -f first-run ]; then
+  touch first-run
+  echo '                         Standard orientation:'
+  echo ' ---------------------------------------------------------------------'
+  echo ' Center     Atomic      Atomic             Coordinates (Angstroms)'
+  echo ' Number     Number       Type             X           Y           Z'
+  echo ' ---------------------------------------------------------------------'
+  echo '      1          8           0        7.000000    7.000000    7.000000'
+  echo '      2          1           0        7.000000    7.000000    7.960000'
+  echo '      3          1           0        7.930000    7.000000    6.760000'
+  echo ' ---------------------------------------------------------------------'
+  echo ' Optimization stopped.'
+  echo '    -- Number of steps exceeded,  NStep= 100'
+  echo ' Error termination via Lnk1e in /opt/g16/l9999.exe'
+  exit 1
+fi
+echo ' SCF Done:  E(RPBE1PBE) =  -76.200000     A.U. after   10 cycles'
+echo ' Normal termination of Gaussian'
+"#;
+
+// One saddle point among the collected frames, with a Gaussian-style frequency table.
+const GAUSSIAN_WITH_A_SADDLE_POINT: &str = r#"#!/bin/sh
+cat >/dev/null
+first=1595.00
+case "$PWD" in *frame_000002) first=-120.00;; esac
+echo ' SCF Done:  E(RPBE1PBE) =  -76.200000     A.U. after   10 cycles'
+echo ' Harmonic frequencies (cm**-1)'
+echo " Frequencies --  $first   3657.00   3756.00"
+echo ' Normal termination of Gaussian'
+"#;
+
 const GAUSSIAN_FAILING_ON_FRAME_TWO: &str = r#"#!/bin/sh
 cat >/dev/null
 case "$PWD" in
-  *frame_000002) echo ' Error termination via Lnk1e'; exit 1;;
+  *frame_000002)
+    echo ' The combination of multiplicity 1 and     1 electrons is impossible.'
+    echo ' Error termination via Lnk1e in /opt/g16/l301.exe'
+    echo 'Error: segmentation violation'
+    echo '   rax 0x0000000000000000, rbx 0x000000005a14f498'
+    exit 1;;
 esac
 echo ' SCF Done:  E(RPBE1PBE) =  -76.200000     A.U. after   10 cycles'
 echo ' Harmonic frequencies (cm**-1)'
 echo ' Frequencies --  1595.00   3657.00   3756.00'
 echo ' Normal termination of Gaussian'
 "#;
+
+// The smallest molecule with a rotatable bond: the H-O-O-H torsion.
+const PEROXIDE_XYZ: &str = "4\n\nO 0 0.7 0\nO 0 -0.7 0\nH 0.9 0.9 0.1\nH -0.5 -0.9 0.8\n";
 
 const WATER_GJF: &str = "%nproc=8\n# opt\n\ntitle\n\n0 1\nO 0 0 0\nH 0 0 0.96\nH 0.93 0 -0.24\n\n";
 
@@ -116,7 +161,7 @@ impl Lab {
     fn menu(&self, dir: &Path, answers: &str) -> Output {
         let mut child = self
             .command(dir)
-            .args(["menu", "--lang", "en"])
+            .arg("menu")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -130,6 +175,19 @@ impl Lab {
             .unwrap();
         child.wait_with_output().unwrap()
     }
+}
+
+// Tests of the no-modules path cannot make a host forget a module system it has.
+fn host_has_modules() -> bool {
+    ["MODULESHOME", "MODULEPATH", "LMOD_CMD", "LMOD_DIR"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+        || fs::read_dir("/etc/profile.d").is_ok_and(|entries| {
+            entries.filter_map(|entry| entry.ok()).any(|entry| {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                name.contains("module") || name.contains("lmod")
+            })
+        })
 }
 
 fn stdout(output: &Output) -> String {
@@ -303,14 +361,80 @@ fn the_standard_route_warns_about_elements_its_basis_does_not_cover() {
 }
 
 #[test]
-fn multi_structure_files_are_named_and_not_offered() {
+fn a_multi_structure_file_starts_at_the_gaussian_step() {
     let lab = Lab::new("menu-ensemble");
-    fs::write(lab.work.join("many.xyz"), "1\n\nH 0 0 0\n1\n\nH 0 0 1\n").unwrap();
+    fs::write(
+        lab.work.join("many.xyz"),
+        "2\n\nH 0 0 0\nH 0 0 0.74\n2\n\nH 0 0 0\nH 0 0 0.80\n",
+    )
+    .unwrap();
     fs::write(lab.work.join("broken.gjf"), "no coordinates here\n").unwrap();
-    let text = stdout(&lab.menu(&lab.work, ""));
-    assert!(text.contains("many.xyz (2 structures)"), "{text}");
+    // Charge, multiplicity, solvent, then the cluster questions, then exit.
+    let text = stdout(&lab.menu(&lab.work, "1\n\n\n\n1\n\n\n\n\n\n\n\n0\n"));
+    assert!(text.contains("many.xyz (2 structures"), "{text}");
     assert!(text.contains("Could not read: broken.gjf"), "{text}");
-    assert!(text.contains("no molecule file yet"), "{text}");
+    assert!(text.contains("CREST sampling is skipped"), "{text}");
+    assert!(
+        text.contains("1. Gaussian optimization and frequencies"),
+        "{text}"
+    );
+
+    let project = lab.work.join("many");
+    let index = read(project.join("sayuki.project.toml"));
+    assert!(!index.contains("[stage.crest]"), "{index}");
+    assert!(index.contains("[stage.gaussian-optfreq]"), "{index}");
+    let gaussian = read(project.join("01-gaussian-optfreq.toml"));
+    assert!(gaussian.contains("input = \"many.xyz\""), "{gaussian}");
+    assert!(!gaussian.contains("topology_"), "{gaussian}");
+    assert!(!project.join("00-crest-100c.toml").exists());
+    assert!(!project.join("run-fast.sh").exists());
+    // The project still reads back, with its solvent taken from the Gaussian template.
+    let again = stdout(&lab.menu(&project, "0\n"));
+    assert!(again.contains("solvent Dichloromethane"), "{again}");
+    assert!(!again.contains("CREST at"), "{again}");
+}
+
+#[test]
+fn bonds_of_a_molecule_can_be_rotated_into_a_new_start_file() {
+    let lab = Lab::new("menu-gentor");
+    fs::write(lab.work.join("peroxide.xyz"), PEROXIDE_XYZ).unwrap();
+    // Generate, rotate bonds, Enter for the count. One torsion has few distinct
+    // states, so this must stop short of the count without failing.
+    let text = stdout(&lab.menu(&lab.work, "2\n1\n\n0\n"));
+    assert!(text.contains("Gentor generated 2 frame(s)"), "{text}");
+    assert!(
+        text.contains("peroxide-conformers.xyz (2 structures"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_molecule_with_nothing_to_rotate_is_explained_in_the_menu() {
+    let lab = Lab::new("menu-gentor-rigid");
+    fs::write(lab.work.join("water.gjf"), WATER_GJF).unwrap();
+    let output = lab.menu(&lab.work, "2\n1\n\n0\n");
+    assert!(output.status.success());
+    assert!(
+        stdout(&output).contains("That did not work"),
+        "{}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn molecules_can_be_assembled_into_clusters() {
+    let lab = Lab::new("menu-genmer");
+    fs::write(
+        lab.work.join("water.xyz"),
+        "3\n\nO 0 0 0\nH 0 0 0.96\nH 0.93 0 -0.24\n",
+    )
+    .unwrap();
+    // Generate, assemble, two copies of the one molecule, at most 2, then exit.
+    let text = stdout(&lab.menu(&lab.work, "2\n2\n2\n2\n0\n"));
+    assert!(
+        text.contains("water-cluster.xyz (2 structures, 6 atoms each)"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -341,6 +465,40 @@ fn a_structure_that_fails_can_be_retried_or_left_out() {
     let text = stdout(&lab.menu(&lab.work, &answers));
     assert!(text.contains("1 structure(s) failed"), "{text}");
     assert!(text.contains("Rerun the failed structures"), "{text}");
+    // The reason is on the screen without asking for a log.
+    assert!(
+        text.contains(
+            "Frame(s) 2: The combination of multiplicity 1 and 1 electrons is impossible."
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("The charge and multiplicity do not fit"),
+        "{text}"
+    );
+
+    let log = stdout(
+        &lab.command(&project)
+            .args(["log", "gaussian-optfreq", "2"])
+            .output()
+            .unwrap(),
+    );
+    assert!(log.contains("Reason: The combination"), "{log}");
+    assert!(log.contains("Advice: The charge"), "{log}");
+    let failed = stdout(
+        &lab.command(&project)
+            .args(["failed", "gaussian-optfreq"])
+            .output()
+            .unwrap(),
+    );
+    assert!(failed.contains("Why they failed:"), "{failed}");
+    let retry = stdout(
+        &lab.command(&project)
+            .args(["retry", "gaussian-optfreq"])
+            .output()
+            .unwrap(),
+    );
+    assert!(retry.contains("will fail the same way"), "{retry}");
 
     // The option after the status and log entries leaves the structure out.
     let text = stdout(&lab.menu(&project, "4\n0\n"));
@@ -396,7 +554,7 @@ fn settings_reach_every_file_that_holds_them() {
     lab.menu(&lab.work, &answers);
 
     // Settings, charge to 2, solvent to toluene, queue to gpu, core count to 16.
-    let text = stdout(&lab.menu(&project, "2\n1\n2\n3\n6\n5\ngpu\n7\n16\n0\n0\n"));
+    let text = stdout(&lab.menu(&project, "2\n1\n2\n3\n6\n9\ngpu\n11\n16\n0\n0\n"));
     assert!(text.contains("Solvent: Toluene"), "{text}");
     assert!(text.contains("Queue: gpu"), "{text}");
 
@@ -417,6 +575,189 @@ fn settings_reach_every_file_that_holds_them() {
 }
 
 #[test]
+fn a_method_change_reaches_the_template_and_every_record_of_it() {
+    let lab = Lab::new("menu-method");
+    fs::write(lab.work.join("water.gjf"), WATER_GJF).unwrap();
+    let project = lab.work.join("water");
+    let answers = format!("{}0\n", NEW_PROJECT_WITH_DEFAULTS);
+    lab.menu(&lab.work, &answers);
+
+    // Settings, Gaussian level, ORCA level, then toluene.
+    let text = stdout(&lab.menu(
+        &project,
+        "2\n4\nM062X\ndef2SVP\nnone\n5\nr2SCAN-3c\nnone\n3\n6\n0\n0\n",
+    ));
+    assert!(
+        text.contains("Gaussian method/basis: M062X/def2SVP"),
+        "{text}"
+    );
+    assert!(text.contains("ORCA method/basis: r2SCAN-3c"), "{text}");
+    assert!(
+        text.contains("Gaussian M062X/def2SVP, ORCA r2SCAN-3c"),
+        "{text}"
+    );
+
+    let gjf = read(project.join("templates/gaussian-pbe0-631gdp-dcm.gjf"));
+    assert!(gjf.contains("#P M062X/def2SVP Opt Freq"), "{gjf}");
+    assert!(
+        gjf.contains("SayukiClus M062X optfreq IEFPCM Toluene"),
+        "{gjf}"
+    );
+    let inp = read(project.join("templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp"));
+    assert!(inp.contains("! r2SCAN-3c TightSCF"), "{inp}");
+
+    // What ends up in the final XYZ comments has to name what was computed.
+    let combine = read(project.join("04-combine-free-energy.toml"));
+    assert!(
+        combine.contains("E_ORCA(r2SCAN-3c/SMD-toluene)"),
+        "{combine}"
+    );
+    assert!(
+        combine.contains("Gcorr_Gaussian(M062X/def2SVP/IEFPCM-Toluene)"),
+        "{combine}"
+    );
+    let index = read(project.join("sayuki.project.toml"));
+    assert!(index.contains("Gaussian M062X/def2SVP optfreq"), "{index}");
+    assert!(index.contains("ORCA r2SCAN-3c single points"), "{index}");
+}
+
+#[test]
+fn sampling_temperature_and_length_can_be_set() {
+    let lab = Lab::new("menu-sampling");
+    fs::write(lab.work.join("water.gjf"), WATER_GJF).unwrap();
+    let project = lab.work.join("water");
+    let answers = format!("{}0\n", NEW_PROJECT_WITH_DEFAULTS);
+    let text = stdout(&lab.menu(&lab.work, &answers));
+    assert!(text.contains("CREST at 373.15 K"), "{text}");
+    assert!(!read(project.join("00-crest-100c.toml")).contains("\nargs ="));
+
+    let text = stdout(&lab.menu(&project, "2\n6\n298.15\n7\n2\n50\n0\n0\n"));
+    assert!(text.contains("Sampling temperature (K): 298.15"), "{text}");
+    assert!(text.contains("Sampling length (ps): 50"), "{text}");
+    assert!(read(project.join("templates/crest-imtd-gc-100c.toml")).contains("temp = 298.15"));
+    let stage = read(project.join("00-crest-100c.toml"));
+    assert!(stage.contains("temperature = 298.15"), "{stage}");
+    assert!(stage.contains("args = \"-mdlen 50\""), "{stage}");
+    assert!(read(project.join("sayuki.project.toml")).contains("sampling at 298.15 K"));
+
+    // And back to CREST's own choice.
+    let text = stdout(&lab.menu(&project, "2\n7\n1\n0\n0\n"));
+    assert!(
+        text.contains("Sampling length (ps): chosen by CREST"),
+        "{text}"
+    );
+    assert!(read(project.join("00-crest-100c.toml")).contains("args = \"\""));
+}
+
+#[test]
+fn a_failed_optimization_can_continue_from_its_last_geometry() {
+    let lab = Lab::new("menu-continue");
+    lab.program("sbatch", SBATCH_RUNNING_THE_JOB);
+    lab.program("crest", CREST_WRITING_TWO_CONFORMERS);
+    lab.program("g16", GAUSSIAN_OUT_OF_STEPS_ONCE);
+    fs::write(lab.work.join("water.gjf"), WATER_GJF).unwrap();
+    let project = lab.work.join("water");
+
+    let answers = format!("{}1\n1\n0\n", NEW_PROJECT_WITH_DEFAULTS);
+    let text = stdout(&lab.menu(&lab.work, &answers));
+    assert!(text.contains("Number of steps exceeded"), "{text}");
+    assert!(text.contains("from their last geometry"), "{text}");
+
+    // The first choice continues; a job runs at once under this fake scheduler.
+    let text = stdout(&lab.menu(&project, "1\n0\n"));
+    assert!(text.contains("Retrying failed frame(s)"), "{text}");
+    let frame = project.join(".sayukiclus/gaussian-optfreq/frame_000001");
+    let received = read(frame.join("received.gjf"));
+    assert!(received.contains("7.00000000"), "{received}");
+    assert!(frame.join("restart.used.xyz").exists());
+    assert!(!frame.join("restart.xyz").exists());
+}
+
+#[test]
+fn a_resubmitted_frame_is_waiting_rather_than_failed() {
+    let lab = Lab::new("menu-resubmit");
+    lab.program("sbatch", SBATCH_RUNNING_THE_JOB);
+    lab.program("crest", CREST_WRITING_TWO_CONFORMERS);
+    lab.program("g16", GAUSSIAN_FAILING_ON_FRAME_TWO);
+    fs::write(lab.work.join("water.gjf"), WATER_GJF).unwrap();
+    let project = lab.work.join("water");
+    let answers = format!("{}1\n1\n0\n", NEW_PROJECT_WITH_DEFAULTS);
+    lab.menu(&lab.work, &answers);
+
+    // The next job stays in the queue, and a second Enter must not submit again.
+    lab.program("sbatch", SBATCH_QUEUEING_THE_JOB);
+    lab.program(
+        "squeue",
+        "#!/bin/sh\ncase \"$*\" in *4242*) echo 'PENDING';; esac\n",
+    );
+    let text = stdout(&lab.menu(&project, "1\n0\n"));
+    assert!(text.contains("Retrying failed frame(s): 2"), "{text}");
+    assert!(text.contains("is queued or running"), "{text}");
+}
+
+#[test]
+fn a_saddle_point_is_pointed_out_when_its_stage_is_collected() {
+    let lab = Lab::new("menu-saddle");
+    lab.program("sbatch", SBATCH_RUNNING_THE_JOB);
+    lab.program("crest", CREST_WRITING_TWO_CONFORMERS);
+    lab.program("g16", GAUSSIAN_WITH_A_SADDLE_POINT);
+    fs::write(lab.work.join("water.gjf"), WATER_GJF).unwrap();
+    let answers = format!("{}1\n1\n1\n0\n", NEW_PROJECT_WITH_DEFAULTS);
+    let text = stdout(&lab.menu(&lab.work, &answers));
+    assert!(
+        text.contains("Warning: frame(s) 2 have imaginary frequencies"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_machine_with_no_module_system_gets_no_module_lines() {
+    if host_has_modules() {
+        return;
+    }
+    let lab = Lab::new("menu-no-modules");
+    fs::remove_file(lab.fake_bin.join("module")).unwrap();
+    lab.program("crest", "#!/bin/sh\nexit 0\n");
+    fs::write(lab.work.join("water.gjf"), WATER_GJF).unwrap();
+    fs::write(
+        lab.work.join("job.sh"),
+        "#!/bin/bash\n#SBATCH -p local\n#SBATCH -c 4\ng16 < a.gjf\n",
+    )
+    .unwrap();
+    // Molecule, route, spin, solvent, then use the job script.
+    let text = stdout(&lab.menu(&lab.work, "1\n\n\n\n1\n1\n0\n"));
+    let project = lab.work.join("water");
+    for file in [
+        "00-crest-100c.toml",
+        "01-gaussian-optfreq.toml",
+        "02-orca-final-sp.toml",
+    ] {
+        let task = read(project.join(file));
+        assert!(task.contains("prelude = \"\""), "{file}: {task}");
+    }
+    // Without a load line, a program that is not here is reported before queueing.
+    let text2 = stdout(
+        &lab.command(&project)
+            .args(["check", "--warn-only"])
+            .output()
+            .unwrap(),
+    );
+    assert!(text2.contains("g16: not found in PATH"), "{text}\n{text2}");
+
+    // A project from `new` keeps its template lines, and `check` refuses them here.
+    let scaffold = lab.work.join("scaffold");
+    lab.command(&lab.work)
+        .args(["new", "scaffold"])
+        .output()
+        .unwrap();
+    fs::write(scaffold.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    let check = lab.command(&scaffold).arg("check").output().unwrap();
+    assert!(!check.status.success());
+    let text = stdout(&check);
+    assert!(text.contains("no module system"), "{text}");
+}
+
+#[test]
 fn a_job_script_next_to_the_project_can_be_read_from_settings() {
     let lab = Lab::new("menu-script-later");
     fs::write(lab.work.join("water.gjf"), WATER_GJF).unwrap();
@@ -425,7 +766,7 @@ fn a_job_script_next_to_the_project_can_be_read_from_settings() {
     let project = lab.work.join("water");
     fs::write(lab.work.join("job.sh"), "#!/bin/bash\n#SBATCH -p later\n").unwrap();
 
-    lab.menu(&project, "2\n13\n\n0\n0\n");
+    lab.menu(&project, "2\n17\n\n0\n0\n");
     assert!(read(project.join("01-gaussian-optfreq.toml")).contains("queue = \"later\""));
 }
 
@@ -479,31 +820,6 @@ fn a_failing_check_stops_the_step_before_it_is_queued() {
     let text = stdout(&lab.menu(&project, "1\n0\n"));
     assert!(text.contains("A check failed"), "{text}");
     assert!(text.contains("sbatch"), "{text}");
-}
-
-#[test]
-fn the_language_choice_is_typed_in_ascii_and_remembered() {
-    let lab = Lab::new("menu-language");
-    fs::write(lab.work.join("water.gjf"), WATER_GJF).unwrap();
-    let mut child = lab
-        .command(&lab.work)
-        .arg("menu")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(b"e\n0\n").unwrap();
-    let first = stdout(&child.wait_with_output().unwrap());
-    assert!(first.contains("退出"), "{first}");
-    assert!(first.contains("Exit"), "{first}");
-
-    let output = lab
-        .command(&lab.work)
-        .arg("menu")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert!(stdout(&output).contains("Exit"));
 }
 
 #[test]
@@ -576,6 +892,11 @@ fn collect_stops_on_failed_frames_unless_told_to_continue() {
         .output()
         .unwrap();
     assert!(!strict.status.success());
+    let stderr = String::from_utf8_lossy(&strict.stderr);
+    assert!(
+        stderr.contains("The combination of multiplicity 1 and 1 electrons is impossible."),
+        "{stderr}"
+    );
     assert!(!project
         .join("outputs/cluster.gaussian-optfreq.xyz")
         .exists());
@@ -608,7 +929,7 @@ fn unknown_menu_options_are_rejected() {
     let lab = Lab::new("menu-options");
     let output = lab
         .command(&lab.work)
-        .args(["menu", "--lang", "fr"])
+        .args(["menu", "--nonsense"])
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -617,5 +938,5 @@ fn unknown_menu_options_are_rejected() {
         .args(["menu", "--help"])
         .output()
         .unwrap();
-    assert!(stdout(&output).contains("--lang"));
+    assert!(stdout(&output).contains("guided menu"));
 }
