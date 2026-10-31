@@ -40,13 +40,15 @@ pub use cleanup::{
 };
 pub use inspect::{inspect_run, inspect_table, is_failed_status, status_label, RunInspectSummary};
 pub use manifest::{write_manifest, FrameRun};
-use scheduler::{backend_parallelism, effective_cpus_per_task, omp_threads_for_backend};
+use scheduler::{backend_parallelism, omp_threads_for_backend};
 pub use scheduler::{
-    parse_run_scheduler, parse_run_scheduler_mode, render_stage_job_script, scheduler_plan_table,
-    submit_stage_job, RunScheduler, RunSchedulerMode, StageJobOptions, StageJobSubmission,
+    effective_cpus_per_task, parse_run_scheduler, parse_run_scheduler_mode,
+    render_stage_job_script, scheduler_plan_table, submit_stage_job, RunScheduler,
+    RunSchedulerMode, StageJobOptions, StageJobSubmission,
 };
 pub use scheduler_query::{
-    normalize_scheduler_queue_state, query_scheduler_queue_state, SchedulerQueueState,
+    normalize_scheduler_queue_state, query_scheduler_queue_state, query_slurm_partitions,
+    SchedulerQueueState, SlurmPartition,
 };
 pub use scheduler_state::{
     read_scheduler_state, scheduler_state_path, SchedulerCollectSummary,

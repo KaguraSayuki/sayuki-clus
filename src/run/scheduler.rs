@@ -134,7 +134,7 @@ pub(crate) fn backend_parallelism(options: &RunOptions) -> usize {
 // %pal). If the user sets scheduler CPUs explicitly, it must be at least the
 // backend parallelism; otherwise a submitted job would ask the scheduler for
 // fewer CPUs than the generated backend input intends to consume.
-pub(crate) fn effective_cpus_per_task(options: &RunOptions) -> Result<usize> {
+pub fn effective_cpus_per_task(options: &RunOptions) -> Result<usize> {
     let inferred = backend_parallelism(options);
     let cpus = options.scheduler_cpus_per_task.unwrap_or(inferred).max(1);
     if let Some(explicit) = options.scheduler_cpus_per_task {

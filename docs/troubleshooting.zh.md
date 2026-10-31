@@ -29,6 +29,8 @@ sayukiclus archive <stage>
 
 ## 大任务前
 
+在 Slurm 上，`sayukiclus check` 会用 `sinfo` 比较每个阶段：分区不存在、CPU 或内存超过单个节点都会判为失败。模板里的值描述的是另一个集群，所以要先设置 `[scheduler].queue` 和 `[resources]`。
+
 先跑：
 
 ```bash

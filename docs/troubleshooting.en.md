@@ -28,6 +28,8 @@ Values such as paths are the exception. If a config saved as ANSI has Chinese in
 
 ## Before A Large Job
 
+On Slurm, `sayukiclus check` compares each stage with `sinfo`: a partition that does not exist, more CPUs than a node has, or more memory than a node has fails the check. Template values describe another cluster, so set `[scheduler].queue` and `[resources]` first.
+
 Run:
 
 ```bash

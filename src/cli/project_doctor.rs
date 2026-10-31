@@ -5,7 +5,10 @@ use sayuki_clus::doctor::{check_stage_program, CheckStatus, DoctorCheck};
 use sayuki_clus::generate::{GenmerOptions, GentorOptions};
 use sayuki_clus::isostat::IsostatOptions;
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
-use sayuki_clus::run::{parse_run_scheduler, RunBackend, RunOptions, RunScheduler};
+use sayuki_clus::run::{
+    effective_cpus_per_task, parse_run_scheduler, query_slurm_partitions, RunBackend, RunOptions,
+    RunScheduler,
+};
 use sayuki_clus::sample::{SampleEngine, SampleOptions};
 use sayuki_clus::text_file::read_user_text;
 use sayuki_clus::thermo::{parse_thermo_engine, ThermoCombineOptions, ThermoOptions};
@@ -18,7 +21,8 @@ use std::path::{Component, Path, PathBuf};
 // consistency, backend template/resource compatibility, and staged free-energy
 // routes. Keep these checks side-effect free; they should inspect config files
 // and referenced inputs, and look programs up in PATH, without running external
-// chemistry programs unless the user passed --probe-executables.
+// chemistry programs unless the user passed --probe-executables. The one query they
+// always make is the read-only `sinfo` in `check_slurm_stage_limits`.
 
 fn doctor_check(
     status: CheckStatus,
@@ -1166,6 +1170,18 @@ fn check_run_stage_programs(
         let fix = format!("submit this stage from a machine that has {}", submit);
         check_project_stage_program(stage, &fix, submit, None, false, checks);
     }
+    if scheduler == RunScheduler::Slurm {
+        check_slurm_stage_limits(
+            stage,
+            &SlurmRequest {
+                queue: options.scheduler_queue.as_deref(),
+                memory: options.scheduler_mem.as_deref(),
+                cpus: effective_cpus_per_task(options)?,
+                nodes: options.scheduler_nodes.unwrap_or(1),
+            },
+            checks,
+        );
+    }
     Ok(())
 }
 
@@ -1223,6 +1239,137 @@ fn check_sample_stage_programs(
     if let Some(submit) = scheduler.submit_program() {
         let fix = format!("submit this stage from a machine that has {}", submit);
         check_project_stage_program(stage, &fix, submit, None, false, checks);
+    }
+    if scheduler == RunScheduler::Slurm {
+        let queue = config
+            .get_string_value("scheduler", &["queue", "partition"])
+            .ok()
+            .flatten();
+        let memory = config
+            .sample_job_limits(options.engine)
+            .ok()
+            .and_then(|(memory, _)| memory);
+        check_slurm_stage_limits(
+            stage,
+            &SlurmRequest {
+                queue: queue.as_deref(),
+                memory: memory.as_deref(),
+                cpus: options.threads.unwrap_or(1),
+                nodes: 1,
+            },
+            checks,
+        );
+    }
+}
+
+// What one submitted job asks of Slurm. A pool job is compared per worker, because
+// its total depends on the frame count; `sbatch` still judges the whole request.
+struct SlurmRequest<'a> {
+    queue: Option<&'a str>,
+    memory: Option<&'a str>,
+    cpus: usize,
+    nodes: usize,
+}
+
+// `sbatch` refuses a missing partition or a job larger than any node, but only at
+// submit time, after a whole earlier stage may have run. Template defaults describe
+// another cluster, so this is the mistake a new project is most likely to carry.
+// `sinfo` is read-only, so it runs without --probe-executables. Without it the check
+// warns instead of failing, because a login node may simply not have it. RealMemory
+// left unset shows as 1 MB, which says nothing about the node, so that is skipped.
+fn check_slurm_stage_limits(
+    stage: &ProjectStage,
+    request: &SlurmRequest,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let mut report = |status, detail: String| {
+        checks.push(doctor_check(status, stage_check_name(stage), detail));
+    };
+    let Some(partitions) = query_slurm_partitions() else {
+        report(
+            CheckStatus::Warn,
+            "Slurm limits not checked: sinfo gave no partitions here".to_string(),
+        );
+        return;
+    };
+    // `--partition` accepts a comma-separated list, and Slurm uses whichever fits.
+    let candidates = partitions
+        .iter()
+        .filter(|partition| match request.queue {
+            Some(queue) => queue.split(',').any(|name| name == partition.name),
+            None => partition.is_default,
+        })
+        .collect::<Vec<_>>();
+    if candidates.is_empty() {
+        let known = partitions
+            .iter()
+            .map(|partition| partition.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let (status, detail) = match request.queue {
+            Some(queue) => (
+                CheckStatus::Fail,
+                format!(
+                    "partition {} does not exist here; set [scheduler].queue to one of: {}",
+                    queue, known
+                ),
+            ),
+            None => (
+                CheckStatus::Warn,
+                format!(
+                    "Slurm has no default partition; set [scheduler].queue to one of: {}",
+                    known
+                ),
+            ),
+        };
+        report(status, detail);
+        return;
+    }
+    let names = candidates
+        .iter()
+        .map(|partition| partition.name.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    let max_cpus = candidates.iter().map(|p| p.max_cpus).max().unwrap_or(0);
+    let max_memory_mb = candidates
+        .iter()
+        .map(|p| p.max_memory_mb)
+        .max()
+        .unwrap_or(0);
+    let mut fits = true;
+    if request.nodes <= 1 && request.cpus > max_cpus {
+        fits = false;
+        report(
+            CheckStatus::Fail,
+            format!(
+                "job asks for {} CPUs, but partition {} has at most {} on a node; lower cores_per_job in [resources]",
+                request.cpus, names, max_cpus
+            ),
+        );
+    }
+    if let Some((memory, wanted_mb)) = request
+        .memory
+        .and_then(|memory| Some((memory, parse_memory_mb(memory)?)))
+    {
+        if max_memory_mb > 1 && wanted_mb > max_memory_mb as f64 {
+            fits = false;
+            report(
+                CheckStatus::Fail,
+                format!(
+                    "job asks for {} of memory, but partition {} has at most {} MB on a node; lower memory_per_job in [resources]",
+                    memory, names, max_memory_mb
+                ),
+            );
+        }
+    }
+    if fits {
+        report(
+            CheckStatus::Ok,
+            format!(
+                "Slurm partition {} fits {} CPUs (node limit {}, {} MB)",
+                names, request.cpus, max_cpus, max_memory_mb
+            ),
+        );
     }
 }
 

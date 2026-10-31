@@ -216,6 +216,87 @@ fn cli_doctor_rejects_the_gnome_screen_reader_as_orca() {
     let _ = fs::remove_dir_all(dir);
 }
 
+// The stub prints what `sinfo -h -N -o %P|%c|%m` prints on a one-node cluster. It
+// sits first on PATH, so this test does not depend on the machine's real Slurm.
+#[cfg(unix)]
+#[test]
+fn cli_doctor_compares_slurm_stages_with_sinfo() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = temp_dir("cli-doctor-slurm-limits");
+    let project = dir.join("job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    let path = path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]);
+    let check = || {
+        Command::new(bin())
+            .current_dir(&project)
+            .env("PATH", &path)
+            .arg("check")
+            .output()
+            .unwrap()
+    };
+
+    // No sinfo on PATH is not a reason to refuse the project.
+    let unknown = check();
+    let stdout = String::from_utf8_lossy(&unknown.stdout);
+    assert!(unknown.status.success(), "{stdout}");
+    assert!(stdout.contains("Slurm limits not checked"), "{stdout}");
+
+    let sinfo = dir.join("stub-bin/sinfo");
+    fs::write(&sinfo, "#!/bin/sh\necho 'local*|20|90000'\n").unwrap();
+    fs::set_permissions(&sinfo, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // The templates describe another cluster, so the queue name is the first miss.
+    let wrong_queue = check();
+    let stdout = String::from_utf8_lossy(&wrong_queue.stdout);
+    assert!(!wrong_queue.status.success(), "{stdout}");
+    assert!(
+        stdout
+            .contains("partition cpu does not exist here; set [scheduler].queue to one of: local"),
+        "{stdout}"
+    );
+
+    let configs = ["01-gaussian-optfreq.toml", "02-orca-final-sp.toml"];
+    let edit = |from: &str, to: &str| {
+        for name in configs {
+            let text = fs::read_to_string(project.join(name)).unwrap();
+            fs::write(project.join(name), text.replace(from, to)).unwrap();
+        }
+    };
+    edit("queue = \"cpu\"", "queue = \"local\"");
+    let too_large = check();
+    let stdout = String::from_utf8_lossy(&too_large.stdout);
+    assert!(!too_large.status.success(), "{stdout}");
+    assert!(
+        stdout.contains("job asks for 24 CPUs, but partition local has at most 20 on a node"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("job asks for 240G of memory, but partition local has at most 90000 MB"),
+        "{stdout}"
+    );
+
+    edit("cores_per_job = 24", "cores_per_job = 8");
+    edit("memory_per_job = \"240G\"", "memory_per_job = \"80G\"");
+    edit("mem = \"240GB\"", "mem = \"70GB\"");
+    edit("%maxcore 10000", "%maxcore 8000");
+    let fitted = check();
+    let stdout = String::from_utf8_lossy(&fitted.stdout);
+    assert!(
+        stdout.contains("Slurm partition local fits 8 CPUs"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("job asks for"), "{stdout}");
+    assert!(!stdout.contains("does not exist here"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_doctor_project_reports_missing_stage_programs() {
     let dir = temp_dir("cli-doctor-project-programs");
