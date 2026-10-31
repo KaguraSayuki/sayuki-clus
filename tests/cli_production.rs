@@ -41,6 +41,7 @@ fn cli_production_new_and_stage_shortcuts_work() {
     fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
     let check = Command::new(bin())
         .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
         .env(
             "PATH",
             path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]),

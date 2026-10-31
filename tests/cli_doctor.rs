@@ -20,6 +20,7 @@ fn cli_doctor_project_checks_stage_links() {
 
     let doctor = Command::new(bin())
         .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
         .env(
             "PATH",
             path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]),
@@ -107,6 +108,7 @@ fn cli_doctor_project_compares_gjf_charge_with_stages() {
     fs::write(project.join("mol.gjf"), gjf(0)).unwrap();
     let matched = Command::new(bin())
         .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
         .env("PATH", &path)
         .arg("check")
         .output()
@@ -123,6 +125,7 @@ fn cli_doctor_project_compares_gjf_charge_with_stages() {
     fs::write(project.join("mol.gjf"), gjf(1)).unwrap();
     let mismatched = Command::new(bin())
         .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
         .env("PATH", &path)
         .arg("check")
         .output()
@@ -155,6 +158,8 @@ fn cli_doctor_rejects_the_gnome_screen_reader_as_orca() {
     let check = || {
         Command::new(bin())
             .current_dir(&project)
+            .env("MODULESHOME", "/usr/share/modules")
+            .env("MODULESHOME", "/usr/share/modules")
             .env("PATH", &path)
             .arg("check")
             .output()
@@ -199,6 +204,7 @@ fn cli_doctor_rejects_the_gnome_screen_reader_as_orca() {
     fs::write(&orca, GNOME_ORCA_HEAD).unwrap();
     let standalone = Command::new(bin())
         .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
         .env("PATH", &path)
         .args([
             "doctor",
@@ -236,6 +242,8 @@ fn cli_doctor_compares_slurm_stages_with_sinfo() {
     let check = || {
         Command::new(bin())
             .current_dir(&project)
+            .env("MODULESHOME", "/usr/share/modules")
+            .env("MODULESHOME", "/usr/share/modules")
             .env("PATH", &path)
             .arg("check")
             .output()
@@ -314,6 +322,7 @@ fn cli_doctor_project_reports_missing_stage_programs() {
     // through [scheduler].prelude, which a login shell cannot verify.
     let missing = Command::new(bin())
         .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
         .env("PATH", path_with_only_stub_programs(&dir, &[]))
         .arg("check")
         .output()
@@ -329,6 +338,7 @@ fn cli_doctor_project_reports_missing_stage_programs() {
     // Those warnings alone must not fail the check.
     let available = Command::new(bin())
         .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
         .env(
             "PATH",
             path_with_only_stub_programs(&dir, &["crest", "sbatch"]),

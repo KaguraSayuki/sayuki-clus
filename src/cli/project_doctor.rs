@@ -1,7 +1,9 @@
 use crate::cli::parse::{parse_generate_stage_command, parse_workflow_source, WorkflowSource};
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::coordinates::read_coordinate_frames;
-use sayuki_clus::doctor::{check_stage_program, CheckStatus, DoctorCheck};
+use sayuki_clus::doctor::{
+    check_stage_program, module_system_present, prelude_module_lines, CheckStatus, DoctorCheck,
+};
 use sayuki_clus::generate::{GenmerOptions, GentorOptions};
 use sayuki_clus::isostat::IsostatOptions;
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
@@ -1113,6 +1115,26 @@ fn check_project_stage_program(
     }
 }
 
+// Generated job scripts stop at the first failed line, so a `module` call on a machine
+// with no module system ends the job before any work, with nothing `status` could
+// have warned about. The prelude then provides nothing, and returning false lets the
+// program check say so instead of expecting it from the prelude.
+fn check_stage_prelude(stage: &ProjectStage, prelude: &str, checks: &mut Vec<DoctorCheck>) -> bool {
+    let lines = prelude_module_lines(prelude);
+    if lines.is_empty() || module_system_present() {
+        return true;
+    }
+    checks.push(doctor_check(
+        CheckStatus::Fail,
+        stage_check_name(stage),
+        format!(
+            "[scheduler].prelude runs '{}', but this machine has no module system, so the job would stop at that line; remove it or use the lines from a job script that works here",
+            lines[0]
+        ),
+    ));
+    false
+}
+
 fn check_run_stage_programs(
     stage: &ProjectStage,
     options: &RunOptions,
@@ -1143,13 +1165,15 @@ fn check_run_stage_programs(
             &options.openbabel_setup,
         )),
     };
+    let queued = scheduler != RunScheduler::Local;
+    let prelude_usable = !queued || check_stage_prelude(stage, &options.scheduler_prelude, checks);
     if let Some((section, program_key, program, setup)) = backend {
         let section_setup = format!("[{}].setup", section);
         let runtime_setup = if !setup.trim().is_empty() {
             Some(section_setup.as_str())
         } else if !options.command_setup.trim().is_empty() {
             Some("[run].setup")
-        } else if scheduler != RunScheduler::Local && !options.scheduler_prelude.trim().is_empty() {
+        } else if queued && prelude_usable && !options.scheduler_prelude.trim().is_empty() {
             Some("[scheduler].prelude")
         } else {
             None
@@ -1206,7 +1230,8 @@ fn check_sample_stage_programs(
         .get_string_value("scheduler", &["prelude", "module_load"])
         .ok()
         .flatten()
-        .filter(|prelude| scheduler != RunScheduler::Local && !prelude.trim().is_empty());
+        .filter(|prelude| scheduler != RunScheduler::Local && !prelude.trim().is_empty())
+        .filter(|prelude| check_stage_prelude(stage, prelude, checks));
     let (fix, program, setups) = match options.engine {
         SampleEngine::Crest => (
             program_fix("crest", "bin"),

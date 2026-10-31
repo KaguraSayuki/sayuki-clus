@@ -643,6 +643,58 @@ pub fn check_stage_program(
     }
 }
 
+/// True when a stage can start this program as it stands, with nothing loaded first.
+pub fn stage_program_ready(program: &str) -> bool {
+    matches!(
+        resolve_program(program),
+        ProgramResolution::Path(path) if !is_gnome_orca_screen_reader(&path)
+    )
+}
+
+// Environment Modules and Lmod make `module` a shell function, which a PATH lookup
+// cannot see, and a non-interactive shell may not have run the script that defines
+// it. So this also accepts the variables those tools export and their scripts in
+// /etc/profile.d. It answers whether `module` exists at all, not whether a given
+// module does: that needs the site's module tree and cannot be told from here.
+pub fn module_system_present() -> bool {
+    module_system_in(
+        |name| env::var_os(name).is_some_and(|value| !value.is_empty()),
+        |name| {
+            env::var_os("PATH")
+                .is_some_and(|paths| env::split_paths(&paths).any(|dir| dir.join(name).is_file()))
+        },
+        Path::new("/etc/profile.d"),
+    )
+}
+
+fn module_system_in(
+    has_variable: impl Fn(&str) -> bool,
+    on_path: impl Fn(&str) -> bool,
+    profile_dir: &Path,
+) -> bool {
+    ["MODULESHOME", "MODULEPATH", "LMOD_CMD", "LMOD_DIR"]
+        .iter()
+        .any(|name| has_variable(name))
+        || ["module", "modulecmd", "lmod"]
+            .iter()
+            .any(|name| on_path(name))
+        || fs::read_dir(profile_dir).is_ok_and(|entries| {
+            entries.filter_map(|entry| entry.ok()).any(|entry| {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                name.contains("module") || name.contains("lmod")
+            })
+        })
+}
+
+/// Lines of a job prelude that call `module` or its Lmod shorthand `ml`.
+pub fn prelude_module_lines(prelude: &str) -> Vec<&str> {
+    prelude
+        .lines()
+        .map(str::trim)
+        .filter(|line| matches!(line.split_whitespace().next(), Some("module" | "ml")))
+        .collect()
+}
+
 // Ubuntu desktops install the GNOME screen reader as /usr/bin/orca, so a PATH
 // lookup succeeds and the stage then starts the wrong program. `orca --version`
 // cannot separate them: the reader can crash without a display, and real ORCA reads
@@ -991,6 +1043,30 @@ pub fn strict_result(report: &DoctorReport) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::{module_system_in, prelude_module_lines};
+
+    #[test]
+    fn module_systems_are_seen_through_variables_programs_and_profile_scripts() {
+        let empty = std::env::temp_dir().join(format!("sayuki-no-profile-{}", std::process::id()));
+        let none = |_: &str| false;
+        assert!(!module_system_in(none, none, &empty));
+        assert!(module_system_in(|name| name == "LMOD_CMD", none, &empty));
+        assert!(module_system_in(none, |name| name == "modulecmd", &empty));
+
+        std::fs::create_dir_all(&empty).unwrap();
+        std::fs::write(empty.join("z00_lmod.sh"), "").unwrap();
+        assert!(module_system_in(none, none, &empty));
+        std::fs::remove_dir_all(&empty).unwrap();
+    }
+
+    #[test]
+    fn prelude_module_lines_ignore_everything_else() {
+        assert_eq!(
+            prelude_module_lines("export PATH=/opt/modulefiles:$PATH\n  module load g16\nml orca"),
+            ["module load g16", "ml orca"]
+        );
+        assert!(prelude_module_lines("source /opt/env.sh").is_empty());
+    }
     use super::*;
     use std::fs;
     #[cfg(unix)]
