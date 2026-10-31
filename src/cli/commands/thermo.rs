@@ -2,10 +2,11 @@ use crate::cli::help::{
     print_thermo_combine_help, print_thermo_ensemble_help, print_thermo_help,
     print_thermo_import_help,
 };
+use crate::cli::output::format_frame_indices;
 use crate::cli::parse::{load_config_arg, parse_f64, parse_usize, parse_value};
 use sayuki_clus::thermo::{
-    combine_sp_thermo, import_thermo_table, parse_thermo_engine, parse_thermo_model,
-    parse_thermo_standard_state_setting, run_thermo, run_thermo_ensemble,
+    combine_sp_thermo, imaginary_frequency_warning, import_thermo_table, parse_thermo_engine,
+    parse_thermo_model, parse_thermo_standard_state_setting, run_thermo, run_thermo_ensemble,
     thermo_ensemble_report_text, ThermoCombineOptions, ThermoEnsembleOptions, ThermoImportOptions,
     ThermoOptions, ThermoStandardState,
 };
@@ -358,6 +359,18 @@ pub(crate) fn cmd_thermo(args: &[String]) -> Result<()> {
                         frame.properties.entropy_j_mol_k,
                         frame.properties.imaginary_frequency_count,
                         frame.log_path.display()
+                    );
+                }
+                let saddle_points = result
+                    .frames
+                    .iter()
+                    .filter(|frame| frame.properties.imaginary_frequency_count > 0)
+                    .map(|frame| frame.index)
+                    .collect::<Vec<_>>();
+                if !saddle_points.is_empty() {
+                    println!(
+                        "{}",
+                        imaginary_frequency_warning(&format_frame_indices(&saddle_points))
                     );
                 }
                 if result.dry_run {

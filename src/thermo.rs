@@ -414,6 +414,17 @@ pub struct ThermoEnsembleResult {
     pub frames: Vec<ThermoEnsembleFrameResult>,
 }
 
+/// The warning every surface shows for frames that are not minima. RRHO assumes a
+/// minimum, and a mode with an imaginary frequency is left out of the partition
+/// function, so such a frame's G looks normal and sorts like any other. Only a
+/// warning: a transition-state search wants exactly these frames.
+pub fn imaginary_frequency_warning(frames: &str) -> String {
+    format!(
+        "Warning: frame(s) {} have imaginary frequencies. They are saddle points, not minima, so their free energies are unreliable. Reoptimize them unless a transition state is intended.",
+        frames
+    )
+}
+
 pub fn run_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
     validate_options(options)?;
     if options.dry_run {

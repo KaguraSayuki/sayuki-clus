@@ -1,17 +1,20 @@
 use super::RunOptions;
-use crate::xyz::{write_plain_xyz, Frame};
+use crate::xyz::{read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 mod ase;
+mod diagnose;
 mod gaussian;
 mod maple;
 mod mopac;
 mod openbabel;
 mod orca;
 mod xtb;
+
+pub use diagnose::{diagnose_log, FailureDiagnosis, FailureRemedy};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunBackend {
@@ -253,6 +256,25 @@ pub(crate) fn backend_log_failure(options: &RunOptions, log_text: &str) -> Optio
         RunBackend::OpenBabel => openbabel::log_failure(log_text),
         RunBackend::Ase => ase::log_failure(log_text),
         RunBackend::Maple => maple::log_failure(log_text),
+        _ => None,
+    }
+}
+
+// The furthest geometry a failed job reached, for continuing it. Only programs that
+// record their progress can answer: Gaussian's log holds every orientation and ORCA
+// rewrites its result XYZ after each optimization cycle.
+pub(crate) fn backend_last_geometry(
+    options: &RunOptions,
+    frame_dir: &Path,
+    log_text: &str,
+    input_frame: &Frame,
+) -> Option<Frame> {
+    match options.backend {
+        RunBackend::Gaussian => gaussian::frame_from_log(log_text, input_frame),
+        RunBackend::Orca => read_xyz(frame_dir.join(&options.result_xyz), None)
+            .ok()?
+            .pop()
+            .filter(|frame| frame.atoms.len() == input_frame.atoms.len()),
         _ => None,
     }
 }

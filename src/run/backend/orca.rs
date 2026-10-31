@@ -1,3 +1,4 @@
+use super::diagnose::{find_known, line_before, FailureDiagnosis, FailureRemedy, KnownFailure};
 use super::{generated_input_path, render_input_template, shell_word, FrameSpinState};
 use crate::run::RunOptions;
 use crate::text_file::read_user_text;
@@ -113,14 +114,60 @@ pub(super) fn build_command(options: &RunOptions) -> Result<String> {
     Ok(command)
 }
 
+// Text from ORCA's own messages; see `diagnose` in the Gaussian adapter for the rule.
+const KNOWN_FAILURES: &[KnownFailure] = &[
+    KnownFailure {
+        text: "-> impossible",
+        advice: "The charge and multiplicity do not fit this structure's electron count. Correct them, then rerun.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "SCF NOT CONVERGED",
+        advice: "The SCF did not converge. Add SlowConv or KDIIS to the ! line in the ORCA template, then rerun.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "NOT FULLY CONVERGED",
+        advice: "The SCF did not converge. Add SlowConv or KDIIS to the ! line in the ORCA template, then rerun.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "reached the maximum number of optimization cycles",
+        advice: "The optimization ran out of cycles. Continue from its last geometry.",
+        remedy: FailureRemedy::ContinueFromLastGeometry,
+    },
+    KnownFailure {
+        text: "UNRECOGNIZED OR DUPLICATED KEYWORD",
+        advice: "ORCA could not read the ! line. Check its keywords in the ORCA template.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "INPUT ERROR",
+        advice: "ORCA could not read its input. Check the ORCA template.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "increase MaxCore",
+        advice: "ORCA ran out of memory. Raise %maxcore in the ORCA template and memory_per_job together.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+];
+
+const TERMINATION_BOOKKEEPING: &[&str] = &["ORCA finished by error", "Calling Command", "[file "];
+
+pub(super) fn diagnose(log_text: &str) -> Option<FailureDiagnosis> {
+    find_known(log_text, KNOWN_FAILURES)
+        .or_else(|| line_before(log_text, "ORCA finished by error", TERMINATION_BOOKKEEPING))
+}
+
 pub(super) fn log_failure(log_text: &str) -> Option<String> {
-    if log_text.contains("ORCA finished by error termination")
-        || log_text.contains("ORCA finished by error")
-    {
-        Some("ORCA reported error termination".to_string())
-    } else {
-        None
+    if !log_text.contains("ORCA finished by error") {
+        return None;
     }
+    Some(match diagnose(log_text) {
+        Some(found) => format!("ORCA reported error termination: {}", found.reason),
+        None => "ORCA reported error termination".to_string(),
+    })
 }
 
 pub(super) fn input_files(

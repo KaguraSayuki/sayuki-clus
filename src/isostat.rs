@@ -3123,7 +3123,36 @@ pub fn summary_table(result: &IsostatResult) -> String {
         }
         lines.push(row);
     }
+    if let Some(warning) = imaginary_cluster_warning(result) {
+        lines.push(warning);
+    }
     lines.join("\n") + "\n"
+}
+
+// Last in the summary so it stays on screen, and worded per kept structure: a saddle
+// point dropped by the filters needs no attention, but one that survives may be the
+// structure the user reads off the top of this table.
+fn imaginary_cluster_warning(result: &IsostatResult) -> Option<String> {
+    let ranks = result
+        .clusters
+        .iter()
+        .enumerate()
+        .filter(|(_, cluster)| {
+            cluster
+                .representative
+                .metadata
+                .get("imag_freqs")
+                .and_then(|value| value.parse::<usize>().ok())
+                .is_some_and(|count| count > 0)
+        })
+        .map(|(index, _)| (index + 1).to_string())
+        .collect::<Vec<_>>();
+    (!ranks.is_empty()).then(|| {
+        format!(
+            "Warning: ranked structure(s) {} have imaginary frequencies. They are saddle points, not minima, so their free energies are unreliable. Reoptimize them unless a transition state is intended.",
+            ranks.join(",")
+        )
+    })
 }
 
 fn optional_f64(value: Option<f64>) -> String {
@@ -4309,6 +4338,24 @@ mod tests {
         assert!(report.contains("clusters: 3"));
         assert!(report.contains("member_frames: 1,2"));
         assert!(report.contains("boltzmann_weight:"));
+    }
+
+    #[test]
+    fn summary_names_kept_structures_with_imaginary_frequencies() {
+        let frames = vec![thermo_frame(1, -1.0, 0), thermo_frame(2, -0.9, 2)];
+        let options = IsostatOptions {
+            energy_threshold_kcal: Some(0.01),
+            ..IsostatOptions::default()
+        };
+        let summary = summary_table(&cluster_frames(&frames, &options).unwrap());
+        assert!(
+            summary.contains("Warning: ranked structure(s) 2 have imaginary frequencies"),
+            "{summary}"
+        );
+
+        let clean = vec![thermo_frame(1, -1.0, 0)];
+        let summary = summary_table(&cluster_frames(&clean, &options).unwrap());
+        assert!(!summary.contains("Warning"), "{summary}");
     }
 
     #[test]

@@ -179,7 +179,7 @@ pub(crate) fn print_stop_help() {
 
 pub(crate) fn print_retry_help() {
     println!(
-        "USAGE:\n  sayukiclus retry <STAGE> [OPTIONS]\n\nRetry failed frame jobs for a project stage. This is a short production alias for\n'stage retry STAGE --failed'.\n\nEXAMPLES:\n  sayukiclus retry gaussian-optfreq"
+        "USAGE:\n  sayukiclus retry <STAGE> [OPTIONS]\n\nRetry failed frame jobs for a project stage. This is a short production alias for\n'stage retry STAGE --failed'. It prints why each frame failed first.\n\nOPTIONS:\n      --from-last-geometry  Start each frame from the geometry its failed job reached\n  -h, --help                Show this help\n\nEXAMPLES:\n  sayukiclus retry gaussian-optfreq\n  sayukiclus retry gaussian-optfreq --from-last-geometry"
     );
 }
 

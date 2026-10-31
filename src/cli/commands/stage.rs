@@ -13,14 +13,18 @@ use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::generate::{GenmerOptions, GentorOptions};
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{
-    cleanup_run_workdirs, default_cleanup_statuses, inspect_run, inspect_table, is_failed_status,
-    parse_cleanup_status_list, parse_frame_list, parse_run_scheduler, query_scheduler_queue_state,
-    read_scheduler_state, request_frame_cancellation, submit_stage_job, RunCleanupAction,
-    RunCleanupOptions, RunCleanupStatus, RunInspectSummary, RunScheduler, StageJobOptions,
-    CANCELLED_STATUS, LOST_STATUS, PENDING_STATUS, RUNNING_STATUS,
+    cleanup_run_workdirs, default_cleanup_statuses, diagnose_log, frame_failures, inspect_run,
+    inspect_table, is_failed_status, parse_cleanup_status_list, parse_frame_list,
+    parse_run_scheduler, query_scheduler_queue_state, read_scheduler_state,
+    request_frame_cancellation, submit_stage_job, write_restart_geometry, FailureRemedy,
+    FrameFailureGroup, RunBackend, RunCleanupAction, RunCleanupOptions, RunCleanupStatus,
+    RunInspectSummary, RunScheduler, StageJobOptions, CANCELLED_STATUS, LOST_STATUS,
+    PENDING_STATUS, RUNNING_STATUS,
 };
 use sayuki_clus::sample::SampleOptions;
-use sayuki_clus::thermo::ThermoOptions;
+use sayuki_clus::thermo::{
+    imaginary_frequency_warning, parse_thermo_log, ThermoEngine, ThermoOptions,
+};
 use sayuki_clus::{Result, SayukiError};
 use std::collections::BTreeSet;
 use std::env;
@@ -77,6 +81,7 @@ struct StageOptions {
     stage_name: Option<String>,
     project_path: PathBuf,
     retry_failed: bool,
+    retry_from_last_geometry: bool,
     log_frame: Option<usize>,
     log_lines: usize,
     log_path_only: bool,
@@ -108,6 +113,7 @@ fn is_action_specific_option(option: &str) -> bool {
             | "--status"
             | "--statuses"
             | "--failed"
+            | "--from-last-geometry"
             | "--cancelled"
             | "--canceled"
             | "--lost"
@@ -171,6 +177,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
     let mut project_path = PathBuf::from("sayuki.project.toml");
     let mut stage_name = None;
     let mut retry_failed = false;
+    let mut retry_from_last_geometry = false;
     let mut log_frame = None;
     let mut log_lines = 80usize;
     let mut log_path_only = false;
@@ -299,6 +306,9 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                 cleanup_older_than = Some(Duration::from_secs(days.saturating_mul(24 * 60 * 60)));
             }
             "--failed" if action == StageAction::Retry => retry_failed = true,
+            "--from-last-geometry" if action == StageAction::Retry => {
+                retry_from_last_geometry = true;
+            }
             "--frame" if action == StageAction::Stop => {
                 let raw = parse_value(args, &mut index, "--frame")?;
                 let value = raw.parse::<usize>().map_err(|_| {
@@ -369,6 +379,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
         stage_name,
         project_path,
         retry_failed,
+        retry_from_last_geometry,
         log_frame,
         log_lines,
         log_path_only,
@@ -1068,7 +1079,14 @@ fn run_project_stage(
                     return stage_status(stage, &config, true, options.query_scheduler);
                 }
                 StageAction::Log => return stage_log(stage, &config, options),
-                StageAction::Retry => return stage_retry(stage, &config, options.retry_failed),
+                StageAction::Retry => {
+                    return stage_retry(
+                        stage,
+                        &config,
+                        options.retry_failed,
+                        options.retry_from_last_geometry,
+                    );
+                }
                 StageAction::Stop => return stage_stop(stage, &config, &options.stop_frames),
                 StageAction::Clean => {
                     return stage_cleanup(stage, &config, RunCleanupAction::Remove, options);
@@ -1077,7 +1095,13 @@ fn run_project_stage(
                     return stage_cleanup(stage, &config, RunCleanupAction::Archive, options);
                 }
             }
-            cmd_workflow(&args)
+            cmd_workflow(&args)?;
+            if action == StageAction::Collect {
+                if let Some(warning) = collected_imaginary_warning(stage, &config) {
+                    println!("{}", warning);
+                }
+            }
+            Ok(())
         }
         ["thermo", engine] | ["shermo", engine] => {
             if matches!(
@@ -1254,6 +1278,58 @@ fn failed_frame_indices(summary: &sayuki_clus::run::RunInspectSummary) -> Vec<us
         .collect()
 }
 
+// Printed after the frame table, which wrappers may parse, and only when frames
+// failed. The menu shows these same lines, so a reason reads the same in both.
+fn failure_lines(stage: &str, groups: &[FrameFailureGroup]) -> Vec<String> {
+    let mut lines = Vec::new();
+    if groups.is_empty() {
+        return lines;
+    }
+    lines.push("Why they failed:".to_string());
+    for group in groups {
+        let frames = format!("  Frame(s) {}:", format_frame_indices(&group.frames));
+        match &group.diagnosis {
+            Some(found) => {
+                lines.push(format!("{} {}", frames, found.reason));
+                if let Some(advice) = found.advice {
+                    lines.push(format!("    {}", advice));
+                }
+            }
+            None => lines.push(format!(
+                "{} no reason found in run.log; read it with: sayukiclus log {} {}",
+                frames, stage, group.frames[0]
+            )),
+        }
+    }
+    lines
+}
+
+// Frequencies sit in each frame's log and nothing reads them until the thermo stage,
+// which in the standard route comes after the expensive single points. Collecting is
+// the first moment a saddle point can be pointed out, and it happens once, so reading
+// every log here is fine where it would not be for `status`.
+fn collected_imaginary_warning(stage: &ProjectStage, config: &str) -> Option<String> {
+    let workflow = workflow_run_args_for_stage(stage, config).ok()?;
+    let engine = match workflow.run_options.backend {
+        RunBackend::Gaussian => ThermoEngine::Gaussian,
+        RunBackend::Orca => ThermoEngine::Orca,
+        _ => return None,
+    };
+    let summary = inspect_run(workflow.run_options.work_root.as_ref()?).ok()?;
+    let frames = summary
+        .runs
+        .iter()
+        .filter(|run| run.status == 0)
+        .filter(|run| {
+            let log = fs::read(summary.frame_dir(run).join("run.log")).unwrap_or_default();
+            parse_thermo_log(engine, &String::from_utf8_lossy(&log))
+                .is_ok_and(|data| data.frequencies_cm.iter().any(|freq| *freq < 0.0))
+        })
+        .map(|run| run.index)
+        .collect::<Vec<_>>();
+    (!frames.is_empty()).then(|| imaginary_frequency_warning(&format_frame_indices(&frames)))
+}
+
 fn stage_status(
     stage: &ProjectStage,
     config: &str,
@@ -1275,6 +1351,12 @@ fn stage_status(
         scheduler.scheduler, scheduler.job, scheduler.queue
     );
     print!("{}", inspect_table(&summary, failed_only));
+    for line in failure_lines(
+        &stage.name,
+        &frame_failures(&summary, &workflow.run_options.backend),
+    ) {
+        println!("{}", line);
+    }
     let unstarted = unstarted_frame_indices(&summary, &scheduler.queue);
     if !unstarted.is_empty() {
         println!(
@@ -1321,8 +1403,7 @@ fn stage_log(stage: &ProjectStage, config: &str, options: &StageOptions) -> Resu
                 stage.name, frame, stage.name
             ))
         })?;
-    let frame_dir = frame_workdir(&summary, run);
-    let log_path = frame_dir.join("run.log");
+    let log_path = summary.frame_dir(run).join("run.log");
     if options.log_path_only {
         println!("{}", log_path.display());
         return Ok(());
@@ -1342,16 +1423,17 @@ fn stage_log(stage: &ProjectStage, config: &str, options: &StageOptions) -> Resu
         frame,
         sayuki_clus::run::status_label(run.status)
     );
+    // Above the tail, because the tail of a crashed program is often a crash dump.
+    if is_failed_status(run.status) {
+        if let Some(found) = diagnose_log(&workflow.run_options.backend, &text) {
+            println!("Reason: {}", found.reason);
+            if let Some(advice) = found.advice {
+                println!("Advice: {}", advice);
+            }
+        }
+    }
     print!("{}", tail_lines(&text, options.log_lines));
     Ok(())
-}
-
-fn frame_workdir(summary: &RunInspectSummary, run: &sayuki_clus::run::FrameRun) -> PathBuf {
-    if run.workdir.as_os_str().is_empty() {
-        summary.root.join(format!("frame_{:06}", run.index))
-    } else {
-        run.workdir.clone()
-    }
 }
 
 fn tail_lines(text: &str, limit: usize) -> String {
@@ -1446,7 +1528,12 @@ fn print_cleanup_report(report: &sayuki_clus::run::RunCleanupReport) {
     }
 }
 
-fn stage_retry(stage: &ProjectStage, config: &str, retry_failed: bool) -> Result<()> {
+fn stage_retry(
+    stage: &ProjectStage,
+    config: &str,
+    retry_failed: bool,
+    from_last_geometry: bool,
+) -> Result<()> {
     if !retry_failed {
         return Err(SayukiError::new(
             "stage retry currently requires --failed so the selected frame set is explicit",
@@ -1475,6 +1562,34 @@ fn stage_retry(stage: &ProjectStage, config: &str, retry_failed: bool) -> Result
     if failed.is_empty() {
         println!("No failed frame jobs to retry.");
         return Ok(());
+    }
+
+    let backend = &workflow.run_options.backend;
+    let groups = frame_failures(&summary, backend);
+    for line in failure_lines(&stage.name, &groups) {
+        println!("{}", line);
+    }
+    // Rerunning stays allowed: the log still shows the old failure after a user has
+    // corrected the setting that caused it, so this can only warn.
+    let repeats = groups.iter().any(|group| {
+        group.diagnosis.as_ref().map(|found| found.remedy) == Some(FailureRemedy::ChangeSettings)
+    });
+    if repeats {
+        println!("Unless a setting has changed, these frames will fail the same way.");
+    }
+    if from_last_geometry {
+        for run in summary
+            .runs
+            .iter()
+            .filter(|run| failed.contains(&run.index))
+        {
+            if !write_restart_geometry(&summary.frame_dir(run), &workflow.run_options)? {
+                println!(
+                    "Frame {} recorded no geometry, so it starts from its original structure.",
+                    run.index
+                );
+            }
+        }
     }
 
     let frame_list = format_frame_indices(&failed);

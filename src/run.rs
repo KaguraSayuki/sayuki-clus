@@ -11,8 +11,8 @@ use crate::coordinates::read_coordinate_frames;
 use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
 use backend::{
-    backend_input_files, backend_log_failure, finalize_backend_result, frame_spin_state,
-    render_command, resolve_run_options, validate_result_xyz_path,
+    backend_input_files, backend_last_geometry, backend_log_failure, finalize_backend_result,
+    frame_spin_state, render_command, resolve_run_options, validate_result_xyz_path,
 };
 use manifest::write_frame_status;
 use regex::Regex;
@@ -33,12 +33,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
-pub use backend::RunBackend;
+pub use backend::{diagnose_log, FailureDiagnosis, FailureRemedy, RunBackend};
 pub use cleanup::{
     cleanup_run_workdirs, default_cleanup_statuses, parse_cleanup_status_list, RunCleanupAction,
     RunCleanupEntry, RunCleanupOptions, RunCleanupReport, RunCleanupStatus,
 };
-pub use inspect::{inspect_run, inspect_table, is_failed_status, status_label, RunInspectSummary};
+pub use inspect::{
+    frame_failures, inspect_run, inspect_table, is_failed_status, status_label, FrameFailureGroup,
+    RunInspectSummary,
+};
 pub use manifest::{write_manifest, FrameRun};
 use scheduler::{backend_parallelism, omp_threads_for_backend};
 pub use scheduler::{
@@ -1280,6 +1283,53 @@ pub fn plan_table(plans: &[FramePlan]) -> String {
     out
 }
 
+// What a frame's error message says after the exit status. A backend's own verdict
+// comes first; otherwise the log may still name a cause, such as a missing program.
+fn failure_detail(
+    options: &RunOptions,
+    backend_failure: Option<String>,
+    log_text: &str,
+) -> Option<String> {
+    backend_failure.or_else(|| diagnose_log(&options.backend, log_text).map(|found| found.reason))
+}
+
+// `retry --from-last-geometry` leaves the geometry a failed job reached here. The
+// next preparation of the frame starts from it once and renames it, so a later plain
+// retry goes back to the original structure instead of silently keeping this one.
+// Only coordinates change: labels such as source_frame stay with the original frame.
+const RESTART_XYZ: &str = "restart.xyz";
+const RESTART_USED_XYZ: &str = "restart.used.xyz";
+
+fn take_restart_frame(frame_dir: &Path, frame: &Frame) -> Result<Option<Frame>> {
+    let path = frame_dir.join(RESTART_XYZ);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let restart = read_xyz(&path, None)?.pop();
+    fs::rename(&path, frame_dir.join(RESTART_USED_XYZ))?;
+    Ok(restart
+        .filter(|restart| restart.atoms.len() == frame.atoms.len())
+        .map(|restart| Frame {
+            atoms: restart.atoms,
+            ..frame.clone()
+        }))
+}
+
+/// Saves the geometry a failed frame reached, for its next retry to start from.
+/// Returns false when the program recorded none.
+pub fn write_restart_geometry(frame_dir: &Path, options: &RunOptions) -> Result<bool> {
+    let log = fs::read(frame_dir.join("run.log")).unwrap_or_default();
+    let input = read_xyz(frame_dir.join("input.xyz"), None)?
+        .pop()
+        .ok_or_else(|| SayukiError::new("a frame's input.xyz has no structure"))?;
+    let last = backend_last_geometry(options, frame_dir, &String::from_utf8_lossy(&log), &input);
+    let Some(last) = last else {
+        return Ok(false);
+    };
+    write_plain_xyz(frame_dir.join(RESTART_XYZ), std::slice::from_ref(&last))?;
+    Ok(true)
+}
+
 fn prepare_frame_inputs(
     root: &Path,
     options: &RunOptions,
@@ -1288,6 +1338,8 @@ fn prepare_frame_inputs(
 ) -> Result<(FramePlan, PathBuf)> {
     let frame_dir = root.join(format!("frame_{:06}", index));
     ensure_private_directory(&frame_dir)?;
+    let restarted = take_restart_frame(&frame_dir, frame)?;
+    let frame = restarted.as_ref().unwrap_or(frame);
     write_plain_xyz(frame_dir.join("input.xyz"), std::slice::from_ref(frame))?;
     let spin = frame_spin_state(options, frame);
     for (relative_path, contents) in backend_input_files(options, spin, frame)? {
@@ -1400,8 +1452,10 @@ fn process_frame(
                 frame_dir.join("run.log").display()
             )
         };
-        if let Some(reason) = backend_failure {
-            error.push_str(&format!(" ({})", reason));
+        if status != CANCELLED_STATUS {
+            if let Some(reason) = failure_detail(options, backend_failure, &log_text) {
+                error.push_str(&format!(" ({})", reason));
+            }
         }
         return Ok(FrameJobOutput {
             run,
@@ -1548,6 +1602,21 @@ fn worker_spec_from_plan(plan: &FramePlan, options: &RunOptions) -> Result<Worke
     })
 }
 
+// A frame being submitted again is waiting for its job. Per-frame status overrides
+// the manifest, so an old failure left here would make the frame look failed until
+// the job starts, and pressing Enter in the menu during that gap would submit it
+// twice. Finished frames keep their record: `--resume` still reuses them.
+fn clear_failed_status(frame_dir: &Path) -> Result<()> {
+    let path = frame_dir.join("status.json");
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    if manifest::parse_frame_run_json(&text)?.is_some_and(|run| is_failed_status(run.status)) {
+        fs::remove_file(&path)?;
+    }
+    Ok(())
+}
+
 fn prepare_scheduler_run(
     root: &Path,
     options: &RunOptions,
@@ -1558,6 +1627,7 @@ fn prepare_scheduler_run(
     for selected in &frames {
         let (plan, frame_dir) =
             prepare_frame_inputs(root, options, selected.index, &selected.frame)?;
+        clear_failed_status(&frame_dir)?;
         write_worker_spec(
             frame_dir.join(WORKER_SPEC_NAME),
             &worker_spec_from_plan(&plan, options)?,
@@ -1755,12 +1825,19 @@ fn collect_scheduler_outputs(
                     index,
                     frame_dir.display()
                 ),
-                _ => format!(
-                    "frame {} command failed with status {}; see {}",
-                    index,
-                    run.status,
-                    frame_dir.join("run.log").display()
-                ),
+                _ => {
+                    let mut message = format!(
+                        "frame {} command failed with status {}; see {}",
+                        index,
+                        run.status,
+                        frame_dir.join("run.log").display()
+                    );
+                    let failure = backend_log_failure(&worker_options, &log_text);
+                    if let Some(reason) = failure_detail(&worker_options, failure, &log_text) {
+                        message.push_str(&format!(" ({})", reason));
+                    }
+                    message
+                }
             };
             outputs.push(FrameJobOutput {
                 error: Some(message),
@@ -1871,6 +1948,13 @@ pub fn run_worker(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
                 run.index,
                 frame_dir.join("run.log").display()
             );
+        } else if let Ok(spec) = read_worker_spec(frame_dir.join(WORKER_SPEC_NAME)) {
+            let options = spec.to_options();
+            let log_text = fs::read_to_string(frame_dir.join("run.log")).unwrap_or_default();
+            let failure = backend_log_failure(&options, &log_text);
+            if let Some(reason) = failure_detail(&options, failure, &log_text) {
+                error.push_str(&format!(" ({})", reason));
+            }
         }
         return Err(SayukiError::new(error));
     }
