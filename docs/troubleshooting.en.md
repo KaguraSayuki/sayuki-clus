@@ -184,6 +184,7 @@ Use a one-frame test before submitting a large Gaussian stage.
 Check:
 
 - `orca` executable and license/environment;
+- whether `orca` is really ORCA: on Ubuntu desktops `/usr/bin/orca` is the GNOME screen reader, which `sayukiclus check` reports, so set `[orca].bin` to the full path;
 - `%pal` versus allocated cores; `prte-rmaps-base:alloc-error` or `not enough slots` means `mpirun` found fewer task slots than `%pal`, so regenerate the stage with `submit` if the Slurm script still has `--cpus-per-task=N` instead of `--ntasks=N`;
 - memory blocks in the `.inp` template;
 - convergence messages in `run.log`;

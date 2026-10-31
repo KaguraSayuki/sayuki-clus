@@ -134,6 +134,88 @@ fn cli_doctor_project_compares_gjf_charge_with_stages() {
     let _ = fs::remove_dir_all(dir);
 }
 
+// Ubuntu desktops put the GNOME screen reader at /usr/bin/orca. The stub carries the
+// start of that real file, so this breaks if the signature stops matching it.
+const GNOME_ORCA_HEAD: &str = "#! /usr/bin/python3\n#\n# Orca\n#\n# Copyright 2010-2012 The Orca Team\n# Copyright 2012 Igalia, S.L.\n#\n";
+
+#[test]
+fn cli_doctor_rejects_the_gnome_screen_reader_as_orca() {
+    let dir = temp_dir("cli-doctor-gnome-orca");
+    let project = dir.join("job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    let path = path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]);
+    let orca = dir.join("stub-bin/orca");
+    fs::write(&orca, GNOME_ORCA_HEAD).unwrap();
+    let check = || {
+        Command::new(bin())
+            .current_dir(&project)
+            .env("PATH", &path)
+            .arg("check")
+            .output()
+            .unwrap()
+    };
+
+    // The template's `module load orca` may put real ORCA first, so this only warns.
+    let provided = check();
+    let stdout = String::from_utf8_lossy(&provided.stdout);
+    assert!(provided.status.success(), "{stdout}");
+    assert!(
+        stdout.contains("is the GNOME screen reader, not the ORCA chemistry program; expected [scheduler].prelude to put ORCA first"),
+        "{stdout}"
+    );
+
+    // Nothing else can replace it, so the stage would start the screen reader.
+    let config = fs::read_to_string(project.join("02-orca-final-sp.toml")).unwrap();
+    fs::write(
+        project.join("02-orca-final-sp.toml"),
+        config.replace("prelude = \"module load orca\"\n", ""),
+    )
+    .unwrap();
+    let unprovided = check();
+    let stdout = String::from_utf8_lossy(&unprovided.stdout);
+    assert!(!unprovided.status.success(), "{stdout}");
+    assert!(stdout.contains("FAIL   stage:orca-final-sp"), "{stdout}");
+    assert!(
+        stdout.contains(
+            "not the ORCA chemistry program; install it, add it to PATH, or set [orca].bin"
+        ),
+        "{stdout}"
+    );
+
+    // A site's own wrapper around real ORCA is still a script, and must pass.
+    fs::write(&orca, "#!/bin/sh\nexec /opt/orca/orca \"$@\"\n").unwrap();
+    let wrapper = check();
+    let stdout = String::from_utf8_lossy(&wrapper.stdout);
+    assert!(wrapper.status.success(), "{stdout}");
+    assert!(!stdout.contains("screen reader"), "{stdout}");
+
+    // Standalone doctor runs the same test and must not start the reader to probe it.
+    fs::write(&orca, GNOME_ORCA_HEAD).unwrap();
+    let standalone = Command::new(bin())
+        .current_dir(&project)
+        .env("PATH", &path)
+        .args([
+            "doctor",
+            "--backend",
+            "orca",
+            "-i",
+            "input.xyz",
+            "--probe-executables",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&standalone.stdout);
+    assert!(stdout.contains("FAIL   orca"), "{stdout}");
+    assert!(!stdout.contains("orca version"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_doctor_project_reports_missing_stage_programs() {
     let dir = temp_dir("cli-doctor-project-programs");

@@ -273,7 +273,12 @@ fn check_run_options(options: &RunOptions, probe_executables: bool) -> Vec<Docto
             }
         }
         RunBackend::Orca => {
-            checks.extend(check_program(&options.orca_bin, true, probe_executables));
+            let setup = (!options.orca_setup.trim().is_empty()).then_some("[orca].setup");
+            checks.extend(check_stage_program(
+                &options.orca_bin,
+                setup,
+                probe_executables,
+            ));
         }
         RunBackend::Gaussian => {
             checks.extend(check_program(
@@ -620,8 +625,38 @@ pub fn check_stage_program(
                 setup
             ),
         )],
+        (ProgramResolution::Path(path), setup) if is_gnome_orca_screen_reader(&path) => {
+            let identity = format!(
+                "{} is the GNOME screen reader, not the ORCA chemistry program",
+                path.display()
+            );
+            vec![match setup {
+                Some(setup) => check(
+                    CheckStatus::Warn,
+                    program_name(program),
+                    format!("{identity}; expected {setup} to put ORCA first at run time"),
+                ),
+                None => check(CheckStatus::Fail, program_name(program), identity),
+            }]
+        }
         _ => check_program(program, true, probe_executables),
     }
+}
+
+// Ubuntu desktops install the GNOME screen reader as /usr/bin/orca, so a PATH
+// lookup succeeds and the stage then starts the wrong program. `orca --version`
+// cannot separate them: the reader can crash without a display, and real ORCA reads
+// the flag as an input file and exits non-zero. So this reads the file and never
+// runs it. It tests for the reader rather than for ORCA because sites wrap real ORCA
+// in scripts of their own, as they do g16.
+fn is_gnome_orca_screen_reader(path: &Path) -> bool {
+    let mut head = Vec::new();
+    let read = File::open(path).and_then(|file| file.take(2048).read_to_end(&mut head));
+    let text = String::from_utf8_lossy(&head);
+    read.is_ok()
+        && text.starts_with("#!")
+        && text.contains("python")
+        && text.contains("The Orca Team")
 }
 
 enum ProgramResolution {
