@@ -438,7 +438,7 @@ fn a_template_with_no_solvent_line_is_named_when_the_solvent_changes() {
     let project = lab.work.join("water");
     fs::write(
         project.join("templates/gaussian-pbe0-631gdp-dcm.gjf"),
-        "#P PBE0/6-31G(d,p) Opt Freq\n\ngas\n\n{charge} {multiplicity}\n{coordinates}\n\n",
+        "#P PBE1PBE/6-31G(d,p) Opt Freq\n\ngas\n\n{charge} {multiplicity}\n{coordinates}\n\n",
     )
     .unwrap();
 

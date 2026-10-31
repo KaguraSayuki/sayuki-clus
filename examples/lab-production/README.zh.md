@@ -74,7 +74,7 @@ Slurm 包一层，可以用 `srun -c 96 sayukiclus go crest` 或把 `[crest].bin
   更细的 CREST flag，继续放在 `[crest].args` 或站点 wrapper 中；SayukiClus
   已建模 `mtd_routes -> -nmtd` 和总 `-T` 推导。
 - 当前默认 Gaussian 模板是多巴胺/轻元素版本。若体系含第四周期及以后元素，
-  再把 Gaussian route 改为 `PBE0/GenECP ...`，并在 GenECP basis/ECP 区只写
+  再把 Gaussian route 改为 `PBE1PBE/GenECP ...`，并在 GenECP basis/ECP 区只写
   实际出现的第四周期及以后元素使用 `SDD`；1-3 周期元素仍放在 `6-31G(d,p)`
   组里。不要把 Si/P/S/Cl 这类第三周期元素放进 SDD 组。
 - ORCA 模板里 `%maxcore 10000` 是“每核 10000 MB”，配合 24 核约 240 GB。
