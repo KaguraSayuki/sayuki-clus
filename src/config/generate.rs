@@ -212,6 +212,12 @@ impl SayukiConfig {
         )? {
             options.dedup_threshold = Some(value);
         }
+        if let Some(value) = self.bool(
+            "gentor",
+            &["allow_partial", "partial", "allow_partial_output"],
+        )? {
+            options.allow_partial = value;
+        }
         if let Some(value) = self.usize("gentor", &["max_attempts", "attempts"])? {
             options.max_attempts = Some(value);
         }

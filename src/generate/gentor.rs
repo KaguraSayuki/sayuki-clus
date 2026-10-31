@@ -47,7 +47,9 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
             &auto_rotor_decisions,
         )));
     }
-    validate_torsion_combinations(options, torsions.len())?;
+    if !options.allow_partial {
+        validate_torsion_combinations(options, torsions.len())?;
+    }
 
     let bins = angle_bins(options.angle_step_deg)?;
     let max_attempts = generator_max_attempts(options.count, options.max_attempts)?;
@@ -117,9 +119,11 @@ pub fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
         frames_out.push(candidate);
     }
 
-    if frames_out.len() != options.count {
+    // A rigid molecule has few distinct torsion states, so a count chosen without
+    // knowing that can be unreachable. Partial output is opt-in, as for genmer.
+    if frames_out.len() != options.count && (!options.allow_partial || frames_out.is_empty()) {
         return Err(SayukiError::new(format!(
-            "generate gentor accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_duplicate={}, rejected_geometry_duplicate={}; increase --max-attempts, reduce --count, loosen --collision-min-distance, or loosen/disable --dedup-thresh",
+            "generate gentor accepted {} of {} requested frame(s) after {} attempt(s); rejected_collision={}, rejected_duplicate={}, rejected_geometry_duplicate={}; increase --max-attempts, reduce --count, loosen --collision-min-distance, loosen/disable --dedup-thresh, or pass --allow-partial",
             frames_out.len(),
             options.count,
             max_attempts,
@@ -1346,6 +1350,9 @@ fn angle_bins(angle_step_deg: f64) -> Result<usize> {
     Ok(bins as usize)
 }
 
+// `source_frame` is what later stages align frames by, and `run` keeps a value it
+// finds, so each generated frame needs its own: a constant here would make `thermo
+// combine` refuse the whole ensemble as duplicates.
 fn gentor_comment(
     index: usize,
     options: &GentorOptions,
@@ -1447,8 +1454,9 @@ fn gentor_comment(
         )
     };
     format!(
-        "{}generator=gentor gentor_index={} source_frame=1 seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}{}{}{}{}{}{}{}",
+        "{}generator=gentor gentor_index={} source_frame={} seed={} gentor_angle_step={:.6} gentor_collision_min={:.6} gentor_rotor_mode={} gentor_torsions='{}' gentor_angles='{}'{}{}{}{}{}{}{}{}{}",
         spin_prefix,
+        index,
         index,
         options.seed,
         options.angle_step_deg,
