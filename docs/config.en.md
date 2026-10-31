@@ -217,6 +217,9 @@ rmsd_threshold = 0.25
 report = "isostat.xtb.txt"
 ```
 
+`isostat` reads energies with no stated unit as Hartree. Set `energy_unit = "ev"`
+or another `[run].energy_unit` value for other files. Extended XYZ must set it.
+
 For gas-phase g-xTB refinement, keep the backend as `xtb` and select the
 method in the same section:
 
@@ -236,6 +239,38 @@ and `solvent_reference` keys because the supported g-xTB path is gas-phase
 only. The same `[resources.xtb]` precedence and xcontrol keys continue to
 apply. An explicit `[run].uhf = 0` forces unrestricted g-xTB; otherwise ordinary
 closed shells omit the UHF flag.
+
+## Isostat Result Files
+
+`[isostat]` can request the same result files as the CLI, and `workflow`,
+`stage`, and `go` write them as well. Command-line flags override these keys.
+
+```toml
+[isostat]
+input = "outputs/isomers.xtb.xyz"
+output = "outputs/cluster.xtb.xyz"
+report = "outputs/isostat.xtb.txt"
+json = "outputs/isostat.xtb.json"
+tsv = "outputs/isostat.xtb.tsv"
+html = "outputs/isostat.xtb.html"
+html_max_members = 24
+sweep_energy = [0.05, 0.1, 0.25, 0.5, 1.0]
+sweep_geometry = [0.025, 0.05, 0.1, 0.2, 0.4]
+sweep_rmsd = ["off", 0.125, 0.25]
+sweep_output = "outputs/isostat.xtb-sweep.tsv"
+extract_clusters = "1-3"
+extract_output = "outputs/cluster.xtb-members.xyz"
+extract_align = true
+```
+
+| Key | Meaning |
+| --- | --- |
+| `json`, `tsv` | Machine-readable results. `json_output` and `tsv_output` are accepted as aliases. |
+| `html`, `html_max_members` | Self-contained report page and its member limit per cluster. |
+| `sweep` | `true` or `false`. Left unset, the sweep runs when `html`, `sweep_output`, or a grid key is present. `false` keeps the grid in the file but skips the sweep. |
+| `sweep_energy`, `sweep_geometry`, `sweep_rmsd` | Threshold grids, as arrays or comma-separated strings. `"off"` is only valid for `sweep_rmsd`. `sweep_geometry` and `"off"` are errors in `cregen` mode. |
+| `sweep_output` | TSV with every grid point. |
+| `extract_clusters`, `extract_output`, `extract_align` | Clusters to write as XYZ, the output file, and whether members are moved onto their representative. `extract_output` needs `extract_clusters`. |
 
 ## Resources
 
@@ -300,6 +335,8 @@ Use local mode for laptop checks and small jobs:
 [scheduler]
 kind = "local"
 ```
+
+A `source = "sample"` stage can have `[scheduler]` too. `sayukiclus submit <stage>` then submits the whole stage as one job, with cores, memory, and time from `[resources.crest]`.
 
 Use Slurm or PBS for queue-backed stages:
 

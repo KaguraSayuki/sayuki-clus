@@ -11,15 +11,16 @@ use crate::coordinates::read_coordinate_frames;
 use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
 use backend::{
-    backend_input_files, backend_log_failure, finalize_backend_result, frame_spin_state,
-    render_command, resolve_run_options, validate_result_xyz_path,
+    backend_input_files, backend_last_geometry, backend_log_failure, finalize_backend_result,
+    frame_spin_state, render_command, resolve_run_options, validate_result_xyz_path,
 };
 use manifest::write_frame_status;
 use regex::Regex;
 use scheduler_state::{
     collect_summary_from_runs, parse_scheduler_job_id, write_scheduler_state, SchedulerState,
 };
-use state_json::{json_escape, json_unescape};
+pub(crate) use state_json::json_escape;
+use state_json::json_unescape;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -32,70 +33,32 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
-pub use backend::RunBackend;
+pub use backend::{diagnose_log, FailureDiagnosis, FailureRemedy, RunBackend};
 pub use cleanup::{
     cleanup_run_workdirs, default_cleanup_statuses, parse_cleanup_status_list, RunCleanupAction,
     RunCleanupEntry, RunCleanupOptions, RunCleanupReport, RunCleanupStatus,
 };
-pub use inspect::{inspect_run, inspect_table, is_failed_status, status_label, RunInspectSummary};
+pub use inspect::{
+    frame_failures, inspect_run, inspect_table, is_failed_status, status_label, FrameFailureGroup,
+    RunInspectSummary,
+};
 pub use manifest::{write_manifest, FrameRun};
-use scheduler::{backend_parallelism, effective_cpus_per_task, omp_threads_for_backend};
+use scheduler::{backend_parallelism, omp_threads_for_backend};
 pub use scheduler::{
-    parse_run_scheduler, parse_run_scheduler_mode, scheduler_plan_table, RunScheduler,
-    RunSchedulerMode,
+    effective_cpus_per_task, parse_run_scheduler, parse_run_scheduler_mode,
+    render_stage_job_script, scheduler_plan_table, submit_stage_job, RunScheduler,
+    RunSchedulerMode, StageJobOptions, StageJobSubmission,
 };
 pub use scheduler_query::{
-    normalize_scheduler_queue_state, query_scheduler_queue_state, SchedulerQueueState,
+    normalize_scheduler_queue_state, query_scheduler_queue_state, query_slurm_partitions,
+    SchedulerQueueState, SlurmPartition,
 };
 pub use scheduler_state::{
     read_scheduler_state, scheduler_state_path, SchedulerCollectSummary,
     SchedulerState as RunSchedulerState,
 };
 
-const KCAL_MOL_TO_HARTREE: f64 = 1.0 / 627.5094740631;
-const KJ_MOL_TO_HARTREE: f64 = 1.0 / 2625.4996394799;
-const EV_TO_HARTREE: f64 = 1.0 / 27.211386245988;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EnergyUnit {
-    Hartree,
-    KcalMol,
-    KjMol,
-    Ev,
-}
-
-impl EnergyUnit {
-    pub fn to_hartree_factor(self) -> f64 {
-        match self {
-            Self::Hartree => 1.0,
-            Self::KcalMol => KCAL_MOL_TO_HARTREE,
-            Self::KjMol => KJ_MOL_TO_HARTREE,
-            Self::Ev => EV_TO_HARTREE,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Hartree => "hartree",
-            Self::KcalMol => "kcal/mol",
-            Self::KjMol => "kj/mol",
-            Self::Ev => "ev",
-        }
-    }
-
-    pub fn parse_label(raw: &str) -> Result<Self> {
-        match raw.trim().to_ascii_lowercase().replace('_', "-").as_str() {
-            "hartree" | "ha" | "a.u." | "au" => Ok(Self::Hartree),
-            "kcal" | "kcal/mol" | "kcal-mol" | "kcalmol" => Ok(Self::KcalMol),
-            "kj" | "kj/mol" | "kj-mol" | "kjmol" => Ok(Self::KjMol),
-            "ev" | "e-v" => Ok(Self::Ev),
-            other => Err(SayukiError::new(format!(
-                "energy unit expects hartree, kcal/mol, kj/mol, or ev, got {}",
-                other
-            ))),
-        }
-    }
-}
+pub use crate::xyz::EnergyUnit;
 
 pub fn parse_frame_list(raw: &str) -> Result<Vec<usize>> {
     let mut frames = BTreeSet::new();
@@ -175,6 +138,7 @@ pub struct RunOptions {
     pub scheduler_mode: RunSchedulerMode,
     pub scheduler_submit: bool,
     pub scheduler_collect: bool,
+    pub scheduler_allow_failed: bool,
     pub scheduler_array_throttle: Option<usize>,
     pub scheduler_queue: Option<String>,
     pub scheduler_account: Option<String>,
@@ -303,6 +267,7 @@ impl Default for RunOptions {
             scheduler_mode: RunSchedulerMode::Array,
             scheduler_submit: false,
             scheduler_collect: false,
+            scheduler_allow_failed: false,
             scheduler_array_throttle: None,
             scheduler_queue: None,
             scheduler_account: None,
@@ -1318,6 +1283,53 @@ pub fn plan_table(plans: &[FramePlan]) -> String {
     out
 }
 
+// What a frame's error message says after the exit status. A backend's own verdict
+// comes first; otherwise the log may still name a cause, such as a missing program.
+fn failure_detail(
+    options: &RunOptions,
+    backend_failure: Option<String>,
+    log_text: &str,
+) -> Option<String> {
+    backend_failure.or_else(|| diagnose_log(&options.backend, log_text).map(|found| found.reason))
+}
+
+// `retry --from-last-geometry` leaves the geometry a failed job reached here. The
+// next preparation of the frame starts from it once and renames it, so a later plain
+// retry goes back to the original structure instead of silently keeping this one.
+// Only coordinates change: labels such as source_frame stay with the original frame.
+const RESTART_XYZ: &str = "restart.xyz";
+const RESTART_USED_XYZ: &str = "restart.used.xyz";
+
+fn take_restart_frame(frame_dir: &Path, frame: &Frame) -> Result<Option<Frame>> {
+    let path = frame_dir.join(RESTART_XYZ);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let restart = read_xyz(&path, None)?.pop();
+    fs::rename(&path, frame_dir.join(RESTART_USED_XYZ))?;
+    Ok(restart
+        .filter(|restart| restart.atoms.len() == frame.atoms.len())
+        .map(|restart| Frame {
+            atoms: restart.atoms,
+            ..frame.clone()
+        }))
+}
+
+/// Saves the geometry a failed frame reached, for its next retry to start from.
+/// Returns false when the program recorded none.
+pub fn write_restart_geometry(frame_dir: &Path, options: &RunOptions) -> Result<bool> {
+    let log = fs::read(frame_dir.join("run.log")).unwrap_or_default();
+    let input = read_xyz(frame_dir.join("input.xyz"), None)?
+        .pop()
+        .ok_or_else(|| SayukiError::new("a frame's input.xyz has no structure"))?;
+    let last = backend_last_geometry(options, frame_dir, &String::from_utf8_lossy(&log), &input);
+    let Some(last) = last else {
+        return Ok(false);
+    };
+    write_plain_xyz(frame_dir.join(RESTART_XYZ), std::slice::from_ref(&last))?;
+    Ok(true)
+}
+
 fn prepare_frame_inputs(
     root: &Path,
     options: &RunOptions,
@@ -1326,6 +1338,8 @@ fn prepare_frame_inputs(
 ) -> Result<(FramePlan, PathBuf)> {
     let frame_dir = root.join(format!("frame_{:06}", index));
     ensure_private_directory(&frame_dir)?;
+    let restarted = take_restart_frame(&frame_dir, frame)?;
+    let frame = restarted.as_ref().unwrap_or(frame);
     write_plain_xyz(frame_dir.join("input.xyz"), std::slice::from_ref(frame))?;
     let spin = frame_spin_state(options, frame);
     for (relative_path, contents) in backend_input_files(options, spin, frame)? {
@@ -1438,8 +1452,10 @@ fn process_frame(
                 frame_dir.join("run.log").display()
             )
         };
-        if let Some(reason) = backend_failure {
-            error.push_str(&format!(" ({})", reason));
+        if status != CANCELLED_STATUS {
+            if let Some(reason) = failure_detail(options, backend_failure, &log_text) {
+                error.push_str(&format!(" ({})", reason));
+            }
         }
         return Ok(FrameJobOutput {
             run,
@@ -1586,6 +1602,21 @@ fn worker_spec_from_plan(plan: &FramePlan, options: &RunOptions) -> Result<Worke
     })
 }
 
+// A frame being submitted again is waiting for its job. Per-frame status overrides
+// the manifest, so an old failure left here would make the frame look failed until
+// the job starts, and pressing Enter in the menu during that gap would submit it
+// twice. Finished frames keep their record: `--resume` still reuses them.
+fn clear_failed_status(frame_dir: &Path) -> Result<()> {
+    let path = frame_dir.join("status.json");
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    if manifest::parse_frame_run_json(&text)?.is_some_and(|run| is_failed_status(run.status)) {
+        fs::remove_file(&path)?;
+    }
+    Ok(())
+}
+
 fn prepare_scheduler_run(
     root: &Path,
     options: &RunOptions,
@@ -1596,6 +1627,7 @@ fn prepare_scheduler_run(
     for selected in &frames {
         let (plan, frame_dir) =
             prepare_frame_inputs(root, options, selected.index, &selected.frame)?;
+        clear_failed_status(&frame_dir)?;
         write_worker_spec(
             frame_dir.join(WORKER_SPEC_NAME),
             &worker_spec_from_plan(&plan, options)?,
@@ -1793,12 +1825,19 @@ fn collect_scheduler_outputs(
                     index,
                     frame_dir.display()
                 ),
-                _ => format!(
-                    "frame {} command failed with status {}; see {}",
-                    index,
-                    run.status,
-                    frame_dir.join("run.log").display()
-                ),
+                _ => {
+                    let mut message = format!(
+                        "frame {} command failed with status {}; see {}",
+                        index,
+                        run.status,
+                        frame_dir.join("run.log").display()
+                    );
+                    let failure = backend_log_failure(&worker_options, &log_text);
+                    if let Some(reason) = failure_detail(&worker_options, failure, &log_text) {
+                        message.push_str(&format!(" ({})", reason));
+                    }
+                    message
+                }
             };
             outputs.push(FrameJobOutput {
                 error: Some(message),
@@ -1826,11 +1865,19 @@ fn collect_scheduler_outputs(
     // useful even when another task is failed, pending, or lost. Persist them
     // before reporting the first incomplete frame, but leave an existing
     // output untouched when nothing was collectable.
-    if !collected.is_empty() {
+    let any_collected = !collected.is_empty();
+    if any_collected {
         write_run_output(&options.output_path, collected, options.append)?;
     }
-    if let Some(error) = first_error {
-        return Err(SayukiError::new(error));
+    // A conformer that never converges should not hold the rest of a project back,
+    // but leaving it out changes the ensemble, so that takes an explicit request.
+    // With nothing collected there is nothing to continue with either way.
+    match first_error {
+        Some(error) if options.scheduler_allow_failed && any_collected => {
+            eprintln!("warning: continuing without failed frames: {}", error);
+        }
+        Some(error) => return Err(SayukiError::new(error)),
+        None => {}
     }
     Ok(RunBatchResult {
         runs,
@@ -1901,6 +1948,13 @@ pub fn run_worker(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
                 run.index,
                 frame_dir.join("run.log").display()
             );
+        } else if let Ok(spec) = read_worker_spec(frame_dir.join(WORKER_SPEC_NAME)) {
+            let options = spec.to_options();
+            let log_text = fs::read_to_string(frame_dir.join("run.log")).unwrap_or_default();
+            let failure = backend_log_failure(&options, &log_text);
+            if let Some(reason) = failure_detail(&options, failure, &log_text) {
+                error.push_str(&format!(" ({})", reason));
+            }
         }
         return Err(SayukiError::new(error));
     }
@@ -2634,6 +2688,7 @@ mod tests {
             comment: String::new(),
             source_index: 1,
             energy_hartree: None,
+            energy_key: None,
             charge: None,
             multiplicity: None,
             metadata: Default::default(),
@@ -2659,6 +2714,7 @@ mod tests {
             comment: String::new(),
             source_index: 1,
             energy_hartree: None,
+            energy_key: None,
             charge: None,
             multiplicity: None,
             metadata: Default::default(),
@@ -2683,6 +2739,7 @@ mod tests {
             comment: "Energy = -1.0 original_comment='old E=-2.0'".to_string(),
             source_index: 1,
             energy_hartree: Some(-1.0),
+            energy_key: None,
             charge: None,
             multiplicity: None,
             metadata: Default::default(),

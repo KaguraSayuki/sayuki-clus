@@ -26,8 +26,13 @@ The current user-facing UX direction is production-command first and
 config-first underneath: present project directories and TOML files as the
 durable task state, but teach users the short production commands first:
 `new`, `check`, `plan`, `go`, `submit`, `collect`, `status`, `failed`, `log`,
-`retry`, and `final`. Treat `project`, `stage`, `workflow`, `doctor`,
-`init`, `recipe`, and long CLI forms as lower-level building blocks for
+`retry`, and `final`. `isostat` is also a first-class entry point, because
+cleaning an existing ensemble needs no project. Above those sits the numbered
+menu, `sayukiclus` alone at a terminal, for users who should not need to learn
+any of this. It is a front end only: every action calls a production command and
+every setting lands in the task files. Treat `project`, `stage`,
+`workflow`, `doctor`, `init`, `recipe`, and long CLI forms as lower-level
+building blocks for
 development, testing, debugging, wrappers, and custom automation. TOML field
 names are also part of the user interface; prefer readable user-facing aliases
 in new docs and generated templates while keeping older/internal keys
@@ -42,6 +47,9 @@ compatible unless an explicit migration is planned.
   `src/run/backend/orca.rs`, `src/run/backend/gaussian.rs`,
   `src/run/backend/mopac.rs`, `src/run/backend/openbabel.rs`, and
   `src/run/backend/ase.rs`.
+- `src/run/backend/diagnose.rs`: turns a failed frame's log into its reason and
+  advice, from tables of real program messages in each backend module. It only
+  reads text: whether a frame failed stays with exit status and `log_failure`.
 - `src/run/manifest.rs`: `status.json` and `manifest.json` read/write.
 - `src/run/inspect.rs`: offline inspection of completed or failed run
   directories.
@@ -51,7 +59,10 @@ compatible unless an explicit migration is planned.
   `status.json` here rather than in project/stage command code.
 - `src/run/scheduler.rs`: Slurm/PBS/local scheduler planning. Keep scheduler
   script generation here, and keep backend chemistry out of generated shell
-  scripts. Array jobs should call `sayukiclus run-worker` for frame execution.
+  scripts. Array jobs should call `sayukiclus run-worker` for frame execution,
+  and a stage job for a whole stage such as CREST should call `sayukiclus go`.
+  ORCA requests Slurm task slots (`--ntasks`) because `%pal` runs through
+  `mpirun`; thread-based backends keep `--cpus-per-task`.
 - `src/run/scheduler_state.rs`: internal `scheduler.json` read/write for
   prepared/submitted/collected scheduler stages. This is operational state for
   status display, not a user-authored config format and not a replacement for
@@ -65,6 +76,17 @@ compatible unless an explicit migration is planned.
   engine-specific logic in `src/sample/` modules.
 - `src/main.rs`: thin binary entrypoint for top-level dispatch, error printing,
   and process exit.
+- `src/cli/menu.rs` and `src/cli/menu/`: the guided menu. `next.rs` turns the
+  rows `status` prints into one recommended step, `settings.rs` maps a few
+  decisions onto the task files that hold them, `job_script.rs` reads site facts
+  from a user's Slurm/PBS script, `profile.rs` keeps per-user answers, and
+  `ui.rs` owns all input, and `generate.rs` asks a few questions and calls
+  `generate`. Keep the menu free of execution logic, and keep its files the only
+  state: it must read everything back from the task files.
+- `src/text_file.rs`: decoding for files people edit (BOM, UTF-16, legacy code
+  pages). Anything a person may have saved in Notepad is read through it.
+- `src/config/edit.rs`: line-level edits that preserve comments, ordering, and
+  legacy-encoded bytes in hand-edited files.
 - `src/cli/`: hand-written CLI parsing, help text, command execution wrappers,
   writer commands, and project-doctor plumbing. Keep parser compatibility
   comments close to the command modules; do not introduce `clap` during the
@@ -81,6 +103,20 @@ compatible unless an explicit migration is planned.
   `fingerprint.rs`, `rng.rs`, `parse.rs`, and `report_io.rs`: shared generator
   internals. Keep comments on 0-based internal indices vs 1-based user labels,
   deterministic RNG, bonding cutoffs, and approximation limits.
+- `src/isostat/permutation.rs`: permutation-invariant RMSD and the superposition
+  behind it. It knows nothing about energies, thresholds, or clustering policy.
+- `src/isostat/sweep.rs`: threshold grids, per-point cluster counts, and plateau
+  summaries. Every grid point must go through `leader_clusters`; never add a
+  second duplicate test here.
+- `src/isostat/export.rs`: JSON/TSV views of `IsostatResult`, member alignment,
+  member-frame extraction, and `run_isostat_outputs`, which validates a request
+  before the first file is written. Exports report decisions and must not make
+  them. JSON is hand-written through its small `Json` type so the crate keeps
+  `regex` as its only runtime dependency.
+- `src/isostat/html.rs` and `src/isostat/report_template.html`: the offline
+  single-file report. Rust computes and the page displays: the template must not
+  compare structures, perceive bonds, or fit anything, must build its DOM with
+  `textContent`, and must not load anything from outside the file.
 - `src/config.rs`: lightweight `SayukiConfig` entrypoint, config section/key
   lookup, typed accessors, and workflow/isostat path getters. Keep it
   dependency-free unless a stronger TOML need clearly appears.
@@ -199,6 +235,8 @@ or compatibility intent.
 - The first packaged artifact is
   `sayukiclus-x86_64-unknown-linux-musl.tar.gz`, intended for Linux servers
   without a Rust toolchain.
+- CI runs `scripts/smoke-release.sh` on every push, because the release workflow
+  and the installer both depend on it.
 - Release archives include `scripts/smoke-release.sh`. The installer
   `scripts/install-release.sh` downloads private GitHub release assets via
   `gh` or `GH_TOKEN`, installs the binary, and runs the no-Rust smoke test by
@@ -217,12 +255,35 @@ or compatibility intent.
 
 ## Current Capabilities
 
+- `sayukiclus` at a terminal, or `sayukiclus menu`: the numbered guided menu. All
+  interface text is English, the same as every command's output. It creates a
+  project in a subfolder from a molecule file (route, charge and spin, solvent,
+  cluster settings), or from a multi-structure file, which starts at the Gaussian
+  stage: the CREST stage and its files are removed from that project. It can
+  generate such a file through `generate gentor` and `generate genmer`. It reads
+  cluster settings from a local `#SBATCH`/`#PBS` script, saves them in
+  `~/.sayukiclus/defaults.toml` (`SAYUKICLUS_HOME` overrides), then shows progress
+  and takes the next step. Settings also cover the Gaussian and ORCA method and
+  basis set and the sampling temperature and length; `refresh_descriptions` rebuilds
+  the `thermo combine` labels and stage summaries from the templates after each
+  change, so they cannot go stale. It writes a `module load` line only when the
+  program is not ready and a module system exists. Piped or captured, bare
+  `sayukiclus` still prints help.
 - `sayukiclus new`: short production entry point for project scaffolds. By
   default it writes the full Gaussian/ORCA production project; `--quick` writes
   the CREST/xTB prescreening project. It is a thin wrapper over `project init`
   and should not grow a separate execution model.
 - `sayukiclus check`: short strict preflight. In a project directory it checks
   `sayuki.project.toml`; in a single-task directory it checks `sayuki.toml`.
+  Project checks stay side-effect free but look stage programs and
+  `sbatch`/`qsub` up in PATH: a missing program fails unless `setup` or
+  `[scheduler].prelude` may provide it at run time, which only warns because
+  `module load` cannot be verified from a login shell. An `orca` that is the
+  GNOME screen reader fails the same way, from a read of the file, never a run.
+  Slurm stages are also compared with read-only `sinfo`: a missing partition or
+  a job larger than a node fails, and no `sinfo` only warns. They also compare a
+  `.gjf`/`.inp` input's charge and spin with the stage settings. `go`, `submit`,
+  `collect`, and `final` name the earlier stage to run when an input is missing.
 - `sayukiclus plan`: short dry-run review. In project mode it previews a stage
   via `stage dry-run`; in single-task mode it previews a TOML task via
   `workflow --config ... --dry-run`.
@@ -232,10 +293,23 @@ or compatibility intent.
   `stage retry --failed`, and the standard final free-energy cleanup chain.
   Project `status` prints
   `STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT`; `--no-query` skips
-  Slurm/PBS queue commands and reads local SayukiClus state only. `failed`
+  Slurm/PBS queue commands and reads local SayukiClus state only. Pending frames
+  whose job has left the queue show as `never-started` with NEXT `retry`, plus the
+  last line of the job log. That reading needs the queue, so it is computed in
+  `status`/`failed`/`retry` and never written to frame records. `failed`
   lists failed/cancelled/lost frames for retry planning, and `log <stage>
   <frame>` reads one frame's `run.log` path/tail offline without querying the
-  scheduler.
+  scheduler. `failed`, `log`, `retry`, and `collect` state the reason read from
+  each log by `diagnose_log`. `retry --from-last-geometry` leaves `restart.xyz` in
+  the frame directory for the next preparation to start from once. `collect` warns
+  about imaginary frequencies in Gaussian/ORCA logs, ahead of the thermo stage.
+- `sayukiclus submit <sample stage>`: submits the whole stage as one job whose
+  script runs `sayukiclus go <stage>`, recorded in the work directory's
+  `scheduler.json` with mode `stage`. Without `[scheduler]` it refuses rather
+  than run on the current machine. `status` shows such a stage as `wait` until
+  the output appears, or `inspect` once the queue says the job ended without one.
+- `sayukiclus collect <stage> --allow-failed`: continues to `isostat` with the
+  frames that worked. Plain `collect` still stops on the first failed frame.
 - `sayukiclus init`: writes starter config-first task files. `--template`
   accepts `xtb`, `crest`, and `ase`; `-o/--output` selects the target path;
   existing files are not overwritten unless `--force` is passed; `--print`
@@ -263,23 +337,45 @@ or compatibility intent.
   `workflow --config`. Windows batch/PowerShell wrapper generation is not in
   scope while the packaged production target is Linux servers.
 - `sayukiclus isostat`: reads multi-frame `isomers.xyz`, clusters structures
-  using energy plus sorted distance-matrix fingerprints, computes Boltzmann
-  weights, and writes `cluster.xyz`. It also has optional energy-window, RMSD,
-  rotational-constant, Boltzmann-weight, and topology filters for CREGEN-like
-  cleanup and deduplication. `--mode` accepts `fast` and `cregen`; `cregen`
-  currently marks the richer sorting path without changing cluster behavior.
-  `--topology-reference <xyz>` can compare candidate structures against an
-  explicit reference/origin structure instead of the minimum-energy input frame.
-  `--subrmsd-atoms <list>` restricts geometry fingerprints and RMSD checks to
-  selected 1-based atoms/ranges for constrained or surface-bound systems.
+  using energy plus element-resolved sorted distance fingerprints, computes
+  Boltzmann weights with mirror degeneracy, and writes `cluster.xyz`. Frames are
+  filtered by topology before the energy window, and an empty result is an
+  error. It also has optional energy-window, permutation-invariant RMSD
+  (`src/isostat/permutation.rs`), rotational-constant, Boltzmann-weight,
+  cumulative-population, and topology filters. `--mode fast` makes the
+  fingerprint the gate and lets RMSD and rotational constants only tighten it.
+  `--mode cregen` applies the RMSD and rotational rules and defaults of CREGEN,
+  including the mirror image, and ignores `--geom-thresh`. Weights are computed
+  once and never renormalized, so `--top` and population filters report the same
+  values. Explicit `--energy-key G` never falls back to unlabeled energies, mixed
+  energy kinds are an error, and free energies supply the Boltzmann temperature.
+  `--topology-reference <path>` can compare candidate structures against an
+  explicit reference/origin `.xyz`, `.gjf`, or `.inp` instead of the bond graph
+  shared by the most frames. A unit written beside an energy in the comment wins;
+  `--energy-unit` / `[isostat].energy_unit` covers comments that state none, and
+  extended XYZ must set it because ASE writes eV without saying so.
+  `--subrmsd-atoms <list>` restricts geometry fingerprints, RMSD, and rotational
+  constants to selected 1-based atoms/ranges for constrained or surface-bound
+  systems, and disables mirror degeneracy.
+  The summary warns about kept structures with imaginary frequencies; they are
+  not dropped, because a transition-state search wants them.
   `--report <path>` writes a CREGEN-like text report with filter counts,
   thresholds, cluster representatives, member frame indices, weights,
   energy-key provenance, and thermo metadata when available.
   `--pca` adds distance-fingerprint PCA coordinates and explained variance to
   the summary/report; `--pccap` and `--pcaex` mirror the first CREST-style PCA
   controls. `--dihedral-pca` accepts explicit 1-based dihedrals as sin/cos PCA
-  features, and `--kmeans` adds report-only torsional family labels without
-  changing duplicate filtering.
+  features, and `--kmeans` adds report-only torsional family labels in the full
+  sin/cos space without changing duplicate filtering.
+  `--json` and `--tsv` write machine-readable results; `--sweep` counts clusters
+  over energy, fingerprint, and RMSD grids through the real decision loop;
+  `--extract-clusters` writes representatives and members as XYZ, using proper
+  rigid motion only, so a mirror match never flips a frame's chirality; `--html`
+  writes a self-contained offline report that embeds the `--json` document plus
+  coordinates aligned by Rust, and turns on the sweep unless `--no-sweep` is
+  given. `[isostat]` and `workflow` accept the same outputs through
+  `apply_isostat_outputs` and `parse_isostat_output_arg`. Stdout and `--report`
+  stay unchanged unless one of these is requested.
 - `sayukiclus thermo`: currently supports `thermo orca`, `thermo gaussian`,
   `thermo combine`, `thermo import`, `thermo ensemble`, and `shermo` aliases as
   a first independent RRHO/qRRHO thermochemistry subset plus high-level
@@ -287,12 +383,15 @@ or compatibility intent.
   report helpers. It reads staged
   ORCA/Gaussian frequency `run.log` files, computes
   `ZPE=`, `Ucorr=`, `Hcorr=`, `Gcorr=`, `U=`, `H=`, `G=`, `Gstdcorr=`,
-  `S=`, `T=`, `P=`, `standard_state=...`, concentration standard-state
+  `S=`, `symmetry_number=`, `symmetry_source=`, `T=`, `P=`,
+  `standard_state=...`, concentration standard-state
   provenance such as `standard_concentration_m=...`,
   `standard_pressure_atm=...`, and `standard_state_correction_kcal_mol=...`,
   frequency count diagnostics, `freq_scale=`, `zpe_scale=`, `heat_scale=`,
   `entropy_scale=`, `cv_scale=`, `thermo_engine=...`, and
   `thermo_model=...` labels, plus qRRHO parameters when that model is selected.
+  The rotational symmetry number comes from each frame's log unless
+  `[thermo].symmetry_number` or `--symmetry` holds one value for every frame.
   `thermo combine` combines a
   high-level single-point `E` with a lower-level frequency correction such as
   `Gcorr`, writing final labels like `G = E_ORCA + Gcorr_Gaussian` with
@@ -498,7 +597,9 @@ or compatibility intent.
   include `method=gxtb`, doctor verifies `--gxtb` capability, and resume reuse
   requires an exact rendered-command match.
 - `--backend orca`: initial ORCA optimization preset for `run` and `workflow`.
-  It writes `orca.inp` beside each `input.xyz`, runs `orca orca.inp`, reads
+  It writes `orca.inp` beside each `input.xyz`, runs `orca orca.inp` (a bare
+  program name is resolved to its full path in the shell, because ORCA refuses
+  parallel runs otherwise), reads
   `orca.xyz` when present, falls back to the input geometry for successful
   single-point jobs without `orca.xyz`, and extracts `FINAL SINGLE POINT
   ENERGY` from `run.log`.
@@ -565,15 +666,18 @@ Default Molclus-like file names:
 Default isostat parameters:
 
 - mode: `fast`
-- geometry threshold: `0.1 Angstrom`
-- energy threshold: `0.25 kcal/mol`
-- temperature: `298.15 K`
+- geometry threshold: `0.1 Angstrom`, `fast` only
+- energy unit: Hartree unless the comment states one
+- energy threshold: `0.25 kcal/mol`; `0.05` for `cregen` on electronic energies
+- temperature: `T` of free-energy frames, else `298.15 K`
 - energy window: disabled
-- RMSD threshold: disabled
-- rotational threshold: disabled
+- RMSD threshold: disabled; `0.125 Angstrom` for `cregen`
+- rotational threshold: disabled; `0.01` for `cregen`
 - Boltzmann threshold: disabled
+- cumulative population: disabled
+- mirror degeneracy: on
 - topology filter: disabled
-- topology reference: disabled
+- topology reference: bond graph shared by the most frames
 
 ## Development Commands
 
@@ -676,6 +780,8 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 Integration tests are split by CLI surface:
 
 - `tests/cli_init.rs`: version and `init` behavior.
+- `tests/cli_menu.rs`: the guided menu, driven through stdin with a fake scheduler.
+- `tests/cli_text_files.rs`: reading files saved by Notepad.
 - `tests/cli_project.rs`: `project init` templates.
 - `tests/cli_stage.rs`: project stage list/dry-run/run/retry/submit/collect.
 - `tests/cli_doctor.rs`: project and backend doctor checks.

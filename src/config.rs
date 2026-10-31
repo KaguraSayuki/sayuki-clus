@@ -1,10 +1,11 @@
+use crate::text_file::read_user_text;
 use crate::{Result, SayukiError};
-use parser::{normalize_config_key, parse_config, ConfigValue};
+use parser::{line_with_undecoded_value, normalize_config_key, parse_config, ConfigValue};
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use value::{config_bool, config_f64, config_i64, config_string, config_string_list, typed_error};
 
+pub mod edit;
 mod generate;
 mod isostat;
 mod parser;
@@ -21,13 +22,22 @@ pub struct SayukiConfig {
 
 impl SayukiConfig {
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
-        parse_config(&fs::read_to_string(path.as_ref()).map_err(|err| {
-            SayukiError::new(format!(
-                "failed to read {}: {}",
-                path.as_ref().display(),
-                err
-            ))
-        })?)
+        let path = path.as_ref();
+        let decoded = read_user_text(path).map_err(|err| {
+            SayukiError::new(format!("failed to read {}: {}", path.display(), err))
+        })?;
+        // Comments may be in any encoding, but a value is used as written, and
+        // guessing at a broken path or solvent name would fail much later.
+        if decoded.lossy {
+            if let Some(line) = line_with_undecoded_value(&decoded.text) {
+                return Err(SayukiError::new(format!(
+                    "{}:{}: this value contains text that is not UTF-8; save the file as UTF-8 or use ASCII here",
+                    path.display(),
+                    line
+                )));
+            }
+        }
+        parse_config(&decoded.text)
     }
 
     pub fn section_names(&self) -> Vec<String> {
@@ -407,7 +417,7 @@ mod tests {
         cfg.apply_isostat(&mut iso).unwrap();
         assert_eq!(iso.mode.as_str(), "cregen");
         assert_eq!(iso.geom_threshold, 0.12);
-        assert_eq!(iso.energy_threshold_kcal, 0.3);
+        assert_eq!(iso.energy_threshold_kcal, Some(0.3));
         assert_eq!(iso.energy_window_kcal, Some(6.0));
         assert_eq!(iso.rmsd_threshold_angstrom, Some(0.25));
         assert_eq!(iso.rotational_threshold, Some(0.01));
@@ -467,7 +477,7 @@ mod tests {
         assert_eq!(thermo.frequency_floor_cm, 25.0);
         assert_eq!(thermo.qrrho_cutoff_cm, 120.0);
         assert_eq!(thermo.qrrho_alpha, 4.0);
-        assert_eq!(thermo.symmetry_number, 2);
+        assert_eq!(thermo.symmetry_number, Some(2));
         assert!(thermo.dry_run);
 
         let mut combine = ThermoCombineOptions::default();
@@ -602,7 +612,7 @@ mod tests {
         let mut iso = IsostatOptions::default();
         cfg.apply_isostat(&mut iso).unwrap();
         assert_eq!(iso.geom_threshold, 0.2);
-        assert_eq!(iso.energy_threshold_kcal, 0.4);
+        assert_eq!(iso.energy_threshold_kcal, Some(0.4));
         assert_eq!(iso.rmsd_threshold_angstrom, Some(0.3));
         assert_eq!(iso.rotational_threshold, Some(0.02));
         assert_eq!(iso.boltzmann_threshold, Some(0.01));

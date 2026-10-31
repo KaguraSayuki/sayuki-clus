@@ -1,6 +1,6 @@
 use super::{resources, SayukiConfig};
 use crate::sample::{
-    parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleOptions,
+    parse_crest_runtype, parse_sample_collect, parse_sample_engine, SampleEngine, SampleOptions,
 };
 use crate::Result;
 
@@ -9,6 +9,14 @@ use crate::Result;
 // [ase_sample] overrides. Keep the order in this module stable so old task
 // files continue to resolve aliases and bridge metadata the same way.
 impl SayukiConfig {
+    /// Memory and walltime for a stage job, as (memory, walltime).
+    pub fn sample_job_limits(
+        &self,
+        engine: SampleEngine,
+    ) -> Result<(Option<String>, Option<String>)> {
+        resources::sample_job_limits(self, engine)
+    }
+
     pub fn apply_sample(&self, options: &mut SampleOptions) -> Result<()> {
         self.apply_sample_config(options, true)
     }

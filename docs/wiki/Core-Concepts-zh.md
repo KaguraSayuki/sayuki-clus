@@ -37,10 +37,10 @@ SayukiClus 把流程编排和科学模型定义分开，这是有意设计：
 | `log` | 显示某个帧的后端日志路径和尾部内容。 |
 | `retry` | 只恢复失败帧。 |
 | `final` | 执行标准自由能收尾链。 |
+| `isostat` | 在项目内外清理已有的多帧 XYZ。 |
 
-`workflow`、`run`、`sample`、`isostat`、`thermo`、`project`、`stage`、
-`doctor` 等低层命令仍然公开。它们是测试、wrapper、调试和自定义自动化使用的构
-件。
+`workflow`、`run`、`sample`、`thermo`、`project`、`stage`、`doctor` 等低层命令
+仍然公开。它们是测试、wrapper、调试和自定义自动化使用的构件。
 
 ### 2.3. 薄适配器，而不是隐藏化学
 
@@ -127,6 +127,8 @@ SayukiClus 会把这层意图映射成本地并发、后端并行和 Slurm/PBS �
 
 调度器脚本不是化学脚本。它准备队列执行；后端适配器仍然负责创建输入文件、运
 行外部程序和解析输出。
+
+CREST 这类采样阶段不能拆成逐帧任务。`sayukiclus submit crest` 把整个阶段作为一个作业提交：脚本设置资源，然后在计算节点上运行 `sayukiclus go crest`。阶段需要配置 `[scheduler]`，否则 `submit` 会报错，而不是在当前机器上运行。
 
 这个设计让续跑、重试和收集语义保持一致：
 

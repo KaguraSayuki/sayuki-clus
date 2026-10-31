@@ -41,9 +41,10 @@ production commands operate that state:
 | `log` | Show the path and tail of one frame's backend log. |
 | `retry` | Recover only failed frames. |
 | `final` | Execute the standard free-energy cleanup chain. |
+| `isostat` | Clean an existing multi-frame XYZ, inside a project or on its own. |
 
-Lower-level commands such as `workflow`, `run`, `sample`, `isostat`, `thermo`,
-`project`, `stage`, and `doctor` are still public. They are the building blocks
+Lower-level commands such as `workflow`, `run`, `sample`, `thermo`, `project`,
+`stage`, and `doctor` are still public. They are the building blocks
 used by tests, wrappers, debugging sessions, and custom automation.
 
 ### 2.3. Thin Adapters Instead Of Hidden Chemistry
@@ -137,6 +138,8 @@ Slurm/PBS task resources. If a backend-native key conflicts with
 Scheduler scripts are not chemistry scripts. They prepare queue execution; the
 backend adapter still creates input files, runs the external program, and
 parses outputs.
+
+A sampling stage such as CREST cannot be split into frame tasks. `sayukiclus submit crest` submits the whole stage as one job: the script sets resources and runs `sayukiclus go crest` on a compute node. The stage needs a `[scheduler]` section; without one, `submit` stops with an error instead of running on the current machine.
 
 This design keeps resume, retry, and collect semantics consistent:
 

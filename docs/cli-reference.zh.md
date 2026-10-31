@@ -46,12 +46,13 @@ wrapper 和实现检查。
 
 | 命令 | 主要作用 | 常见输入 | 常见输出 | 适合场景 |
 | --- | --- | --- | --- | --- |
+| `menu` | 数字菜单 | 文件夹里的分子文件或项目 | 项目和下一步操作 | 不想记命令和配置。直接输入 `sayukiclus` 也会打开它。 |
 | `new` | 创建生产项目目录 | 项目名或模板 | 项目目录 | 想用正常用户入口开始，不想记 `project init ...`。 |
 | `check` | 严格预检查 | 项目或任务文件 | 终端诊断 | 上服务器花时间前检查输入、配置和程序路径。 |
 | `plan` | 预览项目阶段或任务文件 | stage 名或 TOML | 计划命令 | 想审核阶段，但不写 workdir、不提交任务。 |
 | `go` | 运行本地阶段或任务文件 | stage 名或 TOML | 阶段输出 | 已确认 plan，准备真正运行本地步骤。 |
-| `submit` | 提交 scheduler 阶段 | stage 名 | scheduler job | 需要 Slurm/PBS 跑配置好的阶段。 |
-| `collect` | 收集 scheduler 阶段 | stage 名 | 阶段输出 | 已提交的任务结束，需要 SayukiClus 汇总结果。 |
+| `submit` | 提交 scheduler 阶段 | stage 名 | scheduler job | 需要 Slurm/PBS 跑配置好的阶段。CREST 这类采样阶段作为一个作业提交。 |
+| `collect` | 收集 scheduler 阶段 | stage 名 | 阶段输出 | 已提交的任务结束，需要 SayukiClus 汇总结果。有失败帧时默认报错；`--allow-failed` 用成功的帧继续。 |
 | `status` | 显示项目或帧状态 | 项目/阶段 | 终端表格 | 想看阶段是否计划、排队、运行、已取消、失败或完成。 |
 | `stop` | 请求停止指定帧 | stage 名和帧列表 | 取消标记 | 某个排队或运行中的帧卡住，但不想重提交整个阶段。 |
 | `failed` | 列出失败帧 | stage 名 | 失败帧表格 | 只想拿到需要回炉的失败、已取消和失联帧。 |
@@ -77,6 +78,24 @@ wrapper 和实现检查。
 | `inspect` | 查看之前的 frame jobs | `.sayukiclus` | 终端表格 | 想知道哪些 frame 成功、失败或被复用。 |
 | `doctor` | 检查环境和计划命令 | config/input | 终端表格 | 测试、调试，或需要 `check` 背后的低层检查器。 |
 
+## `menu`
+
+```bash
+sayukiclus
+sayukiclus menu
+```
+
+在终端里不带命令运行 `sayukiclus` 就会打开菜单；输出被管道或文件接走时仍然打印帮助，脚本不受影响。菜单和所有命令的输出都是英文。
+
+项目外，菜单列出子文件夹里的项目、分子文件和多结构文件。多结构文件从 Gaussian 步骤开始建项目，不做 CREST 采样。**Generate structures** 可以旋转一个分子的键，或把几个分子组装成团簇，结果写成当前文件夹里的新多结构文件。
+
+项目内，它显示进度和下一步，并调用对应的生产命令。提交前会先做 `check` 的检查，当前阶段有 `FAIL` 时不提交。结构失败时，它直接显示原因和该改什么。**Change settings** 可以改电荷、自旋多重度、溶剂、Gaussian 和 ORCA 的方法与基组、采样温度和长度，以及集群设置。改方法或溶剂时，最终 XYZ 注释里记录的标签会一起更新。
+
+| 文件或变量 | 含义 |
+| --- | --- |
+| `~/.sayukiclus/defaults.toml` | 保存集群设置。可以复制给同组的人。 |
+| `SAYUKICLUS_HOME` | 用这个文件夹代替 `~/.sayukiclus`。 |
+
 ## 生产命令
 
 生产命令是低层命令的薄别名，不引入第二套执行逻辑。这样用户入口更短，同时
@@ -96,6 +115,10 @@ sayukiclus log gaussian-optfreq 12
 sayukiclus final --dry-run
 sayukiclus final
 ```
+
+`check` 检查阶段文件衔接，在 PATH 里查找阶段程序和 `sbatch`/`qsub`，并比较
+`.gjf`/`.inp` 的电荷自旋与各阶段设置。由 `setup` 或 `[scheduler].prelude` 提供的
+程序查不到时只是 `WARN`。`--probe-executables` 还会运行版本探测。
 
 | 生产命令 | 对应低层命令 |
 | --- | --- |
@@ -136,7 +159,7 @@ sayukiclus project init --print
 | Template | 默认输出目录 | 用途 |
 | --- | --- | --- |
 | `lab-gaussian-orca` | `sayuki-lab-gaussian-orca` | CREST/GFN2-xTB 采样、Gaussian optfreq、ORCA 高等级单点、`thermo combine` 和最终 `isostat`。 |
-| `lab-quick` | `sayuki-lab-quick` | 只做 CREST/GFN2-xTB 采样和 5% Boltzmann 粗筛，不进入 Gaussian/ORCA。 |
+| `lab-quick` | `sayuki-lab-quick` | 只做 CREST/GFN2-xTB 采样，按能量窗口和累积布居粗筛，不进入 Gaussian/ORCA。 |
 
 写入选项：
 
@@ -200,8 +223,8 @@ sayukiclus stage run final
 | `list` | 列出 stage 名、配置文件、底层命令、scheduler 和摘要。 |
 | `plan`, `dry-run` | 给对应阶段追加 dry-run 参数并审核计划。 |
 | `run` | 运行本地阶段，或运行不需要 submit/collect 的阶段。 |
-| `submit` | 给 `workflow` scheduler 阶段追加 `--scheduler-submit`。 |
-| `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。 |
+| `submit` | 给 `workflow` scheduler 阶段追加 `--scheduler-submit`。`source = "sample"` 的阶段写一个运行 `sayukiclus go <stage>` 的作业脚本并提交，需要 `[scheduler]`，作业记录在工作目录的 `scheduler.json`。 |
+| `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。`--allow-failed` 在有失败帧时继续运行 `isostat`，只要至少有一帧成功。 |
 | `status` | 对 `workflow` 且 `source = "run"` 的阶段读取 `[run].workdir`，先显示调度器、任务编号和队列状态，再显示全部帧状态，包括失败、已取消、失联、运行中和等待中。 |
 | `failed` | 先显示同样的调度器/任务摘要，再只显示失败、已取消和失联的帧任务，供重试规划使用。 |
 | `log` | 显示选定帧的工作目录、`run.log` 路径、帧状态和日志尾部内容。它是离线读取命令，不查询 Slurm/PBS。 |
@@ -225,6 +248,7 @@ sayukiclus stage run final
 | `--lines <N>` | `80` | `log` 使用；最多显示 `run.log` 最后的 N 行。 |
 | `--path-only` | false | `log` 使用；只输出解析后的 `run.log` 路径，便于交给编辑器或站点工具。 |
 | `--failed` | false | `retry` 必须显式传入；表示从 stage workdir 的失败记录生成 frame 列表。 |
+| `--from-last-geometry` | 关闭 | 仅用于 `retry`。让失败的帧从作业到达的结构开始，而不是原始结构。支持 Gaussian 和 ORCA。 |
 | `--frame <N>` | 无 | `stop` 使用；请求停止一个从 1 开始编号的帧。 |
 | `--frames <LIST>` | 无 | `stop` 使用；请求停止多个从 1 开始编号的帧或范围，例如 `1,5,9-12`。 |
 | `--force` | false | `clean` 和 `archive` 使用；真正执行文件系统修改。不传入时只预览。 |
@@ -461,6 +485,7 @@ simple`）、RDKit 风格模式（`--rotor-mode rdkit-like`）、RDKit 严格模
 | `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | 非键合原子对距离低于该值时丢弃；键合对忽略。 | 想要更干净初始结构时调大，张力体系可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选结构和已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速清理 generator 输出；若有意采样端基转动，可关闭或调松。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 碰撞过滤丢弃太多时增加。 |
+| `--allow-partial` | 关闭 | 达不到 `--count` 时写出已接受的 frame，而不是报错。 | 不知道分子有多少个不同状态时使用。 |
 | `--report <PATH>` | 无 | 写入 seed、torsion、自动转子摘要、详细自动转子决策、尝试次数和接受角度。 | 正式可复现输入建议开启。 |
 | `--angle-table <PATH>`, `--angle-table-output` | 无 | 写入已接受帧的角度表（TSV），按帧编号、尝试编号、角度签名和一基扭转角标签记录。 | 需要审计、作图或在 SayukiClus 外复用确切角度选择时使用。 |
 | `--rotor-audit <PATH>`, `--rotor-audit-output` | 无 | 写入自动转子决策表（TSV），包含被拒绝的中心键、原因标签，以及存在时选出的扭转角。 | 自动识别检查很多候选键，或需要在报告外比较不同转子模式时使用。 |
@@ -628,34 +653,59 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz
 | `-o`, `--output <PATH>` | `cluster.xyz` | 输出聚类后的 XYZ。 | 比较不同阈值时使用不同文件名。 |
 | `--report <PATH>`, `--report-output <PATH>` | 无 | 写出筛选统计、代表结构、成员 frame、权重、能量 key provenance；存在 thermo metadata 时也会记录来源。 | 正式任务建议总是开启。 |
 | `--dry-run` | false | 只打印输入、输出、报告和筛选阈值计划，不读取或写入 XYZ。 | 检查最终阶段脚本时使用。 |
-| `--mode <MODE>` | `fast` | 选择 sorter 模式标签；可选值：`fast`、`cregen`。目前仍保留快速距离矩阵路径，同时支持 CREGEN-like 过滤和报告。 | 想按 CREST/CREGEN 风格记录后处理时用 `cregen`。 |
-| `--geom-thresh <VALUE>` | `0.1` | 距离矩阵几何阈值，单位 Angstrom。 | 刚性分子可收紧；优化噪声大时可略放宽。 |
-| `--energy-thresh <VALUE>` | `0.25` | 合并重复结构时允许的能量差，单位 kcal/mol。 | 半经验噪声大可略增；高精度单点后保持较小。 |
+| `--mode <MODE>` | `fast` | 选择重复判据；可选值：`fast`（距离指纹把关，RMSD 和转动常数只能进一步收紧）、`cregen`（CREST CREGEN 的 RMSD 与转动常数判据，含镜像比较）。 | 大型系综去重用 `fast`；想用 CREGEN 判据和默认阈值时用 `cregen`。 |
+| `--geom-thresh <VALUE>` | `0.1` | 距离指纹阈值，单位 Angstrom，只用于 `fast` 模式。 | 刚性分子可收紧；优化噪声大时可略放宽。 |
+| `--energy-thresh <VALUE>` | `0.25`；`cregen` 处理电子能时为 `0.05` | 合并重复结构时允许的能量差，单位 kcal/mol。 | 半经验噪声大可略增；高精度单点后保持较小。 |
 | `--energy-window <VALUE>`, `--ewin` | 关闭 | 只保留相对最低能在该 kcal/mol 窗口内的结构。 | CREGEN-like 常用 `6.0` 左右先清低贡献结构。 |
-| `--rmsd-thresh <VALUE>`, `--rmsd-threshold`, `--rmsd` | 关闭 | 最佳叠合 RMSD 阈值，单位 Angstrom。 | 柔性分子只靠距离指纹不够时启用。 |
-| `--subrmsd-atoms <LIST>`, `--subrmsd` | 关闭 | 只用选定原子做几何/RMSD 比较。 | 表面体系、约束扫描、想忽略溶剂/质子时使用。 |
+| `--rmsd-thresh <VALUE>`, `--rmsd-threshold`, `--rmsd` | 关闭；`cregen` 为 `0.125` | 置换不变 RMSD 阈值，单位 Angstrom：除最佳叠合外还匹配化学等价原子，所以甲基转动不算不同结构。 | 需要区分镜像，或距离指纹不够时启用。 |
+| `--subrmsd-atoms <LIST>`, `--subrmsd` | 关闭 | 只用选定原子做指纹、RMSD 和转动常数比较，并关闭镜像简并度。 | 表面体系、约束扫描、想忽略溶剂/质子时使用。 |
 | `--pca`, `--cluster-analysis` | false | 在 summary/report 中加入距离指纹 PCA 坐标。 | 用于诊断构象多样性，不建议作为最终热化学依据。 |
 | `--pca-components <N>`, `--pccap`, `--pc-cap` | `2` | 输出 PCA 主成分数量。 | 快速画图用 `2`；族群分离不清可用 `3`。 |
 | `--pca-exclude-atoms <LIST>`, `--pcaex`, `--pca-exclude` | 关闭 | PCA 构建时排除指定原子。 | 忽略 counterion、表面原子或固定骨架。 |
 | `--dihedral-pca <LIST>`, `--dihedral-pca-dihedrals`, `--dihedrals` | 关闭 | 用显式 1-based 二面角（如 `1-2-3-4,2-3-4-5`）构建 sin/cos PCA 报告特征。 | 诊断扭转构象族群，不改变去重筛选。 |
-| `--kmeans <N>`, `--k-means`, `--dihedral-kmeans` | 关闭 | 将二面角 PCA 坐标分成 `N` 个仅用于报告的 k-means 组。 | 配合 `--dihedral-pca` 给扭转 ensemble 粗略贴标签。 |
-| `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | 关闭 | 相对转动常数阈值。 | 距离指纹相近但形状不同的小分子可加这一项。 |
-| `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | 关闭 | 删除 Boltzmann 权重小于 `F` 的 cluster。 | 只有能量可靠后再用，例如 `0.001`。 |
+| `--kmeans <N>`, `--k-means`, `--dihedral-kmeans` | 关闭 | 在完整 sin/cos 特征空间中分成 `N` 个仅用于报告的 k-means 组，不受 `--pca-components` 影响。 | 配合 `--dihedral-pca` 给扭转 ensemble 粗略贴标签。 |
+| `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | 关闭；`cregen` 为 `0.01` | 相对转动常数阈值。 | 距离指纹相近但形状不同的小分子可加这一项。 |
+| `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | 关闭 | 删除 Boltzmann 权重小于 `F` 的 cluster。权重分散时可能全部低于阈值，此时报错。 | 只有能量可靠后再用，例如 `0.001`；粗筛优先用 `--cumulative-population`。 |
+| `--cumulative-population <F>`, `--cum-pop` | 关闭 | 按能量从低到高保留 cluster，直到累计布居达到 `F`（0 到 1）。 | 粗筛用 `0.99` 并配合 `--energy-window`。 |
+| `--mirror-degeneracy <on\|off>` | `on` | 权重是否计入未单独成簇的镜像构象。 | 一般保持开启；只有需要裸 Boltzmann 权重时才关闭。 |
 | `--topology-check <MODE>`, `--topology` | `off` | 按推断键连通关系过滤拓扑变化结构；可选值：`off`、`filter`。 | 量化优化可能断键、重排、解离时使用。 |
 | `--topology-scale <VALUE>`, `--bond-scale` | `1.25` | 推断成键时的半径放大因子。 | 正常键被漏判时略增；过小会误删结构。 |
-| `--topology-reference <PATH>`, `--reference`, `--origin` | 最低能 frame | 用外部 XYZ 作为拓扑参考；若 topology 关闭则自动启用。 | 最低能结构不是目标拓扑时，用初始反应物/产物作参考。 |
-| `-T <VALUE>`, `--temperature <VALUE>` | `298.15` | Boltzmann 权重温度，单位 K。 | 与实验或模拟温度一致。 |
-| `--top <N>` | 关闭 | 能量排序后只保留前 `N` 个 cluster。 | 给昂贵单点快速导出少量候选。 |
-| `--energy-key <KEYS>` | 内置 key | XYZ comment 中用于识别能量的 key，逗号或空格分隔；默认热化学 key 优先，`G`/free-energy 存在时会先于 `E`。 | CREST/xTB 阶段显式用 `E`；Gaussian/ORCA 有热化学数据时用默认或 `G`。 |
+| `--topology-reference <PATH>`, `--reference`, `--origin` | 帧数最多的键连图 | 用外部 `.xyz`、`.gjf` 或 `.inp` 作为拓扑参考；若 topology 关闭则自动启用。 | 知道目标结构时优先显式给出，例如初始反应物。 |
+| `-T <VALUE>`, `--temperature <VALUE>` | 自由能帧的 `T`，否则 `298.15` | Boltzmann 权重温度，单位 K。与自由能的 `T` 不一致时报错。 | 与实验或模拟温度一致。 |
+| `--top <N>` | 关闭 | 能量排序后只保留前 `N` 个 cluster；权重不重新归一化。 | 给昂贵单点快速导出少量候选。 |
+| `--energy-key <KEYS>` | 内置 key | XYZ comment 中用于识别能量的 key，逗号或空格分隔；默认热化学 key 优先，`G`/free-energy 存在时会先于 `E`。同一文件混有自由能和电子能时报错；显式 `G` 不会回退到 `Energy =` 或纯数字注释。 | CREST/xTB 阶段显式用 `E`；Gaussian/ORCA 有热化学数据时用默认或 `G`。 |
+| `--energy-unit <UNIT>` | `hartree` | 注释未写单位的能量所用单位：`hartree`、`kcal/mol`、`kj/mol`、`ev`。注释写明的单位优先。扩展 XYZ（含 `Properties=`）必须设置。 | ASE 和 MLFF 结果通常用 `ev`。 |
 | `-q`, `--quiet` | false | 不打印表格。 | 批处理脚本只关心文件和退出码时使用。 |
 
 推荐组合：
 
-- xTB/CREST 后第一轮：`--mode cregen --energy-window 6.0 --rmsd-thresh 0.25 --report isostat.txt`。
-- 担心断键或异构化：加 `--topology-check filter --topology-reference input.xyz`。
+- xTB/CREST 后第一轮：`--mode cregen --energy-window 6.0 --cumulative-population 0.99 --rmsd-thresh 0.25 --report isostat.txt`。
+- 担心断键或异构化：加 `--topology-reference input.xyz`。
 - 表面/约束体系：用 `--subrmsd-atoms`，必要时再用 `--pca-exclude-atoms`。
 - 扭转族群诊断：加 `--dihedral-pca 1-2-3-4 --kmeans 3 --report isostat.txt`；这只是报告辅助，不替代 CREST 的完整自动聚类。
 - 高级别单点排序：阈值保持较紧；不要过早用 Boltzmann 权重删结构。
+
+### 结果文件与阈值扫描
+
+这些选项在 `cluster.xyz` 之外再写文件。它们只读取已完成的结果，不改变聚类，`--report` 和 stdout 表格的格式也保持不变。错误请求（例如指定了本次运行没有保留的簇）会在写任何文件之前失败。输出路径不能与输入或其他输出相同。
+
+| 选项 | 默认值 | 含义 | 建议使用场景 |
+| --- | --- | --- | --- |
+| `--json <PATH>`, `--json-output <PATH>` | 无 | 写出簇、成员帧、能量、权重、阈值和来源信息；有扫描时也包含扫描结果。文件带 `schema_version`。 | 给脚本和 notebook 使用。 |
+| `--tsv <PATH>`, `--tsv-output <PATH>` | 无 | 每个成员帧一行，开头用 `#` 行记录整次运行的信息。 | 给表格软件、`awk`，以及带 `comment="#"` 的 pandas 使用。 |
+| `--html <PATH>`, `--html-output <PATH>` | 无 | 写出单文件报告，包含能量与布居图、簇表、3D 叠合和扫描结果，并自动开启扫描。 | 从服务器拷回后用任意浏览器打开。 |
+| `--html-max-members <N>` | `24` | 3D 叠合中每个簇的成员结构数。按 RMSD 均匀选取，并包含最远的成员。 | 想细看松散的簇时调大；想减小文件时调小。 |
+| `--sweep` | 关闭，`--html` 时开启 | 在阈值网格上统计簇数，并为每个阈值打印一行结论。 | 不确定哪个阈值真正起作用时使用。 |
+| `--no-sweep` | 关闭 | 跳过扫描，包括 `--html` 自动开启的扫描。写在 `--sweep` 之后时优先。 | 超大构象集想快速出页面时使用。 |
+| `--sweep-energy <LIST>` | `0.05,0.1,0.25,0.5,1` | 能量网格，单位 kcal/mol。本次运行的阈值总会加入网格。 | 想细看某个候选值附近时缩小范围。 |
+| `--sweep-geom <LIST>`, `--sweep-geometry <LIST>` | `0.025,0.05,0.1,0.2,0.4` | 指纹网格，单位 Angstrom。`cregen` 模式不用这个阈值，指定时会报错。 | 用于 `fast` 模式。 |
+| `--sweep-rmsd <LIST>` | `off,0.0625,0.125,0.25,0.5`；`cregen` 不含 `off` | RMSD 网格，单位 Angstrom。`off` 表示该点不做 RMSD 判断。 | 检查 RMSD 判断是否真的改变结果。 |
+| `--sweep-output <PATH>` | 无 | 把每个网格点写成 TSV，`current` 列标出本次运行的阈值。 | 自己作图时使用。网格上限为 4096 点。 |
+| `--extract-clusters <LIST>` | 关闭 | 把指定簇（1-based，例如 `1,3-5`）的代表结构和成员写成 XYZ。编号与 `cluster.xyz` 的 `cluster` 字段一致。 | 在外部查看器里比较结构。 |
+| `--extract-output <PATH>` | `cluster-members.xyz` | `--extract-clusters` 的输出文件。 | 每次比较用一个文件。 |
+| `--extract-align <on\|off>` | `on` | 把成员叠合到代表结构上。只用真旋转加平移，原子顺序和手性都不变。 | 需要原始坐标时关闭。 |
+
+扫描计数与真实运行使用同一段判定代码，保留能量窗口和拓扑过滤，不计 `--top` 和布居过滤。平台区的含义是“这个阈值在这里已经不起作用了”。它指簇数相同，并不证明成员完全相同。
 
 ## `thermo`
 
@@ -714,7 +764,7 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--freq-floor <CM-1>` | `0` | 对低于阈值的正频率抬高后再计算振动项。 | Truhlar-style floor；使用 qRRHO 插值时通常保持 `0`。 |
 | `--qrrho-cutoff <CM-1>` | `100` | qRRHO 低频熵插值阻尼阈值。 | 仅 `--thermo-model qrrho` 使用。 |
 | `--qrrho-alpha <VALUE>` | `4` | qRRHO 阻尼指数。 | 除非复现实验协议，否则保持默认。 |
-| `--symmetry <N>` | `1` | 转动对称数。 | 对称分子需要手动设置。 |
+| `--symmetry <N>` | 读取每帧日志，读不到时为 `1` | 转动对称数。 | 设置后所有帧使用同一个值；`1` 表示忽略日志。取值和来源写入 `symmetry_number=` 与 `symmetry_source=`（`log`、`config` 或 `default`）。日志反映的是实际计算的几何，所以带微小数值不对称的 CREST 结构会保持 `1`，需要时请手动设置。 |
 | `--dry-run` | false | 只打印计划写入，不读取输入 XYZ/频率日志或生成输出。 | 检查阶段路径和输出标签。 |
 | `-q`, `--quiet` | false | 不打印每个 frame。 | 批处理脚本。 |
 

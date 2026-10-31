@@ -36,6 +36,23 @@ EOF
 test -s "$tmp/cluster.xyz"
 grep -q '^\[pca\]' "$tmp/isostat-report.txt"
 
+"$bin" isostat \
+  -i "$tmp/isomers.xyz" \
+  -o "$tmp/cluster-outputs.xyz" \
+  --json "$tmp/isostat.json" \
+  --tsv "$tmp/isostat.tsv" \
+  --html "$tmp/isostat.html" \
+  --sweep-output "$tmp/isostat-sweep.tsv" \
+  --extract-clusters 1 \
+  --extract-output "$tmp/isostat-members.xyz" \
+  -q
+
+grep -q '"schema_version": 1' "$tmp/isostat.json"
+grep -q '^cluster' "$tmp/isostat.tsv"
+grep -q "default-src 'none'" "$tmp/isostat.html"
+grep -q '^energy_kcal_mol' "$tmp/isostat-sweep.tsv"
+test -s "$tmp/isostat-members.xyz"
+
 cat >"$tmp/traj.xyz" <<'EOF'
 1
 E=-1.000000
@@ -70,5 +87,14 @@ test -s "$tmp/maple-isomers.xyz"
 grep -q 'E=-1.234' "$tmp/maple-isomers.xyz"
 grep -q '^#model=ani2x' "$tmp/maple-work/frame_000001/maple.inp"
 test -s "$tmp/maple-work/frame_000001/maple_opt.xyz"
+
+# The menu has to start and leave cleanly on a server, with no terminal attached.
+mkdir -p "$tmp/menu"
+case "$bin" in
+  */*) menu_bin=$(cd "$(dirname "$bin")" && pwd)/$(basename "$bin") ;;
+  *) menu_bin=$bin ;;
+esac
+(cd "$tmp/menu" && "$menu_bin" menu </dev/null) | grep -q 'no molecule file yet'
+"$bin" </dev/null | grep -q 'Guided menu'
 
 echo "SayukiClus release smoke test passed."

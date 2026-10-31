@@ -1,8 +1,9 @@
 use super::SayukiConfig;
 use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
-    IsostatOptions, TopologyMode,
+    IsostatOptions, IsostatOutputs, SweepRequest, TopologyMode,
 };
+use crate::xyz::EnergyUnit;
 use crate::{Result, SayukiError};
 
 // Isostat config maps CREGEN-like cleanup controls into the strongly typed
@@ -32,7 +33,7 @@ impl SayukiConfig {
             "isostat",
             &["energy_threshold", "energy_threshold_kcal", "energy_thresh"],
         )? {
-            options.energy_threshold_kcal = value;
+            options.energy_threshold_kcal = Some(value);
         }
         if let Some(value) =
             self.f64("isostat", &["energy_window", "energy_window_kcal", "ewin"])?
@@ -69,8 +70,22 @@ impl SayukiConfig {
         )? {
             options.boltzmann_threshold = Some(value);
         }
+        if let Some(value) = self.f64(
+            "isostat",
+            &[
+                "cumulative_population",
+                "population_coverage",
+                "cumulative_boltzmann",
+                "cum_pop",
+            ],
+        )? {
+            options.cumulative_population = Some(value);
+        }
+        if let Some(value) = self.bool("isostat", &["mirror_degeneracy", "mirror_degen"])? {
+            options.mirror_degeneracy = value;
+        }
         if let Some(value) = self.f64("isostat", &["temperature", "t"])? {
-            options.temperature = value;
+            options.temperature = Some(value);
         }
         if let Some(value) = self.usize("isostat", &["top"])? {
             options.top = Some(value);
@@ -79,6 +94,9 @@ impl SayukiConfig {
             if !value.is_empty() {
                 options.energy_keys = Some(value);
             }
+        }
+        if let Some(value) = self.string("isostat", &["energy_unit"])? {
+            options.energy_unit = Some(EnergyUnit::parse_label(&value)?);
         }
         if let Some(value) = self.string_list(
             "isostat",
@@ -141,6 +159,66 @@ impl SayukiConfig {
             if options.topology_mode == TopologyMode::Off {
                 options.topology_mode = TopologyMode::Filter;
             }
+        }
+        Ok(())
+    }
+}
+
+// Output settings mirror the CLI flags in `parse_isostat_output_arg`. Lists go
+// through the same parsers, so a grid means the same thing in a task file and on
+// the command line. A grid or output path without an explicit `sweep` key leaves
+// `enabled` unset and the sweep still runs, because `sweep_wanted` infers it. An
+// explicit `sweep = false` keeps a template's grid in place while switching the
+// sweep off.
+impl SayukiConfig {
+    pub fn apply_isostat_outputs(&self, outputs: &mut IsostatOutputs) -> Result<()> {
+        if let Some(value) = self.path("isostat", &["json", "json_output", "json_path"])? {
+            outputs.json = Some(value);
+        }
+        if let Some(value) = self.path("isostat", &["tsv", "tsv_output", "tsv_path"])? {
+            outputs.tsv = Some(value);
+        }
+        if let Some(value) = self.path("isostat", &["html", "html_output", "html_path"])? {
+            outputs.html = Some(value);
+        }
+        if let Some(value) = self.usize("isostat", &["html_max_members"])? {
+            outputs.html_max_members = value;
+        }
+        if let Some(value) = self.bool("isostat", &["sweep"])? {
+            outputs.sweep.enabled = Some(value);
+        }
+        if let Some(value) = self.string_list("isostat", &["sweep_energy"])? {
+            outputs.sweep.energy_kcal = Some(SweepRequest::parse_thresholds(
+                &value.join(" "),
+                "[isostat].sweep_energy",
+            )?);
+        }
+        if let Some(value) = self.string_list("isostat", &["sweep_geometry", "sweep_geom"])? {
+            outputs.sweep.geometry_angstrom = Some(SweepRequest::parse_thresholds(
+                &value.join(" "),
+                "[isostat].sweep_geometry",
+            )?);
+        }
+        if let Some(value) = self.string_list("isostat", &["sweep_rmsd"])? {
+            outputs.sweep.rmsd_angstrom = Some(SweepRequest::parse_rmsd_thresholds(
+                &value.join(" "),
+                "[isostat].sweep_rmsd",
+            )?);
+        }
+        if let Some(value) = self.path("isostat", &["sweep_output", "sweep_path"])? {
+            outputs.sweep_output = Some(value);
+        }
+        if let Some(value) = self.string_list("isostat", &["extract_clusters"])? {
+            outputs.extract_clusters = Some(IsostatOutputs::parse_cluster_list(
+                &value.join(","),
+                "[isostat].extract_clusters",
+            )?);
+        }
+        if let Some(value) = self.path("isostat", &["extract_output", "extract_path"])? {
+            outputs.extract_output = Some(value);
+        }
+        if let Some(value) = self.bool("isostat", &["extract_align"])? {
+            outputs.extract_align = value;
         }
         Ok(())
     }

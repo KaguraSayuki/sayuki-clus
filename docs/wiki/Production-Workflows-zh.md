@@ -20,7 +20,7 @@ sayukiclus go crest-xtb
 预期输出：
 
 ```text
-outputs/cluster.crest-pop5.xyz
+outputs/cluster.crest-screened.xyz
 ```
 
 解释：这是经过便宜模型评估的缩减构象集。它是好的筛选结果，也适合作更昂贵阶
@@ -47,7 +47,7 @@ sayukiclus final
 预期输出：
 
 ```text
-outputs/cluster.crest-pop5.xyz
+outputs/cluster.crest-screened.xyz
 outputs/isomers.gaussian-optfreq.xyz
 outputs/isomers.orca-sp-final.xyz
 outputs/isomers.final-free-energy.xyz

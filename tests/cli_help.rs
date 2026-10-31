@@ -95,3 +95,30 @@ fn cli_run_help_is_compact_but_help_all_keeps_backend_options() {
     assert!(stdout.contains("--xtb-method gxtb"));
     assert!(stdout.contains("OPEN BABEL PRESET OPTIONS"));
 }
+
+#[test]
+fn cli_isostat_help_lists_result_file_options() {
+    let output = Command::new(bin())
+        .args(["isostat", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for option in [
+        "--json <PATH>",
+        "--tsv <PATH>",
+        "--html <PATH>",
+        "--html-max-members <N>",
+        "--sweep ",
+        "--no-sweep",
+        "--sweep-energy <LIST>",
+        "--sweep-geom <LIST>",
+        "--sweep-rmsd <LIST>",
+        "--sweep-output <PATH>",
+        "--extract-clusters <LIST>",
+        "--extract-output <PATH>",
+        "--extract-align <on|off>",
+    ] {
+        assert!(stdout.contains(option), "help is missing {option}");
+    }
+}

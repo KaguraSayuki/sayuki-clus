@@ -1,3 +1,4 @@
+use super::scheduler_state::{parse_scheduler_job_id, write_scheduler_state, SchedulerState};
 use super::{FramePlan, RunBackend, RunOptions};
 use crate::{Result, SayukiError};
 use std::fs;
@@ -38,6 +39,14 @@ impl RunScheduler {
             Self::Local => "submit.sh",
             Self::Slurm => "submit.slurm",
             Self::Pbs => "submit.pbs",
+        }
+    }
+
+    fn stage_script_name(self) -> &'static str {
+        match self {
+            Self::Local => "stage-job.sh",
+            Self::Slurm => "stage-job.slurm",
+            Self::Pbs => "stage-job.pbs",
         }
     }
 }
@@ -125,7 +134,7 @@ pub(crate) fn backend_parallelism(options: &RunOptions) -> usize {
 // %pal). If the user sets scheduler CPUs explicitly, it must be at least the
 // backend parallelism; otherwise a submitted job would ask the scheduler for
 // fewer CPUs than the generated backend input intends to consume.
-pub(crate) fn effective_cpus_per_task(options: &RunOptions) -> Result<usize> {
+pub fn effective_cpus_per_task(options: &RunOptions) -> Result<usize> {
     let inferred = backend_parallelism(options);
     let cpus = options.scheduler_cpus_per_task.unwrap_or(inferred).max(1);
     if let Some(explicit) = options.scheduler_cpus_per_task {
@@ -149,6 +158,52 @@ pub(crate) fn pool_worker_count(options: &RunOptions) -> Result<usize> {
         return Err(SayukiError::new("--jobs must be positive"));
     }
     Ok(options.jobs)
+}
+
+// ORCA starts its parallel modules with `mpirun -np <%pal>`, and Open MPI counts
+// slots from the Slurm task count, not from CPUs. `--cpus-per-task=N` alone leaves
+// one slot, so mpirun stops with prte-rmaps-base:alloc-error although the CPUs are
+// allocated. Thread-based backends need the opposite shape: one process with every
+// CPU on its one task. MPI jobs stay on one node unless the user asks otherwise,
+// because all ranks work in the frame directory this job started in.
+//
+// PBS still requests plain `ncpus`. Its `mpiprocs` lives in a `select` chunk, which
+// cannot be mixed with the `-l mem` and `-l ncpus` lines these scripts write, and no
+// real PBS has been available to check a change.
+fn slurm_uses_mpi_slots(options: &RunOptions) -> bool {
+    matches!(options.backend, RunBackend::Orca)
+}
+
+fn push_slurm_cpu_directives(out: &mut String, options: &RunOptions, cpus: usize) {
+    if slurm_uses_mpi_slots(options) {
+        if options.scheduler_nodes.is_none() {
+            out.push_str("#SBATCH --nodes=1\n");
+        }
+        out.push_str(&format!("#SBATCH --ntasks={}\n", cpus));
+        out.push_str("#SBATCH --cpus-per-task=1\n");
+    } else {
+        out.push_str(&format!("#SBATCH --cpus-per-task={}\n", cpus));
+    }
+}
+
+// A job can die before `run-worker` starts, in the prelude for example, and then
+// this file is the only record of why, so `status` reads it from the work directory.
+// Directive lines are not shell-quoted, so a path with spaces falls back to the
+// scheduler's default location, which `status` also searches.
+fn push_slurm_log_directive(out: &mut String, root: &Path, file_pattern: &str) {
+    let root = root.to_string_lossy();
+    if !root.chars().any(char::is_whitespace) {
+        out.push_str(&format!("#SBATCH --output={}/{}\n", root, file_pattern));
+    }
+}
+
+// The variable that holds what `push_slurm_cpu_directives` asked for.
+fn slurm_cpu_count_variable(options: &RunOptions) -> &'static str {
+    if slurm_uses_mpi_slots(options) {
+        "SLURM_NTASKS"
+    } else {
+        "SLURM_CPUS_PER_TASK"
+    }
 }
 
 pub(crate) fn omp_threads_for_backend(options: &RunOptions) -> Option<usize> {
@@ -224,27 +279,35 @@ fn validate_scheduler_directives(options: &RunOptions) -> Result<()> {
     // newline cannot become an executable script line and whitespace cannot
     // smuggle a second PBS/Slurm option. `scheduler_prelude` remains the
     // explicit user-controlled shell surface for sites that need custom setup.
-    validate_scheduler_token(
-        "--scheduler-job-name",
+    validate_directive_values(
         options
             .scheduler_job_name
             .as_deref()
             .unwrap_or("sayukiclus"),
-        128,
-        "._+@-",
-    )?;
+        options.scheduler_queue.as_deref(),
+        options.scheduler_account.as_deref(),
+        options.scheduler_time.as_deref(),
+        options.scheduler_mem.as_deref(),
+    )
+}
+
+fn validate_directive_values(
+    job_name: &str,
+    queue: Option<&str>,
+    account: Option<&str>,
+    time: Option<&str>,
+    mem: Option<&str>,
+) -> Result<()> {
+    validate_scheduler_token("--scheduler-job-name", job_name, 128, "._+@-")?;
     for (flag, value) in [
-        ("--scheduler-queue", options.scheduler_queue.as_deref()),
-        ("--scheduler-account", options.scheduler_account.as_deref()),
+        ("--scheduler-queue", queue),
+        ("--scheduler-account", account),
     ] {
         if let Some(value) = value.filter(|value| !value.trim().is_empty()) {
             validate_scheduler_token(flag, value, 256, "._+,:@/-")?;
         }
     }
-    for (flag, value) in [
-        ("--scheduler-time", options.scheduler_time.as_deref()),
-        ("--scheduler-mem", options.scheduler_mem.as_deref()),
-    ] {
+    for (flag, value) in [("--scheduler-time", time), ("--scheduler-mem", mem)] {
         if let Some(value) = value.filter(|value| !value.trim().is_empty()) {
             validate_scheduler_token(flag, value, 64, "._+:-")?;
         }
@@ -321,10 +384,11 @@ fn slurm_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> R
         "",
         options.scheduler_mem.as_ref(),
     );
-    out.push_str(&format!("#SBATCH --cpus-per-task={}\n", cpus_per_task));
+    push_slurm_cpu_directives(&mut out, options, cpus_per_task);
     if let Some(nodes) = options.scheduler_nodes {
         out.push_str(&format!("#SBATCH --nodes={}\n", nodes));
     }
+    push_slurm_log_directive(&mut out, &root, "slurm-%A_%a.out");
     out.push_str("set -eu\n");
     let prelude = options.scheduler_prelude.trim();
     if !prelude.is_empty() {
@@ -336,7 +400,8 @@ fn slurm_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> R
     out.push_str(&format!("ROOT={}\n", shell_quote(&root.to_string_lossy())));
     out.push_str(&format!("SAYUKICLUS_BIN={}\n", shell_quote(&bin)));
     out.push_str(&format!(
-        "export SAYUKICLUS_CPUS_PER_TASK=${{SLURM_CPUS_PER_TASK:-{}}}\n",
+        "export SAYUKICLUS_CPUS_PER_TASK=${{{}:-{}}}\n",
+        slurm_cpu_count_variable(options),
         cpus_per_task
     ));
     out.push_str("TASK_ID=${SLURM_ARRAY_TASK_ID:?SLURM_ARRAY_TASK_ID is not set}\n");
@@ -384,10 +449,11 @@ fn slurm_pool_script(root: &Path, options: &RunOptions, frame_indices: &[usize])
         "",
         options.scheduler_mem.as_ref(),
     );
-    out.push_str(&format!("#SBATCH --cpus-per-task={}\n", total_cpus));
+    push_slurm_cpu_directives(&mut out, options, total_cpus);
     if let Some(nodes) = options.scheduler_nodes {
         out.push_str(&format!("#SBATCH --nodes={}\n", nodes));
     }
+    push_slurm_log_directive(&mut out, &root, "slurm-%j.out");
     out.push_str("set -eu\n");
     let prelude = options.scheduler_prelude.trim();
     if !prelude.is_empty() {
@@ -400,7 +466,8 @@ fn slurm_pool_script(root: &Path, options: &RunOptions, frame_indices: &[usize])
     out.push_str(&format!("SAYUKICLUS_BIN={}\n", shell_quote(&bin)));
     out.push_str(&format!("export SAYUKICLUS_POOL_WORKERS={}\n", workers));
     out.push_str(&format!(
-        "export SAYUKICLUS_POOL_TOTAL_CPUS=${{SLURM_CPUS_PER_TASK:-{}}}\n",
+        "export SAYUKICLUS_POOL_TOTAL_CPUS=${{{}:-{}}}\n",
+        slurm_cpu_count_variable(options),
         total_cpus
     ));
     out.push_str(&format!(
@@ -625,9 +692,200 @@ pub(crate) fn submit_scheduler_script(script: SchedulerScript) -> Result<Schedul
     Ok(SchedulerSubmission { script, stdout })
 }
 
+// A stage job runs one whole project stage on a compute node. CREST cannot be
+// split into frame tasks, so it has no array script, yet running it from a login
+// node takes that node's cores and dies with the SSH session. The script only sets
+// resources and calls `sayukiclus go`, so the stage runs exactly as it does from a
+// terminal and no chemistry enters the script. The job is recorded in the work
+// directory's `scheduler.json` with mode "stage", where `status` finds it.
+#[derive(Clone, Debug)]
+pub struct StageJobOptions {
+    pub scheduler: RunScheduler,
+    pub project_dir: PathBuf,
+    pub stage: String,
+    pub job_name: String,
+    pub queue: Option<String>,
+    pub account: Option<String>,
+    pub time: Option<String>,
+    pub mem: Option<String>,
+    pub cpus: usize,
+    pub prelude: String,
+    pub bin: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StageJobSubmission {
+    pub script: PathBuf,
+    pub job_id: Option<String>,
+    pub output: String,
+}
+
+pub fn render_stage_job_script(root: &Path, options: &StageJobOptions) -> Result<String> {
+    if options.cpus == 0 {
+        return Err(SayukiError::new("a stage job needs at least one CPU"));
+    }
+    validate_directive_values(
+        &options.job_name,
+        options.queue.as_deref(),
+        options.account.as_deref(),
+        options.time.as_deref(),
+        options.mem.as_deref(),
+    )?;
+    let project = absolute_path(&options.project_dir)?;
+    let bin = match options.bin.as_deref().map(str::trim) {
+        Some(bin) if !bin.is_empty() => bin.to_string(),
+        _ => std::env::current_exe()?.to_string_lossy().to_string(),
+    };
+    // Directive lines are not shell-quoted, so a path with spaces falls back to
+    // the scheduler's default log location instead of splitting the directive.
+    let log_dir = Some(root.to_string_lossy().to_string())
+        .filter(|path| !path.chars().any(char::is_whitespace));
+    let mut out = String::from("#!/bin/sh\n");
+    match options.scheduler {
+        RunScheduler::Local => {
+            return Err(SayukiError::new("local scheduler does not use stage jobs"));
+        }
+        RunScheduler::Slurm => {
+            out.push_str(&format!("#SBATCH --job-name={}\n", options.job_name));
+            push_optional_directive(&mut out, "#SBATCH --partition=", "", options.queue.as_ref());
+            push_optional_directive(&mut out, "#SBATCH --account=", "", options.account.as_ref());
+            push_optional_directive(&mut out, "#SBATCH --time=", "", options.time.as_ref());
+            push_optional_directive(&mut out, "#SBATCH --mem=", "", options.mem.as_ref());
+            out.push_str("#SBATCH --nodes=1\n#SBATCH --ntasks=1\n");
+            out.push_str(&format!("#SBATCH --cpus-per-task={}\n", options.cpus));
+            if let Some(dir) = &log_dir {
+                out.push_str(&format!("#SBATCH --output={}/stage-%j.out\n", dir));
+            }
+        }
+        RunScheduler::Pbs => {
+            out.push_str(&format!("#PBS -N {}\n", options.job_name));
+            push_optional_directive(&mut out, "#PBS -q ", "", options.queue.as_ref());
+            push_optional_directive(&mut out, "#PBS -A ", "", options.account.as_ref());
+            push_optional_directive(&mut out, "#PBS -l walltime=", "", options.time.as_ref());
+            push_optional_directive(&mut out, "#PBS -l mem=", "", options.mem.as_ref());
+            out.push_str(&format!("#PBS -l ncpus={}\n", options.cpus));
+            out.push_str("#PBS -j oe\n");
+            if let Some(dir) = &log_dir {
+                out.push_str(&format!("#PBS -o {}/stage.out\n", dir));
+            }
+        }
+    }
+    out.push_str("set -eu\n");
+    let prelude = options.prelude.trim();
+    if !prelude.is_empty() {
+        out.push_str(prelude);
+        out.push('\n');
+    }
+    out.push_str(&format!("cd {}\n", shell_quote(&project.to_string_lossy())));
+    out.push_str(&format!(
+        "exec {} go {}\n",
+        shell_quote(&bin),
+        shell_quote(&options.stage)
+    ));
+    Ok(out)
+}
+
+pub fn submit_stage_job(root: &Path, options: &StageJobOptions) -> Result<StageJobSubmission> {
+    let script_text = render_stage_job_script(root, options)?;
+    fs::create_dir_all(root)?;
+    let path = root.join(options.scheduler.stage_script_name());
+    fs::write(&path, script_text)?;
+    let submit_command = options
+        .scheduler
+        .submit_program()
+        .map(|program| format!("{} {}", program, shell_quote(&path.to_string_lossy())));
+    let submission = submit_scheduler_script(SchedulerScript {
+        path: path.clone(),
+        submit_command: submit_command.clone(),
+        submit_program: options.scheduler.submit_program(),
+    })?;
+    let job_id = parse_scheduler_job_id(options.scheduler, &submission.stdout);
+    let now = super::unix_timestamp();
+    write_scheduler_state(
+        root,
+        &SchedulerState {
+            scheduler: options.scheduler.as_str().to_string(),
+            mode: "stage".to_string(),
+            submit_script: Some(path.clone()),
+            submit_command,
+            created_at: Some(now),
+            submitted_at: Some(now),
+            job_id: job_id.clone(),
+            submit_output: Some(submission.stdout.clone()),
+            ..SchedulerState::default()
+        },
+    )?;
+    Ok(StageJobSubmission {
+        script: path,
+        job_id,
+        output: submission.stdout,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stage_job_options(scheduler: RunScheduler) -> StageJobOptions {
+        StageJobOptions {
+            scheduler,
+            project_dir: PathBuf::from("/data/my project"),
+            stage: "crest".to_string(),
+            job_name: "sayuki-crest".to_string(),
+            queue: Some("cpu".to_string()),
+            account: None,
+            time: Some("48:00:00".to_string()),
+            mem: Some("240G".to_string()),
+            cpus: 24,
+            prelude: "module load crest".to_string(),
+            bin: Some("/opt/bin/sayukiclus".to_string()),
+        }
+    }
+
+    #[test]
+    fn slurm_stage_job_runs_the_stage_on_one_node() {
+        let script = render_stage_job_script(
+            Path::new(".sayukiclus/crest"),
+            &stage_job_options(RunScheduler::Slurm),
+        )
+        .unwrap();
+        for line in [
+            "#SBATCH --partition=cpu",
+            "#SBATCH --nodes=1",
+            "#SBATCH --cpus-per-task=24",
+            "#SBATCH --time=48:00:00",
+            "#SBATCH --mem=240G",
+            "#SBATCH --output=.sayukiclus/crest/stage-%j.out",
+            "module load crest",
+            "cd '/data/my project'",
+            "exec /opt/bin/sayukiclus go crest",
+        ] {
+            assert!(script.lines().any(|item| item == line), "{line}\n{script}");
+        }
+    }
+
+    #[test]
+    fn pbs_stage_job_names_the_queue_and_log() {
+        let script = render_stage_job_script(
+            Path::new(".sayukiclus/crest"),
+            &stage_job_options(RunScheduler::Pbs),
+        )
+        .unwrap();
+        assert!(script.contains("#PBS -q cpu\n"));
+        assert!(script.contains("#PBS -l ncpus=24\n"));
+        assert!(script.contains("#PBS -o .sayukiclus/crest/stage.out\n"));
+    }
+
+    #[test]
+    fn stage_jobs_refuse_directive_injection_and_unsplittable_log_paths() {
+        let mut options = stage_job_options(RunScheduler::Slurm);
+        options.queue = Some("cpu\nrm -rf x".to_string());
+        assert!(render_stage_job_script(Path::new("work"), &options).is_err());
+
+        let options = stage_job_options(RunScheduler::Slurm);
+        let script = render_stage_job_script(Path::new("my work"), &options).unwrap();
+        assert!(!script.contains("--output="));
+    }
 
     #[test]
     fn slurm_script_uses_array_throttle_and_worker() {
@@ -642,10 +900,79 @@ mod tests {
         let script =
             render_submit_script(Path::new("work"), &options, &[1, 2, 3, 5, 8, 9]).unwrap();
         assert!(script.contains("#SBATCH --array=1-3,5,8-9%8"));
+        assert!(script.contains("/work/slurm-%A_%a.out\n"), "{script}");
         assert!(script.contains("#SBATCH --partition=cpu"));
         assert!(script.contains("#SBATCH --cpus-per-task=4"));
         assert!(script.contains("run-worker --frame-dir"));
         assert!(script.contains("SLURM_ARRAY_TASK_ID"));
+    }
+
+    #[test]
+    fn slurm_orca_requests_mpi_task_slots_on_one_node() {
+        let options = RunOptions {
+            backend: RunBackend::Orca,
+            orca_pal: Some(8),
+            scheduler: RunScheduler::Slurm,
+            scheduler_bin: Some("sayukiclus".to_string()),
+            ..RunOptions::default()
+        };
+        let script = render_submit_script(Path::new("work"), &options, &[1, 2]).unwrap();
+        for line in [
+            "#SBATCH --nodes=1",
+            "#SBATCH --ntasks=8",
+            "#SBATCH --cpus-per-task=1",
+            "export SAYUKICLUS_CPUS_PER_TASK=${SLURM_NTASKS:-8}",
+        ] {
+            assert!(script.lines().any(|item| item == line), "{line}\n{script}");
+        }
+
+        let options = RunOptions {
+            scheduler_nodes: Some(2),
+            ..options
+        };
+        let script = render_submit_script(Path::new("work"), &options, &[1]).unwrap();
+        assert_eq!(script.matches("#SBATCH --nodes=").count(), 1, "{script}");
+        assert!(script.contains("#SBATCH --nodes=2\n"), "{script}");
+    }
+
+    #[test]
+    fn slurm_orca_pool_requests_every_worker_slot() {
+        let options = RunOptions {
+            backend: RunBackend::Orca,
+            orca_pal: Some(4),
+            jobs: 3,
+            scheduler: RunScheduler::Slurm,
+            scheduler_mode: RunSchedulerMode::Pool,
+            scheduler_bin: Some("sayukiclus".to_string()),
+            ..RunOptions::default()
+        };
+        let script = render_submit_script(Path::new("work"), &options, &[1, 2, 3]).unwrap();
+        for line in [
+            "#SBATCH --ntasks=12",
+            "#SBATCH --cpus-per-task=1",
+            "export SAYUKICLUS_POOL_TOTAL_CPUS=${SLURM_NTASKS:-12}",
+            "export SAYUKICLUS_CPUS_PER_TASK=4",
+        ] {
+            assert!(script.lines().any(|item| item == line), "{line}\n{script}");
+        }
+    }
+
+    #[test]
+    fn slurm_thread_backends_keep_every_cpu_on_one_task() {
+        let options = RunOptions {
+            backend: RunBackend::Gaussian,
+            gaussian_nprocshared: Some(8),
+            scheduler: RunScheduler::Slurm,
+            scheduler_bin: Some("sayukiclus".to_string()),
+            ..RunOptions::default()
+        };
+        let script = render_submit_script(Path::new("work"), &options, &[1]).unwrap();
+        assert!(script.contains("#SBATCH --cpus-per-task=8\n"), "{script}");
+        assert!(!script.contains("--ntasks"), "{script}");
+        assert!(
+            script.contains("SAYUKICLUS_CPUS_PER_TASK=${SLURM_CPUS_PER_TASK:-8}"),
+            "{script}"
+        );
     }
 
     #[test]
@@ -679,6 +1006,7 @@ mod tests {
         let script = render_submit_script(Path::new("work"), &options, &[1, 2, 3, 4]).unwrap();
         assert!(!script.contains("#SBATCH --array"));
         assert!(script.contains("#SBATCH --cpus-per-task=12"));
+        assert!(script.contains("/work/slurm-%j.out\n"), "{script}");
         assert!(script.contains("SAYUKICLUS_POOL_WORKERS=3"));
         assert!(script.contains("SAYUKICLUS_CPUS_PER_TASK=4"));
         assert!(script.contains("SAYUKICLUS_POOL_BIND=${SAYUKICLUS_POOL_BIND:-split}"));

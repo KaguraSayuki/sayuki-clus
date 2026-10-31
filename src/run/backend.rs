@@ -1,17 +1,20 @@
 use super::RunOptions;
-use crate::xyz::{write_plain_xyz, Frame};
+use crate::xyz::{read_xyz, write_plain_xyz, Frame};
 use crate::{Result, SayukiError};
 use std::env;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 mod ase;
+mod diagnose;
 mod gaussian;
 mod maple;
 mod mopac;
 mod openbabel;
 mod orca;
 mod xtb;
+
+pub use diagnose::{diagnose_log, FailureDiagnosis, FailureRemedy};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunBackend {
@@ -253,6 +256,25 @@ pub(crate) fn backend_log_failure(options: &RunOptions, log_text: &str) -> Optio
         RunBackend::OpenBabel => openbabel::log_failure(log_text),
         RunBackend::Ase => ase::log_failure(log_text),
         RunBackend::Maple => maple::log_failure(log_text),
+        _ => None,
+    }
+}
+
+// The furthest geometry a failed job reached, for continuing it. Only programs that
+// record their progress can answer: Gaussian's log holds every orientation and ORCA
+// rewrites its result XYZ after each optimization cycle.
+pub(crate) fn backend_last_geometry(
+    options: &RunOptions,
+    frame_dir: &Path,
+    log_text: &str,
+    input_frame: &Frame,
+) -> Option<Frame> {
+    match options.backend {
+        RunBackend::Gaussian => gaussian::frame_from_log(log_text, input_frame),
+        RunBackend::Orca => read_xyz(frame_dir.join(&options.result_xyz), None)
+            .ok()?
+            .pop()
+            .filter(|frame| frame.atoms.len() == input_frame.atoms.len()),
         _ => None,
     }
 }
@@ -647,6 +669,7 @@ mod tests {
             comment: String::new(),
             source_index: 1,
             energy_hartree: None,
+            energy_key: None,
             charge: None,
             multiplicity: None,
             metadata: Default::default(),
@@ -773,7 +796,10 @@ mod tests {
             ..RunOptions::default()
         };
         let resolved = resolve_run_options(&options).unwrap();
-        assert_eq!(resolved.command_template, "orca orca.inp");
+        assert_eq!(
+            resolved.command_template,
+            "\"$(command -v orca || echo orca)\" orca.inp"
+        );
         assert_eq!(resolved.result_xyz, "orca.xyz");
         assert_eq!(resolved.energy_regex.as_deref(), Some(orca::ENERGY_REGEX));
         let input = backend_input_files(
@@ -791,6 +817,23 @@ mod tests {
         assert!(input[0].1.contains("%pal nprocs 4 end"));
         assert!(input[0].1.contains("%scf"));
         assert!(input[0].1.contains("* xyzfile -1 2 input.xyz"));
+    }
+
+    #[test]
+    fn orca_only_resolves_a_bare_program_name() {
+        for (bin, expected) in [
+            ("/opt/orca/orca", "/opt/orca/orca orca.inp"),
+            ("$ORCA_HOME/orca", "$ORCA_HOME/orca orca.inp"),
+            ("srun orca", "srun orca orca.inp"),
+        ] {
+            let options = RunOptions {
+                backend: RunBackend::Orca,
+                orca_bin: bin.to_string(),
+                ..RunOptions::default()
+            };
+            let resolved = resolve_run_options(&options).unwrap();
+            assert_eq!(resolved.command_template, expected);
+        }
     }
 
     #[test]
@@ -1304,6 +1347,7 @@ mod tests {
             comment: "0 1".to_string(),
             source_index: 1,
             energy_hartree: None,
+            energy_key: None,
             charge: Some(0),
             multiplicity: Some(1),
             metadata: Default::default(),
@@ -1353,6 +1397,7 @@ mod tests {
             comment: "0 1".to_string(),
             source_index: 1,
             energy_hartree: None,
+            energy_key: None,
             charge: Some(0),
             multiplicity: Some(1),
             metadata: Default::default(),

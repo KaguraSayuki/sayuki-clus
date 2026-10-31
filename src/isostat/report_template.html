@@ -1,0 +1,1181 @@
+<!doctype html>
+<!--
+  Template for the isostat HTML report. src/isostat/html.rs replaces the data
+  slot with the JSON document and writes one self-contained file.
+
+  Display only. Every cluster, weight, plateau, bond, and overlay position below
+  comes from the embedded data. This script may rotate a view, page a table, and
+  format numbers, but it must not compare structures or fit anything: a second
+  implementation here could disagree with cluster.xyz.
+
+  Untrusted text from XYZ files reaches this page, so the DOM is built with
+  textContent only. The policy below blocks every connection, which keeps the
+  report offline and read-only even if that rule is ever broken.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Isostat Report</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #76746e;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --ring: rgba(11, 11, 11, 0.10);
+  --wash: rgba(11, 11, 11, 0.05);
+  --series: #2a78d6;
+  --accent: #eb6834;
+  --atom-edge: rgba(11, 11, 11, 0.45);
+  --q0: #cde2fb; --q1: #9ec5f4; --q2: #6da7ec; --q3: #3987e5;
+  --q4: #256abf; --q5: #184f95; --q6: #0d366b;
+  --t0: #0b0b0b; --t1: #0b0b0b; --t2: #0b0b0b; --t3: #0b0b0b;
+  --t4: #ffffff; --t5: #ffffff; --t6: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --muted: #9b9a93;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --ring: rgba(255, 255, 255, 0.10);
+    --wash: rgba(255, 255, 255, 0.06);
+    --series: #3987e5;
+    --accent: #d95926;
+    --atom-edge: rgba(255, 255, 255, 0.35);
+    --q0: #0d366b; --q1: #184f95; --q2: #256abf; --q3: #3987e5;
+    --q4: #6da7ec; --q5: #9ec5f4; --q6: #cde2fb;
+    --t0: #ffffff; --t1: #ffffff; --t2: #ffffff; --t3: #0b0b0b;
+    --t4: #0b0b0b; --t5: #0b0b0b; --t6: #0b0b0b;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1280px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 24px; font-weight: 600; margin: 0 0 4px; }
+h2 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+p { margin: 0 0 8px; }
+.sub { color: var(--ink-2); overflow-wrap: anywhere; }
+.note { color: var(--ink-2); font-size: 13px; }
+.card {
+  background: var(--surface);
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--ring);
+  padding: 16px;
+  margin-top: 16px;
+  min-width: 0;
+}
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 16px; }
+.tile { background: var(--surface); border-radius: 8px; box-shadow: 0 0 0 1px var(--ring); padding: 12px; }
+.tile .label { color: var(--ink-2); font-size: 13px; }
+.tile .value { font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.chart { display: block; width: 100%; touch-action: pan-y; cursor: pointer; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--ink-2); font-size: 13px; margin: 4px 0 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 1040px) { .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.split > .card { margin-top: 0; }
+.stack { margin-top: 16px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th { text-align: right; font-weight: 600; color: var(--ink-2); font-size: 13px; padding: 4px 8px; border-bottom: 1px solid var(--axis); white-space: nowrap; }
+td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+tr.selected td { background: var(--wash); }
+tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+td button.row {
+  all: unset; cursor: pointer; font-weight: 600; min-width: 24px; display: inline-block; padding: 2px 4px;
+  border-radius: 4px;
+}
+td button.row:hover { background: var(--wash); }
+button.row:focus-visible, button.plain:focus-visible, input:focus-visible, canvas:focus-visible {
+  outline: 2px solid var(--series); outline-offset: 2px;
+}
+button.plain {
+  font: inherit; color: var(--ink); background: var(--surface); border: 0; border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--axis); padding: 4px 10px; cursor: pointer;
+}
+button.plain:hover:not(:disabled) { background: var(--wash); }
+button.plain:disabled { color: var(--muted); cursor: default; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
+.bar label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.pager { color: var(--ink-2); }
+#view3d { display: block; width: 100%; height: 420px; background: var(--surface); border-radius: 6px; box-shadow: 0 0 0 1px var(--grid); touch-action: none; cursor: grab; }
+#view3d:active { cursor: grabbing; }
+.axes td { white-space: normal; text-align: left; vertical-align: top; }
+.axes td.slice { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.axes th { text-align: left; }
+.pair { display: inline-block; padding: 0 4px; border-radius: 4px; }
+.pair.current { box-shadow: 0 0 0 2px var(--accent); }
+.multiples { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; }
+.multiples table { width: auto; }
+.multiples th { text-align: right; }
+.multiples td { text-align: center; border: 2px solid var(--surface); padding: 4px 8px; min-width: 44px; }
+.multiples th.corner { text-align: left; color: var(--muted); font-weight: 400; }
+.multiples td.current { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 700; }
+.scale { display: inline-flex; gap: 0; vertical-align: middle; }
+.scale i { width: 18px; height: 10px; display: inline-block; }
+dl { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px 12px; margin: 0; }
+dt { color: var(--ink-2); }
+dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
+#tip {
+  position: fixed; z-index: 10; pointer-events: none; max-width: 260px;
+  background: var(--surface); color: var(--ink); border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--ring), 0 4px 12px rgba(0, 0, 0, 0.18);
+  padding: 6px 8px; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+#tip strong { font-weight: 600; }
+#tip div { color: var(--ink-2); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Isostat report</h1>
+    <p class="sub" id="subtitle"></p>
+    <div class="tiles" id="tiles"></div>
+    <p class="note" id="filters" style="margin-top:8px"></p>
+  </header>
+
+  <section class="card" aria-labelledby="energy-title">
+    <h2 id="energy-title">Energy and population</h2>
+    <p class="note" id="chart-scope"></p>
+    <h3>Boltzmann population by cluster</h3>
+    <canvas class="chart" id="population" role="img" aria-label="Population of each cluster. The cluster table lists the same values."></canvas>
+    <h3 style="margin-top:12px">Relative energy of each frame by cluster, kcal/mol</h3>
+    <div class="legend" id="energy-legend"></div>
+    <canvas class="chart" id="energies" role="img" aria-label="Relative energy of every member frame by cluster. The cluster table and member list hold the same values."></canvas>
+  </section>
+
+  <div class="split stack">
+    <section class="card" aria-labelledby="clusters-title">
+      <h2 id="clusters-title">Clusters</h2>
+      <p class="note">Lowest energy first. Numbers match the cluster field in cluster.xyz, and g is the mirror degeneracy. Select a row to see it in 3D.</p>
+      <div class="scroll"><table id="clusters"></table></div>
+      <div class="bar pager" id="cluster-pager"></div>
+    </section>
+
+    <section class="card" aria-labelledby="view-title">
+      <h2 id="view-title">Representative and members</h2>
+      <p class="note" id="view-note"></p>
+      <canvas id="view3d" tabindex="0" role="img" aria-label="3D overlay of the selected cluster. Drag or use arrow keys to rotate, scroll or use plus and minus to zoom."></canvas>
+      <div class="bar">
+        <button class="plain" id="reset" type="button">Reset view</button>
+        <button class="plain" id="zoom-out" type="button" aria-label="Zoom out">&minus;</button>
+        <button class="plain" id="zoom-in" type="button" aria-label="Zoom in">+</button>
+        <label><input type="checkbox" id="hide-h"> Hide hydrogens</label>
+        <label>Member opacity <input type="range" id="alpha" min="5" max="100" value="35"></label>
+        <button class="plain" id="members-all" type="button">All</button>
+        <button class="plain" id="members-none" type="button">None</button>
+      </div>
+      <div class="scroll"><table id="members"></table></div>
+      <div class="bar pager" id="member-pager"></div>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="sweep-title">
+    <h2 id="sweep-title">Threshold sweep</h2>
+    <p class="note" id="sweep-note"></p>
+    <div id="sweep"></div>
+  </section>
+
+  <section class="card" aria-labelledby="details-title">
+    <h2 id="details-title">Run details</h2>
+    <div class="split" id="details"></div>
+  </section>
+
+  <footer id="footer"></footer>
+  <noscript><p>This report draws its charts with JavaScript, which is turned off. The results are stored as JSON in this file.</p></noscript>
+</main>
+<div id="tip" hidden></div>
+
+<script type="application/json" id="isostat-data">__ISOSTAT_DATA__</script>
+<script>
+(function () {
+  'use strict';
+
+  var DATA = JSON.parse(document.getElementById('isostat-data').textContent);
+  var CLUSTERS = DATA.clusters;
+  var VIEWER = DATA.viewer;
+  var SWEEP = DATA.sweep || null;
+
+  // Limits for what is drawn, not for what is reported: the tables page through
+  // every cluster and member.
+  var CHART_CLUSTERS = 120;
+  var CLUSTER_PAGE = 25;
+  var MEMBER_PAGE = 20;
+
+  var state = {
+    cluster: 0,
+    clusterPage: 0,
+    memberPage: 0,
+    hover: null,
+    hideH: false,
+    memberAlpha: 0.35,
+    highlight: null,
+    hidden: new Set(),
+    rotation: null,
+    zoom: 1
+  };
+
+  function byId(id) { return document.getElementById(id); }
+
+  function el(tag, text, className) {
+    var node = document.createElement(tag);
+    if (text !== undefined && text !== null) { node.textContent = text; }
+    if (className) { node.className = className; }
+    return node;
+  }
+
+  function clear(node) {
+    while (node.firstChild) { node.removeChild(node.firstChild); }
+  }
+
+  function token(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  function fixed(value, digits) {
+    return value === null || value === undefined ? '–' : Number(value).toFixed(digits);
+  }
+
+  function percent(value) {
+    if (value === null || value === undefined) { return '–'; }
+    var share = value * 100;
+    if (share > 0 && share < 0.01) { return '<0.01%'; }
+    return share.toFixed(2) + '%';
+  }
+
+  function plain(value) {
+    return value === null || value === undefined ? 'off' : String(value);
+  }
+
+  function pageCount(total, size) {
+    return Math.max(1, Math.ceil(total / size));
+  }
+
+  // ---- Header ------------------------------------------------------------
+
+  function renderHeader() {
+    var counts = DATA.counts;
+    var thresholds = DATA.thresholds;
+    byId('subtitle').textContent = [DATA.input || 'input', DATA.mode + ' mode', DATA.generator].join(' · ');
+
+    var tiles = [
+      ['Clusters', String(counts.clusters)],
+      ['Frames kept', counts.retained_frames + ' of ' + counts.input_frames],
+      ['Population kept', percent(thresholds.retained_population)],
+      ['Temperature', fixed(thresholds.temperature_k, 2) + ' K']
+    ];
+    if (CLUSTERS.length) {
+      tiles.push(['Lowest energy', fixed(CLUSTERS[0].energy_hartree, 6) + ' Eh']);
+    }
+    var box = byId('tiles');
+    tiles.forEach(function (tile) {
+      var node = el('div', null, 'tile');
+      node.appendChild(el('div', tile[0], 'label'));
+      node.appendChild(el('div', tile[1], 'value'));
+      box.appendChild(node);
+    });
+
+    var notes = [];
+    if (counts.topology_filtered_frames) { notes.push(counts.topology_filtered_frames + ' frame(s) removed by the topology filter'); }
+    if (counts.energy_window_filtered_frames) { notes.push(counts.energy_window_filtered_frames + ' frame(s) outside the energy window'); }
+    if (counts.population_filtered_clusters) { notes.push(counts.population_filtered_clusters + ' cluster(s) removed by population filters'); }
+    if (DATA.provenance.imag_freqs_positive_frames) {
+      notes.push(DATA.provenance.imag_freqs_positive_frames + ' frame(s) with imaginary frequencies, at most ' + DATA.provenance.imag_freqs_max);
+    }
+    byId('filters').textContent = notes.join('; ');
+    byId('footer').textContent = 'Written by ' + DATA.generator + '. Every value was computed by SayukiClus and stored in this file. The page only displays them.';
+  }
+
+  // ---- Charts ------------------------------------------------------------
+
+  var charts = {
+    population: { canvas: byId('population'), height: 200 },
+    energies: { canvas: byId('energies'), height: 240 }
+  };
+  var PLOT = { left: 52, right: 12, top: 10, bottom: 26 };
+
+  function chartedClusters() {
+    return Math.min(CLUSTERS.length, CHART_CLUSTERS);
+  }
+
+  function niceStep(span, ticks) {
+    var rough = span / Math.max(ticks, 1);
+    var power = Math.pow(10, Math.floor(Math.log(rough) / Math.LN10));
+    var scaled = rough / power;
+    var nice = scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 5 ? 5 : 10;
+    return nice * power;
+  }
+
+  // Enough decimals to tell neighbouring ticks apart at this step.
+  function tickText(value, step) {
+    return value.toFixed(Math.max(0, Math.ceil(-Math.log(step) / Math.LN10 - 1e-9)));
+  }
+
+  function prepare(chart) {
+    var width = chart.canvas.clientWidth || 600;
+    var ratio = window.devicePixelRatio || 1;
+    chart.width = width;
+    chart.ratio = ratio;
+    chart.canvas.width = Math.round(width * ratio);
+    chart.canvas.height = Math.round(chart.height * ratio);
+    chart.canvas.style.height = chart.height + 'px';
+    chart.base = document.createElement('canvas');
+    chart.base.width = chart.canvas.width;
+    chart.base.height = chart.canvas.height;
+    var ctx = chart.base.getContext('2d');
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    return ctx;
+  }
+
+  function band(chart) {
+    return (chart.width - PLOT.left - PLOT.right) / Math.max(chartedClusters(), 1);
+  }
+
+  function drawFrame(ctx, chart, maximum, label) {
+    var plotBottom = chart.height - PLOT.bottom;
+    var plotHeight = plotBottom - PLOT.top;
+    ctx.font = '12px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'right';
+    var step = niceStep(maximum, 4);
+    for (var tickValue = 0; tickValue * step <= maximum * 1.0001; tickValue += 1) {
+      var value = tickValue * step;
+      var y = plotBottom - (value / maximum) * plotHeight;
+      ctx.strokeStyle = value === 0 ? token('--axis') : token('--grid');
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(PLOT.left, Math.round(y) + 0.5);
+      ctx.lineTo(chart.width - PLOT.right, Math.round(y) + 0.5);
+      ctx.stroke();
+      ctx.fillStyle = token('--muted');
+      ctx.fillText(label(value, step), PLOT.left - 6, y);
+    }
+    var width = band(chart);
+    var count = chartedClusters();
+    var every = Math.max(1, Math.ceil(36 / width));
+    every = niceStep(every, 1);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (var tick = 0; tick < count; tick += 1) {
+      var number = tick + 1;
+      if (number === 1 || number % every === 0) {
+        ctx.fillStyle = token('--muted');
+        ctx.fillText(String(number), PLOT.left + (tick + 0.5) * width, plotBottom + 6);
+      }
+    }
+  }
+
+  function roundedColumn(ctx, x, y, width, height) {
+    var radius = Math.min(4, width / 2, height);
+    ctx.beginPath();
+    ctx.moveTo(x, y + height);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.lineTo(x + width - radius, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+    ctx.lineTo(x + width, y + height);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawPopulation() {
+    var chart = charts.population;
+    var ctx = prepare(chart);
+    var count = chartedClusters();
+    var maximum = 0;
+    for (var i = 0; i < count; i += 1) { maximum = Math.max(maximum, CLUSTERS[i].boltzmann_weight || 0); }
+    maximum = maximum || 1;
+    drawFrame(ctx, chart, maximum, function (value, step) { return tickText(value * 100, step * 100) + '%'; });
+    var width = band(chart);
+    var column = Math.min(24, Math.max(1, width - 2));
+    var plotBottom = chart.height - PLOT.bottom;
+    var plotHeight = plotBottom - PLOT.top;
+    for (var j = 0; j < count; j += 1) {
+      var height = ((CLUSTERS[j].boltzmann_weight || 0) / maximum) * plotHeight;
+      ctx.fillStyle = j === state.cluster ? token('--accent') : token('--series');
+      roundedColumn(ctx, PLOT.left + (j + 0.5) * width - column / 2, plotBottom - height, column, height);
+    }
+  }
+
+  function drawEnergies() {
+    var chart = charts.energies;
+    var ctx = prepare(chart);
+    var count = chartedClusters();
+    var maximum = 0;
+    var i, j;
+    for (i = 0; i < count; i += 1) {
+      var members = CLUSTERS[i].members;
+      for (j = 0; j < members.length; j += 1) { maximum = Math.max(maximum, members[j].delta_e_kcal_mol); }
+    }
+    maximum = maximum > 0 ? maximum * 1.05 : 1;
+    drawFrame(ctx, chart, maximum, tickText);
+    var width = band(chart);
+    var plotBottom = chart.height - PLOT.bottom;
+    var plotHeight = plotBottom - PLOT.top;
+    var surface = token('--surface');
+    var series = token('--series');
+    var accent = token('--accent');
+
+    ctx.globalAlpha = 0.35;
+    for (i = 0; i < count; i += 1) {
+      var x = PLOT.left + (i + 0.5) * width;
+      var cluster = CLUSTERS[i];
+      ctx.fillStyle = i === state.cluster ? accent : series;
+      for (j = 1; j < cluster.members.length; j += 1) {
+        var y = plotBottom - (cluster.members[j].delta_e_kcal_mol / maximum) * plotHeight;
+        ctx.beginPath();
+        ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+    for (i = 0; i < count; i += 1) {
+      var repX = PLOT.left + (i + 0.5) * width;
+      var repY = plotBottom - (CLUSTERS[i].delta_e_kcal_mol / maximum) * plotHeight;
+      ctx.beginPath();
+      ctx.arc(repX, repY, 5, 0, Math.PI * 2);
+      ctx.fillStyle = surface;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(repX, repY, 4, 0, Math.PI * 2);
+      ctx.fillStyle = i === state.cluster ? accent : series;
+      ctx.fill();
+    }
+  }
+
+  // The expensive pass paints into `chart.base`. Hover only copies it back and
+  // adds one band, so pointer moves stay smooth with thousands of frames.
+  function composite(chart) {
+    var ctx = chart.canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, chart.canvas.width, chart.canvas.height);
+    ctx.drawImage(chart.base, 0, 0);
+    if (state.hover === null) { return; }
+    ctx.setTransform(chart.ratio, 0, 0, chart.ratio, 0, 0);
+    var width = band(chart);
+    ctx.fillStyle = token('--wash');
+    ctx.fillRect(PLOT.left + state.hover * width, PLOT.top, width, chart.height - PLOT.top - PLOT.bottom);
+  }
+
+  function renderCharts() {
+    if (!chartedClusters()) { return; }
+    drawPopulation();
+    drawEnergies();
+    composite(charts.population);
+    composite(charts.energies);
+  }
+
+  function bandAt(chart, event) {
+    var box = chart.canvas.getBoundingClientRect();
+    var index = Math.floor((event.clientX - box.left - PLOT.left) / band(chart));
+    return index >= 0 && index < chartedClusters() ? index : null;
+  }
+
+  function showTip(event, title, rows) {
+    var tip = byId('tip');
+    clear(tip);
+    tip.appendChild(el('strong', title));
+    rows.forEach(function (row) { tip.appendChild(el('div', row)); });
+    tip.hidden = false;
+    var x = Math.min(event.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+    var y = event.clientY + 14;
+    if (y + tip.offsetHeight > window.innerHeight - 8) { y = event.clientY - tip.offsetHeight - 10; }
+    tip.style.left = x + 'px';
+    tip.style.top = y + 'px';
+  }
+
+  function hideTip() { byId('tip').hidden = true; }
+
+  function bindChart(chart) {
+    chart.canvas.addEventListener('pointermove', function (event) {
+      var index = bandAt(chart, event);
+      if (index !== state.hover) {
+        state.hover = index;
+        composite(charts.population);
+        composite(charts.energies);
+      }
+      if (index === null) { hideTip(); return; }
+      var cluster = CLUSTERS[index];
+      showTip(event, percent(cluster.boltzmann_weight) + ' population', [
+        'Cluster ' + cluster.cluster + ', frame ' + cluster.representative_frame,
+        'ΔE ' + fixed(cluster.delta_e_kcal_mol, 3) + ' kcal/mol',
+        cluster.count + ' frame(s), g = ' + cluster.mirror_degeneracy
+      ]);
+    });
+    chart.canvas.addEventListener('pointerleave', function () {
+      state.hover = null;
+      composite(charts.population);
+      composite(charts.energies);
+      hideTip();
+    });
+    chart.canvas.addEventListener('click', function (event) {
+      var index = bandAt(chart, event);
+      if (index !== null) { selectCluster(index); }
+    });
+  }
+
+  function renderChartNotes() {
+    var scope = byId('chart-scope');
+    var total = CLUSTERS.length;
+    var charted = chartedClusters();
+    if (charted < total) {
+      var share = 0;
+      for (var i = 0; i < charted; i += 1) { share += CLUSTERS[i].boltzmann_weight || 0; }
+      scope.textContent = 'First ' + charted + ' of ' + total + ' clusters, holding ' + percent(share) + ' of the population. The table lists all of them.';
+    } else {
+      scope.textContent = total + ' cluster(s), lowest energy first, at ' + fixed(DATA.thresholds.temperature_k, 2) + ' K.';
+    }
+    var legend = byId('energy-legend');
+    [['Representative', '--series', 1], ['Member frame', '--series', 0.35], ['Selected cluster', '--accent', 1]].forEach(function (item) {
+      var span = el('span');
+      var dot = el('i', null, 'dot');
+      dot.style.background = 'var(' + item[1] + ')';
+      dot.style.opacity = item[2];
+      span.appendChild(dot);
+      span.appendChild(document.createTextNode(item[0]));
+      legend.appendChild(span);
+    });
+  }
+
+  // ---- Cluster table -----------------------------------------------------
+
+  function clusterColumns() {
+    var columns = [
+      ['#', function (c) { return c.cluster; }],
+      ['Frame', function (c) { return c.representative_frame; }],
+      ['ΔE (kcal/mol)', function (c) { return fixed(c.delta_e_kcal_mol, 3); }],
+      ['Population', function (c) { return percent(c.boltzmann_weight); }],
+      ['Frames', function (c) { return c.count; }],
+      ['g', function (c) { return c.mirror_degeneracy; }],
+      ['DGmin (Å)', function (c) { return fixed(c.dgmin_angstrom, 3); }]
+    ];
+    if (DATA.thresholds.rmsd_angstrom !== null) {
+      columns.push(['RMSDmin (Å)', function (c) { return fixed(c.rmsdmin_angstrom, 3); }]);
+    }
+    if (DATA.thresholds.rotational_relative !== null) {
+      columns.push(['DRmin', function (c) { return fixed(c.drmin_relative, 4); }]);
+    }
+    return columns;
+  }
+
+  function pager(box, page, pages, label, go) {
+    clear(box);
+    var previous = el('button', 'Previous', 'plain');
+    previous.type = 'button';
+    previous.disabled = page <= 0;
+    previous.addEventListener('click', function () { go(page - 1); });
+    var next = el('button', 'Next', 'plain');
+    next.type = 'button';
+    next.disabled = page >= pages - 1;
+    next.addEventListener('click', function () { go(page + 1); });
+    box.appendChild(previous);
+    box.appendChild(next);
+    box.appendChild(el('span', label));
+  }
+
+  function renderClusterTable() {
+    var table = byId('clusters');
+    clear(table);
+    var columns = clusterColumns();
+    var head = el('tr');
+    columns.forEach(function (column) { head.appendChild(el('th', column[0])); });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    var start = state.clusterPage * CLUSTER_PAGE;
+    var end = Math.min(start + CLUSTER_PAGE, CLUSTERS.length);
+    function rowFor(index) {
+      var cluster = CLUSTERS[index];
+      var row = el('tr', null, index === state.cluster ? 'selected' : '');
+      columns.forEach(function (column, position) {
+        if (position === 0) {
+          var cell = el('td');
+          var button = el('button', String(cluster.cluster), 'row');
+          button.type = 'button';
+          button.setAttribute('aria-label', 'Show cluster ' + cluster.cluster + ' in 3D');
+          button.addEventListener('click', function () { selectCluster(index); });
+          cell.appendChild(button);
+          row.appendChild(cell);
+        } else {
+          row.appendChild(el('td', String(column[1](cluster))));
+        }
+      });
+      return row;
+    }
+    for (var index = start; index < end; index += 1) { body.appendChild(rowFor(index)); }
+    table.appendChild(body);
+    var pages = pageCount(CLUSTERS.length, CLUSTER_PAGE);
+    pager(byId('cluster-pager'), state.clusterPage, pages, (start + 1) + '–' + end + ' of ' + CLUSTERS.length, function (page) {
+      state.clusterPage = page;
+      renderClusterTable();
+    });
+  }
+
+  function selectCluster(index) {
+    state.cluster = index;
+    state.clusterPage = Math.floor(index / CLUSTER_PAGE);
+    state.memberPage = 0;
+    state.highlight = null;
+    state.hidden = new Set();
+    renderCharts();
+    renderClusterTable();
+    loadStructure();
+  }
+
+  // ---- 3D overlay --------------------------------------------------------
+  //
+  // Coordinates arrive already superimposed on the representative. This code
+  // only spins the picture, so what looks aligned here is the alignment the
+  // engine measured. Element colours follow the usual CPK convention.
+
+  var ELEMENT_COLOURS = {
+    H: '#e6e4dc', B: '#f0b4b4', C: '#70747c', N: '#3f62e0', O: '#e5484d', F: '#7fcf4e', Na: '#a56cd6',
+    Mg: '#6fbf3a', Al: '#b3a6a6', Si: '#d9b48f', P: '#ef8a2b', S: '#dfbb2c', Cl: '#3cb878', K: '#8b5fc9',
+    Ca: '#57b84a', Ti: '#9aa0a8', Fe: '#d7702e', Co: '#d98ca0', Ni: '#57b86a', Cu: '#c9823f', Zn: '#7d80b0',
+    Br: '#a33a2a', Ru: '#3a8f8f', Rh: '#2f7f9a', Pd: '#5f8fa8', Ag: '#b0b0b8', I: '#8a2f9e', Pt: '#a8a8b8', Au: '#d4af37'
+  };
+  var DEFAULT_ROTATION = [0.866, 0, 0.5, 0.171, 0.94, -0.296, -0.47, 0.342, 0.814];
+  var structure = null;
+  var drawQueued = false;
+  var view = byId('view3d');
+
+  function atomRadius(symbol) {
+    return symbol === 'H' ? 0.2 : 0.34;
+  }
+
+  function atomColour(symbol) {
+    return ELEMENT_COLOURS[symbol] || '#9a8fc0';
+  }
+
+  function decode(values) {
+    var scale = VIEWER.coordinate_scale;
+    var out = new Float64Array(values.length);
+    for (var i = 0; i < values.length; i += 1) { out[i] = values[i] * scale; }
+    return out;
+  }
+
+  function loadStructure() {
+    var cluster = CLUSTERS[state.cluster];
+    var entry = VIEWER.clusters.filter(function (item) { return item.cluster === cluster.cluster; })[0];
+    if (!entry) {
+      structure = null;
+      byId('view-note').textContent = 'No 3D data for cluster ' + cluster.cluster + ': this report kept coordinates for the first ' + VIEWER.clusters_embedded + ' clusters only, to stay small. Use --extract-clusters to write these frames as XYZ.';
+    } else {
+      var overlaid = entry.members.length;
+      var others = cluster.count - 1;
+      structure = {
+        cluster: cluster,
+        symbols: VIEWER.symbol_sets[entry.symbol_set],
+        bonds: entry.bonds,
+        xyz: decode(entry.xyz),
+        members: entry.members.map(function (member) {
+          return { frame: member.frame, sameAtoms: member.symbol_set === entry.symbol_set, xyz: decode(member.xyz) };
+        })
+      };
+      var note = 'Cluster ' + cluster.cluster + ', representative frame ' + cluster.representative_frame + '. ';
+      if (others === 0) {
+        note += 'This cluster has no other members.';
+      } else if (overlaid < others) {
+        note += 'Overlaying ' + overlaid + ' of ' + others + ' members, picked evenly by RMSD and including the farthest.';
+      } else {
+        note += 'Overlaying all ' + others + ' member(s), each superimposed on the representative by SayukiClus.';
+      }
+      byId('view-note').textContent = note;
+    }
+    renderMembers();
+    queueDraw();
+  }
+
+  function fitRadius() {
+    if (!structure) { return 1; }
+    var furthest = 1;
+    function scan(xyz) {
+      for (var i = 0; i < xyz.length; i += 3) {
+        furthest = Math.max(furthest, Math.sqrt(xyz[i] * xyz[i] + xyz[i + 1] * xyz[i + 1] + xyz[i + 2] * xyz[i + 2]));
+      }
+    }
+    scan(structure.xyz);
+    structure.members.forEach(function (member) { scan(member.xyz); });
+    return furthest + 0.6;
+  }
+
+  function multiply(a, b) {
+    var out = new Array(9);
+    for (var row = 0; row < 3; row += 1) {
+      for (var column = 0; column < 3; column += 1) {
+        out[row * 3 + column] = a[row * 3] * b[column] + a[row * 3 + 1] * b[column + 3] + a[row * 3 + 2] * b[column + 6];
+      }
+    }
+    return out;
+  }
+
+  function spin(dx, dy) {
+    var cy = Math.cos(dx), sy = Math.sin(dx), cx = Math.cos(dy), sx = Math.sin(dy);
+    var aroundY = [cy, 0, sy, 0, 1, 0, -sy, 0, cy];
+    var aroundX = [1, 0, 0, 0, cx, -sx, 0, sx, cx];
+    state.rotation = multiply(multiply(aroundX, aroundY), state.rotation);
+    queueDraw();
+  }
+
+  function zoomBy(factor) {
+    state.zoom = Math.max(0.3, Math.min(8, state.zoom * factor));
+    queueDraw();
+  }
+
+  function queueDraw() {
+    if (drawQueued) { return; }
+    drawQueued = true;
+    window.requestAnimationFrame(function () {
+      drawQueued = false;
+      drawStructure();
+    });
+  }
+
+  function drawStructure() {
+    var width = view.clientWidth || 400;
+    var height = view.clientHeight || 400;
+    var ratio = window.devicePixelRatio || 1;
+    if (view.width !== Math.round(width * ratio) || view.height !== Math.round(height * ratio)) {
+      view.width = Math.round(width * ratio);
+      view.height = Math.round(height * ratio);
+    }
+    var ctx = view.getContext('2d');
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (!structure) { return; }
+
+    var r = state.rotation;
+    var scale = (Math.min(width, height) / 2 - 8) / fitRadius() * state.zoom;
+    var cx = width / 2;
+    var cy = height / 2;
+    var symbols = structure.symbols;
+    var count = symbols.length;
+
+    function projected(xyz) {
+      var out = new Float64Array(xyz.length);
+      for (var i = 0; i < xyz.length; i += 3) {
+        var x = xyz[i], y = xyz[i + 1], z = xyz[i + 2];
+        out[i] = cx + scale * (r[0] * x + r[1] * y + r[2] * z);
+        out[i + 1] = cy - scale * (r[3] * x + r[4] * y + r[5] * z);
+        out[i + 2] = r[6] * x + r[7] * y + r[8] * z;
+      }
+      return out;
+    }
+
+    function visibleBond(a, b) {
+      return !(state.hideH && (symbols[a] === 'H' || symbols[b] === 'H'));
+    }
+
+    ctx.lineCap = 'round';
+    var series = token('--series');
+    var accent = token('--accent');
+    function drawMember(member, colour, alpha, lineWidth) {
+      var p = projected(member.xyz);
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = colour;
+      ctx.fillStyle = colour;
+      ctx.lineWidth = lineWidth;
+      ctx.beginPath();
+      if (member.sameAtoms) {
+        for (var i = 0; i < structure.bonds.length; i += 2) {
+          var a = structure.bonds[i], b = structure.bonds[i + 1];
+          if (!visibleBond(a, b)) { continue; }
+          ctx.moveTo(p[a * 3], p[a * 3 + 1]);
+          ctx.lineTo(p[b * 3], p[b * 3 + 1]);
+        }
+        ctx.stroke();
+      } else {
+        for (var atom = 0; atom < p.length / 3; atom += 1) {
+          ctx.moveTo(p[atom * 3] + 2, p[atom * 3 + 1]);
+          ctx.arc(p[atom * 3], p[atom * 3 + 1], 2, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    structure.members.forEach(function (member) {
+      if (!state.hidden.has(member.frame) && member.frame !== state.highlight) {
+        drawMember(member, series, state.memberAlpha, 1.5);
+      }
+    });
+
+    // Painter's algorithm over atoms and half bonds, far to near. Each bond is
+    // split so both ends can take their atom's colour.
+    var p = projected(structure.xyz);
+    var items = [];
+    var i;
+    for (i = 0; i < count; i += 1) {
+      if (state.hideH && symbols[i] === 'H') { continue; }
+      items.push({ z: p[i * 3 + 2], atom: i });
+    }
+    for (i = 0; i < structure.bonds.length; i += 2) {
+      var left = structure.bonds[i], right = structure.bonds[i + 1];
+      if (!visibleBond(left, right)) { continue; }
+      var midX = (p[left * 3] + p[right * 3]) / 2;
+      var midY = (p[left * 3 + 1] + p[right * 3 + 1]) / 2;
+      items.push({ z: p[left * 3 + 2] - 0.01, bond: left, x: midX, y: midY, partner: right });
+      items.push({ z: p[right * 3 + 2] - 0.01, bond: right, x: midX, y: midY, partner: left });
+    }
+    items.sort(function (a, b) { return a.z - b.z; });
+    var depthSpan = 1;
+    for (i = 0; i < items.length; i += 1) { depthSpan = Math.max(depthSpan, Math.abs(items[i].z)); }
+    var edge = token('--atom-edge');
+    var bondWidth = Math.max(2, Math.min(7, 0.16 * scale));
+    items.forEach(function (item) {
+      // Far atoms fade slightly so a dense structure still reads in depth.
+      ctx.globalAlpha = 0.72 + 0.28 * (item.z / depthSpan + 1) / 2;
+      if (item.atom !== undefined) {
+        var a = item.atom;
+        var radius = Math.max(2.5, atomRadius(symbols[a]) * scale);
+        ctx.beginPath();
+        ctx.arc(p[a * 3], p[a * 3 + 1], radius, 0, Math.PI * 2);
+        ctx.fillStyle = atomColour(symbols[a]);
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = edge;
+        ctx.stroke();
+      } else {
+        ctx.lineWidth = bondWidth;
+        ctx.strokeStyle = atomColour(symbols[item.bond]);
+        ctx.beginPath();
+        ctx.moveTo(p[item.bond * 3], p[item.bond * 3 + 1]);
+        ctx.lineTo(item.x, item.y);
+        ctx.stroke();
+      }
+    });
+    ctx.globalAlpha = 1;
+
+    // The picked member goes on top so it stays visible through the model.
+    if (state.highlight !== null) {
+      structure.members.forEach(function (member) {
+        if (member.frame === state.highlight) { drawMember(member, accent, 1, 2.5); }
+      });
+    }
+  }
+
+  function renderMembers() {
+    var table = byId('members');
+    clear(table);
+    var cluster = CLUSTERS[state.cluster];
+    var embedded = new Set(structure ? structure.members.map(function (member) { return member.frame; }) : []);
+    var head = el('tr');
+    ['Frame', 'Role', 'ΔE (kcal/mol)', 'RMSD to rep. (Å)', 'In 3D'].forEach(function (title) { head.appendChild(el('th', title)); });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    // Members with coordinates come first so the rows that act on the overlay
+    // are on the first page. Array.sort is stable, so energy order holds within
+    // each group and the representative stays on top.
+    var members = cluster.members.slice().sort(function (a, b) {
+      var left = a.representative || embedded.has(a.frame) ? 0 : 1;
+      var right = b.representative || embedded.has(b.frame) ? 0 : 1;
+      return left - right;
+    });
+    var start = state.memberPage * MEMBER_PAGE;
+    var end = Math.min(start + MEMBER_PAGE, members.length);
+    function rowFor(member) {
+      var row = el('tr', null, member.frame === state.highlight ? 'selected' : '');
+      var frameCell = el('td');
+      if (embedded.has(member.frame)) {
+        var pick = el('button', String(member.frame), 'row');
+        pick.type = 'button';
+        pick.setAttribute('aria-label', 'Highlight frame ' + member.frame + ' in the overlay');
+        pick.addEventListener('click', function () {
+          state.highlight = state.highlight === member.frame ? null : member.frame;
+          renderMembers();
+          queueDraw();
+        });
+        frameCell.appendChild(pick);
+      } else {
+        frameCell.textContent = String(member.frame);
+      }
+      row.appendChild(frameCell);
+      row.appendChild(el('td', member.representative ? 'representative' : member.mirror_match ? 'mirror image' : 'member'));
+      row.appendChild(el('td', fixed(member.delta_e_kcal_mol, 3)));
+      row.appendChild(el('td', fixed(member.rmsd_to_representative_angstrom, 3)));
+      var showCell = el('td');
+      if (member.representative) {
+        showCell.textContent = 'always';
+      } else if (embedded.has(member.frame)) {
+        var box = el('input');
+        box.type = 'checkbox';
+        box.checked = !state.hidden.has(member.frame);
+        box.setAttribute('aria-label', 'Show frame ' + member.frame + ' in the overlay');
+        box.addEventListener('change', function () {
+          if (box.checked) { state.hidden.delete(member.frame); } else { state.hidden.add(member.frame); }
+          queueDraw();
+        });
+        showCell.appendChild(box);
+      } else {
+        showCell.textContent = '–';
+      }
+      row.appendChild(showCell);
+      return row;
+    }
+    for (var index = start; index < end; index += 1) { body.appendChild(rowFor(members[index])); }
+    table.appendChild(body);
+    var pages = pageCount(cluster.members.length, MEMBER_PAGE);
+    pager(byId('member-pager'), state.memberPage, pages, (start + 1) + '–' + end + ' of ' + cluster.members.length, function (page) {
+      state.memberPage = page;
+      renderMembers();
+    });
+  }
+
+  function bindViewer() {
+    var last = null;
+    view.addEventListener('pointerdown', function (event) {
+      last = [event.clientX, event.clientY];
+      view.setPointerCapture(event.pointerId);
+    });
+    view.addEventListener('pointermove', function (event) {
+      if (!last) { return; }
+      spin((event.clientX - last[0]) * 0.01, (event.clientY - last[1]) * 0.01);
+      last = [event.clientX, event.clientY];
+    });
+    function release() { last = null; }
+    view.addEventListener('pointerup', release);
+    view.addEventListener('pointercancel', release);
+    view.addEventListener('wheel', function (event) {
+      event.preventDefault();
+      zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1);
+    }, { passive: false });
+    view.addEventListener('keydown', function (event) {
+      var step = 0.15;
+      var handled = true;
+      switch (event.key) {
+        case 'ArrowLeft': spin(-step, 0); break;
+        case 'ArrowRight': spin(step, 0); break;
+        case 'ArrowUp': spin(0, -step); break;
+        case 'ArrowDown': spin(0, step); break;
+        case '+': case '=': zoomBy(1.1); break;
+        case '-': zoomBy(1 / 1.1); break;
+        default: handled = false;
+      }
+      if (handled) { event.preventDefault(); }
+    });
+    byId('reset').addEventListener('click', function () {
+      state.rotation = DEFAULT_ROTATION.slice();
+      state.zoom = 1;
+      queueDraw();
+    });
+    byId('zoom-in').addEventListener('click', function () { zoomBy(1.2); });
+    byId('zoom-out').addEventListener('click', function () { zoomBy(1 / 1.2); });
+    byId('hide-h').addEventListener('change', function (event) {
+      state.hideH = event.target.checked;
+      queueDraw();
+    });
+    byId('alpha').addEventListener('input', function (event) {
+      state.memberAlpha = Number(event.target.value) / 100;
+      queueDraw();
+    });
+    function setAll(hidden) {
+      state.hidden = new Set(hidden && structure ? structure.members.map(function (member) { return member.frame; }) : []);
+      renderMembers();
+      queueDraw();
+    }
+    byId('members-all').addEventListener('click', function () { setAll(false); });
+    byId('members-none').addEventListener('click', function () { setAll(true); });
+  }
+
+  // ---- Sweep -------------------------------------------------------------
+
+  function renderSweep() {
+    var box = byId('sweep');
+    if (!SWEEP) {
+      byId('sweep-note').textContent = 'This run skipped the sweep. Run without --no-sweep to add it.';
+      return;
+    }
+    byId('sweep-note').textContent = SWEEP.clusters.length + ' grid point(s), ' + SWEEP.scope + '. The current thresholds give ' + SWEEP.current.clusters + ' cluster(s).';
+
+    var scroll = el('div', null, 'scroll');
+    var table = el('table', null, 'axes');
+    var head = el('tr');
+    ['Threshold', 'Cluster count along this axis', 'Longest plateau', 'Reading'].forEach(function (title) { head.appendChild(el('th', title)); });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    SWEEP.axes.forEach(function (axis) {
+      var row = el('tr');
+      row.appendChild(el('td', axis.axis + ' (' + axis.unit + ')'));
+      var slice = el('td', null, 'slice');
+      axis.values.forEach(function (value, index) {
+        var pair = el('span', plain(value) + ': ' + axis.clusters[index], index === axis.current_index ? 'pair current' : 'pair');
+        if (index === axis.current_index) { pair.title = 'Current threshold'; }
+        slice.appendChild(pair);
+        slice.appendChild(document.createTextNode(' '));
+      });
+      row.appendChild(slice);
+      row.appendChild(el('td', axis.plateau));
+      row.appendChild(el('td', axis.reading));
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+    scroll.appendChild(table);
+    box.appendChild(scroll);
+
+    var low = Math.min.apply(null, SWEEP.clusters);
+    var high = Math.max.apply(null, SWEEP.clusters);
+    var legend = el('p', null, 'note');
+    legend.style.marginTop = '12px';
+    legend.appendChild(document.createTextNode('Log colour scale of the cluster count: ' + low + ' '));
+    var ramp = el('span', null, 'scale');
+    for (var step = 0; step < 7; step += 1) {
+      var swatch = el('i');
+      swatch.style.background = 'var(--q' + step + ')';
+      ramp.appendChild(swatch);
+    }
+    legend.appendChild(ramp);
+    legend.appendChild(document.createTextNode(' ' + high + '. The outlined cell is the current run.'));
+    box.appendChild(legend);
+
+    var grid = SWEEP.grid;
+    var energies = grid.energy_kcal_mol;
+    var geometries = grid.geometry_angstrom;
+    var multiples = el('div', null, 'multiples');
+    grid.rmsd_angstrom.forEach(function (rmsd, rmsdIndex) {
+      var panel = el('div', null, 'scroll');
+      panel.appendChild(el('h3', rmsd === null ? 'RMSD test off' : 'RMSD ' + rmsd + ' Å'));
+      var heat = el('table');
+      var top = el('tr');
+      top.appendChild(el('th', 'geom \\ energy', 'corner'));
+      energies.forEach(function (value) { top.appendChild(el('th', String(value))); });
+      var heatHead = el('thead');
+      heatHead.appendChild(top);
+      heat.appendChild(heatHead);
+      var heatBody = el('tbody');
+      geometries.forEach(function (geometry, geometryIndex) {
+        var row = el('tr');
+        row.appendChild(el('th', DATA.mode === 'cregen' ? 'unused' : String(geometry)));
+        energies.forEach(function (energy, energyIndex) {
+          var index = (rmsdIndex * geometries.length + geometryIndex) * energies.length + energyIndex;
+          var count = SWEEP.clusters[index];
+          var cell = el('td', String(count));
+          // Log spacing: one tight threshold can give thousands of clusters, and a
+          // linear scale would flatten the plateau this table exists to show.
+          var level = high > low ? Math.floor((Math.log(count / low) / Math.log(high / low)) * 6.999) : 2;
+          cell.style.background = 'var(--q' + level + ')';
+          cell.style.color = 'var(--t' + level + ')';
+          var current = rmsd === SWEEP.current.rmsd_angstrom && geometry === SWEEP.current.geometry_angstrom && energy === SWEEP.current.energy_kcal_mol;
+          if (current) { cell.className = 'current'; }
+          cell.title = 'energy ' + energy + ', geometry ' + geometry + ', RMSD ' + plain(rmsd) + ': ' + count + ' cluster(s), largest ' + SWEEP.largest_cluster[index];
+          row.appendChild(cell);
+        });
+        heatBody.appendChild(row);
+      });
+      heat.appendChild(heatBody);
+      panel.appendChild(heat);
+      multiples.appendChild(panel);
+    });
+    box.appendChild(multiples);
+  }
+
+  // ---- Details -----------------------------------------------------------
+
+  function definitionCard(title, entries) {
+    var box = el('div');
+    box.appendChild(el('h3', title));
+    var list = el('dl');
+    entries.forEach(function (entry) {
+      list.appendChild(el('dt', entry[0]));
+      list.appendChild(el('dd', plain(entry[1])));
+    });
+    box.appendChild(list);
+    return box;
+  }
+
+  function listText(values) {
+    return values && values.length ? values.join(', ') : 'none';
+  }
+
+  function renderDetails() {
+    var t = DATA.thresholds;
+    var thresholdRows = [
+      ['Energy (kcal/mol)', t.energy_kcal_mol],
+      ['Geometry (Å)', DATA.mode === 'cregen' ? 'not used in cregen mode' : t.geometry_angstrom],
+      ['RMSD (Å)', t.rmsd_angstrom],
+      ['Rotational (relative)', t.rotational_relative],
+      ['Energy window (kcal/mol)', t.energy_window_kcal_mol],
+      ['Boltzmann cutoff', t.boltzmann_weight],
+      ['Cumulative population', t.cumulative_population],
+      ['Mirror degeneracy', t.mirror_degeneracy ? 'on' : 'off'],
+      ['Compared atoms', t.subrmsd_atoms ? t.subrmsd_atoms.join(',') : 'all'],
+      ['Topology', t.topology_mode + ' (scale ' + t.topology_scale + ')']
+    ];
+    if (t.topology_reference) { thresholdRows.push(['Topology reference', t.topology_reference]); }
+
+    var p = DATA.provenance;
+    var provenanceRows = [
+      ['Energy keys', listText(p.energy_keys)],
+      ['Keys found', listText(p.observed_energy_keys)],
+      ['Assumed energy unit', p.assumed_energy_unit]
+    ];
+    Object.keys(p.metadata).forEach(function (key) { provenanceRows.push([key, listText(p.metadata[key])]); });
+    if (DATA.pca) { provenanceRows.push(['PCA explained variance', listText(DATA.pca.explained_variance.map(function (v) { return v.toFixed(4); }))]); }
+    if (DATA.dihedral_pca) { provenanceRows.push(['Dihedral PCA explained variance', listText(DATA.dihedral_pca.explained_variance.map(function (v) { return v.toFixed(4); }))]); }
+    provenanceRows.push(['Output', DATA.output || 'n/a']);
+    provenanceRows.push(['3D data', VIEWER.members_embedded + ' of ' + VIEWER.members_total + ' members, ' + VIEWER.clusters_embedded + ' of ' + CLUSTERS.length + ' clusters']);
+
+    var box = byId('details');
+    box.appendChild(definitionCard('Thresholds', thresholdRows));
+    box.appendChild(definitionCard('Provenance', provenanceRows));
+  }
+
+  // ---- Start -------------------------------------------------------------
+
+  state.rotation = DEFAULT_ROTATION.slice();
+  renderHeader();
+  renderChartNotes();
+  renderClusterTable();
+  bindChart(charts.population);
+  bindChart(charts.energies);
+  bindViewer();
+  renderSweep();
+  renderDetails();
+  loadStructure();
+  renderCharts();
+
+  function redrawAll() {
+    renderCharts();
+    queueDraw();
+  }
+  if (window.ResizeObserver) {
+    var resizing = null;
+    new ResizeObserver(function () {
+      window.cancelAnimationFrame(resizing);
+      resizing = window.requestAnimationFrame(redrawAll);
+    }).observe(document.body);
+  } else {
+    window.addEventListener('resize', redrawAll);
+  }
+  if (window.matchMedia) {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redrawAll);
+  }
+})();
+</script>
+</body>
+</html>

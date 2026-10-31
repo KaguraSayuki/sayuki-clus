@@ -1,7 +1,7 @@
+use crate::text_file::read_user_text;
 use crate::xyz::{parse_float, read_xyz, Atom, Frame};
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
-use std::fs;
 use std::path::Path;
 
 // This module is the single import boundary for user-provided coordinate
@@ -35,18 +35,20 @@ fn extension(path: &Path) -> Option<String> {
 }
 
 fn read_text(path: &Path, label: &str) -> Result<String> {
-    fs::read_to_string(path).map_err(|err| {
-        if err.kind() == std::io::ErrorKind::NotFound {
-            SayukiError::new(format!("{} file not found: {}", label, path.display()))
-        } else {
-            SayukiError::new(format!(
-                "failed to read {} {}: {}",
-                label,
-                path.display(),
-                err
-            ))
-        }
-    })
+    read_user_text(path)
+        .map(|decoded| decoded.text)
+        .map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                SayukiError::new(format!("{} file not found: {}", label, path.display()))
+            } else {
+                SayukiError::new(format!(
+                    "failed to read {} {}: {}",
+                    label,
+                    path.display(),
+                    err
+                ))
+            }
+        })
 }
 
 fn parse_charge_multiplicity(line: &str) -> Option<(i32, i32)> {
@@ -256,19 +258,27 @@ fn normalize_atom_symbol(raw: &str) -> Option<String> {
     Some(symbol)
 }
 
+pub fn atomic_number(symbol: &str) -> Option<usize> {
+    SYMBOLS
+        .iter()
+        .position(|item| *item == symbol)
+        .filter(|number| *number > 0)
+}
+
 fn atomic_number_symbol(number: usize) -> Option<&'static str> {
-    const SYMBOLS: &[&str] = &[
-        "", "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si", "P", "S",
-        "Cl", "Ar", "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga",
-        "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd",
-        "Ag", "Cd", "In", "Sn", "Sb", "Te", "I", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm",
-        "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W", "Re", "Os",
-        "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa",
-        "U", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr", "Rf", "Db", "Sg",
-        "Bh", "Hs", "Mt", "Ds", "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og",
-    ];
     SYMBOLS.get(number).copied().filter(|item| !item.is_empty())
 }
+
+const SYMBOLS: &[&str] = &[
+    "", "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si", "P", "S",
+    "Cl", "Ar", "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
+    "As", "Se", "Br", "Kr", "Rb", "Sr", "Y", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
+    "In", "Sn", "Sb", "Te", "I", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
+    "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W", "Re", "Os", "Ir", "Pt", "Au", "Hg",
+    "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U", "Np", "Pu", "Am", "Cm",
+    "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds", "Rg", "Cn",
+    "Nh", "Fl", "Mc", "Lv", "Ts", "Og",
+];
 
 fn coordinate_frame(
     atoms: Vec<Atom>,
@@ -294,6 +304,7 @@ fn coordinate_frame(
         ),
         source_index: 1,
         energy_hartree: None,
+        energy_key: None,
         charge: Some(charge),
         multiplicity: Some(multiplicity),
         metadata,
@@ -314,6 +325,7 @@ fn quote_comment_value(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 

@@ -1,8 +1,9 @@
+use super::diagnose::{find_known, line_before, FailureDiagnosis, FailureRemedy, KnownFailure};
 use super::{generated_input_path, render_input_template, shell_word, FrameSpinState};
 use crate::run::RunOptions;
+use crate::text_file::read_user_text;
 use crate::xyz::{parse_float, Atom, Frame};
 use crate::{Result, SayukiError};
-use std::fs;
 use std::path::PathBuf;
 
 pub(super) const ENERGY_REGEX: &str = r"(?i)(?:SCF Done:\s+E\([^)]+\)\s*=|EUMP[23]\s*=|UMP4\([^)]*\)\s*=|\bMP5\s*=|E\(CORR\)\s*=|CCSD\(T\)\s*=|Total Energy,\s*E\(TD-HF/TD-DFT\)\s*=)\s*([-+0-9.EeDd]+)";
@@ -47,13 +48,15 @@ fn build_input(options: &RunOptions, frame: &Frame, spin: FrameSpinState) -> Res
     validate_options(options)?;
 
     if let Some(template_path) = &options.gaussian_template {
-        let template = fs::read_to_string(template_path).map_err(|err| {
-            SayukiError::new(format!(
-                "failed to read Gaussian template {}: {}",
-                template_path.display(),
-                err
-            ))
-        })?;
+        let template = read_user_text(template_path)
+            .map_err(|err| {
+                SayukiError::new(format!(
+                    "failed to read Gaussian template {}: {}",
+                    template_path.display(),
+                    err
+                ))
+            })?
+            .text;
         return Ok(render_input_template(
             &template,
             Some(frame),
@@ -152,12 +155,96 @@ pub(super) fn input_files(
     )])
 }
 
+// Text from Gaussian's own messages. Each is the line it prints just before
+// terminating, so these match real logs rather than a paraphrase.
+const KNOWN_FAILURES: &[KnownFailure] = &[
+    KnownFailure {
+        text: "combination of multiplicity",
+        advice: "The charge and multiplicity do not fit this structure's electron count. Correct them, then rerun.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "Convergence failure",
+        advice: "The SCF did not converge. Add SCF=XQC to the route in the Gaussian template, then rerun.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "Number of steps exceeded",
+        advice: "The optimization ran out of steps. Continue from its last geometry, or raise MaxCycle with Opt=(MaxCycle=N).",
+        remedy: FailureRemedy::ContinueFromLastGeometry,
+    },
+    KnownFailure {
+        text: "Error in internal coordinate system",
+        advice: "Internal coordinates broke down, usually at a nearly linear angle. Add Opt=Cartesian to the route, then rerun.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "FormBX had a problem",
+        advice: "Internal coordinates broke down, usually at a nearly linear angle. Add Opt=Cartesian to the route, then rerun.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "Erroneous write",
+        advice: "Gaussian could not write its scratch file, usually because the disk is full. Free space or point GAUSS_SCRDIR at a larger disk.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "could not allocate memory",
+        advice: "Gaussian could not get the memory in %Mem. Lower [gaussian].mem or raise memory_per_job.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "Out-of-memory error",
+        advice: "Gaussian needs more memory than %Mem gives it. Raise [gaussian].mem and memory_per_job.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "Small interatomic distances",
+        advice: "Two atoms are too close together. Check the starting structure.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "Problem with the distance matrix",
+        advice: "Two atoms are too close together. Check the starting structure.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "Atomic number out of range",
+        advice: "The basis set does not cover an element in this molecule. Choose another basis set.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "QPERR",
+        advice: "Gaussian could not read the route line. Check its keywords in the Gaussian template.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "Charge and multiplicity card seems defective",
+        advice: "Gaussian could not read the charge and multiplicity line. Check the Gaussian template.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+];
+
+const TERMINATION_BOOKKEEPING: &[&str] = &[
+    "Error termination",
+    "Job cpu time",
+    "Elapsed time",
+    "File lengths",
+];
+
+pub(super) fn diagnose(log_text: &str) -> Option<FailureDiagnosis> {
+    find_known(log_text, KNOWN_FAILURES)
+        .or_else(|| line_before(log_text, "Error termination", TERMINATION_BOOKKEEPING))
+}
+
 pub(super) fn log_failure(log_text: &str) -> Option<String> {
-    if log_text.contains("Error termination") {
-        Some("Gaussian reported Error termination".to_string())
-    } else {
-        None
+    if !log_text.contains("Error termination") {
+        return None;
     }
+    Some(match diagnose(log_text) {
+        Some(found) => format!("Gaussian reported Error termination: {}", found.reason),
+        None => "Gaussian reported Error termination".to_string(),
+    })
 }
 
 pub(super) fn frame_from_log(log_text: &str, input_frame: &Frame) -> Option<Frame> {

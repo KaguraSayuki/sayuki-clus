@@ -24,10 +24,13 @@ input.xyz -> 候选结构 -> 帧任务 -> isomers.xyz -> cluster.xyz
 
 ### 1.2. 安装
 
-发布二进制包面向没有 Rust 的 Linux 服务器：
+发布二进制包面向没有 Rust 的 Linux 服务器。仓库是私有的，GitHub 账号需要有读
+取权限：
 
 ```bash
 gh auth login
+gh repo clone KaguraSayuki/sayuki-clus
+cd sayuki-clus
 scripts/install-release.sh latest --prefix ~/.local --force
 sayukiclus --version
 ```
@@ -39,7 +42,35 @@ cargo test
 cargo run -- --help
 ```
 
-### 1.3. 第一个生产项目
+### 1.3. 用菜单开始
+
+不想记命令和配置文件时，用菜单。先用 Xftp 把 `.gjf`、`.xyz` 或 `.inp` 文件上传到服务器上的一个文件夹，最好把平时能跑通的提交脚本也放进去，然后在终端里输入：
+
+```bash
+cd my-molecule
+sayukiclus
+```
+
+菜单是数字选项，输入编号后按回车；直接按回车就选方括号里的值。新建项目时它问四件事：
+
+| 问题 | 怎么回答 |
+| --- | --- |
+| 计算路线 | 完整路线，或只做 CREST/xTB 的快速筛选。 |
+| 电荷和自旋多重度 | `.gjf` 和 `.inp` 里已有，确认即可；`.xyz` 需要输入。 |
+| 溶剂 | 从列表里选。 |
+| 集群设置 | 从文件夹里带 `#SBATCH` 或 `#PBS` 的脚本读取队列、核数、内存、时间和 `module load`，读不到的再问。 |
+
+集群设置保存在 `~/.sayukiclus/defaults.toml`，下一个分子不用再回答。这个文件可以直接发给同组的人。项目建在以分子命名的子文件夹里，原文件不动。
+
+之后回到项目文件夹，再输入 `sayukiclus`，菜单会显示进度和下一步，按回车就执行：提交、收集结果、重算失败的结构。作业排队或运行时可以直接退出。结构失败时，菜单直接显示原因和该改什么；某个结构一直算不成时，可以用 **Continue with the structures that worked** 继续。全部完成后，用 Xftp 下载 `outputs/report.html`，双击打开查看结果。
+
+菜单不是另一套流程。它调用的就是下面介绍的命令，设置也写进同一批 TOML 文件，所以随时可以改用命令或手动编辑。
+
+菜单和所有命令的输出都是英文。菜单的 **Change settings** 可以改 Gaussian 和 ORCA 的方法与基组、采样温度和长度，以及上面问过的内容。完整路线的默认基组只适合 H 到 Ar，分子含更重的元素时菜单会提醒。
+
+多结构文件也会出现在菜单里，从 Gaussian 步骤开始，不做 CREST 采样。**Generate structures** 可以生成这种文件：旋转一个分子的键，或把几个分子组装成团簇。
+
+### 1.4. 第一个生产项目
 
 创建标准 Gaussian/ORCA 项目：
 
@@ -70,6 +101,11 @@ sayukiclus status
 sayukiclus plan crest
 ```
 
+`check` 不运行计算程序。它检查阶段之间的文件衔接，在 PATH 里查找各阶段要启动的
+程序，并比较 `.gjf`/`.inp` 里的电荷和自旋与 CREST 模板、`[run]` 设置是否一致。
+程序由 `setup` 或 `[scheduler].prelude` 在运行时加载时，登录节点上查不到只显示
+`WARN`；没有这类设置时查不到程序是 `FAIL`。
+
 运行标准路线：
 
 ```bash
@@ -82,7 +118,7 @@ sayukiclus final --dry-run
 sayukiclus final
 ```
 
-### 1.4. 快速粗筛项目
+### 1.5. 快速粗筛项目
 
 只需要第一轮 CREST/xTB 粗筛时，用 quick 模板：
 

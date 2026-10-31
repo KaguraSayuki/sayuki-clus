@@ -31,7 +31,7 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
   `recipe write standard-free-energy` 提供 Gaussian optfreq -> ORCA single-point
   -> `thermo combine` -> `isostat --energy-key G` 标准路线模板。
 - [x] 支持温度、压力、频率缩放、低频 floor、qRRHO 低频熵插值、gas-to-molar
-  标准态修正和手动转动对称数。
+  标准态修正，以及从 Gaussian/ORCA 日志逐帧读取或手动指定的转动对称数。
 - [x] 支持 `thermo import` 从 Shermo/GoodVibes/用户脚本 CSV/TSV 表格按表头导入外部热化学数值，并可按 `source_frame`/自定义 key 对齐。
 - [x] 支持 `thermo ensemble` 按 `G` 或指定 energy key 生成 Boltzmann 权重、
   ensemble-average energy 和相对最低点的构象自由能摘要。

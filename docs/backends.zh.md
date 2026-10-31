@@ -90,6 +90,7 @@ CREST，收集 `crest_conformers.xyz`、`crest_rotamers.xyz` 或两者。
 - `[sample].collect`
 - `[crest].runtype`
 - `[crest].mtd_routes` 用于 CREST `-nmtd`，`[crest].threads_per_route` 用于推导总 `-T`
+- `[crest].args` 用于没有专门键的 CREST 参数。项目模板不设 `-mdlen`，由 CREST 按分子决定长度。固定长度的单位是 ps，不随分子大小变化。
 - `[crest].input` 用于 CREST TOML passthrough
 - `[crest].cinp` 用于外部约束
 - `[resources]` 和 `[resources.crest]`
@@ -129,7 +130,10 @@ SayukiClus 会用输入几何配合解析出的能量写结果。
 
 - 方法、基组、溶剂和多行 block 放在原生 `.inp` 模板。
 - 用 `[resources.orca]` 控制 `%pal`、scheduler CPU 推断、内存、队列槽位和
-  walltime。
+  walltime。ORCA 通过 `mpirun` 运行 `%pal`，所以 Slurm 脚本在单节点上申请
+  `--ntasks=N --cpus-per-task=1`。ORCA 并行时还要求用完整路径启动，所以
+  `orca` 这样的裸 `[orca].bin` 会在运行时从 PATH 解析，时机在 `setup` 和
+  scheduler prelude 之后。
 - 收敛、license 或环境问题优先看 `run.log`。
 
 ## MOPAC

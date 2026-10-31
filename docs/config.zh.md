@@ -210,6 +210,9 @@ rmsd_threshold = 0.25
 report = "isostat.xtb.txt"
 ```
 
+`isostat` 把没有写单位的能量当作 Hartree。其他文件设置 `energy_unit = "ev"`，可
+选值与 `[run].energy_unit` 相同。扩展 XYZ 必须设置。
+
 气相 g-xTB 精修仍使用 `xtb` backend，并在同一 section 选择 method：
 
 ```toml
@@ -227,6 +230,38 @@ opt_level = "tight"
 设置，因为当前受支持的 g-xTB 路线仅限气相。`[resources.xtb]` precedence 和
 xcontrol key 继续复用。显式写 `[run].uhf = 0` 会强制 unrestricted g-xTB；普通
 闭壳层在没有显式 UHF 时不会写该 flag。
+
+## Isostat 结果文件
+
+`[isostat]` 可以请求与 CLI 相同的结果文件，`workflow`、`stage` 和 `go` 也会写
+出它们。命令行参数优先于这些配置项。
+
+```toml
+[isostat]
+input = "outputs/isomers.xtb.xyz"
+output = "outputs/cluster.xtb.xyz"
+report = "outputs/isostat.xtb.txt"
+json = "outputs/isostat.xtb.json"
+tsv = "outputs/isostat.xtb.tsv"
+html = "outputs/isostat.xtb.html"
+html_max_members = 24
+sweep_energy = [0.05, 0.1, 0.25, 0.5, 1.0]
+sweep_geometry = [0.025, 0.05, 0.1, 0.2, 0.4]
+sweep_rmsd = ["off", 0.125, 0.25]
+sweep_output = "outputs/isostat.xtb-sweep.tsv"
+extract_clusters = "1-3"
+extract_output = "outputs/cluster.xtb-members.xyz"
+extract_align = true
+```
+
+| 配置项 | 含义 |
+| --- | --- |
+| `json`, `tsv` | 机器可读结果。也接受 `json_output` 和 `tsv_output`。 |
+| `html`, `html_max_members` | 单文件报告，以及每个簇的成员结构上限。 |
+| `sweep` | `true` 或 `false`。未设置时，只要有 `html`、`sweep_output` 或任一网格项就会扫描。设为 `false` 时保留网格配置但跳过扫描。 |
+| `sweep_energy`, `sweep_geometry`, `sweep_rmsd` | 阈值网格，可写数组或逗号分隔的字符串。`"off"` 只能用于 `sweep_rmsd`。`cregen` 模式下 `sweep_geometry` 和 `"off"` 都会报错。 |
+| `sweep_output` | 含全部网格点的 TSV。 |
+| `extract_clusters`, `extract_output`, `extract_align` | 要写成 XYZ 的簇、输出文件，以及是否把成员叠合到代表结构。`extract_output` 需要同时设置 `extract_clusters`。 |
 
 ## 资源
 
@@ -288,6 +323,8 @@ SayukiClus 会校验 `mtd_routes * threads_per_route == cores_per_job`，或在�
 [scheduler]
 kind = "local"
 ```
+
+`source = "sample"` 的阶段也可以写 `[scheduler]`，这样 `sayukiclus submit <stage>` 会把整个阶段作为一个作业提交，核数、内存和时间来自 `[resources.crest]`。
 
 队列阶段用 Slurm 或 PBS：
 

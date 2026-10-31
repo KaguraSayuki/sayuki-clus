@@ -157,6 +157,31 @@ pub(super) fn apply_to_sample(config: &SayukiConfig, options: &mut SampleOptions
     Ok(())
 }
 
+// A sampler has no frame scheduler, so nothing else maps its memory and walltime.
+// A stage job needs them, and they keep the same conflict rule as run stages: a
+// value set in both `[resources]` and `[scheduler]` has to agree.
+pub(super) fn sample_job_limits(
+    config: &SayukiConfig,
+    engine: SampleEngine,
+) -> Result<(Option<String>, Option<String>)> {
+    let resources = resource_defaults(config, sample_resource_sections(engine))?;
+    let mut limits = [None, None];
+    for (slot, resource, keys) in [
+        (0, resources.memory_per_job, &["mem", "memory"]),
+        (1, resources.walltime, &["time", "walltime"]),
+    ] {
+        limits[slot] = match resource {
+            Some(value) => {
+                ensure_string_compatible(config, "scheduler", keys, &value.source, &value.value)?;
+                Some(value.value)
+            }
+            None => config.string("scheduler", keys)?,
+        };
+    }
+    let [mem, time] = limits;
+    Ok((mem, time))
+}
+
 fn resource_defaults(config: &SayukiConfig, sections: &[&str]) -> Result<ResourceDefaults> {
     let mut resources = ResourceDefaults::default();
     for section in sections {

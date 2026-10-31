@@ -1,6 +1,6 @@
 mod common;
 
-use common::{bin, temp_dir};
+use common::{bin, path_with_stub_programs, temp_dir};
 use std::fs;
 use std::process::Command;
 
@@ -22,11 +22,30 @@ fn cli_production_new_and_stage_shortcuts_work() {
     assert!(stdout.contains("Wrote lab-gaussian-orca project"));
     assert!(stdout.contains("sayukiclus check"));
     assert!(stdout.contains("sayukiclus plan crest"));
+    // Following the printed steps in order has to reach `final`.
+    let steps = [
+        "sayukiclus go crest",
+        "sayukiclus submit gaussian-optfreq",
+        "sayukiclus collect gaussian-optfreq",
+        "sayukiclus submit orca-final-sp",
+        "sayukiclus collect orca-final-sp",
+        "sayukiclus final",
+    ];
+    let positions = steps
+        .iter()
+        .map(|step| stdout.find(step).unwrap())
+        .collect::<Vec<_>>();
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(project.join("sayuki.project.toml").exists());
 
     fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
     let check = Command::new(bin())
         .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
+        .env(
+            "PATH",
+            path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]),
+        )
         .arg("check")
         .output()
         .unwrap();
@@ -74,6 +93,49 @@ fn cli_production_new_and_stage_shortcuts_work() {
     assert!(final_stdout.contains("Stage chain final"));
     assert!(final_stdout.contains("combine-free-energy"));
 
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_production_skipped_stage_names_the_stage_to_run() {
+    let dir = temp_dir("cli-production-skipped-stage");
+    let project = dir.join("job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+
+    let submit = Command::new(bin())
+        .current_dir(&project)
+        .args(["submit", "gaussian-optfreq"])
+        .output()
+        .unwrap();
+    assert!(!submit.status.success());
+    let stderr = String::from_utf8_lossy(&submit.stderr);
+    assert!(stderr.contains("which stage crest writes"));
+    assert!(stderr.contains("run 'sayukiclus go crest' first"));
+
+    let finish = Command::new(bin())
+        .current_dir(&project)
+        .arg("final")
+        .output()
+        .unwrap();
+    assert!(!finish.status.success());
+    let stderr = String::from_utf8_lossy(&finish.stderr);
+    assert!(stderr.contains(
+        "run 'sayukiclus submit gaussian-optfreq' and 'sayukiclus collect gaussian-optfreq' first"
+    ));
+
+    // Review stays possible before the earlier stages have run.
+    let preview = Command::new(bin())
+        .current_dir(&project)
+        .args(["final", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(preview.status.success());
     let _ = fs::remove_dir_all(dir);
 }
 

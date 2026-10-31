@@ -2,6 +2,7 @@ mod common;
 
 use common::{bin, temp_dir};
 use sayuki_clus::xyz::read_xyz;
+use std::env;
 use std::fs;
 use std::process::Command;
 
@@ -912,6 +913,53 @@ fn cli_run_orca_backend_generates_input_and_collects_energy() {
     let manifest = fs::read_to_string(workdir.join("manifest.json")).unwrap();
     assert!(manifest.contains("orca.inp"));
     assert!(manifest.contains("orca.xyz"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+// ORCA refuses a parallel run unless it was started by full pathname. This stub
+// records how it was started, and the second run proves the quoted command survives
+// the round trip through status.json that resume depends on.
+#[cfg(unix)]
+#[test]
+fn cli_run_orca_backend_starts_a_bare_program_by_full_path() {
+    let dir = temp_dir("cli-run-orca-full-path");
+    let traj = dir.join("traj.xyz");
+    let isomers = dir.join("isomers.xyz");
+    let workdir = dir.join("work");
+    let programs = dir.join("programs");
+    let orca = programs.join("orca");
+    fs::create_dir_all(&programs).unwrap();
+    fs::write(&traj, "1\nframe1\nH 0 0 0\n").unwrap();
+    fs::write(
+        &orca,
+        "#!/bin/sh\nprintf '%s\\n' \"$0\" > started-as\ncp input.xyz orca.xyz\necho FINAL SINGLE POINT ENERGY -3.0\n",
+    )
+    .unwrap();
+    fs::set_permissions(&orca, fs::Permissions::from_mode(0o755)).unwrap();
+    let existing = env::var_os("PATH").unwrap_or_default();
+    let mut paths = vec![programs.clone()];
+    paths.extend(env::split_paths(&existing));
+    let run = || {
+        Command::new(bin())
+            .args(["run", "-i", traj.to_str().unwrap()])
+            .args(["-o", isomers.to_str().unwrap()])
+            .args(["--workdir", workdir.to_str().unwrap()])
+            .args(["--backend", "orca", "--orca-pal", "4", "--resume"])
+            .env("PATH", env::join_paths(paths.clone()).unwrap())
+            .output()
+            .unwrap()
+    };
+
+    let first = run();
+    assert!(first.status.success(), "{:?}", first);
+    let started_as = fs::read_to_string(workdir.join("frame_000001").join("started-as")).unwrap();
+    assert_eq!(started_as.trim(), orca.to_str().unwrap());
+    let second = run();
+    let stdout = String::from_utf8_lossy(&second.stdout);
+    assert!(
+        stdout.contains("Reused 1 completed frame job(s)"),
+        "{stdout}"
+    );
     let _ = fs::remove_dir_all(dir);
 }
 

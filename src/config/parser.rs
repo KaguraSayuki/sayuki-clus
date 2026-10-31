@@ -21,6 +21,12 @@ pub(super) fn normalize_config_key(raw: &str) -> String {
     raw.trim().to_ascii_lowercase().replace('-', "_")
 }
 
+pub(super) fn line_with_undecoded_value(text: &str) -> Option<usize> {
+    text.lines()
+        .position(|line| strip_comment(line).contains('\u{FFFD}'))
+        .map(|index| index + 1)
+}
+
 pub(super) fn parse_config(text: &str) -> Result<SayukiConfig> {
     let mut config = SayukiConfig::default();
     let mut section = String::new();

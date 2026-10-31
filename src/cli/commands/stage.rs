@@ -8,17 +8,23 @@ use crate::cli::parse::{
     parse_generate_stage_command, parse_value, parse_workflow_source, GenerateStageKind,
     WorkflowSource,
 };
+use crate::cli::project_doctor::missing_stage_input_hint;
 use sayuki_clus::config::SayukiConfig;
 use sayuki_clus::generate::{GenmerOptions, GentorOptions};
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{
-    cleanup_run_workdirs, default_cleanup_statuses, inspect_run, inspect_table, is_failed_status,
-    parse_cleanup_status_list, parse_frame_list, parse_run_scheduler, query_scheduler_queue_state,
-    read_scheduler_state, request_frame_cancellation, RunCleanupAction, RunCleanupOptions,
-    RunCleanupStatus, RunInspectSummary, RunScheduler, CANCELLED_STATUS, LOST_STATUS,
+    cleanup_run_workdirs, default_cleanup_statuses, diagnose_log, frame_failures, inspect_run,
+    inspect_table, is_failed_status, parse_cleanup_status_list, parse_frame_list,
+    parse_run_scheduler, query_scheduler_queue_state, read_scheduler_state,
+    request_frame_cancellation, submit_stage_job, write_restart_geometry, FailureRemedy,
+    FrameFailureGroup, RunBackend, RunCleanupAction, RunCleanupOptions, RunCleanupStatus,
+    RunInspectSummary, RunScheduler, StageJobOptions, CANCELLED_STATUS, LOST_STATUS,
     PENDING_STATUS, RUNNING_STATUS,
 };
-use sayuki_clus::thermo::ThermoOptions;
+use sayuki_clus::sample::SampleOptions;
+use sayuki_clus::thermo::{
+    imaginary_frequency_warning, parse_thermo_log, ThermoEngine, ThermoOptions,
+};
 use sayuki_clus::{Result, SayukiError};
 use std::collections::BTreeSet;
 use std::env;
@@ -75,9 +81,11 @@ struct StageOptions {
     stage_name: Option<String>,
     project_path: PathBuf,
     retry_failed: bool,
+    retry_from_last_geometry: bool,
     log_frame: Option<usize>,
     log_lines: usize,
     log_path_only: bool,
+    collect_allow_failed: bool,
     stop_frames: Vec<usize>,
     query_scheduler: bool,
     cleanup_force: bool,
@@ -95,6 +103,7 @@ fn is_action_specific_option(option: &str) -> bool {
     matches!(
         option,
         "--no-query"
+            | "--allow-failed"
             | "--path-only"
             | "--lines"
             | "--force"
@@ -104,6 +113,7 @@ fn is_action_specific_option(option: &str) -> bool {
             | "--status"
             | "--statuses"
             | "--failed"
+            | "--from-last-geometry"
             | "--cancelled"
             | "--canceled"
             | "--lost"
@@ -167,9 +177,11 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
     let mut project_path = PathBuf::from("sayuki.project.toml");
     let mut stage_name = None;
     let mut retry_failed = false;
+    let mut retry_from_last_geometry = false;
     let mut log_frame = None;
     let mut log_lines = 80usize;
     let mut log_path_only = false;
+    let mut collect_allow_failed = false;
     let mut stop_frames = Vec::new();
     let mut query_scheduler = true;
     let mut cleanup_force = false;
@@ -195,6 +207,7 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                 query_scheduler = false;
             }
             "--path-only" if action == StageAction::Log => log_path_only = true,
+            "--allow-failed" if action == StageAction::Collect => collect_allow_failed = true,
             "--lines" if action == StageAction::Log => {
                 let raw = parse_value(args, &mut index, "--lines")?;
                 log_lines = raw.parse::<usize>().map_err(|_| {
@@ -293,6 +306,9 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
                 cleanup_older_than = Some(Duration::from_secs(days.saturating_mul(24 * 60 * 60)));
             }
             "--failed" if action == StageAction::Retry => retry_failed = true,
+            "--from-last-geometry" if action == StageAction::Retry => {
+                retry_from_last_geometry = true;
+            }
             "--frame" if action == StageAction::Stop => {
                 let raw = parse_value(args, &mut index, "--frame")?;
                 let value = raw.parse::<usize>().map_err(|_| {
@@ -363,9 +379,11 @@ fn parse_stage_args(args: &[String]) -> Result<StageOptions> {
         stage_name,
         project_path,
         retry_failed,
+        retry_from_last_geometry,
         log_frame,
         log_lines,
         log_path_only,
+        collect_allow_failed,
         stop_frames,
         query_scheduler,
         cleanup_force,
@@ -416,7 +434,7 @@ pub(crate) fn cmd_stage(args: &[String]) -> Result<()> {
     let previous_dir = env::current_dir()?;
     env::set_current_dir(&project.root_dir)?;
     let result = match stage {
-        Ok(stage) => run_project_stage(&stage, &options),
+        Ok(stage) => run_project_stage(&project, &stage, &options),
         Err(err) => {
             if let Some(chain) = project_stage_chain(stage_name) {
                 run_project_stage_chain(&project, stage_name, chain, &options)
@@ -462,7 +480,7 @@ fn run_project_stage_chain(
     println!("Stage chain {}: {}", chain_name, stage_names.join(" -> "));
     for stage_name in stage_names {
         let stage = project.stage(stage_name)?;
-        run_project_stage(stage, options)?;
+        run_project_stage(project, stage, options)?;
     }
     Ok(())
 }
@@ -482,15 +500,31 @@ fn print_stage_list(stages: &[ProjectStage]) {
 }
 
 #[derive(Clone, Debug)]
-struct ProjectStatusRow {
-    stage: String,
-    command: String,
-    scheduler: String,
-    job: String,
-    queue: String,
-    frames: String,
-    output: String,
-    next: String,
+pub(crate) struct ProjectStatusRow {
+    pub(crate) stage: String,
+    pub(crate) command: String,
+    pub(crate) scheduler: String,
+    pub(crate) job: String,
+    pub(crate) queue: String,
+    pub(crate) frames: String,
+    pub(crate) output: String,
+    pub(crate) next: String,
+    pub(crate) counts: Option<StageFrameCounts>,
+    // True when the stage runs a chemistry program, as opposed to post-processing
+    // that finishes in moments.
+    pub(crate) computes: bool,
+    // Why the stage stopped, when its job ended without doing its work.
+    pub(crate) notice: Option<String>,
+}
+
+// The `frames` column is display text. The guided menu has to compare these
+// numbers, so they travel beside it instead of being parsed back out.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct StageFrameCounts {
+    pub(crate) total: usize,
+    pub(crate) ok: usize,
+    pub(crate) failed: usize,
+    pub(crate) active: usize,
 }
 
 // Project status is the production overview surface. It intentionally reads
@@ -514,10 +548,22 @@ pub(crate) fn cmd_project_status(project_path: PathBuf, query_scheduler: bool) -
     }
 }
 
+// Callers must already be in the project root: stage paths are relative to it.
+pub(crate) fn project_status_rows(
+    project: &ProjectDefinition,
+    query_scheduler: bool,
+) -> Vec<ProjectStatusRow> {
+    project
+        .stages
+        .iter()
+        .map(|stage| project_status_row(stage, query_scheduler))
+        .collect()
+}
+
 fn print_project_status(project: &ProjectDefinition, query_scheduler: bool) {
     println!("STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT");
-    for stage in &project.stages {
-        let row = project_status_row(stage, query_scheduler);
+    let rows = project_status_rows(project, query_scheduler);
+    for row in &rows {
         println!(
             "{:<22} {:<16} {:<7} {:<12} {:<8} {:<42} {:<8} {}",
             row.stage,
@@ -529,6 +575,11 @@ fn print_project_status(project: &ProjectDefinition, query_scheduler: bool) {
             row.output,
             row.next
         );
+    }
+    // These lines follow the table, whose columns wrappers may parse, and appear
+    // only for a stage whose job ended without doing its work.
+    for notice in rows.iter().filter_map(|row| row.notice.as_ref()) {
+        println!("{}", notice);
     }
 }
 
@@ -544,6 +595,9 @@ fn project_status_row(stage: &ProjectStage, query_scheduler: bool) -> ProjectSta
             frames: "unknown".to_string(),
             output: "unknown".to_string(),
             next: "inspect".to_string(),
+            counts: None,
+            computes: false,
+            notice: None,
         },
     }
 }
@@ -566,6 +620,9 @@ fn project_status_row_inner(
     if command.as_slice() == ["workflow"] && source == WorkflowSource::Run {
         return workflow_run_project_status(stage, &config, query_scheduler);
     }
+    if command.as_slice() == ["workflow"] && source == WorkflowSource::Sample {
+        return workflow_sample_project_status(stage, &config, query_scheduler);
+    }
 
     let output_path = primary_output_path(stage, &config, source)?;
     let output = output_state(output_path.as_deref()).to_string();
@@ -579,6 +636,62 @@ fn project_status_row_inner(
         frames: "-".to_string(),
         output,
         next: next.to_string(),
+        counts: None,
+        computes: false,
+        notice: None,
+    })
+}
+
+// A sample stage has no frames to count, so the job record and the output file
+// are all there is to read. Only a queue state that says the job has ended turns
+// a missing output into a problem: when the queue cannot be asked, the job may
+// well still be running, and offering to start it again would race it.
+fn workflow_sample_project_status(
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+    query_scheduler: bool,
+) -> Result<ProjectStatusRow> {
+    let configured = configured_scheduler(stage, config)?;
+    let output_path = primary_output_path(stage, config, WorkflowSource::Sample)?;
+    let output = output_state(output_path.as_deref()).to_string();
+    let work_root = config_path_value(config, "sample", &["work_dir", "workdir", "work_root"])?;
+    let job_status = scheduler_job_status(
+        work_root.as_deref(),
+        configured.as_deref().unwrap_or("-"),
+        query_scheduler,
+    )?;
+    let schedulable = configured
+        .as_deref()
+        .and_then(|name| parse_run_scheduler(name).ok())
+        .is_some_and(|scheduler| scheduler != RunScheduler::Local);
+    let job_ended = output != "ok" && job_status.job != "-" && queue_has_ended(&job_status.queue);
+    let notice = work_root
+        .as_deref()
+        .filter(|_| job_ended)
+        .map(|root| job_ended_notice(&stage.name, root, &job_status.job, "wrote no output"));
+    let next = if output == "ok" {
+        "done"
+    } else if job_ended {
+        "inspect"
+    } else if job_status.job != "-" {
+        "wait"
+    } else if schedulable {
+        "submit"
+    } else {
+        "plan"
+    };
+    Ok(ProjectStatusRow {
+        stage: stage.name.clone(),
+        command: stage.command.clone(),
+        scheduler: job_status.scheduler,
+        job: job_status.job,
+        queue: job_status.queue,
+        frames: "-".to_string(),
+        output,
+        next: next.to_string(),
+        counts: None,
+        computes: true,
+        notice,
     })
 }
 
@@ -600,6 +713,9 @@ fn workflow_run_project_status(
             frames: "not-started".to_string(),
             output: output_state(output_path.as_deref()).to_string(),
             next: "plan".to_string(),
+            counts: None,
+            computes: true,
+            notice: None,
         });
     };
 
@@ -621,9 +737,23 @@ fn workflow_run_project_status(
             frames: "not-started".to_string(),
             output,
             next: next.to_string(),
+            counts: None,
+            computes: true,
+            notice: None,
         });
     };
-    let counts = frame_status_counts(&summary);
+    let mut counts = frame_status_counts(&summary);
+    let unstarted = unstarted_frame_indices(&summary, &job_status.queue).len();
+    counts.pending -= unstarted;
+    counts.never_started = unstarted;
+    let notice = (unstarted > 0).then(|| {
+        job_ended_notice(
+            &stage.name,
+            &work_root,
+            &job_status.job,
+            &format!("ended before {} frame(s) started", unstarted),
+        )
+    });
     Ok(ProjectStatusRow {
         stage: stage.name.clone(),
         command: stage.command.clone(),
@@ -633,7 +763,80 @@ fn workflow_run_project_status(
         frames: frame_counts_text(&counts),
         output: output.clone(),
         next: next_for_run_stage(&counts, &output),
+        counts: Some(StageFrameCounts {
+            total: counts.total,
+            ok: counts.ok,
+            failed: counts.failed + counts.cancelled + counts.lost + counts.never_started,
+            active: counts.running + counts.pending,
+        }),
+        computes: true,
+        notice,
     })
+}
+
+pub(crate) fn queue_has_ended(queue: &str) -> bool {
+    matches!(queue, "completed" | "failed" | "cancelled" | "not-in-queue")
+}
+
+// A pending frame has no status file and no heartbeat, so its worker never ran. While
+// the job is queued that is normal; once the job has left the queue nothing will
+// start it, and the usual cause is a failure before the worker, such as a prelude
+// command this machine lacks. This reading depends on the queue, which `inspect` must
+// never ask, so it is made here and written nowhere. A queue that cannot be asked
+// proves nothing, and those frames stay pending.
+fn unstarted_frame_indices(summary: &RunInspectSummary, queue: &str) -> Vec<usize> {
+    if !queue_has_ended(queue) {
+        return Vec::new();
+    }
+    summary
+        .runs
+        .iter()
+        .filter(|run| run.status == PENDING_STATUS)
+        .map(|run| run.index)
+        .collect()
+}
+
+fn job_ended_notice(stage: &str, work_root: &Path, job: &str, what_happened: &str) -> String {
+    let mut text = format!("{}: job {} {}", stage, job, what_happened);
+    if let Some((log, line)) = last_job_log_line(work_root, job) {
+        text.push_str(&format!("\n  {}: {}", log.display(), line));
+    }
+    text
+}
+
+// Scripts send these logs to the work directory, except when its path has spaces and
+// for jobs submitted by older versions, which leave them where they were submitted.
+// Status runs from the project root, so that is the second place to look. Reading a
+// file is all this does: a missing log only shortens the notice.
+fn last_job_log_line(work_root: &Path, job: &str) -> Option<(PathBuf, String)> {
+    let prefixes = [
+        format!("slurm-{job}_"),
+        format!("slurm-{job}."),
+        format!("stage-{job}."),
+    ];
+    for dir in [work_root, Path::new(".")] {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        let mut logs = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| prefixes.iter().any(|prefix| name.starts_with(prefix)))
+            })
+            .collect::<Vec<_>>();
+        logs.sort();
+        for log in logs {
+            let text = fs::read(&log).unwrap_or_default();
+            let text = String::from_utf8_lossy(&text);
+            if let Some(line) = text.lines().rev().find(|line| !line.trim().is_empty()) {
+                return Some((log, line.trim().chars().take(200).collect()));
+            }
+        }
+    }
+    None
 }
 
 #[derive(Clone, Debug, Default)]
@@ -645,6 +848,7 @@ struct FrameStatusCounts {
     pending: usize,
     cancelled: usize,
     lost: usize,
+    never_started: usize,
     missing_result: usize,
 }
 
@@ -677,6 +881,7 @@ fn frame_counts_text(counts: &FrameStatusCounts) -> String {
     push_nonzero_count(&mut parts, "pending", counts.pending);
     push_nonzero_count(&mut parts, "cancelled", counts.cancelled);
     push_nonzero_count(&mut parts, "lost", counts.lost);
+    push_nonzero_count(&mut parts, "never-started", counts.never_started);
     push_nonzero_count(&mut parts, "missing-result", counts.missing_result);
     parts.join(",")
 }
@@ -688,7 +893,7 @@ fn push_nonzero_count(parts: &mut Vec<String>, label: &str, value: usize) {
 }
 
 fn next_for_run_stage(counts: &FrameStatusCounts, output: &str) -> String {
-    if counts.failed + counts.cancelled + counts.lost > 0 {
+    if counts.failed + counts.cancelled + counts.lost + counts.never_started > 0 {
         return "retry".to_string();
     }
     if counts.missing_result > 0 {
@@ -825,7 +1030,11 @@ fn config_path_value(
     Ok(config.get_string_value(section, keys)?.map(PathBuf::from))
 }
 
-fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()> {
+fn run_project_stage(
+    project: &ProjectDefinition,
+    stage: &ProjectStage,
+    options: &StageOptions,
+) -> Result<()> {
     println!(
         "Stage {}: {} --config {}",
         stage.name,
@@ -836,6 +1045,16 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
     let command = stage.command.split_whitespace().collect::<Vec<_>>();
     let action = options.action;
     let generate_stage = parse_generate_stage_command(&command);
+    // Stages are run by hand, so skipping one is the common mistake. Dry runs
+    // stay exempt: reviewing a later stage before earlier ones ran is their point.
+    if matches!(
+        action,
+        StageAction::Run | StageAction::Submit | StageAction::Collect
+    ) {
+        if let Some(hint) = missing_stage_input_hint(project, stage)? {
+            return Err(SayukiError::new(hint));
+        }
+    }
     match command.as_slice() {
         ["workflow"] => {
             let mut args = vec!["--config".to_string(), config.clone()];
@@ -843,8 +1062,16 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
                 StageAction::List => unreachable!("list handled before dispatch"),
                 StageAction::DryRun => args.push("--dry-run".to_string()),
                 StageAction::Run => {}
+                StageAction::Submit if is_sample_stage(stage)? => {
+                    return submit_sample_stage(stage);
+                }
                 StageAction::Submit => args.push("--scheduler-submit".to_string()),
-                StageAction::Collect => args.push("--scheduler-collect".to_string()),
+                StageAction::Collect => {
+                    args.push("--scheduler-collect".to_string());
+                    if options.collect_allow_failed {
+                        args.push("--allow-failed".to_string());
+                    }
+                }
                 StageAction::Status => {
                     return stage_status(stage, &config, false, options.query_scheduler);
                 }
@@ -852,7 +1079,14 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
                     return stage_status(stage, &config, true, options.query_scheduler);
                 }
                 StageAction::Log => return stage_log(stage, &config, options),
-                StageAction::Retry => return stage_retry(stage, &config, options.retry_failed),
+                StageAction::Retry => {
+                    return stage_retry(
+                        stage,
+                        &config,
+                        options.retry_failed,
+                        options.retry_from_last_geometry,
+                    );
+                }
                 StageAction::Stop => return stage_stop(stage, &config, &options.stop_frames),
                 StageAction::Clean => {
                     return stage_cleanup(stage, &config, RunCleanupAction::Remove, options);
@@ -861,7 +1095,13 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
                     return stage_cleanup(stage, &config, RunCleanupAction::Archive, options);
                 }
             }
-            cmd_workflow(&args)
+            cmd_workflow(&args)?;
+            if action == StageAction::Collect {
+                if let Some(warning) = collected_imaginary_warning(stage, &config) {
+                    println!("{}", warning);
+                }
+            }
+            Ok(())
         }
         ["thermo", engine] | ["shermo", engine] => {
             if matches!(
@@ -943,6 +1183,73 @@ fn run_project_stage(stage: &ProjectStage, options: &StageOptions) -> Result<()>
     }
 }
 
+fn is_sample_stage(stage: &ProjectStage) -> Result<bool> {
+    let source = SayukiConfig::load(&stage.config_path)?.workflow_source()?;
+    Ok(source.as_deref().map(parse_workflow_source).transpose()? == Some(WorkflowSource::Sample))
+}
+
+// `submit` promises the work leaves this machine. A sample stage used to ignore
+// that and run here in the foreground, so with no scheduler configured this now
+// refuses and names `go` instead of quietly starting CREST on a login node.
+fn submit_sample_stage(stage: &ProjectStage) -> Result<()> {
+    let config = SayukiConfig::load(&stage.config_path)?;
+    let scheduler = configured_scheduler(stage, &config)?
+        .as_deref()
+        .map(parse_run_scheduler)
+        .transpose()?
+        .filter(|scheduler| *scheduler != RunScheduler::Local)
+        .ok_or_else(|| {
+            SayukiError::new(format!(
+                "stage {} has no scheduler; add [scheduler] kind = \"slurm\" or \"pbs\" to {}, or run it on this machine with: sayukiclus go {}",
+                stage.name,
+                stage.config_path.display(),
+                stage.name
+            ))
+        })?;
+    let work_root = config_path_value(&config, "sample", &["work_dir", "workdir", "work_root"])?
+        .unwrap_or_else(|| PathBuf::from(".sayukiclus").join(&stage.name));
+
+    // A second job would race the first in the same work directory.
+    let job = scheduler_job_status(Some(&work_root), scheduler.as_str(), true)?;
+    if matches!(job.queue.as_str(), "running" | "pending" | "suspended") {
+        return Err(SayukiError::new(format!(
+            "stage {} is already in the queue as job {} ({})",
+            stage.name, job.job, job.queue
+        )));
+    }
+
+    let mut sample = SampleOptions::default();
+    config.apply_sample(&mut sample)?;
+    let (mem, time) = config.sample_job_limits(sample.engine)?;
+    let submission = submit_stage_job(
+        &work_root,
+        &StageJobOptions {
+            scheduler,
+            project_dir: env::current_dir()?,
+            stage: stage.name.clone(),
+            job_name: config
+                .get_string_value("scheduler", &["job_name", "name"])?
+                .unwrap_or_else(|| format!("sayuki-{}", stage.name)),
+            queue: config.get_string_value("scheduler", &["queue", "partition"])?,
+            account: config.get_string_value("scheduler", &["account", "project"])?,
+            time,
+            mem,
+            cpus: sample.threads.unwrap_or(1),
+            prelude: config
+                .get_string_value("scheduler", &["prelude", "module_load"])?
+                .unwrap_or_default(),
+            bin: config.get_string_value("scheduler", &["bin", "sayukiclus_bin"])?,
+        },
+    )?;
+    println!("Stage job script: {}", submission.script.display());
+    print!("{}", submission.output);
+    if !submission.output.ends_with('\n') {
+        println!();
+    }
+    println!("Check it with: sayukiclus status");
+    Ok(())
+}
+
 fn workflow_run_args_for_stage(stage: &ProjectStage, config: &str) -> Result<WorkflowArgs> {
     let args = vec!["--config".to_string(), config.to_string()];
     let workflow = parse_workflow_args(&args)?;
@@ -971,6 +1278,82 @@ fn failed_frame_indices(summary: &sayuki_clus::run::RunInspectSummary) -> Vec<us
         .collect()
 }
 
+// Printed after the frame table, which wrappers may parse, and only when frames
+// failed. The menu shows these same lines, so a reason reads the same in both.
+fn failure_lines(stage: &str, groups: &[FrameFailureGroup]) -> Vec<String> {
+    let mut lines = Vec::new();
+    if groups.is_empty() {
+        return lines;
+    }
+    lines.push("Why they failed:".to_string());
+    for group in groups {
+        let frames = format!("  Frame(s) {}:", format_frame_indices(&group.frames));
+        match &group.diagnosis {
+            Some(found) => {
+                lines.push(format!("{} {}", frames, found.reason));
+                if let Some(advice) = found.advice {
+                    lines.push(format!("    {}", advice));
+                }
+            }
+            None => lines.push(format!(
+                "{} no reason found in run.log; read it with: sayukiclus log {} {}",
+                frames, stage, group.frames[0]
+            )),
+        }
+    }
+    lines
+}
+
+pub(crate) struct StageFailureReport {
+    pub(crate) lines: Vec<String>,
+    // At least one failed frame stopped partway and left a geometry to continue from.
+    pub(crate) can_continue: bool,
+}
+
+pub(crate) fn stage_failure_report(stage: &ProjectStage) -> Result<StageFailureReport> {
+    let config = stage.config_path.display().to_string();
+    let workflow = workflow_run_args_for_stage(stage, &config)?;
+    let work_root = workflow
+        .run_options
+        .work_root
+        .as_ref()
+        .expect("work root checked above");
+    let groups = frame_failures(&inspect_run(work_root)?, &workflow.run_options.backend);
+    Ok(StageFailureReport {
+        lines: failure_lines(&stage.name, &groups),
+        can_continue: groups.iter().any(|group| {
+            group.diagnosis.as_ref().map(|found| found.remedy)
+                == Some(FailureRemedy::ContinueFromLastGeometry)
+        }),
+    })
+}
+
+// Frequencies sit in each frame's log and nothing reads them until the thermo stage,
+// which in the standard route comes after the expensive single points. Collecting is
+// the first moment a saddle point can be pointed out, and it happens once, so reading
+// every log here is fine where it would not be for `status`.
+fn collected_imaginary_warning(stage: &ProjectStage, config: &str) -> Option<String> {
+    let workflow = workflow_run_args_for_stage(stage, config).ok()?;
+    let engine = match workflow.run_options.backend {
+        RunBackend::Gaussian => ThermoEngine::Gaussian,
+        RunBackend::Orca => ThermoEngine::Orca,
+        _ => return None,
+    };
+    let summary = inspect_run(workflow.run_options.work_root.as_ref()?).ok()?;
+    let frames = summary
+        .runs
+        .iter()
+        .filter(|run| run.status == 0)
+        .filter(|run| {
+            let log = fs::read(summary.frame_dir(run).join("run.log")).unwrap_or_default();
+            parse_thermo_log(engine, &String::from_utf8_lossy(&log))
+                .is_ok_and(|data| data.frequencies_cm.iter().any(|freq| *freq < 0.0))
+        })
+        .map(|run| run.index)
+        .collect::<Vec<_>>();
+    (!frames.is_empty()).then(|| imaginary_frequency_warning(&format_frame_indices(&frames)))
+}
+
 fn stage_status(
     stage: &ProjectStage,
     config: &str,
@@ -992,9 +1375,32 @@ fn stage_status(
         scheduler.scheduler, scheduler.job, scheduler.queue
     );
     print!("{}", inspect_table(&summary, failed_only));
-    if failed_only && failed.is_empty() {
-        println!("No failed frame jobs.");
-    } else if !failed.is_empty() {
+    for line in failure_lines(
+        &stage.name,
+        &frame_failures(&summary, &workflow.run_options.backend),
+    ) {
+        println!("{}", line);
+    }
+    let unstarted = unstarted_frame_indices(&summary, &scheduler.queue);
+    if !unstarted.is_empty() {
+        println!(
+            "{}",
+            job_ended_notice(
+                &stage.name,
+                work_root,
+                &scheduler.job,
+                &format!(
+                    "ended before frame(s) {} started",
+                    format_frame_indices(&unstarted)
+                ),
+            )
+        );
+    }
+    if failed.is_empty() && unstarted.is_empty() {
+        if failed_only {
+            println!("No failed frame jobs.");
+        }
+    } else {
         println!("Retry with: sayukiclus stage retry {} --failed", stage.name);
     }
     Ok(())
@@ -1021,8 +1427,7 @@ fn stage_log(stage: &ProjectStage, config: &str, options: &StageOptions) -> Resu
                 stage.name, frame, stage.name
             ))
         })?;
-    let frame_dir = frame_workdir(&summary, run);
-    let log_path = frame_dir.join("run.log");
+    let log_path = summary.frame_dir(run).join("run.log");
     if options.log_path_only {
         println!("{}", log_path.display());
         return Ok(());
@@ -1042,16 +1447,17 @@ fn stage_log(stage: &ProjectStage, config: &str, options: &StageOptions) -> Resu
         frame,
         sayuki_clus::run::status_label(run.status)
     );
+    // Above the tail, because the tail of a crashed program is often a crash dump.
+    if is_failed_status(run.status) {
+        if let Some(found) = diagnose_log(&workflow.run_options.backend, &text) {
+            println!("Reason: {}", found.reason);
+            if let Some(advice) = found.advice {
+                println!("Advice: {}", advice);
+            }
+        }
+    }
     print!("{}", tail_lines(&text, options.log_lines));
     Ok(())
-}
-
-fn frame_workdir(summary: &RunInspectSummary, run: &sayuki_clus::run::FrameRun) -> PathBuf {
-    if run.workdir.as_os_str().is_empty() {
-        summary.root.join(format!("frame_{:06}", run.index))
-    } else {
-        run.workdir.clone()
-    }
 }
 
 fn tail_lines(text: &str, limit: usize) -> String {
@@ -1146,7 +1552,12 @@ fn print_cleanup_report(report: &sayuki_clus::run::RunCleanupReport) {
     }
 }
 
-fn stage_retry(stage: &ProjectStage, config: &str, retry_failed: bool) -> Result<()> {
+fn stage_retry(
+    stage: &ProjectStage,
+    config: &str,
+    retry_failed: bool,
+    from_last_geometry: bool,
+) -> Result<()> {
     if !retry_failed {
         return Err(SayukiError::new(
             "stage retry currently requires --failed so the selected frame set is explicit",
@@ -1164,10 +1575,45 @@ fn stage_retry(stage: &ProjectStage, config: &str, retry_failed: bool) -> Result
         .as_ref()
         .expect("work root checked above");
     let summary = inspect_run(work_root)?;
-    let failed = failed_frame_indices(&summary);
+    let job = scheduler_job_status(
+        Some(work_root),
+        workflow.run_options.scheduler.as_str(),
+        true,
+    )?;
+    let mut failed = failed_frame_indices(&summary);
+    failed.extend(unstarted_frame_indices(&summary, &job.queue));
+    failed.sort_unstable();
     if failed.is_empty() {
         println!("No failed frame jobs to retry.");
         return Ok(());
+    }
+
+    let backend = &workflow.run_options.backend;
+    let groups = frame_failures(&summary, backend);
+    for line in failure_lines(&stage.name, &groups) {
+        println!("{}", line);
+    }
+    // Rerunning stays allowed: the log still shows the old failure after a user has
+    // corrected the setting that caused it, so this can only warn.
+    let repeats = groups.iter().any(|group| {
+        group.diagnosis.as_ref().map(|found| found.remedy) == Some(FailureRemedy::ChangeSettings)
+    });
+    if repeats {
+        println!("Unless a setting has changed, these frames will fail the same way.");
+    }
+    if from_last_geometry {
+        for run in summary
+            .runs
+            .iter()
+            .filter(|run| failed.contains(&run.index))
+        {
+            if !write_restart_geometry(&summary.frame_dir(run), &workflow.run_options)? {
+                println!(
+                    "Frame {} recorded no geometry, so it starts from its original structure.",
+                    run.index
+                );
+            }
+        }
     }
 
     let frame_list = format_frame_indices(&failed);

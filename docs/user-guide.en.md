@@ -4,6 +4,10 @@ Use this guide for common workflows. For the full teaching sequence, read the
 [SayukiClus Manual](manual.en.md). For exact options, use the
 [CLI Reference](cli-reference.en.md).
 
+## The Menu Covers These Workflows
+
+You can follow these workflows without the commands: upload a molecule file and a job script to a folder, type `sayukiclus`, and follow the prompts. See [section 1.3 of the manual](manual.en.md).
+
 ## Workflow 1: Quick CREST/xTB Prescreening
 
 Use this when you want a cheap first conformer set.
@@ -26,8 +30,8 @@ blocks. If the default `input.xyz` is missing, interactive `check`, `plan`, and
 
 Check:
 
-- `outputs/cluster.crest-pop5.xyz`
-- `outputs/isostat.crest-pop5.txt`
+- `outputs/cluster.crest-screened.xyz`
+- `outputs/isostat.crest-screened.txt`
 - `.sayukiclus/crest-xtb/` logs if the stage fails.
 
 Good for:
@@ -69,7 +73,7 @@ Stage logic:
 
 | Stage | Why it exists | Main output |
 | --- | --- | --- |
-| `crest` | Sample and prescreen conformers cheaply. | `outputs/cluster.crest-pop5.xyz` |
+| `crest` | Sample and prescreen conformers cheaply. | `outputs/cluster.crest-screened.xyz` |
 | `gaussian-optfreq` | Optimize and compute frequency corrections. | `outputs/isomers.gaussian-optfreq.xyz` |
 | `orca-final-sp` | Compute higher-level single-point energies. | `outputs/isomers.orca-sp-final.xyz` |
 | `final` | Combine ORCA energies with Gaussian corrections and sort by `G`. | `outputs/cluster.final-free-energy.xyz` |
@@ -208,6 +212,11 @@ sayukiclus isostat \
 ```
 
 In generated projects, `sayukiclus final` already performs this final chain.
+
+To review the result, add `--html isostat.html` and copy that one file to your
+own machine. It shows the energies, the population, a 3D overlay of each cluster,
+and how the cluster count responds to the thresholds. See the manual's
+[isostat result files](manual.en.md#441-result-files-threshold-sweeps-and-the-html-report).
 
 ## Choosing Commands
 

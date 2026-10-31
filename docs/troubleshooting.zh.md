@@ -21,7 +21,15 @@ sayukiclus archive <stage>
 态。登录节点队列命令不可用或很慢时，使用 `sayukiclus status --no-query` 或
 `sayukiclus status <stage> --no-query`。
 
+## 记事本保存的文件
+
+配置、`.xyz`、`.gjf`、`.inp`、模板都可以用记事本编辑。BOM、Windows 换行符、“Unicode”和 ANSI（GBK）编码都能读取，注释和标题里的中文不影响计算。
+
+路径这类取值例外：如果 ANSI 编码的配置文件里有中文取值，SayukiClus 会报出行号，并提示 `save the file as UTF-8`。把文件另存为 UTF-8，或者这一行改用英文。
+
 ## 大任务前
+
+在 Slurm 上，`sayukiclus check` 会用 `sinfo` 比较每个阶段：分区不存在、CPU 或内存超过单个节点都会判为失败。模板里的值描述的是另一个集群，所以要先设置 `[scheduler].queue` 和 `[resources]`。
 
 先跑：
 
@@ -49,7 +57,9 @@ sayukiclus collect <stage>
 
 如果队列状态是运行中（`running`）或等待中（`pending`），说明调度器仍能看到任
 务，可以等待或用站点工具继续检查。如果是不在队列中（`not-in-queue`），任务可
-能已经结束或离开调度器历史，运行 `collect` 读取本地帧状态。如果是查询不可用
+能已经结束或离开调度器历史，运行 `collect` 读取本地帧状态。`FRAMES` 里出现
+`never-started` 表示这些帧开始之前作业就结束了，通常是 `[scheduler].prelude` 的
+命令失败；`status` 会显示作业日志的最后一行，修好后运行 `retry <stage>`。如果是查询不可用
 （`query-unavailable`），说明队列命令缺失或失败，但本地帧状态仍然可用。
 
 再看 `.sayukiclus/` 下的调度器工作目录。Slurm/PBS 数组模式应该调用
@@ -82,6 +92,24 @@ sayukiclus retry <stage>
 sayukiclus collect <stage>
 ```
 
+`failed`、`log` 和 `retry` 会打印每帧日志里的失败原因和该改什么，菜单也会直接显示同样的内容。程序常常先写出原因再崩溃，所以原因可能离日志结尾很远。`collect` 的错误信息里也带着这条原因。
+
+`retry` 重跑的是同一个输入，所以设置有错的帧在改好之前还会失败，`retry` 也会这样提示。优化步数用完时，从它到达的结构继续：
+
+```bash
+sayukiclus retry <stage> --from-last-geometry
+```
+
+Gaussian 和 ORCA 都支持。帧以这种方式停止时，菜单会提供 **Continue the failed structures from their last geometry**。
+
+如果某个结构一直算不成，不想再等，可以用成功的帧继续：
+
+```bash
+sayukiclus collect <stage> --allow-failed
+```
+
+失败的结构不会进入后续阶段。菜单里对应 **Continue with the structures that worked**。
+
 如果重试仍失败，检查具体帧：
 
 ```bash
@@ -113,6 +141,18 @@ sayukiclus clean <stage> --force
 `--ok --older-than 14`。等待中（`pending`）和运行中（`running`）帧默认受保护，
 除非显式传入活动帧选项（`--include-active`）。
 
+## 作业停在 `module load`
+
+阶段的 `[scheduler].prelude` 调用了 `module`，而这台机器没有 module 系统时，`check` 会报 `no module system`，因为作业会停在那一行。删掉这一行，或者换成这里能跑通的提交脚本里的写法。菜单会自己处理：`module` 跑不起来的地方不写这些行，程序已经在 `PATH` 上时也不写。`check` 只能判断 `module` 是否存在，不能判断某个模块名是否存在。
+
+## 虚频
+
+有虚频的帧是鞍点，不是极小点，它的 `G` 不可靠。它仍然会得到 `G` 并参与排序，所以 SayukiClus 只警告、不删除：收集做频率的阶段时、运行 `thermo` 时、`isostat` 汇总里和菜单完成页都会提示。除非要找过渡态，否则请重新优化这些帧。
+
+## CREST 跑得太久
+
+CREST 会按分子大小和柔性决定 metadynamics 长度。写在 `[crest].args` 里的固定 `-mdlen` 单位是 ps，不随分子变化，写长了小分子也可能跑几天。这个默认值改动之前建的项目里有 `args = "-mdlen 10000"`；删掉这一行，或者在菜单里设置 **Sampling length**。
+
 ## Result XYZ Not Found
 
 帧命令结束了，但没有写出配置的结果文件。
@@ -142,6 +182,10 @@ energy_unit = "hartree"
 最终自由能排序时，确认最终 XYZ comment 里有 `G=`，并用 `energy_key = "G"` 或
 `--energy-key G` 跑 `isostat`。
 
+`isostat` 报能量缺失时，错误信息会列出查找的键和第一个缺失帧的注释。文件来自其他
+程序时用 `--energy-key` 指定标签。能量不是 Hartree 时在注释里写明单位，或传
+`--energy-unit`。扩展 XYZ 不写单位会被拒绝，避免把 eV 当成 Hartree。
+
 ## Gaussian frame 失败
 
 包含 `Error termination` 的 Gaussian 日志会让 frame 失败。检查：
@@ -159,7 +203,8 @@ energy_unit = "hartree"
 检查：
 
 - `orca` 可执行程序和 license/environment；
-- `%pal` 是否匹配分配核心；
+- `orca` 是否真的是 ORCA：Ubuntu 桌面的 `/usr/bin/orca` 是 GNOME 屏幕阅读器，`sayukiclus check` 会报告，此时把 `[orca].bin` 设为完整路径；
+- `%pal` 是否匹配分配核心；`prte-rmaps-base:alloc-error` 或 `not enough slots` 表示 `mpirun` 拿到的 task 槽位少于 `%pal`，如果 Slurm 脚本里还是 `--cpus-per-task=N` 而不是 `--ntasks=N`，请用 `submit` 重新生成；
 - `.inp` 模板中的内存 block；
 - `run.log` 里的收敛信息；
 - 当前计算是否应该产生 `orca.xyz`。
@@ -212,7 +257,7 @@ topology_check = "off"
 # or
 topology_check = "filter"
 topology_scale = 1.35
-topology_reference = "input.xyz"
+topology_reference = "input.xyz"   # 也可以是 .gjf 或 .inp
 ```
 
 ## 仍然卡住

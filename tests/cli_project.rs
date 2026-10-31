@@ -29,6 +29,10 @@ fn cli_project_init_writes_lab_gaussian_orca_project() {
     assert!(project
         .join("templates/gaussian-pbe0-631gdp-dcm.gjf")
         .exists());
+    // PBE1PBE is Gaussian's name for PBE0. Gaussian reads a bare `PBE0` as the PBE0-DH
+    // double hybrid, and then stops because D3BJ has no parameters for that.
+    let route = fs::read_to_string(project.join("templates/gaussian-pbe0-631gdp-dcm.gjf")).unwrap();
+    assert!(route.contains("#P PBE1PBE/6-31G(d,p) "), "{route}");
     assert!(project
         .join("templates/orca-wb97mv-def2-tzvpp-smd-dcm.inp")
         .exists());

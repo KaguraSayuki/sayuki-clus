@@ -1,14 +1,43 @@
+mod export;
+mod html;
+mod permutation;
+mod sweep;
+
+use crate::coordinates::read_coordinate_frames;
 use crate::xyz::{
-    parse_float, read_xyz, validate_finite_coordinates, write_xyz, Frame, DEFAULT_ENERGY_KEYS,
+    energy_kind, parse_float, read_xyz_in_unit, validate_finite_coordinates, write_xyz, EnergyKind,
+    EnergyUnit, Frame, DEFAULT_ENERGY_KEYS,
 };
 use crate::{Result, SayukiError};
+use permutation::{permutation_rmsd, permutation_superposition, AtomClasses, Superposition};
+use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub use export::{
+    align_members, extraction_frames, isostat_json, isostat_tsv, run_isostat_outputs,
+    validate_extraction, write_cluster_members, ExportPaths, IsostatOutputs, IsostatRun,
+    MemberAlignment, DEFAULT_EXTRACT_OUTPUT,
+};
+pub use html::{isostat_html, DEFAULT_HTML_MAX_MEMBERS};
+pub use sweep::{
+    planned_sweep_grid, sweep_table, sweep_thresholds, sweep_tsv, SweepAxis, SweepAxisSummary,
+    SweepGrid, SweepPlateau, SweepPoint, SweepRequest, SweepResult,
+};
+
 pub const HARTREE_TO_KCAL_MOL: f64 = 627.5094740631;
 pub const KB_HARTREE_PER_K: f64 = 3.166811563e-6;
+
+pub const DEFAULT_TEMPERATURE_K: f64 = 298.15;
+pub const DEFAULT_ENERGY_THRESHOLD_KCAL: f64 = 0.25;
+// CREST defaults, from `confparse.f90` in the CREST source: ETHR, RTHR, BTHR2.
+pub const CREGEN_ENERGY_THRESHOLD_KCAL: f64 = 0.05;
+pub const CREGEN_RMSD_THRESHOLD_ANGSTROM: f64 = 0.125;
+pub const CREGEN_ROTATIONAL_THRESHOLD: f64 = 0.01;
+// Two T values closer than this are the same temperature printed differently.
+const TEMPERATURE_MATCH_TOLERANCE_K: f64 = 0.01;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IsostatMode {
@@ -193,14 +222,17 @@ impl TopologyMode {
 #[derive(Clone, Debug)]
 pub struct Cluster {
     pub representative: Frame,
-    pub fingerprint: Vec<f64>,
+    pub fingerprint: DistanceFingerprint,
     pub rotational_constants: [f64; 3],
     pub members: Vec<Frame>,
 }
 
 impl Cluster {
-    pub fn new(representative: Frame, fingerprint: Vec<f64>) -> Self {
-        let rotational_constants = rotational_constants(&representative);
+    pub fn new(
+        representative: Frame,
+        fingerprint: DistanceFingerprint,
+        rotational_constants: [f64; 3],
+    ) -> Self {
         Self {
             members: vec![representative.clone()],
             representative,
@@ -221,6 +253,8 @@ pub struct ClusterStats {
     pub rmsd_min_angstrom: Option<f64>,
     pub rot_min_relative: Option<f64>,
     pub boltzmann_weight: Option<f64>,
+    // 2 when this cluster also stands for an unseen mirror-image conformer.
+    pub mirror_degeneracy: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -288,6 +322,9 @@ pub struct IsostatResult {
     pub rmsd_threshold_angstrom: Option<f64>,
     pub rotational_threshold: Option<f64>,
     pub boltzmann_threshold: Option<f64>,
+    pub cumulative_population: Option<f64>,
+    pub retained_population: f64,
+    pub mirror_degeneracy: bool,
     pub temperature: f64,
     pub topology_mode: TopologyMode,
     pub topology_scale: f64,
@@ -296,20 +333,30 @@ pub struct IsostatResult {
     pub pca: Option<PcaAnalysis>,
     pub dihedral_pca: Option<DihedralPcaAnalysis>,
     pub provenance: IsostatProvenance,
+    // The explicit `energy_unit` option, if any. Stored energies are Hartree.
+    pub input_energy_unit: Option<EnergyUnit>,
 }
 
 #[derive(Clone, Debug)]
 pub struct IsostatOptions {
     pub mode: IsostatMode,
     pub geom_threshold: f64,
-    pub energy_threshold_kcal: f64,
+    // `None` lets the mode and the energy kind choose. See
+    // `default_energy_threshold`.
+    pub energy_threshold_kcal: Option<f64>,
     pub energy_window_kcal: Option<f64>,
     pub rmsd_threshold_angstrom: Option<f64>,
     pub rotational_threshold: Option<f64>,
     pub boltzmann_threshold: Option<f64>,
-    pub temperature: f64,
+    pub cumulative_population: Option<f64>,
+    pub mirror_degeneracy: bool,
+    // `None` adopts the `T` recorded with free energies, else 298.15 K.
+    pub temperature: Option<f64>,
     pub top: Option<usize>,
     pub energy_keys: Option<Vec<String>>,
+    // Unit of energies whose comment states none. `None` means Hartree, except
+    // that extended XYZ is refused: see `reject_unstated_extxyz_energies`.
+    pub energy_unit: Option<EnergyUnit>,
     pub topology_mode: TopologyMode,
     pub topology_scale: f64,
     pub topology_reference: Option<Frame>,
@@ -328,14 +375,17 @@ impl Default for IsostatOptions {
         Self {
             mode: IsostatMode::Fast,
             geom_threshold: 0.1,
-            energy_threshold_kcal: 0.25,
+            energy_threshold_kcal: None,
             energy_window_kcal: None,
             rmsd_threshold_angstrom: None,
             rotational_threshold: None,
             boltzmann_threshold: None,
-            temperature: 298.15,
+            cumulative_population: None,
+            mirror_degeneracy: true,
+            temperature: None,
             top: None,
             energy_keys: None,
+            energy_unit: None,
             topology_mode: TopologyMode::Off,
             topology_scale: 1.25,
             topology_reference: None,
@@ -351,6 +401,44 @@ impl Default for IsostatOptions {
     }
 }
 
+// Duplicate detection needs an energy tolerance that matches the noise of the
+// energy being compared. CREGEN's 0.05 kcal/mol suits electronic energies of
+// converged structures. Free energies inherit extra noise from low-frequency
+// modes, so one structure optimised twice can differ by more than that, and the
+// tighter value would keep real duplicates apart.
+pub fn default_energy_threshold(mode: IsostatMode, kind: EnergyKind) -> f64 {
+    match (mode, kind) {
+        (IsostatMode::Cregen, EnergyKind::Electronic) => CREGEN_ENERGY_THRESHOLD_KCAL,
+        _ => DEFAULT_ENERGY_THRESHOLD_KCAL,
+    }
+}
+
+impl IsostatOptions {
+    // Dry runs have no frames to inspect, so the first requested key stands in
+    // for the energy kind that `cluster_frames` reads from the data.
+    pub fn planned_energy_threshold(&self) -> f64 {
+        let kind = self
+            .energy_keys
+            .as_ref()
+            .and_then(|keys| keys.first())
+            .map(|key| energy_kind(key))
+            .unwrap_or(EnergyKind::Electronic);
+        self.energy_threshold_kcal
+            .unwrap_or_else(|| default_energy_threshold(self.mode, kind))
+    }
+
+    pub fn planned_rmsd_threshold(&self) -> Option<f64> {
+        self.rmsd_threshold_angstrom.or_else(|| {
+            (self.mode == IsostatMode::Cregen).then_some(CREGEN_RMSD_THRESHOLD_ANGSTROM)
+        })
+    }
+
+    pub fn planned_rotational_threshold(&self) -> Option<f64> {
+        self.rotational_threshold
+            .or_else(|| (self.mode == IsostatMode::Cregen).then_some(CREGEN_ROTATIONAL_THRESHOLD))
+    }
+}
+
 fn resolve_topology_reference(options: &IsostatOptions) -> Result<IsostatOptions> {
     let mut resolved = options.clone();
     if resolved.topology_mode == TopologyMode::Off {
@@ -358,7 +446,9 @@ fn resolve_topology_reference(options: &IsostatOptions) -> Result<IsostatOptions
     }
     if resolved.topology_reference.is_none() {
         if let Some(path) = &resolved.topology_reference_path {
-            let mut frames = read_xyz(path, None)?;
+            // Only the geometry matters here, so a reference may be the same
+            // .gjf or .inp file the project started from.
+            let mut frames = read_coordinate_frames(path)?;
             let reference = frames.remove(0);
             resolved.topology_reference = Some(reference);
             resolved.topology_reference_label = Some(path.display().to_string());
@@ -370,45 +460,89 @@ fn resolve_topology_reference(options: &IsostatOptions) -> Result<IsostatOptions
     Ok(resolved)
 }
 
-pub fn distance_fingerprint(frame: &Frame) -> Vec<f64> {
-    let atoms = &frame.atoms;
-    let mut values =
-        Vec::with_capacity(atoms.len().saturating_mul(atoms.len().saturating_sub(1)) / 2);
-    for i in 0..atoms.len() {
-        for j in (i + 1)..atoms.len() {
-            let dx = atoms[i].x - atoms[j].x;
-            let dy = atoms[i].y - atoms[j].y;
-            let dz = atoms[i].z - atoms[j].z;
-            values.push((dx * dx + dy * dy + dz * dz).sqrt());
-        }
-    }
-    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-    values
+/// Read the configured topology reference without clustering anything. Workflows
+/// call this before their source stage: isostat runs last, so an unreadable
+/// reference would otherwise surface only after the expensive jobs had finished.
+pub fn check_topology_reference(options: &IsostatOptions) -> Result<()> {
+    resolve_topology_reference(options).map(|_| ())
 }
 
-fn distance_fingerprint_for_atoms(frame: &Frame, indices: &[usize]) -> Vec<f64> {
-    let mut values = Vec::with_capacity(
-        indices
-            .len()
-            .saturating_mul(indices.len().saturating_sub(1))
-            / 2,
-    );
+/// Interatomic distances sorted within each element pair.
+///
+/// Sorting removes atom labels, so the fingerprint is blind to rigid motion and
+/// to any atom exchange. Grouping by element pair keeps chemistry visible: a
+/// flat sorted list cannot tell homotops such as Au2Ag2 on one framework apart,
+/// because they share all their distances. It remains blind to mirror images.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DistanceFingerprint {
+    element_pairs: Vec<(String, String, usize)>,
+    values: Vec<f64>,
+}
+
+impl DistanceFingerprint {
+    pub fn values(&self) -> &[f64] {
+        &self.values
+    }
+}
+
+pub fn distance_fingerprint(frame: &Frame) -> DistanceFingerprint {
+    let indices = (0..frame.atoms.len()).collect::<Vec<_>>();
+    distance_fingerprint_for_atoms(frame, &indices)
+}
+
+fn distance_fingerprint_for_atoms(frame: &Frame, indices: &[usize]) -> DistanceFingerprint {
+    let symbols = indices
+        .iter()
+        .map(|&index| normalized_symbol(&frame.atoms[index].symbol))
+        .collect::<Vec<_>>();
+    let mut groups: BTreeMap<(&str, &str), Vec<f64>> = BTreeMap::new();
     for (offset, &i) in indices.iter().enumerate() {
-        for &j in indices.iter().skip(offset + 1) {
-            let dx = frame.atoms[i].x - frame.atoms[j].x;
-            let dy = frame.atoms[i].y - frame.atoms[j].y;
-            let dz = frame.atoms[i].z - frame.atoms[j].z;
-            values.push((dx * dx + dy * dy + dz * dz).sqrt());
+        for (other, &j) in indices.iter().enumerate().skip(offset + 1) {
+            let (first, second) = (symbols[offset].as_str(), symbols[other].as_str());
+            let key = if first <= second {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            groups
+                .entry(key)
+                .or_default()
+                .push(atom_distance(frame, i, j));
         }
     }
-    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-    values
+
+    let mut element_pairs = Vec::with_capacity(groups.len());
+    let mut values = Vec::new();
+    for ((first, second), mut distances) in groups {
+        distances.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+        element_pairs.push((first.to_string(), second.to_string(), distances.len()));
+        values.extend(distances);
+    }
+    DistanceFingerprint {
+        element_pairs,
+        values,
+    }
 }
 
-fn comparison_fingerprint(frame: &Frame, subrmsd_atoms: Option<&[usize]>) -> Vec<f64> {
+fn comparison_fingerprint(frame: &Frame, subrmsd_atoms: Option<&[usize]>) -> DistanceFingerprint {
     subrmsd_atoms
         .map(|indices| distance_fingerprint_for_atoms(frame, indices))
         .unwrap_or_else(|| distance_fingerprint(frame))
+}
+
+// Rotational constants follow the same atom selection as the other geometry
+// tests. On a surface or in a constrained system the unselected atoms are not
+// part of the comparison, so they must not decide it through the inertia tensor.
+fn comparison_rotational_constants(frame: &Frame, subrmsd_atoms: Option<&[usize]>) -> [f64; 3] {
+    let Some(indices) = subrmsd_atoms else {
+        return rotational_constants(frame);
+    };
+    let mut subset = frame.clone();
+    subset.atoms = indices
+        .iter()
+        .map(|&index| frame.atoms[index].clone())
+        .collect();
+    rotational_constants(&subset)
 }
 
 const PROVENANCE_METADATA_KEYS: &[&str] = &[
@@ -527,14 +661,108 @@ fn collect_isostat_provenance(frames: &[Frame], options: &IsostatOptions) -> Iso
     }
 }
 
-pub fn fingerprint_diff(left: &[f64], right: &[f64]) -> f64 {
-    if left.len() != right.len() {
-        return f64::INFINITY;
+pub fn fingerprint_diff(left: &DistanceFingerprint, right: &DistanceFingerprint) -> f64 {
+    fingerprint_gap(left, right).largest
+}
+
+// How far apart two fingerprints are, and what that proves about RMSD.
+#[derive(Clone, Copy, Debug)]
+struct FingerprintGap {
+    largest: f64,
+    rms: f64,
+}
+
+impl FingerprintGap {
+    // Rigorous lower bound on any RMSD between the two structures, including
+    // permutation-invariant RMSD, so pairs that cannot pass can skip the rotation
+    // search. After alignment atom i moved by u_i, and the pair distance d_ij
+    // changed by at most |u_i - u_j|.
+    //
+    // With both structures centered, the u_i sum to zero, so the sum of
+    // |u_i - u_j|^2 over all pairs is exactly N^2 RMSD^2. Dividing by N(N-1)/2
+    // pairs gives RMS(d change) <= sqrt(2N / (N-1)) RMSD, which barely depends on
+    // size. The largest change alone gives only sqrt(2N) RMSD, so it weakens as
+    // molecules grow but can still win for one strongly displaced atom. Sorting
+    // distances within element pairs can only lower both quantities.
+    fn rmsd_lower_bound(self, atom_count: usize) -> f64 {
+        if atom_count < 2 {
+            return 0.0;
+        }
+        let atoms = atom_count as f64;
+        let from_rms = self.rms * ((atoms - 1.0) / (2.0 * atoms)).sqrt();
+        let from_largest = self.largest / (2.0 * atoms).sqrt();
+        from_rms.max(from_largest)
     }
-    left.iter()
-        .zip(right.iter())
-        .map(|(a, b)| (a - b).abs())
-        .fold(0.0, f64::max)
+}
+
+fn fingerprint_gap(left: &DistanceFingerprint, right: &DistanceFingerprint) -> FingerprintGap {
+    if left.element_pairs != right.element_pairs {
+        return FingerprintGap {
+            largest: f64::INFINITY,
+            rms: f64::INFINITY,
+        };
+    }
+    let mut largest = 0.0f64;
+    let mut sum_squares = 0.0;
+    for (a, b) in left.values.iter().zip(right.values.iter()) {
+        let gap = (a - b).abs();
+        largest = largest.max(gap);
+        sum_squares += gap * gap;
+    }
+    let rms = (sum_squares / left.values.len().max(1) as f64).sqrt();
+    FingerprintGap { largest, rms }
+}
+
+// The two helpers below answer the same questions as `fingerprint_gap` for the
+// duplicate test, stopping at the first value that settles the answer. Every
+// comparison of two frames passes through one of them, and a threshold sweep
+// repeats that for each grid point, so reading all N(N-1)/2 distances of every
+// pair would dominate the run time. The verdicts must stay equal to the full
+// computation: both running quantities only grow, so an early exit cannot be
+// overturned by the values it skipped.
+
+// Same verdict as `fingerprint_gap(left, right).largest < limit`.
+fn fingerprints_within(
+    left: &DistanceFingerprint,
+    right: &DistanceFingerprint,
+    limit: f64,
+) -> bool {
+    // Distances first: nearly every pair fails on its first few values, while
+    // comparing element labels costs string comparisons on every call.
+    left.values.len() == right.values.len()
+        && left
+            .values
+            .iter()
+            .zip(right.values.iter())
+            .all(|(a, b)| (a - b).abs() < limit)
+        && left.element_pairs == right.element_pairs
+}
+
+// Same verdict as `fingerprint_gap(left, right).rmsd_lower_bound(atoms) >= bound`.
+fn rmsd_bound_reaches(
+    left: &DistanceFingerprint,
+    right: &DistanceFingerprint,
+    atom_count: usize,
+    bound: f64,
+) -> bool {
+    if atom_count < 2 {
+        return false;
+    }
+    if left.element_pairs != right.element_pairs {
+        return true;
+    }
+    let atoms = atom_count as f64;
+    let largest_limit = bound * (2.0 * atoms).sqrt();
+    let sum_limit = bound * bound * left.values.len().max(1) as f64 * (2.0 * atoms) / (atoms - 1.0);
+    let mut sum_squares = 0.0;
+    for (a, b) in left.values.iter().zip(right.values.iter()) {
+        let gap = (a - b).abs();
+        sum_squares += gap * gap;
+        if gap >= largest_limit || sum_squares >= sum_limit {
+            return true;
+        }
+    }
+    false
 }
 
 fn atomic_mass(symbol: &str) -> f64 {
@@ -770,15 +998,18 @@ pub fn rotational_constants_diff(left: &Frame, right: &Frame) -> f64 {
     rotational_constants_diff_values(&rotational_constants(left), &rotational_constants(right))
 }
 
-fn centered_points(frame: &Frame) -> Vec<[f64; 3]> {
-    let points = frame
+fn frame_points(frame: &Frame) -> Vec<[f64; 3]> {
+    frame
         .atoms
         .iter()
         .map(|atom| [atom.x, atom.y, atom.z])
-        .collect::<Vec<_>>();
-    let center = centroid(&points);
+        .collect()
+}
+
+fn centered_coordinates(points: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let center = centroid(points);
     points
-        .into_iter()
+        .iter()
         .map(|point| {
             [
                 point[0] - center[0],
@@ -798,7 +1029,15 @@ fn same_ordered_elements(left: &Frame, right: &Frame) -> bool {
             .all(|(a, b)| normalized_symbol(&a.symbol) == normalized_symbol(&b.symbol))
 }
 
-fn largest_symmetric_eigenvalue_4(mut matrix: [[f64; 4]; 4]) -> f64 {
+// Classical Jacobi on Horn's 4x4 key matrix. The returned eigenvector is the
+// optimal rotation quaternion, in the order (w, x, y, z).
+fn largest_symmetric_eigenpair_4(mut matrix: [[f64; 4]; 4]) -> (f64, [f64; 4]) {
+    let mut vectors = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
     for _ in 0..64 {
         let mut pivot_p = 0usize;
         let mut pivot_q = 1usize;
@@ -846,35 +1085,33 @@ fn largest_symmetric_eigenvalue_4(mut matrix: [[f64; 4]; 4]) -> f64 {
             matrix[pivot_q][k] = new_kq;
             k += 1;
         }
-    }
 
-    (0..4)
-        .map(|idx| matrix[idx][idx])
-        .fold(f64::NEG_INFINITY, f64::max)
-}
-
-pub fn aligned_rmsd(left: &Frame, right: &Frame) -> f64 {
-    if !same_ordered_elements(left, right) {
-        return f64::INFINITY;
-    }
-    if left.atoms.is_empty() {
-        return 0.0;
-    }
-
-    let left_points = centered_points(left);
-    let right_points = centered_points(right);
-    let mut covariance = [[0.0; 3]; 3];
-    let mut norm_sum = 0.0;
-    for (a, b) in left_points.iter().zip(right_points.iter()) {
-        norm_sum += a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
-        norm_sum += b[0] * b[0] + b[1] * b[1] + b[2] * b[2];
-        for i in 0..3 {
-            for (j, value) in b.iter().enumerate().take(3) {
-                covariance[i][j] += a[i] * *value;
-            }
+        for row in &mut vectors {
+            let vip = row[pivot_p];
+            let viq = row[pivot_q];
+            row[pivot_p] = c * vip - s * viq;
+            row[pivot_q] = s * vip + c * viq;
         }
     }
 
+    let mut best = 0usize;
+    for idx in 1..4 {
+        if matrix[idx][idx] > matrix[best][best] {
+            best = idx;
+        }
+    }
+    (
+        matrix[best][best],
+        [
+            vectors[0][best],
+            vectors[1][best],
+            vectors[2][best],
+            vectors[3][best],
+        ],
+    )
+}
+
+fn horn_key_matrix(covariance: &[[f64; 3]; 3]) -> [[f64; 4]; 4] {
     let sxx = covariance[0][0];
     let sxy = covariance[0][1];
     let sxz = covariance[0][2];
@@ -884,35 +1121,206 @@ pub fn aligned_rmsd(left: &Frame, right: &Frame) -> f64 {
     let szx = covariance[2][0];
     let szy = covariance[2][1];
     let szz = covariance[2][2];
-    let key_matrix = [
+    [
         [sxx + syy + szz, syz - szy, szx - sxz, sxy - syx],
         [syz - szy, sxx - syy - szz, sxy + syx, szx + sxz],
         [szx - sxz, sxy + syx, -sxx + syy - szz, syz + szy],
         [sxy - syx, szx + sxz, syz + szy, -sxx - syy + szz],
-    ];
-    let lambda = largest_symmetric_eigenvalue_4(key_matrix);
-    let mean_square = (norm_sum - 2.0 * lambda).max(0.0) / left.atoms.len() as f64;
-    mean_square.sqrt()
+    ]
 }
 
-fn aligned_rmsd_for_atoms(left: &Frame, right: &Frame, indices: &[usize]) -> f64 {
-    let mut left_subset = left.clone();
-    let mut right_subset = right.clone();
-    left_subset.atoms = indices
-        .iter()
-        .map(|&index| left.atoms[index].clone())
-        .collect();
-    right_subset.atoms = indices
-        .iter()
-        .map(|&index| right.atoms[index].clone())
-        .collect();
-    aligned_rmsd(&left_subset, &right_subset)
+/// Best-fit RMSD with atoms matched strictly by index. Use this to measure how
+/// one labelled structure moved. Use `GeometryComparison` to ask whether two
+/// structures are the same conformer.
+pub fn aligned_rmsd(left: &Frame, right: &Frame) -> f64 {
+    if !same_ordered_elements(left, right) {
+        return f64::INFINITY;
+    }
+    let left_points = frame_points(left);
+    let classes = AtomClasses::singletons(left_points.len());
+    permutation_rmsd(&left_points, &frame_points(right), &classes, 0.0)
 }
 
-fn comparison_rmsd(left: &Frame, right: &Frame, subrmsd_atoms: Option<&[usize]>) -> f64 {
-    subrmsd_atoms
-        .map(|indices| aligned_rmsd_for_atoms(left, right, indices))
-        .unwrap_or_else(|| aligned_rmsd(left, right))
+fn mirrored_frame(frame: &Frame) -> Frame {
+    let mut mirrored = frame.clone();
+    for atom in &mut mirrored.atoms {
+        atom.x = -atom.x;
+    }
+    mirrored
+}
+
+// Everything one ensemble needs to compare two structures. Atom classes are
+// perceived once, from the lowest-energy retained frame, and applied to every
+// pair. That assumes one molecule with consistent atom numbering, so a frame
+// with a different element sequence falls back to index matching rather than
+// borrowing classes that do not describe it.
+struct GeometryComparison<'a> {
+    subset: Option<&'a [usize]>,
+    reference_symbols: Vec<String>,
+    classes: AtomClasses,
+    memo: Option<RefCell<HashMap<RmsdPair, KnownRmsd>>>,
+}
+
+// One structure pair, identified by frame address, and whether the second frame
+// was mirrored. Only a sweep keeps a memo, and the prepared frames it compares
+// do not move while it runs, so an address names a frame for the memo's lifetime.
+type RmsdPair = (usize, usize, bool);
+
+fn rmsd_pair(left: &Frame, right: &Frame, mirrored: bool) -> RmsdPair {
+    (
+        std::ptr::from_ref(left) as usize,
+        std::ptr::from_ref(right) as usize,
+        mirrored,
+    )
+}
+
+// What an earlier rotation search proved. A search asked to stop below a limit
+// either stops on a value under it, which is only an upper bound on the minimum,
+// or runs to the end, which gives the minimum. Both answer later questions:
+// `Exact` always, and `Below` for any limit above its value. A sweep visits RMSD
+// thresholds in rising order, so each pair is searched about once however many
+// grid points ask about it, and every answer matches a fresh search.
+#[derive(Clone, Copy)]
+enum KnownRmsd {
+    Exact(f64),
+    Below(f64),
+}
+
+impl<'a> GeometryComparison<'a> {
+    fn new(reference: &Frame, subset: Option<&'a [usize]>, bond_scale: f64) -> Self {
+        let graph = topology_signature(reference, bond_scale);
+        let classes = AtomClasses::from_bond_graph(&graph.symbols, &graph.bonds);
+        let classes = match subset {
+            Some(indices) => classes.restricted_to(indices),
+            None => classes,
+        };
+        Self {
+            subset,
+            reference_symbols: graph.symbols,
+            classes,
+            memo: None,
+        }
+    }
+
+    // Keep rotation-search results for repeated questions about the same pairs.
+    fn remembering(mut self) -> Self {
+        self.memo = Some(RefCell::new(HashMap::new()));
+        self
+    }
+
+    fn remembered(&self, pair: RmsdPair, stop_below: f64, search: impl FnOnce() -> f64) -> f64 {
+        let Some(memo) = &self.memo else {
+            return search();
+        };
+        match memo.borrow().get(&pair).copied() {
+            Some(KnownRmsd::Exact(value)) => return value,
+            Some(KnownRmsd::Below(value)) if value < stop_below => return value,
+            _ => {}
+        }
+        let value = search();
+        let known = if value < stop_below {
+            KnownRmsd::Below(value)
+        } else {
+            KnownRmsd::Exact(value)
+        };
+        memo.borrow_mut().insert(pair, known);
+        value
+    }
+
+    fn atom_count(&self, frame: &Frame) -> usize {
+        self.subset
+            .map(<[usize]>::len)
+            .unwrap_or_else(|| frame.atoms.len())
+    }
+
+    fn points(&self, frame: &Frame) -> Vec<[f64; 3]> {
+        match self.subset {
+            Some(indices) => indices
+                .iter()
+                .map(|&index| {
+                    let atom = &frame.atoms[index];
+                    [atom.x, atom.y, atom.z]
+                })
+                .collect(),
+            None => frame_points(frame),
+        }
+    }
+
+    fn compared_elements_match(&self, left: &Frame, right: &Frame) -> bool {
+        match self.subset {
+            Some(indices) => indices.iter().all(|&index| {
+                normalized_symbol(&left.atoms[index].symbol)
+                    == normalized_symbol(&right.atoms[index].symbol)
+            }),
+            None => same_ordered_elements(left, right),
+        }
+    }
+
+    fn matches_perceived_molecule(&self, frame: &Frame) -> bool {
+        frame.atoms.len() == self.reference_symbols.len()
+            && frame
+                .atoms
+                .iter()
+                .zip(self.reference_symbols.iter())
+                .all(|(atom, symbol)| normalized_symbol(&atom.symbol) == *symbol)
+    }
+
+    // Proper rotations only, so mirror images count as different structures.
+    fn rmsd(&self, left: &Frame, right: &Frame, stop_below: f64) -> f64 {
+        self.remembered(rmsd_pair(left, right, false), stop_below, || {
+            self.search_rmsd(left, right, stop_below)
+        })
+    }
+
+    fn search_rmsd(&self, left: &Frame, right: &Frame, stop_below: f64) -> f64 {
+        self.superposition(left, right, stop_below)
+            .map(|fit| fit.rmsd)
+            .unwrap_or(f64::INFINITY)
+    }
+
+    // The fit is taken over the compared atoms only. Applied to a whole frame it
+    // keeps the selected region overlaid, which is what `--subrmsd-atoms` asks
+    // the comparison to care about. `None` means the atoms do not correspond.
+    fn superposition(&self, left: &Frame, right: &Frame, stop_below: f64) -> Option<Superposition> {
+        if !self.compared_elements_match(left, right) {
+            return None;
+        }
+        let left_points = self.points(left);
+        let right_points = self.points(right);
+        Some(if self.matches_perceived_molecule(left) {
+            permutation_superposition(&left_points, &right_points, &self.classes, stop_below)
+        } else {
+            let classes = AtomClasses::singletons(left_points.len());
+            permutation_superposition(&left_points, &right_points, &classes, stop_below)
+        })
+    }
+
+    // CREGEN's comparison: a structure also matches the mirror image of the
+    // other one. See the `enantio` branch of `cregen_CRE` in CREST.
+    fn rmsd_or_mirror(&self, left: &Frame, right: &Frame, stop_below: f64) -> f64 {
+        let proper = self.rmsd(left, right, stop_below);
+        if proper < stop_below {
+            return proper;
+        }
+        proper.min(
+            self.remembered(rmsd_pair(left, right, true), stop_below, || {
+                self.search_rmsd(left, &mirrored_frame(right), stop_below)
+            }),
+        )
+    }
+
+    fn duplicate_rmsd(
+        &self,
+        mode: IsostatMode,
+        left: &Frame,
+        right: &Frame,
+        stop_below: f64,
+    ) -> f64 {
+        match mode {
+            IsostatMode::Fast => self.rmsd(left, right, stop_below),
+            IsostatMode::Cregen => self.rmsd_or_mirror(left, right, stop_below),
+        }
+    }
 }
 
 fn validate_subrmsd_atoms(frames: &[Frame], atoms: Option<&[usize]>) -> Result<Option<Vec<usize>>> {
@@ -1073,10 +1481,11 @@ fn compute_pca_analysis(
                 "PCA atom selection produced inconsistent feature lengths",
             ));
         }
-        features.push(distance_fingerprint_for_atoms(
-            &cluster.representative,
-            &current_indices,
-        ));
+        features.push(
+            distance_fingerprint_for_atoms(&cluster.representative, &current_indices)
+                .values()
+                .to_vec(),
+        );
     }
 
     let (component_count, explained_variance, coordinates) =
@@ -1430,13 +1839,14 @@ fn compute_dihedral_pca_analysis(
         })
         .collect::<Vec<_>>();
 
+    // Group in the full sin/cos space, not in the reported components. The
+    // component cap controls what is printed, and a low cap would otherwise
+    // project independent rotors onto each other and merge distinct torsional
+    // families. PCA is a rotation of this space, so nothing is lost by skipping
+    // it here.
     let mut kmeans_iterations = 0usize;
     if let Some(k) = kmeans_k {
-        let points = coordinates
-            .iter()
-            .map(|coordinate| coordinate.values.clone())
-            .collect::<Vec<_>>();
-        let (labels, iterations) = kmeans_labels(&points, k)?;
+        let (labels, iterations) = kmeans_labels(&features, k)?;
         for (coordinate, label) in coordinates.iter_mut().zip(labels) {
             coordinate.kmeans_cluster = Some(label);
         }
@@ -1455,17 +1865,30 @@ fn compute_dihedral_pca_analysis(
     })
 }
 
-fn require_energies(frames: &[Frame]) -> Result<()> {
+// This is the usual first error on a file from another program, so it shows what
+// was searched for and what the comment line actually held.
+fn require_energies(frames: &[Frame], options: &IsostatOptions) -> Result<()> {
     let missing = frames
         .iter()
         .filter(|frame| frame.energy_hartree.is_none())
-        .map(|frame| frame.source_index.to_string())
-        .take(8)
         .collect::<Vec<_>>();
-    if !missing.is_empty() {
+    if let Some(first) = missing.first() {
+        let listed = missing
+            .iter()
+            .take(8)
+            .map(|frame| frame.source_index.to_string())
+            .collect::<Vec<_>>();
+        let keys = options
+            .energy_keys
+            .as_ref()
+            .map(|keys| keys.join(","))
+            .unwrap_or_else(|| DEFAULT_ENERGY_KEYS.join(","));
         return Err(SayukiError::new(format!(
-            "isostat requires energies in all frames; missing frame(s): {}",
-            missing.join(", ")
+            "isostat requires energies in all frames; missing frame(s): {}. Looked for {}; frame {} comment is {:?}. Supported comments: KEY=value, 'Energy = value a.u.', 'energy: value' (xTB), a bare number (CREST), 'ORCA-job NAME E value'; use --energy-key for another label",
+            listed.join(", "),
+            keys,
+            first.source_index,
+            first.comment.chars().take(80).collect::<String>()
         )));
     }
 
@@ -1488,10 +1911,30 @@ fn require_energies(frames: &[Frame]) -> Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct TopologySignature {
     symbols: Vec<String>,
     bonds: Vec<(usize, usize)>,
+}
+
+// Default reference when the user names no structure: the bond graph most
+// frames share, with ties going to the lower-energy graph. The lowest-energy
+// frame is the wrong default because rearrangement during optimisation is what
+// this filter exists to catch, and a rearranged structure is often the lowest
+// in energy. Choosing it would keep that frame and reject the intact molecule.
+// `frames` must be sorted by energy. Returns the graph and how many frames have it.
+fn most_common_topology(frames: &[Frame], scale: f64) -> Option<(TopologySignature, usize)> {
+    let mut counts: BTreeMap<TopologySignature, (usize, usize)> = BTreeMap::new();
+    for (energy_rank, frame) in frames.iter().enumerate() {
+        counts
+            .entry(topology_signature(frame, scale))
+            .or_insert((0, energy_rank))
+            .0 += 1;
+    }
+    counts
+        .into_iter()
+        .max_by_key(|(_, (count, energy_rank))| (*count, std::cmp::Reverse(*energy_rank)))
+        .map(|(signature, (count, _))| (signature, count))
 }
 
 fn normalized_symbol(symbol: &str) -> String {
@@ -1625,11 +2068,29 @@ fn topology_signature(frame: &Frame, scale: f64) -> TopologySignature {
     TopologySignature { symbols, bonds }
 }
 
-pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<IsostatResult> {
+// Frames that reach duplicate detection, with every per-frame quantity the
+// comparison needs and the thresholds resolved from the data. Nothing here
+// depends on the duplicate thresholds being tried, which is what lets a sweep
+// prepare once and then run the decision loop for each grid point.
+struct PreparedEnsemble {
+    frames: Vec<Frame>,
+    fingerprints: Vec<DistanceFingerprint>,
+    rotational: Vec<[f64; 3]>,
+    energy_threshold: f64,
+    rmsd_threshold: Option<f64>,
+    rotational_threshold: Option<f64>,
+    temperature: f64,
+    subrmsd_atoms: Option<Vec<usize>>,
+    topology_reference_label: Option<String>,
+    topology_filtered_count: usize,
+    energy_window_filtered_count: usize,
+}
+
+fn prepare_ensemble(frames: &[Frame], options: &IsostatOptions) -> Result<PreparedEnsemble> {
     if !options.geom_threshold.is_finite() || options.geom_threshold <= 0.0 {
         return Err(SayukiError::new("geometry threshold must be positive"));
     }
-    if !options.energy_threshold_kcal.is_finite() || options.energy_threshold_kcal <= 0.0 {
+    if matches!(options.energy_threshold_kcal, Some(value) if !value.is_finite() || value <= 0.0) {
         return Err(SayukiError::new("energy threshold must be positive"));
     }
     if matches!(options.energy_window_kcal, Some(value) if !value.is_finite() || value < 0.0) {
@@ -1647,7 +2108,12 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
             "Boltzmann threshold must be between 0 and 1",
         ));
     }
-    if !options.temperature.is_finite() || options.temperature <= 0.0 {
+    if matches!(options.cumulative_population, Some(value) if !(value > 0.0 && value <= 1.0)) {
+        return Err(SayukiError::new(
+            "cumulative population must be above 0 and at most 1",
+        ));
+    }
+    if matches!(options.temperature, Some(value) if !value.is_finite() || value <= 0.0) {
         return Err(SayukiError::new("temperature must be positive"));
     }
     if matches!(options.top, Some(0)) {
@@ -1665,7 +2131,17 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         ));
     }
 
-    require_energies(frames)?;
+    if frames.is_empty() {
+        return Err(SayukiError::new("isostat input has no frames"));
+    }
+    require_energies(frames, options)?;
+    let energy_kind = ensemble_energy_kind(frames)?;
+    let temperature = resolve_temperature(frames, options, energy_kind)?;
+    let energy_threshold = options
+        .energy_threshold_kcal
+        .unwrap_or_else(|| default_energy_threshold(options.mode, energy_kind));
+    let rmsd_threshold = options.planned_rmsd_threshold();
+    let rotational_threshold = options.planned_rotational_threshold();
     for frame in frames {
         validate_finite_coordinates(frame)?;
     }
@@ -1683,10 +2159,6 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
             .unwrap_or(Ordering::Equal)
     });
 
-    let min_energy = ordered
-        .first()
-        .and_then(|frame| frame.energy_hartree)
-        .unwrap_or(f64::INFINITY);
     let (reference_topology, topology_reference_label) = match options.topology_mode {
         TopologyMode::Off => (None, None),
         TopologyMode::Filter => {
@@ -1696,19 +2168,42 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
                     options.topology_reference_label.clone(),
                 )
             } else {
-                (
-                    ordered
-                        .first()
-                        .map(|frame| topology_signature(frame, options.topology_scale)),
-                    Some("minimum-energy input frame".to_string()),
-                )
+                let frame_count = ordered.len();
+                let common = most_common_topology(&ordered, options.topology_scale);
+                let label = common.as_ref().map(|(_, count)| {
+                    format!(
+                        "most common bond graph ({} of {} frames)",
+                        count, frame_count
+                    )
+                });
+                (common.map(|(signature, _)| signature), label)
             }
         }
     };
-    let mut selected = Vec::with_capacity(ordered.len());
-    let mut energy_window_filtered_count = 0usize;
+
+    // Topology runs before the energy window, as in CREGEN. A rearranged or
+    // dissociated structure can lie far below the real conformers, and the
+    // window must be measured from a structure that is actually kept. Reversing
+    // these two steps removes every valid conformer as "too high in energy".
     let mut topology_filtered_count = 0usize;
+    let mut intact = Vec::with_capacity(ordered.len());
     for frame in ordered {
+        if let Some(reference) = &reference_topology {
+            if topology_signature(&frame, options.topology_scale) != *reference {
+                topology_filtered_count += 1;
+                continue;
+            }
+        }
+        intact.push(frame);
+    }
+
+    let min_energy = intact
+        .first()
+        .and_then(|frame| frame.energy_hartree)
+        .unwrap_or(f64::INFINITY);
+    let mut energy_window_filtered_count = 0usize;
+    let mut selected = Vec::with_capacity(intact.len());
+    for frame in intact {
         if let Some(window) = options.energy_window_kcal {
             let delta_e = (frame.energy_hartree.unwrap() - min_energy) * HARTREE_TO_KCAL_MOL;
             if delta_e > window {
@@ -1716,105 +2211,222 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
                 continue;
             }
         }
-        if let Some(reference) = &reference_topology {
-            let current = topology_signature(&frame, options.topology_scale);
-            if current != *reference {
-                topology_filtered_count += 1;
-                continue;
-            }
-        }
         selected.push(frame);
     }
+    // An empty cluster file looks like a finished stage to everything downstream.
+    if selected.is_empty() {
+        return Err(SayukiError::new(format!(
+            "all {} input frame(s) were filtered out (topology: {}, energy window: {}); check the topology reference and scale",
+            frames.len(),
+            topology_filtered_count,
+            energy_window_filtered_count
+        )));
+    }
 
-    let mut clusters: Vec<Cluster> = Vec::new();
-    for frame in selected {
-        let fp = comparison_fingerprint(&frame, subrmsd_atoms.as_deref());
-        let rot = options
-            .rotational_threshold
-            .map(|_| rotational_constants(&frame));
-        let mut matched = None;
+    let fingerprints = selected
+        .iter()
+        .map(|frame| comparison_fingerprint(frame, subrmsd_atoms.as_deref()))
+        .collect();
+    let rotational = selected
+        .iter()
+        .map(|frame| comparison_rotational_constants(frame, subrmsd_atoms.as_deref()))
+        .collect();
+    Ok(PreparedEnsemble {
+        frames: selected,
+        fingerprints,
+        rotational,
+        energy_threshold,
+        rmsd_threshold,
+        rotational_threshold,
+        temperature,
+        subrmsd_atoms,
+        topology_reference_label,
+        topology_filtered_count,
+        energy_window_filtered_count,
+    })
+}
 
-        for (idx, cluster) in clusters.iter().enumerate() {
-            let delta_e = (frame.energy_hartree.unwrap()
-                - cluster.representative.energy_hartree.unwrap())
-            .abs()
-                * HARTREE_TO_KCAL_MOL;
-            if delta_e >= options.energy_threshold_kcal {
-                continue;
-            }
-            let delta_g = fingerprint_diff(&fp, &cluster.fingerprint);
-            if delta_g >= options.geom_threshold {
-                continue;
-            }
-            if let Some(threshold) = options.rmsd_threshold_angstrom {
-                let rmsd =
-                    comparison_rmsd(&frame, &cluster.representative, subrmsd_atoms.as_deref());
-                if rmsd >= threshold {
-                    continue;
-                }
-            }
-            if let Some(threshold) = options.rotational_threshold {
-                let delta_rot = rotational_constants_diff_values(
-                    rot.as_ref().expect("rotational constants computed"),
-                    &cluster.rotational_constants,
-                );
-                if delta_rot >= threshold {
-                    continue;
-                }
-            }
-            matched = Some(idx);
-            break;
-        }
+// One structure as the duplicate test sees it.
+struct ComparedStructure<'a> {
+    frame: &'a Frame,
+    fingerprint: &'a DistanceFingerprint,
+    rotational: &'a [f64; 3],
+}
 
-        if let Some(idx) = matched {
-            clusters[idx].members.push(frame);
-        } else {
-            clusters.push(Cluster::new(frame, fp));
+impl PreparedEnsemble {
+    fn compared(&self, index: usize) -> ComparedStructure<'_> {
+        ComparedStructure {
+            frame: &self.frames[index],
+            fingerprint: &self.fingerprints[index],
+            rotational: &self.rotational[index],
         }
     }
 
-    let (stats, population_filtered_count) = if options.boltzmann_threshold.is_some() {
-        let mut stats = compute_stats(
-            &clusters,
-            options.temperature,
-            options.rmsd_threshold_angstrom.is_some(),
-            options.rotational_threshold.is_some(),
-            subrmsd_atoms.as_deref(),
-        );
-        let filtered =
-            filter_by_boltzmann_threshold(&mut clusters, &mut stats, options.boltzmann_threshold);
-        if clusters.is_empty() && filtered > 0 {
-            return Err(SayukiError::new(
-                "Boltzmann threshold filtered out all clusters",
-            ));
+    fn comparison(&self, bond_scale: f64) -> GeometryComparison<'_> {
+        GeometryComparison::new(&self.frames[0], self.subrmsd_atoms.as_deref(), bond_scale)
+    }
+}
+
+// Leader clustering over energy-sorted frames: each frame joins the first
+// representative it duplicates or starts a new cluster. Comparing against
+// representatives only prevents chains of near matches from drifting, and
+// sorting makes every representative the lowest-energy member of its cluster.
+//
+// Returns frame indices per cluster with the representative first. This loop is
+// the only place duplicates are decided: `cluster_frames` and the threshold
+// sweep both come through here, so a sweep cannot disagree with a real run.
+fn leader_clusters(
+    ensemble: &PreparedEnsemble,
+    comparison: &GeometryComparison,
+    mode: IsostatMode,
+    energy_threshold: f64,
+    thresholds: &DuplicateThresholds,
+) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    // Leaders are created in energy order, so those within the energy threshold
+    // of a frame form one run at the end of this list. Bisecting to its start
+    // skips every leader the energy test would reject, without visiting them.
+    let mut leader_energies: Vec<f64> = Vec::new();
+    for index in 0..ensemble.frames.len() {
+        let candidate = ensemble.compared(index);
+        let energy = candidate.frame.energy_hartree.unwrap();
+        let first = leader_energies
+            .partition_point(|leader| (energy - leader) * HARTREE_TO_KCAL_MOL >= energy_threshold);
+        let matched = groups[first..].iter().position(|group| {
+            let leader = ensemble.compared(group[0]);
+            is_duplicate(mode, thresholds, comparison, &candidate, &leader)
+        });
+        match matched {
+            Some(position) => groups[first + position].push(index),
+            None => {
+                groups.push(vec![index]);
+                leader_energies.push(energy);
+            }
         }
-        if let Some(top) = options.top {
-            clusters.truncate(top);
-            stats.truncate(top);
-        }
-        refresh_pairwise_stats(
-            &clusters,
-            &mut stats,
-            options.rmsd_threshold_angstrom.is_some(),
-            options.rotational_threshold.is_some(),
-            subrmsd_atoms.as_deref(),
-        );
-        (stats, filtered)
-    } else {
-        if let Some(top) = options.top {
-            clusters.truncate(top);
-        }
-        (
-            compute_stats(
-                &clusters,
-                options.temperature,
-                options.rmsd_threshold_angstrom.is_some(),
-                options.rotational_threshold.is_some(),
-                subrmsd_atoms.as_deref(),
-            ),
-            0,
+    }
+    groups
+}
+
+pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<IsostatResult> {
+    let ensemble = prepare_ensemble(frames, options)?;
+    let groups = {
+        let comparison = ensemble.comparison(options.topology_scale);
+        let thresholds = DuplicateThresholds {
+            geometry: options.geom_threshold,
+            rmsd: ensemble.rmsd_threshold,
+            rotational: ensemble.rotational_threshold,
+        };
+        leader_clusters(
+            &ensemble,
+            &comparison,
+            options.mode,
+            ensemble.energy_threshold,
+            &thresholds,
         )
     };
+    let PreparedEnsemble {
+        frames: selected,
+        fingerprints,
+        rotational,
+        energy_threshold,
+        rmsd_threshold,
+        rotational_threshold,
+        temperature,
+        subrmsd_atoms,
+        topology_reference_label,
+        topology_filtered_count,
+        energy_window_filtered_count,
+    } = ensemble;
+
+    let comparison = GeometryComparison::new(
+        &selected[0],
+        subrmsd_atoms.as_deref(),
+        options.topology_scale,
+    );
+    // Frames move into their clusters, so a large ensemble is never held twice.
+    let mut slots = selected.into_iter().map(Some).collect::<Vec<_>>();
+    let clusters = groups
+        .iter()
+        .map(|group| {
+            let mut members = group
+                .iter()
+                .map(|&index| slots[index].take().expect("a frame joins one cluster"));
+            let representative = members.next().expect("every group holds its leader");
+            let mut cluster = Cluster::new(
+                representative,
+                fingerprints[group[0]].clone(),
+                rotational[group[0]],
+            );
+            cluster.members.extend(members);
+            cluster
+        })
+        .collect::<Vec<_>>();
+
+    // A mirror test on a subset has no physical meaning: the unselected atoms
+    // are usually what breaks the symmetry, such as a surface or a constraint.
+    let mirror_degeneracy = options.mirror_degeneracy && subrmsd_atoms.is_none();
+    let degeneracies = if mirror_degeneracy {
+        mirror_degeneracies(
+            &clusters,
+            &comparison,
+            energy_threshold,
+            rmsd_threshold.unwrap_or(CREGEN_RMSD_THRESHOLD_ANGSTROM),
+        )
+    } else {
+        vec![1; clusters.len()]
+    };
+
+    // Weights are computed once, over every cluster that survived the energy
+    // and topology filters, and are never renormalised. A kept cluster reports
+    // the same population whichever option removed its neighbours, so
+    // `--top` and the population filters stay comparable, and the shortfall
+    // from 1 stays visible as `retained_population`.
+    let weights = boltzmann_weights(&clusters, &degeneracies, temperature);
+    let reference_energy = clusters[0].representative.energy_hartree.unwrap();
+    let keep = population_keep_mask(
+        &weights,
+        options.boltzmann_threshold,
+        options.cumulative_population,
+    );
+    let population_filtered_count = keep.iter().filter(|kept| !**kept).count();
+    if population_filtered_count == clusters.len() {
+        return Err(SayukiError::new(
+            "Boltzmann threshold filtered out all clusters; a per-conformer cutoff fails on flexible molecules, use --cumulative-population instead",
+        ));
+    }
+
+    let mut retained = clusters
+        .into_iter()
+        .zip(weights)
+        .zip(degeneracies)
+        .zip(keep)
+        .filter(|(_, kept)| *kept)
+        .map(|(((cluster, weight), degeneracy), _)| (cluster, weight, degeneracy))
+        .collect::<Vec<_>>();
+    if let Some(top) = options.top {
+        retained.truncate(top);
+    }
+    let retained_population = retained.iter().map(|(_, weight, _)| weight).sum::<f64>();
+    let (clusters, weights, degeneracies) = retained.into_iter().fold(
+        (Vec::new(), Vec::new(), Vec::new()),
+        |(mut clusters, mut weights, mut degeneracies), (cluster, weight, degeneracy)| {
+            clusters.push(cluster);
+            weights.push(weight);
+            degeneracies.push(degeneracy);
+            (clusters, weights, degeneracies)
+        },
+    );
+
+    let stats = cluster_statistics(
+        &clusters,
+        &weights,
+        &degeneracies,
+        reference_energy,
+        &comparison,
+        options.mode,
+        rmsd_threshold.is_some(),
+        rotational_threshold.is_some(),
+    );
 
     let pca = if options.pca {
         Some(compute_pca_analysis(
@@ -1850,12 +2462,15 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         topology_filtered_count,
         population_filtered_count,
         geom_threshold: options.geom_threshold,
-        energy_threshold_kcal: options.energy_threshold_kcal,
+        energy_threshold_kcal: energy_threshold,
         energy_window_kcal: options.energy_window_kcal,
-        rmsd_threshold_angstrom: options.rmsd_threshold_angstrom,
-        rotational_threshold: options.rotational_threshold,
+        rmsd_threshold_angstrom: rmsd_threshold,
+        rotational_threshold,
         boltzmann_threshold: options.boltzmann_threshold,
-        temperature: options.temperature,
+        cumulative_population: options.cumulative_population,
+        retained_population,
+        mirror_degeneracy,
+        temperature,
         topology_mode: options.topology_mode,
         topology_scale: options.topology_scale,
         topology_reference_label,
@@ -1863,148 +2478,370 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         pca,
         dihedral_pca,
         provenance,
+        input_energy_unit: options.energy_unit,
     })
 }
 
-pub fn compute_stats(
-    clusters: &[Cluster],
-    temperature: f64,
-    include_rmsd: bool,
-    include_rot: bool,
-    subrmsd_atoms: Option<&[usize]>,
-) -> Vec<ClusterStats> {
-    if clusters.is_empty() {
-        return Vec::new();
+// One ensemble must hold one kind of energy. The default key list resolves per
+// frame, so a file where only some frames carry `G` would otherwise rank free
+// energies against electronic energies. Unlabeled values count as electronic
+// because `parse_comment` only accepts them for electronic selections.
+fn ensemble_energy_kind(frames: &[Frame]) -> Result<EnergyKind> {
+    let mut counts: BTreeMap<EnergyKind, usize> = BTreeMap::new();
+    for frame in frames {
+        let kind = frame
+            .energy_key
+            .as_deref()
+            .map(energy_kind)
+            .unwrap_or(EnergyKind::Electronic);
+        *counts.entry(kind).or_insert(0) += 1;
     }
+    if counts.len() > 1 {
+        let summary = counts
+            .iter()
+            .map(|(kind, count)| format!("{}={}", kind.as_str(), count))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(SayukiError::new(format!(
+            "isostat cannot rank different energy kinds in one ensemble ({}); select one with --energy-key",
+            summary
+        )));
+    }
+    Ok(counts.into_keys().next().unwrap_or(EnergyKind::Electronic))
+}
+
+// A free energy is only defined at its own temperature, and Boltzmann weights
+// must use that same temperature. A recorded `T` is adopted when the user gave
+// none, and a conflicting explicit value is an error. Electronic energies carry
+// no temperature, so they keep the requested value.
+fn resolve_temperature(
+    frames: &[Frame],
+    options: &IsostatOptions,
+    kind: EnergyKind,
+) -> Result<f64> {
+    if kind != EnergyKind::Free {
+        return Ok(options.temperature.unwrap_or(DEFAULT_TEMPERATURE_K));
+    }
+    let mut recorded: Option<f64> = None;
+    for frame in frames {
+        let Some(value) = frame
+            .metadata
+            .get("T")
+            .and_then(|value| parse_float(value).ok())
+        else {
+            continue;
+        };
+        match recorded {
+            Some(first) if (first - value).abs() > TEMPERATURE_MATCH_TOLERANCE_K => {
+                return Err(SayukiError::new(format!(
+                    "free energies in one ensemble were computed at different temperatures ({} K and {} K)",
+                    first, value
+                )));
+            }
+            Some(_) => {}
+            None => recorded = Some(value),
+        }
+    }
+    match (options.temperature, recorded) {
+        (Some(requested), Some(thermo))
+            if (requested - thermo).abs() > TEMPERATURE_MATCH_TOLERANCE_K =>
+        {
+            Err(SayukiError::new(format!(
+                "free energies were computed at {} K but the Boltzmann temperature is {} K; use the same temperature for both",
+                thermo, requested
+            )))
+        }
+        (Some(requested), _) => Ok(requested),
+        (None, Some(thermo)) => Ok(thermo),
+        (None, None) => Ok(DEFAULT_TEMPERATURE_K),
+    }
+}
+
+struct DuplicateThresholds {
+    geometry: f64,
+    rmsd: Option<f64>,
+    rotational: Option<f64>,
+}
+
+// Decide whether `frame` repeats `cluster`, assuming the energies already match.
+//
+// `fast` requires every enabled test. The fingerprint is the gate and RMSD and
+// rotational constants can only tighten it, which suits large post-optimisation
+// ensembles where the cheap test does most of the work.
+//
+// `cregen` follows `cregen_CRE` in CREST: a small RMSD alone proves a duplicate,
+// and an RMSD up to twice that value counts if the rotational constants also
+// agree within half their threshold. CREGEN scales that threshold with rotational
+// anisotropy; this uses the plain relative difference. The comparison accepts
+// the mirror image, also as CREGEN does, and `--geom-thresh` does not apply. The
+// fingerprint only serves as a lower bound that skips hopeless pairs.
+fn is_duplicate(
+    mode: IsostatMode,
+    thresholds: &DuplicateThresholds,
+    comparison: &GeometryComparison,
+    candidate: &ComparedStructure,
+    leader: &ComparedStructure,
+) -> bool {
+    let frame = candidate.frame;
+    let rotational_gap =
+        || rotational_constants_diff_values(candidate.rotational, leader.rotational);
+    match mode {
+        IsostatMode::Fast => {
+            if !fingerprints_within(
+                candidate.fingerprint,
+                leader.fingerprint,
+                thresholds.geometry,
+            ) {
+                return false;
+            }
+            if let Some(limit) = thresholds.rmsd {
+                if comparison.rmsd(frame, leader.frame, limit) >= limit {
+                    return false;
+                }
+            }
+            !matches!(thresholds.rotational, Some(limit) if rotational_gap() >= limit)
+        }
+        IsostatMode::Cregen => {
+            let rmsd_limit = thresholds.rmsd.unwrap_or(CREGEN_RMSD_THRESHOLD_ANGSTROM);
+            let rotational_limit = thresholds.rotational.unwrap_or(CREGEN_ROTATIONAL_THRESHOLD);
+            if rmsd_bound_reaches(
+                candidate.fingerprint,
+                leader.fingerprint,
+                comparison.atom_count(frame),
+                2.0 * rmsd_limit,
+            ) {
+                return false;
+            }
+            let rmsd = comparison.rmsd_or_mirror(frame, leader.frame, rmsd_limit);
+            rmsd < rmsd_limit
+                || (rmsd < 2.0 * rmsd_limit && rotational_gap() < 0.5 * rotational_limit)
+        }
+    }
+}
+
+// Mirror degeneracy of each cluster, used as a statistical weight.
+//
+// A conformer that cannot be superimposed on its own mirror image exists as two
+// distinct wells of equal energy, while a conformer with a mirror plane or
+// inversion centre is one well. Gauche butane is the textbook case: one anti
+// well and two gauche wells. Counting each cluster once understates chiral
+// conformers whenever the two kinds coexist.
+//
+// The count must not depend on sampling, so a chiral cluster gets 2 only if its
+// partner is not already a cluster of its own. That covers `fast` mode without
+// RMSD, where the fingerprint merges partners, and a search that found one
+// enantiomeric form only. When both are clusters, each keeps 1.
+//
+// An enantiopure chiral molecule gets 2 everywhere. That is a common factor and
+// cancels in the weights, so stereocentres need no special handling.
+//
+// Permutational rotamers are not counted here: exchanging equivalent atoms does
+// not give a new physical state, and that factor belongs to the symmetry number
+// in the rotational partition function, handled by the thermochemistry stage.
+fn mirror_degeneracies(
+    clusters: &[Cluster],
+    comparison: &GeometryComparison,
+    energy_threshold: f64,
+    tolerance: f64,
+) -> Vec<usize> {
+    clusters
+        .iter()
+        .enumerate()
+        .map(|(idx, cluster)| {
+            let mirrored = mirrored_frame(&cluster.representative);
+            if comparison.rmsd(&cluster.representative, &mirrored, tolerance) < tolerance {
+                return 1;
+            }
+            let atom_count = comparison.atom_count(&cluster.representative);
+            let energy = cluster.representative.energy_hartree.unwrap();
+            let partner_is_a_cluster = clusters.iter().enumerate().any(|(other_idx, other)| {
+                if other_idx == idx {
+                    return false;
+                }
+                let delta_e = (other.representative.energy_hartree.unwrap() - energy).abs()
+                    * HARTREE_TO_KCAL_MOL;
+                delta_e < energy_threshold
+                    && fingerprint_gap(&cluster.fingerprint, &other.fingerprint)
+                        .rmsd_lower_bound(atom_count)
+                        < tolerance
+                    && comparison.rmsd(&mirrored, &other.representative, tolerance) < tolerance
+            });
+            if partner_is_a_cluster {
+                1
+            } else {
+                2
+            }
+        })
+        .collect()
+}
+
+fn boltzmann_weights(clusters: &[Cluster], degeneracies: &[usize], temperature: f64) -> Vec<f64> {
     let min_energy = clusters
         .iter()
         .filter_map(|cluster| cluster.representative.energy_hartree)
         .fold(f64::INFINITY, f64::min);
-
-    let mut weights = Vec::with_capacity(clusters.len());
-    let mut partition = 0.0;
-    for cluster in clusters {
-        let delta_e = cluster.representative.energy_hartree.unwrap() - min_energy;
-        let weight = (-delta_e / (KB_HARTREE_PER_K * temperature)).exp();
-        partition += weight;
-        weights.push(weight);
-    }
-
-    let mut stats = Vec::with_capacity(clusters.len());
-    for (idx, cluster) in clusters.iter().enumerate() {
-        let (struct_min_angstrom, rmsd_min_angstrom, rot_min_relative) =
-            pairwise_minima(clusters, idx, include_rmsd, include_rot, subrmsd_atoms);
-        let energy = cluster.representative.energy_hartree.unwrap();
-        stats.push(ClusterStats {
-            delta_e_kcal: (energy - min_energy) * HARTREE_TO_KCAL_MOL,
-            struct_min_angstrom,
-            rmsd_min_angstrom,
-            rot_min_relative,
-            boltzmann_weight: if partition > 0.0 {
-                Some(weights[idx] / partition)
-            } else {
-                None
-            },
-        });
-    }
-    stats
+    let raw = clusters
+        .iter()
+        .zip(degeneracies.iter())
+        .map(|(cluster, &degeneracy)| {
+            let delta_e = cluster.representative.energy_hartree.unwrap() - min_energy;
+            degeneracy as f64 * (-delta_e / (KB_HARTREE_PER_K * temperature)).exp()
+        })
+        .collect::<Vec<_>>();
+    let partition = raw.iter().sum::<f64>();
+    raw.into_iter().map(|weight| weight / partition).collect()
 }
 
+// `threshold` drops each conformer below a fixed weight. `cumulative` keeps
+// conformers in energy order until they account for that share of the
+// population. The cumulative form is the safer one to screen with: a weight
+// cutoff depends on how many conformers share the population, so it discards
+// most of a flexible molecule's ensemble and can remove every conformer.
+fn population_keep_mask(
+    weights: &[f64],
+    threshold: Option<f64>,
+    cumulative: Option<f64>,
+) -> Vec<bool> {
+    let mut covered = 0.0;
+    let mut complete = false;
+    weights
+        .iter()
+        .map(|&weight| {
+            if complete || threshold.is_some_and(|limit| weight < limit) {
+                return false;
+            }
+            covered += weight;
+            complete = cumulative.is_some_and(|target| covered >= target);
+            true
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cluster_statistics(
+    clusters: &[Cluster],
+    weights: &[f64],
+    degeneracies: &[usize],
+    reference_energy: f64,
+    comparison: &GeometryComparison,
+    mode: IsostatMode,
+    include_rmsd: bool,
+    include_rot: bool,
+) -> Vec<ClusterStats> {
+    pairwise_minima(clusters, comparison, mode, include_rmsd, include_rot)
+        .into_iter()
+        .enumerate()
+        .map(
+            |(idx, (struct_min_angstrom, rmsd_min_angstrom, rot_min_relative))| {
+                let energy = clusters[idx].representative.energy_hartree.unwrap();
+                ClusterStats {
+                    delta_e_kcal: (energy - reference_energy) * HARTREE_TO_KCAL_MOL,
+                    struct_min_angstrom,
+                    rmsd_min_angstrom,
+                    rot_min_relative,
+                    boltzmann_weight: Some(weights[idx]),
+                    mirror_degeneracy: degeneracies[idx],
+                }
+            },
+        )
+        .collect()
+}
+
+// Distance from each cluster to its nearest neighbour, for the report. These
+// numbers do not influence any decision.
+//
+// Pairs are visited by rising RMSD lower bound, and a pair is skipped once its
+// bound cannot improve either cluster. Starting from the closest pairs gives
+// tight minima early, so most rotation searches never run. A plain scan over
+// all pairs would dominate the run time on large ensembles.
 fn pairwise_minima(
     clusters: &[Cluster],
-    idx: usize,
+    comparison: &GeometryComparison,
+    mode: IsostatMode,
     include_rmsd: bool,
     include_rot: bool,
-    subrmsd_atoms: Option<&[usize]>,
-) -> (f64, Option<f64>, Option<f64>) {
-    if clusters.len() <= 1 {
-        return (0.0, include_rmsd.then_some(0.0), include_rot.then_some(0.0));
+) -> Vec<(f64, Option<f64>, Option<f64>)> {
+    let count = clusters.len();
+    if count <= 1 {
+        return vec![(0.0, include_rmsd.then_some(0.0), include_rot.then_some(0.0)); count];
     }
 
-    let cluster = &clusters[idx];
-    let mut best = f64::INFINITY;
-    let mut best_rmsd = f64::INFINITY;
-    let mut best_rot = f64::INFINITY;
-    for (other_idx, other) in clusters.iter().enumerate() {
-        if idx == other_idx {
+    let mut best_gap = vec![f64::INFINITY; count];
+    let mut best_rmsd = vec![f64::INFINITY; count];
+    let mut best_rot = vec![f64::INFINITY; count];
+    let mut bounds = Vec::new();
+    for first in 0..count {
+        let atom_count = comparison.atom_count(&clusters[first].representative);
+        for second in (first + 1)..count {
+            let gap = fingerprint_gap(&clusters[first].fingerprint, &clusters[second].fingerprint);
+            best_gap[first] = best_gap[first].min(gap.largest);
+            best_gap[second] = best_gap[second].min(gap.largest);
+            if include_rmsd {
+                bounds.push((gap.rmsd_lower_bound(atom_count), first, second));
+            }
+            if include_rot {
+                let delta = rotational_constants_diff_values(
+                    &clusters[first].rotational_constants,
+                    &clusters[second].rotational_constants,
+                );
+                best_rot[first] = best_rot[first].min(delta);
+                best_rot[second] = best_rot[second].min(delta);
+            }
+        }
+    }
+
+    bounds.sort_by(|left, right| left.0.total_cmp(&right.0));
+    for (bound, first, second) in bounds {
+        if bound >= best_rmsd[first] && bound >= best_rmsd[second] {
             continue;
         }
-        best = best.min(fingerprint_diff(&cluster.fingerprint, &other.fingerprint));
-        if include_rmsd {
-            best_rmsd = best_rmsd.min(comparison_rmsd(
-                &cluster.representative,
-                &other.representative,
-                subrmsd_atoms,
-            ));
-        }
-        if include_rot {
-            best_rot = best_rot.min(rotational_constants_diff_values(
-                &cluster.rotational_constants,
-                &other.rotational_constants,
-            ));
-        }
+        let rmsd = comparison.duplicate_rmsd(
+            mode,
+            &clusters[first].representative,
+            &clusters[second].representative,
+            0.0,
+        );
+        best_rmsd[first] = best_rmsd[first].min(rmsd);
+        best_rmsd[second] = best_rmsd[second].min(rmsd);
     }
 
-    let struct_min = if best.is_infinite() { 0.0 } else { best };
-    let rmsd_min = if include_rmsd {
-        best_rmsd.is_finite().then_some(best_rmsd)
-    } else {
-        None
-    };
-    let rot_min = if include_rot {
-        best_rot.is_finite().then_some(best_rot)
-    } else {
-        None
-    };
-    (struct_min, rmsd_min, rot_min)
+    (0..count)
+        .map(|idx| {
+            (
+                if best_gap[idx].is_infinite() {
+                    0.0
+                } else {
+                    best_gap[idx]
+                },
+                include_rmsd
+                    .then_some(best_rmsd[idx])
+                    .filter(|value| value.is_finite()),
+                include_rot
+                    .then_some(best_rot[idx])
+                    .filter(|value| value.is_finite()),
+            )
+        })
+        .collect()
 }
 
-fn refresh_pairwise_stats(
-    clusters: &[Cluster],
-    stats: &mut [ClusterStats],
-    include_rmsd: bool,
-    include_rot: bool,
-    subrmsd_atoms: Option<&[usize]>,
-) {
-    for (idx, stat) in stats[..clusters.len()].iter_mut().enumerate() {
-        let (struct_min_angstrom, rmsd_min_angstrom, rot_min_relative) =
-            pairwise_minima(clusters, idx, include_rmsd, include_rot, subrmsd_atoms);
-        stat.struct_min_angstrom = struct_min_angstrom;
-        stat.rmsd_min_angstrom = rmsd_min_angstrom;
-        stat.rot_min_relative = rot_min_relative;
+// `Energy` has always meant an electronic energy in this comment, and later
+// stages read it back that way. Anything else keeps its own label so a free
+// energy stays a free energy after a round trip through cluster.xyz.
+fn energy_comment_label(frame: &Frame) -> &str {
+    match frame.energy_key.as_deref() {
+        Some(key) if energy_kind(key) != EnergyKind::Electronic => key,
+        _ => "Energy",
     }
-}
-
-fn filter_by_boltzmann_threshold(
-    clusters: &mut Vec<Cluster>,
-    stats: &mut Vec<ClusterStats>,
-    threshold: Option<f64>,
-) -> usize {
-    let Some(threshold) = threshold else {
-        return 0;
-    };
-    let before = clusters.len();
-    let mut retained_clusters = Vec::with_capacity(clusters.len());
-    let mut retained_stats = Vec::with_capacity(stats.len());
-    for (cluster, stat) in clusters.drain(..).zip(stats.drain(..)) {
-        if stat
-            .boltzmann_weight
-            .map(|weight| weight >= threshold)
-            .unwrap_or(false)
-        {
-            retained_clusters.push(cluster);
-            retained_stats.push(stat);
-        }
-    }
-    *clusters = retained_clusters;
-    *stats = retained_stats;
-    before.saturating_sub(clusters.len())
 }
 
 pub fn cluster_comment(index: usize, cluster: &Cluster, stats: &ClusterStats) -> String {
     let energy = cluster.representative.energy_hartree.unwrap();
     let mut pieces = vec![
-        format!("Energy = {:.12} a.u.", energy),
+        format!(
+            "{} = {:.12} a.u.",
+            energy_comment_label(&cluster.representative),
+            energy
+        ),
         format!("DE = {:.6} kcal/mol", stats.delta_e_kcal),
         format!("cluster = {}", index),
         format!("count = {}", cluster.count()),
@@ -2017,6 +2854,7 @@ pub fn cluster_comment(index: usize, cluster: &Cluster, stats: &ClusterStats) ->
     if let Some(delta_rot) = stats.rot_min_relative {
         pieces.push(format!("DRmin = {:.6}", delta_rot));
     }
+    pieces.push(format!("degeneracy = {}", stats.mirror_degeneracy));
     if let Some(weight) = stats.boltzmann_weight {
         pieces.push(format!("Boltzmann_w = {:.8}", weight));
     }
@@ -2058,6 +2896,12 @@ pub fn summary_table(result: &IsostatResult) -> String {
             format_list_or_na(&result.provenance.observed_energy_keys)
         ));
     }
+    if let Some(unit) = result.input_energy_unit {
+        lines.push(format!(
+            "Input unit:   {} (converted to Hartree)",
+            unit.as_str()
+        ));
+    }
     if let Some(source) = provenance_value(&result.provenance, "thermo_source") {
         let mut thermo = format!("source={}", source);
         if let Some(engine) = provenance_value(&result.provenance, "thermo_engine") {
@@ -2083,16 +2927,24 @@ pub fn summary_table(result: &IsostatResult) -> String {
         ));
     }
     lines.push(format!("Clusters:     {}", result.clusters.len()));
-    lines.push(format!(
-        "Thresholds:   geometry < {} A, energy < {} kcal/mol",
-        result.geom_threshold, result.energy_threshold_kcal
-    ));
+    // The geometry threshold plays no part in `cregen` decisions, so printing it
+    // there would suggest a control that does nothing.
+    lines.push(match result.mode {
+        IsostatMode::Fast => format!(
+            "Thresholds:   geometry < {} A, energy < {} kcal/mol",
+            result.geom_threshold, result.energy_threshold_kcal
+        ),
+        IsostatMode::Cregen => format!(
+            "Thresholds:   energy < {} kcal/mol",
+            result.energy_threshold_kcal
+        ),
+    });
     if let Some(window) = result.energy_window_kcal {
         lines.push(format!("Energy win:   <= {} kcal/mol from minimum", window));
     }
     if let Some(threshold) = result.rmsd_threshold_angstrom {
         lines.push(format!(
-            "RMSD thresh:  < {} A after optimal alignment",
+            "RMSD thresh:  < {} A after alignment and atom matching",
             threshold
         ));
     }
@@ -2170,6 +3022,16 @@ pub fn summary_table(result: &IsostatResult) -> String {
             threshold, result.population_filtered_count
         ));
     }
+    if let Some(target) = result.cumulative_population {
+        lines.push(format!(
+            "Population:   lowest clusters covering {} of the population (filtered: {})",
+            target, result.population_filtered_count
+        ));
+    }
+    lines.push(format!(
+        "Kept weight:  {:.6} at {} K",
+        result.retained_population, result.temperature
+    ));
     lines.push(String::new());
     let include_rmsd = result.rmsd_threshold_angstrom.is_some();
     let include_rot = result.rotational_threshold.is_some();
@@ -2183,7 +3045,7 @@ pub fn summary_table(result: &IsostatResult) -> String {
     if include_rot {
         header.push_str(&format!(" {:>10}", "DRmin"));
     }
-    header.push_str(&format!(" {:>12}", "Boltzmann"));
+    header.push_str(&format!(" {:>2} {:>12}", "g", "Boltzmann"));
     let pca_columns = result
         .pca
         .as_ref()
@@ -2239,7 +3101,7 @@ pub fn summary_table(result: &IsostatResult) -> String {
                 .unwrap_or_default();
             row.push_str(&format!(" {:>10}", delta_rot));
         }
-        row.push_str(&format!(" {:>12}", weight));
+        row.push_str(&format!(" {:>2} {:>12}", stats.mirror_degeneracy, weight));
         if let Some(pca) = &result.pca {
             for component_idx in 0..pca_columns {
                 let value = pca.coordinates[idx].values[component_idx];
@@ -2261,7 +3123,36 @@ pub fn summary_table(result: &IsostatResult) -> String {
         }
         lines.push(row);
     }
+    if let Some(warning) = imaginary_cluster_warning(result) {
+        lines.push(warning);
+    }
     lines.join("\n") + "\n"
+}
+
+// Last in the summary so it stays on screen, and worded per kept structure: a saddle
+// point dropped by the filters needs no attention, but one that survives may be the
+// structure the user reads off the top of this table.
+fn imaginary_cluster_warning(result: &IsostatResult) -> Option<String> {
+    let ranks = result
+        .clusters
+        .iter()
+        .enumerate()
+        .filter(|(_, cluster)| {
+            cluster
+                .representative
+                .metadata
+                .get("imag_freqs")
+                .and_then(|value| value.parse::<usize>().ok())
+                .is_some_and(|count| count > 0)
+        })
+        .map(|(index, _)| (index + 1).to_string())
+        .collect::<Vec<_>>();
+    (!ranks.is_empty()).then(|| {
+        format!(
+            "Warning: ranked structure(s) {} have imaginary frequencies. They are saddle points, not minima, so their free energies are unreliable. Reoptimize them unless a transition state is intended.",
+            ranks.join(",")
+        )
+    })
 }
 
 fn optional_f64(value: Option<f64>) -> String {
@@ -2324,6 +3215,10 @@ pub fn report_text(
         result.population_filtered_count
     ));
     lines.push(format!("clusters: {}", result.clusters.len()));
+    lines.push(format!(
+        "retained_population: {:.8}",
+        result.retained_population
+    ));
     lines.push(String::new());
     lines.push("[thresholds]".to_string());
     lines.push(format!("geometry_angstrom: {:.6}", result.geom_threshold));
@@ -2349,6 +3244,18 @@ pub fn report_text(
         optional_f64(result.boltzmann_threshold)
     ));
     lines.push(format!(
+        "cumulative_population: {}",
+        optional_f64(result.cumulative_population)
+    ));
+    lines.push(format!(
+        "mirror_degeneracy: {}",
+        if result.mirror_degeneracy {
+            "on"
+        } else {
+            "off"
+        }
+    ));
+    lines.push(format!(
         "subrmsd_atoms: {}",
         result
             .subrmsd_atoms
@@ -2371,6 +3278,13 @@ pub fn report_text(
     lines.push(format!(
         "observed_energy_keys: {}",
         format_list_or_na(&result.provenance.observed_energy_keys)
+    ));
+    lines.push(format!(
+        "assumed_energy_unit: {}",
+        result
+            .input_energy_unit
+            .unwrap_or(EnergyUnit::Hartree)
+            .as_str()
     ));
     for summary in &result.provenance.thermo_metadata {
         lines.push(format!(
@@ -2499,6 +3413,7 @@ pub fn report_text(
             "  drmin_relative: {}",
             optional_f64(stats.rot_min_relative)
         ));
+        lines.push(format!("  mirror_degeneracy: {}", stats.mirror_degeneracy));
         lines.push(format!(
             "  boltzmann_weight: {}",
             stats
@@ -2545,22 +3460,68 @@ pub fn write_report(
     Ok(())
 }
 
+/// Everything one isostat run knows before it writes a file. The frames and
+/// resolved options stay with the result because a threshold sweep has to
+/// re-enter the decision loop with exactly the ensemble this run used.
+#[derive(Clone, Debug)]
+pub struct IsostatAnalysis {
+    pub frames: Vec<Frame>,
+    pub options: IsostatOptions,
+    pub result: IsostatResult,
+}
+
+pub fn analyze_isostat(
+    input_path: impl AsRef<Path>,
+    options: &IsostatOptions,
+) -> Result<IsostatAnalysis> {
+    let frames = read_xyz_in_unit(
+        input_path,
+        options.energy_keys.as_deref(),
+        options.energy_unit.unwrap_or(EnergyUnit::Hartree),
+    )?;
+    if options.energy_unit.is_none() {
+        reject_unstated_extxyz_energies(&frames)?;
+    }
+    let options = resolve_topology_reference(options)?;
+    let result = cluster_frames(&frames, &options)?;
+    Ok(IsostatAnalysis {
+        frames,
+        options,
+        result,
+    })
+}
+
 pub fn run_isostat(
     input_path: impl AsRef<Path>,
     output_path: impl AsRef<Path>,
     options: &IsostatOptions,
 ) -> Result<IsostatResult> {
-    let frames = read_xyz(input_path, options.energy_keys.as_deref())?;
-    let options = resolve_topology_reference(options)?;
-    let result = cluster_frames(&frames, &options)?;
-    write_cluster_xyz(output_path, &result)?;
-    Ok(result)
+    let analysis = analyze_isostat(input_path, options)?;
+    write_cluster_xyz(output_path, &analysis.result)?;
+    Ok(analysis.result)
+}
+
+// Extended XYZ energies state no unit, and ASE writes them in eV while everything
+// else here defaults to Hartree. Guessing either way is unsafe: a 0.05 eV gap read
+// as Hartree becomes 31 kcal/mol and an energy window silently deletes the frame.
+// So this one format has to name its unit. `Properties=` identifies extended XYZ.
+fn reject_unstated_extxyz_energies(frames: &[Frame]) -> Result<()> {
+    let extxyz = frames
+        .iter()
+        .find(|frame| frame.energy_hartree.is_some() && frame.metadata.contains_key("Properties"));
+    match extxyz {
+        Some(frame) => Err(SayukiError::new(format!(
+            "frame {} is extended XYZ, whose energies state no unit (ASE writes eV); pass --energy-unit ev or --energy-unit hartree, or set [isostat].energy_unit",
+            frame.source_index
+        ))),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::xyz::Atom;
+    use crate::xyz::{read_xyz, Atom};
 
     fn sample_frames() -> Vec<Frame> {
         read_xyz("examples/isomers.xyz", None).unwrap()
@@ -2592,6 +3553,7 @@ mod tests {
             comment: format!("E={}", energy),
             source_index,
             energy_hartree: Some(energy),
+            energy_key: None,
             charge: None,
             multiplicity: None,
             metadata: Default::default(),
@@ -2625,6 +3587,31 @@ mod tests {
         frame
     }
 
+    // The early exits in the duplicate test must agree with the full gap at
+    // every threshold, including values exactly on the observed gaps.
+    #[test]
+    fn early_exit_verdicts_match_the_full_fingerprint_gap() {
+        let frames = sample_frames();
+        let fingerprints = frames.iter().map(distance_fingerprint).collect::<Vec<_>>();
+        let atom_count = frames[0].atoms.len();
+        for left in &fingerprints {
+            for right in &fingerprints {
+                let gap = fingerprint_gap(left, right);
+                let bound = gap.rmsd_lower_bound(atom_count);
+                for limit in [0.001, 0.01, 0.1, 0.5, 2.0, gap.largest, bound] {
+                    if limit > 0.0 {
+                        assert_eq!(fingerprints_within(left, right, limit), gap.largest < limit);
+                        assert_eq!(
+                            rmsd_bound_reaches(left, right, atom_count, limit),
+                            bound >= limit,
+                            "limit {limit}, bound {bound}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn clusters_by_energy_and_distance() {
         let result = cluster_frames(&sample_frames(), &IsostatOptions::default()).unwrap();
@@ -2638,7 +3625,7 @@ mod tests {
     #[test]
     fn respects_energy_threshold() {
         let options = IsostatOptions {
-            energy_threshold_kcal: 0.0001,
+            energy_threshold_kcal: Some(0.0001),
             ..IsostatOptions::default()
         };
         let result = cluster_frames(&sample_frames(), &options).unwrap();
@@ -2679,34 +3666,33 @@ mod tests {
         assert!(rotational_constants_diff(&left, &right) < 1e-8);
     }
 
+    // A stereocentre with four different substituents, so the point set is
+    // chiral even after atom exchange. Identical atoms would not be: their
+    // mirror image is the same structure with different labels.
+    const CHIRAL_SYMBOLS: [&str; 5] = ["C", "H", "F", "Cl", "Br"];
+    const CHIRAL_POINTS: [[f64; 3]; 5] = [
+        [0.0, 0.0, 0.0],
+        [0.63, 0.63, 0.63],
+        [-0.8, -0.8, 0.8],
+        [-1.0, 1.0, -1.0],
+        [1.1, -1.1, -1.1],
+    ];
+
     #[test]
     fn rmsd_threshold_splits_mirror_images_with_same_distance_fingerprint() {
-        let left = frame_from_points(
-            1,
-            -1.0,
-            &[
-                [0.0, 0.0, 0.0],
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                [0.0, 0.0, 1.0],
-            ],
-        );
-        let right = frame_from_points(
+        let left = frame_from_symbols_points(1, -1.0, &CHIRAL_SYMBOLS, &CHIRAL_POINTS);
+        let right = mirrored_frame(&frame_from_symbols_points(
             2,
             -0.9999,
-            &[
-                [0.0, 0.0, 0.0],
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                [0.0, 0.0, -1.0],
-            ],
-        );
+            &CHIRAL_SYMBOLS,
+            &CHIRAL_POINTS,
+        ));
 
         let without_rmsd = cluster_frames(
             &[left.clone(), right.clone()],
             &IsostatOptions {
                 geom_threshold: 0.001,
-                energy_threshold_kcal: 10.0,
+                energy_threshold_kcal: Some(10.0),
                 ..IsostatOptions::default()
             },
         )
@@ -2717,7 +3703,7 @@ mod tests {
             &[left, right],
             &IsostatOptions {
                 geom_threshold: 0.001,
-                energy_threshold_kcal: 10.0,
+                energy_threshold_kcal: Some(10.0),
                 rmsd_threshold_angstrom: Some(0.1),
                 ..IsostatOptions::default()
             },
@@ -2728,7 +3714,29 @@ mod tests {
     }
 
     #[test]
-    fn rotational_threshold_splits_same_distances_with_different_mass_layout() {
+    fn fingerprint_separates_homotops_with_identical_distances() {
+        let rhombus = [
+            [0.0, 0.0, 0.0],
+            [2.8, 0.0, 0.0],
+            [1.4, 2.42, 0.0],
+            [4.2, 2.42, 0.0],
+        ];
+        let left = frame_from_symbols_points(1, -1.0, &["Au", "Au", "Ag", "Ag"], &rhombus);
+        let right = frame_from_symbols_points(2, -1.0001, &["Au", "Ag", "Ag", "Au"], &rhombus);
+        let result = cluster_frames(&[left, right], &IsostatOptions::default()).unwrap();
+        assert_eq!(result.clusters.len(), 2);
+    }
+
+    #[test]
+    fn fingerprint_treats_different_compositions_as_different() {
+        let left = frame_from_symbols_points(1, -1.0, &["C", "H"], &[[0.0; 3], [1.0, 0.0, 0.0]]);
+        let right = frame_from_symbols_points(2, -1.0, &["N", "H"], &[[0.0; 3], [1.0, 0.0, 0.0]]);
+        let gap = fingerprint_diff(&distance_fingerprint(&left), &distance_fingerprint(&right));
+        assert!(gap.is_infinite());
+    }
+
+    #[test]
+    fn rotational_threshold_splits_same_fingerprint_window_with_different_shape() {
         let left = frame_from_symbols_points(
             1,
             -1.0,
@@ -2738,15 +3746,15 @@ mod tests {
         let right = frame_from_symbols_points(
             2,
             -0.9999,
-            &["H", "C", "H"],
-            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            &["C", "H", "H"],
+            &[[0.0, 0.0, 0.0], [1.15, 0.0, 0.0], [0.0, 1.15, 0.0]],
         );
 
         let without_rot = cluster_frames(
             &[left.clone(), right.clone()],
             &IsostatOptions {
-                geom_threshold: 0.001,
-                energy_threshold_kcal: 10.0,
+                geom_threshold: 0.5,
+                energy_threshold_kcal: Some(10.0),
                 ..IsostatOptions::default()
             },
         )
@@ -2756,8 +3764,8 @@ mod tests {
         let with_rot = cluster_frames(
             &[left, right],
             &IsostatOptions {
-                geom_threshold: 0.001,
-                energy_threshold_kcal: 10.0,
+                geom_threshold: 0.5,
+                energy_threshold_kcal: Some(10.0),
                 rotational_threshold: Some(0.01),
                 ..IsostatOptions::default()
             },
@@ -2765,6 +3773,305 @@ mod tests {
         .unwrap();
         assert_eq!(with_rot.clusters.len(), 2);
         assert!(with_rot.stats[0].rot_min_relative.unwrap() > 0.01);
+    }
+
+    #[test]
+    fn subrmsd_selection_also_restricts_rotational_constants() {
+        let left = frame_from_symbols_points(
+            1,
+            -1.0,
+            &["C", "H", "H"],
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
+        );
+        let right = frame_from_symbols_points(
+            2,
+            -0.99999,
+            &["C", "H", "H"],
+            &[[0.0, 5.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
+        );
+        let result = cluster_frames(
+            &[left, right],
+            &IsostatOptions {
+                rotational_threshold: Some(0.01),
+                subrmsd_atoms: Some(parse_atom_selection("2-3").unwrap()),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.clusters.len(), 1);
+    }
+
+    fn peroxide(source_index: usize, energy: f64, dihedral_degrees: f64) -> Frame {
+        let (sin, cos) = dihedral_degrees.to_radians().sin_cos();
+        frame_from_symbols_points(
+            source_index,
+            energy,
+            &["O", "O", "H", "H"],
+            &[
+                [0.0, 0.0, 0.0],
+                [1.45, 0.0, 0.0],
+                [-0.3, 0.92, 0.0],
+                [1.75, 0.92 * cos, 0.92 * sin],
+            ],
+        )
+    }
+
+    #[test]
+    fn hydrogen_relabelling_stays_one_cluster_under_rmsd_threshold() {
+        let left = frame_from_symbols_points(
+            1,
+            -1.0,
+            &["C", "O", "H", "H", "H", "H"],
+            &[
+                [0.0, 0.0, 0.0],
+                [1.42, 0.0, 0.0],
+                [-0.36, 1.03, 0.0],
+                [-0.36, -0.51, 0.89],
+                [-0.36, -0.51, -0.89],
+                [1.74, 0.89, 0.2],
+            ],
+        );
+        let mut right = left.clone();
+        right.source_index = 2;
+        let first_hydrogen = (right.atoms[2].x, right.atoms[2].y, right.atoms[2].z);
+        let second_hydrogen = (right.atoms[3].x, right.atoms[3].y, right.atoms[3].z);
+        (right.atoms[2].x, right.atoms[2].y, right.atoms[2].z) = second_hydrogen;
+        (right.atoms[3].x, right.atoms[3].y, right.atoms[3].z) = first_hydrogen;
+        assert!(aligned_rmsd(&left, &right) > 0.25);
+
+        let result = cluster_frames(
+            &[left, right],
+            &IsostatOptions {
+                rmsd_threshold_angstrom: Some(0.25),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.clusters.len(), 1);
+        assert_eq!(result.clusters[0].count(), 2);
+    }
+
+    #[test]
+    fn mirror_degeneracy_doubles_only_chiral_conformers() {
+        let gap = 0.5 / HARTREE_TO_KCAL_MOL;
+        let frames = [peroxide(1, -1.0, 180.0), peroxide(2, -1.0 + gap, 110.0)];
+        let result = cluster_frames(&frames, &IsostatOptions::default()).unwrap();
+        assert_eq!(result.stats[0].mirror_degeneracy, 1);
+        assert_eq!(result.stats[1].mirror_degeneracy, 2);
+
+        let boltzmann = (-gap / (KB_HARTREE_PER_K * DEFAULT_TEMPERATURE_K)).exp();
+        let expected = 2.0 * boltzmann / (1.0 + 2.0 * boltzmann);
+        let weight = result.stats[1].boltzmann_weight.unwrap();
+        assert!((weight - expected).abs() < 1e-12, "{weight} vs {expected}");
+    }
+
+    #[test]
+    fn mirror_degeneracy_does_not_depend_on_finding_both_partners() {
+        let gap = 0.5 / HARTREE_TO_KCAL_MOL;
+        let options = IsostatOptions {
+            rmsd_threshold_angstrom: Some(0.1),
+            ..IsostatOptions::default()
+        };
+        let one_partner = [peroxide(1, -1.0, 180.0), peroxide(2, -1.0 + gap, 110.0)];
+        let both_partners = [
+            peroxide(1, -1.0, 180.0),
+            peroxide(2, -1.0 + gap, 110.0),
+            peroxide(3, -1.0 + gap, -110.0),
+        ];
+
+        let found_one = cluster_frames(&one_partner, &options).unwrap();
+        let found_both = cluster_frames(&both_partners, &options).unwrap();
+        assert_eq!(found_one.clusters.len(), 2);
+        assert_eq!(found_both.clusters.len(), 3);
+        assert_eq!(found_both.stats[1].mirror_degeneracy, 1);
+        assert_eq!(found_both.stats[2].mirror_degeneracy, 1);
+
+        let chiral_total = found_both.stats[1].boltzmann_weight.unwrap()
+            + found_both.stats[2].boltzmann_weight.unwrap();
+        let single = found_one.stats[1].boltzmann_weight.unwrap();
+        assert!((chiral_total - single).abs() < 1e-12);
+    }
+
+    #[test]
+    fn enantiopure_ensemble_keeps_plain_boltzmann_ratios() {
+        let frame = |index, energy, offset: f64| {
+            let mut points = CHIRAL_POINTS;
+            points[1][2] += offset;
+            frame_from_symbols_points(index, energy, &CHIRAL_SYMBOLS, &points)
+        };
+        let gap = 0.5 / HARTREE_TO_KCAL_MOL;
+        let result = cluster_frames(
+            &[frame(1, -1.0, 0.0), frame(2, -1.0 + gap, 0.6)],
+            &IsostatOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(result.stats[0].mirror_degeneracy, 2);
+        assert_eq!(result.stats[1].mirror_degeneracy, 2);
+
+        let ratio =
+            result.stats[1].boltzmann_weight.unwrap() / result.stats[0].boltzmann_weight.unwrap();
+        let expected = (-gap / (KB_HARTREE_PER_K * DEFAULT_TEMPERATURE_K)).exp();
+        assert!((ratio - expected).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mirror_degeneracy_can_be_turned_off_and_skips_atom_subsets() {
+        let frames = [peroxide(1, -1.0, 110.0)];
+        let off = cluster_frames(
+            &frames,
+            &IsostatOptions {
+                mirror_degeneracy: false,
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(off.stats[0].mirror_degeneracy, 1);
+
+        let subset = cluster_frames(
+            &frames,
+            &IsostatOptions {
+                subrmsd_atoms: Some(parse_atom_selection("1-3").unwrap()),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(subset.stats[0].mirror_degeneracy, 1);
+    }
+
+    #[test]
+    fn cregen_mode_merges_on_rmsd_where_fast_mode_keeps_frames_apart() {
+        let left = frame_from_symbols_points(
+            1,
+            -1.0,
+            &["C", "H", "H"],
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        );
+        let mut right = left.clone();
+        right.source_index = 2;
+        right.energy_hartree = Some(-0.99999);
+        right.atoms[1].x = 1.12;
+
+        let fast = cluster_frames(&[left.clone(), right.clone()], &IsostatOptions::default());
+        assert_eq!(fast.unwrap().clusters.len(), 2);
+
+        let cregen = cluster_frames(
+            &[left, right],
+            &IsostatOptions {
+                mode: IsostatMode::Cregen,
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(cregen.clusters.len(), 1);
+    }
+
+    #[test]
+    fn cregen_mode_uses_rotational_constants_only_in_the_wider_rmsd_band() {
+        let left = frame_from_symbols_points(
+            1,
+            -1.0,
+            &["C", "H", "H"],
+            &[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        );
+        let mut right = left.clone();
+        right.source_index = 2;
+        right.energy_hartree = Some(-0.99999);
+        right.atoms[1].x = 1.25;
+        let frames = [left, right];
+        let rmsd = aligned_rmsd(&frames[0], &frames[1]);
+
+        // The RMSD sits inside the band, and these rotational limits decide.
+        let tight = IsostatOptions {
+            mode: IsostatMode::Cregen,
+            rmsd_threshold_angstrom: Some(rmsd * 0.75),
+            rotational_threshold: Some(0.01),
+            ..IsostatOptions::default()
+        };
+        assert_eq!(cluster_frames(&frames, &tight).unwrap().clusters.len(), 2);
+
+        let loose = IsostatOptions {
+            rotational_threshold: Some(2.0),
+            ..tight
+        };
+        assert_eq!(cluster_frames(&frames, &loose).unwrap().clusters.len(), 1);
+    }
+
+    #[test]
+    fn cregen_mode_treats_mirror_images_as_duplicates() {
+        let left = frame_from_symbols_points(1, -1.0, &CHIRAL_SYMBOLS, &CHIRAL_POINTS);
+        let right = mirrored_frame(&frame_from_symbols_points(
+            2,
+            -0.999999,
+            &CHIRAL_SYMBOLS,
+            &CHIRAL_POINTS,
+        ));
+        let result = cluster_frames(
+            &[left, right],
+            &IsostatOptions {
+                mode: IsostatMode::Cregen,
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.clusters.len(), 1);
+        assert_eq!(result.stats[0].mirror_degeneracy, 2);
+    }
+
+    #[test]
+    fn mode_defaults_follow_crest_and_the_energy_kind() {
+        use IsostatMode::{Cregen, Fast};
+        assert_eq!(default_energy_threshold(Fast, EnergyKind::Electronic), 0.25);
+        assert_eq!(
+            default_energy_threshold(Cregen, EnergyKind::Electronic),
+            0.05
+        );
+        assert_eq!(default_energy_threshold(Cregen, EnergyKind::Free), 0.25);
+
+        let options = IsostatOptions {
+            mode: Cregen,
+            ..IsostatOptions::default()
+        };
+        assert_eq!(options.planned_rmsd_threshold(), Some(0.125));
+        assert_eq!(options.planned_rotational_threshold(), Some(0.01));
+        let fast = IsostatOptions::default();
+        assert_eq!(fast.planned_rmsd_threshold(), None);
+    }
+
+    #[test]
+    fn rmsd_lower_bound_never_exceeds_the_real_rmsd() {
+        // Deterministic pseudo-random displacements, including one large outlier
+        // case where the largest-change branch of the bound is the active one.
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+        };
+        let symbols = ["C", "C", "C", "H", "H", "H", "H", "O", "N", "H", "H", "H"];
+        for case in 0..400 {
+            let points = (0..symbols.len())
+                .map(|_| [next() * 8.0, next() * 8.0, next() * 8.0])
+                .collect::<Vec<_>>();
+            let scale = [0.02, 0.2, 1.0, 3.0][case % 4];
+            let moved = points
+                .iter()
+                .map(|p| {
+                    [
+                        p[0] + next() * scale,
+                        p[1] + next() * scale,
+                        p[2] + next() * scale,
+                    ]
+                })
+                .collect::<Vec<_>>();
+            let left = frame_from_symbols_points(1, -1.0, &symbols, &points);
+            let right = frame_from_symbols_points(2, -1.0, &symbols, &moved);
+            let bound =
+                fingerprint_gap(&distance_fingerprint(&left), &distance_fingerprint(&right))
+                    .rmsd_lower_bound(symbols.len());
+            let rmsd = aligned_rmsd(&left, &right);
+            assert!(bound <= rmsd + 1e-9, "case {case}: {bound} > {rmsd}");
+        }
     }
 
     #[test]
@@ -2847,7 +4154,7 @@ mod tests {
             &[bonded.clone(), unbonded.clone()],
             &IsostatOptions {
                 geom_threshold: 10.0,
-                energy_threshold_kcal: 10.0,
+                energy_threshold_kcal: Some(10.0),
                 ..IsostatOptions::default()
             },
         )
@@ -2858,7 +4165,7 @@ mod tests {
             &[bonded, unbonded],
             &IsostatOptions {
                 geom_threshold: 10.0,
-                energy_threshold_kcal: 10.0,
+                energy_threshold_kcal: Some(10.0),
                 topology_mode: TopologyMode::Filter,
                 ..IsostatOptions::default()
             },
@@ -2889,7 +4196,7 @@ mod tests {
             &[unbonded_min, bonded_higher],
             &IsostatOptions {
                 geom_threshold: 10.0,
-                energy_threshold_kcal: 10.0,
+                energy_threshold_kcal: Some(10.0),
                 topology_mode: TopologyMode::Filter,
                 topology_reference: Some(reference),
                 topology_reference_label: Some("reference.xyz".to_string()),
@@ -2925,7 +4232,7 @@ mod tests {
             &[left.clone(), right.clone()],
             &IsostatOptions {
                 geom_threshold: 0.1,
-                energy_threshold_kcal: 10.0,
+                energy_threshold_kcal: Some(10.0),
                 rmsd_threshold_angstrom: Some(0.1),
                 ..IsostatOptions::default()
             },
@@ -2937,7 +4244,7 @@ mod tests {
             &[left, right],
             &IsostatOptions {
                 geom_threshold: 0.1,
-                energy_threshold_kcal: 10.0,
+                energy_threshold_kcal: Some(10.0),
                 rmsd_threshold_angstrom: Some(0.1),
                 subrmsd_atoms: Some(parse_atom_selection("2-3").unwrap()),
                 ..IsostatOptions::default()
@@ -2983,7 +4290,7 @@ mod tests {
             &frames,
             &IsostatOptions {
                 geom_threshold: 0.001,
-                energy_threshold_kcal: 0.1,
+                energy_threshold_kcal: Some(0.1),
                 pca: true,
                 pca_components: 2,
                 ..IsostatOptions::default()
@@ -3034,12 +4341,30 @@ mod tests {
     }
 
     #[test]
+    fn summary_names_kept_structures_with_imaginary_frequencies() {
+        let frames = vec![thermo_frame(1, -1.0, 0), thermo_frame(2, -0.9, 2)];
+        let options = IsostatOptions {
+            energy_threshold_kcal: Some(0.01),
+            ..IsostatOptions::default()
+        };
+        let summary = summary_table(&cluster_frames(&frames, &options).unwrap());
+        assert!(
+            summary.contains("Warning: ranked structure(s) 2 have imaginary frequencies"),
+            "{summary}"
+        );
+
+        let clean = vec![thermo_frame(1, -1.0, 0)];
+        let summary = summary_table(&cluster_frames(&clean, &options).unwrap());
+        assert!(!summary.contains("Warning"), "{summary}");
+    }
+
+    #[test]
     fn report_includes_energy_and_thermo_provenance() {
         let frames = vec![thermo_frame(1, -1.0, 0), thermo_frame(2, -0.999, 1)];
         let options = IsostatOptions {
             energy_keys: Some(vec!["G".to_string()]),
             geom_threshold: 10.0,
-            energy_threshold_kcal: 1000.0,
+            energy_threshold_kcal: Some(1000.0),
             ..IsostatOptions::default()
         };
         let result = cluster_frames(&frames, &options).unwrap();
@@ -3061,5 +4386,344 @@ mod tests {
         assert!(report.contains("standard_state: gas"));
         assert!(report.contains("imag_freqs_max: 1"));
         assert!(report.contains("imag_freqs_positive_frames: 1"));
+    }
+
+    #[test]
+    fn energy_window_is_measured_from_frames_that_pass_topology() {
+        let frames = read_xyz("examples/isomers.xyz", None).unwrap();
+        let mut reference = frames[0].clone();
+        reference.atoms[1].z = 0.70;
+        reference.energy_hartree = None;
+
+        let mut rearranged = frames[0].clone();
+        rearranged.atoms[1].z = 2.00;
+        rearranged.energy_hartree = Some(-1.1);
+
+        let mut intact = frames[0].clone();
+        intact.source_index = 2;
+        intact.atoms[1].z = 0.70;
+        intact.energy_hartree = Some(-1.0);
+
+        let result = cluster_frames(
+            &[rearranged, intact],
+            &IsostatOptions {
+                energy_window_kcal: Some(6.0),
+                topology_mode: TopologyMode::Filter,
+                topology_reference: Some(reference),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.topology_filtered_count, 1);
+        assert_eq!(result.energy_window_filtered_count, 0);
+        assert_eq!(result.clusters[0].representative.source_index, 2);
+    }
+
+    #[test]
+    fn default_topology_reference_ignores_a_rearranged_energy_minimum() {
+        let frames = read_xyz("examples/isomers.xyz", None).unwrap();
+        let mut rearranged = frames[0].clone();
+        rearranged.source_index = 1;
+        rearranged.atoms[1].z = 2.00;
+        rearranged.energy_hartree = Some(-1.1);
+
+        let intact = (2..5)
+            .map(|source_index| {
+                let mut frame = frames[0].clone();
+                frame.source_index = source_index;
+                frame.atoms[1].z = 0.70;
+                frame.energy_hartree = Some(-1.0 + source_index as f64 * 0.001);
+                frame
+            })
+            .collect::<Vec<_>>();
+
+        let mut input = vec![rearranged];
+        input.extend(intact);
+        let result = cluster_frames(
+            &input,
+            &IsostatOptions {
+                topology_mode: TopologyMode::Filter,
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.topology_filtered_count, 1);
+        assert_eq!(result.selected_count, 3);
+        assert_eq!(
+            result.topology_reference_label.as_deref(),
+            Some("most common bond graph (3 of 4 frames)")
+        );
+        assert_eq!(result.clusters[0].representative.source_index, 2);
+    }
+
+    #[test]
+    fn filtering_out_every_frame_is_an_error_not_an_empty_result() {
+        let frames = sample_frames();
+        let mut reference = frames[0].clone();
+        reference.atoms.pop();
+        let error = cluster_frames(
+            &frames,
+            &IsostatOptions {
+                topology_mode: TopologyMode::Filter,
+                topology_reference: Some(reference),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("filtered out"));
+    }
+
+    fn separated_frames(relative_kcal: &[f64]) -> Vec<Frame> {
+        relative_kcal
+            .iter()
+            .enumerate()
+            .map(|(index, relative)| {
+                let stretch = 1.0 + index as f64;
+                frame_from_points(
+                    index + 1,
+                    -1.0 + relative / HARTREE_TO_KCAL_MOL,
+                    &[[0.0, 0.0, 0.0], [stretch, 0.0, 0.0], [0.0, 2.0, 0.0]],
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn top_reports_true_population_rather_than_renormalising() {
+        let frames = separated_frames(&[0.0, 0.5, 1.0, 1.5]);
+        let everything = cluster_frames(&frames, &IsostatOptions::default()).unwrap();
+        let truncated = cluster_frames(
+            &frames,
+            &IsostatOptions {
+                top: Some(1),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(truncated.clusters.len(), 1);
+        assert_eq!(
+            truncated.stats[0].boltzmann_weight,
+            everything.stats[0].boltzmann_weight
+        );
+        assert!(truncated.retained_population < 1.0);
+    }
+
+    #[test]
+    fn population_cut_and_top_agree_on_the_weights_they_report() {
+        let frames = separated_frames(&[0.0, 0.5, 1.0, 1.5]);
+        let by_threshold = cluster_frames(
+            &frames,
+            &IsostatOptions {
+                boltzmann_threshold: Some(0.2),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        let by_top = cluster_frames(
+            &frames,
+            &IsostatOptions {
+                top: Some(by_threshold.clusters.len()),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        for (left, right) in by_threshold.stats.iter().zip(by_top.stats.iter()) {
+            assert_eq!(left.boltzmann_weight, right.boltzmann_weight);
+        }
+    }
+
+    #[test]
+    fn cumulative_population_keeps_the_cluster_that_crosses_the_target() {
+        let frames = separated_frames(&[0.0, 0.5, 1.0, 1.5]);
+        let result = cluster_frames(
+            &frames,
+            &IsostatOptions {
+                cumulative_population: Some(0.8),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.clusters.len(), 2);
+        assert_eq!(result.population_filtered_count, 2);
+        assert!(result.retained_population >= 0.8);
+
+        let previous = result.stats[0].boltzmann_weight.unwrap();
+        assert!(previous < 0.8);
+    }
+
+    #[test]
+    fn cumulative_population_survives_where_a_weight_cutoff_removes_everything() {
+        let flat = vec![0.0; 30];
+        let frames = separated_frames(&flat);
+        let cutoff = cluster_frames(
+            &frames,
+            &IsostatOptions {
+                boltzmann_threshold: Some(0.05),
+                ..IsostatOptions::default()
+            },
+        );
+        assert!(cutoff.unwrap_err().to_string().contains("filtered out all"));
+
+        let cumulative = cluster_frames(
+            &frames,
+            &IsostatOptions {
+                cumulative_population: Some(0.85),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(cumulative.clusters.len(), 26);
+    }
+
+    #[test]
+    fn rejects_cumulative_population_outside_the_unit_interval() {
+        for value in [0.0, 1.5, f64::NAN] {
+            let options = IsostatOptions {
+                cumulative_population: Some(value),
+                ..IsostatOptions::default()
+            };
+            assert!(cluster_frames(&sample_frames(), &options).is_err());
+        }
+    }
+
+    fn labelled_frame(index: usize, energy: f64, key: &str, stretch: f64) -> Frame {
+        let mut frame = frame_from_points(
+            index,
+            energy,
+            &[[0.0, 0.0, 0.0], [stretch, 0.0, 0.0], [0.0, 2.0, 0.0]],
+        );
+        frame.energy_key = Some(key.to_string());
+        frame
+    }
+
+    #[test]
+    fn mixing_free_and_electronic_energies_is_an_error() {
+        let frames = [
+            labelled_frame(1, -99.9, "G", 1.0),
+            labelled_frame(2, -100.0, "E", 2.0),
+        ];
+        let error = cluster_frames(&frames, &IsostatOptions::default()).unwrap_err();
+        assert!(error.to_string().contains("energy kinds"));
+        assert!(error.to_string().contains("--energy-key"));
+
+        let same_kind = [
+            labelled_frame(1, -99.9, "E", 1.0),
+            labelled_frame(2, -100.0, "Energy", 2.0),
+        ];
+        assert!(cluster_frames(&same_kind, &IsostatOptions::default()).is_ok());
+    }
+
+    #[test]
+    fn free_energies_set_the_boltzmann_temperature() {
+        let mut frames = [
+            labelled_frame(1, -1.0, "G", 1.0),
+            labelled_frame(2, -0.999, "G", 2.0),
+        ];
+        for frame in &mut frames {
+            frame.metadata.insert("T".to_string(), "373.15".to_string());
+        }
+        let adopted = cluster_frames(&frames, &IsostatOptions::default()).unwrap();
+        assert_eq!(adopted.temperature, 373.15);
+
+        let conflicting = IsostatOptions {
+            temperature: Some(298.15),
+            ..IsostatOptions::default()
+        };
+        let error = cluster_frames(&frames, &conflicting).unwrap_err();
+        assert!(error.to_string().contains("same temperature"));
+
+        frames[1]
+            .metadata
+            .insert("T".to_string(), "298.15".to_string());
+        let error = cluster_frames(&frames, &IsostatOptions::default()).unwrap_err();
+        assert!(error.to_string().contains("different temperatures"));
+    }
+
+    #[test]
+    fn electronic_energies_keep_the_requested_temperature() {
+        let result = cluster_frames(
+            &sample_frames(),
+            &IsostatOptions {
+                temperature: Some(350.0),
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(result.temperature, 350.0);
+    }
+
+    #[test]
+    fn cluster_comment_keeps_the_free_energy_label_for_downstream_reads() {
+        let mut frame = labelled_frame(1, -1.5, "G", 1.0);
+        frame.comment = String::new();
+        let result = cluster_frames(&[frame], &IsostatOptions::default()).unwrap();
+        let comment = cluster_comment(1, &result.clusters[0], &result.stats[0]);
+        assert!(comment.starts_with("G = "));
+
+        let key = vec!["G".to_string()];
+        let parsed = crate::xyz::parse_comment(&comment, Some(&key)).unwrap();
+        assert_eq!(parsed.energy_hartree, Some(-1.5));
+    }
+
+    #[test]
+    fn dihedral_groups_use_every_rotor_not_only_the_reported_components() {
+        // Three independent rotors with two states each. Two components cannot
+        // hold eight states, so grouping in the reported space would merge them.
+        let spec = "1-2-3-4,5-6-7-8,9-10-11-12";
+        let rotor = |base_x: f64, degrees: f64| {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            [
+                [base_x, 1.0, 0.0],
+                [base_x, 0.0, 0.0],
+                [base_x + 1.5, 0.0, 0.0],
+                [base_x + 1.5, cos, sin],
+            ]
+        };
+        let mut frames = Vec::new();
+        let mut truth = Vec::new();
+        for state in 0..8usize {
+            for jitter in [-4.0, 4.0] {
+                let angle =
+                    |bit: usize| (if state >> bit & 1 == 1 { 70.0 } else { -70.0 }) + jitter;
+                let mut points = Vec::new();
+                points.extend(rotor(0.0, angle(0)));
+                points.extend(rotor(5.0, angle(1)));
+                points.extend(rotor(10.0, angle(2)));
+                frames.push(frame_from_points(
+                    frames.len() + 1,
+                    -1.0 + frames.len() as f64 * 1e-3,
+                    &points,
+                ));
+                truth.push(state);
+            }
+        }
+
+        let result = cluster_frames(
+            &frames,
+            &IsostatOptions {
+                geom_threshold: 1e-9,
+                dihedral_pca: Some(parse_dihedral_selection(spec).unwrap()),
+                dihedral_kmeans: Some(8),
+                pca_components: 2,
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        let analysis = result.dihedral_pca.unwrap();
+        assert_eq!(analysis.component_count, 2);
+        assert_eq!(analysis.coordinates.len(), frames.len());
+
+        let labels = result
+            .clusters
+            .iter()
+            .zip(analysis.coordinates.iter())
+            .map(|(cluster, coordinate)| {
+                (
+                    truth[cluster.representative.source_index - 1],
+                    coordinate.kmeans_cluster.unwrap(),
+                )
+            })
+            .collect::<BTreeSet<_>>();
+        assert_eq!(labels.len(), 8, "{labels:?}");
     }
 }

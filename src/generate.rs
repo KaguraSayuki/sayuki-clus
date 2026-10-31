@@ -252,6 +252,7 @@ pub struct GentorOptions {
     pub collision_min_distance: f64,
     pub dedup_threshold: Option<f64>,
     pub max_attempts: Option<usize>,
+    pub allow_partial: bool,
     pub dry_run: bool,
 }
 
@@ -279,6 +280,7 @@ impl Default for GentorOptions {
             collision_min_distance: 0.75,
             dedup_threshold: None,
             max_attempts: None,
+            allow_partial: false,
             dry_run: false,
         }
     }
@@ -1612,6 +1614,7 @@ mod tests {
             collision_min_distance: 0.6,
             dedup_threshold: None,
             max_attempts: Some(100),
+            allow_partial: false,
             dry_run: false,
         };
         let result = run_gentor(&options).unwrap();
@@ -1740,6 +1743,7 @@ mod tests {
             collision_min_distance: 0.6,
             dedup_threshold: None,
             max_attempts: Some(50),
+            allow_partial: false,
             dry_run: false,
             report_path: None,
             angle_table_path: None,
@@ -1906,6 +1910,7 @@ mod tests {
             collision_min_distance: 0.0,
             dedup_threshold: Some(1.0e-6),
             max_attempts: Some(10),
+            allow_partial: false,
             dry_run: false,
             ..GentorOptions::default()
         };
@@ -3378,6 +3383,7 @@ mod tests {
             comment: String::new(),
             source_index: 0,
             energy_hartree: None,
+            energy_key: None,
             charge: None,
             multiplicity: None,
             metadata: HashMap::new(),
@@ -3430,6 +3436,7 @@ mod tests {
                 comment: String::new(),
                 source_index: 0,
                 energy_hartree: None,
+                energy_key: None,
                 charge: None,
                 multiplicity: None,
                 metadata: HashMap::new(),
@@ -3508,6 +3515,7 @@ mod tests {
                 comment: String::new(),
                 source_index: 0,
                 energy_hartree: None,
+                energy_key: None,
                 charge: None,
                 multiplicity: None,
                 metadata: HashMap::new(),
@@ -3575,6 +3583,7 @@ mod tests {
                 comment: String::new(),
                 source_index: 0,
                 energy_hartree: None,
+                energy_key: None,
                 charge: None,
                 multiplicity: None,
                 metadata: HashMap::new(),
@@ -3645,6 +3654,7 @@ mod tests {
                 comment: String::new(),
                 source_index: 0,
                 energy_hartree: None,
+                energy_key: None,
                 charge: None,
                 multiplicity: None,
                 metadata: HashMap::new(),
@@ -3726,6 +3736,7 @@ mod tests {
                 comment: String::new(),
                 source_index: 0,
                 energy_hartree: None,
+                energy_key: None,
                 charge: None,
                 multiplicity: None,
                 metadata: HashMap::new(),

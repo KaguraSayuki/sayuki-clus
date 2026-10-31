@@ -1,3 +1,4 @@
+use crate::text_file::read_user_text;
 use crate::xyz::{
     is_valid_metadata_key, parse_float, read_xyz, validate_finite_coordinates, write_xyz, Frame,
 };
@@ -184,7 +185,9 @@ pub struct ThermoOptions {
     pub qrrho_cutoff_cm: f64,
     pub qrrho_alpha: f64,
     pub concentration_molar: f64,
-    pub symmetry_number: usize,
+    // None reads each frame's value from its own frequency log. Set, it applies to
+    // every frame, so `symmetry_number = 1` keeps the older fixed behavior.
+    pub symmetry_number: Option<usize>,
     pub dry_run: bool,
 }
 
@@ -209,7 +212,7 @@ impl Default for ThermoOptions {
             qrrho_cutoff_cm: 100.0,
             qrrho_alpha: 4.0,
             concentration_molar: 1.0,
-            symmetry_number: 1,
+            symmetry_number: None,
             dry_run: false,
         }
     }
@@ -229,6 +232,7 @@ impl ThermoOptions {
 pub struct ThermoLogData {
     pub electronic_energy_hartree: Option<f64>,
     pub frequencies_cm: Vec<f64>,
+    pub rotational_symmetry_number: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -243,6 +247,8 @@ pub struct ThermoProperties {
     pub g_hartree: f64,
     pub standard_state_correction_hartree: f64,
     pub entropy_j_mol_k: f64,
+    pub rotational_symmetry_number: usize,
+    pub rotational_symmetry_source: &'static str,
     pub total_frequency_count: usize,
     pub imaginary_frequency_count: usize,
     pub positive_frequency_count: usize,
@@ -406,6 +412,17 @@ pub struct ThermoEnsembleResult {
     pub partition_sum: Option<f64>,
     pub dry_run: bool,
     pub frames: Vec<ThermoEnsembleFrameResult>,
+}
+
+/// The warning every surface shows for frames that are not minima. RRHO assumes a
+/// minimum, and a mode with an imaginary frequency is left out of the partition
+/// function, so such a frame's G looks normal and sorts like any other. Only a
+/// warning: a transition-state search wants exactly these frames.
+pub fn imaginary_frequency_warning(frames: &str) -> String {
+    format!(
+        "Warning: frame(s) {} have imaginary frequencies. They are saddle points, not minima, so their free energies are unreliable. Reoptimize them unless a transition state is intended.",
+        frames
+    )
 }
 
 pub fn run_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
@@ -841,7 +858,7 @@ fn validate_options(options: &ThermoOptions) -> Result<()> {
     if !options.concentration_molar.is_finite() || options.concentration_molar <= 0.0 {
         return Err(SayukiError::new("thermo concentration must be positive"));
     }
-    if options.symmetry_number == 0 {
+    if options.symmetry_number == Some(0) {
         return Err(SayukiError::new("thermo symmetry number must be positive"));
     }
     Ok(())
@@ -952,7 +969,21 @@ pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
     Ok(ThermoLogData {
         electronic_energy_hartree,
         frequencies_cm,
+        rotational_symmetry_number: last_symmetry_number(text, r"Symmetry\s+Number:\s*(\d+)")?,
     })
+}
+
+// Both programs perceive the point group of the geometry they ran and print the
+// number they used, on the optimized geometry in an Opt Freq job, so the last value
+// is the one that belongs to the frequencies. The text the tables after it print for
+// other values of sn does not match this pattern. A log without it, or with 0, gives
+// None: the caller then falls back rather than dividing by zero.
+fn last_symmetry_number(text: &str, pattern: &str) -> Result<Option<usize>> {
+    Ok(Regex::new(pattern)?
+        .captures_iter(text)
+        .filter_map(|caps| caps[1].parse::<usize>().ok())
+        .last()
+        .filter(|number| *number > 0))
 }
 
 pub fn parse_gaussian_thermo_log(text: &str) -> Result<ThermoLogData> {
@@ -988,6 +1019,10 @@ pub fn parse_gaussian_thermo_log(text: &str) -> Result<ThermoLogData> {
     Ok(ThermoLogData {
         electronic_energy_hartree,
         frequencies_cm,
+        rotational_symmetry_number: last_symmetry_number(
+            text,
+            r"(?i)Rotational\s+symmetry\s+number\s+(\d+)",
+        )?,
     })
 }
 
@@ -1019,7 +1054,16 @@ pub fn calculate_rrho(
     let t = options.temperature;
     let pressure_pa = options.pressure_atm * ATM_TO_PA;
 
-    let (u_rot, s_rot) = rotational_terms(t, options.symmetry_number, &moments);
+    // The rotational entropy carries -R ln(sigma), which is RT ln 2 or 0.41 kcal/mol
+    // of G at 298 K for a C2v conformer. Mirror degeneracy is separate and belongs
+    // to isostat. An explicit setting beats the log so a user can hold sigma fixed.
+    let (symmetry_number, symmetry_source) =
+        match (options.symmetry_number, log.rotational_symmetry_number) {
+            (Some(number), _) => (number, "config"),
+            (None, Some(number)) => (number, "log"),
+            (None, None) => (1, "default"),
+        };
+    let (u_rot, s_rot) = rotational_terms(t, symmetry_number, &moments);
     let mean_moment = mean_positive_moment_amu_a2(&moments);
     let u_trans = 1.5 * GAS_CONSTANT * t;
     let h_trans = u_trans + GAS_CONSTANT * t;
@@ -1094,6 +1138,8 @@ pub fn calculate_rrho(
         g_hartree: electronic_energy_hartree + g_corr_j_mol / HARTREE_J_MOL,
         standard_state_correction_hartree: standard_state_correction_j_mol / HARTREE_J_MOL,
         entropy_j_mol_k: entropy,
+        rotational_symmetry_number: symmetry_number,
+        rotational_symmetry_source: symmetry_source,
         total_frequency_count: log.frequencies_cm.len(),
         imaginary_frequency_count,
         positive_frequency_count: positive.len(),
@@ -1145,6 +1191,8 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         "G=",
         "Gstdcorr=",
         "S=",
+        "symmetry_number=",
+        "symmetry_source=",
         "T=",
         "P=",
         "standard_state=",
@@ -1190,6 +1238,8 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
             properties.standard_state_correction_hartree
         ),
         format!("S={:.6}", properties.entropy_j_mol_k),
+        format!("symmetry_number={}", properties.rotational_symmetry_number),
+        format!("symmetry_source={}", properties.rotational_symmetry_source),
         format!("T={:.2}", options.temperature),
         format!("P={:.6}", options.pressure_atm),
         format!("standard_state={}", options.standard_state.as_str()),
@@ -1269,8 +1319,9 @@ fn read_thermo_import_table(
     energy_key: &str,
     align_by: Option<&str>,
 ) -> Result<Vec<ThermoImportTableRow>> {
-    let text = fs::read_to_string(path)
-        .map_err(|err| SayukiError::new(format!("failed to read {}: {}", path.display(), err)))?;
+    let text = read_user_text(path)
+        .map_err(|err| SayukiError::new(format!("failed to read {}: {}", path.display(), err)))?
+        .text;
     let delimiter = table_delimiter(path, &text);
     let mut header: Option<Vec<String>> = None;
     let mut values = Vec::new();
@@ -1681,6 +1732,8 @@ fn thermo_combine_comment(
         "T",
         "P",
         "Gstdcorr",
+        "symmetry_number",
+        "symmetry_source",
         "standard_state",
         "concentration_m",
         "standard_state_reference",
@@ -2049,6 +2102,7 @@ mod tests {
             comment: "E=-76.0".to_string(),
             source_index: 1,
             energy_hartree: Some(-76.0),
+            energy_key: None,
             charge: Some(0),
             multiplicity: Some(1),
             metadata: Default::default(),
@@ -2143,6 +2197,7 @@ NORMAL MODES
         let log = ThermoLogData {
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![0.0, 1595.0, 3657.0, 3756.0],
+            rotational_symmetry_number: None,
         };
         let options = ThermoOptions::default();
         let props = calculate_rrho(&frame, &log, &options).unwrap();
@@ -2166,6 +2221,7 @@ NORMAL MODES
         let log = ThermoLogData {
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![1595.0, f64::NAN],
+            rotational_symmetry_number: None,
         };
         let error = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap_err();
         assert!(error.to_string().contains("frequencies must be finite"));
@@ -2179,11 +2235,72 @@ NORMAL MODES
             &ThermoLogData {
                 electronic_energy_hartree: Some(-76.1),
                 frequencies_cm: vec![1595.0],
+                rotational_symmetry_number: None,
             },
             &options,
         )
         .unwrap_err();
         assert!(error.to_string().contains("temperature"));
+    }
+
+    #[test]
+    fn rotational_symmetry_comes_from_the_log_unless_it_is_set() {
+        let gaussian = "SCF Done:  E(RHF) =  -1.0 A.U.\n Rotational symmetry number  1.\n \
+            Rotational symmetry number  2.\n Frequencies --   4453.0738\n";
+        let orca = "VIBRATIONAL FREQUENCIES\n   6:      1640.00 cm**-1\nNORMAL MODES\n\
+            Point Group:  C2v, Symmetry Number:   2\n|  sn= 1 | S(rot)= 0.005 Eh|\n\
+            FINAL SINGLE POINT ENERGY -76.0\n";
+        assert_eq!(
+            parse_gaussian_thermo_log(gaussian)
+                .unwrap()
+                .rotational_symmetry_number,
+            Some(2)
+        );
+        assert_eq!(
+            parse_orca_thermo_log(orca)
+                .unwrap()
+                .rotational_symmetry_number,
+            Some(2)
+        );
+
+        let frame = water_frame();
+        let log = |number| ThermoLogData {
+            electronic_energy_hartree: Some(-1.0),
+            frequencies_cm: vec![4400.0],
+            rotational_symmetry_number: number,
+        };
+        let run = |log: ThermoLogData, setting| {
+            let options = ThermoOptions {
+                symmetry_number: setting,
+                ..ThermoOptions::default()
+            };
+            calculate_rrho(&frame, &log, &options).unwrap()
+        };
+
+        let unset = run(log(None), None);
+        assert_eq!(
+            (
+                unset.rotational_symmetry_number,
+                unset.rotational_symmetry_source
+            ),
+            (1, "default")
+        );
+        let logged = run(log(Some(2)), None);
+        assert_eq!(logged.rotational_symmetry_source, "log");
+        let held = run(log(Some(2)), Some(1));
+        assert_eq!(
+            (
+                held.rotational_symmetry_number,
+                held.rotational_symmetry_source
+            ),
+            (1, "config")
+        );
+        // sigma = 2 removes R ln 2 of entropy, so G rises by RT ln 2.
+        let shift_kcal =
+            (logged.g_correction_hartree - unset.g_correction_hartree) * HARTREE_KCAL_MOL;
+        assert!((shift_kcal - 0.4107).abs() < 0.001, "{shift_kcal}");
+        assert!(thermo_comment("", &logged, &ThermoOptions::default())
+            .contains("symmetry_number=2 symmetry_source=log"));
     }
 
     #[test]
@@ -2205,6 +2322,7 @@ NORMAL MODES
         let log = ThermoLogData {
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![1595.0, 3657.0, 3756.0],
+            rotational_symmetry_number: None,
         };
         let base = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         let zpe_scaled = calculate_rrho(
@@ -2246,6 +2364,7 @@ NORMAL MODES
         let log = ThermoLogData {
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![20.0, 35.0, 1595.0],
+            rotational_symmetry_number: None,
         };
         let rrho = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         let qrrho_options = ThermoOptions {
@@ -2266,6 +2385,7 @@ NORMAL MODES
         let log = ThermoLogData {
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![-12.0, 0.0, 1595.0, 3657.0],
+            rotational_symmetry_number: None,
         };
         let props = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         assert_eq!(props.total_frequency_count, 4);
@@ -2280,6 +2400,7 @@ NORMAL MODES
         let log = ThermoLogData {
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![1595.0, 3657.0, 3756.0],
+            rotational_symmetry_number: None,
         };
         let gas = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         let molar_options = ThermoOptions {
@@ -2318,6 +2439,7 @@ NORMAL MODES
             let log = ThermoLogData {
                 electronic_energy_hartree: Some(case.electronic_energy),
                 frequencies_cm: case.frequencies.to_vec(),
+                rotational_symmetry_number: None,
             };
             let props = calculate_rrho(&frame, &log, &options).unwrap();
             assert_close(
@@ -2371,6 +2493,7 @@ NORMAL MODES
             comment: format!("source_frame={}", case.source_index),
             source_index: case.source_index,
             energy_hartree: Some(case.electronic_energy),
+            energy_key: None,
             charge: Some(0),
             multiplicity: Some(1),
             metadata: Default::default(),

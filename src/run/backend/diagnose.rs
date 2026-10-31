@@ -1,0 +1,200 @@
+use super::{gaussian, orca};
+use crate::run::RunBackend;
+
+// Turns a failed frame's log into the line that says why, and what to do about it.
+// External programs print the cause and then keep going: Gaussian's own crash
+// handler can bury the real message under register dumps, so the end of a log is
+// often the least useful part of it. This module only reads text. Whether a frame
+// failed stays decided by exit status and each backend's `log_failure`, because a
+// line that matches here can also appear in a successful run's log.
+//
+// Tables are ordered by program and searched from the end of the log, so the line
+// closest to the termination wins when an earlier step recovered from a problem.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FailureRemedy {
+    // Nothing is known to be wrong with the input, so a plain rerun may work.
+    Unknown,
+    // The same input will fail the same way.
+    ChangeSettings,
+    // The job made progress, so its last geometry is a better start than the first.
+    ContinueFromLastGeometry,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FailureDiagnosis {
+    pub reason: String,
+    pub advice: Option<&'static str>,
+    pub remedy: FailureRemedy,
+}
+
+pub(super) struct KnownFailure {
+    pub(super) text: &'static str,
+    pub(super) advice: &'static str,
+    pub(super) remedy: FailureRemedy,
+}
+
+const COMMON_FAILURES: &[KnownFailure] = &[
+    KnownFailure {
+        text: "command not found",
+        advice: "The program did not start here. Check the load commands in [scheduler].prelude.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "cannot open shared object file",
+        advice: "A library the program needs is missing. Check the load commands in [scheduler].prelude.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "DUE TO TIME LIMIT",
+        advice: "The job reached its time limit. Raise the walltime in [resources].",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "No space left on device",
+        advice: "The disk is full. Free space or move the scratch directory to a larger disk.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "oom-kill",
+        advice: "The job used more memory than it requested. Raise memory_per_job or lower the program's own memory setting.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "Out Of Memory",
+        advice: "The job used more memory than it requested. Raise memory_per_job or lower the program's own memory setting.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    KnownFailure {
+        text: "Permission denied",
+        advice: "A file or program could not be opened. Check its permissions and the path.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+];
+
+// Program output pads numbers into columns, which reads badly in a sentence, and
+// ORCA prefixes its messages with the source file that raised them.
+fn readable(line: &str) -> String {
+    let message = match line.trim().strip_prefix("[file ") {
+        Some(rest) => rest.split_once("]: ").map_or(line, |(_, message)| message),
+        None => line,
+    };
+    message.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub(super) fn find_known(log_text: &str, table: &[KnownFailure]) -> Option<FailureDiagnosis> {
+    log_text.lines().rev().find_map(|line| {
+        table
+            .iter()
+            .find(|known| line.contains(known.text))
+            .map(|known| FailureDiagnosis {
+                reason: readable(line),
+                advice: Some(known.advice),
+                remedy: known.remedy,
+            })
+    })
+}
+
+// For an error no table knows: the program's last words before `marker`, skipping
+// the bookkeeping lines it prints around a termination. Returns the marker line
+// itself when nothing precedes it, since that still names the failing module.
+pub(super) fn line_before(
+    log_text: &str,
+    marker: &str,
+    bookkeeping: &[&str],
+) -> Option<FailureDiagnosis> {
+    let lines = log_text.lines().collect::<Vec<_>>();
+    let end = lines.iter().rposition(|line| line.contains(marker))?;
+    let reason = lines[..end]
+        .iter()
+        .rev()
+        .map(|line| line.trim())
+        .find(|line| !line.is_empty() && !bookkeeping.iter().any(|skip| line.contains(skip)))
+        .unwrap_or(lines[end]);
+    Some(FailureDiagnosis {
+        reason: readable(reason),
+        advice: None,
+        remedy: FailureRemedy::Unknown,
+    })
+}
+
+pub fn diagnose_log(backend: &RunBackend, log_text: &str) -> Option<FailureDiagnosis> {
+    let specific = match backend {
+        RunBackend::Gaussian => gaussian::diagnose(log_text),
+        RunBackend::Orca => orca::diagnose(log_text),
+        _ => None,
+    };
+    specific.or_else(|| find_known(log_text, COMMON_FAILURES))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Copied from a real g16 run: the cause, then a crash dump that fills the tail.
+    const GAUSSIAN_IMPOSSIBLE_SPIN: &str = " Leave Link  101 at Sat Oct 31 03:33:30 2026, MaxMem=  8000000000 cpu:               0.0 elap:               0.0
+ The combination of multiplicity 1 and     1 electrons is impossible.
+ Error termination via Lnk1e in /home/magi/g16/l301.exe at Sat Oct 31 03:33:30 2026.
+ Job cpu time:       0 days  0 hours  0 minutes  0.2 seconds.
+ Elapsed time:       0 days  0 hours  0 minutes  0.2 seconds.
+ File lengths (MBytes):  RWF=      6 Int=      0 D2E=      0 Chk=      1 Scr=      1
+Error: segmentation violation
+   rax 0x0000000000000000, rbx 0x000000005a14f498, rcx 0x00007e244c645ebb
+Aborted (core dumped)
+";
+
+    #[test]
+    fn gaussian_cause_is_found_above_its_crash_dump() {
+        let found = diagnose_log(&RunBackend::Gaussian, GAUSSIAN_IMPOSSIBLE_SPIN).unwrap();
+        assert_eq!(
+            found.reason,
+            "The combination of multiplicity 1 and 1 electrons is impossible."
+        );
+        assert_eq!(found.remedy, FailureRemedy::ChangeSettings);
+        assert!(found.advice.unwrap().contains("charge and multiplicity"));
+    }
+
+    // Also real: ORCA exits here with status 55 and prints no termination banner.
+    #[test]
+    fn orca_impossible_spin_loses_its_source_file_prefix() {
+        let log = "Atom   1H    basis set group =>   1\n[file orca_main/main_util_tools.cpp, line 749]: Error : multiplicity (1) is odd and number of electrons (1) is odd -> impossible\n\n";
+        let found = diagnose_log(&RunBackend::Orca, log).unwrap();
+        assert_eq!(
+            found.reason,
+            "Error : multiplicity (1) is odd and number of electrons (1) is odd -> impossible"
+        );
+        assert_eq!(found.remedy, FailureRemedy::ChangeSettings);
+    }
+
+    #[test]
+    fn an_unknown_gaussian_error_falls_back_to_its_last_message() {
+        let log = " Some new complaint from link 502.\n Job cpu time: 1\n Error termination via Lnk1e in l502.exe\n";
+        let found = diagnose_log(&RunBackend::Gaussian, log).unwrap();
+        assert_eq!(found.reason, "Some new complaint from link 502.");
+        assert_eq!(found.remedy, FailureRemedy::Unknown);
+        assert_eq!(found.advice, None);
+    }
+
+    #[test]
+    fn an_optimization_out_of_steps_can_continue() {
+        let log = " Optimization stopped.\n    -- Number of steps exceeded,  NStep= 100\n Error termination request processed by link 9999.\n Error termination via Lnk1e in l9999.exe\n";
+        let found = diagnose_log(&RunBackend::Gaussian, log).unwrap();
+        assert!(found.reason.contains("Number of steps exceeded"));
+        assert_eq!(found.remedy, FailureRemedy::ContinueFromLastGeometry);
+    }
+
+    #[test]
+    fn every_backend_recognises_a_program_that_never_started() {
+        let found = diagnose_log(&RunBackend::Xtb, "sh: 1: xtb: command not found\n").unwrap();
+        assert_eq!(found.reason, "sh: 1: xtb: command not found");
+        assert_eq!(found.remedy, FailureRemedy::ChangeSettings);
+    }
+
+    #[test]
+    fn a_log_with_no_recognisable_line_gives_no_reason() {
+        assert_eq!(
+            diagnose_log(&RunBackend::Gaussian, "partial output\n"),
+            None
+        );
+        assert_eq!(diagnose_log(&RunBackend::Xtb, ""), None);
+    }
+}

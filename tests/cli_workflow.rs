@@ -35,8 +35,9 @@ fn cli_workflow_backend_override_selects_matching_resource_section() {
         .unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("orca-active orca.inp"));
-    assert!(stdout.contains("#SBATCH --cpus-per-task=6"));
+    assert!(stdout.contains("orca-active)\" orca.inp"));
+    assert!(stdout.contains("#SBATCH --ntasks=6"));
+    assert!(!stdout.contains("#SBATCH --cpus-per-task=6"));
     assert!(!workdir.exists());
     let _ = fs::remove_dir_all(dir);
 }
@@ -615,5 +616,38 @@ fn cli_workflow_runs_sample_then_isostat() {
     assert_eq!(read_xyz(cluster, None).unwrap().len(), 1);
     let log = fs::read_to_string(workdir.join("sample.log")).unwrap();
     assert!(log.contains("sample-ok"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_workflow_rejects_bad_topology_reference_before_running_frames() {
+    let dir = temp_dir("cli-workflow-bad-reference");
+    let input = dir.join("traj.xyz");
+    let marker = dir.join("frame-ran");
+    fs::write(&input, "1\nframe1\nH 0 0 0\n").unwrap();
+
+    let output = Command::new(bin())
+        .args([
+            "workflow",
+            "-i",
+            input.to_str().unwrap(),
+            "--command",
+            &format!("touch {} && cp input.xyz result.xyz", marker.display()),
+            "--result-xyz",
+            "result.xyz",
+            "--workdir",
+            dir.join("work").to_str().unwrap(),
+            "-o",
+            dir.join("cluster.xyz").to_str().unwrap(),
+            "--isomers-output",
+            dir.join("isomers.xyz").to_str().unwrap(),
+            "--topology-reference",
+            dir.join("missing.xyz").to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not found"));
+    assert!(!marker.exists());
     let _ = fs::remove_dir_all(dir);
 }

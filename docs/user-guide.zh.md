@@ -3,6 +3,10 @@
 这份指南记录常用流程。完整教学顺序见 [SayukiClus 手册](manual.zh.md)，精确选
 项见 [CLI 参考](cli-reference.zh.md)。
 
+## 用菜单代替下面的流程
+
+下面的流程都可以不记命令：把分子文件和提交脚本上传到一个文件夹，输入 `sayukiclus`，按提示操作。详见[手册 1.3 节](manual.zh.md)。
+
 ## 流程 1：快速 CREST/xTB 粗筛
 
 需要便宜的第一批构象时使用：
@@ -24,8 +28,8 @@ sayukiclus go crest-xtb
 
 检查：
 
-- `outputs/cluster.crest-pop5.xyz`
-- `outputs/isostat.crest-pop5.txt`
+- `outputs/cluster.crest-screened.xyz`
+- `outputs/isostat.crest-screened.txt`
 - 阶段失败时看 `.sayukiclus/crest-xtb/` 日志。
 
 适合：
@@ -67,7 +71,7 @@ sayukiclus final
 
 | 阶段 | 为什么存在 | 主要输出 |
 | --- | --- | --- |
-| `crest` | 便宜采样和粗筛构象。 | `outputs/cluster.crest-pop5.xyz` |
+| `crest` | 便宜采样和粗筛构象。 | `outputs/cluster.crest-screened.xyz` |
 | `gaussian-optfreq` | 优化并计算频率校正。 | `outputs/isomers.gaussian-optfreq.xyz` |
 | `orca-final-sp` | 计算更高等级单点能。 | `outputs/isomers.orca-sp-final.xyz` |
 | `final` | ORCA 能量 + Gaussian 校正，再按 `G` 排序。 | `outputs/cluster.final-free-energy.xyz` |
@@ -203,6 +207,10 @@ sayukiclus isostat \
 ```
 
 生成的生产项目中，`sayukiclus final` 已经包含这个最终链。
+
+需要复核结果时，加上 `--html isostat.html`，把这一个文件拷回本地即可。它会显示
+能量、布居、每个簇的 3D 叠合，以及簇数随阈值的变化。详见手册的
+[isostat 结果文件](manual.zh.md#441-结果文件阈值扫描和-html-报告)。
 
 ## 命令怎么选
 

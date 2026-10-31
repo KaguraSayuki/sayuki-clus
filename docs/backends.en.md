@@ -101,6 +101,7 @@ User-facing controls:
 - `[sample].collect`
 - `[crest].runtype`
 - `[crest].mtd_routes` for CREST `-nmtd`, plus `[crest].threads_per_route` for total `-T` derivation
+- `[crest].args` for CREST flags with no key of their own. The project templates set no `-mdlen`, so CREST picks the length from the molecule. A fixed length is in ps and is not scaled.
 - `[crest].input` for CREST TOML passthrough
 - `[crest].cinp` for external constraints
 - `[resources]` and `[resources.crest]`
@@ -148,7 +149,10 @@ Recommended production pattern:
 - Keep method, basis, solvent, and multi-line blocks in the native `.inp`
   template.
 - Use `[resources.orca]` for `%pal`, scheduler CPU inference, memory, queue
-  slots, and walltime.
+  slots, and walltime. ORCA runs `%pal` through `mpirun`, so Slurm scripts request
+  `--ntasks=N --cpus-per-task=1` on one node. ORCA also refuses parallel runs
+  unless started by full pathname, so a bare `[orca].bin` such as `orca` is
+  resolved from PATH at run time, after `setup` and the scheduler prelude.
 - Inspect `run.log` for convergence or license/environment issues.
 
 ## MOPAC

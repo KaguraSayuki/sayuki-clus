@@ -73,6 +73,61 @@ pub fn query_scheduler_queue_state_with_programs(
     }
 }
 
+// What `check` compares a stage's request with. `sinfo -N` prints one line per
+// node, so a partition of mixed nodes reports its largest node, the most Slurm can
+// still satisfy. Like the queue queries above this is best-effort: no `sinfo`, a
+// failing one, or unreadable output gives None, and `sbatch` stays the final word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlurmPartition {
+    pub name: String,
+    pub is_default: bool,
+    pub max_cpus: usize,
+    pub max_memory_mb: u64,
+}
+
+pub fn query_slurm_partitions() -> Option<Vec<SlurmPartition>> {
+    let output = Command::new("sinfo")
+        .args(["-h", "-N", "-o", "%P|%c|%m"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let partitions = parse_sinfo_partitions(&String::from_utf8_lossy(&output.stdout));
+    (!partitions.is_empty()).then_some(partitions)
+}
+
+pub(crate) fn parse_sinfo_partitions(text: &str) -> Vec<SlurmPartition> {
+    let mut partitions: Vec<SlurmPartition> = Vec::new();
+    for line in text.lines() {
+        let fields = line.trim().split('|').collect::<Vec<_>>();
+        let [name, cpus, memory] = fields[..] else {
+            continue;
+        };
+        let (Ok(cpus), Ok(memory)) = (
+            cpus.trim_end_matches('+').parse::<usize>(),
+            memory.trim_end_matches('+').parse::<u64>(),
+        ) else {
+            continue;
+        };
+        let is_default = name.ends_with('*');
+        let name = name.trim_end_matches('*');
+        match partitions.iter_mut().find(|known| known.name == name) {
+            Some(known) => {
+                known.max_cpus = known.max_cpus.max(cpus);
+                known.max_memory_mb = known.max_memory_mb.max(memory);
+            }
+            None => partitions.push(SlurmPartition {
+                name: name.to_string(),
+                is_default,
+                max_cpus: cpus,
+                max_memory_mb: memory,
+            }),
+        }
+    }
+    partitions
+}
+
 pub fn normalize_scheduler_queue_state(raw: &str) -> SchedulerQueueState {
     match raw.trim().to_ascii_uppercase().replace('-', "_").as_str() {
         "R" | "RUNNING" | "CG" | "COMPLETING" | "CONFIGURING" => SchedulerQueueState::Running,
@@ -266,6 +321,28 @@ mod tests {
         assert_eq!(
             query_scheduler_queue_state_with_programs(RunScheduler::Pbs, "42", &programs),
             SchedulerQueueState::QueryUnavailable
+        );
+    }
+
+    #[test]
+    fn sinfo_partitions_keep_the_largest_node_and_the_default_mark() {
+        let text = "cpu*|24|192000\ncpu*|48|384000\ngpu|16+|96000\nnoise\nbad|x|1\n";
+        assert_eq!(
+            parse_sinfo_partitions(text),
+            vec![
+                SlurmPartition {
+                    name: "cpu".to_string(),
+                    is_default: true,
+                    max_cpus: 48,
+                    max_memory_mb: 384000,
+                },
+                SlurmPartition {
+                    name: "gpu".to_string(),
+                    is_default: false,
+                    max_cpus: 16,
+                    max_memory_mb: 96000,
+                },
+            ]
         );
     }
 

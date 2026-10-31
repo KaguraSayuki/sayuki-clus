@@ -26,10 +26,13 @@ project -> check -> plan -> run/submit -> collect -> retry if needed -> final
 
 ### 1.2. Installation
 
-Release binaries are intended for Linux servers that do not have Rust:
+Release binaries are intended for Linux servers that do not have Rust. The
+repository is private, so your GitHub account needs read access to it:
 
 ```bash
 gh auth login
+gh repo clone KaguraSayuki/sayuki-clus
+cd sayuki-clus
 scripts/install-release.sh latest --prefix ~/.local --force
 sayukiclus --version
 ```
@@ -41,7 +44,35 @@ cargo test
 cargo run -- --help
 ```
 
-### 1.3. First Production Project
+### 1.3. Start With The Menu
+
+If you would rather not learn the commands and configuration files, use the menu. Upload a `.gjf`, `.xyz`, or `.inp` file to a folder on the server, ideally with a job script that already works there, then type:
+
+```bash
+cd my-molecule
+sayukiclus
+```
+
+The menu is numbered: type a number and press Enter, or press Enter alone to take the value in brackets. A new project needs four answers:
+
+| Question | How it is answered |
+| --- | --- |
+| Route | The full route, or CREST/xTB prescreening only. |
+| Charge and multiplicity | Confirmed from a `.gjf` or `.inp`; typed for an `.xyz`. |
+| Solvent | Chosen from a list. |
+| Cluster settings | Read from a script in the folder with `#SBATCH` or `#PBS` lines: queue, cores, memory, time, and `module load` lines. Anything it cannot find is asked. |
+
+Cluster settings are saved in `~/.sayukiclus/defaults.toml`, so the next molecule skips them, and the file can be shared with your group. The project is created in a subfolder named after the molecule, and your original file is left alone.
+
+Later, go back to the project folder and type `sayukiclus` again. The menu shows progress and the next step, and Enter takes it: submit, collect results, or rerun failed structures. You can exit while jobs are queued or running. If a structure keeps failing, you can continue with the ones that worked. When everything is done, download `outputs/report.html` and double-click it to see the results.
+
+The menu is not a separate workflow. It calls the commands described below and writes the same TOML files, so you can switch to commands or hand edits at any time.
+
+**Change settings** in the menu sets the Gaussian and ORCA methods and basis sets, the sampling temperature and length, and everything asked above. The full route's default basis sets only suit H to Ar, and the menu warns when a molecule has heavier elements.
+
+A file of several structures appears in the menu too and starts at the Gaussian step, with no CREST sampling. **Generate structures** makes such a file by rotating the bonds of one molecule or assembling molecules into clusters.
+
+### 1.4. First Production Project
 
 Create a standard Gaussian/ORCA project:
 
@@ -73,6 +104,12 @@ sayukiclus status
 sayukiclus plan crest
 ```
 
+`check` does not run chemistry programs. It checks the file links between stages,
+looks up each stage's program in PATH, and compares the charge and spin in a
+`.gjf`/`.inp` input with the CREST template and `[run]` settings. A program that
+`setup` or `[scheduler].prelude` loads at run time only warns when the login shell
+cannot find it; with neither configured, a missing program fails the check.
+
 Run the standard route:
 
 ```bash
@@ -85,7 +122,7 @@ sayukiclus final --dry-run
 sayukiclus final
 ```
 
-### 1.4. Fast Prescreening Project
+### 1.5. Fast Prescreening Project
 
 Use the quick template when the scientific question only needs a first
 CREST/xTB prescreen:

@@ -48,6 +48,10 @@ fn cli_generate_gentor_writes_reproducible_traj_and_report() {
 
     let traj = fs::read_to_string(dir.join("traj.xyz")).unwrap();
     assert_eq!(traj.matches("generator=gentor").count(), 3);
+    // Later stages align by this label, so a repeated value would break them.
+    for frame in 1..=3 {
+        assert!(traj.contains(&format!("gentor_index={frame} source_frame={frame} ")));
+    }
     assert!(traj.contains("gentor_torsions='1-2-3-4'"));
     assert!(traj.contains("gentor_angle_step=90.000000"));
 

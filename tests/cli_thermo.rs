@@ -490,7 +490,7 @@ fn cli_thermo_combine_sp_energy_and_frequency_correction() {
     .unwrap();
     fs::write(
         dir.join("gaussian-thermo.xyz"),
-        "2\nE=-100.100000 Gcorr=0.010000 G=-100.090000 thermo_source=sayukiclus-thermo thermo_engine=gaussian thermo_model=qrrho T=298.15 imag_freqs=0\nH 0 0 0\nH 0 0 0.74\n2\nE=-99.990000 Gcorr=-0.100000 G=-100.090000 thermo_source=sayukiclus-thermo thermo_engine=gaussian thermo_model=qrrho T=298.15 imag_freqs=0\nH 0 0 0\nH 0 0 0.90\n",
+        "2\nE=-100.100000 Gcorr=0.010000 G=-100.090000 thermo_source=sayukiclus-thermo thermo_engine=gaussian thermo_model=qrrho T=298.15 imag_freqs=0 symmetry_number=2 symmetry_source=log\nH 0 0 0\nH 0 0 0.74\n2\nE=-99.990000 Gcorr=-0.100000 G=-100.090000 thermo_source=sayukiclus-thermo thermo_engine=gaussian thermo_model=qrrho T=298.15 imag_freqs=0\nH 0 0 0\nH 0 0 0.90\n",
     )
     .unwrap();
 
@@ -577,6 +577,20 @@ fn cli_thermo_combine_sp_energy_and_frequency_correction() {
             .get("thermo_correction_label")
             .map(String::as_str),
         Some("Gcorr_Gaussian(PBE0-D3BJ/6-31G(d,p)/IEFPCM-DCM)")
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
+            .get("symmetry_number")
+            .map(String::as_str),
+        Some("2")
+    );
+    assert_eq!(
+        frames[0]
+            .metadata
+            .get("symmetry_source")
+            .map(String::as_str),
+        Some("log")
     );
     assert_eq!(
         frames[0]

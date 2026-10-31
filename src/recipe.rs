@@ -220,6 +220,8 @@ acc = "0.5"
 
 [isostat]
 mode = "cregen"
+# Drop frames whose bond graph changed during optimization.
+topology_check = "filter"
 energy_window = 6.0
 rmsd_threshold = 0.25
 report = "outputs/isostat.xtb.txt"
@@ -274,6 +276,8 @@ acc = "0.2"
 
 [isostat]
 mode = "cregen"
+# Drop frames whose bond graph changed during optimization.
+topology_check = "filter"
 energy_window = 4.0
 rmsd_threshold = 0.20
 report = "outputs/isostat.gxtb.txt"
@@ -386,6 +390,8 @@ keywords = "B97-3c Opt XYZFILE"
 
 [isostat]
 mode = "cregen"
+# Drop frames whose bond graph changed during optimization.
+topology_check = "filter"
 energy_window = 3.0
 rmsd_threshold = 0.20
 report = "outputs/isostat.orca.txt"
@@ -579,6 +585,8 @@ chk = "gaussian.chk"
 
 [isostat]
 mode = "cregen"
+# Drop frames whose bond graph changed during optimization.
+topology_check = "filter"
 energy_key = "E"
 energy_window = 3.0
 rmsd_threshold = 0.20

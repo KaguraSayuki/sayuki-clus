@@ -2295,6 +2295,7 @@ fn assemble_genmer_frame(
             comment: String::new(),
             source_index: 0,
             energy_hartree: None,
+            energy_key: None,
             charge: genmer_charge(fragments),
             multiplicity: genmer_multiplicity(fragments),
             metadata: HashMap::new(),

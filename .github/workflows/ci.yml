@@ -31,3 +31,11 @@ jobs:
 
       - name: Run documentation tests
         run: cargo +stable test --doc --locked
+
+      # The release workflow and the installer both run this script, so a stale
+      # flag in it must fail here, not on the tag.
+      - name: Build release binary
+        run: cargo +stable build --release --locked
+
+      - name: Run release smoke test
+        run: SAYUKICLUS_BIN=target/release/sayukiclus scripts/smoke-release.sh

@@ -1,6 +1,6 @@
 mod common;
 
-use common::{bin, temp_dir};
+use common::{bin, path_with_only_stub_programs, path_with_stub_programs, temp_dir};
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -20,6 +20,11 @@ fn cli_doctor_project_checks_stage_links() {
 
     let doctor = Command::new(bin())
         .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
+        .env(
+            "PATH",
+            path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]),
+        )
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();
@@ -81,6 +86,298 @@ fn cli_doctor_project_fails_on_cross_stage_charge_mismatch() {
 }
 
 #[test]
+fn cli_doctor_project_compares_gjf_charge_with_stages() {
+    let dir = temp_dir("cli-doctor-project-input-charge");
+    let project = dir.join("job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let gjf = |charge: i32| format!("# hf/3-21g\n\nion\n\n{} 1\nH 0 0 0\nH 0 0 0.74\n\n", charge);
+    let path = path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]);
+    let config = fs::read_to_string(project.join("00-crest-100c.toml")).unwrap();
+    fs::write(
+        project.join("00-crest-100c.toml"),
+        config.replacen("input = \"input.xyz\"", "input = \"mol.gjf\"", 1),
+    )
+    .unwrap();
+
+    // A neutral .gjf is the manual's first path, and must pass as written.
+    fs::write(project.join("mol.gjf"), gjf(0)).unwrap();
+    let matched = Command::new(bin())
+        .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
+        .env("PATH", &path)
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(
+        matched.status.success(),
+        "{}",
+        String::from_utf8_lossy(&matched.stdout)
+    );
+    let stdout = String::from_utf8_lossy(&matched.stdout);
+    assert!(stdout.contains("charge consistent: input mol.gjf=0"));
+    assert!(stdout.contains("topology_reference linked from earlier stage"));
+
+    fs::write(project.join("mol.gjf"), gjf(1)).unwrap();
+    let mismatched = Command::new(bin())
+        .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
+        .env("PATH", &path)
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(!mismatched.status.success());
+    let stdout = String::from_utf8_lossy(&mismatched.stdout);
+    assert!(stdout.contains("charge mismatch across stages: input mol.gjf=1"));
+    assert!(stdout.contains("crest sample.crest TOML=0"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+// Ubuntu desktops put the GNOME screen reader at /usr/bin/orca. The stub carries the
+// start of that real file, so this breaks if the signature stops matching it.
+const GNOME_ORCA_HEAD: &str = "#! /usr/bin/python3\n#\n# Orca\n#\n# Copyright 2010-2012 The Orca Team\n# Copyright 2012 Igalia, S.L.\n#\n";
+
+#[test]
+fn cli_doctor_rejects_the_gnome_screen_reader_as_orca() {
+    let dir = temp_dir("cli-doctor-gnome-orca");
+    let project = dir.join("job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    let path = path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]);
+    let orca = dir.join("stub-bin/orca");
+    fs::write(&orca, GNOME_ORCA_HEAD).unwrap();
+    let check = || {
+        Command::new(bin())
+            .current_dir(&project)
+            .env("MODULESHOME", "/usr/share/modules")
+            .env("MODULESHOME", "/usr/share/modules")
+            .env("PATH", &path)
+            .arg("check")
+            .output()
+            .unwrap()
+    };
+
+    // The template's `module load orca` may put real ORCA first, so this only warns.
+    let provided = check();
+    let stdout = String::from_utf8_lossy(&provided.stdout);
+    assert!(provided.status.success(), "{stdout}");
+    assert!(
+        stdout.contains("is the GNOME screen reader, not the ORCA chemistry program; expected [scheduler].prelude to put ORCA first"),
+        "{stdout}"
+    );
+
+    // Nothing else can replace it, so the stage would start the screen reader.
+    let config = fs::read_to_string(project.join("02-orca-final-sp.toml")).unwrap();
+    fs::write(
+        project.join("02-orca-final-sp.toml"),
+        config.replace("prelude = \"module load orca\"\n", ""),
+    )
+    .unwrap();
+    let unprovided = check();
+    let stdout = String::from_utf8_lossy(&unprovided.stdout);
+    assert!(!unprovided.status.success(), "{stdout}");
+    assert!(stdout.contains("FAIL   stage:orca-final-sp"), "{stdout}");
+    assert!(
+        stdout.contains(
+            "not the ORCA chemistry program; install it, add it to PATH, or set [orca].bin"
+        ),
+        "{stdout}"
+    );
+
+    // A site's own wrapper around real ORCA is still a script, and must pass.
+    fs::write(&orca, "#!/bin/sh\nexec /opt/orca/orca \"$@\"\n").unwrap();
+    let wrapper = check();
+    let stdout = String::from_utf8_lossy(&wrapper.stdout);
+    assert!(wrapper.status.success(), "{stdout}");
+    assert!(!stdout.contains("screen reader"), "{stdout}");
+
+    // Standalone doctor runs the same test and must not start the reader to probe it.
+    fs::write(&orca, GNOME_ORCA_HEAD).unwrap();
+    let standalone = Command::new(bin())
+        .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
+        .env("PATH", &path)
+        .args([
+            "doctor",
+            "--backend",
+            "orca",
+            "-i",
+            "input.xyz",
+            "--probe-executables",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&standalone.stdout);
+    assert!(stdout.contains("FAIL   orca"), "{stdout}");
+    assert!(!stdout.contains("orca version"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+// The stub prints what `sinfo -h -N -o %P|%c|%m` prints on a one-node cluster. It
+// sits first on PATH, so this test does not depend on the machine's real Slurm.
+#[cfg(unix)]
+#[test]
+fn cli_doctor_compares_slurm_stages_with_sinfo() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = temp_dir("cli-doctor-slurm-limits");
+    let project = dir.join("job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    let path = path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]);
+    let check = || {
+        Command::new(bin())
+            .current_dir(&project)
+            .env("MODULESHOME", "/usr/share/modules")
+            .env("MODULESHOME", "/usr/share/modules")
+            .env("PATH", &path)
+            .arg("check")
+            .output()
+            .unwrap()
+    };
+
+    // No sinfo on PATH is not a reason to refuse the project.
+    let unknown = check();
+    let stdout = String::from_utf8_lossy(&unknown.stdout);
+    assert!(unknown.status.success(), "{stdout}");
+    assert!(stdout.contains("Slurm limits not checked"), "{stdout}");
+
+    let sinfo = dir.join("stub-bin/sinfo");
+    fs::write(&sinfo, "#!/bin/sh\necho 'local*|20|90000'\n").unwrap();
+    fs::set_permissions(&sinfo, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // The templates describe another cluster, so the queue name is the first miss.
+    let wrong_queue = check();
+    let stdout = String::from_utf8_lossy(&wrong_queue.stdout);
+    assert!(!wrong_queue.status.success(), "{stdout}");
+    assert!(
+        stdout
+            .contains("partition cpu does not exist here; set [scheduler].queue to one of: local"),
+        "{stdout}"
+    );
+
+    let configs = ["01-gaussian-optfreq.toml", "02-orca-final-sp.toml"];
+    let edit = |from: &str, to: &str| {
+        for name in configs {
+            let text = fs::read_to_string(project.join(name)).unwrap();
+            fs::write(project.join(name), text.replace(from, to)).unwrap();
+        }
+    };
+    edit("queue = \"cpu\"", "queue = \"local\"");
+    let too_large = check();
+    let stdout = String::from_utf8_lossy(&too_large.stdout);
+    assert!(!too_large.status.success(), "{stdout}");
+    assert!(
+        stdout.contains("job asks for 24 CPUs, but partition local has at most 20 on a node"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("job asks for 240G of memory, but partition local has at most 90000 MB"),
+        "{stdout}"
+    );
+
+    edit("cores_per_job = 24", "cores_per_job = 8");
+    edit("memory_per_job = \"240G\"", "memory_per_job = \"80G\"");
+    edit("mem = \"240GB\"", "mem = \"70GB\"");
+    edit("%maxcore 10000", "%maxcore 8000");
+    let fitted = check();
+    let stdout = String::from_utf8_lossy(&fitted.stdout);
+    assert!(
+        stdout.contains("Slurm partition local fits 8 CPUs"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("job asks for"), "{stdout}");
+    assert!(!stdout.contains("does not exist here"), "{stdout}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_reports_missing_stage_programs() {
+    let dir = temp_dir("cli-doctor-project-programs");
+    let project = dir.join("job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+
+    // Nothing installed: crest has no setup to rescue it, and the scheduler stages
+    // cannot submit. g16 and orca only warn, because the templates load them
+    // through [scheduler].prelude, which a login shell cannot verify.
+    let missing = Command::new(bin())
+        .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
+        .env("PATH", path_with_only_stub_programs(&dir, &[]))
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    let stdout = String::from_utf8_lossy(&missing.stdout);
+    assert!(stdout.contains("FAIL   stage:crest"));
+    assert!(stdout.contains("crest: not found in PATH; install it, add it to PATH"));
+    assert!(stdout.contains("sbatch: not found in PATH; submit this stage from a machine"));
+    assert!(stdout.contains("g16: not found in PATH here; expected from [scheduler].prelude"));
+    assert!(stdout.contains("orca: not found in PATH here; expected from [scheduler].prelude"));
+
+    // Those warnings alone must not fail the check.
+    let available = Command::new(bin())
+        .current_dir(&project)
+        .env("MODULESHOME", "/usr/share/modules")
+        .env(
+            "PATH",
+            path_with_only_stub_programs(&dir, &["crest", "sbatch"]),
+        )
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(available.status.success());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_doctor_project_fails_on_unreadable_topology_reference() {
+    let dir = temp_dir("cli-doctor-project-bad-reference");
+    fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    fs::write(dir.join("notes.txt"), "not coordinates\n").unwrap();
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"bad-reference\"\n\n[stage.clean]\ncommand = \"isostat\"\nconfig = \"clean.toml\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("clean.toml"),
+        "[isostat]\ninput = \"input.xyz\"\noutput = \"cluster.xyz\"\ntopology_reference = \"notes.txt\"\n",
+    )
+    .unwrap();
+
+    let doctor = Command::new(bin())
+        .current_dir(&dir)
+        .args(["doctor", "--project", "--strict"])
+        .output()
+        .unwrap();
+    assert!(!doctor.status.success());
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(stdout.contains("topology_reference cannot be read"));
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn cli_doctor_project_fails_when_orca_sp_skips_optfreq_geometry() {
     let dir = temp_dir("cli-doctor-project-orca-sp-source");
     fs::write(dir.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
@@ -134,6 +431,7 @@ fn cli_doctor_project_accepts_orca_sp_from_orca_optfreq_geometry() {
 
     let doctor = Command::new(bin())
         .current_dir(&dir)
+        .env("PATH", path_with_stub_programs(&dir, &["orca"]))
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();
@@ -165,6 +463,7 @@ fn cli_doctor_project_accepts_gaussian_optfreq_direct_thermo() {
 
     let doctor = Command::new(bin())
         .current_dir(&dir)
+        .env("PATH", path_with_stub_programs(&dir, &["g16"]))
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();
@@ -199,6 +498,7 @@ fn cli_doctor_project_warns_when_sample_overrides_crest_toml_charge() {
 
     let doctor = Command::new(bin())
         .current_dir(&dir)
+        .env("PATH", path_with_stub_programs(&dir, &["crest"]))
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();
@@ -265,6 +565,7 @@ fn cli_doctor_project_accepts_common_gaussian_link0_prefixes() {
 
     let doctor = Command::new(bin())
         .current_dir(&dir)
+        .env("PATH", path_with_stub_programs(&dir, &["g16"]))
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();
@@ -299,6 +600,7 @@ fn cli_doctor_project_accepts_genecp_sdd_for_period4_plus_elements() {
 
     let doctor = Command::new(bin())
         .current_dir(&dir)
+        .env("PATH", path_with_stub_programs(&dir, &["g16"]))
         .args(["doctor", "--project", "--strict"])
         .output()
         .unwrap();

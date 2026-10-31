@@ -1,22 +1,30 @@
 use crate::cli::parse::{parse_generate_stage_command, parse_workflow_source, WorkflowSource};
 use sayuki_clus::config::SayukiConfig;
-use sayuki_clus::doctor::{CheckStatus, DoctorCheck};
+use sayuki_clus::coordinates::read_coordinate_frames;
+use sayuki_clus::doctor::{
+    check_stage_program, module_system_present, prelude_module_lines, CheckStatus, DoctorCheck,
+};
 use sayuki_clus::generate::{GenmerOptions, GentorOptions};
 use sayuki_clus::isostat::IsostatOptions;
-use sayuki_clus::project::{load_project, ProjectStage};
-use sayuki_clus::run::{RunBackend, RunOptions};
+use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
+use sayuki_clus::run::{
+    effective_cpus_per_task, parse_run_scheduler, query_slurm_partitions, RunBackend, RunOptions,
+    RunScheduler,
+};
 use sayuki_clus::sample::{SampleEngine, SampleOptions};
+use sayuki_clus::text_file::read_user_text;
 use sayuki_clus::thermo::{parse_thermo_engine, ThermoCombineOptions, ThermoOptions};
 use sayuki_clus::Result;
 use std::collections::BTreeSet;
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 // Project doctor validates the project-level wiring that ordinary command
 // parsers cannot see: stage ordering, produced-file flow, cross-stage spin
 // consistency, backend template/resource compatibility, and staged free-energy
 // routes. Keep these checks side-effect free; they should inspect config files
-// and referenced inputs without running external chemistry programs.
+// and referenced inputs, and look programs up in PATH, without running external
+// chemistry programs unless the user passed --probe-executables. The one query they
+// always make is the read-only `sinfo` in `check_slurm_stage_limits`.
 
 fn doctor_check(
     status: CheckStatus,
@@ -93,13 +101,23 @@ struct ProjectProducedInfo {
     optfreq_backend: Option<String>,
 }
 
+// What earlier stages declared they will write, walked in project order.
+#[derive(Clone, Copy)]
+struct ProducedLedger<'a> {
+    paths: &'a BTreeSet<PathBuf>,
+    infos: &'a [ProjectProducedInfo],
+}
+
 #[derive(Clone, Debug)]
 struct ProjectOutputContext {
     source: String,
     optfreq_backend: Option<String>,
 }
 
-pub(crate) fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
+pub(crate) fn project_doctor_checks(
+    project_path: &Path,
+    probe_executables: bool,
+) -> Vec<DoctorCheck> {
     let mut checks = Vec::new();
     let project = match load_project(project_path) {
         Ok(project) => {
@@ -161,8 +179,11 @@ pub(crate) fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
             &project.root_dir,
             stage,
             &config,
-            &produced,
-            &produced_infos,
+            ProducedLedger {
+                paths: &produced,
+                infos: &produced_infos,
+            },
+            probe_executables,
             &mut stage_outputs,
             &mut checks,
         ) {
@@ -205,8 +226,178 @@ pub(crate) fn project_doctor_checks(project_path: &Path) -> Vec<DoctorCheck> {
             });
         }
     }
+    if let Some(snapshot) = project_input_spin_snapshot(&project) {
+        spin_snapshots.insert(0, snapshot);
+    }
     check_project_spin_consistency(&spin_snapshots, &mut checks);
     checks
+}
+
+// Explain a missing stage input by naming the earlier stage that writes it.
+// Without this the user sees a bare "file not found" and is told to edit the
+// config, when the real problem is a skipped step. Uses the same output ledger
+// as the doctor, so it stays quiet about inputs the user is meant to supply.
+pub(crate) fn missing_stage_input_hint(
+    project: &ProjectDefinition,
+    stage: &ProjectStage,
+) -> Result<Option<String>> {
+    let root = &project.root_dir;
+    let config_path = project_resolve_path(root, &stage.config_path);
+    let config = SayukiConfig::load(&config_path)?;
+    let missing = stage_declared_inputs(stage, &config)?
+        .into_iter()
+        .filter(|path| !project_resolve_path(root, path).exists())
+        .collect::<Vec<_>>();
+    if missing.is_empty() {
+        return Ok(None);
+    }
+    for earlier in project
+        .stages
+        .iter()
+        .take_while(|item| item.name != stage.name)
+    {
+        let earlier_path = project_resolve_path(root, &earlier.config_path);
+        let Ok(earlier_config) = SayukiConfig::load(&earlier_path) else {
+            continue;
+        };
+        let mut outputs = Vec::new();
+        let _ = project_stage_doctor_checks(
+            root,
+            earlier,
+            &earlier_config,
+            ProducedLedger {
+                paths: &BTreeSet::new(),
+                infos: &[],
+            },
+            false,
+            &mut outputs,
+            &mut Vec::new(),
+        );
+        let found = missing
+            .iter()
+            .find(|path| outputs.contains(&project_resolve_path(root, path)));
+        if let Some(path) = found {
+            let scheduler = earlier_config
+                .get_string_value("scheduler", &["kind", "scheduler"])?
+                .or_else(|| earlier.scheduler.clone())
+                .filter(|kind| !kind.eq_ignore_ascii_case("local"));
+            let action = if scheduler.is_some() {
+                format!(
+                    "run 'sayukiclus submit {0}' and 'sayukiclus collect {0}' first",
+                    earlier.name
+                )
+            } else {
+                format!("run 'sayukiclus go {}' first", earlier.name)
+            };
+            return Ok(Some(format!(
+                "stage {} needs {}, which stage {} writes; {}",
+                stage.name,
+                path.display(),
+                earlier.name,
+                action
+            )));
+        }
+    }
+    Ok(None)
+}
+
+// Files a stage reads, as far as the output ledger can vouch for them. `sample`
+// inputs are left out because they are the user's own starting structures.
+fn stage_declared_inputs(stage: &ProjectStage, config: &SayukiConfig) -> Result<Vec<PathBuf>> {
+    let command = stage.command.split_whitespace().collect::<Vec<_>>();
+    let mut iso_options = IsostatOptions::default();
+    config.apply_isostat(&mut iso_options)?;
+    let mut inputs = Vec::new();
+    match command.as_slice() {
+        ["workflow"] => {
+            let source = config
+                .workflow_source()?
+                .as_deref()
+                .map(parse_workflow_source)
+                .transpose()?
+                .unwrap_or(WorkflowSource::Run);
+            match source {
+                WorkflowSource::Run => {
+                    let mut options = RunOptions::default();
+                    config.apply_run(&mut options)?;
+                    inputs.push(options.input_path);
+                }
+                WorkflowSource::Thermo => {
+                    let mut options = ThermoOptions::default();
+                    config.apply_thermo(&mut options)?;
+                    inputs.push(options.input_path);
+                }
+                WorkflowSource::Isostat => inputs.extend(config.isostat_input()?),
+                WorkflowSource::Sample => {}
+            }
+            inputs.extend(iso_options.topology_reference_path);
+        }
+        ["thermo", "combine"] | ["shermo", "combine"] => {
+            let mut options = ThermoCombineOptions::default();
+            config.apply_thermo_combine(&mut options)?;
+            inputs.push(options.input_path);
+            inputs.push(options.correction_path);
+        }
+        ["thermo", _] | ["shermo", _] => {
+            let mut options = ThermoOptions::default();
+            config.apply_thermo(&mut options)?;
+            inputs.push(options.input_path);
+        }
+        ["isostat"] => {
+            inputs.extend(config.isostat_input()?);
+            inputs.extend(iso_options.topology_reference_path);
+        }
+        _ => {}
+    }
+    Ok(inputs)
+}
+
+// The starting file states the charge the user actually means, and every later
+// stage repeats it by hand, so compare them. Only .gjf and .inp count: their
+// charge line is part of the format, while an XYZ comment such as `1 2 3` is free
+// text. An unreadable file is left to the input check.
+fn project_input_spin_snapshot(project: &ProjectDefinition) -> Option<ProjectSpinSnapshot> {
+    let stage = project.stages.first()?;
+    if stage.command.trim() != "workflow" {
+        return None;
+    }
+    let config_path = project_resolve_path(&project.root_dir, &stage.config_path);
+    let config = SayukiConfig::load(&config_path).ok()?;
+    let source = config
+        .workflow_source()
+        .ok()?
+        .as_deref()
+        .map(parse_workflow_source)
+        .transpose()
+        .ok()?
+        .unwrap_or(WorkflowSource::Run);
+    let input = match source {
+        WorkflowSource::Run => {
+            let mut options = RunOptions::default();
+            config.apply_run(&mut options).ok()?;
+            options.input_path
+        }
+        WorkflowSource::Sample => {
+            let mut options = SampleOptions::default();
+            config.apply_sample(&mut options).ok()?;
+            options.input_path
+        }
+        WorkflowSource::Thermo | WorkflowSource::Isostat => return None,
+    };
+    let extension = input.extension()?.to_str()?.to_ascii_lowercase();
+    if !matches!(extension.as_str(), "gjf" | "inp") {
+        return None;
+    }
+    let resolved = project_resolve_path(&project.root_dir, &input);
+    let frames = read_coordinate_frames(resolved).ok()?;
+    let frame = frames.first()?;
+    Some(ProjectSpinSnapshot {
+        stage: "input".to_string(),
+        source: input.display().to_string(),
+        charge: frame.charge,
+        multiplicity: frame.multiplicity,
+        uhf: None,
+    })
 }
 
 fn project_stage_output_context(
@@ -304,7 +495,7 @@ fn project_stage_spin_snapshot(
             if options.engine == SampleEngine::Crest {
                 if let Some(path) = options.crest_input.as_deref() {
                     let resolved = project_resolve_path(root, path);
-                    if let Ok(text) = fs::read_to_string(&resolved) {
+                    if let Ok(text) = read_project_text(&resolved) {
                         if charge.is_none() {
                             charge = crest_toml_i32_value(&text, &["chrg", "charge"]);
                         }
@@ -393,7 +584,10 @@ fn check_project_spin_key(key: &str, values: Vec<(String, i32)>, checks: &mut Ve
         checks.push(doctor_check(
             CheckStatus::Fail,
             "project-spin",
-            format!("{} mismatch across stages: {}", key, detail),
+            format!(
+                "{} mismatch across stages: {}; set the same value in the coordinate file, CREST TOML, and each stage's [run] section",
+                key, detail
+            ),
         ));
     }
 }
@@ -402,11 +596,12 @@ fn project_stage_doctor_checks(
     root: &Path,
     stage: &ProjectStage,
     config: &SayukiConfig,
-    produced: &BTreeSet<PathBuf>,
-    produced_infos: &[ProjectProducedInfo],
+    ledger: ProducedLedger,
+    probe_executables: bool,
     outputs: &mut Vec<PathBuf>,
     checks: &mut Vec<DoctorCheck>,
 ) -> Result<()> {
+    let produced = ledger.paths;
     let command = stage.command.split_whitespace().collect::<Vec<_>>();
     if parse_generate_stage_command(&command).is_some() {
         return check_project_generate_stage(
@@ -418,8 +613,8 @@ fn project_stage_doctor_checks(
             root,
             stage,
             config,
-            produced,
-            produced_infos,
+            ledger,
+            probe_executables,
             outputs,
             checks,
         ),
@@ -533,11 +728,15 @@ fn check_project_workflow_stage(
     root: &Path,
     stage: &ProjectStage,
     config: &SayukiConfig,
-    produced: &BTreeSet<PathBuf>,
-    produced_infos: &[ProjectProducedInfo],
+    ledger: ProducedLedger,
+    probe_executables: bool,
     outputs: &mut Vec<PathBuf>,
     checks: &mut Vec<DoctorCheck>,
 ) -> Result<()> {
+    let ProducedLedger {
+        paths: produced,
+        infos: produced_infos,
+    } = ledger;
     let source = config
         .workflow_source()?
         .as_deref()
@@ -547,7 +746,7 @@ fn check_project_workflow_stage(
     let mut iso_options = IsostatOptions::default();
     config.apply_isostat(&mut iso_options)?;
     if let Some(path) = iso_options.topology_reference_path.as_deref() {
-        check_project_existing_file(root, stage, "topology_reference", path, checks);
+        check_project_topology_reference(root, stage, path, produced, checks);
     }
     match source {
         WorkflowSource::Run => {
@@ -562,6 +761,7 @@ fn check_project_workflow_stage(
                 checks,
             );
             check_run_auxiliary_files(root, stage, &run_options, checks);
+            check_run_stage_programs(stage, &run_options, probe_executables, checks)?;
             check_orca_single_point_input(root, stage, &run_options, produced_infos, checks);
             add_project_output(
                 root,
@@ -595,6 +795,7 @@ fn check_project_workflow_stage(
                 checks,
             );
             check_sample_auxiliary_files(root, stage, &sample_options, checks);
+            check_sample_stage_programs(stage, config, &sample_options, probe_executables, checks);
             add_project_output(
                 root,
                 stage,
@@ -618,6 +819,17 @@ fn check_project_workflow_stage(
                 add_project_output(root, stage, "rotamers_output", path, outputs, checks);
             }
             if let Some(work_root) = sample_options.work_root {
+                // The sample stage always writes this XYZ copy of its input, so
+                // later stages can use it as a topology reference regardless of
+                // whether the project started from .xyz, .gjf, or .inp.
+                add_project_output(
+                    root,
+                    stage,
+                    "input_copy",
+                    work_root.join("input.xyz"),
+                    outputs,
+                    checks,
+                );
                 add_project_output(root, stage, "workdir", work_root, outputs, checks);
             }
         }
@@ -765,7 +977,7 @@ fn check_project_isostat_stage(
         .unwrap_or_else(|| PathBuf::from("isomers.xyz"));
     check_project_input(root, stage, "isostat input", &input, produced, checks);
     if let Some(path) = options.topology_reference_path.as_deref() {
-        check_project_existing_file(root, stage, "topology_reference", path, checks);
+        check_project_topology_reference(root, stage, path, produced, checks);
     }
     add_project_output(
         root,
@@ -859,6 +1071,340 @@ fn check_project_existing_file(
     }
 }
 
+// A reference may come from an earlier stage, so it follows the input rule. Files
+// that already exist are also parsed: isostat reads them last, and a bad one would
+// otherwise surface only after every frame job had finished.
+fn check_project_topology_reference(
+    root: &Path,
+    stage: &ProjectStage,
+    path: &Path,
+    produced: &BTreeSet<PathBuf>,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    check_project_input(root, stage, "topology_reference", path, produced, checks);
+    let resolved = project_resolve_path(root, path);
+    if !resolved.exists() {
+        return;
+    }
+    if let Err(err) = read_coordinate_frames(&resolved) {
+        checks.push(doctor_check(
+            CheckStatus::Fail,
+            stage_check_name(stage),
+            format!("topology_reference cannot be read: {}", err),
+        ));
+    }
+}
+
+// Report a stage's program under the stage name, so one table row says which
+// stage cannot start. See `check_stage_program` for the warn/fail rule.
+fn check_project_stage_program(
+    stage: &ProjectStage,
+    fix: &str,
+    program: &str,
+    runtime_setup: Option<&str>,
+    probe_executables: bool,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    for found in check_stage_program(program, runtime_setup, probe_executables) {
+        let detail = if found.status == CheckStatus::Fail {
+            format!("{}: {}; {}", found.name, found.detail, fix)
+        } else {
+            format!("{}: {}", found.name, found.detail)
+        };
+        checks.push(doctor_check(found.status, stage_check_name(stage), detail));
+    }
+}
+
+// Generated job scripts stop at the first failed line, so a `module` call on a machine
+// with no module system ends the job before any work, with nothing `status` could
+// have warned about. The prelude then provides nothing, and returning false lets the
+// program check say so instead of expecting it from the prelude.
+fn check_stage_prelude(stage: &ProjectStage, prelude: &str, checks: &mut Vec<DoctorCheck>) -> bool {
+    let lines = prelude_module_lines(prelude);
+    if lines.is_empty() || module_system_present() {
+        return true;
+    }
+    checks.push(doctor_check(
+        CheckStatus::Fail,
+        stage_check_name(stage),
+        format!(
+            "[scheduler].prelude runs '{}', but this machine has no module system, so the job would stop at that line; remove it or use the lines from a job script that works here",
+            lines[0]
+        ),
+    ));
+    false
+}
+
+fn check_run_stage_programs(
+    stage: &ProjectStage,
+    options: &RunOptions,
+    probe_executables: bool,
+    checks: &mut Vec<DoctorCheck>,
+) -> Result<()> {
+    let scheduler = match (options.scheduler, stage.scheduler.as_deref()) {
+        (RunScheduler::Local, Some(raw)) => parse_run_scheduler(raw)?,
+        (scheduler, _) => scheduler,
+    };
+    let backend = match options.backend {
+        RunBackend::Generic => None,
+        RunBackend::Xtb => Some(("xtb", "bin", &options.xtb_bin, &options.xtb_setup)),
+        RunBackend::Orca => Some(("orca", "bin", &options.orca_bin, &options.orca_setup)),
+        RunBackend::Gaussian => Some((
+            "gaussian",
+            "bin",
+            &options.gaussian_bin,
+            &options.gaussian_setup,
+        )),
+        RunBackend::Mopac => Some(("mopac", "bin", &options.mopac_bin, &options.mopac_setup)),
+        RunBackend::Ase => Some(("ase", "python", &options.ase_python, &options.ase_setup)),
+        RunBackend::Maple => Some(("maple", "bin", &options.maple_bin, &options.maple_setup)),
+        RunBackend::OpenBabel => Some((
+            "openbabel",
+            "bin",
+            &options.openbabel_bin,
+            &options.openbabel_setup,
+        )),
+    };
+    let queued = scheduler != RunScheduler::Local;
+    let prelude_usable = !queued || check_stage_prelude(stage, &options.scheduler_prelude, checks);
+    if let Some((section, program_key, program, setup)) = backend {
+        let section_setup = format!("[{}].setup", section);
+        let runtime_setup = if !setup.trim().is_empty() {
+            Some(section_setup.as_str())
+        } else if !options.command_setup.trim().is_empty() {
+            Some("[run].setup")
+        } else if queued && prelude_usable && !options.scheduler_prelude.trim().is_empty() {
+            Some("[scheduler].prelude")
+        } else {
+            None
+        };
+        check_project_stage_program(
+            stage,
+            &program_fix(section, program_key),
+            program,
+            runtime_setup,
+            probe_executables,
+            checks,
+        );
+    }
+    // The submit command runs here, not on a compute node, so no prelude can
+    // provide it. Its version is not probed: `sbatch --version` tells a user
+    // nothing a failed lookup would not.
+    if let Some(submit) = scheduler.submit_program() {
+        let fix = format!("submit this stage from a machine that has {}", submit);
+        check_project_stage_program(stage, &fix, submit, None, false, checks);
+    }
+    if scheduler == RunScheduler::Slurm {
+        check_slurm_stage_limits(
+            stage,
+            &SlurmRequest {
+                queue: options.scheduler_queue.as_deref(),
+                memory: options.scheduler_mem.as_deref(),
+                cpus: effective_cpus_per_task(options)?,
+                nodes: options.scheduler_nodes.unwrap_or(1),
+            },
+            checks,
+        );
+    }
+    Ok(())
+}
+
+// A sample stage with a scheduler runs as a stage job, so its prelude prepares the
+// program the same way it does for a run stage, and the submit command has to be
+// here for the same reason.
+fn check_sample_stage_programs(
+    stage: &ProjectStage,
+    config: &SayukiConfig,
+    options: &SampleOptions,
+    probe_executables: bool,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let scheduler = config
+        .get_string_value("scheduler", &["kind", "type", "scheduler"])
+        .ok()
+        .flatten()
+        .or_else(|| stage.scheduler.clone())
+        .and_then(|name| parse_run_scheduler(&name).ok())
+        .unwrap_or(RunScheduler::Local);
+    let prelude = config
+        .get_string_value("scheduler", &["prelude", "module_load"])
+        .ok()
+        .flatten()
+        .filter(|prelude| scheduler != RunScheduler::Local && !prelude.trim().is_empty())
+        .filter(|prelude| check_stage_prelude(stage, prelude, checks));
+    let (fix, program, setups) = match options.engine {
+        SampleEngine::Crest => (
+            program_fix("crest", "bin"),
+            &options.crest_bin,
+            vec![(&options.crest_setup, "[crest].setup")],
+        ),
+        SampleEngine::AseMd => (
+            program_fix("ase_sample", "python"),
+            &options.ase_python,
+            vec![
+                (&options.ase_sample_setup, "[ase_sample].setup"),
+                (&options.ase_setup, "[ase].setup"),
+            ],
+        ),
+    };
+    let runtime_setup = setups
+        .into_iter()
+        .chain([(&options.sample_setup, "[sample].setup")])
+        .find(|(setup, _)| !setup.trim().is_empty())
+        .map(|(_, label)| label)
+        .or(prelude.map(|_| "[scheduler].prelude"));
+    check_project_stage_program(
+        stage,
+        &fix,
+        program,
+        runtime_setup,
+        probe_executables,
+        checks,
+    );
+    if let Some(submit) = scheduler.submit_program() {
+        let fix = format!("submit this stage from a machine that has {}", submit);
+        check_project_stage_program(stage, &fix, submit, None, false, checks);
+    }
+    if scheduler == RunScheduler::Slurm {
+        let queue = config
+            .get_string_value("scheduler", &["queue", "partition"])
+            .ok()
+            .flatten();
+        let memory = config
+            .sample_job_limits(options.engine)
+            .ok()
+            .and_then(|(memory, _)| memory);
+        check_slurm_stage_limits(
+            stage,
+            &SlurmRequest {
+                queue: queue.as_deref(),
+                memory: memory.as_deref(),
+                cpus: options.threads.unwrap_or(1),
+                nodes: 1,
+            },
+            checks,
+        );
+    }
+}
+
+// What one submitted job asks of Slurm. A pool job is compared per worker, because
+// its total depends on the frame count; `sbatch` still judges the whole request.
+struct SlurmRequest<'a> {
+    queue: Option<&'a str>,
+    memory: Option<&'a str>,
+    cpus: usize,
+    nodes: usize,
+}
+
+// `sbatch` refuses a missing partition or a job larger than any node, but only at
+// submit time, after a whole earlier stage may have run. Template defaults describe
+// another cluster, so this is the mistake a new project is most likely to carry.
+// `sinfo` is read-only, so it runs without --probe-executables. Without it the check
+// warns instead of failing, because a login node may simply not have it. RealMemory
+// left unset shows as 1 MB, which says nothing about the node, so that is skipped.
+fn check_slurm_stage_limits(
+    stage: &ProjectStage,
+    request: &SlurmRequest,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let mut report = |status, detail: String| {
+        checks.push(doctor_check(status, stage_check_name(stage), detail));
+    };
+    let Some(partitions) = query_slurm_partitions() else {
+        report(
+            CheckStatus::Warn,
+            "Slurm limits not checked: sinfo gave no partitions here".to_string(),
+        );
+        return;
+    };
+    // `--partition` accepts a comma-separated list, and Slurm uses whichever fits.
+    let candidates = partitions
+        .iter()
+        .filter(|partition| match request.queue {
+            Some(queue) => queue.split(',').any(|name| name == partition.name),
+            None => partition.is_default,
+        })
+        .collect::<Vec<_>>();
+    if candidates.is_empty() {
+        let known = partitions
+            .iter()
+            .map(|partition| partition.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let (status, detail) = match request.queue {
+            Some(queue) => (
+                CheckStatus::Fail,
+                format!(
+                    "partition {} does not exist here; set [scheduler].queue to one of: {}",
+                    queue, known
+                ),
+            ),
+            None => (
+                CheckStatus::Warn,
+                format!(
+                    "Slurm has no default partition; set [scheduler].queue to one of: {}",
+                    known
+                ),
+            ),
+        };
+        report(status, detail);
+        return;
+    }
+    let names = candidates
+        .iter()
+        .map(|partition| partition.name.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    let max_cpus = candidates.iter().map(|p| p.max_cpus).max().unwrap_or(0);
+    let max_memory_mb = candidates
+        .iter()
+        .map(|p| p.max_memory_mb)
+        .max()
+        .unwrap_or(0);
+    let mut fits = true;
+    if request.nodes <= 1 && request.cpus > max_cpus {
+        fits = false;
+        report(
+            CheckStatus::Fail,
+            format!(
+                "job asks for {} CPUs, but partition {} has at most {} on a node; lower cores_per_job in [resources]",
+                request.cpus, names, max_cpus
+            ),
+        );
+    }
+    if let Some((memory, wanted_mb)) = request
+        .memory
+        .and_then(|memory| Some((memory, parse_memory_mb(memory)?)))
+    {
+        if max_memory_mb > 1 && wanted_mb > max_memory_mb as f64 {
+            fits = false;
+            report(
+                CheckStatus::Fail,
+                format!(
+                    "job asks for {} of memory, but partition {} has at most {} MB on a node; lower memory_per_job in [resources]",
+                    memory, names, max_memory_mb
+                ),
+            );
+        }
+    }
+    if fits {
+        report(
+            CheckStatus::Ok,
+            format!(
+                "Slurm partition {} fits {} CPUs (node limit {}, {} MB)",
+                names, request.cpus, max_cpus, max_memory_mb
+            ),
+        );
+    }
+}
+
+fn program_fix(section: &str, program_key: &str) -> String {
+    format!(
+        "install it, add it to PATH, or set [{0}].{1} or [{0}].setup",
+        section, program_key
+    )
+}
+
 fn add_project_output(
     root: &Path,
     stage: &ProjectStage,
@@ -939,7 +1485,7 @@ fn check_sample_crest_overrides(
         return;
     };
     let resolved = project_resolve_path(root, path);
-    let Ok(text) = fs::read_to_string(&resolved) else {
+    let Ok(text) = read_project_text(&resolved) else {
         return;
     };
     let crest_chrg = crest_toml_i32_value(&text, &["chrg", "charge"]);
@@ -1100,7 +1646,7 @@ fn gaussian_stage_text(root: &Path, stage: &ProjectStage, options: &RunOptions) 
     );
     if let Some(template_path) = options.gaussian_template.as_deref() {
         let resolved = project_resolve_path(root, template_path);
-        if let Ok(template) = fs::read_to_string(resolved) {
+        if let Ok(template) = read_project_text(&resolved) {
             text.push('\n');
             text.push_str(&template);
         }
@@ -1111,7 +1657,7 @@ fn gaussian_stage_text(root: &Path, stage: &ProjectStage, options: &RunOptions) 
 fn orca_stage_text(root: &Path, options: &RunOptions) -> String {
     if let Some(template_path) = options.orca_template.as_deref() {
         let resolved = project_resolve_path(root, template_path);
-        if let Ok(template) = fs::read_to_string(resolved) {
+        if let Ok(template) = read_project_text(&resolved) {
             return template;
         }
     }
@@ -1516,6 +2062,12 @@ fn normalize_known_element_symbol(raw: &str) -> Option<String> {
     }
 }
 
+// Templates and task files are hand-edited, so these reads must tolerate what
+// Notepad saves, or a check would silently skip a file that runs fine.
+fn read_project_text(path: &Path) -> std::io::Result<String> {
+    read_user_text(path).map(|decoded| decoded.text)
+}
+
 fn is_period_1_to_3(symbol: &str) -> bool {
     const PERIOD_1_TO_3: &str = "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar";
     PERIOD_1_TO_3
@@ -1687,7 +2239,7 @@ fn read_project_template(
     checks: &mut Vec<DoctorCheck>,
 ) -> Option<String> {
     let resolved = project_resolve_path(root, path);
-    match fs::read_to_string(&resolved) {
+    match read_project_text(&resolved) {
         Ok(text) => Some(text),
         Err(err) => {
             checks.push(doctor_check(

@@ -158,6 +158,9 @@ fn parse_generate_gentor_args(args: &[String]) -> Result<(GentorOptions, bool)> 
                     "--dedup-thresh",
                 )?)
             }
+            "--allow-partial" | "--partial" | "--allow-partial-output" => {
+                options.allow_partial = true
+            }
             "--max-attempts" | "--attempts" => {
                 options.max_attempts = Some(parse_usize(
                     &parse_value(args, &mut index, "--max-attempts")?,

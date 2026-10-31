@@ -51,12 +51,13 @@ Production commands:
 
 | Command | Main purpose | Typical input | Typical output | Use when |
 | --- | --- | --- | --- | --- |
+| `menu` | Numbered guided menu | molecule files or a project in the folder | project and next step | You do not want to learn the commands or config. Plain `sayukiclus` opens it too. |
 | `new` | Create a production project directory | project name or template | project directory | You want the normal user-facing start instead of remembering `project init ...`. |
 | `check` | Run strict preflight checks | project or task file | terminal diagnostics | You want to catch missing inputs, bad configs, and missing programs before spending server time. |
 | `plan` | Preview a project stage or task file | stage name or TOML | planned commands | You want to review a stage without writing work directories or submitting jobs. |
 | `go` | Run a local stage or task file | stage name or TOML | stage outputs | You reviewed the plan and want the local step to run now. |
-| `submit` | Submit a scheduler-backed stage | stage name | scheduler job | You want Slurm/PBS to run a configured stage. |
-| `collect` | Collect a scheduler-backed stage | stage name | stage outputs | Submitted jobs have finished and you want SayukiClus to gather results. |
+| `submit` | Submit a scheduler-backed stage | stage name | scheduler job | You want Slurm/PBS to run a configured stage. A sampling stage such as CREST goes as one job. |
+| `collect` | Collect a scheduler-backed stage | stage name | stage outputs | Submitted jobs have finished and you want SayukiClus to gather results. Failed frames stop it unless you pass `--allow-failed`, which continues with the frames that worked. |
 | `status` | Show project or frame job status | project/stage | terminal table | You need to see planned, queued, running, cancelled, failed, or completed stages. |
 | `stop` | Request frame cancellation | stage name plus frame list | cancel markers | A queued or running frame is stuck and should stop without resubmitting the whole stage. |
 | `failed` | List failed frames | stage name | failed-frame table | You need the retry set without reading the full status table. |
@@ -82,6 +83,24 @@ Development, testing, and building-block commands:
 | `inspect` | Summarize prior frame jobs | `.sayukiclus` | terminal table | You need to see which frames failed or were reused. |
 | `doctor` | Check environment and planned commands | config/input paths | terminal table | You are testing, debugging, or need the lower-level checker behind `check`. |
 
+## `menu`
+
+```bash
+sayukiclus
+sayukiclus menu
+```
+
+`sayukiclus` with no command opens the menu at a terminal. When its output is piped or captured it prints help as before, so scripts are unaffected.
+
+Outside a project, the menu lists projects in subfolders, molecule files, and files of several structures in the current folder. A file of several structures starts a project at the Gaussian step, with no CREST sampling. **Generate structures** rotates the bonds of one molecule or assembles molecules into clusters, and writes a new file of several structures here.
+
+Inside a project, it shows progress and the next step, and calls the matching production command. It runs the `check` checks first and does not submit when the current stage has a `FAIL`. When structures fail, it shows why and what to change. **Change settings** covers charge, multiplicity, solvent, the Gaussian and ORCA methods and basis sets, sampling temperature and length, and the cluster settings. Changing a method or solvent also updates the labels recorded in the final XYZ comments.
+
+| File or variable | Meaning |
+| --- | --- |
+| `~/.sayukiclus/defaults.toml` | Saved cluster settings. It can be copied to group members. |
+| `SAYUKICLUS_HOME` | Use this folder instead of `~/.sayukiclus`. |
+
 ## Production Commands
 
 The production verbs are thin aliases over the lower-level commands. They do
@@ -103,6 +122,11 @@ sayukiclus log gaussian-optfreq 12
 sayukiclus final --dry-run
 sayukiclus final
 ```
+
+`check` verifies stage file links, looks up stage programs and `sbatch`/`qsub` in
+PATH, and compares `.gjf`/`.inp` charge and spin with the stage settings. A program
+provided by `setup` or `[scheduler].prelude` only warns when it cannot be found.
+`--probe-executables` also runs version probes.
 
 | Production command | Lower-level equivalent |
 | --- | --- |
@@ -145,7 +169,7 @@ Available project templates:
 | Template | Default output directory | Purpose |
 | --- | --- | --- |
 | `lab-gaussian-orca` | `sayuki-lab-gaussian-orca` | CREST/GFN2-xTB sampling, Gaussian optfreq, ORCA high-level single points, `thermo combine`, and final `isostat`. |
-| `lab-quick` | `sayuki-lab-quick` | CREST/GFN2-xTB sampling and 5% Boltzmann prescreening only; no Gaussian/ORCA stages. |
+| `lab-quick` | `sayuki-lab-quick` | CREST/GFN2-xTB sampling with energy-window and cumulative-population prescreening only; no Gaussian/ORCA stages. |
 
 Write options:
 
@@ -212,8 +236,8 @@ sayukiclus stage run final
 | `list` | List stage names, config files, underlying commands, scheduler hints, and summaries. |
 | `plan`, `dry-run` | Add dry-run flags for the selected stage and review the plan. |
 | `run` | Run a local stage or a stage that does not need submit/collect. |
-| `submit` | Add `--scheduler-submit` for a `workflow` scheduler stage. |
-| `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. |
+| `submit` | Add `--scheduler-submit` for a `workflow` scheduler stage. A `source = "sample"` stage instead gets a job script that runs `sayukiclus go <stage>`. It needs `[scheduler]`, and the job is recorded in the work directory's `scheduler.json`. |
+| `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. With `--allow-failed`, `isostat` still runs after failed frames, as long as at least one frame worked. |
 | `status` | For a `workflow` stage with `source = "run"`, read `[run].workdir`, print scheduler/job/queue information, and show all frame status, including failed, cancelled, lost, running, and pending frames. |
 | `failed` | Print the same scheduler/job summary, then show only failed, cancelled, and lost frame jobs for retry planning. |
 | `log` | Print the selected frame work directory, `run.log` path, frame status, and a bounded tail of the log. It is offline and does not query Slurm/PBS. |
@@ -237,6 +261,7 @@ Common options:
 | `--lines <N>` | `80` | For `log`, print at most the last N lines of `run.log`. |
 | `--path-only` | false | For `log`, print only the resolved `run.log` path for piping into editors or site-specific tools. |
 | `--failed` | false | Required by `retry`; builds the frame list from failed records in the stage workdir. |
+| `--from-last-geometry` | false | `retry` only. Start each failed frame from the geometry its job reached instead of its original structure. Works for Gaussian and ORCA. |
 | `--frame <N>` | none | For `stop`, request cancellation of one 1-based frame. |
 | `--frames <LIST>` | none | For `stop`, request cancellation of several 1-based frames or ranges, for example `1,5,9-12`. |
 | `--force` | false | For `clean` and `archive`, apply the filesystem change. Without it the command is a preview. |
@@ -486,6 +511,7 @@ prefiltering; reporting options make the result auditable.
 | `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | Reject nonbonded atom pairs closer than this distance. Bonded pairs are ignored. | Tighten for cleaner starts, loosen for strained systems. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Enable for quick generator cleanup; disable or loosen if a terminal torsion is intentionally sampled. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase when collision filtering rejects too many frames. |
+| `--allow-partial` | off | Write the accepted frames when `--count` cannot be reached, instead of failing. | Use when you do not know how many distinct states a molecule has. |
 | `--report <PATH>` | none | Write a generator report with seed, torsions, an auto-rotor summary, detailed auto-rotor decisions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
 | `--angle-table <PATH>`, `--angle-table-output` | none | Write a TSV angle table for accepted frames, keyed by frame, attempt, signature, and one-based torsion labels. | Use when you want to audit, plot, or reuse the exact angle choices outside SayukiClus. |
 | `--rotor-audit <PATH>`, `--rotor-audit-output` | none | Write a TSV table for automatic rotor decisions, including rejected central bonds, reason labels, and selected torsions when available. | Use when auto detection inspects many candidate bonds or when you need to compare rotor modes outside the prose report. |
@@ -679,34 +705,59 @@ for quick threshold comparisons or script overrides.
 | `-o`, `--output <PATH>` | `cluster.xyz` | Output clustered XYZ. | Use a run-specific name when comparing thresholds. |
 | `--report <PATH>`, `--report-output <PATH>` | none | Write a text report with filters, representatives, members, weights, energy-key provenance, and thermo metadata when present. | Recommended for serious runs and later review. |
 | `--dry-run` | false | Print the planned input, output, report, and filter thresholds without reading or writing XYZ. | Use when checking final-stage scripts. |
-| `--mode <MODE>` | `fast` | Select sorter mode label. Accepted values: `fast`, `cregen`. Current behavior keeps the fast distance-matrix path while enabling CREGEN-like reporting/filter options. | Use `cregen` when documenting CREST/CREGEN-style cleanup. |
-| `--geom-thresh <VALUE>` | `0.1` | Distance-matrix geometry threshold in Angstrom. | Tighten for rigid molecules; loosen when noisy optimizations split duplicates. |
-| `--energy-thresh <VALUE>` | `0.25` | Maximum energy difference in kcal/mol for structures to merge as duplicates. | Increase slightly for noisy semiempirical jobs; keep small for high-level single points. |
+| `--mode <MODE>` | `fast` | Select the duplicate rules. Accepted values: `fast` (the distance fingerprint decides, and RMSD and rotational constants can only tighten it), `cregen` (the RMSD and rotational rules of CREGEN in CREST, including the mirror image). | Use `cregen` when documenting CREST/CREGEN-style cleanup. |
+| `--geom-thresh <VALUE>` | `0.1` | Distance-fingerprint threshold in Angstrom, `fast` mode only. | Tighten for rigid molecules; loosen when noisy optimizations split duplicates. |
+| `--energy-thresh <VALUE>` | `0.25`; `0.05` for `cregen` on electronic energies | Maximum energy difference in kcal/mol for structures to merge as duplicates. | Increase slightly for noisy semiempirical jobs; keep small for high-level single points. |
 | `--energy-window <VALUE>`, `--ewin <VALUE>` | off | Keep only frames within this kcal/mol window from the minimum. | Common CREGEN-like cleanup uses around `6.0`. |
-| `--rmsd-thresh <VALUE>`, `--rmsd-threshold`, `--rmsd` | off | Best-fit RMSD threshold in Angstrom. | Use with flexible molecules where distance fingerprints alone are too permissive. |
-| `--subrmsd-atoms <LIST>`, `--subrmsd` | off | Restrict geometry and RMSD comparison to selected atoms. | Use for surface-bound species, constrained scans, or ignoring labile solvent/protons. |
+| `--rmsd-thresh <VALUE>`, `--rmsd-threshold`, `--rmsd` | off; `0.125` for `cregen` | Permutation-invariant RMSD threshold in Angstrom. Chemically equivalent atoms are matched as well as superimposed, so a methyl rotation is not a new structure. | Use to separate mirror images or when distance fingerprints alone are too permissive. |
+| `--subrmsd-atoms <LIST>`, `--subrmsd` | off | Restrict fingerprint, RMSD, and rotational comparison to selected atoms, and turn off mirror degeneracy. | Use for surface-bound species, constrained scans, or ignoring labile solvent/protons. |
 | `--pca`, `--cluster-analysis` | false | Add distance-fingerprint PCA coordinates to summary/report. | Use for diagnosing ensemble diversity, not for final thermochemistry. |
 | `--pca-components <N>`, `--pccap`, `--pc-cap` | `2` | Number of PCA components to report. | Use `2` for quick plots, `3` when a third coordinate helps separate families. |
 | `--pca-exclude-atoms <LIST>`, `--pcaex`, `--pca-exclude` | off | Exclude atoms from PCA setup. | Ignore counterions, surface atoms, or a fixed scaffold in diagnostic PCA. |
 | `--dihedral-pca <LIST>`, `--dihedral-pca-dihedrals`, `--dihedrals` | off | Add explicit 1-based dihedrals, such as `1-2-3-4,2-3-4-5`, as sin/cos PCA report features. | Diagnose torsional families without changing duplicate filtering. |
-| `--kmeans <N>`, `--k-means`, `--dihedral-kmeans` | off | Group dihedral PCA coordinates into `N` report-only families. | Use after `--dihedral-pca` when a torsional ensemble needs rough labels. |
-| `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | off | Relative rotational-constant threshold. | Add to reduce false duplicates for compact molecules with similar distance fingerprints. |
-| `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | off | Drop clusters with Boltzmann weight below fraction `F`. | Use only after energies are reliable; e.g. `0.001` for tiny populations. |
+| `--kmeans <N>`, `--k-means`, `--dihedral-kmeans` | off | Group the full sin/cos feature space into `N` report-only families, independent of `--pca-components`. | Use after `--dihedral-pca` when a torsional ensemble needs rough labels. |
+| `--rot-thresh <VALUE>`, `--rot-threshold`, `--bthr` | off; `0.01` for `cregen` | Relative rotational-constant threshold. | Add to reduce false duplicates for compact molecules with similar distance fingerprints. |
+| `--boltzmann-thresh <F>`, `--boltzmann-threshold`, `--min-weight` | off | Drop clusters with Boltzmann weight below fraction `F`. If the population is so spread out that all weights fall below it, the command fails. | Use only after energies are reliable, e.g. `0.001`; prefer `--cumulative-population` for prescreening. |
+| `--cumulative-population <F>`, `--cum-pop` | off | Keep clusters in energy order until they cover population share `F` (0 to 1). | Use `0.99` with `--energy-window` for prescreening. |
+| `--mirror-degeneracy <on\|off>` | `on` | Count mirror-image conformers that are not clusters of their own in the weights. | Leave on; turn off only to get bare Boltzmann weights. |
 | `--topology-check <MODE>`, `--topology` | `off` | Filter structures whose inferred bond graph differs from the reference. Accepted values: `off`, `filter`. | Use after quantum optimizations that may dissociate or rearrange. |
 | `--topology-scale <VALUE>`, `--bond-scale` | `1.25` | Bond cutoff scale for topology inference. | Increase only when normal bonds are missed; lowering can over-filter. |
-| `--topology-reference <PATH>`, `--reference`, `--origin` | minimum-energy frame | Reference XYZ for topology filtering. Enables topology filtering if it was off. | Use an initial reactant/product geometry when the minimum frame is not the desired topology. |
-| `-T <VALUE>`, `--temperature <VALUE>` | `298.15` | Temperature in K for Boltzmann weights. | Match the experimental or simulation temperature. |
-| `--top <N>` | off | Keep first `N` clusters after energy sorting. | Quickly export a small candidate set for expensive single points. |
-| `--energy-key <KEYS>` | built-in keys | Comment keys used as energy labels, comma or space separated. The default order prefers thermochemistry keys, so `G`/free-energy labels win over `E` when present. | Set `E` explicitly for CREST/xTB stages; use the default or `G` when Gaussian/ORCA thermochemistry is present. |
+| `--topology-reference <PATH>`, `--reference`, `--origin` | bond graph shared by the most frames | Reference `.xyz`, `.gjf`, or `.inp` for topology filtering. Enables topology filtering if it was off. | Use an initial reactant/product geometry when the minimum frame is not the desired topology. |
+| `-T <VALUE>`, `--temperature <VALUE>` | `T` of free-energy frames, else `298.15` | Temperature in K for Boltzmann weights. Disagreeing with the `T` of free energies is an error. | Match the experimental or simulation temperature. |
+| `--top <N>` | off | Keep first `N` clusters after energy sorting. Weights are not renormalized. | Quickly export a small candidate set for expensive single points. |
+| `--energy-key <KEYS>` | built-in keys | Comment keys used as energy labels, comma or space separated. The default order prefers thermochemistry keys, so `G`/free-energy labels win over `E` when present. A file mixing free and electronic energies is an error, and an explicit `G` never falls back to `Energy =` or a bare number. | Set `E` explicitly for CREST/xTB stages; use the default or `G` when Gaussian/ORCA thermochemistry is present. |
+| `--energy-unit <UNIT>` | `hartree` | Unit of energies whose comment states none: `hartree`, `kcal/mol`, `kj/mol`, or `ev`. A unit in the comment wins. Extended XYZ (with `Properties=`) must set it. | ASE and MLFF results are usually `ev`. |
 | `-q`, `--quiet` | false | Suppress table output. | Use in scripts that only need files and exit codes. |
 
 Recommended scenarios:
 
-- First pass after xTB/CREST: `--mode cregen --energy-window 6.0 --rmsd-thresh 0.25 --report isostat.txt`.
+- First pass after xTB/CREST: `--mode cregen --energy-window 6.0 --cumulative-population 0.99 --rmsd-thresh 0.25 --report isostat.txt`.
 - Fragile reactions or dissociation risk: add `--topology-check filter --topology-reference input.xyz`.
 - Surface or constrained systems: use `--subrmsd-atoms` and possibly `--pca-exclude-atoms` to ignore fixed atoms.
 - Torsional diagnostics: add `--dihedral-pca 1-2-3-4 --kmeans 3 --report isostat.txt`; this is report-only and does not replace CREST's full automatic clustering.
 - High-level single-point ranking: keep thresholds tight and avoid Boltzmann filtering until energies are final.
+
+### Result Files And Threshold Sweep
+
+These options add files beside `cluster.xyz`. They read the finished result and never change clustering, and `--report` and the stdout table keep their formats. A bad request, such as a cluster the run did not keep, fails before any file is written. An output may not share a path with the input or with another output.
+
+| Option | Default | Meaning | Suggested use |
+| --- | --- | --- | --- |
+| `--json <PATH>`, `--json-output <PATH>` | none | Write clusters, member frames, energies, weights, thresholds, provenance, and the sweep when there is one. The file carries `schema_version`. | Use for scripts and notebooks. |
+| `--tsv <PATH>`, `--tsv-output <PATH>` | none | Write one row per member frame. Run-wide facts come first as `#` lines. | Use for spreadsheets, `awk`, and pandas with `comment="#"`. |
+| `--html <PATH>`, `--html-output <PATH>` | none | Write one self-contained report page with energy and population charts, the cluster table, a 3D overlay, and the sweep. Turns the sweep on. | Copy the file from the server and open it in any browser. |
+| `--html-max-members <N>` | `24` | Member structures per cluster in the 3D overlay. They are picked evenly by RMSD and include the farthest member. | Raise it to inspect one loose cluster; lower it to shrink the page. |
+| `--sweep` | off, on with `--html` | Count clusters over a threshold grid and print one line per threshold. | Use when you are unsure which threshold is doing the work. |
+| `--no-sweep` | off | Skip the sweep, including the one `--html` adds. Wins over `--sweep` when it comes later. | Use for a quick page on very large ensembles. |
+| `--sweep-energy <LIST>` | `0.05,0.1,0.25,0.5,1` | Energy grid in kcal/mol. The run's own threshold is always added. | Narrow the grid around a value you are considering. |
+| `--sweep-geom <LIST>`, `--sweep-geometry <LIST>` | `0.025,0.05,0.1,0.2,0.4` | Fingerprint grid in Angstrom. Rejected in `cregen` mode, which does not use this threshold. | Use in `fast` mode. |
+| `--sweep-rmsd <LIST>` | `off,0.0625,0.125,0.25,0.5`; no `off` for `cregen` | RMSD grid in Angstrom. `off` skips the RMSD test at that point. | Check whether an RMSD test changes anything. |
+| `--sweep-output <PATH>` | none | Write every grid point as TSV, with a `current` column marking the run's thresholds. | Use for your own plots. The grid is limited to 4096 points. |
+| `--extract-clusters <LIST>` | off | Write the representative and members of these 1-based clusters as XYZ, such as `1,3-5`. Numbers match the `cluster` field in `cluster.xyz`. | Compare structures in an external viewer. |
+| `--extract-output <PATH>` | `cluster-members.xyz` | Output file for `--extract-clusters`. | Use one file per comparison. |
+| `--extract-align <on\|off>` | `on` | Move members onto the representative. Only proper rigid motion is used, so atom order and chirality never change. | Turn off to keep the original coordinates. |
+
+Sweep counts use the same decision code as a real run, with the energy-window and topology filters applied and `--top` and the population filters left out. Read a plateau as "this threshold has stopped mattering here". It means an equal cluster count, not proof of identical membership.
 
 ## `thermo`
 
@@ -778,7 +829,7 @@ sayukiclus shermo orca --config final-free-energy.toml --dry-run
 | `--freq-floor <CM-1>` | `0` | Raise positive frequencies below this value before vibrational terms. | Truhlar-style floor; usually leave at `0` when using qRRHO interpolation. |
 | `--qrrho-cutoff <CM-1>` | `100` | qRRHO damping cutoff for low-frequency entropy interpolation. | Used only by `--thermo-model qrrho`. |
 | `--qrrho-alpha <VALUE>` | `4` | qRRHO damping exponent. | Keep the default unless matching a published protocol. |
-| `--symmetry <N>` | `1` | Rotational symmetry number. | Set manually for symmetric molecules. |
+| `--symmetry <N>` | read from each frame's log, else `1` | Rotational symmetry number. | Set it to hold one value for every frame; `1` ignores the log. The value and its source are written as `symmetry_number=` and `symmetry_source=` (`log`, `config`, or `default`). A log reports the geometry as computed, so a CREST structure with slight numerical asymmetry stays at `1` until you set it. |
 | `--dry-run` | false | Print the planned write without reading input XYZ/frequency logs or creating output. | Check stage paths and output labels. |
 | `-q`, `--quiet` | false | Suppress per-frame output. | Use in scripts. |
 
