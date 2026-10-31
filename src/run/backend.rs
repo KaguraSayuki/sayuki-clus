@@ -774,7 +774,10 @@ mod tests {
             ..RunOptions::default()
         };
         let resolved = resolve_run_options(&options).unwrap();
-        assert_eq!(resolved.command_template, "orca orca.inp");
+        assert_eq!(
+            resolved.command_template,
+            "\"$(command -v orca || echo orca)\" orca.inp"
+        );
         assert_eq!(resolved.result_xyz, "orca.xyz");
         assert_eq!(resolved.energy_regex.as_deref(), Some(orca::ENERGY_REGEX));
         let input = backend_input_files(
@@ -792,6 +795,23 @@ mod tests {
         assert!(input[0].1.contains("%pal nprocs 4 end"));
         assert!(input[0].1.contains("%scf"));
         assert!(input[0].1.contains("* xyzfile -1 2 input.xyz"));
+    }
+
+    #[test]
+    fn orca_only_resolves_a_bare_program_name() {
+        for (bin, expected) in [
+            ("/opt/orca/orca", "/opt/orca/orca orca.inp"),
+            ("$ORCA_HOME/orca", "$ORCA_HOME/orca orca.inp"),
+            ("srun orca", "srun orca orca.inp"),
+        ] {
+            let options = RunOptions {
+                backend: RunBackend::Orca,
+                orca_bin: bin.to_string(),
+                ..RunOptions::default()
+            };
+            let resolved = resolve_run_options(&options).unwrap();
+            assert_eq!(resolved.command_template, expected);
+        }
     }
 
     #[test]

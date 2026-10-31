@@ -81,12 +81,33 @@ fn build_input(options: &RunOptions, frame: &Frame, spin: FrameSpinState) -> Res
     Ok(text)
 }
 
+// ORCA stops a parallel run unless it was started by full pathname, so a bare name
+// from PATH has to become one. The shell does this, because `[orca].setup` or a
+// scheduler prelude may only put ORCA on PATH on the compute node. `|| echo` keeps
+// the shell's plain "not found" error when the lookup fails. Custom commands and
+// explicit paths, including `$ORCA_HOME/orca`, pass through unchanged.
+//
+// Resume compares rendered commands, so frames that finished under the older bare
+// `orca input` form run again once after this change.
+fn program_word(bin: &str) -> String {
+    let bare_name = !bin.is_empty()
+        && bin
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.' | '+'));
+    if bare_name {
+        format!("\"$(command -v {bin} || echo {bin})\"")
+    } else {
+        bin.to_string()
+    }
+}
+
 pub(super) fn build_command(options: &RunOptions) -> Result<String> {
     let input = generated_input_path(&options.orca_input, "--orca-input-name")?;
-    let mut command = options.orca_bin.trim().to_string();
-    if command.is_empty() {
+    let bin = options.orca_bin.trim();
+    if bin.is_empty() {
         return Err(SayukiError::new("--orca-bin cannot be empty"));
     }
+    let mut command = program_word(bin);
     command.push(' ');
     command.push_str(&shell_word(&input.to_string_lossy()));
     Ok(command)

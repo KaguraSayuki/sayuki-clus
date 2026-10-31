@@ -177,7 +177,7 @@ energy_unit = "hartree"
 检查：
 
 - `orca` 可执行程序和 license/environment；
-- `%pal` 是否匹配分配核心；
+- `%pal` 是否匹配分配核心；`prte-rmaps-base:alloc-error` 或 `not enough slots` 表示 `mpirun` 拿到的 task 槽位少于 `%pal`，如果 Slurm 脚本里还是 `--cpus-per-task=N` 而不是 `--ntasks=N`，请用 `submit` 重新生成；
 - `.inp` 模板中的内存 block；
 - `run.log` 里的收敛信息；
 - 当前计算是否应该产生 `orca.xyz`。

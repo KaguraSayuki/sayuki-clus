@@ -35,8 +35,9 @@ fn cli_workflow_backend_override_selects_matching_resource_section() {
         .unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("orca-active orca.inp"));
-    assert!(stdout.contains("#SBATCH --cpus-per-task=6"));
+    assert!(stdout.contains("orca-active)\" orca.inp"));
+    assert!(stdout.contains("#SBATCH --ntasks=6"));
+    assert!(!stdout.contains("#SBATCH --cpus-per-task=6"));
     assert!(!workdir.exists());
     let _ = fs::remove_dir_all(dir);
 }

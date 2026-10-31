@@ -184,7 +184,7 @@ Use a one-frame test before submitting a large Gaussian stage.
 Check:
 
 - `orca` executable and license/environment;
-- `%pal` versus allocated cores;
+- `%pal` versus allocated cores; `prte-rmaps-base:alloc-error` or `not enough slots` means `mpirun` found fewer task slots than `%pal`, so regenerate the stage with `submit` if the Slurm script still has `--cpus-per-task=N` instead of `--ntasks=N`;
 - memory blocks in the `.inp` template;
 - convergence messages in `run.log`;
 - whether the calculation should produce `orca.xyz`.

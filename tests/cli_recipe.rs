@@ -164,7 +164,7 @@ fn cli_recipe_write_orca_opt_dry_runs_workflow() {
     assert!(dry_run.status.success());
     let stdout = String::from_utf8_lossy(&dry_run.stdout);
     assert!(stdout.contains("Dry run: 1 frame job"));
-    assert!(stdout.contains("orca orca.inp"));
+    assert!(stdout.contains("orca)\" orca.inp"));
     assert!(stdout.contains("outputs/isomers.orca.xyz"));
     assert!(stdout.contains("outputs/cluster.orca.xyz"));
     let _ = fs::remove_dir_all(dir);
@@ -197,7 +197,7 @@ fn cli_recipe_write_orca_sp_dry_runs_workflow() {
     assert!(dry_run.status.success());
     let stdout = String::from_utf8_lossy(&dry_run.stdout);
     assert!(stdout.contains("Dry run: 1 frame job"));
-    assert!(stdout.contains("orca orca-sp.inp"));
+    assert!(stdout.contains("orca)\" orca-sp.inp"));
     assert!(stdout.contains("outputs/isomers.orca-sp.xyz"));
     assert!(stdout.contains("outputs/cluster.orca-sp.xyz"));
     let _ = fs::remove_dir_all(dir);
@@ -231,7 +231,7 @@ fn cli_recipe_write_orca_freq_dry_runs_workflow() {
     assert!(dry_run.status.success());
     let stdout = String::from_utf8_lossy(&dry_run.stdout);
     assert!(stdout.contains("Dry run: 1 frame job"));
-    assert!(stdout.contains("orca orca-freq.inp"));
+    assert!(stdout.contains("orca)\" orca-freq.inp"));
     assert!(stdout.contains("outputs/isomers.orca-freq.xyz"));
     assert!(stdout.contains("outputs/cluster.orca-freq.xyz"));
     let _ = fs::remove_dir_all(dir);
@@ -303,7 +303,7 @@ fn cli_recipe_write_orca_final_sp_dry_runs_workflow() {
     assert!(dry_run.status.success());
     let stdout = String::from_utf8_lossy(&dry_run.stdout);
     assert!(stdout.contains("Dry run: 1 frame job"));
-    assert!(stdout.contains("orca orca-final-sp.inp"));
+    assert!(stdout.contains("orca)\" orca-final-sp.inp"));
     assert!(stdout.contains("outputs/isomers.orca-final-sp.xyz"));
     assert!(stdout.contains("outputs/cluster.orca-final-sp.xyz"));
     let _ = fs::remove_dir_all(dir);

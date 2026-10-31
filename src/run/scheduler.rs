@@ -160,6 +160,41 @@ pub(crate) fn pool_worker_count(options: &RunOptions) -> Result<usize> {
     Ok(options.jobs)
 }
 
+// ORCA starts its parallel modules with `mpirun -np <%pal>`, and Open MPI counts
+// slots from the Slurm task count, not from CPUs. `--cpus-per-task=N` alone leaves
+// one slot, so mpirun stops with prte-rmaps-base:alloc-error although the CPUs are
+// allocated. Thread-based backends need the opposite shape: one process with every
+// CPU on its one task. MPI jobs stay on one node unless the user asks otherwise,
+// because all ranks work in the frame directory this job started in.
+//
+// PBS still requests plain `ncpus`. Its `mpiprocs` lives in a `select` chunk, which
+// cannot be mixed with the `-l mem` and `-l ncpus` lines these scripts write, and no
+// real PBS has been available to check a change.
+fn slurm_uses_mpi_slots(options: &RunOptions) -> bool {
+    matches!(options.backend, RunBackend::Orca)
+}
+
+fn push_slurm_cpu_directives(out: &mut String, options: &RunOptions, cpus: usize) {
+    if slurm_uses_mpi_slots(options) {
+        if options.scheduler_nodes.is_none() {
+            out.push_str("#SBATCH --nodes=1\n");
+        }
+        out.push_str(&format!("#SBATCH --ntasks={}\n", cpus));
+        out.push_str("#SBATCH --cpus-per-task=1\n");
+    } else {
+        out.push_str(&format!("#SBATCH --cpus-per-task={}\n", cpus));
+    }
+}
+
+// The variable that holds what `push_slurm_cpu_directives` asked for.
+fn slurm_cpu_count_variable(options: &RunOptions) -> &'static str {
+    if slurm_uses_mpi_slots(options) {
+        "SLURM_NTASKS"
+    } else {
+        "SLURM_CPUS_PER_TASK"
+    }
+}
+
 pub(crate) fn omp_threads_for_backend(options: &RunOptions) -> Option<usize> {
     match options.backend {
         RunBackend::Xtb => Some(options.xtb_parallel.unwrap_or(1)),
@@ -338,7 +373,7 @@ fn slurm_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> R
         "",
         options.scheduler_mem.as_ref(),
     );
-    out.push_str(&format!("#SBATCH --cpus-per-task={}\n", cpus_per_task));
+    push_slurm_cpu_directives(&mut out, options, cpus_per_task);
     if let Some(nodes) = options.scheduler_nodes {
         out.push_str(&format!("#SBATCH --nodes={}\n", nodes));
     }
@@ -353,7 +388,8 @@ fn slurm_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> R
     out.push_str(&format!("ROOT={}\n", shell_quote(&root.to_string_lossy())));
     out.push_str(&format!("SAYUKICLUS_BIN={}\n", shell_quote(&bin)));
     out.push_str(&format!(
-        "export SAYUKICLUS_CPUS_PER_TASK=${{SLURM_CPUS_PER_TASK:-{}}}\n",
+        "export SAYUKICLUS_CPUS_PER_TASK=${{{}:-{}}}\n",
+        slurm_cpu_count_variable(options),
         cpus_per_task
     ));
     out.push_str("TASK_ID=${SLURM_ARRAY_TASK_ID:?SLURM_ARRAY_TASK_ID is not set}\n");
@@ -401,7 +437,7 @@ fn slurm_pool_script(root: &Path, options: &RunOptions, frame_indices: &[usize])
         "",
         options.scheduler_mem.as_ref(),
     );
-    out.push_str(&format!("#SBATCH --cpus-per-task={}\n", total_cpus));
+    push_slurm_cpu_directives(&mut out, options, total_cpus);
     if let Some(nodes) = options.scheduler_nodes {
         out.push_str(&format!("#SBATCH --nodes={}\n", nodes));
     }
@@ -417,7 +453,8 @@ fn slurm_pool_script(root: &Path, options: &RunOptions, frame_indices: &[usize])
     out.push_str(&format!("SAYUKICLUS_BIN={}\n", shell_quote(&bin)));
     out.push_str(&format!("export SAYUKICLUS_POOL_WORKERS={}\n", workers));
     out.push_str(&format!(
-        "export SAYUKICLUS_POOL_TOTAL_CPUS=${{SLURM_CPUS_PER_TASK:-{}}}\n",
+        "export SAYUKICLUS_POOL_TOTAL_CPUS=${{{}:-{}}}\n",
+        slurm_cpu_count_variable(options),
         total_cpus
     ));
     out.push_str(&format!(
@@ -854,6 +891,74 @@ mod tests {
         assert!(script.contains("#SBATCH --cpus-per-task=4"));
         assert!(script.contains("run-worker --frame-dir"));
         assert!(script.contains("SLURM_ARRAY_TASK_ID"));
+    }
+
+    #[test]
+    fn slurm_orca_requests_mpi_task_slots_on_one_node() {
+        let options = RunOptions {
+            backend: RunBackend::Orca,
+            orca_pal: Some(8),
+            scheduler: RunScheduler::Slurm,
+            scheduler_bin: Some("sayukiclus".to_string()),
+            ..RunOptions::default()
+        };
+        let script = render_submit_script(Path::new("work"), &options, &[1, 2]).unwrap();
+        for line in [
+            "#SBATCH --nodes=1",
+            "#SBATCH --ntasks=8",
+            "#SBATCH --cpus-per-task=1",
+            "export SAYUKICLUS_CPUS_PER_TASK=${SLURM_NTASKS:-8}",
+        ] {
+            assert!(script.lines().any(|item| item == line), "{line}\n{script}");
+        }
+
+        let options = RunOptions {
+            scheduler_nodes: Some(2),
+            ..options
+        };
+        let script = render_submit_script(Path::new("work"), &options, &[1]).unwrap();
+        assert_eq!(script.matches("#SBATCH --nodes=").count(), 1, "{script}");
+        assert!(script.contains("#SBATCH --nodes=2\n"), "{script}");
+    }
+
+    #[test]
+    fn slurm_orca_pool_requests_every_worker_slot() {
+        let options = RunOptions {
+            backend: RunBackend::Orca,
+            orca_pal: Some(4),
+            jobs: 3,
+            scheduler: RunScheduler::Slurm,
+            scheduler_mode: RunSchedulerMode::Pool,
+            scheduler_bin: Some("sayukiclus".to_string()),
+            ..RunOptions::default()
+        };
+        let script = render_submit_script(Path::new("work"), &options, &[1, 2, 3]).unwrap();
+        for line in [
+            "#SBATCH --ntasks=12",
+            "#SBATCH --cpus-per-task=1",
+            "export SAYUKICLUS_POOL_TOTAL_CPUS=${SLURM_NTASKS:-12}",
+            "export SAYUKICLUS_CPUS_PER_TASK=4",
+        ] {
+            assert!(script.lines().any(|item| item == line), "{line}\n{script}");
+        }
+    }
+
+    #[test]
+    fn slurm_thread_backends_keep_every_cpu_on_one_task() {
+        let options = RunOptions {
+            backend: RunBackend::Gaussian,
+            gaussian_nprocshared: Some(8),
+            scheduler: RunScheduler::Slurm,
+            scheduler_bin: Some("sayukiclus".to_string()),
+            ..RunOptions::default()
+        };
+        let script = render_submit_script(Path::new("work"), &options, &[1]).unwrap();
+        assert!(script.contains("#SBATCH --cpus-per-task=8\n"), "{script}");
+        assert!(!script.contains("--ntasks"), "{script}");
+        assert!(
+            script.contains("SAYUKICLUS_CPUS_PER_TASK=${SLURM_CPUS_PER_TASK:-8}"),
+            "{script}"
+        );
     }
 
     #[test]

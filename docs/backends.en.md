@@ -148,7 +148,10 @@ Recommended production pattern:
 - Keep method, basis, solvent, and multi-line blocks in the native `.inp`
   template.
 - Use `[resources.orca]` for `%pal`, scheduler CPU inference, memory, queue
-  slots, and walltime.
+  slots, and walltime. ORCA runs `%pal` through `mpirun`, so Slurm scripts request
+  `--ntasks=N --cpus-per-task=1` on one node. ORCA also refuses parallel runs
+  unless started by full pathname, so a bare `[orca].bin` such as `orca` is
+  resolved from PATH at run time, after `setup` and the scheduler prelude.
 - Inspect `run.log` for convergence or license/environment issues.
 
 ## MOPAC
