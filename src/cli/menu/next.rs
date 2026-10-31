@@ -1,4 +1,4 @@
-use crate::cli::commands::stage::ProjectStatusRow;
+use crate::cli::commands::stage::{queue_has_ended, ProjectStatusRow};
 
 // One project state has one recommended step. This reads the same rows `status`
 // prints, so the menu and the status table cannot disagree about a stage. It only
@@ -38,10 +38,6 @@ pub(super) struct ProjectPlan {
     // conformer that never converges must not hold up the rest of the project, so
     // this is an offer beside the next step, not a step of its own.
     pub(super) retryable: Option<(String, usize)>,
-}
-
-fn queue_has_ended(queue: &str) -> bool {
-    matches!(queue, "completed" | "failed" | "cancelled" | "not-in-queue")
 }
 
 pub(super) fn plan_project(rows: &[ProjectStatusRow]) -> ProjectPlan {
@@ -115,6 +111,7 @@ mod tests {
             next: next.to_string(),
             counts: None,
             computes: true,
+            notice: None,
         }
     }
 

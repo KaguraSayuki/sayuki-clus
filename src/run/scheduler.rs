@@ -186,6 +186,17 @@ fn push_slurm_cpu_directives(out: &mut String, options: &RunOptions, cpus: usize
     }
 }
 
+// A job can die before `run-worker` starts, in the prelude for example, and then
+// this file is the only record of why, so `status` reads it from the work directory.
+// Directive lines are not shell-quoted, so a path with spaces falls back to the
+// scheduler's default location, which `status` also searches.
+fn push_slurm_log_directive(out: &mut String, root: &Path, file_pattern: &str) {
+    let root = root.to_string_lossy();
+    if !root.chars().any(char::is_whitespace) {
+        out.push_str(&format!("#SBATCH --output={}/{}\n", root, file_pattern));
+    }
+}
+
 // The variable that holds what `push_slurm_cpu_directives` asked for.
 fn slurm_cpu_count_variable(options: &RunOptions) -> &'static str {
     if slurm_uses_mpi_slots(options) {
@@ -377,6 +388,7 @@ fn slurm_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> R
     if let Some(nodes) = options.scheduler_nodes {
         out.push_str(&format!("#SBATCH --nodes={}\n", nodes));
     }
+    push_slurm_log_directive(&mut out, &root, "slurm-%A_%a.out");
     out.push_str("set -eu\n");
     let prelude = options.scheduler_prelude.trim();
     if !prelude.is_empty() {
@@ -441,6 +453,7 @@ fn slurm_pool_script(root: &Path, options: &RunOptions, frame_indices: &[usize])
     if let Some(nodes) = options.scheduler_nodes {
         out.push_str(&format!("#SBATCH --nodes={}\n", nodes));
     }
+    push_slurm_log_directive(&mut out, &root, "slurm-%j.out");
     out.push_str("set -eu\n");
     let prelude = options.scheduler_prelude.trim();
     if !prelude.is_empty() {
@@ -887,6 +900,7 @@ mod tests {
         let script =
             render_submit_script(Path::new("work"), &options, &[1, 2, 3, 5, 8, 9]).unwrap();
         assert!(script.contains("#SBATCH --array=1-3,5,8-9%8"));
+        assert!(script.contains("/work/slurm-%A_%a.out\n"), "{script}");
         assert!(script.contains("#SBATCH --partition=cpu"));
         assert!(script.contains("#SBATCH --cpus-per-task=4"));
         assert!(script.contains("run-worker --frame-dir"));
@@ -992,6 +1006,7 @@ mod tests {
         let script = render_submit_script(Path::new("work"), &options, &[1, 2, 3, 4]).unwrap();
         assert!(!script.contains("#SBATCH --array"));
         assert!(script.contains("#SBATCH --cpus-per-task=12"));
+        assert!(script.contains("/work/slurm-%j.out\n"), "{script}");
         assert!(script.contains("SAYUKICLUS_POOL_WORKERS=3"));
         assert!(script.contains("SAYUKICLUS_CPUS_PER_TASK=4"));
         assert!(script.contains("SAYUKICLUS_POOL_BIND=${SAYUKICLUS_POOL_BIND:-split}"));

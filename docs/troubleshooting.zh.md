@@ -57,7 +57,9 @@ sayukiclus collect <stage>
 
 如果队列状态是运行中（`running`）或等待中（`pending`），说明调度器仍能看到任
 务，可以等待或用站点工具继续检查。如果是不在队列中（`not-in-queue`），任务可
-能已经结束或离开调度器历史，运行 `collect` 读取本地帧状态。如果是查询不可用
+能已经结束或离开调度器历史，运行 `collect` 读取本地帧状态。`FRAMES` 里出现
+`never-started` 表示这些帧开始之前作业就结束了，通常是 `[scheduler].prelude` 的
+命令失败；`status` 会显示作业日志的最后一行，修好后运行 `retry <stage>`。如果是查询不可用
 （`query-unavailable`），说明队列命令缺失或失败，但本地帧状态仍然可用。
 
 再看 `.sayukiclus/` 下的调度器工作目录。Slurm/PBS 数组模式应该调用

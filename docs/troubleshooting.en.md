@@ -56,7 +56,10 @@ sayukiclus collect <stage>
 
 If `QUEUE` is `running` or `pending`, wait or inspect the scheduler job with
 site tools. If it is `not-in-queue`, the job may have finished or been purged
-from scheduler history; run `collect` to read local frame status. If it is
+from scheduler history; run `collect` to read local frame status. `FRAMES`
+showing `never-started` means the job ended before those frames began, usually
+because a `[scheduler].prelude` command failed; `status` prints the last line of
+the job log, so fix that and run `retry <stage>`. If it is
 `query-unavailable`, queue commands were missing or failed, but local frame
 status is still useful.
 

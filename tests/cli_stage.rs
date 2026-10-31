@@ -643,6 +643,103 @@ fn cli_stage_stop_marks_prepared_pool_frame_cancelled() {
     let _ = fs::remove_dir_all(dir);
 }
 
+// A job can die before any worker runs, in its prelude for example. Nothing then
+// writes a frame record, so only the queue shows the frames will never start. The
+// empty squeue stands for a job that has left the queue.
+#[test]
+fn cli_stage_reports_frames_whose_job_died_before_starting() {
+    let dir = temp_dir("cli-stage-job-died");
+    let fake_bin_dir = dir.join("bin");
+    fs::create_dir_all(&fake_bin_dir).unwrap();
+    for (name, body) in [
+        ("sbatch", "#!/bin/sh\necho Submitted batch job 4242\n"),
+        ("squeue", "#!/bin/sh\n"),
+    ] {
+        let program = fake_bin_dir.join(name);
+        fs::write(&program, body).unwrap();
+        let mut perms = fs::metadata(&program).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&program, perms).unwrap();
+    }
+    let path = format!(
+        "{}:{}",
+        fake_bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"slurm-smoke\"\n\n[stage.fake-slurm]\norder = 10\ncommand = \"workflow\"\nconfig = \"fake-slurm.toml\"\nsummary = \"fake slurm stage\"\nscheduler = \"slurm\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("fake-slurm.toml"),
+        format!(
+            "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"cp input.xyz result.xyz; echo E=-{{index}}.0\"\nresult_xyz = \"result.xyz\"\nenergy_regex = \"E=([-+0-9.]+)\"\nworkdir = \".sayukiclus/fake-slurm\"\n\n[scheduler]\nkind = \"slurm\"\narray_throttle = 2\ncpus_per_task = 1\nbin = \"{}\"\n\n[isostat]\nenergy_key = \"E\"\n",
+            bin()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(bin())
+            .current_dir(&dir)
+            .env("PATH", &path)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output);
+        String::from_utf8_lossy(&output.stdout).to_string()
+    };
+    run(&["stage", "submit", "fake-slurm"]);
+    let workdir = dir.join(".sayukiclus/fake-slurm");
+    assert!(fs::read_to_string(workdir.join("submit.slurm"))
+        .unwrap()
+        .contains("/.sayukiclus/fake-slurm/slurm-%A_%a.out\n"));
+    fs::write(
+        workdir.join("slurm-4242_1.out"),
+        "\nslurm_script: 9: module: not found\n\n",
+    )
+    .unwrap();
+
+    let status = run(&["status"]);
+    assert!(status.contains("ok=0/2,never-started=2"), "{status}");
+    let row = status.lines().find(|line| line.starts_with("fake-slurm"));
+    assert!(row.unwrap().trim_end().ends_with("retry"), "{status}");
+    assert!(
+        status.contains("fake-slurm: job 4242 ended before 2 frame(s) started"),
+        "{status}"
+    );
+    assert!(
+        status.contains("slurm-4242_1.out: slurm_script: 9: module: not found"),
+        "{status}"
+    );
+
+    // Without the queue nothing proves the job has ended.
+    let offline = run(&["status", "--no-query"]);
+    assert!(offline.contains("ok=0/2,pending=2"), "{offline}");
+    assert!(!offline.contains("ended before"), "{offline}");
+
+    let failed = run(&["failed", "fake-slurm"]);
+    assert!(
+        failed.contains("ended before frame(s) 1,2 started"),
+        "{failed}"
+    );
+    assert!(failed.contains("Retry with:"), "{failed}");
+    assert!(!failed.contains("No failed frame jobs"), "{failed}");
+
+    // `inspect` never asks the queue, so its record of the frames is unchanged.
+    let inspected = run(&["inspect", workdir.to_str().unwrap()]);
+    assert!(inspected.contains("    1 pending"), "{inspected}");
+
+    let retry = run(&["stage", "retry", "fake-slurm", "--failed"]);
+    assert!(retry.contains("Retrying failed frame(s): 1,2"), "{retry}");
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_stage_submits_and_collects_fake_slurm_stage() {
     let dir = temp_dir("cli-stage-submit-collect-slurm");

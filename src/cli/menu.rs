@@ -316,6 +316,9 @@ fn runs_long_here(stage: &str, rows: &[ProjectStatusRow]) -> bool {
 
 fn print_next_step(ui: &Ui, plan: &ProjectPlan, rows: &[ProjectStatusRow]) {
     println!();
+    for notice in rows.iter().filter_map(|row| row.notice.as_ref()) {
+        println!("{}", notice);
+    }
     match &plan.step {
         NextStep::RunHere { stage } => {
             println!(

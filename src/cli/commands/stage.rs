@@ -502,6 +502,8 @@ pub(crate) struct ProjectStatusRow {
     // True when the stage runs a chemistry program, as opposed to post-processing
     // that finishes in moments.
     pub(crate) computes: bool,
+    // Why the stage stopped, when its job ended without doing its work.
+    pub(crate) notice: Option<String>,
 }
 
 // The `frames` column is display text. The guided menu has to compare these
@@ -549,7 +551,8 @@ pub(crate) fn project_status_rows(
 
 fn print_project_status(project: &ProjectDefinition, query_scheduler: bool) {
     println!("STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT");
-    for row in project_status_rows(project, query_scheduler) {
+    let rows = project_status_rows(project, query_scheduler);
+    for row in &rows {
         println!(
             "{:<22} {:<16} {:<7} {:<12} {:<8} {:<42} {:<8} {}",
             row.stage,
@@ -561,6 +564,11 @@ fn print_project_status(project: &ProjectDefinition, query_scheduler: bool) {
             row.output,
             row.next
         );
+    }
+    // These lines follow the table, whose columns wrappers may parse, and appear
+    // only for a stage whose job ended without doing its work.
+    for notice in rows.iter().filter_map(|row| row.notice.as_ref()) {
+        println!("{}", notice);
     }
 }
 
@@ -578,6 +586,7 @@ fn project_status_row(stage: &ProjectStage, query_scheduler: bool) -> ProjectSta
             next: "inspect".to_string(),
             counts: None,
             computes: false,
+            notice: None,
         },
     }
 }
@@ -618,6 +627,7 @@ fn project_status_row_inner(
         next: next.to_string(),
         counts: None,
         computes: false,
+        notice: None,
     })
 }
 
@@ -643,13 +653,17 @@ fn workflow_sample_project_status(
         .as_deref()
         .and_then(|name| parse_run_scheduler(name).ok())
         .is_some_and(|scheduler| scheduler != RunScheduler::Local);
+    let job_ended = output != "ok" && job_status.job != "-" && queue_has_ended(&job_status.queue);
+    let notice = work_root
+        .as_deref()
+        .filter(|_| job_ended)
+        .map(|root| job_ended_notice(&stage.name, root, &job_status.job, "wrote no output"));
     let next = if output == "ok" {
         "done"
+    } else if job_ended {
+        "inspect"
     } else if job_status.job != "-" {
-        match job_status.queue.as_str() {
-            "completed" | "failed" | "cancelled" | "not-in-queue" => "inspect",
-            _ => "wait",
-        }
+        "wait"
     } else if schedulable {
         "submit"
     } else {
@@ -666,6 +680,7 @@ fn workflow_sample_project_status(
         next: next.to_string(),
         counts: None,
         computes: true,
+        notice,
     })
 }
 
@@ -689,6 +704,7 @@ fn workflow_run_project_status(
             next: "plan".to_string(),
             counts: None,
             computes: true,
+            notice: None,
         });
     };
 
@@ -712,9 +728,21 @@ fn workflow_run_project_status(
             next: next.to_string(),
             counts: None,
             computes: true,
+            notice: None,
         });
     };
-    let counts = frame_status_counts(&summary);
+    let mut counts = frame_status_counts(&summary);
+    let unstarted = unstarted_frame_indices(&summary, &job_status.queue).len();
+    counts.pending -= unstarted;
+    counts.never_started = unstarted;
+    let notice = (unstarted > 0).then(|| {
+        job_ended_notice(
+            &stage.name,
+            &work_root,
+            &job_status.job,
+            &format!("ended before {} frame(s) started", unstarted),
+        )
+    });
     Ok(ProjectStatusRow {
         stage: stage.name.clone(),
         command: stage.command.clone(),
@@ -727,11 +755,77 @@ fn workflow_run_project_status(
         counts: Some(StageFrameCounts {
             total: counts.total,
             ok: counts.ok,
-            failed: counts.failed + counts.cancelled + counts.lost,
+            failed: counts.failed + counts.cancelled + counts.lost + counts.never_started,
             active: counts.running + counts.pending,
         }),
         computes: true,
+        notice,
     })
+}
+
+pub(crate) fn queue_has_ended(queue: &str) -> bool {
+    matches!(queue, "completed" | "failed" | "cancelled" | "not-in-queue")
+}
+
+// A pending frame has no status file and no heartbeat, so its worker never ran. While
+// the job is queued that is normal; once the job has left the queue nothing will
+// start it, and the usual cause is a failure before the worker, such as a prelude
+// command this machine lacks. This reading depends on the queue, which `inspect` must
+// never ask, so it is made here and written nowhere. A queue that cannot be asked
+// proves nothing, and those frames stay pending.
+fn unstarted_frame_indices(summary: &RunInspectSummary, queue: &str) -> Vec<usize> {
+    if !queue_has_ended(queue) {
+        return Vec::new();
+    }
+    summary
+        .runs
+        .iter()
+        .filter(|run| run.status == PENDING_STATUS)
+        .map(|run| run.index)
+        .collect()
+}
+
+fn job_ended_notice(stage: &str, work_root: &Path, job: &str, what_happened: &str) -> String {
+    let mut text = format!("{}: job {} {}", stage, job, what_happened);
+    if let Some((log, line)) = last_job_log_line(work_root, job) {
+        text.push_str(&format!("\n  {}: {}", log.display(), line));
+    }
+    text
+}
+
+// Scripts send these logs to the work directory, except when its path has spaces and
+// for jobs submitted by older versions, which leave them where they were submitted.
+// Status runs from the project root, so that is the second place to look. Reading a
+// file is all this does: a missing log only shortens the notice.
+fn last_job_log_line(work_root: &Path, job: &str) -> Option<(PathBuf, String)> {
+    let prefixes = [
+        format!("slurm-{job}_"),
+        format!("slurm-{job}."),
+        format!("stage-{job}."),
+    ];
+    for dir in [work_root, Path::new(".")] {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        let mut logs = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| prefixes.iter().any(|prefix| name.starts_with(prefix)))
+            })
+            .collect::<Vec<_>>();
+        logs.sort();
+        for log in logs {
+            let text = fs::read(&log).unwrap_or_default();
+            let text = String::from_utf8_lossy(&text);
+            if let Some(line) = text.lines().rev().find(|line| !line.trim().is_empty()) {
+                return Some((log, line.trim().chars().take(200).collect()));
+            }
+        }
+    }
+    None
 }
 
 #[derive(Clone, Debug, Default)]
@@ -743,6 +837,7 @@ struct FrameStatusCounts {
     pending: usize,
     cancelled: usize,
     lost: usize,
+    never_started: usize,
     missing_result: usize,
 }
 
@@ -775,6 +870,7 @@ fn frame_counts_text(counts: &FrameStatusCounts) -> String {
     push_nonzero_count(&mut parts, "pending", counts.pending);
     push_nonzero_count(&mut parts, "cancelled", counts.cancelled);
     push_nonzero_count(&mut parts, "lost", counts.lost);
+    push_nonzero_count(&mut parts, "never-started", counts.never_started);
     push_nonzero_count(&mut parts, "missing-result", counts.missing_result);
     parts.join(",")
 }
@@ -786,7 +882,7 @@ fn push_nonzero_count(parts: &mut Vec<String>, label: &str, value: usize) {
 }
 
 fn next_for_run_stage(counts: &FrameStatusCounts, output: &str) -> String {
-    if counts.failed + counts.cancelled + counts.lost > 0 {
+    if counts.failed + counts.cancelled + counts.lost + counts.never_started > 0 {
         return "retry".to_string();
     }
     if counts.missing_result > 0 {
@@ -1179,9 +1275,26 @@ fn stage_status(
         scheduler.scheduler, scheduler.job, scheduler.queue
     );
     print!("{}", inspect_table(&summary, failed_only));
-    if failed_only && failed.is_empty() {
-        println!("No failed frame jobs.");
-    } else if !failed.is_empty() {
+    let unstarted = unstarted_frame_indices(&summary, &scheduler.queue);
+    if !unstarted.is_empty() {
+        println!(
+            "{}",
+            job_ended_notice(
+                &stage.name,
+                work_root,
+                &scheduler.job,
+                &format!(
+                    "ended before frame(s) {} started",
+                    format_frame_indices(&unstarted)
+                ),
+            )
+        );
+    }
+    if failed.is_empty() && unstarted.is_empty() {
+        if failed_only {
+            println!("No failed frame jobs.");
+        }
+    } else {
         println!("Retry with: sayukiclus stage retry {} --failed", stage.name);
     }
     Ok(())
@@ -1351,7 +1464,14 @@ fn stage_retry(stage: &ProjectStage, config: &str, retry_failed: bool) -> Result
         .as_ref()
         .expect("work root checked above");
     let summary = inspect_run(work_root)?;
-    let failed = failed_frame_indices(&summary);
+    let job = scheduler_job_status(
+        Some(work_root),
+        workflow.run_options.scheduler.as_str(),
+        true,
+    )?;
+    let mut failed = failed_frame_indices(&summary);
+    failed.extend(unstarted_frame_indices(&summary, &job.queue));
+    failed.sort_unstable();
     if failed.is_empty() {
         println!("No failed frame jobs to retry.");
         return Ok(());
