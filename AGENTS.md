@@ -58,6 +58,8 @@ compatible unless an explicit migration is planned.
   script generation here, and keep backend chemistry out of generated shell
   scripts. Array jobs should call `sayukiclus run-worker` for frame execution,
   and a stage job for a whole stage such as CREST should call `sayukiclus go`.
+  ORCA requests Slurm task slots (`--ntasks`) because `%pal` runs through
+  `mpirun`; thread-based backends keep `--cpus-per-task`.
 - `src/run/scheduler_state.rs`: internal `scheduler.json` read/write for
   prepared/submitted/collected scheduler stages. This is operational state for
   status display, not a user-authored config format and not a replacement for
@@ -264,7 +266,10 @@ or compatibility intent.
   Project checks stay side-effect free but look stage programs and
   `sbatch`/`qsub` up in PATH: a missing program fails unless `setup` or
   `[scheduler].prelude` may provide it at run time, which only warns because
-  `module load` cannot be verified from a login shell. They also compare a
+  `module load` cannot be verified from a login shell. An `orca` that is the
+  GNOME screen reader fails the same way, from a read of the file, never a run.
+  Slurm stages are also compared with read-only `sinfo`: a missing partition or
+  a job larger than a node fails, and no `sinfo` only warns. They also compare a
   `.gjf`/`.inp` input's charge and spin with the stage settings. `go`, `submit`,
   `collect`, and `final` name the earlier stage to run when an input is missing.
 - `sayukiclus plan`: short dry-run review. In project mode it previews a stage
@@ -276,7 +281,10 @@ or compatibility intent.
   `stage retry --failed`, and the standard final free-energy cleanup chain.
   Project `status` prints
   `STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT`; `--no-query` skips
-  Slurm/PBS queue commands and reads local SayukiClus state only. `failed`
+  Slurm/PBS queue commands and reads local SayukiClus state only. Pending frames
+  whose job has left the queue show as `never-started` with NEXT `retry`, plus the
+  last line of the job log. That reading needs the queue, so it is computed in
+  `status`/`failed`/`retry` and never written to frame records. `failed`
   lists failed/cancelled/lost frames for retry planning, and `log <stage>
   <frame>` reads one frame's `run.log` path/tail offline without querying the
   scheduler.
@@ -358,12 +366,15 @@ or compatibility intent.
   report helpers. It reads staged
   ORCA/Gaussian frequency `run.log` files, computes
   `ZPE=`, `Ucorr=`, `Hcorr=`, `Gcorr=`, `U=`, `H=`, `G=`, `Gstdcorr=`,
-  `S=`, `T=`, `P=`, `standard_state=...`, concentration standard-state
+  `S=`, `symmetry_number=`, `symmetry_source=`, `T=`, `P=`,
+  `standard_state=...`, concentration standard-state
   provenance such as `standard_concentration_m=...`,
   `standard_pressure_atm=...`, and `standard_state_correction_kcal_mol=...`,
   frequency count diagnostics, `freq_scale=`, `zpe_scale=`, `heat_scale=`,
   `entropy_scale=`, `cv_scale=`, `thermo_engine=...`, and
   `thermo_model=...` labels, plus qRRHO parameters when that model is selected.
+  The rotational symmetry number comes from each frame's log unless
+  `[thermo].symmetry_number` or `--symmetry` holds one value for every frame.
   `thermo combine` combines a
   high-level single-point `E` with a lower-level frequency correction such as
   `Gcorr`, writing final labels like `G = E_ORCA + Gcorr_Gaussian` with
@@ -569,7 +580,9 @@ or compatibility intent.
   include `method=gxtb`, doctor verifies `--gxtb` capability, and resume reuse
   requires an exact rendered-command match.
 - `--backend orca`: initial ORCA optimization preset for `run` and `workflow`.
-  It writes `orca.inp` beside each `input.xyz`, runs `orca orca.inp`, reads
+  It writes `orca.inp` beside each `input.xyz`, runs `orca orca.inp` (a bare
+  program name is resolved to its full path in the shell, because ORCA refuses
+  parallel runs otherwise), reads
   `orca.xyz` when present, falls back to the input geometry for successful
   single-point jobs without `orca.xyz`, and extracts `FINAL SINGLE POINT
   ENERGY` from `run.log`.

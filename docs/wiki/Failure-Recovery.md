@@ -33,6 +33,8 @@ Values such as paths are the exception. If a config saved as ANSI has Chinese in
 
 ## Before A Large Job
 
+On Slurm, `sayukiclus check` compares each stage with `sinfo`: a partition that does not exist, more CPUs than a node has, or more memory than a node has fails the check. Template values describe another cluster, so set `[scheduler].queue` and `[resources]` first.
+
 Run:
 
 ```bash
@@ -59,7 +61,10 @@ sayukiclus collect <stage>
 
 If `QUEUE` is `running` or `pending`, wait or inspect the scheduler job with
 site tools. If it is `not-in-queue`, the job may have finished or been purged
-from scheduler history; run `collect` to read local frame status. If it is
+from scheduler history; run `collect` to read local frame status. `FRAMES`
+showing `never-started` means the job ended before those frames began, usually
+because a `[scheduler].prelude` command failed; `status` prints the last line of
+the job log, so fix that and run `retry <stage>`. If it is
 `query-unavailable`, queue commands were missing or failed, but local frame
 status is still useful.
 
@@ -189,7 +194,8 @@ Use a one-frame test before submitting a large Gaussian stage.
 Check:
 
 - `orca` executable and license/environment;
-- `%pal` versus allocated cores;
+- whether `orca` is really ORCA: on Ubuntu desktops `/usr/bin/orca` is the GNOME screen reader, which `sayukiclus check` reports, so set `[orca].bin` to the full path;
+- `%pal` versus allocated cores; `prte-rmaps-base:alloc-error` or `not enough slots` means `mpirun` found fewer task slots than `%pal`, so regenerate the stage with `submit` if the Slurm script still has `--cpus-per-task=N` instead of `--ntasks=N`;
 - memory blocks in the `.inp` template;
 - convergence messages in `run.log`;
 - whether the calculation should produce `orca.xyz`.

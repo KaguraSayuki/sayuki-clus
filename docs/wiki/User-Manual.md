@@ -781,8 +781,8 @@ anti well and two gauche wells. If the mirror partner is already a cluster of it
 own, both take `g = 1`, so the result does not depend on sampling both forms.
 Every conformer of a chiral molecule has `g = 2`, and that common factor cancels.
 Degeneracy is skipped with `--subrmsd-atoms` and can be disabled with
-`--mirror-degeneracy off`. Rotational symmetry numbers are not handled here; they
-belong to the thermochemistry stage.
+`--mirror-degeneracy off`. Rotational symmetry numbers are not handled here; the
+thermochemistry stage reads them from each frequency log.
 
 Weights must use the temperature of the energies. When free-energy frames carry
 a `T` label, that value is adopted if `-T` is not given. An explicit `-T` that

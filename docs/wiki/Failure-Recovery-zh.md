@@ -34,6 +34,8 @@ sayukiclus archive <stage>
 
 ## 大任务前
 
+在 Slurm 上，`sayukiclus check` 会用 `sinfo` 比较每个阶段：分区不存在、CPU 或内存超过单个节点都会判为失败。模板里的值描述的是另一个集群，所以要先设置 `[scheduler].queue` 和 `[resources]`。
+
 先跑：
 
 ```bash
@@ -60,7 +62,9 @@ sayukiclus collect <stage>
 
 如果队列状态是运行中（`running`）或等待中（`pending`），说明调度器仍能看到任
 务，可以等待或用站点工具继续检查。如果是不在队列中（`not-in-queue`），任务可
-能已经结束或离开调度器历史，运行 `collect` 读取本地帧状态。如果是查询不可用
+能已经结束或离开调度器历史，运行 `collect` 读取本地帧状态。`FRAMES` 里出现
+`never-started` 表示这些帧开始之前作业就结束了，通常是 `[scheduler].prelude` 的
+命令失败；`status` 会显示作业日志的最后一行，修好后运行 `retry <stage>`。如果是查询不可用
 （`query-unavailable`），说明队列命令缺失或失败，但本地帧状态仍然可用。
 
 再看 `.sayukiclus/` 下的调度器工作目录。Slurm/PBS 数组模式应该调用
@@ -182,7 +186,8 @@ energy_unit = "hartree"
 检查：
 
 - `orca` 可执行程序和 license/environment；
-- `%pal` 是否匹配分配核心；
+- `orca` 是否真的是 ORCA：Ubuntu 桌面的 `/usr/bin/orca` 是 GNOME 屏幕阅读器，`sayukiclus check` 会报告，此时把 `[orca].bin` 设为完整路径；
+- `%pal` 是否匹配分配核心；`prte-rmaps-base:alloc-error` 或 `not enough slots` 表示 `mpirun` 拿到的 task 槽位少于 `%pal`，如果 Slurm 脚本里还是 `--cpus-per-task=N` 而不是 `--ntasks=N`，请用 `submit` 重新生成；
 - `.inp` 模板中的内存 block；
 - `run.log` 里的收敛信息；
 - 当前计算是否应该产生 `orca.xyz`。

@@ -134,7 +134,10 @@ SayukiClus 会用输入几何配合解析出的能量写结果。
 
 - 方法、基组、溶剂和多行 block 放在原生 `.inp` 模板。
 - 用 `[resources.orca]` 控制 `%pal`、scheduler CPU 推断、内存、队列槽位和
-  walltime。
+  walltime。ORCA 通过 `mpirun` 运行 `%pal`，所以 Slurm 脚本在单节点上申请
+  `--ntasks=N --cpus-per-task=1`。ORCA 并行时还要求用完整路径启动，所以
+  `orca` 这样的裸 `[orca].bin` 会在运行时从 PATH 解析，时机在 `setup` 和
+  scheduler prelude 之后。
 - 收敛、license 或环境问题优先看 `run.log`。
 
 ## MOPAC
