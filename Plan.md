@@ -35,7 +35,7 @@ Goal: publish `v0.4.0-alpha.5` from `main` once the user confirms `dev` on the t
 - [x] Fix `scripts/smoke-release.sh`, which still called the removed `menu --lang` and would have failed the release workflow and the installer.
 - [x] Run the release smoke test in CI, so a stale script fails on push rather than on the tag.
 - [x] Bump package and version references, and add `docs/releases/v0.4.0-alpha.5.md`.
-- [ ] User confirms `dev` on the target server.
+- [x] Target-server confirmation skipped: the target server is down, and the user chose to release without it. The release notes say so.
 - [ ] Merge `dev` into `main`, tag `v0.4.0-alpha.5`, and check the published archive with the installer.
 
 Going public is separate work: the docs and installer still describe a private repository, and `install-release.sh` defaults to `latest`, which GitHub does not resolve while every release is a prerelease.
