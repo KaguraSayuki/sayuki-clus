@@ -1,10 +1,10 @@
 # SayukiClus Active Plan
 
-Updated: 2026-10-30.
+Updated: 2026-10-31.
 
 This file is the current decision source for active development after
-`v0.4.0-alpha.4`. The completed alpha3 roadmap was archived to
-`docs/archive/roadmap-v0.4-alpha3.md`.
+`v0.4.0-alpha.4`, with `v0.4.0-alpha.5` in preparation. The completed alpha3
+roadmap was archived to `docs/archive/roadmap-v0.4-alpha3.md`.
 
 ## Current Goal
 
@@ -28,6 +28,18 @@ Continue the post-alpha4 generator quality pass without reopening server-blocked
   `docs/wiki/*.md` with `scripts/sync-wiki-docs.sh` after manual, backend, or
   troubleshooting changes instead of maintaining long Wiki pages by hand.
 
+## Active Phase R1: Alpha5 Release Prep
+
+Goal: publish `v0.4.0-alpha.5` from `main` once the user confirms `dev` on the target server.
+
+- [x] Fix `scripts/smoke-release.sh`, which still called the removed `menu --lang` and would have failed the release workflow and the installer.
+- [x] Run the release smoke test in CI, so a stale script fails on push rather than on the tag.
+- [x] Bump package and version references, and add `docs/releases/v0.4.0-alpha.5.md`.
+- [ ] User confirms `dev` on the target server.
+- [ ] Merge `dev` into `main`, tag `v0.4.0-alpha.5`, and check the published archive with the installer.
+
+Going public is separate work: the docs and installer still describe a private repository, and `install-release.sh` defaults to `latest`, which GitHub does not resolve while every release is a prerelease.
+
 ## Completed Phase U10: Guided Menu
 
 Goal: let a user who knows only `cd`, `sbatch`, and Xftp run a project without learning the commands or the task files.
@@ -41,9 +53,11 @@ Done:
 - Files saved by Notepad are read: BOM, UTF-16, and GBK. A coordinate file that cannot be read is named instead of skipped silently.
 - Both project templates write `outputs/report.html` at the end.
 
-Not done, in rough order: changing the method and sampling temperature from the menu, starting from a multi-structure ensemble, a project-level report, and submitting a whole route at once. Generator and post-processing modes stay out of the menu for now and may become separate tools. A desktop client stays deferred until real users show that the terminal itself is what stops them.
+Added since: changing the method, basis set, and sampling temperature and length from the menu, starting from a multi-structure ensemble, and generating structures through `gentor` and `genmer`.
 
-Unverified: the menu has only run against fake schedulers and programs, not on a real cluster or with real users.
+Not done, in rough order: a project-level report and submitting a whole route at once. Post-processing modes stay out of the menu for now and may become separate tools. A desktop client stays deferred until real users show that the terminal itself is what stops them.
+
+Unverified: the menu has run on one real Slurm server with small molecules, but not with real users.
 
 ## Completed Phase U9: First-Run Fixes
 

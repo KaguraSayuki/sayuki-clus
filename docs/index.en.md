@@ -51,7 +51,7 @@ custom automation, tests, wrappers, and debugging.
 - [MLFF Roadmap](mlff-roadmap.md): ASE/MAPLE adapter direction.
 - [Documentation Redesign Plan](documentation-redesign-plan.md): manual
   structure and TOML vocabulary plan.
-- [Release Notes](releases/v0.4.0-alpha.4.md): next prerelease notes.
+- [Release Notes](releases/v0.4.0-alpha.5.md): next prerelease notes.
 
 ## GitHub Wiki
 

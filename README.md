@@ -16,9 +16,9 @@ installation directory.
 
 ## Status
 
-Latest prerelease: `v0.4.0-alpha.4`.
+Latest prerelease: `v0.4.0-alpha.5`.
 
-This alpha focuses on generator usability, optional RDKit-assisted torsion preparation, production status/recovery, and documentation consolidation. It keeps common `.xyz`/`.gjf`/`.inp` coordinate inputs, scheduler pool supervision, and per-frame stop/status/retry support from earlier alpha work, while adding native RDKit-like/strict rotor modes, external torsion-file input, and generated Wiki pages synchronized from the versioned docs.
+This alpha adds the guided menu, corrects `isostat` duplicate detection and populations, and carries the fixes found by running the full route on a real Slurm server. See the [release notes](docs/releases/v0.4.0-alpha.5.md) for changes that can alter results.
 
 ## Quick Start
 
@@ -29,7 +29,7 @@ private, so your GitHub account needs read access to it:
 gh auth login
 gh repo clone KaguraSayuki/sayuki-clus
 cd sayuki-clus
-scripts/install-release.sh v0.4.0-alpha.4 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.5 --prefix ~/.local --force
 ```
 
 The easiest way to start is the numbered menu. Upload a `.gjf`, `.xyz`, or `.inp` file to a folder on the server, ideally with a job script that works there, then:
