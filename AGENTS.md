@@ -47,6 +47,9 @@ compatible unless an explicit migration is planned.
   `src/run/backend/orca.rs`, `src/run/backend/gaussian.rs`,
   `src/run/backend/mopac.rs`, `src/run/backend/openbabel.rs`, and
   `src/run/backend/ase.rs`.
+- `src/run/backend/diagnose.rs`: turns a failed frame's log into its reason and
+  advice, from tables of real program messages in each backend module. It only
+  reads text: whether a frame failed stays with exit status and `log_failure`.
 - `src/run/manifest.rs`: `status.json` and `manifest.json` read/write.
 - `src/run/inspect.rs`: offline inspection of completed or failed run
   directories.
@@ -77,8 +80,9 @@ compatible unless an explicit migration is planned.
   rows `status` prints into one recommended step, `settings.rs` maps a few
   decisions onto the task files that hold them, `job_script.rs` reads site facts
   from a user's Slurm/PBS script, `profile.rs` keeps per-user answers, and
-  `ui.rs` owns all input. Keep the menu free of execution logic, and keep its
-  files the only state: it must read everything back from the task files.
+  `ui.rs` owns all input, and `generate.rs` asks a few questions and calls
+  `generate`. Keep the menu free of execution logic, and keep its files the only
+  state: it must read everything back from the task files.
 - `src/text_file.rs`: decoding for files people edit (BOM, UTF-16, legacy code
   pages). Anything a person may have saved in Notepad is read through it.
 - `src/config/edit.rs`: line-level edits that preserve comments, ordering, and
@@ -249,14 +253,20 @@ or compatibility intent.
 
 ## Current Capabilities
 
-- `sayukiclus` at a terminal, or `sayukiclus menu`: the numbered guided menu. It
-  creates a project in a subfolder from a molecule file (route, charge and
-  spin, solvent, cluster settings), reads cluster settings from a local
-  `#SBATCH`/`#PBS` script, saves them in `~/.sayukiclus/defaults.toml`
-  (`SAYUKICLUS_HOME` overrides), then shows progress and takes the next step.
-  Piped or captured, bare `sayukiclus` still prints help. It cannot yet change
-  the method, basis set, or sampling temperature, or start from a multi-structure
-  file.
+- `sayukiclus` at a terminal, or `sayukiclus menu`: the numbered guided menu. All
+  interface text is English, the same as every command's output. It creates a
+  project in a subfolder from a molecule file (route, charge and spin, solvent,
+  cluster settings), or from a multi-structure file, which starts at the Gaussian
+  stage: the CREST stage and its files are removed from that project. It can
+  generate such a file through `generate gentor` and `generate genmer`. It reads
+  cluster settings from a local `#SBATCH`/`#PBS` script, saves them in
+  `~/.sayukiclus/defaults.toml` (`SAYUKICLUS_HOME` overrides), then shows progress
+  and takes the next step. Settings also cover the Gaussian and ORCA method and
+  basis set and the sampling temperature and length; `refresh_descriptions` rebuilds
+  the `thermo combine` labels and stage summaries from the templates after each
+  change, so they cannot go stale. It writes a `module load` line only when the
+  program is not ready and a module system exists. Piped or captured, bare
+  `sayukiclus` still prints help.
 - `sayukiclus new`: short production entry point for project scaffolds. By
   default it writes the full Gaussian/ORCA production project; `--quick` writes
   the CREST/xTB prescreening project. It is a thin wrapper over `project init`
@@ -287,7 +297,10 @@ or compatibility intent.
   `status`/`failed`/`retry` and never written to frame records. `failed`
   lists failed/cancelled/lost frames for retry planning, and `log <stage>
   <frame>` reads one frame's `run.log` path/tail offline without querying the
-  scheduler.
+  scheduler. `failed`, `log`, `retry`, and `collect` state the reason read from
+  each log by `diagnose_log`. `retry --from-last-geometry` leaves `restart.xyz` in
+  the frame directory for the next preparation to start from once. `collect` warns
+  about imaginary frequencies in Gaussian/ORCA logs, ahead of the thermo stage.
 - `sayukiclus submit <sample stage>`: submits the whole stage as one job whose
   script runs `sayukiclus go <stage>`, recorded in the work directory's
   `scheduler.json` with mode `stage`. Without `[scheduler]` it refuses rather
@@ -342,6 +355,8 @@ or compatibility intent.
   `--subrmsd-atoms <list>` restricts geometry fingerprints, RMSD, and rotational
   constants to selected 1-based atoms/ranges for constrained or surface-bound
   systems, and disables mirror degeneracy.
+  The summary warns about kept structures with imaginary frequencies; they are
+  not dropped, because a transition-state search wants them.
   `--report <path>` writes a CREGEN-like text report with filter counts,
   thresholds, cluster representatives, member frame indices, weights,
   energy-key provenance, and thermo metadata when available.

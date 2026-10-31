@@ -83,7 +83,9 @@ Later, go back to the project folder and type `sayukiclus` again. The menu shows
 
 The menu is not a separate workflow. It calls the commands described below and writes the same TOML files, so you can switch to commands or hand edits at any time.
 
-The menu cannot yet change the method, basis set, or sampling temperature, or start from a multi-structure file. Change the method and basis set in the project's `templates` folder. The full route's default basis sets only suit H to Ar, and the menu warns when a molecule has heavier elements.
+**Change settings** in the menu sets the Gaussian and ORCA methods and basis sets, the sampling temperature and length, and everything asked above. The full route's default basis sets only suit H to Ar, and the menu warns when a molecule has heavier elements.
+
+A file of several structures appears in the menu too and starts at the Gaussian step, with no CREST sampling. **Generate structures** makes such a file by rotating the bonds of one molecule or assembling molecules into clusters.
 
 ### 1.4. First Production Project
 

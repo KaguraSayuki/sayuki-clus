@@ -83,20 +83,17 @@ wrapper 和实现检查。
 ```bash
 sayukiclus
 sayukiclus menu
-sayukiclus menu --lang en
 ```
 
-在终端里不带命令运行 `sayukiclus` 就会打开菜单；输出被管道或文件接走时仍然打印帮助，脚本不受影响。
+在终端里不带命令运行 `sayukiclus` 就会打开菜单；输出被管道或文件接走时仍然打印帮助，脚本不受影响。菜单和所有命令的输出都是英文。
 
-| 选项 | 含义 |
-| --- | --- |
-| `--lang <zh\|en>` | 菜单语言。默认用上次的选择，否则中文。菜单里输入 `e` 也能切换。 |
+项目外，菜单列出子文件夹里的项目、分子文件和多结构文件。多结构文件从 Gaussian 步骤开始建项目，不做 CREST 采样。**Generate structures** 可以旋转一个分子的键，或把几个分子组装成团簇，结果写成当前文件夹里的新多结构文件。
 
-项目外，菜单列出子文件夹里的项目和当前文件夹的单结构分子文件。项目内，它显示进度和下一步，并调用对应的生产命令。提交前会先做 `check` 的检查，当前阶段有 `FAIL` 时不提交。
+项目内，它显示进度和下一步，并调用对应的生产命令。提交前会先做 `check` 的检查，当前阶段有 `FAIL` 时不提交。结构失败时，它直接显示原因和该改什么。**Change settings** 可以改电荷、自旋多重度、溶剂、Gaussian 和 ORCA 的方法与基组、采样温度和长度，以及集群设置。改方法或溶剂时，最终 XYZ 注释里记录的标签会一起更新。
 
 | 文件或变量 | 含义 |
 | --- | --- |
-| `~/.sayukiclus/defaults.toml` | 保存集群设置和语言。可以复制给同组的人。 |
+| `~/.sayukiclus/defaults.toml` | 保存集群设置。可以复制给同组的人。 |
 | `SAYUKICLUS_HOME` | 用这个文件夹代替 `~/.sayukiclus`。 |
 
 ## 生产命令
@@ -251,6 +248,7 @@ sayukiclus stage run final
 | `--lines <N>` | `80` | `log` 使用；最多显示 `run.log` 最后的 N 行。 |
 | `--path-only` | false | `log` 使用；只输出解析后的 `run.log` 路径，便于交给编辑器或站点工具。 |
 | `--failed` | false | `retry` 必须显式传入；表示从 stage workdir 的失败记录生成 frame 列表。 |
+| `--from-last-geometry` | 关闭 | 仅用于 `retry`。让失败的帧从作业到达的结构开始，而不是原始结构。支持 Gaussian 和 ORCA。 |
 | `--frame <N>` | 无 | `stop` 使用；请求停止一个从 1 开始编号的帧。 |
 | `--frames <LIST>` | 无 | `stop` 使用；请求停止多个从 1 开始编号的帧或范围，例如 `1,5,9-12`。 |
 | `--force` | false | `clean` 和 `archive` 使用；真正执行文件系统修改。不传入时只预览。 |
@@ -487,6 +485,7 @@ simple`）、RDKit 风格模式（`--rotor-mode rdkit-like`）、RDKit 严格模
 | `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | 非键合原子对距离低于该值时丢弃；键合对忽略。 | 想要更干净初始结构时调大，张力体系可调小。 |
 | `--dedup-thresh <A>`, `--dedup-threshold` | 关闭 | 若候选结构和已接受 frame 的排序距离指纹 RMS 差异不高于该阈值，则丢弃。 | 快速清理 generator 输出；若有意采样端基转动，可关闭或调松。 |
 | `--max-attempts <N>` | `count * 100` | 放弃前最多随机尝试次数。 | 碰撞过滤丢弃太多时增加。 |
+| `--allow-partial` | 关闭 | 达不到 `--count` 时写出已接受的 frame，而不是报错。 | 不知道分子有多少个不同状态时使用。 |
 | `--report <PATH>` | 无 | 写入 seed、torsion、自动转子摘要、详细自动转子决策、尝试次数和接受角度。 | 正式可复现输入建议开启。 |
 | `--angle-table <PATH>`, `--angle-table-output` | 无 | 写入已接受帧的角度表（TSV），按帧编号、尝试编号、角度签名和一基扭转角标签记录。 | 需要审计、作图或在 SayukiClus 外复用确切角度选择时使用。 |
 | `--rotor-audit <PATH>`, `--rotor-audit-output` | 无 | 写入自动转子决策表（TSV），包含被拒绝的中心键、原因标签，以及存在时选出的扭转角。 | 自动识别检查很多候选键，或需要在报告外比较不同转子模式时使用。 |

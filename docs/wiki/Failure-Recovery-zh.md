@@ -97,13 +97,23 @@ sayukiclus retry <stage>
 sayukiclus collect <stage>
 ```
 
+`failed`、`log` 和 `retry` 会打印每帧日志里的失败原因和该改什么，菜单也会直接显示同样的内容。程序常常先写出原因再崩溃，所以原因可能离日志结尾很远。`collect` 的错误信息里也带着这条原因。
+
+`retry` 重跑的是同一个输入，所以设置有错的帧在改好之前还会失败，`retry` 也会这样提示。优化步数用完时，从它到达的结构继续：
+
+```bash
+sayukiclus retry <stage> --from-last-geometry
+```
+
+Gaussian 和 ORCA 都支持。帧以这种方式停止时，菜单会提供 **Continue the failed structures from their last geometry**。
+
 如果某个结构一直算不成，不想再等，可以用成功的帧继续：
 
 ```bash
 sayukiclus collect <stage> --allow-failed
 ```
 
-失败的结构不会进入后续阶段。菜单里对应“不再重算，用成功的结构继续”。
+失败的结构不会进入后续阶段。菜单里对应 **Continue with the structures that worked**。
 
 如果重试仍失败，检查具体帧：
 
@@ -135,6 +145,18 @@ sayukiclus clean <stage> --force
 只是想释放旧成功帧沙箱的磁盘空间，可以使用成功状态选项和时间过滤，例如
 `--ok --older-than 14`。等待中（`pending`）和运行中（`running`）帧默认受保护，
 除非显式传入活动帧选项（`--include-active`）。
+
+## 作业停在 `module load`
+
+阶段的 `[scheduler].prelude` 调用了 `module`，而这台机器没有 module 系统时，`check` 会报 `no module system`，因为作业会停在那一行。删掉这一行，或者换成这里能跑通的提交脚本里的写法。菜单会自己处理：`module` 跑不起来的地方不写这些行，程序已经在 `PATH` 上时也不写。`check` 只能判断 `module` 是否存在，不能判断某个模块名是否存在。
+
+## 虚频
+
+有虚频的帧是鞍点，不是极小点，它的 `G` 不可靠。它仍然会得到 `G` 并参与排序，所以 SayukiClus 只警告、不删除：收集做频率的阶段时、运行 `thermo` 时、`isostat` 汇总里和菜单完成页都会提示。除非要找过渡态，否则请重新优化这些帧。
+
+## CREST 跑得太久
+
+CREST 会按分子大小和柔性决定 metadynamics 长度。写在 `[crest].args` 里的固定 `-mdlen` 单位是 ps，不随分子变化，写长了小分子也可能跑几天。这个默认值改动之前建的项目里有 `args = "-mdlen 10000"`；删掉这一行，或者在菜单里设置 **Sampling length**。
 
 ## Result XYZ Not Found
 

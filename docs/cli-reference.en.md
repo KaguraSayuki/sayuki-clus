@@ -88,20 +88,17 @@ Development, testing, and building-block commands:
 ```bash
 sayukiclus
 sayukiclus menu
-sayukiclus menu --lang en
 ```
 
 `sayukiclus` with no command opens the menu at a terminal. When its output is piped or captured it prints help as before, so scripts are unaffected.
 
-| Option | Meaning |
-| --- | --- |
-| `--lang <zh\|en>` | Menu language. Defaults to your last choice, then Chinese. Typing `e` in the menu also switches. |
+Outside a project, the menu lists projects in subfolders, molecule files, and files of several structures in the current folder. A file of several structures starts a project at the Gaussian step, with no CREST sampling. **Generate structures** rotates the bonds of one molecule or assembles molecules into clusters, and writes a new file of several structures here.
 
-Outside a project, the menu lists projects in subfolders and single-structure molecule files in the current folder. Inside one, it shows progress and the next step, and calls the matching production command. It runs the `check` checks first and does not submit when the current stage has a `FAIL`.
+Inside a project, it shows progress and the next step, and calls the matching production command. It runs the `check` checks first and does not submit when the current stage has a `FAIL`. When structures fail, it shows why and what to change. **Change settings** covers charge, multiplicity, solvent, the Gaussian and ORCA methods and basis sets, sampling temperature and length, and the cluster settings. Changing a method or solvent also updates the labels recorded in the final XYZ comments.
 
 | File or variable | Meaning |
 | --- | --- |
-| `~/.sayukiclus/defaults.toml` | Saved cluster settings and language. It can be copied to group members. |
+| `~/.sayukiclus/defaults.toml` | Saved cluster settings. It can be copied to group members. |
 | `SAYUKICLUS_HOME` | Use this folder instead of `~/.sayukiclus`. |
 
 ## Production Commands
@@ -264,6 +261,7 @@ Common options:
 | `--lines <N>` | `80` | For `log`, print at most the last N lines of `run.log`. |
 | `--path-only` | false | For `log`, print only the resolved `run.log` path for piping into editors or site-specific tools. |
 | `--failed` | false | Required by `retry`; builds the frame list from failed records in the stage workdir. |
+| `--from-last-geometry` | false | `retry` only. Start each failed frame from the geometry its job reached instead of its original structure. Works for Gaussian and ORCA. |
 | `--frame <N>` | none | For `stop`, request cancellation of one 1-based frame. |
 | `--frames <LIST>` | none | For `stop`, request cancellation of several 1-based frames or ranges, for example `1,5,9-12`. |
 | `--force` | false | For `clean` and `archive`, apply the filesystem change. Without it the command is a preview. |
@@ -513,6 +511,7 @@ prefiltering; reporting options make the result auditable.
 | `--collision-min-distance <A>`, `--collision`, `--min-distance` | `0.75` | Reject nonbonded atom pairs closer than this distance. Bonded pairs are ignored. | Tighten for cleaner starts, loosen for strained systems. |
 | `--dedup-thresh <A>`, `--dedup-threshold` | off | Reject candidates whose sorted distance-fingerprint RMS difference to an accepted frame is at or below this threshold. | Enable for quick generator cleanup; disable or loosen if a terminal torsion is intentionally sampled. |
 | `--max-attempts <N>` | `count * 100` | Random attempts before giving up. | Increase when collision filtering rejects too many frames. |
+| `--allow-partial` | off | Write the accepted frames when `--count` cannot be reached, instead of failing. | Use when you do not know how many distinct states a molecule has. |
 | `--report <PATH>` | none | Write a generator report with seed, torsions, an auto-rotor summary, detailed auto-rotor decisions, attempts, and accepted angles. | Recommended for reproducible production inputs. |
 | `--angle-table <PATH>`, `--angle-table-output` | none | Write a TSV angle table for accepted frames, keyed by frame, attempt, signature, and one-based torsion labels. | Use when you want to audit, plot, or reuse the exact angle choices outside SayukiClus. |
 | `--rotor-audit <PATH>`, `--rotor-audit-output` | none | Write a TSV table for automatic rotor decisions, including rejected central bonds, reason labels, and selected torsions when available. | Use when auto detection inspects many candidate bonds or when you need to compare rotor modes outside the prose report. |

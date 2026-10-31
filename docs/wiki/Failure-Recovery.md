@@ -99,6 +99,16 @@ sayukiclus retry <stage>
 sayukiclus collect <stage>
 ```
 
+`failed`, `log`, and `retry` print the reason from each frame's log and what to change, and the menu shows the same lines without being asked. Programs often print the cause and then crash, so the reason can sit far above the end of the log. `collect` includes it in its error too.
+
+`retry` reruns the same input, so a frame whose settings are wrong fails again until they are changed, and `retry` says so. When an optimization ran out of steps, start from the geometry it reached:
+
+```bash
+sayukiclus retry <stage> --from-last-geometry
+```
+
+This works for Gaussian and ORCA. In the menu it is "Continue the failed structures from their last geometry", offered when a frame stopped this way.
+
 If one structure keeps failing and you do not want to wait for it, continue with the frames that worked:
 
 ```bash
@@ -139,6 +149,18 @@ result file disappeared, or `--ok --older-than 14` after collection when you
 are intentionally freeing disk space from old successful frame sandboxes.
 Pending and running frames are protected unless explicitly selected with
 `--include-active`.
+
+## A Job Stops At `module load`
+
+`check` fails with `no module system` when a stage's `[scheduler].prelude` calls `module` on a machine that has none, because the job would stop at that line. Delete the line, or use the lines from a job script that works here. The menu does this itself: it leaves out `module` lines where they cannot run and writes none when a program is already on `PATH`. `check` cannot tell whether a named module exists, only whether `module` does.
+
+## Imaginary Frequencies
+
+A frame with an imaginary frequency is a saddle point, not a minimum, and its `G` is unreliable. It still gets a `G` and still sorts, so SayukiClus warns instead of dropping it: when you `collect` the stage that ran the frequencies, in `thermo`, in the `isostat` summary, and on the menu's finished page. Reoptimize such frames unless you want a transition state.
+
+## CREST Takes Too Long
+
+CREST picks the metadynamics length from the size and flexibility of the molecule. A fixed `-mdlen` in `[crest].args` is in ps and is not scaled, so a long one can take days even for a small molecule. Projects created before this default changed have `args = "-mdlen 10000"`; delete that line, or set **Sampling length** in the menu.
 
 ## Result XYZ Not Found
 

@@ -101,6 +101,7 @@ User-facing controls:
 - `[sample].collect`
 - `[crest].runtype`
 - `[crest].mtd_routes` for CREST `-nmtd`, plus `[crest].threads_per_route` for total `-T` derivation
+- `[crest].args` for CREST flags with no key of their own. The project templates set no `-mdlen`, so CREST picks the length from the molecule. A fixed length is in ps and is not scaled.
 - `[crest].input` for CREST TOML passthrough
 - `[crest].cinp` for external constraints
 - `[resources]` and `[resources.crest]`
