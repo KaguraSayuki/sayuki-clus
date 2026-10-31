@@ -94,7 +94,7 @@ case "$bin" in
   */*) menu_bin=$(cd "$(dirname "$bin")" && pwd)/$(basename "$bin") ;;
   *) menu_bin=$bin ;;
 esac
-(cd "$tmp/menu" && "$menu_bin" menu --lang en </dev/null) | grep -q 'no molecule file yet'
+(cd "$tmp/menu" && "$menu_bin" menu </dev/null) | grep -q 'no molecule file yet'
 "$bin" </dev/null | grep -q 'Guided menu'
 
 echo "SayukiClus release smoke test passed."

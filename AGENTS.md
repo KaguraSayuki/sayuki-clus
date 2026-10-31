@@ -235,6 +235,8 @@ or compatibility intent.
 - The first packaged artifact is
   `sayukiclus-x86_64-unknown-linux-musl.tar.gz`, intended for Linux servers
   without a Rust toolchain.
+- CI runs `scripts/smoke-release.sh` on every push, because the release workflow
+  and the installer both depend on it.
 - Release archives include `scripts/smoke-release.sh`. The installer
   `scripts/install-release.sh` downloads private GitHub release assets via
   `gh` or `GH_TOKEN`, installs the binary, and runs the no-Rust smoke test by
