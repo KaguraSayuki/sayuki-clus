@@ -149,7 +149,7 @@ pub(super) fn build_command(options: &RunOptions) -> Result<String> {
 // and still leaves its last structure in `xtbopt.xyz`; a later stage that started
 // from it would compute everything on a structure that is not a minimum. An SCC that
 // does not converge ends the run with `abnormal termination of xtb` and no
-// structure. Output with none of these lines holds the frame rather than passing
+// structure; `diagnose` reads the cause from the error block above it. Output with none of these lines holds the frame rather than passing
 // it: a missing convergence marker fails, never only a recognized error.
 const OPTIMIZATION_CONVERGED: &str = "GEOMETRY OPTIMIZATION CONVERGED";
 const OPTIMIZATION_FAILED: &str = "FAILED TO CONVERGE GEOMETRY OPTIMIZATION";
@@ -180,18 +180,35 @@ pub(super) fn log_failure(log_text: &str) -> Option<String> {
     None
 }
 
-const KNOWN_FAILURES: &[KnownFailure] = &[KnownFailure {
-    text: OPTIMIZATION_FAILED,
-    advice: "The optimization ran out of cycles. Continue from its last geometry, or raise [xtb].cycles.",
-    remedy: FailureRemedy::ContinueFromLastGeometry,
-}];
+const KNOWN_FAILURES: &[KnownFailure] = &[
+    KnownFailure {
+        text: OPTIMIZATION_FAILED,
+        advice: "The optimization ran out of cycles. Continue from its last geometry, or raise [xtb].cycles.",
+        remedy: FailureRemedy::ContinueFromLastGeometry,
+    },
+    KnownFailure {
+        text: "SCF not converged",
+        advice: "The SCC did not converge. Check the charge and multiplicity, or raise [xtb].etemp, then rerun.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+];
 
-// xTB prints its error stack just above the termination line. Which line of it names
-// the cause has not been checked against a real log yet, so the line closest to the
-// termination is reported as it stands.
+// xTB 6.7.1 prints its error stack in a fenced block just above the termination line:
+//
+//    ########################################################################
+//    [ERROR] Program stopped due to fatal error
+//    -2- Single point calculation terminated
+//    -1- tblite_calculator_singlepoint: SCF not converged in 250 cycles
+//    ########################################################################
+//    abnormal termination of xtb
+//
+// The stack counts down to `-1-`, the error that started it, so for an error the
+// table does not know, the last line inside the fence is the cause.
+const ERROR_BLOCK_FRAMING: &[&str] = &["########", "[ERROR] Program stopped"];
+
 pub(super) fn diagnose(log_text: &str) -> Option<FailureDiagnosis> {
     find_known(log_text, KNOWN_FAILURES)
-        .or_else(|| line_before(log_text, ABNORMAL_TERMINATION, &[]))
+        .or_else(|| line_before(log_text, ABNORMAL_TERMINATION, ERROR_BLOCK_FRAMING))
 }
 
 #[cfg(test)]
@@ -203,6 +220,12 @@ mod tests {
     const OUT_OF_CYCLES: &str =
         "   *** FAILED TO CONVERGE GEOMETRY OPTIMIZATION IN 1000 CYCLES ***\n";
     const ABNORMAL: &str = "abnormal termination of xtb\n";
+    const FENCE: &str =
+        "########################################################################\n";
+
+    fn error_block(cause: &str) -> String {
+        format!("{FENCE}[ERROR] Program stopped due to fatal error\n-2- Single point calculation terminated\n{cause}\n{FENCE}{ABNORMAL}")
+    }
 
     #[test]
     fn only_a_converged_banner_finishes_an_optimization() {
@@ -229,5 +252,27 @@ mod tests {
             found.reason,
             "FAILED TO CONVERGE GEOMETRY OPTIMIZATION IN 1000 CYCLES"
         );
+    }
+
+    #[test]
+    fn an_scc_failure_is_read_from_the_error_block() {
+        let log = error_block("-1- tblite_calculator_singlepoint: SCF not converged in 250 cycles");
+        let found = diagnose(&log).unwrap();
+        assert_eq!(
+            found.reason,
+            "tblite_calculator_singlepoint: SCF not converged in 250 cycles"
+        );
+        assert_eq!(found.remedy, FailureRemedy::ChangeSettings);
+        assert_eq!(
+            log_failure(&log).as_deref(),
+            Some("xTB stopped with abnormal termination: tblite_calculator_singlepoint: SCF not converged in 250 cycles")
+        );
+    }
+
+    #[test]
+    fn an_unknown_fatal_error_reports_the_cause_inside_the_fence() {
+        let found = diagnose(&error_block("-1- some_routine: a complaint no table knows")).unwrap();
+        assert_eq!(found.reason, "some_routine: a complaint no table knows");
+        assert_eq!(found.remedy, FailureRemedy::Unknown);
     }
 }

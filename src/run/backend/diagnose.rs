@@ -82,16 +82,56 @@ fn readable(line: &str) -> String {
     };
     let message = message.trim().trim_matches('*').trim();
     let message = message.strip_prefix("-- ").unwrap_or(message);
+    let message = without_stack_number(message);
     message.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+// xTB numbers its error stack, `-2- Single point calculation terminated` above
+// `-1- tblite_calculator_singlepoint: SCF not converged in 250 cycles`; the number
+// says nothing to a user. Gaussian's `-- Stationary point found.` has no number and
+// is handled above.
+fn without_stack_number(message: &str) -> &str {
+    message
+        .strip_prefix('-')
+        .and_then(|rest| rest.split_once("- "))
+        .filter(|(number, _)| !number.is_empty() && number.chars().all(|ch| ch.is_ascii_digit()))
+        .map_or(message, |(_, rest)| rest)
+}
+
+// Programs wrap long messages at a fixed width. ORCA 6.1.1 prints
+//
+//        The optimization did not converge but reached the maximum number of
+//        optimization cycles.
+//
+// so the line a table entry matches can stop mid-sentence. A line that ends on a
+// letter, followed by an indented line that starts in lower case, is read as one
+// sentence with it. A line that ends in a digit or punctuation, such as Gaussian's
+// `-- Number of steps exceeded,  NStep=   3`, stands alone.
+fn unwrapped(lines: &[&str], index: usize) -> String {
+    let mut text = lines[index].trim_end().to_string();
+    for line in &lines[index + 1..] {
+        let continues = text.ends_with(|ch: char| ch.is_ascii_alphabetic())
+            && line.starts_with(char::is_whitespace)
+            && line
+                .trim_start()
+                .starts_with(|ch: char| ch.is_ascii_lowercase());
+        if !continues {
+            break;
+        }
+        text.push(' ');
+        text.push_str(line.trim());
+    }
+    text
+}
+
 pub(super) fn find_known(log_text: &str, table: &[KnownFailure]) -> Option<FailureDiagnosis> {
-    log_text.lines().rev().find_map(|line| {
+    let lines = log_text.lines().collect::<Vec<_>>();
+    lines.iter().enumerate().rev().find_map(|(index, line)| {
         table
             .iter()
             .find(|known| line.contains(known.text))
             .map(|known| FailureDiagnosis {
-                reason: readable(line),
+                reason: readable(&unwrapped(&lines, index)),
                 advice: Some(known.advice),
                 remedy: known.remedy,
             })

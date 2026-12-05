@@ -132,7 +132,7 @@ const KNOWN_FAILURES: &[KnownFailure] = &[
         remedy: FailureRemedy::ChangeSettings,
     },
     KnownFailure {
-        text: "reached the maximum number of optimization cycles",
+        text: OPTIMIZATION_OUT_OF_CYCLES,
         advice: "The optimization ran out of cycles. Continue from its last geometry.",
         remedy: FailureRemedy::ContinueFromLastGeometry,
     },
@@ -162,9 +162,9 @@ pub(super) fn diagnose(log_text: &str) -> Option<FailureDiagnosis> {
 }
 
 // ORCA 6.1.1 ends an optimization that ran out of cycles with a normal termination
-// and no line that says so; "reached the maximum number of optimization cycles" in
-// the table above does not appear in its log. An optimization that terminated
-// normally without converging has therefore stopped early, and its last geometry,
+// after the message the table above matches. For a log without that message, as
+// from a version that words it differently, an optimization that terminated
+// normally without converging has still stopped early, and its last geometry,
 // which ORCA writes to the result XYZ each cycle, is the place to continue from.
 fn unconverged_optimization(log_text: &str) -> Option<FailureDiagnosis> {
     let stopped_early = runs_optimization(log_text)
@@ -193,13 +193,21 @@ fn unconverged_optimization(log_text: &str) -> Option<FailureDiagnosis> {
 // which ORCA rewrites after every optimization cycle. Output with none of these
 // lines holds the frame instead of passing it.
 //
-// Not yet seen in a real log: ORCA's own SCF success line ("SCF CONVERGED AFTER",
-// from the logs above only the failure banner `SCF NOT CONVERGED AFTER 124 CYCLES`),
-// "NOT FULLY CONVERGED", and "reached the maximum number of optimization cycles"
-// from older versions. None of them can pass a frame on its own.
+// An optimization out of cycles also prints, wrapped over two lines,
+//
+//        The optimization did not converge but reached the maximum number of
+//        optimization cycles.
+//
+// so only the first line's words are matched. SCF results read
+//
+//               *           SCF CONVERGED AFTER  13 CYCLES          *
+//               *        SCF NOT CONVERGED AFTER 124 CYCLES         *
+//
+// "NOT FULLY CONVERGED" has not been seen in a real log yet. None of these lines can
+// pass a frame on its own.
 const NORMAL_TERMINATION: &str = "ORCA TERMINATED NORMALLY";
 const OPTIMIZATION_CONVERGED: &str = "THE OPTIMIZATION HAS CONVERGED";
-const OPTIMIZATION_OUT_OF_CYCLES: &str = "reached the maximum number of optimization cycles";
+const OPTIMIZATION_OUT_OF_CYCLES: &str = "did not converge but reached the maximum number of";
 const OPTIMIZATION_BANNER: &str = "Geometry Optimization Run";
 const SCF_CONVERGED: &str = "SCF CONVERGED AFTER";
 const SCF_NOT_CONVERGED: &[&str] = &["SCF NOT CONVERGED", "NOT FULLY CONVERGED"];
@@ -307,17 +315,18 @@ mod tests {
     use super::*;
     use std::fs;
 
-    // Lines copied from ORCA 6.1.1 logs. The SCF success line is the one ORCA prints
-    // in older versions; no 6.1.1 log with it has been seen yet.
+    // Lines copied from ORCA 6.1.1 logs.
     const ECHO_OPT: &str = "|  1> ! ExtOpt Opt TightOpt\n";
     const ECHO_OPTTS: &str = "|  1> ! ExtOpt OptTS TightOpt\n";
-    const ECHO_SP: &str = "|  3> ! B97-3c UKS CPCM(Water)\n";
+    const ECHO_SP: &str =
+        "|  1> ! PBE0 ma-def2-SVP def2/J RIJCOSX TightSCF DefGrid2 CPCM(Toluene) NoAutoStart\n";
     const BANNER: &str = "                       * Geometry Optimization Run *\n";
     const HURRAY: &str = "                    ***        THE OPTIMIZATION HAS CONVERGED     ***\n";
     const NORMAL: &str = "                             ****ORCA TERMINATED NORMALLY****\n";
     const SCF_OK: &str = "               *           SCF CONVERGED AFTER  13 CYCLES          *\n";
     const SCF_BAD: &str = "               *        SCF NOT CONVERGED AFTER 124 CYCLES         *\n";
     const SCF_ERROR: &str = "ORCA finished by error termination in LEANSCF\n";
+    const MAX_CYCLES: &str = "       The optimization did not converge but reached the maximum number of\n       optimization cycles.\n";
 
     fn scratch(name: &str) -> PathBuf {
         let dir =
@@ -338,15 +347,30 @@ mod tests {
         fs::write(&result, "1\n\nH 0 0 0\n").unwrap();
         assert_eq!(log_failure(&converged, &result), None);
 
-        // ORCA 6.1.1 out of cycles: terminated normally, never converged.
-        let out_of_cycles = format!("{ECHO_OPTTS}{BANNER}{NORMAL}");
+        // ORCA 6.1.1 out of cycles: the wrapped message, then a normal termination.
+        let out_of_cycles = format!("{ECHO_OPTTS}{BANNER}{MAX_CYCLES}{NORMAL}");
         assert_eq!(
             log_failure(&out_of_cycles, &result).as_deref(),
-            Some("ORCA optimization ended without converging")
+            Some("ORCA optimization did not converge")
         );
         let found = diagnose(&out_of_cycles).unwrap();
+        assert_eq!(
+            found.reason,
+            "The optimization did not converge but reached the maximum number of optimization cycles."
+        );
         assert_eq!(found.remedy, FailureRemedy::ContinueFromLastGeometry);
         assert!(diagnose(&converged).is_none());
+
+        // Without that message, a normal termination without convergence still holds.
+        let unexplained = format!("{ECHO_OPTTS}{BANNER}{NORMAL}");
+        assert_eq!(
+            log_failure(&unexplained, &result).as_deref(),
+            Some("ORCA optimization ended without converging")
+        );
+        assert_eq!(
+            diagnose(&unexplained).unwrap().remedy,
+            FailureRemedy::ContinueFromLastGeometry
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

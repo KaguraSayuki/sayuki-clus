@@ -158,7 +158,7 @@ xTB, ORCA, and Gaussian frames need the program's own statement that the job fin
 These lines were checked against logs from xTB 6.7.1, ORCA 6.1.1, and Gaussian 16 A.03, B.01, and C.01.
 
 - The log stops partway: the walltime or the node usually ended the job. Read it with `sayukiclus log <stage> <frame>`, raise `walltime` in `[resources]`, then `retry`.
-- The optimization ran out of cycles: continue it with `sayukiclus retry <stage> --from-last-geometry`. ORCA prints no line saying so; its reason reads `ORCA optimization ended without converging`.
+- The optimization ran out of cycles: continue it with `sayukiclus retry <stage> --from-last-geometry`.
 - The job really converged but your program version words these lines differently: send the maintainers the matching lines from `run.log`. Do not edit the log to get past the check.
 
 `collect` and `--resume` apply the same check, so frames that an earlier SayukiClus version accepted are checked again.
