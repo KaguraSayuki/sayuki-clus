@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/KaguraSayuki/sayuki-clus/main/scrip
 sayukiclus --version
 ```
 
-安装脚本会按机器选包（Linux x86_64 或 arm64，或 macOS），用发布页的 `SHA256SUMS` 校验，装到 `~/.local/bin`，不需要管理员权限，最后跑一遍简短的自检。Windows 上从发布页下载 `sayukiclus-x86_64-pc-windows-msvc.zip` 并解压。Windows 版用于在自己电脑上处理文件，例如 `isostat` 及其 HTML 报告、`generate`，以及对从服务器拷回来的日志跑 `thermo`；调用计算程序的命令是给 Linux 集群用的。
+安装脚本会按机器选包（Linux x86_64 或 arm64，或 macOS），用发布页的 `SHA256SUMS` 校验，装到 `~/.local/bin`，不需要管理员权限，最后跑一遍简短的自检。Windows 上从发布页下载 `sayukiclus-x86_64-pc-windows-msvc.zip` 并解压；骁龙笔记本这类 Windows on Arm 电脑下载 `sayukiclus-aarch64-pc-windows-msvc.zip`。Windows 版用于在自己电脑上处理文件，例如 `isostat` 及其 HTML 报告、`generate`，以及对从服务器拷回来的日志跑 `thermo`；调用计算程序的命令是给 Linux 集群用的。
 
 开发者可从源码构建：
 

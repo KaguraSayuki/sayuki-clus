@@ -234,11 +234,12 @@ or compatibility intent.
 - Release tags use `v*` and trigger `.github/workflows/release.yml`.
 - Releases cover the platforms group members use, and no others: static
   `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` archives for
-  clusters, one `universal-apple-darwin` archive for Macs, and an
-  `x86_64-pc-windows-msvc` zip for Windows PCs, plus `SHA256SUMS`.
+  clusters, one `universal-apple-darwin` archive for Macs, and
+  `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc` zips for Windows PCs,
+  plus `SHA256SUMS`.
   `scripts/package-release.sh` defines the archive layout, `.cargo/config.toml`
   links the Linux builds with `rust-lld`, and each archive is smoke-tested on a
-  runner that executes it. The Windows smoke test skips the external-program
+  runner that executes it. The Windows smoke tests skip the external-program
   run, which needs a POSIX shell.
 - CI runs `scripts/smoke-release.sh` on every push, because the release workflow
   and the installer both depend on it.

@@ -9,10 +9,10 @@ set -eu
 #   scripts/package-release.sh aarch64-unknown-linux-musl    Linux arm64 servers
 #   scripts/package-release.sh universal-apple-darwin        macOS, Intel and Apple Silicon
 #   scripts/package-release.sh x86_64-pc-windows-msvc        Windows, from Git Bash
+#   scripts/package-release.sh aarch64-pc-windows-msvc       Windows on Arm, from Git Bash
 #
 # Release targets cover the machines group members use: x86_64 and arm64 Linux
-# clusters, Macs, and Windows PCs (Windows on Arm runs the x64 build through its
-# own emulation). The two Linux builds are static, so they run on any
+# clusters, Macs, and Windows PCs on x86_64 or Arm. The two Linux builds are static, so they run on any
 # distribution; `.cargo/config.toml` links them without a cross C toolchain.
 # `universal-apple-darwin` is not a Rust target: it builds both Mac targets and
 # joins them with lipo, so a Mac user downloads one file without knowing which
@@ -39,6 +39,7 @@ case "$host" in
   Linux-aarch64 | Linux-arm64) host_target="aarch64-unknown-linux-musl" ;;
   Darwin-*) host_target="universal-apple-darwin" ;;
   MINGW*-x86_64 | MSYS*-x86_64 | CYGWIN*-x86_64) host_target="x86_64-pc-windows-msvc" ;;
+  MINGW*-aarch64 | MSYS*-aarch64 | MINGW*-arm64 | MSYS*-arm64) host_target="aarch64-pc-windows-msvc" ;;
   *) host_target="" ;;
 esac
 

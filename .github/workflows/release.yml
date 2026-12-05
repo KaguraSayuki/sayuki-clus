@@ -54,6 +54,10 @@ jobs:
             os: macos-latest
           - target: x86_64-pc-windows-msvc
             os: windows-latest
+          # Built and smoke-tested natively on an Arm runner, so the archive is
+          # checked on the processor it is for.
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
     runs-on: ${{ matrix.os }}
     defaults:
       run:

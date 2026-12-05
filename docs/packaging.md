@@ -13,14 +13,15 @@ Each release carries one archive per platform group members use, and a
 | `sayukiclus-x86_64-unknown-linux-musl.tar.gz` | x86_64 Linux clusters and workstations |
 | `sayukiclus-aarch64-unknown-linux-musl.tar.gz` | arm64 Linux clusters, such as Kunpeng or Graviton |
 | `sayukiclus-universal-apple-darwin.tar.gz` | Macs, Intel and Apple Silicon |
-| `sayukiclus-x86_64-pc-windows-msvc.zip` | Windows 10 and 11 PCs, without the Visual C++ Redistributable; Windows on Arm runs it through emulation |
+| `sayukiclus-x86_64-pc-windows-msvc.zip` | Windows 10 and 11 PCs, without the Visual C++ Redistributable |
+| `sayukiclus-aarch64-pc-windows-msvc.zip` | Windows on Arm PCs, such as Snapdragon laptops |
 
 The Linux binaries are static and run on any distribution without system
 libraries. Every archive contains the binary, `README.md`, `LICENSE`, `docs/`,
 `sayuki.toml`, `scripts/smoke-release.sh`, and
 `scripts/server-validation-smoke.sh`.
 
-The Windows build is for working with files on a PC: `isostat` and its HTML
+The Windows builds are for working with files on a PC: `isostat` and its HTML
 report, `generate`, and `thermo` on logs copied from a server. Commands that
 run calculation programs are meant for the Linux cluster; on Windows they run
 through `cmd` and are not tested.
@@ -115,7 +116,7 @@ scripts/package-release.sh aarch64-unknown-linux-musl
 
 Both Linux targets build from any Linux host with only `rustup`, because they
 link with the `rust-lld` that ships with Rust. `universal-apple-darwin` needs a
-Mac, and the Windows zip needs Windows with Git Bash. The script writes
+Mac, and each Windows zip needs Git Bash on Windows with that processor. The script writes
 archives under `dist/`, and runs `scripts/smoke-release.sh` when the target is
 the current machine's own release target; otherwise it prints a skip message.
 

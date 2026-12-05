@@ -33,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/KaguraSayuki/sayuki-clus/main/scrip
 sayukiclus --version
 ```
 
-The installer picks the build for the machine (Linux x86_64 or arm64, or macOS), checks it against the release's `SHA256SUMS`, installs it into `~/.local/bin` without administrator rights, and runs a short self-test. On Windows, download `sayukiclus-x86_64-pc-windows-msvc.zip` from the release page and unpack it. The Windows build is for working with files on your own PC, such as `isostat` and its HTML report, `generate`, and `thermo` on logs copied from the server; commands that run calculation programs are meant for the Linux cluster.
+The installer picks the build for the machine (Linux x86_64 or arm64, or macOS), checks it against the release's `SHA256SUMS`, installs it into `~/.local/bin` without administrator rights, and runs a short self-test. On Windows, download `sayukiclus-x86_64-pc-windows-msvc.zip` from the release page and unpack it; on Windows on Arm, such as a Snapdragon laptop, download `sayukiclus-aarch64-pc-windows-msvc.zip`. The Windows build is for working with files on your own PC, such as `isostat` and its HTML report, `generate`, and `thermo` on logs copied from the server; commands that run calculation programs are meant for the Linux cluster.
 
 Developers can build from source:
 
