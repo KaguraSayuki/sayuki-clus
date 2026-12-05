@@ -43,6 +43,10 @@ Three rules from the overhaul apply now, to 0.4 fixes as well as new code:
   rule above.
 - Site and cluster settings must work with user permissions only, with no root
   or system administrator.
+- The repository is public. Real program logs, structures, and anything about
+  users or their servers never enter it. Test fixtures built from real logs keep
+  only the lines a test needs, with paths, user names, and host names replaced
+  by placeholders.
 
 The current user-facing UX direction is production-command first and
 config-first underneath: present project directories and TOML files as the

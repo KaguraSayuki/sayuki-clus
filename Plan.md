@@ -16,6 +16,7 @@ Rebuild SayukiClus into a 1.0.0 release that group members can run without learn
 - A structure counts as finished only with positive convergence evidence from its program. When the evidence is missing or the output is unfamiliar, hold the structure; never pass it on. This applies to 0.4 fixes as well as 1.0 code.
 - The default advance mode is review: each step is collected, checked, and summarized automatically, and the next step starts only when a person runs `go`. Automatic advance is opt-in per job and still obeys the convergence gate.
 - Site settings must work with user permissions only: no root, no system administrator.
+- The repository is public. Real logs, structures, and anything about users or their servers stay out of it; fixtures from real logs are trimmed excerpts with placeholders for paths, user names, and host names.
 - Keep `stage list` as a simple project index view; make `status` the
   production state overview.
 - Keep `inspect` offline: it must read manifests and status files only, without
@@ -37,9 +38,13 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 ### M0: Decisions and safety fix
 
 - [x] Write and adopt the overhaul plan, decisions D1–D13.
-- [ ] Cut `release/0.4` from `main` (v0.4.0-alpha.5) for 0.4 fixes.
-- [ ] Collect real failure logs from the group's servers: an xTB optimization that did not converge, an ORCA optimization that hit its cycle limit, ORCA and Gaussian SCF failures, a Gaussian NStep limit, a minimum with an imaginary frequency, a broken metal–ligand bond, and an open-shell job with spin contamination.
+- [x] Cut `release/0.4` from `main` (v0.4.0-alpha.5) for 0.4 fixes.
+- [ ] Collect real failure logs from the group's servers: an xTB optimization that did not converge, an ORCA optimization that hit its cycle limit, ORCA and Gaussian SCF failures, a Gaussian NStep limit, a minimum with an imaginary frequency, a broken metal–ligand bond, and an open-shell job with spin contamination. Collect sanitized excerpts of the marker lines, not whole logs, and never push them to this repository.
 - [ ] Fix 0.4: xTB and ORCA optimizations need the program's own convergence marker to count as done, and an ORCA optimization without a result geometry fails instead of falling back to the input geometry. Today xTB is judged only by exit status and `xtbopt.xyz`, and ORCA only by the absence of "ORCA finished by error". Release this as a 0.4 fix.
+  - [x] Implemented on `fix-convergence-gate` for xTB, ORCA, and Gaussian, with collect and resume rechecks, xTB `retry --from-last-geometry`, docs, and draft notes `docs/releases/v0.4.0-alpha.6.md`.
+  - [ ] Verify every marker line against the real log excerpts, adjust, and add trimmed fixtures.
+  - [ ] Merge into `release/0.4`, confirm on the target server, and release v0.4.0-alpha.6.
+- [x] Write the usability test protocol: `docs/usability-test.zh.md`.
 - [ ] Run the usability baseline on 0.4 with three group members who did not take part in development (tasks T1–T6), and record where they get stuck.
 
 ### M1: Foundation
