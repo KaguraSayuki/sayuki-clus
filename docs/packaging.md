@@ -3,22 +3,27 @@
 SayukiClus is written in Rust, but target servers do not need a Rust toolchain
 when using release binaries.
 
-## Release Artifact
+## Release Archives
 
-The first packaged target is:
+Each release carries one archive per platform group members use, and a
+`SHA256SUMS` file:
 
-- `sayukiclus-x86_64-unknown-linux-musl.tar.gz`
+| Archive | For |
+| --- | --- |
+| `sayukiclus-x86_64-unknown-linux-musl.tar.gz` | x86_64 Linux clusters and workstations |
+| `sayukiclus-aarch64-unknown-linux-musl.tar.gz` | arm64 Linux clusters, such as Kunpeng or Graviton |
+| `sayukiclus-universal-apple-darwin.tar.gz` | Macs, Intel and Apple Silicon |
+| `sayukiclus-x86_64-pc-windows-msvc.zip` | Windows PCs; Windows on Arm runs it through emulation |
 
-This is intended for x86_64 Linux servers and should not require system Rust
-libraries. The archive contains:
+The Linux binaries are static and run on any distribution without system
+libraries. Every archive contains the binary, `README.md`, `LICENSE`, `docs/`,
+`sayuki.toml`, `scripts/smoke-release.sh`, and
+`scripts/server-validation-smoke.sh`.
 
-- `sayukiclus`
-- `README.md`
-- `LICENSE`
-- `docs/`
-- `sayuki.toml`
-- `scripts/smoke-release.sh`
-- `scripts/server-validation-smoke.sh`
+The Windows build is for working with files on a PC: `isostat` and its HTML
+report, `generate`, and `thermo` on logs copied from a server. Commands that
+run calculation programs are meant for the Linux cluster; on Windows they run
+through `cmd` and are not tested.
 
 ## GitHub Actions Release
 
@@ -29,62 +34,68 @@ Recommended release flow:
 ```bash
 git switch main
 git merge --ff-only dev
-git tag v0.4.0-alpha.5
-git push origin main v0.4.0-alpha.5
+git tag v0.4.0-alpha.6
+git push origin main v0.4.0-alpha.6
 ```
 
-Pushing a `v*` tag builds the Linux musl binary, runs the release smoke test,
-and attaches the archive to the GitHub release. Tags containing a hyphen, such
-as `v0.4.0-alpha.5`, are published as GitHub prereleases. If
-`docs/releases/<tag>.md` exists, it is used as the release notes.
+Pushing a `v*` tag runs the tests on x86_64 and arm64 Linux, builds each
+archive on a runner that can execute it, unpacks the archive, and runs the
+smoke script it carries. The macOS job also runs the Intel half of the
+universal binary when the runner has Rosetta. The publish job writes
+`SHA256SUMS` and attaches everything to the GitHub release. Tags containing a
+hyphen, such as `v0.4.0-alpha.6`, are published as prereleases. If
+`docs/releases/<tag>.md` exists, it is used as the release notes. Run the
+workflow by hand from the Actions tab to build and test the archives without
+publishing.
 
-## Private Repository Install
+## Install
 
-Because the repository is private, downloading the release from a server
-requires GitHub authentication.
-
-Recommended path with GitHub CLI on the server:
+On a Linux server or a Mac, without Rust and without administrator rights:
 
 ```bash
-gh auth login
-gh repo clone KaguraSayuki/sayuki-clus
+curl -fsSL https://raw.githubusercontent.com/KaguraSayuki/sayuki-clus/main/scripts/install-release.sh | sh -s -- latest --prefix ~/.local --force
+```
+
+The installer picks the archive for the machine, checks it against
+`SHA256SUMS` (releases before v0.4.0-alpha.6 have none and are installed
+without the check), installs the binary into `$PREFIX/bin`, and runs
+`scripts/smoke-release.sh` against it. It downloads with `gh` when that is
+installed and logged in, otherwise with `curl`. Use `--no-smoke` only when the
+machine cannot run the smoke checks for a known reason.
+
+From a checkout instead:
+
+```bash
+git clone https://github.com/KaguraSayuki/sayuki-clus.git
 cd sayuki-clus
-scripts/install-release.sh v0.4.0-alpha.5 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.6 --prefix ~/.local --force
 ```
 
-The installer is not part of the release archive, so it comes from this checkout.
-The installer prefers `gh release download`, installs the binary into
-`$PREFIX/bin`, and runs `scripts/smoke-release.sh` against the installed binary.
-Use `--no-smoke` only when the server cannot run the smoke checks for a known
-reason.
-
-With a token:
+Manual download:
 
 ```bash
-export GH_TOKEN=github_pat_or_ghp_token
-scripts/install-release.sh v0.4.0-alpha.5 --prefix ~/.local --force
-```
-
-The token needs permission to read releases from the private repository.
-
-Manual download remains possible:
-
-```bash
-gh release download v0.4.0-alpha.5 \
-  -R KaguraSayuki/sayuki-clus \
-  -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
+curl -fLO https://github.com/KaguraSayuki/sayuki-clus/releases/download/v0.4.0-alpha.6/sayukiclus-x86_64-unknown-linux-musl.tar.gz
+curl -fLO https://github.com/KaguraSayuki/sayuki-clus/releases/download/v0.4.0-alpha.6/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz
 install -m 0755 sayukiclus ~/.local/bin/sayukiclus
 SAYUKICLUS_BIN=~/.local/bin/sayukiclus scripts/smoke-release.sh
 ```
 
+On a Mac, a file downloaded with a browser is quarantined; clear it with
+`xattr -d com.apple.quarantine sayukiclus`, or download with `curl` or the
+installer, which do not set it. On Windows, download the `.zip` from the
+release page, unpack it, and run `sayukiclus.exe` from PowerShell or Command
+Prompt in that folder.
+
 ## Installer Options
 
 ```bash
 scripts/install-release.sh --help
-scripts/install-release.sh latest --repo KaguraSayuki/sayuki-clus
-scripts/install-release.sh v0.4.0-alpha.5 --prefix /opt/sayukiclus --force
-scripts/install-release.sh v0.4.0-alpha.5 --no-smoke
+scripts/install-release.sh latest
+scripts/install-release.sh v0.4.0-alpha.6 --prefix /opt/sayukiclus --force
+scripts/install-release.sh v0.4.0-alpha.6 --no-smoke
+GH_TOKEN=... scripts/install-release.sh latest --repo OWNER/PRIVATE-FORK
 ```
 
 ## Local Packaging
@@ -95,17 +106,18 @@ For the current machine:
 scripts/package-release.sh
 ```
 
-For a specific Rust target:
+For a release target:
 
 ```bash
-rustup target add x86_64-unknown-linux-musl
-scripts/package-release.sh x86_64-unknown-linux-musl
+rustup target add aarch64-unknown-linux-musl
+scripts/package-release.sh aarch64-unknown-linux-musl
 ```
 
-The local script writes archives under `dist/`. It runs
-`scripts/smoke-release.sh` automatically when the built target can execute on
-the current host. For cross-target archives that cannot execute locally, it
-prints a skip message after packaging.
+Both Linux targets build from any Linux host with only `rustup`, because they
+link with the `rust-lld` that ships with Rust. `universal-apple-darwin` needs a
+Mac, and the Windows zip needs Windows with Git Bash. The script writes
+archives under `dist/`, and runs `scripts/smoke-release.sh` when the target is
+the current machine's own release target; otherwise it prints a skip message.
 
 ## Server Smoke Test
 

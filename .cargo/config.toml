@@ -1,0 +1,13 @@
+# Release targets for Linux servers. Both link with the linker that ships with
+# Rust, against the musl libc that rustup installs with each target, so a build
+# needs neither musl-tools nor a cross C toolchain, and the arm64 build works the
+# same from an x86_64 host and from an arm64 one. crt-static is the default for
+# these two targets; it is spelled out because the release promises a binary
+# with no runtime dependencies, whatever a later toolchain defaults to.
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = ["-C", "target-feature=+crt-static"]

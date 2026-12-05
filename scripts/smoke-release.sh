@@ -70,23 +70,33 @@ EOF
   --workdir "$tmp/work" \
   >/dev/null
 
-"$bin" run \
-  -i "$tmp/traj.xyz" \
-  -o "$tmp/maple-isomers.xyz" \
-  --backend maple \
-  --maple-bin "sh -c 'cp input.xyz maple_opt.xyz && printf \"Energy: -1.234\\n\" > maple.out' sh" \
-  --maple-model ani2x \
-  --maple-task opt \
-  --maple-device cpu \
-  --maple-opt-method lbfgs \
-  --maple-opt-level medium \
-  --workdir "$tmp/maple-work" \
-  -q
+# Windows runs commands through cmd, where this POSIX fake program cannot work.
+# External programs run on the Linux cluster, so on Windows only the local
+# commands are checked.
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) windows=1 ;;
+  *) windows=0 ;;
+esac
 
-test -s "$tmp/maple-isomers.xyz"
-grep -q 'E=-1.234' "$tmp/maple-isomers.xyz"
-grep -q '^#model=ani2x' "$tmp/maple-work/frame_000001/maple.inp"
-test -s "$tmp/maple-work/frame_000001/maple_opt.xyz"
+if [ "$windows" -eq 0 ]; then
+  "$bin" run \
+    -i "$tmp/traj.xyz" \
+    -o "$tmp/maple-isomers.xyz" \
+    --backend maple \
+    --maple-bin "sh -c 'cp input.xyz maple_opt.xyz && printf \"Energy: -1.234\\n\" > maple.out' sh" \
+    --maple-model ani2x \
+    --maple-task opt \
+    --maple-device cpu \
+    --maple-opt-method lbfgs \
+    --maple-opt-level medium \
+    --workdir "$tmp/maple-work" \
+    -q
+
+  test -s "$tmp/maple-isomers.xyz"
+  grep -q 'E=-1.234' "$tmp/maple-isomers.xyz"
+  grep -q '^#model=ani2x' "$tmp/maple-work/frame_000001/maple.inp"
+  test -s "$tmp/maple-work/frame_000001/maple_opt.xyz"
+fi
 
 # The menu has to start and leave cleanly on a server, with no terminal attached.
 mkdir -p "$tmp/menu"

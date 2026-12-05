@@ -47,7 +47,7 @@ custom automation, tests, wrappers, and debugging.
 - [Molclus Gap](molclus-gap.en.md): current coverage and deferred parity work.
 - [Server Validation](server-validation.en.md): no-Rust binary and real-server
   validation procedures.
-- [Packaging](packaging.md): release archive and private-repository install.
+- [Packaging](packaging.md): release archives for each platform and installation.
 - [MLFF Roadmap](mlff-roadmap.md): ASE/MAPLE adapter direction.
 - [Documentation Redesign Plan](documentation-redesign-plan.md): manual
   structure and TOML vocabulary plan.

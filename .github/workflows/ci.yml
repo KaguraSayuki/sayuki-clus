@@ -39,3 +39,46 @@ jobs:
 
       - name: Run release smoke test
         run: SAYUKICLUS_BIN=target/release/sayukiclus scripts/smoke-release.sh
+
+  # Release platforms other than x86_64 Linux. Clippy catches code that only
+  # compiles cleanly on Unix; the smoke test runs the local commands, and on
+  # Windows it skips the external-program run, which needs a POSIX shell. The
+  # integration tests use POSIX fake programs, so only arm64 Linux runs them.
+  platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Install Rust
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - name: Run Clippy
+        run: cargo clippy --locked -- -D warnings
+
+      - name: Run tests
+        if: runner.os == 'Linux'
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Run release smoke test
+        run: |
+          bin=target/release/sayukiclus
+          if [ "$RUNNER_OS" = Windows ]; then bin="$bin.exe"; fi
+          SAYUKICLUS_BIN="$bin" sh scripts/smoke-release.sh

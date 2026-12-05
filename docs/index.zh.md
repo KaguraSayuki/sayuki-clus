@@ -45,7 +45,7 @@ sayukiclus final
 
 - [Molclus 差距对照](molclus-gap.zh.md)：当前覆盖和延期 parity 工作。
 - [服务器验证](server-validation.zh.md)：无 Rust binary 和真实服务器验证流程。
-- [打包与服务器安装](packaging.md)：release archive 和私有仓库安装。
+- [打包与服务器安装](packaging.md)：各平台的发布包和安装方法。
 - [MLFF Roadmap](mlff-roadmap.md)：ASE/MAPLE adapter 方向。
 - [文档重写计划](documentation-redesign-plan.md)：手册结构和 TOML 词汇计划。
 - [Release Notes](releases/v0.4.0-alpha.5.md)：下一个 prerelease 说明。

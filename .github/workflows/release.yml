@@ -9,58 +9,118 @@ on:
 permissions:
   contents: read
 
-env:
-  TARGET: x86_64-unknown-linux-musl
-  ASSET: sayukiclus-x86_64-unknown-linux-musl.tar.gz
-
+# One archive per platform that group members use: x86_64 and arm64 Linux
+# clusters, Macs (one universal binary), and Windows PCs. Each archive is built
+# on a runner that can execute it, so the smoke test always runs the packaged
+# binary itself rather than a cross-built file nobody started. The archive
+# layout lives in scripts/package-release.sh.
 jobs:
-  build-linux-musl:
-    runs-on: ubuntu-latest
+  # The integration tests drive fake programs through a POSIX shell, so they run
+  # on the two Linux instruction sets the release serves.
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install Rust
         run: |
+          # Not every runner image ships rustup; the arm64 ones may not.
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
           rustup toolchain install stable --profile minimal
-          rustup target add --toolchain stable "$TARGET"
-
-      - name: Install musl linker
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
+          rustup default stable
 
       - name: Test
-        run: cargo +stable test --locked
+        run: cargo test --locked
 
-      - name: Build static Linux binary
-        run: cargo +stable build --release --locked --target "$TARGET"
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - target: universal-apple-darwin
+            os: macos-latest
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Install Rust
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          case "$TARGET" in
+            universal-apple-darwin) rustup target add x86_64-apple-darwin aarch64-apple-darwin ;;
+            *) rustup target add "$TARGET" ;;
+          esac
 
       - name: Package
+        run: SKIP_SMOKE=1 scripts/package-release.sh "$TARGET"
+
+      # Unpack the archive and run the smoke script it carries, so a missing
+      # file in the archive fails here rather than on a user's machine.
+      - name: Smoke packaged archive
         run: |
           set -euo pipefail
-          mkdir -p dist/sayukiclus
-          cp "target/$TARGET/release/sayukiclus" dist/sayukiclus/sayukiclus
-          cp README.md LICENSE dist/sayukiclus/
-          cp -R docs dist/sayukiclus/docs
-          cp examples/sayuki.toml dist/sayukiclus/sayuki.toml
-          mkdir -p dist/sayukiclus/scripts
-          cp scripts/smoke-release.sh dist/sayukiclus/scripts/
-          cp scripts/server-validation-smoke.sh dist/sayukiclus/scripts/
-          tar -C dist/sayukiclus -czf "$ASSET" .
-
-      - name: Smoke packaged binary
-        run: SAYUKICLUS_BIN="target/$TARGET/release/sayukiclus" scripts/smoke-release.sh
+          dir="$(mktemp -d)"
+          case "$TARGET" in
+            *-windows-*)
+              powershell -NoProfile -Command \
+                "Expand-Archive -LiteralPath '$(cygpath -w "dist/sayukiclus-$TARGET.zip")' -DestinationPath '$(cygpath -w "$dir")'"
+              bin="$dir/sayukiclus.exe"
+              ;;
+            *)
+              tar -xzf "dist/sayukiclus-$TARGET.tar.gz" -C "$dir"
+              bin="$dir/sayukiclus"
+              ;;
+          esac
+          SAYUKICLUS_BIN="$bin" sh "$dir/scripts/smoke-release.sh"
+          if [ "$TARGET" = universal-apple-darwin ]; then
+            lipo "$bin" -verify_arch x86_64 arm64
+            # The runner is Apple Silicon. Run the Intel half too where Rosetta exists.
+            if arch -x86_64 /usr/bin/true 2>/dev/null; then
+              printf '#!/bin/sh\nexec arch -x86_64 "%s" "$@"\n' "$bin" > "$dir/sayukiclus-x86_64"
+              chmod +x "$dir/sayukiclus-x86_64"
+              SAYUKICLUS_BIN="$dir/sayukiclus-x86_64" sh "$dir/scripts/smoke-release.sh"
+            else
+              echo "Rosetta is not installed; the x86_64 half was built but not run."
+            fi
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: ${{ env.ASSET }}
-          path: ${{ env.ASSET }}
+          name: sayukiclus-${{ matrix.target }}
+          path: dist/sayukiclus-${{ matrix.target }}.*
+          if-no-files-found: error
 
   publish:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: build-linux-musl
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -72,6 +132,15 @@ jobs:
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           path: artifacts
+          merge-multiple: true
+
+      # The installer checks the archive it downloads against this file.
+      - name: Write checksums
+        run: |
+          set -euo pipefail
+          cd artifacts
+          sha256sum sayukiclus-*.tar.gz sayukiclus-*.zip > SHA256SUMS
+          cat SHA256SUMS
 
       - name: Create or update GitHub release
         env:
@@ -91,13 +160,4 @@ jobs:
               gh release create "$TAG" --title "$TAG" "${release_flags[@]}" --notes "SayukiClus $TAG"
             fi
           fi
-          found=0
-          while IFS= read -r -d '' file; do
-            gh release upload "$TAG" "$file" --clobber
-            found=1
-          done < <(find artifacts -type f -name '*.tar.gz' -print0)
-          if [ "$found" -eq 0 ]; then
-            echo "no release archives found under artifacts/" >&2
-            find artifacts -maxdepth 3 -type f -print >&2
-            exit 1
-          fi
+          gh release upload "$TAG" artifacts/sayukiclus-*.tar.gz artifacts/sayukiclus-*.zip artifacts/SHA256SUMS --clobber

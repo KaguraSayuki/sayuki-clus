@@ -375,6 +375,8 @@ pub const CANCELLED_STATUS: i32 = 130;
 pub const LOST_STATUS: i32 = 124;
 
 fn ensure_private_directory(path: &Path) -> Result<()> {
+    // Permission checks below are Unix-only; Windows has no group/other mode bits.
+    #[cfg(unix)]
     let existed = path.exists();
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
@@ -565,11 +567,6 @@ fn prove_current_process_owns_directory(path: &Path, expected_uid: u32) -> Resul
         )));
     }
     remove_result?;
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn prove_current_process_owns_directory(_path: &Path, _expected_uid: u32) -> Result<()> {
     Ok(())
 }
 

@@ -22,15 +22,14 @@ This alpha adds the guided menu, corrects `isostat` duplicate detection and popu
 
 ## Quick Start
 
-Install a prerelease binary on a Linux server without Rust. The repository is
-private, so your GitHub account needs read access to it:
+Install a release binary on a Linux server or a Mac without Rust:
 
 ```bash
-gh auth login
-gh repo clone KaguraSayuki/sayuki-clus
-cd sayuki-clus
-scripts/install-release.sh v0.4.0-alpha.5 --prefix ~/.local --force
+curl -fsSL https://raw.githubusercontent.com/KaguraSayuki/sayuki-clus/main/scripts/install-release.sh | sh -s -- latest --prefix ~/.local --force
+sayukiclus --version
 ```
+
+The installer picks the build for the machine (Linux x86_64 or arm64, or macOS), checks it against the release's `SHA256SUMS`, installs it into `~/.local/bin` without administrator rights, and runs a short self-test. On Windows, download `sayukiclus-x86_64-pc-windows-msvc.zip` from the release page and unpack it. The Windows build is for working with files on your own PC, such as `isostat` and its HTML report, `generate`, and `thermo` on logs copied from the server; commands that run calculation programs are meant for the Linux cluster.
 
 The easiest way to start is the numbered menu. Upload a `.gjf`, `.xyz`, or `.inp` file to a folder on the server, ideally with a job script that works there, then:
 
@@ -331,7 +330,7 @@ Implemented highlights:
   ZPE/heat/entropy/CV scale controls, plus `thermo combine` for the standard
   Gaussian opt/freq correction + ORCA single-point energy route and
   `source_frame`/custom-key alignment for imported or combined corrections
-- Linux release packaging and installer scripts for servers without Rust
+- Release packages for Linux x86_64 and arm64, macOS, and Windows, plus an installer for servers without Rust
 
 Planned or deferred:
 

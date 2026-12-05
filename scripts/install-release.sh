@@ -12,7 +12,8 @@ usage() {
   cat <<'EOF'
 Usage: scripts/install-release.sh [VERSION] [OPTIONS]
 
-Install a SayukiClus release binary on a Linux server without Rust.
+Install a SayukiClus release binary on Linux or macOS without Rust.
+Windows users download the .zip from the release page instead.
 
 Arguments:
   VERSION                  Release tag, such as v0.4.0-alpha.5. Defaults to latest.
@@ -25,11 +26,9 @@ Options:
   --no-smoke               Skip post-install smoke checks.
   -h, --help               Show this help.
 
-Private repository downloads work best with GitHub CLI already authenticated:
-  gh auth login
-
-Token fallback:
-  GH_TOKEN=... scripts/install-release.sh v0.4.0-alpha.5
+Downloads use GitHub CLI when it is installed, otherwise curl. Set GH_TOKEN
+only to install from a private fork:
+  GH_TOKEN=... scripts/install-release.sh v0.4.0-alpha.5 --repo OWNER/REPO
 EOF
 }
 
@@ -69,14 +68,23 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
+# Release archives: static Linux builds for x86_64 and arm64 clusters, and one
+# universal macOS build for Intel and Apple Silicon. Keep this list in step with
+# the build matrix in .github/workflows/release.yml.
 if [ -z "$asset" ]; then
   case "$(uname -s)-$(uname -m)" in
     Linux-x86_64)
       asset="sayukiclus-x86_64-unknown-linux-musl.tar.gz"
       ;;
+    Linux-aarch64 | Linux-arm64)
+      asset="sayukiclus-aarch64-unknown-linux-musl.tar.gz"
+      ;;
+    Darwin-x86_64 | Darwin-arm64)
+      asset="sayukiclus-universal-apple-darwin.tar.gz"
+      ;;
     *)
       echo "unsupported platform: $(uname -s)-$(uname -m)" >&2
-      echo "currently packaged release binaries target Linux-x86_64" >&2
+      echo "release binaries cover Linux x86_64 and arm64, and macOS; on Windows, download the .zip from the release page" >&2
       exit 1
       ;;
   esac
@@ -86,14 +94,15 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/sayukiclus-install.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 archive="$tmp/$asset"
 
+# Both download helpers take the release file name and write it into $tmp.
 download_with_gh() {
   if ! command -v gh >/dev/null 2>&1; then
     return 1
   fi
   if [ "$version" = "latest" ]; then
-    gh release download --repo "$repo" --pattern "$asset" --dir "$tmp"
+    gh release download --repo "$repo" --pattern "$1" --dir "$tmp"
   else
-    gh release download "$version" --repo "$repo" --pattern "$asset" --dir "$tmp"
+    gh release download "$version" --repo "$repo" --pattern "$1" --dir "$tmp"
   fi
 }
 
@@ -103,9 +112,9 @@ download_with_curl() {
     return 1
   fi
   if [ "$version" = "latest" ]; then
-    url="https://github.com/$repo/releases/latest/download/$asset"
+    url="https://github.com/$repo/releases/latest/download/$1"
   else
-    url="https://github.com/$repo/releases/download/$version/$asset"
+    url="https://github.com/$repo/releases/download/$version/$1"
   fi
   if [ -n "${GH_TOKEN:-}" ]; then
     # Keep the token out of curl's process arguments. The private header file
@@ -120,20 +129,22 @@ download_with_curl() {
     if ! GH_TOKEN= curl -fsSL \
       -H "@$curl_headers" \
       "$url" \
-      -o "$archive"
+      -o "$tmp/$1"
     then
       rm -f "$curl_headers"
       return 1
     fi
     rm -f "$curl_headers"
   else
-    curl -fsSL "$url" -o "$archive"
+    curl -fsSL "$url" -o "$tmp/$1"
   fi
 }
 
-if ! download_with_gh; then
-  download_with_curl
-fi
+download() {
+  download_with_gh "$1" 2>/dev/null || download_with_curl "$1"
+}
+
+download "$asset"
 
 if [ ! -f "$archive" ]; then
   found="$(find "$tmp" -maxdepth 1 -name '*.tar.gz' -print | head -n 1)"
@@ -143,6 +154,24 @@ if [ ! -f "$archive" ]; then
     echo "release asset was not downloaded: $asset" >&2
     exit 1
   fi
+fi
+
+# Releases from v0.4.0-alpha.6 on carry SHA256SUMS; older ones do not, and are
+# installed without the check. A mismatch always stops the install.
+if download SHA256SUMS 2>/dev/null && [ -s "$tmp/SHA256SUMS" ]; then
+  expected="$(awk -v name="$(basename "$archive")" '$2 == name || $2 == "*" name { print $1 }' "$tmp/SHA256SUMS")"
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "$archive" | awk '{ print $1 }')"
+  else
+    actual="$(shasum -a 256 "$archive" | awk '{ print $1 }')"
+  fi
+  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+    echo "checksum mismatch for $(basename "$archive"); not installing" >&2
+    exit 1
+  fi
+  echo "Checksum verified: $(basename "$archive")"
+else
+  echo "This release has no SHA256SUMS; installing without a checksum check."
 fi
 
 tar -xzf "$archive" -C "$tmp"
