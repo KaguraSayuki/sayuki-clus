@@ -83,6 +83,7 @@ fn readable(line: &str) -> String {
     let message = message.trim().trim_matches('*').trim();
     let message = message.strip_prefix("-- ").unwrap_or(message);
     let message = without_stack_number(message);
+    let message = message.trim_end_matches(':');
     message.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -103,15 +104,20 @@ fn without_stack_number(message: &str) -> &str {
 //        The optimization did not converge but reached the maximum number of
 //        optimization cycles.
 //
-// so the line a table entry matches can stop mid-sentence. A line that ends on a
-// letter, followed by an indented line that starts in lower case, is read as one
-// sentence with it. A line that ends in a digit or punctuation, such as Gaussian's
-// `-- Number of steps exceeded,  NStep=   3`, stands alone.
+// so the line a table entry matches can stop mid-sentence. Open MPI wraps the same
+// way without indenting:
+//
+//    There are not enough slots available in the system to satisfy the 8
+//    slots that were requested by the application:
+//
+// A line that ends on a letter or digit, followed by a line that starts in lower
+// case, is read as one sentence with it. A line that ends in punctuation stands
+// alone, and so does one followed by a capitalized line, such as Gaussian's
+// `-- Number of steps exceeded,  NStep=   3` above `Error termination request`.
 fn unwrapped(lines: &[&str], index: usize) -> String {
     let mut text = lines[index].trim_end().to_string();
     for line in &lines[index + 1..] {
-        let continues = text.ends_with(|ch: char| ch.is_ascii_alphabetic())
-            && line.starts_with(char::is_whitespace)
+        let continues = text.ends_with(|ch: char| ch.is_ascii_alphanumeric())
             && line
                 .trim_start()
                 .starts_with(|ch: char| ch.is_ascii_lowercase());
@@ -139,7 +145,9 @@ pub(super) fn find_known(log_text: &str, table: &[KnownFailure]) -> Option<Failu
 }
 
 // For an error no table knows: the program's last words before `marker`, skipping
-// the bookkeeping lines it prints around a termination. Returns the marker line
+// the bookkeeping lines it prints around a termination and rules made only of
+// punctuation, such as the dashed box Open MPI draws around its messages, which
+// once stood in as the reason for an ORCA startup failure. Returns the marker line
 // itself when nothing precedes it, since that still names the failing module.
 pub(super) fn line_before(
     log_text: &str,
@@ -152,7 +160,10 @@ pub(super) fn line_before(
         .iter()
         .rev()
         .map(|line| line.trim())
-        .find(|line| !line.is_empty() && !bookkeeping.iter().any(|skip| line.contains(skip)))
+        .find(|line| {
+            line.chars().any(|ch| ch.is_alphanumeric())
+                && !bookkeeping.iter().any(|skip| line.contains(skip))
+        })
         .unwrap_or(lines[end]);
     Some(FailureDiagnosis {
         reason: readable(reason),

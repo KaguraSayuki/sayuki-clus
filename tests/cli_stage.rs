@@ -845,3 +845,112 @@ fn cli_stage_submits_and_collects_fake_slurm_stage() {
     assert!(scheduler_state.contains("\"collect_ok\":2"));
     let _ = fs::remove_dir_all(dir);
 }
+
+// `run-worker` records each frame's absolute directory in its status.json, because
+// the Slurm script passes an absolute `--frame-dir`. A project copied after its
+// workers ran still carries the original paths. Here collect in the copy has since
+// failed frame 2; status, failed, log, and clean in the copy must all read the
+// copy's frames rather than the original project's.
+#[test]
+fn cli_stage_reads_a_copied_scheduler_project_from_its_own_frames() {
+    let dir = temp_dir("cli-stage-copied-scheduler");
+    let original = dir.join("original");
+    let fake_bin_dir = dir.join("bin");
+    fs::create_dir_all(&original).unwrap();
+    fs::create_dir_all(&fake_bin_dir).unwrap();
+    for (name, body) in [
+        ("sbatch", "#!/bin/sh\necho Submitted batch job 4242\n"),
+        ("squeue", "#!/bin/sh\nexit 0\n"),
+    ] {
+        let path = fake_bin_dir.join(name);
+        fs::write(&path, body).unwrap();
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&path, perms).unwrap();
+    }
+    let path = format!(
+        "{}:{}",
+        fake_bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    fs::write(
+        original.join("sayuki.project.toml"),
+        "[project]\nname = \"copied\"\n\n[stage.fake]\norder = 10\ncommand = \"workflow\"\nconfig = \"fake.toml\"\nsummary = \"fake slurm stage\"\nscheduler = \"slurm\"\n",
+    )
+    .unwrap();
+    fs::write(
+        original.join("fake.toml"),
+        format!(
+            "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"cp input.xyz result.xyz; echo E=-{{index}}.0\"\nresult_xyz = \"result.xyz\"\nenergy_regex = \"E=([-+0-9.]+)\"\nworkdir = \".sayukiclus/fake\"\n\n[scheduler]\nkind = \"slurm\"\ncpus_per_task = 1\nbin = \"{}\"\n\n[isostat]\nenergy_key = \"E\"\n",
+            bin()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        original.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n",
+    )
+    .unwrap();
+    let submit = Command::new(bin())
+        .current_dir(&original)
+        .env("PATH", &path)
+        .args(["stage", "submit", "fake"])
+        .output()
+        .unwrap();
+    assert!(submit.status.success());
+    for index in 1..=2 {
+        let frame_dir = original.join(format!(".sayukiclus/fake/frame_{:06}", index));
+        let worker = Command::new(bin())
+            .args(["run-worker", "--frame-dir", frame_dir.to_str().unwrap()])
+            .status()
+            .unwrap();
+        assert!(worker.success());
+    }
+
+    let copy = dir.join("copy");
+    assert!(Command::new("cp")
+        .args(["-a", original.to_str().unwrap(), copy.to_str().unwrap()])
+        .status()
+        .unwrap()
+        .success());
+    let status_path = copy.join(".sayukiclus/fake/frame_000002/status.json");
+    let status_text = fs::read_to_string(&status_path).unwrap();
+    assert!(status_text.contains(original.to_str().unwrap()));
+    fs::write(
+        &status_path,
+        status_text.replace("\"status\":0", "\"status\":1"),
+    )
+    .unwrap();
+
+    let run_in_copy = |args: &[&str]| {
+        let output = Command::new(bin())
+            .current_dir(&copy)
+            .env("PATH", &path)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let failed = run_in_copy(&["failed", "fake"]);
+    assert!(failed.contains("Total: 2  ok: 1  failed: 1"), "{failed}");
+    assert!(failed.contains("    2 failed"), "{failed}");
+    let log = run_in_copy(&["log", "fake", "2", "--lines", "1"]);
+    assert!(log.contains("Frame: 2  Status: failed"), "{log}");
+    assert!(!log.contains(original.to_str().unwrap()), "{log}");
+    let clean = run_in_copy(&["clean", "fake"]);
+    assert!(
+        clean.contains(copy.join(".sayukiclus/fake/frame_000002").to_str().unwrap()),
+        "{clean}"
+    );
+
+    // The original project is untouched and still reads as it was.
+    let original_failed = Command::new(bin())
+        .current_dir(&original)
+        .env("PATH", &path)
+        .args(["failed", "fake"])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&original_failed.stdout).contains("No failed frame jobs."));
+    let _ = fs::remove_dir_all(dir);
+}

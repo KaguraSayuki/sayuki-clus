@@ -16,13 +16,10 @@ pub struct RunInspectSummary {
 }
 
 impl RunInspectSummary {
-    // Older manifests may not record a frame's directory.
+    // See `frame_dir_under`: the directory beside the manifest that was read, never
+    // the path a record carries.
     pub fn frame_dir(&self, run: &FrameRun) -> PathBuf {
-        if run.workdir.as_os_str().is_empty() {
-            self.root.join(format!("frame_{:06}", run.index))
-        } else {
-            run.workdir.clone()
-        }
+        frame_dir_under(&self.root, run.index)
     }
 
     pub fn succeeded(&self) -> usize {
@@ -168,17 +165,41 @@ pub fn inspect_run(path: impl AsRef<Path>) -> Result<RunInspectSummary> {
     Ok(RunInspectSummary { root, runs })
 }
 
+// A frame always lives in `frame_XXXXXX` directly under the run root that holds
+// its manifest: `run` creates it there, and `run-worker` and cleanup refuse any
+// other place. `manifest.json` and each `status.json` also record the frame's
+// directory and result as absolute paths, but those name the place the record was
+// written. A project copied or moved elsewhere still carries them, and following
+// them made `status`, `failed`, and `log` in the copy report the original
+// project's frames: a frame that `collect` had just failed in the copy still read
+// as `ok`. The directory found on disk therefore wins, and recorded paths are
+// rebased onto it. `collect` and `retry` already build frame paths from the root.
+fn frame_dir_under(root: &Path, index: usize) -> PathBuf {
+    root.join(format!("frame_{:06}", index))
+}
+
+fn relocate(run: &mut FrameRun, frame_dir: &Path) {
+    if !run.workdir.as_os_str().is_empty() {
+        if let Some(rest) = run
+            .result_xyz
+            .as_ref()
+            .and_then(|result| result.strip_prefix(&run.workdir).ok())
+        {
+            run.result_xyz = Some(frame_dir.join(rest));
+        }
+    }
+    run.workdir = frame_dir.to_path_buf();
+}
+
 fn merge_runtime_status(root: &Path, runs: &mut [FrameRun]) -> Result<()> {
     for run in runs {
-        let frame_dir = if run.workdir.as_os_str().is_empty() {
-            root.join(format!("frame_{:06}", run.index))
-        } else {
-            run.workdir.clone()
-        };
+        let frame_dir = frame_dir_under(root, run.index);
+        relocate(run, &frame_dir);
         let status_path = frame_dir.join("status.json");
         if status_path.exists() {
             let text = fs::read_to_string(&status_path)?;
-            if let Some(status_run) = super::manifest::parse_frame_run_json(&text)? {
+            if let Some(mut status_run) = super::manifest::parse_frame_run_json(&text)? {
+                relocate(&mut status_run, &frame_dir);
                 *run = status_run;
                 continue;
             }
@@ -230,4 +251,82 @@ pub fn inspect_table(summary: &RunInspectSummary, failed_only: bool) -> String {
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::run::manifest::{write_frame_status, write_manifest};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("sayuki-{label}-{}-{stamp}", std::process::id()))
+    }
+
+    fn frame_run(frame_dir: &Path, status: i32) -> FrameRun {
+        FrameRun {
+            index: 1,
+            workdir: frame_dir.to_path_buf(),
+            command: "true".to_string(),
+            status,
+            result_xyz: Some(frame_dir.join("result.xyz")),
+            reused: false,
+            charge: 0,
+            multiplicity: 1,
+            uhf: 0,
+        }
+    }
+
+    // A project copied after its frames finished: every record still names the
+    // original directory, where the frame passed, while `collect` in the copy has
+    // since failed it.
+    #[test]
+    fn a_copied_run_reads_its_own_frames_not_the_original_ones() {
+        let base = temp_dir("inspect-copied-run");
+        let original = base.join("original").join("frame_000001");
+        let copy_root = base.join("copy");
+        let copy = copy_root.join("frame_000001");
+        fs::create_dir_all(&original).unwrap();
+        fs::create_dir_all(&copy).unwrap();
+        write_frame_status(original.join("status.json"), &frame_run(&original, 0)).unwrap();
+        write_manifest(copy_root.join("manifest.json"), &[frame_run(&original, 0)]).unwrap();
+        write_frame_status(copy.join("status.json"), &frame_run(&original, 1)).unwrap();
+
+        let summary = inspect_run(&copy_root).unwrap();
+        let run = &summary.runs[0];
+        assert_eq!(run.status, 1);
+        assert_eq!(run.workdir, copy);
+        assert_eq!(
+            run.result_xyz.as_deref(),
+            Some(copy.join("result.xyz").as_path())
+        );
+        assert_eq!(summary.frame_dir(run), copy);
+        assert_eq!((summary.succeeded(), summary.failed()), (0, 1));
+        let _ = fs::remove_dir_all(base);
+    }
+
+    // Without its own status.json, a copied frame is read from the manifest alone,
+    // still rebased onto the copy.
+    #[test]
+    fn a_copied_manifest_entry_is_rebased_onto_the_copy() {
+        let base = temp_dir("inspect-copied-manifest");
+        let original = base.join("original").join("frame_000001");
+        let copy_root = base.join("copy");
+        fs::create_dir_all(copy_root.join("frame_000001")).unwrap();
+        write_manifest(copy_root.join("manifest.json"), &[frame_run(&original, 0)]).unwrap();
+
+        let summary = inspect_run(&copy_root).unwrap();
+        let copy = copy_root.join("frame_000001");
+        assert_eq!(summary.runs[0].workdir, copy);
+        assert_eq!(
+            summary.runs[0].result_xyz.as_deref(),
+            Some(copy.join("result.xyz").as_path())
+        );
+        // The result file is missing in the copy, so the frame shows as missing-result.
+        assert_eq!(summary.missing_results(), 1);
+        let _ = fs::remove_dir_all(base);
+    }
 }

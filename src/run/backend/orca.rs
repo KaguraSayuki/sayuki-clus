@@ -121,6 +121,13 @@ const KNOWN_FAILURES: &[KnownFailure] = &[
         advice: "The charge and multiplicity do not fit this structure's electron count. Correct them, then rerun.",
         remedy: FailureRemedy::ChangeSettings,
     },
+    // Open MPI's message when %pal nprocs asks for more processes than the job has
+    // slots; ORCA then stops in Startup, below Open MPI's dashed box.
+    KnownFailure {
+        text: "not enough slots available",
+        advice: "MPI had fewer slots than %pal nprocs asks for. Set [resources].cores_per_job and let SayukiClus write %pal, or lower nprocs in the ORCA template, then rerun.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
     KnownFailure {
         text: "SCF NOT CONVERGED",
         advice: "The SCF did not converge. Add SlowConv or KDIIS to the ! line in the ORCA template, then rerun.",
@@ -395,6 +402,35 @@ mod tests {
             log_failure(&format!("{ECHO_SP}{SCF_BAD}{SCF_OK}{NORMAL}"), missing),
             None
         );
+    }
+
+    // Shaped like a real ORCA 6.1.1 startup failure under Open MPI: the cause sits
+    // inside a dashed box, and the last line above the termination is the box's rule.
+    #[test]
+    fn mpi_startup_failure_names_the_missing_slots() {
+        let rule = "-".repeat(74);
+        let log = format!(
+            "{rule}\nThere are not enough slots available in the system to satisfy the 8\nslots that were requested by the application:\n\n  /PATH/orca_startup_mpi\n\nEither request fewer slots for your application, or make more slots\navailable for use.\n{rule}\n\nORCA finished by error termination in Startup\nCalling Command: mpirun -np 8  /PATH/orca_startup_mpi orca.int.tmp orca\n[file orca_tools/qcmsg.cpp, line 394]:\n  .... aborting the run\n"
+        );
+        let found = diagnose(&log).unwrap();
+        assert_eq!(
+            found.reason,
+            "There are not enough slots available in the system to satisfy the 8 slots that were requested by the application"
+        );
+        assert_eq!(found.remedy, FailureRemedy::ChangeSettings);
+        assert!(log_failure(&log, Path::new("/nonexistent/orca.xyz"))
+            .unwrap()
+            .starts_with("ORCA reported error termination: There are not enough slots"));
+    }
+
+    // An error no table knows still never reports a dashed rule as its reason.
+    #[test]
+    fn an_unknown_startup_failure_skips_the_rule_above_it() {
+        let rule = "-".repeat(74);
+        let log = format!(
+            "Some launcher complaint\n{rule}\n\nORCA finished by error termination in Startup\n"
+        );
+        assert_eq!(diagnose(&log).unwrap().reason, "Some launcher complaint");
     }
 
     #[test]
