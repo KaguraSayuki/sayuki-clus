@@ -12,7 +12,8 @@ Each release carries one archive per platform group members use, and a
 | --- | --- |
 | `sayukiclus-x86_64-unknown-linux-musl.tar.gz` | x86_64 Linux clusters and workstations |
 | `sayukiclus-aarch64-unknown-linux-musl.tar.gz` | arm64 Linux clusters, such as Kunpeng or Graviton |
-| `sayukiclus-universal-apple-darwin.tar.gz` | Macs, Intel and Apple Silicon |
+| `sayukiclus-aarch64-apple-darwin.tar.gz` | Macs with Apple silicon (M1 and later) |
+| `sayukiclus-x86_64-apple-darwin.tar.gz` | Intel Macs |
 | `sayukiclus-x86_64-pc-windows-msvc.zip` | Windows 10 and 11 PCs, without the Visual C++ Redistributable |
 | `sayukiclus-aarch64-pc-windows-msvc.zip` | Windows on Arm PCs, such as Snapdragon laptops |
 
@@ -41,8 +42,9 @@ git push origin main v0.4.0-alpha.6
 
 Pushing a `v*` tag runs the tests on x86_64 and arm64 Linux, builds each
 archive on a runner that can execute it, unpacks the archive, and runs the
-smoke script it carries. The macOS job also runs the Intel half of the
-universal binary when the runner has Rosetta. The publish job writes
+smoke script it carries. Both Mac archives build on an Apple silicon runner,
+which runs the Intel build under Rosetta; without Rosetta that job fails rather
+than release an Intel build that never ran. The publish job writes
 `SHA256SUMS` and attaches everything to the GitHub release. Tags containing a
 hyphen, such as `v0.4.0-alpha.6`, are published as prereleases. If
 `docs/releases/<tag>.md` exists, it is used as the release notes. Run the
@@ -115,7 +117,7 @@ scripts/package-release.sh aarch64-unknown-linux-musl
 ```
 
 Both Linux targets build from any Linux host with only `rustup`, because they
-link with the `rust-lld` that ships with Rust. `universal-apple-darwin` needs a
+link with the `rust-lld` that ships with Rust. The Mac archives need a
 Mac, and each Windows zip needs Git Bash on Windows with that processor. The script writes
 archives under `dist/`, and runs `scripts/smoke-release.sh` when the target is
 the current machine's own release target; otherwise it prints a skip message.

@@ -68,19 +68,32 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-# Release archives: static Linux builds for x86_64 and arm64 clusters, and one
-# universal macOS build for Intel and Apple Silicon. Keep this list in step with
+# Release archives: static Linux builds for x86_64 and arm64 clusters, and a
+# macOS build for each of Apple silicon and Intel. Keep this list in step with
 # the build matrix in .github/workflows/release.yml.
+#
+# A shell running under Rosetta on Apple silicon reports x86_64. The Intel build
+# would run there too, translated, so ask macOS for the real processor and
+# install the native build instead.
+machine="$(uname -m)"
+if [ "$(uname -s)" = Darwin ] && [ "$machine" = x86_64 ] \
+  && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then
+  machine=arm64
+fi
+
 if [ -z "$asset" ]; then
-  case "$(uname -s)-$(uname -m)" in
+  case "$(uname -s)-$machine" in
     Linux-x86_64)
       asset="sayukiclus-x86_64-unknown-linux-musl.tar.gz"
       ;;
     Linux-aarch64 | Linux-arm64)
       asset="sayukiclus-aarch64-unknown-linux-musl.tar.gz"
       ;;
-    Darwin-x86_64 | Darwin-arm64)
-      asset="sayukiclus-universal-apple-darwin.tar.gz"
+    Darwin-arm64)
+      asset="sayukiclus-aarch64-apple-darwin.tar.gz"
+      ;;
+    Darwin-x86_64)
+      asset="sayukiclus-x86_64-apple-darwin.tar.gz"
       ;;
     *)
       echo "unsupported platform: $(uname -s)-$(uname -m)" >&2

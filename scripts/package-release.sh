@@ -7,18 +7,19 @@ set -eu
 #   scripts/package-release.sh                              the current machine
 #   scripts/package-release.sh x86_64-unknown-linux-musl     Linux x86_64 servers
 #   scripts/package-release.sh aarch64-unknown-linux-musl    Linux arm64 servers
-#   scripts/package-release.sh universal-apple-darwin        macOS, Intel and Apple Silicon
+#   scripts/package-release.sh aarch64-apple-darwin          Macs with Apple silicon
+#   scripts/package-release.sh x86_64-apple-darwin           Intel Macs
 #   scripts/package-release.sh x86_64-pc-windows-msvc        Windows, from Git Bash
 #   scripts/package-release.sh aarch64-pc-windows-msvc       Windows on Arm, from Git Bash
 #
 # Release targets cover the machines group members use: x86_64 and arm64 Linux
-# clusters, Macs, and Windows PCs on x86_64 or Arm. The two Linux builds are static, so they run on any
-# distribution; `.cargo/config.toml` links them without a cross C toolchain.
-# `universal-apple-darwin` is not a Rust target: it builds both Mac targets and
-# joins them with lipo, so a Mac user downloads one file without knowing which
-# processor their Mac has. Linux and macOS archives are .tar.gz with files at the
-# top level, which the installer relies on; Windows archives are .zip, which
-# Explorer opens.
+# clusters, Macs, and Windows PCs on x86_64 or Arm. The two Linux builds are
+# static, so they run on any distribution; `.cargo/config.toml` links them
+# without a cross C toolchain. Macs get one archive per processor rather than a
+# universal binary, which would carry both builds and be twice the size; the
+# installer picks the right one. Linux and macOS archives are .tar.gz with files
+# at the top level, which the installer relies on; Windows archives are .zip,
+# which Explorer opens.
 
 target="${1:-}"
 cargo_bin="${CARGO:-}"
@@ -37,7 +38,8 @@ host="$(uname -s)-$(uname -m)"
 case "$host" in
   Linux-x86_64) host_target="x86_64-unknown-linux-musl" ;;
   Linux-aarch64 | Linux-arm64) host_target="aarch64-unknown-linux-musl" ;;
-  Darwin-*) host_target="universal-apple-darwin" ;;
+  Darwin-arm64) host_target="aarch64-apple-darwin" ;;
+  Darwin-x86_64) host_target="x86_64-apple-darwin" ;;
   MINGW*-x86_64 | MSYS*-x86_64 | CYGWIN*-x86_64) host_target="x86_64-pc-windows-msvc" ;;
   MINGW*-aarch64 | MSYS*-aarch64 | MINGW*-arm64 | MSYS*-arm64) host_target="aarch64-pc-windows-msvc" ;;
   *) host_target="" ;;
@@ -53,16 +55,6 @@ case "$target" in
     "$cargo_bin" build --release --locked
     binary="target/release/sayukiclus$exe"
     suffix="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
-    ;;
-  universal-apple-darwin)
-    "$cargo_bin" build --release --locked --target x86_64-apple-darwin
-    "$cargo_bin" build --release --locked --target aarch64-apple-darwin
-    mkdir -p target/universal-apple-darwin/release
-    binary="target/universal-apple-darwin/release/sayukiclus"
-    lipo -create -output "$binary" \
-      target/x86_64-apple-darwin/release/sayukiclus \
-      target/aarch64-apple-darwin/release/sayukiclus
-    suffix="$target"
     ;;
   *)
     "$cargo_bin" build --release --locked --target "$target"

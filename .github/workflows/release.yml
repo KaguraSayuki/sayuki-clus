@@ -10,9 +10,10 @@ permissions:
   contents: read
 
 # One archive per platform that group members use: x86_64 and arm64 Linux
-# clusters, Macs (one universal binary), and Windows PCs. Each archive is built
-# on a runner that can execute it, so the smoke test always runs the packaged
-# binary itself rather than a cross-built file nobody started. The archive
+# clusters, Intel and Apple silicon Macs, and Windows PCs on x86_64 or Arm. Each
+# archive is built on a runner that can execute it (the Intel Mac build through
+# Rosetta), so the smoke test always runs the packaged binary itself rather than
+# a cross-built file nobody started. The archive
 # layout lives in scripts/package-release.sh.
 jobs:
   # The integration tests drive fake programs through a POSIX shell, so they run
@@ -50,7 +51,11 @@ jobs:
             os: ubuntu-latest
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
-          - target: universal-apple-darwin
+          # Both Mac builds run on the Apple silicon runner; the Intel one is
+          # smoke-tested there under Rosetta.
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
             os: macos-latest
           - target: x86_64-pc-windows-msvc
             os: windows-latest
@@ -77,10 +82,7 @@ jobs:
           fi
           rustup toolchain install stable --profile minimal
           rustup default stable
-          case "$TARGET" in
-            universal-apple-darwin) rustup target add x86_64-apple-darwin aarch64-apple-darwin ;;
-            *) rustup target add "$TARGET" ;;
-          esac
+          rustup target add "$TARGET"
 
       - name: Package
         run: SKIP_SMOKE=1 scripts/package-release.sh "$TARGET"
@@ -102,18 +104,25 @@ jobs:
               bin="$dir/sayukiclus"
               ;;
           esac
-          SAYUKICLUS_BIN="$bin" sh "$dir/scripts/smoke-release.sh"
-          if [ "$TARGET" = universal-apple-darwin ]; then
-            lipo "$bin" -verify_arch x86_64 arm64
-            # The runner is Apple Silicon. Run the Intel half too where Rosetta exists.
-            if arch -x86_64 /usr/bin/true 2>/dev/null; then
+          case "$TARGET" in
+            aarch64-apple-darwin)
+              lipo "$bin" -verify_arch arm64
+              ;;
+            # The runner has Apple silicon, so the Intel build runs under
+            # Rosetta. No Intel build is released without having run: if
+            # Rosetta is missing, this step fails.
+            x86_64-apple-darwin)
+              lipo "$bin" -verify_arch x86_64
+              if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+                echo "Rosetta is not available here, so the Intel build cannot run" >&2
+                exit 1
+              fi
               printf '#!/bin/sh\nexec arch -x86_64 "%s" "$@"\n' "$bin" > "$dir/sayukiclus-x86_64"
               chmod +x "$dir/sayukiclus-x86_64"
-              SAYUKICLUS_BIN="$dir/sayukiclus-x86_64" sh "$dir/scripts/smoke-release.sh"
-            else
-              echo "Rosetta is not installed; the x86_64 half was built but not run."
-            fi
-          fi
+              bin="$dir/sayukiclus-x86_64"
+              ;;
+          esac
+          SAYUKICLUS_BIN="$bin" sh "$dir/scripts/smoke-release.sh"
 
       - name: Upload artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
