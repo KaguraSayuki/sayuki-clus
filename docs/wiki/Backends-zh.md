@@ -37,6 +37,8 @@ sayukiclus plan <stage>
 SayukiClus 写入 `input.xyz`，运行 `xtb input.xyz --opt ...`，收集
 `xtbopt.xyz`，解析 `TOTAL ENERGY`。
 
+只有 xTB 打印了 `GEOMETRY OPTIMIZATION CONVERGED`，帧才算完成。优化步数用完时 xTB 照样正常退出并留下 `xtbopt.xyz`；SayukiClus 会扣下这个帧，`retry --from-last-geometry` 从 `xtblast.xyz` 接着算。
+
 用户常用控制：
 
 - `method = "gxtb"`：启用当前仅支持气相的 preliminary g-xTB 路线
@@ -115,7 +117,9 @@ Slurm 分配共同决定。
 
 SayukiClus 写入 `gaussian.gjf`，运行 `g16 < gaussian.gjf`，解析常见电子能，从
 最后一个 orientation table 恢复 `gaussian.xyz`，并把 `Error termination` 视为
-失败 frame。成功的单点如果没有可解析坐标，会回退到输入几何。
+失败 frame。正常结束的单点如果没有可解析坐标，会回退到输入几何。
+
+只有 `Normal termination of Gaussian` 出现在最后一个作业步开始之后，帧才算完成，所以 `Opt Freq` 在频率步被中断时会被扣下。优化还要求有 `Stationary point found`。
 
 推荐生产模式：
 
@@ -130,6 +134,8 @@ SayukiClus 写入 `gaussian.gjf`，运行 `g16 < gaussian.gjf`，解析常见电
 SayukiClus 写入 `orca.inp`，运行 `orca orca.inp`，收集 `orca.xyz`，解析
 `FINAL SINGLE POINT ENERGY`。单点任务可能不产生 `orca.xyz`；这种情况下
 SayukiClus 会用输入几何配合解析出的能量写结果。
+
+只有 ORCA 打印了 `ORCA TERMINATED NORMALLY` 且最后一次 SCF 收敛，帧才算完成。优化还要求有 `THE OPTIMIZATION HAS CONVERGED` 和 `orca.xyz`，并且从不回退到输入几何。优化达到步数上限时 ORCA 仍会正常结束；SayukiClus 会扣下这个帧。
 
 推荐生产模式：
 

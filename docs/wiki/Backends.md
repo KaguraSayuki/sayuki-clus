@@ -41,6 +41,8 @@ Typical role: cheap preoptimization and semiempirical cleanup.
 SayukiClus writes `input.xyz`, runs `xtb input.xyz --opt ...`, collects
 `xtbopt.xyz`, and parses `TOTAL ENERGY`.
 
+A frame counts as finished only when xTB printed `GEOMETRY OPTIMIZATION CONVERGED`. An optimization that ran out of cycles still exits normally and leaves `xtbopt.xyz`; SayukiClus holds that frame, and `retry --from-last-geometry` continues it from `xtblast.xyz`.
+
 User-facing controls:
 
 - `method = "gxtb"` for the preliminary gas-phase g-xTB path
@@ -129,7 +131,9 @@ provenance for final free-energy sorting.
 SayukiClus writes `gaussian.gjf`, runs `g16 < gaussian.gjf`, parses common
 electronic energies, recovers the last orientation table into `gaussian.xyz`,
 and treats `Error termination` as a failed frame. If no coordinates are parsed
-for a successful single-point job, it falls back to the input geometry.
+for a finished single-point job, it falls back to the input geometry.
+
+A frame counts as finished only when `Normal termination of Gaussian` comes after the start of the last job step, so an `Opt Freq` job cut short during its frequency step is held. An optimization also needs `Stationary point found`.
 
 Recommended production pattern:
 
@@ -148,6 +152,8 @@ SayukiClus writes `orca.inp`, runs `orca orca.inp`, collects `orca.xyz`, and
 parses `FINAL SINGLE POINT ENERGY`. Single-point jobs may legitimately produce
 no `orca.xyz`; SayukiClus then records the input geometry with the parsed
 energy.
+
+A frame counts as finished only when ORCA printed `ORCA TERMINATED NORMALLY` and its last SCF converged. An optimization also needs `THE OPTIMIZATION HAS CONVERGED` and `orca.xyz`, and never falls back to the input geometry. ORCA terminates normally after an optimization reaches its cycle limit; SayukiClus holds that frame.
 
 Recommended production pattern:
 

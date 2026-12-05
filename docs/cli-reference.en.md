@@ -261,7 +261,7 @@ Common options:
 | `--lines <N>` | `80` | For `log`, print at most the last N lines of `run.log`. |
 | `--path-only` | false | For `log`, print only the resolved `run.log` path for piping into editors or site-specific tools. |
 | `--failed` | false | Required by `retry`; builds the frame list from failed records in the stage workdir. |
-| `--from-last-geometry` | false | `retry` only. Start each failed frame from the geometry its job reached instead of its original structure. Works for Gaussian and ORCA. |
+| `--from-last-geometry` | false | `retry` only. Start each failed frame from the geometry its job reached instead of its original structure. Works for xTB, Gaussian, and ORCA. |
 | `--frame <N>` | none | For `stop`, request cancellation of one 1-based frame. |
 | `--frames <LIST>` | none | For `stop`, request cancellation of several 1-based frames or ranges, for example `1,5,9-12`. |
 | `--force` | false | For `clean` and `archive`, apply the filesystem change. Without it the command is a preview. |

@@ -107,7 +107,7 @@ sayukiclus collect <stage>
 sayukiclus retry <stage> --from-last-geometry
 ```
 
-This works for Gaussian and ORCA. In the menu it is "Continue the failed structures from their last geometry", offered when a frame stopped this way.
+This works for xTB, Gaussian, and ORCA. In the menu it is "Continue the failed structures from their last geometry", offered when a frame stopped this way.
 
 If one structure keeps failing and you do not want to wait for it, continue with the frames that worked:
 
@@ -149,6 +149,22 @@ result file disappeared, or `--ok --older-than 14` after collection when you
 are intentionally freeing disk space from old successful frame sandboxes.
 Pending and running frames are protected unless explicitly selected with
 `--include-active`.
+
+## A Frame Failed Although The Program Finished
+
+xTB, ORCA, and Gaussian frames need the program's own statement that the job finished and, for an optimization, that it converged. Exit status 0 and a result file are not enough: a program that runs out of optimization cycles still exits normally and leaves its last structure, and every later stage computed on that structure is wasted. The reason then reads, for example, `xTB printed no GEOMETRY OPTIMIZATION CONVERGED line, so the structure is not known to be converged`.
+
+| Program | Lines a finished frame needs |
+| --- | --- |
+| xTB | `GEOMETRY OPTIMIZATION CONVERGED` |
+| ORCA | `ORCA TERMINATED NORMALLY` and a converged last SCF; for an optimization also `THE OPTIMIZATION HAS CONVERGED` and `orca.xyz` |
+| Gaussian | `Normal termination of Gaussian` after the last job step starts; for an optimization also `Stationary point found` |
+
+- The log stops partway: the walltime or the node usually ended the job. Read it with `sayukiclus log <stage> <frame>`, raise `walltime` in `[resources]`, then `retry`.
+- The optimization ran out of cycles: continue it with `sayukiclus retry <stage> --from-last-geometry`.
+- The job really converged but your program version words these lines differently: send the maintainers the matching lines from `run.log`. Do not edit the log to get past the check.
+
+`collect` and `--resume` apply the same check, so frames that an earlier SayukiClus version accepted are checked again.
 
 ## A Job Stops At `module load`
 
@@ -201,7 +217,7 @@ is never read as Hartree.
 
 ## Gaussian Frame Fails
 
-Gaussian logs containing `Error termination` fail the frame. Check:
+Gaussian logs containing `Error termination` fail the frame, and so do logs without a final `Normal termination` (see above). Check:
 
 - route section;
 - `%Mem` and `%NProcShared`;

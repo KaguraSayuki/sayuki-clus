@@ -248,7 +248,7 @@ sayukiclus stage run final
 | `--lines <N>` | `80` | `log` 使用；最多显示 `run.log` 最后的 N 行。 |
 | `--path-only` | false | `log` 使用；只输出解析后的 `run.log` 路径，便于交给编辑器或站点工具。 |
 | `--failed` | false | `retry` 必须显式传入；表示从 stage workdir 的失败记录生成 frame 列表。 |
-| `--from-last-geometry` | 关闭 | 仅用于 `retry`。让失败的帧从作业到达的结构开始，而不是原始结构。支持 Gaussian 和 ORCA。 |
+| `--from-last-geometry` | 关闭 | 仅用于 `retry`。让失败的帧从作业到达的结构开始，而不是原始结构。支持 xTB、Gaussian 和 ORCA。 |
 | `--frame <N>` | 无 | `stop` 使用；请求停止一个从 1 开始编号的帧。 |
 | `--frames <LIST>` | 无 | `stop` 使用；请求停止多个从 1 开始编号的帧或范围，例如 `1,5,9-12`。 |
 | `--force` | false | `clean` 和 `archive` 使用；真正执行文件系统修改。不传入时只预览。 |

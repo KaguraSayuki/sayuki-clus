@@ -105,7 +105,7 @@ sayukiclus collect <stage>
 sayukiclus retry <stage> --from-last-geometry
 ```
 
-Gaussian 和 ORCA 都支持。帧以这种方式停止时，菜单会提供 **Continue the failed structures from their last geometry**。
+xTB、Gaussian 和 ORCA 都支持。帧以这种方式停止时，菜单会提供 **Continue the failed structures from their last geometry**。
 
 如果某个结构一直算不成，不想再等，可以用成功的帧继续：
 
@@ -145,6 +145,22 @@ sayukiclus clean <stage> --force
 只是想释放旧成功帧沙箱的磁盘空间，可以使用成功状态选项和时间过滤，例如
 `--ok --older-than 14`。等待中（`pending`）和运行中（`running`）帧默认受保护，
 除非显式传入活动帧选项（`--include-active`）。
+
+## 程序正常结束了，帧却失败
+
+xTB、ORCA 和 Gaussian 的帧需要程序自己说明作业已经结束，优化还要说明已经收敛。退出码为 0、结果文件存在都不够：优化步数用完时程序照样正常退出并留下最后的结构，在这个结构上算的后续步骤全部白算。这时的原因类似 `xTB printed no GEOMETRY OPTIMIZATION CONVERGED line, so the structure is not known to be converged`。
+
+| 程序 | 帧完成需要的行 |
+| --- | --- |
+| xTB | `GEOMETRY OPTIMIZATION CONVERGED` |
+| ORCA | `ORCA TERMINATED NORMALLY`，且最后一次 SCF 收敛；优化还需要 `THE OPTIMIZATION HAS CONVERGED` 和 `orca.xyz` |
+| Gaussian | 最后一个作业步开始之后的 `Normal termination of Gaussian`；优化还需要 `Stationary point found` |
+
+- 日志中途断了：通常是 walltime 或节点结束了作业。用 `sayukiclus log <stage> <frame>` 查看，调大 `[resources]` 的 `walltime`，再 `retry`。
+- 优化步数用完：用 `sayukiclus retry <stage> --from-last-geometry` 接着算。
+- 作业确实收敛了，但你的程序版本对这些行的措辞不同：把 `run.log` 里对应的行发给维护者。不要为了通过检查去改日志。
+
+`collect` 和 `--resume` 也做同样的检查，所以早先版本的 SayukiClus 接受过的帧会被重新检查。
 
 ## 作业停在 `module load`
 
@@ -193,7 +209,7 @@ energy_unit = "hartree"
 
 ## Gaussian frame 失败
 
-包含 `Error termination` 的 Gaussian 日志会让 frame 失败。检查：
+包含 `Error termination` 的 Gaussian 日志会让 frame 失败，最后没有 `Normal termination` 的日志也一样（见上文）。检查：
 
 - route section；
 - `%Mem` 和 `%NProcShared`；
