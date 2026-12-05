@@ -237,14 +237,86 @@ pub(super) fn diagnose(log_text: &str) -> Option<FailureDiagnosis> {
         .or_else(|| line_before(log_text, "Error termination", TERMINATION_BOOKKEEPING))
 }
 
-pub(super) fn log_failure(log_text: &str) -> Option<String> {
-    if !log_text.contains("Error termination") {
-        return None;
+// Convergence evidence. A frame is finished only when Gaussian prints
+//
+//    Normal termination of Gaussian 16 at ...
+//
+// after the start of its last job step, and an optimization also needs
+//
+//    -- Stationary point found.
+//
+// Without an Error termination line, a log can still be one that a walltime or the
+// node cut short, and in an `Opt Freq` job the first step's Normal termination is
+// followed by the second step, which is the one that has to finish. Output with
+// none of these lines holds the frame instead of passing it. Confirm every line
+// against real logs from each Gaussian version in use.
+const NORMAL_TERMINATION: &str = "Normal termination of Gaussian";
+const STEP_STARTS: &[&str] = &["Entering Link 1", "Proceeding to internal job step"];
+const STATIONARY_POINT: &str = "Stationary point found";
+const OPTIMIZER_BANNER: &str = "Berny optimization";
+
+// Whether the job optimized the geometry, read from its log because a template can
+// write any route and a worker spec does not carry it. Gaussian echoes the route
+// between dashed lines, starting with `#`, and wraps it at a fixed width even inside
+// a word, so continuation lines are joined without a space. The optimizer prints its
+// banner at every step, which catches a route this reading misses.
+fn runs_optimization(log_text: &str) -> bool {
+    log_text.contains(OPTIMIZER_BANNER)
+        || echoed_routes(log_text).iter().any(|route| {
+            route.split_whitespace().any(|word| {
+                let word = word.trim_start_matches('#').to_ascii_lowercase();
+                word == "opt" || word.starts_with("opt=") || word.starts_with("opt(")
+            })
+        })
+}
+
+fn echoed_routes(log_text: &str) -> Vec<String> {
+    let mut routes = Vec::new();
+    let mut lines = log_text.lines();
+    while let Some(line) = lines.next() {
+        if !line.trim_start().starts_with('#') {
+            continue;
+        }
+        let mut route = line.trim().to_string();
+        for next in lines.by_ref() {
+            let trimmed = next.trim();
+            if trimmed.is_empty() || trimmed.chars().all(|c| c == '-') {
+                break;
+            }
+            route.push_str(next.strip_prefix(' ').unwrap_or(next).trim_end());
+        }
+        routes.push(route);
     }
-    Some(match diagnose(log_text) {
-        Some(found) => format!("Gaussian reported Error termination: {}", found.reason),
-        None => "Gaussian reported Error termination".to_string(),
-    })
+    routes
+}
+
+pub(super) fn log_failure(log_text: &str) -> Option<String> {
+    if log_text.contains("Error termination") {
+        return Some(match diagnose(log_text) {
+            Some(found) => format!("Gaussian reported Error termination: {}", found.reason),
+            None => "Gaussian reported Error termination".to_string(),
+        });
+    }
+    let Some(finished) = log_text.rfind(NORMAL_TERMINATION) else {
+        return Some(
+            "Gaussian printed no Normal termination line, so the job is not known to have finished"
+                .to_string(),
+        );
+    };
+    let last_step = STEP_STARTS
+        .iter()
+        .filter_map(|text| log_text.rfind(text))
+        .max();
+    if last_step.is_some_and(|start| start > finished) {
+        return Some("Gaussian started another job step and did not finish it".to_string());
+    }
+    if runs_optimization(log_text) && !log_text.contains(STATIONARY_POINT) {
+        return Some(
+            "Gaussian printed no Stationary point found line, so the structure is not known to be converged"
+                .to_string(),
+        );
+    }
+    None
 }
 
 pub(super) fn frame_from_log(log_text: &str, input_frame: &Frame) -> Option<Frame> {
@@ -342,4 +414,68 @@ fn atomic_number_symbol(number: usize) -> Option<&'static str> {
         .get(number)
         .copied()
         .filter(|symbol| !symbol.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DASHES: &str =
+        " ----------------------------------------------------------------------\n";
+    const STEP_ONE: &str = " Entering Link 1 = /opt/g16/l1.exe PID=     12345.\n";
+    const STEP_TWO: &str = " Link1:  Proceeding to internal job step number  2.\n Entering Link 1 = /opt/g16/l1.exe PID=     12346.\n";
+    const BERNY: &str = " Berny optimization.\n";
+    const STATIONARY: &str = "    -- Stationary point found.\n";
+    const NORMAL: &str = " Normal termination of Gaussian 16 at Sat Oct 31 03:33:30 2026.\n";
+
+    fn route(text: &str) -> String {
+        format!("{DASHES} {text}\n{DASHES}")
+    }
+
+    #[test]
+    fn optimization_needs_a_stationary_point_and_a_finished_last_step() {
+        let route = route("#P B3LYP/6-31G(d) Opt Freq");
+        let converged = format!("{STEP_ONE}{route}{BERNY}{STATIONARY}{NORMAL}{STEP_TWO}{NORMAL}");
+        assert_eq!(log_failure(&converged), None);
+
+        // Cut short during the frequency step: the first Normal termination is not enough.
+        let cut_short = format!("{STEP_ONE}{route}{BERNY}{STATIONARY}{NORMAL}{STEP_TWO}");
+        assert!(log_failure(&cut_short)
+            .unwrap()
+            .contains("did not finish it"));
+
+        let no_stationary = format!("{STEP_ONE}{route}{BERNY}{NORMAL}");
+        assert!(log_failure(&no_stationary)
+            .unwrap()
+            .contains("not known to be converged"));
+    }
+
+    #[test]
+    fn single_point_needs_normal_termination() {
+        let route = route("#P MP2/6-31G(d)");
+        assert_eq!(log_failure(&format!("{STEP_ONE}{route}{NORMAL}")), None);
+        assert!(
+            log_failure(&format!("{STEP_ONE}{route} SCF Done:  E(RHF) =  -1.0\n"))
+                .unwrap()
+                .contains("not known to have finished")
+        );
+    }
+
+    #[test]
+    fn optimization_is_read_from_a_wrapped_route_echo() {
+        assert!(runs_optimization(&route(
+            "#p b3lyp/def2svp opt=(calcfc,maxcycles=200) freq"
+        )));
+        assert!(runs_optimization(&route(
+            "#P Opt(TS,CalcFC) B3LYP/6-31G(d)"
+        )));
+        // Gaussian wraps the echo at a fixed width, even inside a word.
+        assert!(runs_optimization(&format!(
+            "{DASHES} #p b3lyp/def2svp em=gd3bj scrf=(smd,solvent=water) op\n t\n{DASHES}"
+        )));
+        assert!(!runs_optimization(&route(
+            "#P Geom=AllCheck Guess=TCheck SCRF=Check GenChk RB3LYP/6-31G(d) Freq"
+        )));
+        assert!(!runs_optimization(&route("#P B3LYP/6-31G(d) IOp(1/6=50)")));
+    }
 }

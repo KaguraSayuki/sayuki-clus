@@ -248,9 +248,20 @@ pub(crate) fn backend_input_files(
     }
 }
 
-pub(crate) fn backend_log_failure(options: &RunOptions, log_text: &str) -> Option<String> {
+// Whether a frame whose command exited 0 still failed. xTB, ORCA and Gaussian need
+// positive evidence that the job finished and, for an optimization, converged: a
+// missing convergence line fails the frame, because a structure that was never shown
+// to be a minimum must not reach the next stage. The other presets still fail only on
+// an error they recognize. Runs again at collect and before resume reuses a frame, so
+// a frame judged by an older binary is judged by today's rule.
+pub(crate) fn backend_log_failure(
+    options: &RunOptions,
+    frame_dir: &Path,
+    log_text: &str,
+) -> Option<String> {
     match options.backend {
-        RunBackend::Orca => orca::log_failure(log_text),
+        RunBackend::Xtb => xtb::log_failure(log_text),
+        RunBackend::Orca => orca::log_failure(log_text, &frame_dir.join(&options.result_xyz)),
         RunBackend::Gaussian => gaussian::log_failure(log_text),
         RunBackend::Mopac => mopac::log_failure(log_text),
         RunBackend::OpenBabel => openbabel::log_failure(log_text),
@@ -261,8 +272,9 @@ pub(crate) fn backend_log_failure(options: &RunOptions, log_text: &str) -> Optio
 }
 
 // The furthest geometry a failed job reached, for continuing it. Only programs that
-// record their progress can answer: Gaussian's log holds every orientation and ORCA
-// rewrites its result XYZ after each optimization cycle.
+// record their progress can answer: Gaussian's log holds every orientation, ORCA
+// rewrites its result XYZ after each optimization cycle, and xTB writes `xtblast.xyz`
+// when an optimization stops early.
 pub(crate) fn backend_last_geometry(
     options: &RunOptions,
     frame_dir: &Path,
@@ -271,12 +283,19 @@ pub(crate) fn backend_last_geometry(
 ) -> Option<Frame> {
     match options.backend {
         RunBackend::Gaussian => gaussian::frame_from_log(log_text, input_frame),
-        RunBackend::Orca => read_xyz(frame_dir.join(&options.result_xyz), None)
-            .ok()?
-            .pop()
-            .filter(|frame| frame.atoms.len() == input_frame.atoms.len()),
+        RunBackend::Orca => last_frame_in(&frame_dir.join(&options.result_xyz), input_frame),
+        RunBackend::Xtb => xtb::LAST_GEOMETRY_FILES
+            .iter()
+            .find_map(|name| last_frame_in(&frame_dir.join(name), input_frame)),
         _ => None,
     }
+}
+
+fn last_frame_in(path: &Path, input_frame: &Frame) -> Option<Frame> {
+    read_xyz(path, None)
+        .ok()?
+        .pop()
+        .filter(|frame| frame.atoms.len() == input_frame.atoms.len())
 }
 
 pub(crate) fn finalize_backend_result(
@@ -290,6 +309,12 @@ pub(crate) fn finalize_backend_result(
         return Ok(());
     }
     match options.backend {
+        // Only a single point may stand in its input geometry; `orca::log_failure`
+        // fails an optimization without a result first, and this keeps it that way.
+        RunBackend::Orca if !orca::uses_input_geometry(log_text) => Err(SayukiError::new(format!(
+            "ORCA optimization did not produce {}",
+            result_path.display()
+        ))),
         RunBackend::Orca => {
             let mut result_frame = fallback_frame(input_frame, "ORCA fallback geometry");
             result_frame.source_index = input_frame.source_index;
@@ -1300,6 +1325,28 @@ mod tests {
         assert!(err.to_string().contains("--orca-pal"));
     }
 
+    // `retry --from-last-geometry` for xTB: the structure an optimization stopped at
+    // is in xtblast.xyz, which wins over an xtbopt.xyz left by an earlier attempt.
+    #[test]
+    fn xtb_last_geometry_prefers_xtblast() {
+        let dir = std::env::temp_dir().join(format!("sayuki-xtb-last-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let options = RunOptions {
+            backend: RunBackend::Xtb,
+            ..RunOptions::default()
+        };
+        let input = one_atom_frame();
+        assert!(backend_last_geometry(&options, &dir, "", &input).is_none());
+        fs::write(dir.join("xtbopt.xyz"), "1\n\nH 0 0 1\n").unwrap();
+        let last = backend_last_geometry(&options, &dir, "", &input).unwrap();
+        assert_eq!(last.atoms[0].z, 1.0);
+        fs::write(dir.join("xtblast.xyz"), "1\n\nH 0 0 2\n").unwrap();
+        let last = backend_last_geometry(&options, &dir, "", &input).unwrap();
+        assert_eq!(last.atoms[0].z, 2.0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn detects_orca_error_termination_in_log() {
         let options = RunOptions {
@@ -1308,6 +1355,7 @@ mod tests {
         };
         let reason = backend_log_failure(
             &options,
+            Path::new("."),
             "ORCA finished by error termination in Startup\nsh: 1: mpirun: not found",
         )
         .unwrap();

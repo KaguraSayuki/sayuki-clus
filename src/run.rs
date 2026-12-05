@@ -1230,6 +1230,13 @@ fn can_reuse(status_path: &Path, result_path: &Path, expected_command: &str) -> 
         .unwrap_or(false)
 }
 
+// A frame that passed under an older, looser rule is run again rather than reused,
+// so resume never carries a structure today's convergence check would hold.
+fn passes_log_check(options: &RunOptions, frame_dir: &Path) -> bool {
+    let log = fs::read(frame_dir.join("run.log")).unwrap_or_default();
+    backend_log_failure(options, frame_dir, &String::from_utf8_lossy(&log)).is_none()
+}
+
 fn plan_frame(root: &Path, options: &RunOptions, index: usize, frame: &Frame) -> FramePlan {
     let frame_dir = root.join(format!("frame_{:06}", index));
     let spin = frame_spin_state(options, frame);
@@ -1374,7 +1381,10 @@ fn process_frame(
     let result_path = frame_dir.join(&options.result_xyz);
     let status_path = frame_dir.join("status.json");
 
-    if options.resume && can_reuse(&status_path, &result_path, &command) {
+    if options.resume
+        && can_reuse(&status_path, &result_path, &command)
+        && passes_log_check(options, &frame_dir)
+    {
         let mut result_frame = read_result_frame(&result_path, &frame)?;
         if let Ok(log_text) = fs::read_to_string(frame_dir.join("run.log")) {
             apply_log_energy_with_unit(
@@ -1416,7 +1426,7 @@ fn process_frame(
     let backend_failure = if status == CANCELLED_STATUS {
         None
     } else {
-        backend_log_failure(options, &log_text)
+        backend_log_failure(options, &frame_dir, &log_text)
     };
     if status == 0 && backend_failure.is_some() {
         status = 1;
@@ -1784,7 +1794,7 @@ fn collect_scheduler_outputs(
         let result_path = frame_dir.join(&worker_options.result_xyz);
         let log_text = fs::read_to_string(frame_dir.join("run.log")).unwrap_or_default();
         if run.status == 0 {
-            if let Some(reason) = backend_log_failure(&worker_options, &log_text) {
+            if let Some(reason) = backend_log_failure(&worker_options, &frame_dir, &log_text) {
                 run.status = 1;
                 write_frame_status(&status_path, &run)?;
                 outputs.push(FrameJobOutput {
@@ -1832,7 +1842,7 @@ fn collect_scheduler_outputs(
                         run.status,
                         frame_dir.join("run.log").display()
                     );
-                    let failure = backend_log_failure(&worker_options, &log_text);
+                    let failure = backend_log_failure(&worker_options, &frame_dir, &log_text);
                     if let Some(reason) = failure_detail(&worker_options, failure, &log_text) {
                         message.push_str(&format!(" ({})", reason));
                     }
@@ -1908,7 +1918,7 @@ fn run_worker_inner(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
     let backend_failure = if status == CANCELLED_STATUS {
         None
     } else {
-        backend_log_failure(&options, &log_text)
+        backend_log_failure(&options, &frame_dir, &log_text)
     };
     if status == 0 && backend_failure.is_some() {
         status = 1;
@@ -1951,7 +1961,7 @@ pub fn run_worker(frame_dir: impl AsRef<Path>) -> Result<FrameRun> {
         } else if let Ok(spec) = read_worker_spec(frame_dir.join(WORKER_SPEC_NAME)) {
             let options = spec.to_options();
             let log_text = fs::read_to_string(frame_dir.join("run.log")).unwrap_or_default();
-            let failure = backend_log_failure(&options, &log_text);
+            let failure = backend_log_failure(&options, frame_dir, &log_text);
             if let Some(reason) = failure_detail(&options, failure, &log_text) {
                 error.push_str(&format!(" ({})", reason));
             }

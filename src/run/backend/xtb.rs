@@ -1,3 +1,4 @@
+use super::diagnose::{find_known, FailureDiagnosis, FailureRemedy, KnownFailure};
 use super::{absolute_input_path, push_flag, push_flag_value, push_optional_value, shell_word};
 use crate::run::RunOptions;
 use crate::{Result, SayukiError};
@@ -132,4 +133,80 @@ pub(super) fn build_command(options: &RunOptions) -> Result<String> {
         command.push_str(args);
     }
     Ok(command)
+}
+
+// Convergence evidence. This adapter always runs `--opt`, so a frame is finished only
+// when xTB prints its own banner for a converged optimization:
+//
+//    *** GEOMETRY OPTIMIZATION CONVERGED AFTER 12 ITERATIONS ***
+//
+// Exit status zero and an `xtbopt.xyz` are not evidence. A job that runs out of
+// cycles still leaves its last structure behind, and a later stage that starts from
+// it computes everything after it on a structure that is not a minimum. xTB names
+// that case with
+//
+//    *** FAILED TO CONVERGE GEOMETRY OPTIMIZATION IN 3 ITERATIONS ***
+//
+// and writes the last geometry to `xtblast.xyz`. Output with neither line, such as a
+// version that words them differently, holds the frame rather than passing it: the
+// rule is that a missing convergence marker fails, never that an error marker is
+// required. Confirm both lines against real logs from each xTB version in use.
+const OPTIMIZATION_CONVERGED: &str = "GEOMETRY OPTIMIZATION CONVERGED";
+const OPTIMIZATION_FAILED: &str = "FAILED TO CONVERGE GEOMETRY OPTIMIZATION";
+
+// The furthest geometry of an optimization that stopped early, newest first. A file
+// left by an earlier attempt in the same frame directory is still a structure this
+// frame reached, so reusing one is safe.
+pub(super) const LAST_GEOMETRY_FILES: &[&str] = &["xtblast.xyz", "xtbopt.xyz"];
+
+pub(super) fn log_failure(log_text: &str) -> Option<String> {
+    if log_text.contains(OPTIMIZATION_FAILED) {
+        return Some("xTB optimization did not converge".to_string());
+    }
+    if !log_text.contains(OPTIMIZATION_CONVERGED) {
+        return Some(
+            "xTB printed no GEOMETRY OPTIMIZATION CONVERGED line, so the structure is not known to be converged"
+                .to_string(),
+        );
+    }
+    None
+}
+
+const KNOWN_FAILURES: &[KnownFailure] = &[KnownFailure {
+    text: OPTIMIZATION_FAILED,
+    advice: "The optimization ran out of cycles. Continue from its last geometry, or raise [xtb].cycles.",
+    remedy: FailureRemedy::ContinueFromLastGeometry,
+}];
+
+pub(super) fn diagnose(log_text: &str) -> Option<FailureDiagnosis> {
+    find_known(log_text, KNOWN_FAILURES)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CONVERGED: &str = "   *** GEOMETRY OPTIMIZATION CONVERGED AFTER 12 ITERATIONS ***\n          | TOTAL ENERGY               -5.070544 Eh   |\n";
+    const OUT_OF_CYCLES: &str = "   *** FAILED TO CONVERGE GEOMETRY OPTIMIZATION IN 3 ITERATIONS ***\n          | TOTAL ENERGY               -5.069000 Eh   |\n";
+
+    #[test]
+    fn only_a_converged_banner_finishes_an_optimization() {
+        assert_eq!(log_failure(CONVERGED), None);
+        assert_eq!(
+            log_failure(OUT_OF_CYCLES).as_deref(),
+            Some("xTB optimization did not converge")
+        );
+        // An energy and a clean exit are not evidence of a converged structure.
+        let silent = "          | TOTAL ENERGY               -5.069000 Eh   |\n";
+        assert!(log_failure(silent)
+            .unwrap()
+            .contains("not known to be converged"));
+    }
+
+    #[test]
+    fn an_optimization_out_of_cycles_can_continue_from_its_last_geometry() {
+        let found = diagnose(OUT_OF_CYCLES).unwrap();
+        assert_eq!(found.remedy, FailureRemedy::ContinueFromLastGeometry);
+        assert!(found.reason.starts_with("*** FAILED TO CONVERGE"));
+    }
 }

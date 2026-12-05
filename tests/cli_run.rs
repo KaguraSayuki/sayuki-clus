@@ -4,6 +4,7 @@ use common::{bin, temp_dir};
 use sayuki_clus::xyz::read_xyz;
 use std::env;
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 #[cfg(unix)]
@@ -447,7 +448,7 @@ fn cli_run_slurm_prepare_worker_and_collect_fake_gaussian() {
     fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n").unwrap();
 
     let fake_gaussian =
-        "sh -c 'cp input.xyz gaussian.xyz && echo OMP=$OMP_NUM_THREADS SAY=$SAYUKICLUS_CPUS_PER_TASK E=-1.0'";
+        "sh -c 'cp input.xyz gaussian.xyz && echo OMP=$OMP_NUM_THREADS SAY=$SAYUKICLUS_CPUS_PER_TASK E=-1.0 && echo Normal termination of Gaussian'";
     let prepare = Command::new(bin())
         .args([
             "run",
@@ -613,7 +614,7 @@ fn cli_run_slurm_pool_prepare_supervisor_and_collect_fake_gaussian() {
     let workdir = dir.join("slurm-pool");
     fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n").unwrap();
     let fake_gaussian =
-        "sh -c 'cp input.xyz gaussian.xyz && echo POOL=$SAYUKICLUS_CPUS_PER_TASK && echo E=-1.0'";
+        "sh -c 'cp input.xyz gaussian.xyz && echo POOL=$SAYUKICLUS_CPUS_PER_TASK && echo E=-1.0 && echo Normal termination of Gaussian'";
 
     let prepare = Command::new(bin())
         .args([
@@ -785,7 +786,7 @@ fn cli_run_xtb_backend_uses_preset_defaults() {
             "--backend",
             "xtb",
             "--xtb-bin",
-            "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -2.0'",
+            "sh -c 'cp input.xyz xtbopt.xyz && echo \"*** GEOMETRY OPTIMIZATION CONVERGED AFTER 1 ITERATIONS ***\" && echo TOTAL ENERGY -2.0'",
             "--xtb-gfn",
             "2",
             "--xtb-opt-level",
@@ -852,7 +853,7 @@ fn cli_run_gxtb_method_omits_default_zero_uhf_and_records_provenance() {
             "--xtb-method",
             "gxtb",
             "--xtb-bin",
-            "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -3.0'",
+            "sh -c 'cp input.xyz xtbopt.xyz && echo \"*** GEOMETRY OPTIMIZATION CONVERGED AFTER 1 ITERATIONS ***\" && echo TOTAL ENERGY -3.0'",
             "-q",
         ])
         .status()
@@ -889,7 +890,7 @@ fn cli_run_orca_backend_generates_input_and_collects_energy() {
             "--backend",
             "orca",
             "--orca-bin",
-            "sh -c 'test -f orca.inp && cp input.xyz orca.xyz && echo FINAL SINGLE POINT ENERGY -3.0'",
+            "sh -c 'test -f orca.inp && sed \"s/^/|  1> /\" orca.inp && cp input.xyz orca.xyz && echo \"*** THE OPTIMIZATION HAS CONVERGED ***\" && echo FINAL SINGLE POINT ENERGY -3.0 && echo \"****ORCA TERMINATED NORMALLY****\"'",
             "--orca-keywords",
             "PBE0 def2-SVP Opt",
             "--orca-blocks",
@@ -932,7 +933,7 @@ fn cli_run_orca_backend_starts_a_bare_program_by_full_path() {
     fs::write(&traj, "1\nframe1\nH 0 0 0\n").unwrap();
     fs::write(
         &orca,
-        "#!/bin/sh\nprintf '%s\\n' \"$0\" > started-as\ncp input.xyz orca.xyz\necho FINAL SINGLE POINT ENERGY -3.0\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$0\" > started-as\ncp input.xyz orca.xyz\necho '*** THE OPTIMIZATION HAS CONVERGED ***'\necho FINAL SINGLE POINT ENERGY -3.0\necho '****ORCA TERMINATED NORMALLY****'\n",
     )
     .unwrap();
     fs::set_permissions(&orca, fs::Permissions::from_mode(0o755)).unwrap();
@@ -974,7 +975,7 @@ fn cli_run_orca_backend_applies_multiline_setup() {
     fs::write(
         &config,
         format!(
-            "[run]\ninput = \"{}\"\noutput = \"{}\"\nbackend = \"orca\"\nworkdir = \"{}\"\n\n[orca]\nsetup = '''\nexport ORCA_HOME=/opt/fake-orca\nexport ORCA_MARKER=from_setup\n'''\nbin = \"sh -c 'test \\\"$ORCA_HOME\\\" = /opt/fake-orca && test \\\"$ORCA_MARKER\\\" = from_setup && test -f orca.inp && cp input.xyz orca.xyz && echo ORCA_HOME=$ORCA_HOME && echo FINAL SINGLE POINT ENERGY -3.0' sh\"\nkeywords = \"B97-3c SP XYZFILE\"\n",
+            "[run]\ninput = \"{}\"\noutput = \"{}\"\nbackend = \"orca\"\nworkdir = \"{}\"\n\n[orca]\nsetup = '''\nexport ORCA_HOME=/opt/fake-orca\nexport ORCA_MARKER=from_setup\n'''\nbin = \"sh -c 'test \\\"$ORCA_HOME\\\" = /opt/fake-orca && test \\\"$ORCA_MARKER\\\" = from_setup && test -f orca.inp && cp input.xyz orca.xyz && echo ORCA_HOME=$ORCA_HOME && echo FINAL SINGLE POINT ENERGY -3.0 && echo ORCA TERMINATED NORMALLY' sh\"\nkeywords = \"B97-3c SP XYZFILE\"\n",
             traj.display(),
             isomers.display(),
             workdir.display()
@@ -1015,7 +1016,7 @@ fn cli_run_orca_backend_falls_back_to_input_geometry_for_single_points() {
             "--backend",
             "orca",
             "--orca-bin",
-            "sh -c 'test -f orca.inp && echo FINAL SINGLE POINT ENERGY -4.0'",
+            "sh -c 'test -f orca.inp && echo FINAL SINGLE POINT ENERGY -4.0 && echo \"****ORCA TERMINATED NORMALLY****\"'",
             "--orca-keywords",
             "PBE0 def2-TZVP D4 TightSCF",
             "-q",
@@ -1441,7 +1442,7 @@ fn cli_run_gaussian_backend_handles_mp2_single_point_without_coordinates() {
     let workdir = dir.join("work");
     fs::write(&traj, "2\n0 1\nH 0 0 0\nH 0 0 1\n").unwrap();
     let fake_gaussian =
-        "sh -c 'cat >/dev/null; echo \" E2 = -0.200000D+00 EUMP2 = -3.000000D+00\"'";
+        "sh -c 'cat >/dev/null; echo \" E2 = -0.200000D+00 EUMP2 = -3.000000D+00\"; echo \" Normal termination of Gaussian 16\"'";
 
     let status = Command::new(bin())
         .args([
@@ -1502,5 +1503,118 @@ fn cli_run_gaussian_backend_rejects_error_termination() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("Gaussian reported Error termination"));
     assert!(!isomers.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+// Positive convergence evidence. A fake program here exits 0 and leaves a result
+// file, the way xTB and ORCA do when an optimization runs out of cycles. Neither is
+// evidence: the frame must be held, and nothing reaches isomers.xyz.
+fn run_one_frame(dir: &Path, backend_args: &[&str], extra: &[&str]) -> std::process::Output {
+    let traj = dir.join("traj.xyz");
+    if !traj.exists() {
+        fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
+    }
+    Command::new(bin())
+        .args(["run", "-i", traj.to_str().unwrap()])
+        .args(["-o", dir.join("isomers.xyz").to_str().unwrap()])
+        .args(["--workdir", dir.join("work").to_str().unwrap()])
+        .args(backend_args)
+        .args(extra)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn cli_run_xtb_holds_an_optimization_that_ran_out_of_cycles() {
+    let dir = temp_dir("cli-run-xtb-unconverged");
+    let out_of_cycles = "sh -c 'cp input.xyz xtbopt.xyz && cp input.xyz xtblast.xyz && echo \"*** FAILED TO CONVERGE GEOMETRY OPTIMIZATION IN 3 ITERATIONS ***\" && echo TOTAL ENERGY -2.0'";
+    let output = run_one_frame(&dir, &["--backend", "xtb", "--xtb-bin", out_of_cycles], &[]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("xTB optimization did not converge"),
+        "{stderr}"
+    );
+    assert!(!dir.join("isomers.xyz").exists());
+
+    // No banner either way: still not evidence.
+    let silent = "sh -c 'cp input.xyz xtbopt.xyz && echo TOTAL ENERGY -2.0'";
+    let output = run_one_frame(&dir, &["--backend", "xtb", "--xtb-bin", silent], &[]);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("not known to be converged"), "{stderr}");
+    assert!(!dir.join("isomers.xyz").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_orca_holds_an_optimization_without_its_converged_banner() {
+    let dir = temp_dir("cli-run-orca-unconverged");
+    let out_of_cycles = "sh -c 'sed \"s/^/|  1> /\" orca.inp && cp input.xyz orca.xyz && echo \"The optimization did not converge but reached the maximum number of optimization cycles.\" && echo FINAL SINGLE POINT ENERGY -3.0 && echo \"****ORCA TERMINATED NORMALLY****\"'";
+    let output = run_one_frame(
+        &dir,
+        &["--backend", "orca", "--orca-bin", out_of_cycles],
+        &["--orca-keywords", "PBE0 def2-SVP Opt"],
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("ORCA optimization did not converge"),
+        "{stderr}"
+    );
+    assert!(!dir.join("isomers.xyz").exists());
+
+    // An optimization that left no result XYZ never falls back to its input geometry.
+    let no_result = "sh -c 'sed \"s/^/|  1> /\" orca.inp && echo \"*** THE OPTIMIZATION HAS CONVERGED ***\" && echo FINAL SINGLE POINT ENERGY -3.0 && echo \"****ORCA TERMINATED NORMALLY****\"'";
+    fs::remove_dir_all(dir.join("work")).unwrap();
+    let output = run_one_frame(
+        &dir,
+        &["--backend", "orca", "--orca-bin", no_result],
+        &["--orca-keywords", "PBE0 def2-SVP Opt"],
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("left no orca.xyz"), "{stderr}");
+    assert!(!dir.join("isomers.xyz").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn cli_run_gaussian_holds_a_log_cut_short_without_error_termination() {
+    let dir = temp_dir("cli-run-gaussian-cut-short");
+    let cut_short =
+        "sh -c 'cat >/dev/null; echo \" SCF Done:  E(RHF) =  -1.000000 A.U. after 1 cycles\"'";
+    let output = run_one_frame(
+        &dir,
+        &["--backend", "gaussian", "--gaussian-bin", cut_short],
+        &["--gaussian-route", "HF/STO-3G"],
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("not known to have finished"), "{stderr}");
+    assert!(!dir.join("isomers.xyz").exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
+// A frame recorded as successful by an older, looser rule is run again on resume
+// rather than reused, because its log holds no convergence evidence.
+#[test]
+fn cli_run_resume_reruns_a_frame_whose_log_lacks_convergence_evidence() {
+    let dir = temp_dir("cli-run-resume-recheck");
+    let converged = "sh -c 'cp input.xyz xtbopt.xyz && echo \"*** GEOMETRY OPTIMIZATION CONVERGED AFTER 1 ITERATIONS ***\" && echo TOTAL ENERGY -2.0 && touch ran'";
+    let args = ["--backend", "xtb", "--xtb-bin", converged];
+    let first = run_one_frame(&dir, &args, &["--resume"]);
+    assert!(first.status.success(), "{first:?}");
+    let frame_dir = dir.join("work").join("frame_000001");
+
+    let second = run_one_frame(&dir, &args, &["--resume"]);
+    assert!(String::from_utf8_lossy(&second.stdout).contains("Reused 1 completed frame job(s)"));
+
+    fs::write(frame_dir.join("run.log"), "TOTAL ENERGY -2.0\n").unwrap();
+    fs::remove_file(frame_dir.join("ran")).unwrap();
+    let third = run_one_frame(&dir, &args, &["--resume"]);
+    assert!(third.status.success(), "{third:?}");
+    assert!(frame_dir.join("ran").exists());
+    assert!(!String::from_utf8_lossy(&third.stdout).contains("Reused 1"));
     let _ = fs::remove_dir_all(dir);
 }

@@ -1,4 +1,4 @@
-use super::{gaussian, orca};
+use super::{gaussian, orca, xtb};
 use crate::run::RunBackend;
 
 // Turns a failed frame's log into the line that says why, and what to do about it.
@@ -121,6 +121,7 @@ pub fn diagnose_log(backend: &RunBackend, log_text: &str) -> Option<FailureDiagn
     let specific = match backend {
         RunBackend::Gaussian => gaussian::diagnose(log_text),
         RunBackend::Orca => orca::diagnose(log_text),
+        RunBackend::Xtb => xtb::diagnose(log_text),
         _ => None,
     };
     specific.or_else(|| find_known(log_text, COMMON_FAILURES))
@@ -133,7 +134,7 @@ mod tests {
     // Copied from a real g16 run: the cause, then a crash dump that fills the tail.
     const GAUSSIAN_IMPOSSIBLE_SPIN: &str = " Leave Link  101 at Sat Oct 31 03:33:30 2026, MaxMem=  8000000000 cpu:               0.0 elap:               0.0
  The combination of multiplicity 1 and     1 electrons is impossible.
- Error termination via Lnk1e in /home/magi/g16/l301.exe at Sat Oct 31 03:33:30 2026.
+ Error termination via Lnk1e in /opt/g16/l301.exe at Sat Oct 31 03:33:30 2026.
  Job cpu time:       0 days  0 hours  0 minutes  0.2 seconds.
  Elapsed time:       0 days  0 hours  0 minutes  0.2 seconds.
  File lengths (MBytes):  RWF=      6 Int=      0 D2E=      0 Chk=      1 Scr=      1

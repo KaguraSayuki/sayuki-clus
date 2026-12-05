@@ -4,7 +4,7 @@ use crate::run::RunOptions;
 use crate::text_file::read_user_text;
 use crate::xyz::Frame;
 use crate::{Result, SayukiError};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub(super) const ENERGY_REGEX: &str = r"(?i)FINAL SINGLE POINT ENERGY\s+([-+0-9.EeDd]+)";
 
@@ -160,14 +160,114 @@ pub(super) fn diagnose(log_text: &str) -> Option<FailureDiagnosis> {
         .or_else(|| line_before(log_text, "ORCA finished by error", TERMINATION_BOOKKEEPING))
 }
 
-pub(super) fn log_failure(log_text: &str) -> Option<String> {
-    if !log_text.contains("ORCA finished by error") {
-        return None;
+// Convergence evidence. A frame is finished only when ORCA says so itself:
+//
+//    ****ORCA TERMINATED NORMALLY****
+//
+// and, for an optimization, also
+//
+//    ***        THE OPTIMIZATION HAS CONVERGED     ***
+//
+// with the optimized structure in the result XYZ. ORCA runs on after some failures:
+// an optimization out of cycles prints "reached the maximum number of optimization
+// cycles" and still terminates normally, and an SCF that does not converge can be
+// carried into the next geometry step. Exit status zero is therefore not evidence,
+// and neither is a result XYZ, which ORCA rewrites after every optimization cycle.
+// Output with none of these lines holds the frame instead of passing it. Confirm
+// every line against real logs from each ORCA version in use.
+const NORMAL_TERMINATION: &str = "ORCA TERMINATED NORMALLY";
+const OPTIMIZATION_CONVERGED: &str = "THE OPTIMIZATION HAS CONVERGED";
+const OPTIMIZATION_OUT_OF_CYCLES: &str = "reached the maximum number of optimization cycles";
+const OPTIMIZATION_BANNER: &str = "Geometry Optimization Run";
+const SCF_CONVERGED: &str = "SCF CONVERGED AFTER";
+const SCF_NOT_CONVERGED: &[&str] = &["SCF NOT CONVERGED", "NOT FULLY CONVERGED"];
+
+// Whether the job optimized the geometry, read from its log rather than from the
+// options, because a template can write any ! line and a worker spec does not carry
+// the keywords. ORCA echoes its input as `|  1> ! B97-3c Opt XYZFILE`, and prints the
+// banner above when the optimizer starts. Opt, TightOpt, COpt, OptTS and OptH all
+// either start or end with "opt"; no single-point keyword does.
+fn runs_optimization(log_text: &str) -> bool {
+    log_text.contains(OPTIMIZATION_BANNER)
+        || log_text.lines().any(|line| {
+            echoed_keywords(line).is_some_and(|keywords| {
+                keywords.split_whitespace().any(|word| {
+                    let word = word.to_ascii_lowercase();
+                    word.starts_with("opt") || word.ends_with("opt")
+                })
+            })
+        })
+}
+
+fn echoed_keywords(line: &str) -> Option<&str> {
+    let (_, input) = line.trim_start().strip_prefix('|')?.split_once('>')?;
+    input.trim_start().strip_prefix('!')
+}
+
+// The SCF of the last geometry decides. One that needed a second attempt earlier in
+// an optimization does not matter once a later one converged, but a final energy
+// from an unconverged SCF is not a result. No SCF line at all leaves the decision to
+// the termination checks.
+fn last_scf_failed(log_text: &str) -> bool {
+    log_text
+        .lines()
+        .rev()
+        .find_map(|line| {
+            if SCF_NOT_CONVERGED.iter().any(|text| line.contains(text)) {
+                Some(true)
+            } else if line.contains(SCF_CONVERGED) {
+                Some(false)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(false)
+}
+
+pub(super) fn log_failure(log_text: &str, result_path: &Path) -> Option<String> {
+    if log_text.contains("ORCA finished by error") {
+        return Some(match diagnose(log_text) {
+            Some(found) => format!("ORCA reported error termination: {}", found.reason),
+            None => "ORCA reported error termination".to_string(),
+        });
     }
-    Some(match diagnose(log_text) {
-        Some(found) => format!("ORCA reported error termination: {}", found.reason),
-        None => "ORCA reported error termination".to_string(),
-    })
+    if last_scf_failed(log_text) {
+        return Some("ORCA's last SCF did not converge".to_string());
+    }
+    let optimization = runs_optimization(log_text);
+    if optimization && log_text.contains(OPTIMIZATION_OUT_OF_CYCLES) {
+        return Some("ORCA optimization did not converge".to_string());
+    }
+    if !log_text.contains(NORMAL_TERMINATION) {
+        return Some(
+            "ORCA printed no ORCA TERMINATED NORMALLY line, so the job is not known to have finished"
+                .to_string(),
+        );
+    }
+    if optimization {
+        if !log_text.contains(OPTIMIZATION_CONVERGED) {
+            return Some(
+                "ORCA printed no THE OPTIMIZATION HAS CONVERGED line, so the structure is not known to be converged"
+                    .to_string(),
+            );
+        }
+        if !result_path.exists() {
+            return Some(format!(
+                "ORCA optimization left no {}",
+                result_path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| result_path.display().to_string())
+            ));
+        }
+    }
+    None
+}
+
+// Single points may finish without a result XYZ, and then the input geometry is the
+// result. An optimization never may: `log_failure` holds it first.
+pub(super) fn uses_input_geometry(log_text: &str) -> bool {
+    !runs_optimization(log_text)
 }
 
 pub(super) fn input_files(
@@ -179,4 +279,85 @@ pub(super) fn input_files(
         generated_input_path(&options.orca_input, "--orca-input-name")?,
         build_input(options, frame, spin)?,
     )])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    const ECHO_OPT: &str = "|  1> ! B97-3c Opt XYZFILE\n|  2> %pal nprocs 4 end\n";
+    const ECHO_SP: &str = "|  1> ! B97-3c XYZFILE\n";
+    const SCF_OK: &str = "               *           SCF CONVERGED AFTER  13 CYCLES          *\n";
+    const SCF_BAD: &str = "               *           SCF NOT CONVERGED AFTER 125 CYCLES      *\n";
+    const HURRAY: &str = "                    ***        THE OPTIMIZATION HAS CONVERGED     ***\n";
+    const NORMAL: &str = "                             ****ORCA TERMINATED NORMALLY****\n";
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("sayuki-orca-unit-{}-{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn optimization_needs_its_converged_banner_and_result() {
+        let dir = scratch("opt");
+        let result = dir.join("orca.xyz");
+        let converged = format!("{ECHO_OPT}{SCF_OK}{HURRAY}{NORMAL}");
+        assert!(log_failure(&converged, &result)
+            .unwrap()
+            .contains("left no orca.xyz"));
+        fs::write(&result, "1\n\nH 0 0 0\n").unwrap();
+        assert_eq!(log_failure(&converged, &result), None);
+
+        let out_of_cycles = format!(
+            "{ECHO_OPT}{SCF_OK}The optimization did not converge but reached the maximum number of optimization cycles.\n{NORMAL}"
+        );
+        assert_eq!(
+            log_failure(&out_of_cycles, &result).as_deref(),
+            Some("ORCA optimization did not converge")
+        );
+        let silent = format!("{ECHO_OPT}{SCF_OK}{NORMAL}");
+        assert!(log_failure(&silent, &result)
+            .unwrap()
+            .contains("not known to be converged"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn single_point_needs_normal_termination_and_a_converged_last_scf() {
+        let missing = Path::new("/nonexistent/orca.xyz");
+        assert_eq!(
+            log_failure(&format!("{ECHO_SP}{SCF_OK}{NORMAL}"), missing),
+            None
+        );
+        assert!(uses_input_geometry(&format!("{ECHO_SP}{SCF_OK}{NORMAL}")));
+        assert!(log_failure(&format!("{ECHO_SP}{SCF_OK}"), missing)
+            .unwrap()
+            .contains("not known to have finished"));
+        assert_eq!(
+            log_failure(&format!("{ECHO_SP}{SCF_BAD}{NORMAL}"), missing).as_deref(),
+            Some("ORCA's last SCF did not converge")
+        );
+        // A struggling SCF early in an optimization does not matter once a later one converged.
+        assert_eq!(
+            log_failure(&format!("{ECHO_SP}{SCF_BAD}{SCF_OK}{NORMAL}"), missing),
+            None
+        );
+    }
+
+    #[test]
+    fn optimization_is_read_from_the_echoed_keywords_or_the_optimizer_banner() {
+        assert!(runs_optimization("|  1> ! r2SCAN-3c TightOpt Freq\n"));
+        assert!(runs_optimization("|  3> !OptTS\n"));
+        assert!(runs_optimization("       * Geometry Optimization Run *\n"));
+        assert!(!runs_optimization(
+            "|  1> ! DLPNO-CCSD(T) def2-TZVP TightSCF\n"
+        ));
+        assert!(!runs_optimization(
+            "Opt keyword mentioned outside the input echo\n"
+        ));
+    }
 }
