@@ -481,7 +481,7 @@ CI 里 `sayuki-core` 必须同时通过 native 和 wasm 两种构建。这样"�
 4. 正确性：在至少 3 个参考系综上对照 isostat 与 CREST CREGEN，并把差异写进文档；在至少 5 个频率日志上对照热化学与 Shermo，偏差在 0.01 kcal/mol 以内（目前多巴胺的对照约为 0.002 kcal/mol）。参考数据作为金标准测试放进仓库。
 5. 稳定性：第 11 节的契约都有文档、有测试。
 6. 文档：中英文快速开始各不超过两页；用户手册只讲第 4 节的六个任务；组内维护人指南讲无 root 安装和站点配置；完整参考由代码生成。现有 1.1 万行文档里的开发记录和验证日志移到 `docs/archive/`。
-7. 发布：公开的 release 资产（Linux x86_64 与 arm64 静态二进制、macOS 通用二进制、Windows x86_64 与 arm64、`workbench.html`、`SHA256SUMS` 校验和），加一行安装到用户目录的命令。只覆盖个人电脑和计算集群常见的平台，不为 RISC-V、LoongArch、POWER 等出包。
+7. 发布：公开的 release 资产（Linux x86_64 与 arm64 静态二进制、macOS Apple 芯片与 Intel 各一个包、Windows x86_64 与 arm64、`workbench.html`、`SHA256SUMS` 校验和），加一行安装到用户目录的命令。只覆盖个人电脑和计算集群常见的平台，不为 RISC-V、LoongArch、POWER 等出包。
 8. 工程：CI 跑 fmt、clippy、全部测试、wasm 构建和假 Slurm 端到端测试；对 xyz/gjf/log 解析器做模糊测试，保证用户输入不会导致 panic。
 9. 性能：isostat 处理 1 万帧 × 100 原子的系综有明确的时间上限；置换 RMSD 有最坏情况保护。
 
