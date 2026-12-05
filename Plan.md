@@ -69,7 +69,7 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 - [ ] Review mode by default; `retry`, `drop`, `accept`; pilot runs; opt-in automatic advance; scheduler mail.
 - [ ] `site init` probes programs, directory permissions, dependencies, mail, and compute-node submission.
 - [ ] A fake Slurm test harness for queueing, arrays, dependencies, and job ends.
-- [ ] Exit: on real Slurm, the standard route and one Rh or Cu carbene system run through in review mode, and no held structure reaches the next step.
+- [ ] Exit: on real Slurm, the standard route and one transition-metal catalytic intermediate run through in review mode, and no held structure reaches the next step.
 
 ### M4: Entry points and results
 
