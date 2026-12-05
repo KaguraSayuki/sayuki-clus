@@ -40,9 +40,13 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 - [x] Write and adopt the overhaul plan, decisions D1–D13.
 - [x] Cut `release/0.4` from `main` (v0.4.0-alpha.5) for 0.4 fixes.
 - [ ] Collect real failure logs from the group's servers: an xTB optimization that did not converge, an ORCA optimization that hit its cycle limit, ORCA and Gaussian SCF failures, a Gaussian NStep limit, a minimum with an imaginary frequency, a broken metal–ligand bond, and an open-shell job with spin contamination. Collect sanitized excerpts of the marker lines, not whole logs, and never push them to this repository.
+  - [x] Received: xTB converged, out of cycles, and SCC failure; ORCA converged, out of cycles, SCF failure, and walltime; Gaussian converged, NStep limit, SCF failure, walltime, and Opt Freq.
+  - [ ] Still needed: a minimum with an imaginary frequency, a broken metal–ligand bond, and an open-shell job with spin contamination.
 - [ ] Fix 0.4: xTB and ORCA optimizations need the program's own convergence marker to count as done, and an ORCA optimization without a result geometry fails instead of falling back to the input geometry. Today xTB is judged only by exit status and `xtbopt.xyz`, and ORCA only by the absence of "ORCA finished by error". Release this as a 0.4 fix.
   - [x] Implemented on `fix-convergence-gate` for xTB, ORCA, and Gaussian, with collect and resume rechecks, xTB `retry --from-last-geometry`, docs, and draft notes `docs/releases/v0.4.0-alpha.6.md`.
-  - [ ] Verify every marker line against the real log excerpts, adjust, and add trimmed fixtures.
+  - [x] Verify every marker line against the real log excerpts, adjust, and add trimmed fixtures. Checked against xTB 6.7.1, ORCA 6.1.1, and Gaussian 16 A.03/B.01/C.01. Four assumptions were wrong and are fixed: xTB 6.7.1 writes no `xtblast.xyz`; ORCA 6.1.1 prints no line when an optimization runs out of cycles; `ExtOpt` is not an optimization keyword; Gaussian prints `Berny optimization.` in the Freq step too.
+  - [ ] Still unseen in a real log: ORCA's SCF success line, `NOT FULLY CONVERGED`, and what xTB prints before `abnormal termination of xtb`.
+  - [x] Release packages for Linux x86_64 and arm64 (static), macOS (universal), and Windows x86_64, with `SHA256SUMS` checked by the installer, on `cross-platform-release`. Not yet built on real runners.
   - [ ] Merge into `release/0.4`, confirm on the target server, and release v0.4.0-alpha.6.
 - [x] Write the usability test protocol: `docs/usability-test.zh.md`.
 - [ ] Run the usability baseline on 0.4 with three group members who did not take part in development (tasks T1–T6), and record where they get stuck.
