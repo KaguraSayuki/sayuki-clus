@@ -13,7 +13,7 @@ Each release carries one archive per platform group members use, and a
 | `sayukiclus-x86_64-unknown-linux-musl.tar.gz` | x86_64 Linux clusters and workstations |
 | `sayukiclus-aarch64-unknown-linux-musl.tar.gz` | arm64 Linux clusters, such as Kunpeng or Graviton |
 | `sayukiclus-universal-apple-darwin.tar.gz` | Macs, Intel and Apple Silicon |
-| `sayukiclus-x86_64-pc-windows-msvc.zip` | Windows PCs; Windows on Arm runs it through emulation |
+| `sayukiclus-x86_64-pc-windows-msvc.zip` | Windows 10 and 11 PCs, without the Visual C++ Redistributable; Windows on Arm runs it through emulation |
 
 The Linux binaries are static and run on any distribution without system
 libraries. Every archive contains the binary, `README.md`, `LICENSE`, `docs/`,

@@ -59,26 +59,30 @@ E=-1.000000
 H 0 0 0
 EOF
 
-"$bin" workflow \
-  -i "$tmp/traj.xyz" \
-  --command "cp input.xyz result.xyz && echo E=-1.0" \
-  --result-xyz result.xyz \
-  --energy-regex 'E=([-+0-9.]+)' \
-  --dry-run \
-  -o "$tmp/workflow-cluster.xyz" \
-  --isomers-output "$tmp/workflow-isomers.xyz" \
-  --workdir "$tmp/work" \
-  >/dev/null
-
-# Windows runs commands through cmd, where this POSIX fake program cannot work.
-# External programs run on the Linux cluster, so on Windows only the local
-# commands are checked.
+# The Windows build is for files on a PC; external programs run on the Linux
+# cluster, so on Windows only the local commands are checked. Commands that run
+# programs would fail there for two reasons. Windows runs them through cmd, where
+# these POSIX fake programs cannot work. And a work directory is substituted into
+# shell commands, so SayukiClus refuses characters such as '~' and '\' that Windows
+# paths often contain: the GitHub runner's temporary folder is the short name
+# C:\Users\RUNNER~1\..., which stopped even the dry run below.
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) windows=1 ;;
   *) windows=0 ;;
 esac
 
 if [ "$windows" -eq 0 ]; then
+  "$bin" workflow \
+    -i "$tmp/traj.xyz" \
+    --command "cp input.xyz result.xyz && echo E=-1.0" \
+    --result-xyz result.xyz \
+    --energy-regex 'E=([-+0-9.]+)' \
+    --dry-run \
+    -o "$tmp/workflow-cluster.xyz" \
+    --isomers-output "$tmp/workflow-isomers.xyz" \
+    --workdir "$tmp/work" \
+    >/dev/null
+
   "$bin" run \
     -i "$tmp/traj.xyz" \
     -o "$tmp/maple-isomers.xyz" \
