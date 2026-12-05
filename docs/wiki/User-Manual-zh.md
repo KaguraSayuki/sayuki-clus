@@ -34,16 +34,14 @@ input.xyz -> 候选结构 -> 帧任务 -> isomers.xyz -> cluster.xyz
 
 ### 1.2. 安装
 
-发布二进制包面向没有 Rust 的 Linux 服务器。仓库是私有的，GitHub 账号需要有读
-取权限：
+发布的二进制包不需要 Rust。在 Linux 服务器或 Mac 上：
 
 ```bash
-gh auth login
-gh repo clone KaguraSayuki/sayuki-clus
-cd sayuki-clus
-scripts/install-release.sh latest --prefix ~/.local --force
+curl -fsSL https://raw.githubusercontent.com/KaguraSayuki/sayuki-clus/main/scripts/install-release.sh | sh -s -- latest --prefix ~/.local --force
 sayukiclus --version
 ```
+
+安装脚本会按机器选包（Linux x86_64 或 arm64，或 macOS），用发布页的 `SHA256SUMS` 校验，装到 `~/.local/bin`，不需要管理员权限，最后跑一遍简短的自检。Windows 上从发布页下载 `sayukiclus-x86_64-pc-windows-msvc.zip` 并解压。Windows 版用于在自己电脑上处理文件，例如 `isostat` 及其 HTML 报告、`generate`，以及对从服务器拷回来的日志跑 `thermo`；调用计算程序的命令是给 Linux 集群用的。
 
 开发者可从源码构建：
 

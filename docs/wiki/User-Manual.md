@@ -41,16 +41,14 @@ project -> check -> plan -> run/submit -> collect -> retry if needed -> final
 
 ### 1.2. Installation
 
-Release binaries are intended for Linux servers that do not have Rust. The
-repository is private, so your GitHub account needs read access to it:
+Release binaries need no Rust. On a Linux server or a Mac:
 
 ```bash
-gh auth login
-gh repo clone KaguraSayuki/sayuki-clus
-cd sayuki-clus
-scripts/install-release.sh latest --prefix ~/.local --force
+curl -fsSL https://raw.githubusercontent.com/KaguraSayuki/sayuki-clus/main/scripts/install-release.sh | sh -s -- latest --prefix ~/.local --force
 sayukiclus --version
 ```
+
+The installer picks the build for the machine (Linux x86_64 or arm64, or macOS), checks it against the release's `SHA256SUMS`, installs it into `~/.local/bin` without administrator rights, and runs a short self-test. On Windows, download `sayukiclus-x86_64-pc-windows-msvc.zip` from the release page and unpack it. The Windows build is for working with files on your own PC, such as `isostat` and its HTML report, `generate`, and `thermo` on logs copied from the server; commands that run calculation programs are meant for the Linux cluster.
 
 Developers can build from source:
 
