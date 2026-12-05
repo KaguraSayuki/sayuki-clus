@@ -148,11 +148,13 @@ xTB、ORCA 和 Gaussian 的帧需要程序自己说明作业已经结束，优�
 | 程序 | 帧完成需要的行 |
 | --- | --- |
 | xTB | `GEOMETRY OPTIMIZATION CONVERGED` |
-| ORCA | `ORCA TERMINATED NORMALLY`，且最后一次 SCF 收敛；优化还需要 `THE OPTIMIZATION HAS CONVERGED` 和 `orca.xyz` |
+| ORCA | `ORCA TERMINATED NORMALLY`，且最后一次 SCF 没有失败；优化还需要 `THE OPTIMIZATION HAS CONVERGED` 和 `orca.xyz` |
 | Gaussian | 最后一个作业步开始之后的 `Normal termination of Gaussian`；优化还需要 `Stationary point found` |
 
+这些行已经用 xTB 6.7.1、ORCA 6.1.1 和 Gaussian 16 A.03、B.01、C.01 的日志核对过。
+
 - 日志中途断了：通常是 walltime 或节点结束了作业。用 `sayukiclus log <stage> <frame>` 查看，调大 `[resources]` 的 `walltime`，再 `retry`。
-- 优化步数用完：用 `sayukiclus retry <stage> --from-last-geometry` 接着算。
+- 优化步数用完：用 `sayukiclus retry <stage> --from-last-geometry` 接着算。ORCA 不会打印说明这件事的行，原因显示为 `ORCA optimization ended without converging`。
 - 作业确实收敛了，但你的程序版本对这些行的措辞不同：把 `run.log` 里对应的行发给维护者。不要为了通过检查去改日志。
 
 `collect` 和 `--resume` 也做同样的检查，所以早先版本的 SayukiClus 接受过的帧会被重新检查。

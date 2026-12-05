@@ -273,8 +273,8 @@ pub(crate) fn backend_log_failure(
 
 // The furthest geometry a failed job reached, for continuing it. Only programs that
 // record their progress can answer: Gaussian's log holds every orientation, ORCA
-// rewrites its result XYZ after each optimization cycle, and xTB writes `xtblast.xyz`
-// when an optimization stops early.
+// rewrites its result XYZ after each optimization cycle, and xTB leaves it in
+// `xtbopt.xyz` (6.7.1) or `xtblast.xyz` (some other versions).
 pub(crate) fn backend_last_geometry(
     options: &RunOptions,
     frame_dir: &Path,
@@ -286,7 +286,10 @@ pub(crate) fn backend_last_geometry(
         RunBackend::Orca => last_frame_in(&frame_dir.join(&options.result_xyz), input_frame),
         RunBackend::Xtb => xtb::LAST_GEOMETRY_FILES
             .iter()
-            .find_map(|name| last_frame_in(&frame_dir.join(name), input_frame)),
+            .map(|name| frame_dir.join(name))
+            .filter_map(|path| Some((fs::metadata(&path).ok()?.modified().ok()?, path)))
+            .max_by_key(|(modified, _)| *modified)
+            .and_then(|(_, path)| last_frame_in(&path, input_frame)),
         _ => None,
     }
 }
@@ -1325,10 +1328,11 @@ mod tests {
         assert!(err.to_string().contains("--orca-pal"));
     }
 
-    // `retry --from-last-geometry` for xTB: the structure an optimization stopped at
-    // is in xtblast.xyz, which wins over an xtbopt.xyz left by an earlier attempt.
+    // `retry --from-last-geometry` for xTB: xTB 6.7.1 leaves the structure an
+    // optimization stopped at in xtbopt.xyz, other versions in xtblast.xyz. The newer
+    // file wins, so one left by an earlier attempt is never picked over this one.
     #[test]
-    fn xtb_last_geometry_prefers_xtblast() {
+    fn xtb_last_geometry_takes_the_newest_file() {
         let dir = std::env::temp_dir().join(format!("sayuki-xtb-last-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -1338,10 +1342,25 @@ mod tests {
         };
         let input = one_atom_frame();
         assert!(backend_last_geometry(&options, &dir, "", &input).is_none());
+        let at = |path: &Path, seconds: u64| {
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        };
         fs::write(dir.join("xtbopt.xyz"), "1\n\nH 0 0 1\n").unwrap();
+        at(&dir.join("xtbopt.xyz"), 2_000);
         let last = backend_last_geometry(&options, &dir, "", &input).unwrap();
         assert_eq!(last.atoms[0].z, 1.0);
+        // A stale xtblast.xyz from an earlier attempt loses to the newer xtbopt.xyz.
         fs::write(dir.join("xtblast.xyz"), "1\n\nH 0 0 2\n").unwrap();
+        at(&dir.join("xtblast.xyz"), 1_000);
+        let last = backend_last_geometry(&options, &dir, "", &input).unwrap();
+        assert_eq!(last.atoms[0].z, 1.0);
+        at(&dir.join("xtblast.xyz"), 3_000);
         let last = backend_last_geometry(&options, &dir, "", &input).unwrap();
         assert_eq!(last.atoms[0].z, 2.0);
         let _ = fs::remove_dir_all(&dir);

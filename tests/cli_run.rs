@@ -1527,7 +1527,8 @@ fn run_one_frame(dir: &Path, backend_args: &[&str], extra: &[&str]) -> std::proc
 #[test]
 fn cli_run_xtb_holds_an_optimization_that_ran_out_of_cycles() {
     let dir = temp_dir("cli-run-xtb-unconverged");
-    let out_of_cycles = "sh -c 'cp input.xyz xtbopt.xyz && cp input.xyz xtblast.xyz && echo \"*** FAILED TO CONVERGE GEOMETRY OPTIMIZATION IN 3 ITERATIONS ***\" && echo TOTAL ENERGY -2.0'";
+    // xTB 6.7.1 prints this and keeps the last geometry in xtbopt.xyz.
+    let out_of_cycles = "sh -c 'cp input.xyz xtbopt.xyz && echo \"   *** FAILED TO CONVERGE GEOMETRY OPTIMIZATION IN 1000 CYCLES ***\" && echo TOTAL ENERGY -2.0 && echo \"normal termination of xtb\"'";
     let output = run_one_frame(&dir, &["--backend", "xtb", "--xtb-bin", out_of_cycles], &[]);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1550,7 +1551,9 @@ fn cli_run_xtb_holds_an_optimization_that_ran_out_of_cycles() {
 #[test]
 fn cli_run_orca_holds_an_optimization_without_its_converged_banner() {
     let dir = temp_dir("cli-run-orca-unconverged");
-    let out_of_cycles = "sh -c 'sed \"s/^/|  1> /\" orca.inp && cp input.xyz orca.xyz && echo \"The optimization did not converge but reached the maximum number of optimization cycles.\" && echo FINAL SINGLE POINT ENERGY -3.0 && echo \"****ORCA TERMINATED NORMALLY****\"'";
+    // ORCA 6.1.1 out of cycles: the optimizer banner, a normal termination, and no
+    // line saying the optimization converged or stopped.
+    let out_of_cycles = "sh -c 'sed \"s/^/|  1> /\" orca.inp && echo \"* Geometry Optimization Run *\" && cp input.xyz orca.xyz && echo FINAL SINGLE POINT ENERGY -3.0 && echo \"****ORCA TERMINATED NORMALLY****\"'";
     let output = run_one_frame(
         &dir,
         &["--backend", "orca", "--orca-bin", out_of_cycles],
@@ -1559,7 +1562,7 @@ fn cli_run_orca_holds_an_optimization_without_its_converged_banner() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("ORCA optimization did not converge"),
+        stderr.contains("ORCA optimization ended without converging"),
         "{stderr}"
     );
     assert!(!dir.join("isomers.xyz").exists());

@@ -32,7 +32,7 @@ sayukiclus plan <stage>
 SayukiClus 写入 `input.xyz`，运行 `xtb input.xyz --opt ...`，收集
 `xtbopt.xyz`，解析 `TOTAL ENERGY`。
 
-只有 xTB 打印了 `GEOMETRY OPTIMIZATION CONVERGED`，帧才算完成。优化步数用完时 xTB 照样正常退出并留下 `xtbopt.xyz`；SayukiClus 会扣下这个帧，`retry --from-last-geometry` 从 `xtblast.xyz` 接着算。
+只有 xTB 打印了 `GEOMETRY OPTIMIZATION CONVERGED`，帧才算完成。优化步数用完时 xTB 照样正常退出并留下 `xtbopt.xyz`；SayukiClus 会扣下这个帧，`retry --from-last-geometry` 从 xTB 最后写出的结构接着算（xTB 6.7.1 写在 `xtbopt.xyz`）。
 
 用户常用控制：
 
@@ -130,7 +130,7 @@ SayukiClus 写入 `orca.inp`，运行 `orca orca.inp`，收集 `orca.xyz`，解�
 `FINAL SINGLE POINT ENERGY`。单点任务可能不产生 `orca.xyz`；这种情况下
 SayukiClus 会用输入几何配合解析出的能量写结果。
 
-只有 ORCA 打印了 `ORCA TERMINATED NORMALLY` 且最后一次 SCF 收敛，帧才算完成。优化还要求有 `THE OPTIMIZATION HAS CONVERGED` 和 `orca.xyz`，并且从不回退到输入几何。优化达到步数上限时 ORCA 仍会正常结束；SayukiClus 会扣下这个帧。
+只有 ORCA 打印了 `ORCA TERMINATED NORMALLY` 且最后一次 SCF 没有失败，帧才算完成。优化还要求有 `THE OPTIMIZATION HAS CONVERGED` 和 `orca.xyz`，并且从不回退到输入几何。优化达到步数上限时 ORCA 仍会正常结束，也不打印说明这件事的行；SayukiClus 会以 `ORCA optimization ended without converging` 扣下这个帧，`retry --from-last-geometry` 从 `orca.xyz` 接着算。
 
 推荐生产模式：
 

@@ -41,7 +41,7 @@ Typical role: cheap preoptimization and semiempirical cleanup.
 SayukiClus writes `input.xyz`, runs `xtb input.xyz --opt ...`, collects
 `xtbopt.xyz`, and parses `TOTAL ENERGY`.
 
-A frame counts as finished only when xTB printed `GEOMETRY OPTIMIZATION CONVERGED`. An optimization that ran out of cycles still exits normally and leaves `xtbopt.xyz`; SayukiClus holds that frame, and `retry --from-last-geometry` continues it from `xtblast.xyz`.
+A frame counts as finished only when xTB printed `GEOMETRY OPTIMIZATION CONVERGED`. An optimization that ran out of cycles still exits normally and leaves `xtbopt.xyz`; SayukiClus holds that frame, and `retry --from-last-geometry` continues it from the last geometry xTB wrote (`xtbopt.xyz` in xTB 6.7.1).
 
 User-facing controls:
 
@@ -153,7 +153,7 @@ parses `FINAL SINGLE POINT ENERGY`. Single-point jobs may legitimately produce
 no `orca.xyz`; SayukiClus then records the input geometry with the parsed
 energy.
 
-A frame counts as finished only when ORCA printed `ORCA TERMINATED NORMALLY` and its last SCF converged. An optimization also needs `THE OPTIMIZATION HAS CONVERGED` and `orca.xyz`, and never falls back to the input geometry. ORCA terminates normally after an optimization reaches its cycle limit; SayukiClus holds that frame.
+A frame counts as finished only when ORCA printed `ORCA TERMINATED NORMALLY` and its last SCF did not fail. An optimization also needs `THE OPTIMIZATION HAS CONVERGED` and `orca.xyz`, and never falls back to the input geometry. ORCA terminates normally after an optimization reaches its cycle limit and prints no line saying so; SayukiClus holds that frame as `ORCA optimization ended without converging`, and `retry --from-last-geometry` continues it from `orca.xyz`.
 
 Recommended production pattern:
 

@@ -71,13 +71,17 @@ const COMMON_FAILURES: &[KnownFailure] = &[
     },
 ];
 
-// Program output pads numbers into columns, which reads badly in a sentence, and
-// ORCA prefixes its messages with the source file that raised them.
+// Program output pads numbers into columns, which reads badly in a sentence. ORCA
+// prefixes its messages with the source file that raised them, xTB and ORCA frame
+// them in asterisks (`*** FAILED TO CONVERGE ... ***`), and Gaussian starts some with
+// `-- `. Only that framing is removed, never text inside the message.
 fn readable(line: &str) -> String {
     let message = match line.trim().strip_prefix("[file ") {
         Some(rest) => rest.split_once("]: ").map_or(line, |(_, message)| message),
         None => line,
     };
+    let message = message.trim().trim_matches('*').trim();
+    let message = message.strip_prefix("-- ").unwrap_or(message);
     message.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
