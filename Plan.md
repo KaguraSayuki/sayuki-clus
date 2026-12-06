@@ -1,6 +1,6 @@
 # SayukiClus Active Plan
 
-Updated: 2026-12-05.
+Updated: 2026-12-06.
 
 This file is the current decision source for active development. The 1.0 overhaul was adopted on 2026-12-05; its design and decisions D1–D13 are in `docs/v1-overhaul.zh.md`, and this file tracks its milestones. The completed alpha3 roadmap was archived to `docs/archive/roadmap-v0.4-alpha3.md`.
 
@@ -42,12 +42,12 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 - [ ] Collect real failure logs from the group's servers: an xTB optimization that did not converge, an ORCA optimization that hit its cycle limit, ORCA and Gaussian SCF failures, a Gaussian NStep limit, a minimum with an imaginary frequency, a broken metal–ligand bond, and an open-shell job with spin contamination. Collect sanitized excerpts of the marker lines, not whole logs, and never push them to this repository.
   - [x] Received: xTB converged, out of cycles, and SCC failure; ORCA converged, out of cycles, SCF failure, and walltime; Gaussian converged, NStep limit, SCF failure, walltime, and Opt Freq.
   - [ ] Still needed: a minimum with an imaginary frequency, a broken metal–ligand bond, and an open-shell job with spin contamination.
-- [ ] Fix 0.4: xTB and ORCA optimizations need the program's own convergence marker to count as done, and an ORCA optimization without a result geometry fails instead of falling back to the input geometry. Today xTB is judged only by exit status and `xtbopt.xyz`, and ORCA only by the absence of "ORCA finished by error". Release this as a 0.4 fix.
+  - [x] ORCA's `NOT FULLY CONVERGED` is not an SCF result. ORCA 6.1.1's programs and the 6.0 and 6.1 manuals have no nearly converged SCF; the text comes from coupled cluster and from ORCA's abort for an unconverged wavefunction, which a real DLPNO-CCSD(T) run reproduced, nearly converged or not. alpha.6 held those frames but called them SCF failures; fixed on `orca-mdci-diagnosis` for alpha.7.
+- [x] Fix 0.4: xTB and ORCA optimizations need the program's own convergence marker to count as done, and an ORCA optimization without a result geometry fails instead of falling back to the input geometry. Today xTB is judged only by exit status and `xtbopt.xyz`, and ORCA only by the absence of "ORCA finished by error". Release this as a 0.4 fix.
   - [x] Implemented on `fix-convergence-gate` for xTB, ORCA, and Gaussian, with collect and resume rechecks, xTB `retry --from-last-geometry`, docs, and draft notes `docs/releases/v0.4.0-alpha.6.md`.
   - [x] Verify every marker line against the real log excerpts, adjust, and add trimmed fixtures. Checked against xTB 6.7.1, ORCA 6.1.1, and Gaussian 16 A.03/B.01/C.01. Five assumptions were wrong and are fixed: xTB 6.7.1 writes no `xtblast.xyz`; xTB prints the cause of a fatal error inside a fenced block, not on the line before `abnormal termination`; ORCA 6.1.1 wraps its out-of-cycles message over two lines, so a one-line match missed it; `ExtOpt` is not an optimization keyword; Gaussian prints `Berny optimization.` in the Freq step too.
-  - [ ] Still unseen in a real log: ORCA's `NOT FULLY CONVERGED`.
-  - [x] Release packages for Linux x86_64 and arm64 (static), macOS (Apple silicon and Intel, one archive each), and Windows x86_64 and arm64, with `SHA256SUMS` checked by the installer, on `cross-platform-release`. Built on real runners: Linux and macOS passed; the Windows smoke stopped at the runner's `RUNNER~1` temporary path and is fixed, awaiting a rerun.
-  - [ ] Merge into `release/0.4`, confirm on the target server, and release v0.4.0-alpha.6.
+  - [x] Release packages for Linux x86_64 and arm64 (static), macOS (Apple silicon and Intel, one archive each), and Windows x86_64 and arm64, with `SHA256SUMS` checked by the installer, on `cross-platform-release`. All six were built and smoke-tested on real runners, the Intel Mac build under Rosetta.
+  - [x] Merge into `release/0.4`, confirm on the target server, and release v0.4.0-alpha.6. The target server passed a copied 9-frame project with xTB and ORCA failures and `--resume`; a test server with Slurm ran CREST → Gaussian → ORCA → thermo through `submit` and `collect`. Released on 2026-12-06 from `main`. Two fixes came out of the release itself: `install-release.sh latest` now finds prereleases, so the one-line install works, and two loops were rewritten for the clippy in Rust 1.100, which CI runs.
 - [x] Write the usability test protocol: `docs/usability-test.zh.md`.
 - [ ] Run the usability baseline on 0.4 with three group members who did not take part in development (tasks T1–T6), and record where they get stuck.
 
@@ -104,9 +104,9 @@ Goal: publish `v0.4.0-alpha.5` from `main`.
 - [x] Bump package and version references, and add `docs/releases/v0.4.0-alpha.5.md`.
 - [x] Target-server confirmation skipped: the target server is down, and the user chose to release without it. The release notes say so.
 - [x] Merge `dev` into `main` and tag `v0.4.0-alpha.5`; the prerelease was published on 2026-10-31.
-- [ ] Check the published archive with the installer.
+- [x] Check the published archive with the installer. Not done for alpha.5; done for alpha.6, through both `gh` and plain curl, with the checksum verified.
 
-Going public is separate work: the docs and installer still describe a private repository, and `install-release.sh` defaults to `latest`, which GitHub does not resolve while every release is a prerelease. Decision D8 schedules it for the 1.0 betas.
+Going public is separate work: some docs still describe a private repository. Decision D8 schedules it for the 1.0 betas.
 
 ## Completed Phase U10: Guided Menu
 
