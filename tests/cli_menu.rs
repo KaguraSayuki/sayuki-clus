@@ -77,11 +77,15 @@ echo ' Normal termination of Gaussian'
 "#;
 
 // One saddle point among the collected frames, with a Gaussian-style frequency table.
+// Frame 2 is a saddle point. Frame 1 is a minimum whose "Low frequencies ---" line,
+// which also lists rotations and translations, holds a negative value, as many real
+// minima do: it must not be counted.
 const GAUSSIAN_WITH_A_SADDLE_POINT: &str = r#"#!/bin/sh
 cat >/dev/null
 first=1595.00
 case "$PWD" in *frame_000002) first=-120.00;; esac
 echo ' SCF Done:  E(RPBE1PBE) =  -76.200000     A.U. after   10 cycles'
+echo ' Low frequencies ---  -45.7600   -0.0011    0.0009    0.0012   12.3000   20.1000'
 echo ' Harmonic frequencies (cm**-1)'
 echo " Frequencies --  $first   3657.00   3756.00"
 echo ' Normal termination of Gaussian'
@@ -708,6 +712,34 @@ fn a_saddle_point_is_pointed_out_when_its_stage_is_collected() {
         text.contains("Warning: frame(s) 2 have imaginary frequencies"),
         "{text}"
     );
+    assert!(
+        text.contains("Frequencies: read 2 frame(s) from the \"Frequencies --\" table"),
+        "{text}"
+    );
+    assert!(
+        text.contains("frame 2 has 1 imaginary, lowest -120.0 cm^-1."),
+        "{text}"
+    );
+    assert!(!text.contains("frame 1 has"), "{text}");
+}
+
+#[test]
+fn collecting_minima_says_that_none_has_an_imaginary_frequency() {
+    let lab = Lab::new("menu-minima");
+    lab.program("sbatch", SBATCH_RUNNING_THE_JOB);
+    lab.program("crest", CREST_WRITING_TWO_CONFORMERS);
+    lab.program(
+        "g16",
+        &GAUSSIAN_WITH_A_SADDLE_POINT.replace("first=-120.00", "first=88.00"),
+    );
+    fs::write(lab.work.join("water.gjf"), WATER_GJF).unwrap();
+    let answers = format!("{}1\n1\n1\n0\n", NEW_PROJECT_WITH_DEFAULTS);
+    let text = stdout(&lab.menu(&lab.work, &answers));
+    assert!(
+        text.contains("read 2 frame(s)") && text.contains("none has an imaginary frequency"),
+        "{text}"
+    );
+    assert!(!text.contains("have imaginary frequencies"), "{text}");
 }
 
 #[test]

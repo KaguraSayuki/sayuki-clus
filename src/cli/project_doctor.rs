@@ -1194,6 +1194,15 @@ fn check_run_stage_programs(
         let fix = format!("submit this stage from a machine that has {}", submit);
         check_project_stage_program(stage, &fix, submit, None, false, checks);
     }
+    if queued {
+        check_job_limits_set(
+            stage,
+            options.scheduler_mem.as_deref(),
+            options.scheduler_time.as_deref(),
+            "[resources]",
+            checks,
+        );
+    }
     if scheduler == RunScheduler::Slurm {
         check_slurm_stage_limits(
             stage,
@@ -1265,15 +1274,21 @@ fn check_sample_stage_programs(
         let fix = format!("submit this stage from a machine that has {}", submit);
         check_project_stage_program(stage, &fix, submit, None, false, checks);
     }
+    let (memory, time) = config
+        .sample_job_limits(options.engine)
+        .unwrap_or((None, None));
+    if scheduler != RunScheduler::Local {
+        let section = match options.engine {
+            SampleEngine::Crest => "[resources.crest]",
+            SampleEngine::AseMd => "[resources.ase]",
+        };
+        check_job_limits_set(stage, memory.as_deref(), time.as_deref(), section, checks);
+    }
     if scheduler == RunScheduler::Slurm {
         let queue = config
             .get_string_value("scheduler", &["queue", "partition"])
             .ok()
             .flatten();
-        let memory = config
-            .sample_job_limits(options.engine)
-            .ok()
-            .and_then(|(memory, _)| memory);
         check_slurm_stage_limits(
             stage,
             &SlurmRequest {
@@ -1285,6 +1300,45 @@ fn check_sample_stage_programs(
             checks,
         );
     }
+}
+
+// A queued stage with no memory or time limit is submitted without that line, so
+// the queue's own default applies, which `check` cannot see and which is often
+// small. Nothing else shows that an agreed limit never reached the job script: in
+// the first agent usability round the CREST template set only cores_per_job, and
+// one model approved 8G and two hours that its scripts never asked for. A warning,
+// not a failure, because some sites set sensible defaults per partition.
+fn check_job_limits_set(
+    stage: &ProjectStage,
+    memory: Option<&str>,
+    time: Option<&str>,
+    section: &str,
+    checks: &mut Vec<DoctorCheck>,
+) {
+    let missing = [(memory, "memory_per_job"), (time, "walltime")]
+        .into_iter()
+        .filter(|(value, _)| value.is_none_or(|value| value.trim().is_empty()))
+        .map(|(_, key)| key)
+        .collect::<Vec<_>>();
+    if missing.is_empty() {
+        return;
+    }
+    checks.push(doctor_check(
+        CheckStatus::Warn,
+        stage_check_name(stage),
+        format!(
+            "the job script sets no {} limit, so the queue's default applies; set {} in {}",
+            if missing.len() == 2 {
+                "memory or time"
+            } else if missing[0] == "walltime" {
+                "time"
+            } else {
+                "memory"
+            },
+            missing.join(" and "),
+            section
+        ),
+    ));
 }
 
 // What one submitted job asks of Slurm. A pool job is compared per worker, because

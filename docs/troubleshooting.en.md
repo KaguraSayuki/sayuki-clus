@@ -28,7 +28,7 @@ Values such as paths are the exception. If a config saved as ANSI has Chinese in
 
 ## Before A Large Job
 
-On Slurm, `sayukiclus check` compares each stage with `sinfo`: a partition that does not exist, more CPUs than a node has, or more memory than a node has fails the check. Template values describe another cluster, so set `[scheduler].queue` and `[resources]` first.
+On Slurm, `sayukiclus check` compares each stage with `sinfo`: a partition that does not exist, more CPUs than a node has, or more memory than a node has fails the check. Template values describe another cluster, so set `[scheduler].queue` and `[resources]` first. A queued stage with no `memory_per_job` or `walltime` gets a warning, on Slurm or PBS: its job script has no memory or time line, so the queue's default applies.
 
 Run:
 
@@ -171,6 +171,8 @@ These lines were checked against logs from xTB 6.7.1, ORCA 6.1.1, and Gaussian 1
 ## Imaginary Frequencies
 
 A frame with an imaginary frequency is a saddle point, not a minimum, and its `G` is unreliable. It still gets a `G` and still sorts, so SayukiClus warns instead of dropping it: when you `collect` the stage that ran the frequencies, in `thermo`, in the `isostat` summary, and on the menu's finished page. Reoptimize such frames unless you want a transition state.
+
+`collect` also prints one `Frequencies:` line for a Gaussian or ORCA stage that ran frequencies, naming how many frames it read and, for each frame with an imaginary mode, how many and the lowest value; when none has one it says so. The count comes from the frequency table, Gaussian's `Frequencies --` lines or ORCA's `VIBRATIONAL FREQUENCIES` block, with no threshold. Gaussian's `Low frequencies ---` line is not a count: it also lists the six rotations and translations, which are often slightly negative in a true minimum.
 
 ## CREST Takes Too Long
 
