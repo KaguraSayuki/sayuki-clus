@@ -1,10 +1,17 @@
 # SayukiClus Active Plan
 
-Updated: 2026-10-31.
+Updated 2026-12-06.
 
-This file is the current decision source for active development after
-`v0.4.0-alpha.4`, with `v0.4.0-alpha.5` in preparation. The completed alpha3
-roadmap was archived to `docs/archive/roadmap-v0.4-alpha3.md`.
+The CLI roadmap below records development after `v0.4.0-alpha.4` through the
+alpha.5 release preparation. The completed alpha3 roadmap is archived in
+`docs/archive/roadmap-v0.4-alpha3.md`.
+
+## Proposed Agent Skill
+
+Design a distributable skill against the published `v0.4.0-alpha.7` CLI.
+The user chooses the environment, resource limits, scientific method, and which
+stages the agent may execute. The proposal covers project setup, inspection,
+recovery, and behavioral acceptance tests. [Skill design (中文)](docs/agent-skill-plan.zh.md)
 
 ## Current Goal
 
