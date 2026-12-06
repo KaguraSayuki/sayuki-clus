@@ -4,6 +4,12 @@ Use this guide for common workflows. For the full teaching sequence, read the
 [SayukiClus Manual](manual.en.md). For exact options, use the
 [CLI Reference](cli-reference.en.md).
 
+## Use an agent
+
+Install the entire `skills/sayukiclus` folder from the source checkout in your agent's skills directory. For a release that includes `sayukiclus-skill.zip`, extract the ZIP directly into that directory. DeepSeek Harness (dsh) expects `~/.dsh/skills/sayukiclus/SKILL.md` with the accompanying `references/` folder.
+
+In dsh, start a message with `/sayukiclus`, followed by a space and your request. For example, “/sayukiclus Prepare a CREST screening project for ligand.xyz. Ask me where to run it and what resources and method to use. Stop after the preview.” You can also ask for a stage's status or authorize named stages and a frame limit. Install or select the CLI and calculation programs on the machine you choose for the calculation.
+
 ## The Menu Covers These Workflows
 
 You can follow these workflows without the commands: upload a molecule file and a job script to a folder, type `sayukiclus`, and follow the prompts. See [section 1.3 of the manual](manual.en.md).
