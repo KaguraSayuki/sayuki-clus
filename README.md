@@ -16,9 +16,9 @@ installation directory.
 
 ## Status
 
-Latest prerelease: `v0.4.0-alpha.5`.
+Latest prerelease: `v0.4.0-alpha.6`.
 
-This alpha adds the guided menu, corrects `isostat` duplicate detection and populations, and carries the fixes found by running the full route on a real Slurm server. See the [release notes](docs/releases/v0.4.0-alpha.5.md) for changes that can alter results.
+This alpha counts an xTB, ORCA, or Gaussian structure as finished only when the program says it finished and, for an optimization, that it converged, so an optimization that ran out of cycles no longer passes its structure on. It also adds builds for arm64 Linux, macOS, and Windows. See the [release notes](docs/releases/v0.4.0-alpha.6.md) for changes that can alter results.
 
 ## Quick Start
 

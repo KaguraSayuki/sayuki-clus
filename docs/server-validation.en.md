@@ -18,9 +18,9 @@ available.
 
 ## Acceptance Status
 
-- [x] `v0.4.0-alpha.5` prerelease is the next release target; the latest
-  no-dependency server-validation smoke used a static build of current `dev`
-  under `~/Work`.
+- [x] `v0.4.0-alpha.6` prerelease is the next release target; its release
+  build was accepted on the target server against real xTB, ORCA, and Gaussian
+  logs and a copied scheduler project.
 - [x] Linux `x86_64-unknown-linux-musl` archive is generated and uploaded.
 - [x] Installer and release smoke scripts ship with the archive.
 - [x] A no-dependency server validation smoke entry point exists:
@@ -137,14 +137,14 @@ The server does not need `cargo` or `rustc`. Private repositories require
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.5 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.6 --prefix ~/.local --force
 ~/.local/bin/sayukiclus --version
 ```
 
 Manual download:
 
 ```bash
-gh release download v0.4.0-alpha.5 \
+gh release download v0.4.0-alpha.6 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz
