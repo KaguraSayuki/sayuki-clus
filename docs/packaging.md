@@ -36,8 +36,8 @@ Recommended release flow:
 ```bash
 git switch main
 git merge --ff-only dev
-git tag v0.4.0-alpha.6
-git push origin main v0.4.0-alpha.6
+git tag v0.4.0-alpha.7
+git push origin main v0.4.0-alpha.7
 ```
 
 Pushing a `v*` tag runs the tests on x86_64 and arm64 Linux, builds each
@@ -46,7 +46,7 @@ smoke script it carries. Both Mac archives build on an Apple silicon runner,
 which runs the Intel build under Rosetta; without Rosetta that job fails rather
 than release an Intel build that never ran. The publish job writes
 `SHA256SUMS` and attaches everything to the GitHub release. Tags containing a
-hyphen, such as `v0.4.0-alpha.6`, are published as prereleases. If
+hyphen, such as `v0.4.0-alpha.7`, are published as prereleases. If
 `docs/releases/<tag>.md` exists, it is used as the release notes. Run the
 workflow by hand from the Actions tab to build and test the archives without
 publishing.
@@ -71,14 +71,14 @@ From a checkout instead:
 ```bash
 git clone https://github.com/KaguraSayuki/sayuki-clus.git
 cd sayuki-clus
-scripts/install-release.sh v0.4.0-alpha.6 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.7 --prefix ~/.local --force
 ```
 
 Manual download:
 
 ```bash
-curl -fLO https://github.com/KaguraSayuki/sayuki-clus/releases/download/v0.4.0-alpha.6/sayukiclus-x86_64-unknown-linux-musl.tar.gz
-curl -fLO https://github.com/KaguraSayuki/sayuki-clus/releases/download/v0.4.0-alpha.6/SHA256SUMS
+curl -fLO https://github.com/KaguraSayuki/sayuki-clus/releases/download/v0.4.0-alpha.7/sayukiclus-x86_64-unknown-linux-musl.tar.gz
+curl -fLO https://github.com/KaguraSayuki/sayuki-clus/releases/download/v0.4.0-alpha.7/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz
 install -m 0755 sayukiclus ~/.local/bin/sayukiclus
@@ -96,8 +96,8 @@ Prompt in that folder.
 ```bash
 scripts/install-release.sh --help
 scripts/install-release.sh latest
-scripts/install-release.sh v0.4.0-alpha.6 --prefix /opt/sayukiclus --force
-scripts/install-release.sh v0.4.0-alpha.6 --no-smoke
+scripts/install-release.sh v0.4.0-alpha.7 --prefix /opt/sayukiclus --force
+scripts/install-release.sh v0.4.0-alpha.7 --no-smoke
 GH_TOKEN=... scripts/install-release.sh latest --repo OWNER/PRIVATE-FORK
 ```
 

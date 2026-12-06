@@ -14,8 +14,8 @@ Slurm+xTB+Gaussian optfreq+ORCA single-point 生产 smoke。官方 g-xTB v2.0.1 
 
 ## 验收状态
 
-- [x] `v0.4.0-alpha.6` prerelease 是下一个 release 目标；它的 release 构建已在目标服务器上
-  用真实的 xTB、ORCA、Gaussian 日志和一个复制过的调度器工程验收。
+- [x] `v0.4.0-alpha.7` prerelease 是下一个 release 目标；它的修复已在一台带 Slurm 的测试服务器上
+  走完 CREST、Gaussian、ORCA、热化学和最终排序的整条路线，包括部分收集之后的重算。
 - [x] Linux `x86_64-unknown-linux-musl` archive 已生成并上传。
 - [x] installer 和 release smoke 脚本已随包发布。
 - [x] 已有无外部依赖的服务器验证入口：
@@ -177,14 +177,14 @@ ASE CPU-only smoke:
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.6 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.7 --prefix ~/.local --force
 ~/.local/bin/sayukiclus --version
 ```
 
 如果服务器只能手动下载：
 
 ```bash
-gh release download v0.4.0-alpha.6 \
+gh release download v0.4.0-alpha.7 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz

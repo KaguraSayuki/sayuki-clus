@@ -16,9 +16,9 @@ installation directory.
 
 ## Status
 
-Latest prerelease: `v0.4.0-alpha.6`.
+Latest prerelease: `v0.4.0-alpha.7`.
 
-This alpha counts an xTB, ORCA, or Gaussian structure as finished only when the program says it finished and, for an optimization, that it converged, so an optimization that ran out of cycles no longer passes its structure on. It also adds builds for arm64 Linux, macOS, and Windows. See the [release notes](docs/releases/v0.4.0-alpha.6.md) for changes that can alter results.
+This alpha fixes two bugs that changed results without saying so: in the standard route `thermo` could give a conformer the free energy of another one, and after a partial `collect` and a `retry` the next stage could start without the retried structures. A project whose thermochemistry stage ran on alpha.6 should run it again. See the [release notes](docs/releases/v0.4.0-alpha.7.md).
 
 ## Quick Start
 
