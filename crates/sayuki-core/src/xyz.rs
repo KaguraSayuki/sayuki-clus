@@ -1,10 +1,6 @@
-use crate::safe_write::atomic_write;
-use crate::text_file::decode_user_text;
 use crate::{Result, SayukiError};
 use regex::Regex;
 use std::collections::HashMap;
-use std::fs;
-use std::path::Path;
 
 pub const FLOAT_PATTERN: &str = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][-+]?\d+)?";
 // SayukiClus operates on molecular and cluster geometries, not unbounded
@@ -517,26 +513,22 @@ pub fn parse_comment_in_unit(
     })
 }
 
-pub fn read_xyz(path: impl AsRef<Path>, energy_keys: Option<&[String]>) -> Result<Vec<Frame>> {
-    read_xyz_in_unit(path, energy_keys, EnergyUnit::Hartree)
+/// Parse a multi-frame XYZ text. `source` names the text in error messages,
+/// normally the path it was read from, so messages keep the `path:line:` form
+/// they had when this function read the file itself. The engine's `read_xyz`
+/// does the reading; core never opens files (docs/v1-overhaul.zh.md, 10.1).
+pub fn parse_xyz(text: &str, source: &str, energy_keys: Option<&[String]>) -> Result<Vec<Frame>> {
+    parse_xyz_in_unit(text, source, energy_keys, EnergyUnit::Hartree)
 }
 
-/// Read a multi-frame XYZ whose unlabeled energies are in `default_unit`. See
+/// Parse a multi-frame XYZ whose unlabeled energies are in `default_unit`. See
 /// `parse_comment_in_unit` for how units are resolved.
-pub fn read_xyz_in_unit(
-    path: impl AsRef<Path>,
+pub fn parse_xyz_in_unit(
+    text: &str,
+    source: &str,
     energy_keys: Option<&[String]>,
     default_unit: EnergyUnit,
 ) -> Result<Vec<Frame>> {
-    let path = path.as_ref();
-    let bytes = fs::read(path).map_err(|err| {
-        if err.kind() == std::io::ErrorKind::NotFound {
-            SayukiError::new(format!("XYZ file not found: {}", path.display()))
-        } else {
-            SayukiError::new(format!("failed to read {}: {}", path.display(), err))
-        }
-    })?;
-    let text = decode_user_text(&bytes).text;
     let lines: Vec<&str> = text.lines().collect();
     let mut frames = Vec::new();
     let mut line_no = 0usize;
@@ -553,17 +545,13 @@ pub fn read_xyz_in_unit(
             .split_whitespace()
             .next()
             .ok_or_else(|| {
-                SayukiError::new(format!(
-                    "{}:{}: expected atom count",
-                    path.display(),
-                    line_no + 1
-                ))
+                SayukiError::new(format!("{}:{}: expected atom count", source, line_no + 1))
             })?
             .parse::<isize>()
             .map_err(|_| {
                 SayukiError::new(format!(
                     "{}:{}: expected atom count, got {:?}",
-                    path.display(),
+                    source,
                     line_no + 1,
                     count_line
                 ))
@@ -571,7 +559,7 @@ pub fn read_xyz_in_unit(
         if atom_count < 0 {
             return Err(SayukiError::new(format!(
                 "{}:{}: atom count cannot be negative",
-                path.display(),
+                source,
                 line_no + 1
             )));
         }
@@ -581,7 +569,7 @@ pub fn read_xyz_in_unit(
         if comment_line_no >= lines.len() {
             return Err(SayukiError::new(format!(
                 "{}:{}: missing XYZ comment line",
-                path.display(),
+                source,
                 line_no + 1
             )));
         }
@@ -591,7 +579,7 @@ pub fn read_xyz_in_unit(
         if atom_count > MAX_XYZ_ATOMS_PER_FRAME {
             return Err(SayukiError::new(format!(
                 "{}:{}: atom count {} exceeds supported per-frame limit {}",
-                path.display(),
+                source,
                 line_no + 1,
                 atom_count,
                 MAX_XYZ_ATOMS_PER_FRAME
@@ -601,7 +589,7 @@ pub fn read_xyz_in_unit(
         if atom_count > remaining_lines {
             return Err(SayukiError::new(format!(
                 "{}:{}: frame ended before {} atoms were read",
-                path.display(),
+                source,
                 line_no + 1,
                 atom_count
             )));
@@ -612,7 +600,7 @@ pub fn read_xyz_in_unit(
             if atom_line_no >= lines.len() {
                 return Err(SayukiError::new(format!(
                     "{}:{}: frame ended before {} atoms were read",
-                    path.display(),
+                    source,
                     line_no + 1,
                     atom_count
                 )));
@@ -621,7 +609,7 @@ pub fn read_xyz_in_unit(
             if parts.len() < 4 {
                 return Err(SayukiError::new(format!(
                     "{}:{}: atom line needs symbol x y z",
-                    path.display(),
+                    source,
                     atom_line_no + 1
                 )));
             }
@@ -630,21 +618,21 @@ pub fn read_xyz_in_unit(
                 x: parse_float(parts[1]).map_err(|_| {
                     SayukiError::new(format!(
                         "{}:{}: invalid atom coordinate",
-                        path.display(),
+                        source,
                         atom_line_no + 1
                     ))
                 })?,
                 y: parse_float(parts[2]).map_err(|_| {
                     SayukiError::new(format!(
                         "{}:{}: invalid atom coordinate",
-                        path.display(),
+                        source,
                         atom_line_no + 1
                     ))
                 })?,
                 z: parse_float(parts[3]).map_err(|_| {
                     SayukiError::new(format!(
                         "{}:{}: invalid atom coordinate",
-                        path.display(),
+                        source,
                         atom_line_no + 1
                     ))
                 })?,
@@ -671,7 +659,7 @@ pub fn read_xyz_in_unit(
     if frames.is_empty() {
         return Err(SayukiError::new(format!(
             "XYZ file contains no frames: {}",
-            path.display()
+            source
         )));
     }
     Ok(frames)
@@ -701,49 +689,21 @@ pub fn xyz_frame_text(frame: &Frame, comment: Option<&str>) -> String {
     out
 }
 
-pub fn write_xyz(path: impl AsRef<Path>, frames: &[(Frame, Option<String>)]) -> Result<()> {
-    let path = path.as_ref();
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
+/// The text of a multi-frame XYZ file. `None` keeps a frame's own comment. Every
+/// coordinate must be finite: a NaN written here would only fail in the next
+/// program that reads the file.
+pub fn xyz_text(frames: &[(Frame, Option<String>)]) -> Result<String> {
     let mut out = String::new();
     for (frame, comment) in frames {
         validate_finite_coordinates(frame)?;
         out.push_str(&xyz_frame_text(frame, comment.as_deref()));
     }
-    atomic_write(path, out.as_bytes())?;
-    Ok(())
-}
-
-pub fn write_plain_xyz(path: impl AsRef<Path>, frames: &[Frame]) -> Result<()> {
-    let items = frames
-        .iter()
-        .cloned()
-        .map(|frame| (frame, None))
-        .collect::<Vec<_>>();
-    write_xyz(path, &items)
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn temp_path(name: &str) -> std::path::PathBuf {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        std::env::temp_dir().join(format!(
-            "sayuki-clus-{}-{}-{}",
-            std::process::id(),
-            stamp,
-            name
-        ))
-    }
-
     #[test]
     fn parses_comment_energy_variants() {
         let parsed = parse_comment("0 1 Energy = -40.125 a.u.", None).unwrap();
@@ -954,43 +914,35 @@ mod tests {
 
     #[test]
     fn reads_multiframe_xyz_with_blank_lines() {
-        let path = temp_path("multi.xyz");
-        fs::write(
-            &path,
+        let frames = parse_xyz(
             "\n2\n0 1 E=-1.0\nH 0 0 0\nH 0 0 1\n\n1\nEnergy = -0.5 a.u.\nHe 0 0 0\n",
+            "multi.xyz",
+            None,
         )
         .unwrap();
-        let frames = read_xyz(&path, None).unwrap();
         assert_eq!(frames.len(), 2);
         assert_eq!(frames[0].atom_count(), 2);
         assert_eq!(frames[1].source_index, 2);
-        let _ = fs::remove_file(path);
     }
 
     #[test]
     fn rejects_bad_atom_count() {
-        let path = temp_path("bad.xyz");
-        fs::write(&path, "not-a-count\ncomment\n").unwrap();
-        let err = read_xyz(&path, None).unwrap_err();
-        assert!(err.to_string().contains("expected atom count"));
-        let _ = fs::remove_file(path);
+        let err = parse_xyz("not-a-count\ncomment\n", "bad.xyz", None).unwrap_err();
+        assert!(err.to_string().contains("bad.xyz:1: expected atom count"));
     }
 
     #[test]
     fn rejects_atom_counts_that_cannot_be_safely_allocated() {
-        let path = temp_path("oversized.xyz");
-        fs::write(&path, format!("{}\nframe\n", MAX_XYZ_ATOMS_PER_FRAME + 1)).unwrap();
-        let err = read_xyz(&path, None).unwrap_err();
+        let text = format!("{}\nframe\n", MAX_XYZ_ATOMS_PER_FRAME + 1);
+        let err = parse_xyz(&text, "oversized.xyz", None).unwrap_err();
         assert!(err
             .to_string()
             .contains("exceeds supported per-frame limit"));
 
-        fs::write(&path, "100\nframe\nH 0 0 0\n").unwrap();
-        let err = read_xyz(&path, None).unwrap_err();
+        let err = parse_xyz("100\nframe\nH 0 0 0\n", "oversized.xyz", None).unwrap_err();
         assert!(err
             .to_string()
             .contains("frame ended before 100 atoms were read"));
-        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -999,10 +951,7 @@ mod tests {
             assert!(parse_float(raw).is_err(), "{raw} should be rejected");
         }
 
-        let path = temp_path("non-finite.xyz");
-        fs::write(&path, "1\nframe\nH NaN 0 0\n").unwrap();
-        let err = read_xyz(&path, None).unwrap_err();
+        let err = parse_xyz("1\nframe\nH NaN 0 0\n", "non-finite.xyz", None).unwrap_err();
         assert!(err.to_string().contains("invalid atom coordinate"));
-        let _ = fs::remove_file(path);
     }
 }

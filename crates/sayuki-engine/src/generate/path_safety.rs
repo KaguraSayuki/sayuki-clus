@@ -1,4 +1,5 @@
-use crate::{Result, SayukiError};
+use crate::generate::GeneratorPath;
+use sayuki_core::{Result, SayukiError};
 use std::env;
 use std::ffi::OsString;
 use std::fs;
@@ -15,18 +16,6 @@ use std::os::unix::fs::MetadataExt;
 // Existing symlinks are rejected in every output's parent chain so directory
 // creation and same-directory atomic replacement cannot escape the requested
 // output tree through a pre-positioned link.
-#[derive(Clone, Copy)]
-pub(super) struct GeneratorPath<'a> {
-    role: &'static str,
-    path: &'a Path,
-}
-
-impl<'a> GeneratorPath<'a> {
-    pub(super) fn new(role: &'static str, path: &'a Path) -> Self {
-        Self { role, path }
-    }
-}
-
 #[derive(Clone, Debug)]
 struct PathIdentity {
     display: PathBuf,
@@ -107,8 +96,8 @@ pub(super) fn validate_generator_paths(
                 return Err(SayukiError::new(format!(
                     "{} path conflict: {} and {} resolve to the same path {}; choose distinct output/report/audit paths",
                     command,
-                    outputs[left].0.role,
-                    outputs[right].0.role,
+                    outputs[left].0.role(),
+                    outputs[right].0.role(),
                     outputs[left].1.display()
                 )));
             }
@@ -121,8 +110,8 @@ pub(super) fn validate_generator_paths(
                 return Err(SayukiError::new(format!(
                     "{} refuses to overwrite an input: {} and {} resolve to the same path {}",
                     command,
-                    output.role,
-                    input.role,
+                    output.role(),
+                    input.role(),
                     output_identity.display()
                 )));
             }
@@ -134,12 +123,12 @@ pub(super) fn validate_generator_paths(
 
 fn reject_output_symlinks(command: &str, outputs: &[GeneratorPath<'_>]) -> Result<()> {
     for output in outputs {
-        let display = absolute_path(output.path)?;
+        let display = absolute_path(output.path())?;
         if let Some(parent) = first_symlink_parent(&display)? {
             return Err(SayukiError::new(format!(
                 "{} refuses symlink parent for {} at {}: existing parent component {} is a symlink; choose a path whose parent directories are regular directories",
                 command,
-                output.role,
+                output.role(),
                 display.display(),
                 parent.display()
             )));
@@ -149,7 +138,7 @@ fn reject_output_symlinks(command: &str, outputs: &[GeneratorPath<'_>]) -> Resul
                 return Err(SayukiError::new(format!(
                     "{} refuses symlink output {} at {}; remove the link or choose a regular output path",
                     command,
-                    output.role,
+                    output.role(),
                     display.display()
                 )));
             }
@@ -167,7 +156,7 @@ fn path_identities<'a>(
     paths
         .iter()
         .copied()
-        .map(|path| Ok((path, PathIdentity::for_path(path.path)?)))
+        .map(|path| Ok((path, PathIdentity::for_path(path.path())?)))
         .collect()
 }
 

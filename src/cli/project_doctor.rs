@@ -1,19 +1,19 @@
 use crate::cli::parse::{parse_generate_stage_command, parse_workflow_source, WorkflowSource};
-use sayuki_core::coordinates::read_coordinate_frames;
-use sayuki_core::generate::{GenmerOptions, GentorOptions};
-use sayuki_core::isostat::IsostatOptions;
-use sayuki_core::text_file::read_user_text;
 use sayuki_core::Result;
 use sayuki_engine::config::SayukiConfig;
+use sayuki_engine::coordinates::read_coordinate_frames;
 use sayuki_engine::doctor::{
     check_stage_program, module_system_present, prelude_module_lines, CheckStatus, DoctorCheck,
 };
+use sayuki_engine::generate::{GenmerOptions, GentorOptions};
+use sayuki_engine::isostat::IsostatOptions;
 use sayuki_engine::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_engine::run::{
     effective_cpus_per_task, parse_run_scheduler, query_slurm_partitions, RunBackend, RunOptions,
     RunScheduler, SlurmPartition,
 };
 use sayuki_engine::sample::{SampleEngine, SampleOptions};
+use sayuki_engine::text_file::read_user_text;
 use sayuki_engine::thermo::{parse_thermo_engine, ThermoCombineOptions, ThermoOptions};
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};

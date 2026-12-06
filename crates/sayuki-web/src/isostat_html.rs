@@ -9,7 +9,7 @@
 //!
 //! Boundary: Rust computes, the page displays. Cluster membership, weights,
 //! thresholds, plateaus, and even the rigid motion behind each overlay are
-//! decided here or in the engine and embedded as data. The JavaScript may rotate
+//! decided by `sayuki-core` and embedded as data. The JavaScript may rotate
 //! a view, page a table, and format numbers. It must never compare structures,
 //! perceive bonds, or fit anything, because that would be a second algorithm
 //! whose answers could disagree with `cluster.xyz`.
@@ -18,9 +18,10 @@
 //! section with coordinates. Keep all numbers in that document so the page and
 //! the machine-readable output stay one source of truth.
 
-use super::export::{isostat_document, ExportPaths, Json, MemberAlignment};
-use super::{centroid, frame_points, normalized_symbol, topology_signature, IsostatResult};
-use super::{Cluster, SweepResult};
+use sayuki_core::isostat::{
+    centroid, frame_points, isostat_document, normalized_symbol, object, topology_bonds, Cluster,
+    ExportPaths, IsostatResult, Json, MemberAlignment, SweepResult,
+};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -36,7 +37,7 @@ const MAX_EMBEDDED_ATOMS: usize = 3_000_000;
 // an overlay can show; exact coordinates remain in the XYZ outputs.
 const COORDINATE_SCALE: f64 = 1000.0;
 const DATA_SLOT: &str = "__ISOSTAT_DATA__";
-const TEMPLATE: &str = include_str!("report_template.html");
+const TEMPLATE: &str = include_str!("isostat_report_template.html");
 
 // Largest members-per-cluster allowance that fits the atom budget, found by
 // bisection because the requested value is user input and can be enormous.
@@ -118,7 +119,7 @@ struct SymbolSets {
 }
 
 impl SymbolSets {
-    fn index_of(&mut self, frame: &crate::xyz::Frame) -> usize {
+    fn index_of(&mut self, frame: &sayuki_core::xyz::Frame) -> usize {
         let symbols = frame
             .atoms
             .iter()
@@ -148,7 +149,7 @@ fn cluster_viewer(
     let center = centroid(&rep_points);
     // Bonds come from the same perception the topology filter uses, so the
     // picture cannot show a bond graph the engine would not recognise.
-    let bonds = topology_signature(representative, result.topology_scale).bonds;
+    let bonds = topology_bonds(representative, result.topology_scale);
     let members = chosen
         .iter()
         .map(|&index| {
@@ -157,14 +158,14 @@ fn cluster_viewer(
             let moved = frame_points(member)
                 .into_iter()
                 .map(|point| alignment.overlay_point(point));
-            super::export::object(vec![
+            object(vec![
                 ("frame", member.source_index.into()),
                 ("symbol_set", symbols.index_of(member).into()),
                 ("xyz", coordinates_json(moved, center)),
             ])
         })
         .collect::<Vec<_>>();
-    super::export::object(vec![
+    object(vec![
         ("cluster", number.into()),
         ("symbol_set", symbols.index_of(representative).into()),
         (
@@ -214,7 +215,7 @@ fn viewer_json(
         .iter()
         .map(|cluster| cluster.count().saturating_sub(1))
         .sum::<usize>();
-    super::export::object(vec![
+    object(vec![
         ("coordinate_scale", (1.0 / COORDINATE_SCALE).into()),
         ("members_requested", requested.into()),
         ("member_quota", quota.into()),
@@ -247,22 +248,19 @@ pub fn isostat_html(
         "viewer",
         viewer_json(result, alignments, max_members, MAX_EMBEDDED_ATOMS),
     ));
-    let data = embeddable_json(&super::export::object(document).compact());
+    let data = embeddable_json(&object(document).compact());
     TEMPLATE.replacen(DATA_SLOT, &data, 1)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::isostat::{align_members, cluster_frames, IsostatOptions};
-    use crate::xyz::read_xyz;
+    use sayuki_core::isostat::{align_members, cluster_frames, IsostatOptions};
+    use sayuki_core::xyz::parse_xyz;
 
     fn sample_result() -> IsostatResult {
-        let frames = read_xyz(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/isomers.xyz"),
-            None,
-        )
-        .unwrap();
+        let text = include_str!("../../../examples/isomers.xyz");
+        let frames = parse_xyz(text, "isomers.xyz", None).unwrap();
         cluster_frames(&frames, &IsostatOptions::default()).unwrap()
     }
 

@@ -1,8 +1,8 @@
 use super::diagnose::{find_known, line_before, FailureDiagnosis, FailureRemedy, KnownFailure};
 use super::{generated_input_path, render_input_template, shell_word, FrameSpinState};
 use crate::run::RunOptions;
-use sayuki_core::text_file::read_user_text;
-use sayuki_core::xyz::Frame;
+use crate::text_file::read_user_text;
+use crate::xyz::Frame;
 use sayuki_core::{Result, SayukiError};
 use std::path::{Path, PathBuf};
 

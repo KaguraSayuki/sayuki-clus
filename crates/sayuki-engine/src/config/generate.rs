@@ -1,5 +1,5 @@
 use super::SayukiConfig;
-use sayuki_core::generate::{
+use crate::generate::{
     parse_bond_spec, parse_genmer_acceptance_quota_spec, parse_genmer_centroid_region_spec,
     parse_genmer_distance_window_spec, parse_genmer_fixed_fragment_spec,
     parse_genmer_fragment_label_spec, parse_genmer_pair_distance_spec,

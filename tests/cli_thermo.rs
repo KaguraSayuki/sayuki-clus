@@ -1,7 +1,7 @@
 mod common;
 
 use common::{bin, temp_dir};
-use sayuki_core::xyz::read_xyz;
+use sayuki_engine::xyz::read_xyz;
 use std::fs;
 use std::process::Command;
 
@@ -859,7 +859,7 @@ const WATER_A: &str =
 const WATER_B: &str =
     "O 0.000000 0.000000 0.000000\nH 0.000000 0.800000 0.550000\nH 0.000000 -0.800000 0.550000\n";
 
-fn zpe(frame: &sayuki_core::xyz::Frame) -> f64 {
+fn zpe(frame: &sayuki_engine::xyz::Frame) -> f64 {
     frame.metadata["ZPE"].parse().unwrap()
 }
 

@@ -1,6 +1,6 @@
-use sayuki_core::coordinates::read_coordinate_frames;
-use sayuki_core::text_file::read_user_text;
-use sayuki_core::xyz::{crest_comment_energy, read_xyz, write_plain_xyz, Frame};
+use crate::coordinates::read_coordinate_frames;
+use crate::text_file::read_user_text;
+use crate::xyz::{crest_comment_energy, read_xyz, write_plain_xyz, Frame};
 use sayuki_core::{Result, SayukiError};
 use std::fs;
 use std::path::{Path, PathBuf};

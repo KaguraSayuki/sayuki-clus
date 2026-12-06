@@ -1,8 +1,8 @@
-use sayuki_core::isostat::{
+use sayuki_core::Result;
+use sayuki_engine::isostat::{
     planned_sweep_grid, run_isostat_outputs, summary_table, write_report, IsostatOptions,
     IsostatOutputs, IsostatResult, IsostatRun, TopologyMode, DEFAULT_TEMPERATURE_K,
 };
-use sayuki_core::Result;
 use sayuki_engine::run::{RunBatchMode, RunBatchResult, RunOptions};
 use sayuki_engine::sample::SampleSplitOutput;
 use std::path::Path;

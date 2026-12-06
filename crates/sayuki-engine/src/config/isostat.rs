@@ -1,9 +1,9 @@
 use super::SayukiConfig;
-use sayuki_core::isostat::{
+use crate::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
     IsostatOptions, IsostatOutputs, SweepRequest, TopologyMode,
 };
-use sayuki_core::xyz::EnergyUnit;
+use crate::xyz::EnergyUnit;
 use sayuki_core::{Result, SayukiError};
 
 // Isostat config maps CREGEN-like cleanup controls into the strongly typed

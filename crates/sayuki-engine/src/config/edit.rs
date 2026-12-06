@@ -1,5 +1,5 @@
-use sayuki_core::safe_write::atomic_write;
-use sayuki_core::text_file::decode_user_text;
+use crate::safe_write::atomic_write;
+use crate::text_file::decode_user_text;
 use sayuki_core::{Result, SayukiError};
 use std::fs;
 use std::io::ErrorKind;

@@ -1,11 +1,11 @@
 use crate::cli::parse::{
     parse_generate_stage_command, parse_workflow_source, GenerateStageKind, WorkflowSource,
 };
-use sayuki_core::coordinates::read_coordinate_frames;
-use sayuki_core::generate::GentorOptions;
 use sayuki_core::{Result, SayukiError};
 use sayuki_engine::config::edit::{replace_config_default, set_config_value, ConfigScalar};
 use sayuki_engine::config::SayukiConfig;
+use sayuki_engine::coordinates::read_coordinate_frames;
+use sayuki_engine::generate::GentorOptions;
 use sayuki_engine::project::load_project;
 use sayuki_engine::run::RunOptions;
 use sayuki_engine::sample::SampleOptions;

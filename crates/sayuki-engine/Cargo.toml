@@ -8,3 +8,4 @@ description = "SayukiClus execution: task files, external programs, schedulers, 
 [dependencies]
 regex.workspace = true
 sayuki-core.workspace = true
+sayuki-web.workspace = true

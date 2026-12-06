@@ -1,23 +1,17 @@
-use crate::coordinates::read_coordinate_frames;
-#[cfg(test)]
-use crate::xyz::read_xyz;
-use crate::xyz::{write_xyz, Atom, Frame};
+use crate::xyz::{Atom, Frame};
 use crate::{Result, SayukiError};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet, VecDeque};
-#[cfg(test)]
-use std::fs;
 use std::path::PathBuf;
 
 mod bonding;
 mod chemistry;
+mod files;
 mod fingerprint;
 mod genmer;
 mod gentor;
 mod geometry;
 mod parse;
-mod path_safety;
-mod report_io;
 mod rng;
 
 use bonding::{
@@ -27,6 +21,7 @@ use bonding::{
 use chemistry::{
     covalent_radius, is_element, is_hetero_atom, is_hydrogen, is_metal_atom, is_pi_capable_atom,
 };
+pub use files::{GeneratorFiles, GeneratorPath};
 #[cfg(test)]
 use fingerprint::fingerprint_rms_delta;
 use fingerprint::{distance_fingerprint, is_geometry_duplicate, nearest_geometry_duplicate};
@@ -35,9 +30,10 @@ use genmer::{
     fragment_type_distance_fingerprint, genmer_adaptive_attempt_hints, genmer_distance_fingerprint,
     GenmerAttemptStats, GenmerCandidate,
 };
-pub use genmer::{genmer_report_text, run_genmer};
+pub use genmer::{generate_genmer, genmer_report_text};
 pub use gentor::{
-    detect_rotatable_torsions, detect_rotatable_torsions_with_mode, gentor_report_text, run_gentor,
+    detect_rotatable_torsions, detect_rotatable_torsions_with_mode, generate_gentor,
+    gentor_report_text,
 };
 #[cfg(test)]
 use geometry::point;
@@ -51,8 +47,6 @@ pub use parse::{
     parse_genmer_region_requirement_spec, parse_gentor_atom_spec, parse_gentor_bond_pattern_spec,
     parse_torsion_file, parse_torsion_file_text, parse_torsion_spec,
 };
-use path_safety::{validate_generator_paths, GeneratorPath};
-use report_io::write_report;
 use rng::DeterministicRng;
 
 const BOND_SCALE: f64 = 1.25;
@@ -1022,7 +1016,19 @@ pub struct GenmerRejectionDiagnostics {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{read_xyz, TestFiles};
+    use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    // The generators run against plain disk access here. Path-safety checks are
+    // the engine's, and so are the tests that depend on them.
+    fn run_gentor(options: &GentorOptions) -> Result<GentorResult> {
+        generate_gentor(options, &TestFiles)
+    }
+
+    fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
+        generate_genmer(options, &TestFiles)
+    }
 
     fn temp_path(name: &str) -> PathBuf {
         let stamp = SystemTime::now()
@@ -1035,14 +1041,6 @@ mod tests {
             stamp,
             name
         ))
-    }
-
-    fn lexical_alias(path: &std::path::Path) -> PathBuf {
-        path.parent()
-            .unwrap()
-            .join("not-created")
-            .join("..")
-            .join(path.file_name().unwrap())
     }
 
     fn chain_xyz() -> &'static str {
@@ -1674,52 +1672,6 @@ mod tests {
     }
 
     #[test]
-    fn gentor_rejects_lexically_equivalent_output_and_report_paths() {
-        let input = temp_path("gentor-path-input.xyz");
-        let output = temp_path("gentor-path-output.xyz");
-        let report_alias = lexical_alias(&output);
-        fs::write(&input, chain_xyz()).unwrap();
-        let options = GentorOptions {
-            input_path: input.clone(),
-            output_path: output.clone(),
-            report_path: Some(report_alias),
-            torsions: parse_torsion_spec("1-2-3-4").unwrap(),
-            count: 1,
-            collision_min_distance: 0.0,
-            max_attempts: Some(1),
-            ..GentorOptions::default()
-        };
-
-        let error = run_gentor(&options).unwrap_err();
-        assert!(error.to_string().contains("--output and --report"));
-        assert!(!output.exists());
-        assert_eq!(fs::read_to_string(&input).unwrap(), chain_xyz());
-        let _ = fs::remove_file(input);
-    }
-
-    #[test]
-    fn gentor_failure_diagnostic_cannot_overwrite_its_input() {
-        let input = temp_path("gentor-diagnostic-input.xyz");
-        let output = temp_path("gentor-diagnostic-output.xyz");
-        fs::write(&input, hydrogen_xyz()).unwrap();
-        let options = GentorOptions {
-            input_path: input.clone(),
-            output_path: output.clone(),
-            report_path: Some(input.clone()),
-            auto_torsions: true,
-            count: 1,
-            max_attempts: Some(1),
-            ..GentorOptions::default()
-        };
-
-        let error = run_gentor(&options).unwrap_err();
-        assert!(error.to_string().contains("refuses to overwrite an input"));
-        assert_eq!(fs::read_to_string(&input).unwrap(), hydrogen_xyz());
-        assert!(!output.exists());
-        let _ = fs::remove_file(input);
-    }
-
-    #[test]
     fn gentor_can_use_auto_detected_torsions() {
         let input = temp_path("auto-input.xyz");
         let output = temp_path("auto-traj.xyz");
@@ -2025,58 +1977,6 @@ mod tests {
         let _ = fs::remove_file(output);
         let _ = fs::remove_file(repeat);
         let _ = fs::remove_file(report);
-    }
-
-    #[test]
-    fn genmer_rejects_lexically_equivalent_output_and_audit_paths() {
-        let fragment = temp_path("genmer-path-fragment.xyz");
-        let output = temp_path("genmer-path-output.xyz");
-        let audit_alias = lexical_alias(&output);
-        fs::write(&fragment, hydrogen_xyz()).unwrap();
-        let options = GenmerOptions {
-            fragments: vec![GenmerFragment {
-                path: fragment.clone(),
-                copies: 1,
-            }],
-            output_path: output.clone(),
-            dedup_audit_path: Some(audit_alias),
-            count: 1,
-            min_distance: 0.0,
-            max_attempts: Some(1),
-            ..GenmerOptions::default()
-        };
-
-        let error = run_genmer(&options).unwrap_err();
-        assert!(error.to_string().contains("--output and --dedup-audit"));
-        assert!(!output.exists());
-        assert_eq!(fs::read_to_string(&fragment).unwrap(), hydrogen_xyz());
-        let _ = fs::remove_file(fragment);
-    }
-
-    #[test]
-    fn genmer_failure_diagnostic_cannot_overwrite_a_fragment_input() {
-        let fragment = temp_path("genmer-diagnostic-fragment.xyz");
-        let output = temp_path("genmer-diagnostic-output.xyz");
-        fs::write(&fragment, hydrogen_xyz()).unwrap();
-        let options = GenmerOptions {
-            fragments: vec![GenmerFragment {
-                path: fragment.clone(),
-                copies: 2,
-            }],
-            output_path: output.clone(),
-            report_path: Some(fragment.clone()),
-            count: 1,
-            box_size: 0.1,
-            min_distance: 10.0,
-            max_attempts: Some(1),
-            ..GenmerOptions::default()
-        };
-
-        let error = run_genmer(&options).unwrap_err();
-        assert!(error.to_string().contains("refuses to overwrite an input"));
-        assert_eq!(fs::read_to_string(&fragment).unwrap(), hydrogen_xyz());
-        assert!(!output.exists());
-        let _ = fs::remove_file(fragment);
     }
 
     #[test]

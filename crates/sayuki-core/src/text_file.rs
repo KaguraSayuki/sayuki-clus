@@ -1,7 +1,3 @@
-use std::fs;
-use std::io;
-use std::path::Path;
-
 // Files a person edits reach the server through Notepad and an SFTP client, so
 // they arrive with a byte-order mark, as UTF-16, or in a legacy code page such as
 // GBK. Everything SayukiClus parses out of them is ASCII: keywords, numbers,
@@ -9,6 +5,7 @@ use std::path::Path;
 // so a bad byte there must not stop a job. This module owns that decoding and has
 // no encoding tables on purpose: legacy bytes become U+FFFD and `lossy` is set, so
 // a caller that keeps values can refuse them instead of guessing a code page.
+// Reading the bytes is the engine's `text_file::read_user_text`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserText {
     pub text: String,
@@ -46,10 +43,6 @@ fn decode_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> UserText {
         lossy: text.contains('\u{FFFD}'),
         text,
     }
-}
-
-pub fn read_user_text(path: impl AsRef<Path>) -> io::Result<UserText> {
-    fs::read(path).map(|bytes| decode_user_text(&bytes))
 }
 
 #[cfg(test)]

@@ -1,5 +1,4 @@
-use crate::text_file::read_user_text;
-use crate::xyz::{parse_float, read_xyz, Atom, Frame};
+use crate::xyz::{parse_float, parse_xyz, Atom, Frame};
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
 use std::path::Path;
@@ -9,22 +8,58 @@ use std::path::Path;
 // first input a user drops into a project may come from a modelling program
 // such as GaussView or an ORCA input file. Keeping that conversion here avoids
 // teaching every backend, generator, and scheduler path about foreign file
-// syntax.
-pub fn read_coordinate_frames(path: impl AsRef<Path>) -> Result<Vec<Frame>> {
-    let path = path.as_ref();
-    match extension(path).as_deref() {
-        Some("xyz") => read_xyz(path, None),
-        Some("gjf") => read_gaussian_input(path),
-        Some("inp") => read_orca_input(path),
-        Some(ext) => Err(SayukiError::new(format!(
-            "unsupported coordinate input format .{} for {}; supported formats: .xyz, .gjf, .inp",
-            ext,
-            path.display()
-        ))),
-        None => Err(SayukiError::new(format!(
-            "coordinate input {} has no extension; supported formats: .xyz, .gjf, .inp",
-            path.display()
-        ))),
+// syntax. Reading the file is the engine's `coordinates::read_coordinate_frames`:
+// core receives the text and the path, which names the frames and the errors.
+
+/// A coordinate file format, chosen by extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoordinateFormat {
+    Xyz,
+    GaussianInput,
+    OrcaInput,
+}
+
+impl CoordinateFormat {
+    /// The format of `path`, or the error that names the supported ones. This
+    /// comes before any read, so a wrong extension is reported even for a file
+    /// that does not exist.
+    pub fn from_path(path: &Path) -> Result<Self> {
+        match extension(path).as_deref() {
+            Some("xyz") => Ok(Self::Xyz),
+            Some("gjf") => Ok(Self::GaussianInput),
+            Some("inp") => Ok(Self::OrcaInput),
+            Some(ext) => Err(SayukiError::new(format!(
+                "unsupported coordinate input format .{} for {}; supported formats: .xyz, .gjf, .inp",
+                ext,
+                path.display()
+            ))),
+            None => Err(SayukiError::new(format!(
+                "coordinate input {} has no extension; supported formats: .xyz, .gjf, .inp",
+                path.display()
+            ))),
+        }
+    }
+
+    /// The name read errors use, as in "Gaussian input file not found: ...".
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Xyz => "XYZ",
+            Self::GaussianInput => "Gaussian input",
+            Self::OrcaInput => "ORCA input",
+        }
+    }
+}
+
+/// Parse the text of a coordinate file read from `path`.
+pub fn parse_coordinate_text(
+    format: CoordinateFormat,
+    text: &str,
+    path: &Path,
+) -> Result<Vec<Frame>> {
+    match format {
+        CoordinateFormat::Xyz => parse_xyz(text, &path.display().to_string(), None),
+        CoordinateFormat::GaussianInput => parse_gaussian_input(text, path),
+        CoordinateFormat::OrcaInput => parse_orca_input(text, path),
     }
 }
 
@@ -34,23 +69,6 @@ fn extension(path: &Path) -> Option<String> {
         .map(|item| item.to_ascii_lowercase())
 }
 
-fn read_text(path: &Path, label: &str) -> Result<String> {
-    read_user_text(path)
-        .map(|decoded| decoded.text)
-        .map_err(|err| {
-            if err.kind() == std::io::ErrorKind::NotFound {
-                SayukiError::new(format!("{} file not found: {}", label, path.display()))
-            } else {
-                SayukiError::new(format!(
-                    "failed to read {} {}: {}",
-                    label,
-                    path.display(),
-                    err
-                ))
-            }
-        })
-}
-
 fn parse_charge_multiplicity(line: &str) -> Option<(i32, i32)> {
     let mut tokens = line.split_whitespace();
     let charge = tokens.next()?.parse::<i32>().ok()?;
@@ -58,8 +76,7 @@ fn parse_charge_multiplicity(line: &str) -> Option<(i32, i32)> {
     (multiplicity >= 1).then_some((charge, multiplicity))
 }
 
-fn read_gaussian_input(path: &Path) -> Result<Vec<Frame>> {
-    let text = read_text(path, "Gaussian input")?;
+fn parse_gaussian_input(text: &str, path: &Path) -> Result<Vec<Frame>> {
     let lines = text.lines().collect::<Vec<_>>();
     for (idx, line) in lines.iter().enumerate() {
         let Some((charge, multiplicity)) = parse_charge_multiplicity(line.trim()) else {
@@ -85,8 +102,7 @@ fn read_gaussian_input(path: &Path) -> Result<Vec<Frame>> {
     )))
 }
 
-fn read_orca_input(path: &Path) -> Result<Vec<Frame>> {
-    let text = read_text(path, "ORCA input")?;
+fn parse_orca_input(text: &str, path: &Path) -> Result<Vec<Frame>> {
     let lines = text.lines().collect::<Vec<_>>();
     let mut saw_xyzfile = false;
 
@@ -325,64 +341,48 @@ fn quote_comment_value(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
 
-    static TEMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-    fn temp_path(name: &str) -> std::path::PathBuf {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        std::env::temp_dir().join(format!(
-            "sayuki-clus-coord-{}-{}-{}-{}",
-            std::process::id(),
-            counter,
-            stamp,
-            name
-        ))
+    fn parse(name: &str, text: &str) -> Result<Vec<Frame>> {
+        let path = Path::new(name);
+        parse_coordinate_text(CoordinateFormat::from_path(path)?, text, path)
     }
 
     #[test]
     fn reads_gaussian_input_cartesian_block() {
-        let path = temp_path("molecule.gjf");
-        fs::write(
-            &path,
+        let frames = parse(
+            "molecule.gjf",
             "%chk=molecule.chk\n#p b3lyp/6-31g(d) opt\n\nWater\n\n-1 2\nO 0.0 0.0 0.0\nH 0.0 0.0 0.9\nH 0.8 0.0 -0.3\n\n",
         )
         .unwrap();
-        let frames = read_coordinate_frames(&path).unwrap();
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0].charge, Some(-1));
         assert_eq!(frames[0].multiplicity, Some(2));
         assert_eq!(frames[0].atoms[0].symbol, "O");
-        let _ = fs::remove_file(path);
     }
 
     #[test]
     fn reads_orca_inline_xyz_block() {
-        let path = temp_path("molecule.inp");
-        fs::write(
-            &path,
+        let frames = parse(
+            "molecule.inp",
             "! B97-3c Opt\n* xyz 0 1\n8 0.0 0.0 0.0\nH 0.0 0.0 0.9\nH 0.8 0.0 -0.3\n*\n",
         )
         .unwrap();
-        let frames = read_coordinate_frames(&path).unwrap();
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0].multiplicity, Some(1));
         assert_eq!(frames[0].atoms[0].symbol, "O");
-        let _ = fs::remove_file(path);
     }
 
     #[test]
     fn rejects_orca_xyzfile_input() {
-        let path = temp_path("molecule.inp");
-        fs::write(&path, "! sp\n* xyzfile 0 1 molecule.xyz\n").unwrap();
-        let err = read_coordinate_frames(&path).unwrap_err();
+        let err = parse("molecule.inp", "! sp\n* xyzfile 0 1 molecule.xyz\n").unwrap_err();
         assert!(err.to_string().contains("xyzfile"));
-        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_unknown_extensions_before_reading() {
+        let err = CoordinateFormat::from_path(Path::new("molecule.mol")).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("unsupported coordinate input format .mol"));
     }
 }

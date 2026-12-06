@@ -7,14 +7,14 @@ mod scheduler_query;
 mod scheduler_state;
 mod state_json;
 
+use crate::coordinates::read_coordinate_frames;
+use crate::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use backend::{
     backend_input_files, backend_last_geometry, backend_log_failure, finalize_backend_result,
     frame_spin_state, render_command, resolve_run_options, validate_result_xyz_path,
 };
 use manifest::write_frame_status;
 use regex::Regex;
-use sayuki_core::coordinates::read_coordinate_frames;
-use sayuki_core::xyz::{parse_float, read_xyz, write_plain_xyz, Frame};
 use sayuki_core::{Result, SayukiError};
 use scheduler_state::{
     collect_summary_from_runs, parse_scheduler_job_id, write_scheduler_state, SchedulerState,
@@ -59,7 +59,7 @@ pub use scheduler_state::{
     SchedulerState as RunSchedulerState,
 };
 
-pub use sayuki_core::xyz::EnergyUnit;
+pub use crate::xyz::EnergyUnit;
 // Lives in core because isostat exports select frames with the same syntax.
 pub use sayuki_core::frame_list::parse_frame_list;
 

@@ -146,11 +146,16 @@ enum GenmerPairDistanceReject {
     Window,
 }
 
-pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
+/// Assemble fragment copies into clusters. `files` does every read and write;
+/// see `GeneratorFiles`.
+pub fn generate_genmer(
+    options: &GenmerOptions,
+    files: &dyn GeneratorFiles,
+) -> Result<GenmerResult> {
     let options = genmer_options_with_placement_preset(options)?;
     validate_genmer_options(&options)?;
-    validate_genmer_paths(&options)?;
-    let loaded = load_genmer_fragments(&options)?;
+    validate_genmer_paths(&options, files)?;
+    let loaded = load_genmer_fragments(&options, files)?;
     let options = &options;
     let fragment_records = loaded
         .iter()
@@ -345,6 +350,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         });
         let report_suffix = write_genmer_failure_report(
             options,
+            files,
             &fragment_records,
             &records,
             frames_out.len(),
@@ -452,26 +458,26 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
         // Assembly and duplicate analysis may run for a long time. Repeat the
         // path-identity and no-symlink checks at the write boundary instead of
         // relying only on the command-entry preflight.
-        validate_genmer_paths(options)?;
+        validate_genmer_paths(options, files)?;
         let output_items = frames_out
             .into_iter()
             .map(|frame| (frame, None))
             .collect::<Vec<_>>();
-        write_xyz(&options.output_path, &output_items)?;
+        files.write_frames(&options.output_path, &output_items)?;
         if let Some(path) = &options.report_path {
-            write_report(path, &genmer_report_text(&result))?;
+            files.write_text(path, &genmer_report_text(&result))?;
         }
         if let Some(path) = &options.dedup_audit_path {
-            write_report(
+            files.write_text(
                 path,
                 &genmer_duplicate_audit_tsv_text(&result.duplicate_records),
             )?;
         }
         if let Some(path) = &options.assembly_table_path {
-            write_report(path, &genmer_assembly_table_tsv_text(&result.records))?;
+            files.write_text(path, &genmer_assembly_table_tsv_text(&result.records))?;
         }
         if let Some(path) = &options.rejection_audit_path {
-            write_report(
+            files.write_text(
                 path,
                 &genmer_rejection_audit_tsv_text(&result.rejection_records),
             )?;
@@ -481,7 +487,7 @@ pub fn run_genmer(options: &GenmerOptions) -> Result<GenmerResult> {
     Ok(result)
 }
 
-fn validate_genmer_paths(options: &GenmerOptions) -> Result<()> {
+fn validate_genmer_paths(options: &GenmerOptions, files: &dyn GeneratorFiles) -> Result<()> {
     let inputs = options
         .fragments
         .iter()
@@ -502,12 +508,13 @@ fn validate_genmer_paths(options: &GenmerOptions) -> Result<()> {
         outputs.push(GeneratorPath::new("--rejection-audit", path));
     }
 
-    validate_generator_paths("generate genmer", &inputs, &outputs)
+    files.check_paths("generate genmer", &inputs, &outputs)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn write_genmer_failure_report(
     options: &GenmerOptions,
+    files: &dyn GeneratorFiles,
     fragment_records: &[GenmerFragmentRecord],
     records: &[GenmerFrameRecord],
     accepted_count: usize,
@@ -530,7 +537,7 @@ fn write_genmer_failure_report(
     if options.dry_run {
         return Ok(String::new());
     }
-    validate_genmer_paths(options)?;
+    validate_genmer_paths(options, files)?;
     let fixed_fragments = genmer_fixed_fragments(options);
     let result = GenmerResult {
         output_path: options.output_path.clone(),
@@ -602,19 +609,19 @@ fn write_genmer_failure_report(
     };
     let mut suffix = String::new();
     if let Some(path) = &options.report_path {
-        write_report(path, &genmer_report_text(&result))?;
+        files.write_text(path, &genmer_report_text(&result))?;
         suffix.push_str(&format!("; wrote diagnostic report {}", path.display()));
     }
     if let Some(path) = &options.dedup_audit_path {
-        write_report(path, &genmer_duplicate_audit_tsv_text(duplicate_records))?;
+        files.write_text(path, &genmer_duplicate_audit_tsv_text(duplicate_records))?;
         suffix.push_str(&format!("; wrote duplicate audit {}", path.display()));
     }
     if let Some(path) = &options.assembly_table_path {
-        write_report(path, &genmer_assembly_table_tsv_text(records))?;
+        files.write_text(path, &genmer_assembly_table_tsv_text(records))?;
         suffix.push_str(&format!("; wrote assembly table {}", path.display()));
     }
     if let Some(path) = &options.rejection_audit_path {
-        write_report(path, &genmer_rejection_audit_tsv_text(rejection_records))?;
+        files.write_text(path, &genmer_rejection_audit_tsv_text(rejection_records))?;
         suffix.push_str(&format!("; wrote rejection audit {}", path.display()));
     }
     Ok(suffix)
@@ -2218,10 +2225,13 @@ fn validate_genmer_pair_distance_windows(
     Ok(())
 }
 
-fn load_genmer_fragments(options: &GenmerOptions) -> Result<Vec<LoadedGenmerFragment>> {
+fn load_genmer_fragments(
+    options: &GenmerOptions,
+    files: &dyn GeneratorFiles,
+) -> Result<Vec<LoadedGenmerFragment>> {
     let mut loaded = Vec::new();
     for fragment in &options.fragments {
-        let frames = read_coordinate_frames(&fragment.path)?;
+        let frames = files.read_frames(&fragment.path)?;
         if frames.len() != 1 {
             return Err(SayukiError::new(format!(
                 "generate genmer expects fragment {} to contain exactly one frame, got {}",

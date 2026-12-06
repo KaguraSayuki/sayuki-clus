@@ -4,7 +4,7 @@
 // writers do not each grow a subtly different path-safety implementation.
 // This helper owns file replacement only; callers still own path containment,
 // input/output conflict checks, and user-facing overwrite policy.
-use crate::{Result, SayukiError};
+use sayuki_core::{Result, SayukiError};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};

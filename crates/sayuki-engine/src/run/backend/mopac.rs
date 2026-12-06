@@ -1,6 +1,6 @@
 use super::{generated_input_path, shell_word, FrameSpinState};
 use crate::run::RunOptions;
-use sayuki_core::xyz::{parse_float, Atom, Frame};
+use crate::xyz::{parse_float, Atom, Frame};
 use sayuki_core::{Result, SayukiError};
 use std::path::{Path, PathBuf};
 

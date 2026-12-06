@@ -2,10 +2,15 @@
 # section 10.1). The root package is the `sayukiclus` binary, so the examples,
 # scripts, and integration tests keep their paths relative to the repository root.
 [workspace]
-members = ["crates/sayuki-core", "crates/sayuki-engine"]
+members = ["crates/sayuki-core", "crates/sayuki-engine", "crates/sayuki-web"]
 # Plain `cargo build`, `cargo test`, and `cargo clippy` cover every crate, as they
 # did when this was one package.
-default-members = [".", "crates/sayuki-core", "crates/sayuki-engine"]
+default-members = [
+    ".",
+    "crates/sayuki-core",
+    "crates/sayuki-engine",
+    "crates/sayuki-web",
+]
 resolver = "2"
 
 [workspace.package]
@@ -17,6 +22,7 @@ license = "MIT"
 regex = "1"
 sayuki-core = { path = "crates/sayuki-core" }
 sayuki-engine = { path = "crates/sayuki-engine" }
+sayuki-web = { path = "crates/sayuki-web" }
 
 [package]
 name = "sayuki-cli"

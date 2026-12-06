@@ -1,4 +1,3 @@
-use sayuki_core::text_file::read_user_text;
 use sayuki_core::Result;
 use sayuki_engine::config::edit::{
     replace_in_file, set_config_value, set_first_config_value, ConfigScalar,
@@ -7,6 +6,7 @@ use sayuki_engine::config::SayukiConfig;
 use sayuki_engine::doctor::{module_system_present, prelude_module_lines, stage_program_ready};
 use sayuki_engine::project::ProjectDefinition;
 use sayuki_engine::run::{parse_run_scheduler, RunScheduler};
+use sayuki_engine::text_file::read_user_text;
 use std::env;
 use std::path::{Path, PathBuf};
 

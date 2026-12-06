@@ -656,7 +656,7 @@ pub(super) fn sweep_json(sweep: &SweepResult) -> Json {
 mod tests {
     use super::*;
     use crate::isostat::cluster_frames;
-    use crate::xyz::read_xyz;
+    use crate::test_support::read_xyz;
 
     fn sample_frames() -> Vec<Frame> {
         read_xyz(

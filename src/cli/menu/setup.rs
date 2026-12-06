@@ -9,11 +9,11 @@ use super::settings::{
 use super::ui::{MenuResult, Ui};
 use super::PROJECT_FILE;
 use crate::cli::input_resolver::InputCandidate;
-use sayuki_core::coordinates::atomic_number;
 use sayuki_core::SayukiError;
 use sayuki_engine::config::edit::{
     replace_config_default, replace_in_file, set_config_value, ConfigScalar,
 };
+use sayuki_engine::coordinates::atomic_number;
 use sayuki_engine::project::{
     init_project_directory, load_project, ProjectInitOptions, ProjectTemplate,
 };

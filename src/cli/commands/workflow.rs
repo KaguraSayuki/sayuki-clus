@@ -10,11 +10,11 @@ use crate::cli::parse::{
     parse_on_off, parse_topology_mode, parse_u64, parse_usize, parse_value, parse_workflow_source,
     split_energy_keys, RunResourceCliOverrides, SampleResourceCliOverrides, WorkflowSource,
 };
-use sayuki_core::isostat::{
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::isostat::{
     check_topology_reference, parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection,
     parse_isostat_mode, IsostatOptions, IsostatOutputs, TopologyMode,
 };
-use sayuki_core::{Result, SayukiError};
 use sayuki_engine::run::{
     parse_frame_list, parse_run_scheduler, parse_run_scheduler_mode, plan_batch, plan_table,
     run_batch_detailed, scheduler_plan_table, RunBatchMode, RunOptions, RunScheduler,

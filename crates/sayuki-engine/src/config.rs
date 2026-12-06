@@ -1,5 +1,5 @@
+use crate::text_file::read_user_text;
 use parser::{line_with_undecoded_value, normalize_config_key, parse_config, ConfigValue};
-use sayuki_core::text_file::read_user_text;
 use sayuki_core::{Result, SayukiError};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -187,10 +187,10 @@ impl SayukiConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::isostat::{IsostatOptions, TopologyMode};
     use crate::run::{EnergyUnit, RunBackend, RunOptions};
     use crate::sample::SampleOptions;
     use crate::thermo::{ThermoCombineOptions, ThermoEnsembleOptions, ThermoOptions};
-    use sayuki_core::isostat::{IsostatOptions, TopologyMode};
 
     #[test]
     fn parses_and_applies_run_xtb_and_isostat_sections() {

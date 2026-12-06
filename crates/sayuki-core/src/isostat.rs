@@ -1,27 +1,22 @@
 mod export;
-mod html;
 mod permutation;
 mod sweep;
 
-use crate::coordinates::read_coordinate_frames;
 use crate::xyz::{
-    energy_kind, parse_float, read_xyz_in_unit, validate_finite_coordinates, write_xyz, EnergyKind,
-    EnergyUnit, Frame, DEFAULT_ENERGY_KEYS,
+    energy_kind, parse_float, validate_finite_coordinates, xyz_text, EnergyKind, EnergyUnit, Frame,
+    DEFAULT_ENERGY_KEYS,
 };
 use crate::{Result, SayukiError};
 use permutation::{permutation_rmsd, permutation_superposition, AtomClasses, Superposition};
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 pub use export::{
-    align_members, extraction_frames, isostat_json, isostat_tsv, run_isostat_outputs,
-    validate_extraction, write_cluster_members, ExportPaths, IsostatOutputs, IsostatRun,
-    MemberAlignment, DEFAULT_EXTRACT_OUTPUT,
+    align_members, extraction_frames, isostat_document, isostat_json, isostat_tsv, object,
+    validate_extraction, ExportPaths, Json, MemberAlignment, DEFAULT_EXTRACT_OUTPUT,
 };
-pub use html::{isostat_html, DEFAULT_HTML_MAX_MEMBERS};
 pub use sweep::{
     planned_sweep_grid, sweep_table, sweep_thresholds, sweep_tsv, SweepAxis, SweepAxisSummary,
     SweepGrid, SweepPlateau, SweepPoint, SweepRequest, SweepResult,
@@ -439,16 +434,21 @@ impl IsostatOptions {
     }
 }
 
-fn resolve_topology_reference(options: &IsostatOptions) -> Result<IsostatOptions> {
+/// Fill in the topology reference that `topology_reference_path` names.
+/// `read_frames` reads that file; the engine passes its coordinate reader, so a
+/// reference may be the same .gjf or .inp file the project started from. Only
+/// the first frame's geometry matters.
+pub fn resolve_topology_reference(
+    options: &IsostatOptions,
+    read_frames: impl FnOnce(&Path) -> Result<Vec<Frame>>,
+) -> Result<IsostatOptions> {
     let mut resolved = options.clone();
     if resolved.topology_mode == TopologyMode::Off {
         return Ok(resolved);
     }
     if resolved.topology_reference.is_none() {
         if let Some(path) = &resolved.topology_reference_path {
-            // Only the geometry matters here, so a reference may be the same
-            // .gjf or .inp file the project started from.
-            let mut frames = read_coordinate_frames(path)?;
+            let mut frames = read_frames(path)?;
             let reference = frames.remove(0);
             resolved.topology_reference = Some(reference);
             resolved.topology_reference_label = Some(path.display().to_string());
@@ -458,13 +458,6 @@ fn resolve_topology_reference(options: &IsostatOptions) -> Result<IsostatOptions
         resolved.topology_reference_label = Some("provided reference".to_string());
     }
     Ok(resolved)
-}
-
-/// Read the configured topology reference without clustering anything. Workflows
-/// call this before their source stage: isostat runs last, so an unreadable
-/// reference would otherwise surface only after the expensive jobs had finished.
-pub fn check_topology_reference(options: &IsostatOptions) -> Result<()> {
-    resolve_topology_reference(options).map(|_| ())
 }
 
 /// Interatomic distances sorted within each element pair.
@@ -854,7 +847,7 @@ fn atomic_mass(symbol: &str) -> f64 {
     }
 }
 
-fn centroid(points: &[[f64; 3]]) -> [f64; 3] {
+pub fn centroid(points: &[[f64; 3]]) -> [f64; 3] {
     let mut center = [0.0; 3];
     if points.is_empty() {
         return center;
@@ -998,7 +991,7 @@ pub fn rotational_constants_diff(left: &Frame, right: &Frame) -> f64 {
     rotational_constants_diff_values(&rotational_constants(left), &rotational_constants(right))
 }
 
-fn frame_points(frame: &Frame) -> Vec<[f64; 3]> {
+pub fn frame_points(frame: &Frame) -> Vec<[f64; 3]> {
     frame
         .atoms
         .iter()
@@ -1937,7 +1930,7 @@ fn most_common_topology(frames: &[Frame], scale: f64) -> Option<(TopologySignatu
         .map(|(signature, (count, _))| (signature, count))
 }
 
-fn normalized_symbol(symbol: &str) -> String {
+pub fn normalized_symbol(symbol: &str) -> String {
     let mut chars = symbol.trim().chars();
     let Some(first) = chars.next() else {
         return String::new();
@@ -2046,6 +2039,12 @@ fn atom_distance(frame: &Frame, left: usize, right: usize) -> f64 {
     let dy = left_atom.y - right_atom.y;
     let dz = left_atom.z - right_atom.z;
     (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+/// Bonds of `frame` as the topology filter perceives them, as 0-based atom
+/// pairs. The report page draws these; it may not perceive bonds itself.
+pub fn topology_bonds(frame: &Frame, scale: f64) -> Vec<(usize, usize)> {
+    topology_signature(frame, scale).bonds
 }
 
 fn topology_signature(frame: &Frame, scale: f64) -> TopologySignature {
@@ -2867,7 +2866,9 @@ pub fn cluster_comment(index: usize, cluster: &Cluster, stats: &ClusterStats) ->
     pieces.join(" ")
 }
 
-pub fn write_cluster_xyz(path: impl AsRef<Path>, result: &IsostatResult) -> Result<()> {
+/// The text of `cluster.xyz`: one representative per cluster, in energy order,
+/// each with the comment `cluster_comment` builds.
+pub fn cluster_xyz_text(result: &IsostatResult) -> Result<String> {
     let frames = result
         .clusters
         .iter()
@@ -2879,7 +2880,7 @@ pub fn write_cluster_xyz(path: impl AsRef<Path>, result: &IsostatResult) -> Resu
             )
         })
         .collect::<Vec<_>>();
-    write_xyz(path, &frames)
+    xyz_text(&frames)
 }
 
 pub fn summary_table(result: &IsostatResult) -> String {
@@ -3451,16 +3452,6 @@ pub fn report_text(
     lines.join("\n")
 }
 
-pub fn write_report(
-    path: impl AsRef<Path>,
-    result: &IsostatResult,
-    input_path: Option<&Path>,
-    output_path: Option<&Path>,
-) -> Result<()> {
-    fs::write(path, report_text(result, input_path, output_path))?;
-    Ok(())
-}
-
 /// Everything one isostat run knows before it writes a file. The frames and
 /// resolved options stay with the result because a threshold sweep has to
 /// re-enter the decision loop with exactly the ensemble this run used.
@@ -3471,35 +3462,24 @@ pub struct IsostatAnalysis {
     pub result: IsostatResult,
 }
 
-pub fn analyze_isostat(
-    input_path: impl AsRef<Path>,
+/// Cluster frames already read from the input. The checks run in the order the
+/// file-based `analyze_isostat` of the engine has always used: the energy unit
+/// first, then the topology reference, which `read_frames` reads.
+pub fn analyze_frames(
+    frames: Vec<Frame>,
     options: &IsostatOptions,
+    read_frames: impl FnOnce(&Path) -> Result<Vec<Frame>>,
 ) -> Result<IsostatAnalysis> {
-    let frames = read_xyz_in_unit(
-        input_path,
-        options.energy_keys.as_deref(),
-        options.energy_unit.unwrap_or(EnergyUnit::Hartree),
-    )?;
     if options.energy_unit.is_none() {
         reject_unstated_extxyz_energies(&frames)?;
     }
-    let options = resolve_topology_reference(options)?;
+    let options = resolve_topology_reference(options, read_frames)?;
     let result = cluster_frames(&frames, &options)?;
     Ok(IsostatAnalysis {
         frames,
         options,
         result,
     })
-}
-
-pub fn run_isostat(
-    input_path: impl AsRef<Path>,
-    output_path: impl AsRef<Path>,
-    options: &IsostatOptions,
-) -> Result<IsostatResult> {
-    let analysis = analyze_isostat(input_path, options)?;
-    write_cluster_xyz(output_path, &analysis.result)?;
-    Ok(analysis.result)
 }
 
 // Extended XYZ energies state no unit, and ASE writes them in eV while everything
@@ -3522,7 +3502,8 @@ fn reject_unstated_extxyz_energies(frames: &[Frame]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::xyz::{read_xyz, Atom};
+    use crate::test_support::read_xyz;
+    use crate::xyz::Atom;
 
     fn sample_frames() -> Vec<Frame> {
         read_xyz(

@@ -7,13 +7,13 @@ use crate::cli::help::print_menu_help;
 use crate::cli::input_resolver::{coordinate_inputs_in, InputCandidate};
 use crate::cli::output::format_frame_indices;
 use crate::cli::project_doctor::project_doctor_checks;
-use sayuki_core::xyz::read_xyz;
 use sayuki_core::{Result, SayukiError};
 use sayuki_engine::config::SayukiConfig;
 use sayuki_engine::doctor::{run_doctor, CheckStatus};
 use sayuki_engine::project::{load_project, ProjectDefinition};
 use sayuki_engine::run::read_scheduler_state;
 use sayuki_engine::thermo::imaginary_frequency_warning;
+use sayuki_engine::xyz::read_xyz;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -545,7 +545,7 @@ fn newest_stage_log(root: &Path) -> Option<PathBuf> {
 
 fn print_log_tail(path: &Path) {
     println!("Log: {}", path.display());
-    let Ok(decoded) = sayuki_core::text_file::read_user_text(path) else {
+    let Ok(decoded) = sayuki_engine::text_file::read_user_text(path) else {
         println!("This file does not exist yet.");
         return;
     };

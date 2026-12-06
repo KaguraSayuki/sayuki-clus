@@ -4,11 +4,10 @@
 // in the gentor/genmer execution paths. That split keeps config loading cheap
 // and prevents parser aliases from learning geometry-specific assumptions.
 use super::{
-    BondSpec, GenmerAcceptanceQuota, GenmerCentroidRegion, GenmerDistanceWindow,
+    BondSpec, GeneratorFiles, GenmerAcceptanceQuota, GenmerCentroidRegion, GenmerDistanceWindow,
     GenmerFragmentLabel, GenmerPairDistance, GenmerPairDistanceWindow, GenmerRegionLabel,
     GenmerRegionRequirement, GentorBondPattern, Torsion,
 };
-use crate::text_file::read_user_text;
 use crate::{Result, SayukiError};
 use std::path::Path;
 
@@ -45,16 +44,14 @@ pub fn parse_torsion_spec(raw: &str) -> Result<Vec<Torsion>> {
     Ok(torsions)
 }
 
-pub fn parse_torsion_file(path: &Path) -> Result<Vec<Torsion>> {
-    let text = read_user_text(path)
-        .map_err(|err| {
-            SayukiError::new(format!(
-                "failed to read torsion file {}: {}",
-                path.display(),
-                err
-            ))
-        })?
-        .text;
+pub fn parse_torsion_file(path: &Path, files: &dyn GeneratorFiles) -> Result<Vec<Torsion>> {
+    let text = files.read_text(path).map_err(|err| {
+        SayukiError::new(format!(
+            "failed to read torsion file {}: {}",
+            path.display(),
+            err
+        ))
+    })?;
     parse_torsion_file_text(&text, &path.display().to_string())
 }
 

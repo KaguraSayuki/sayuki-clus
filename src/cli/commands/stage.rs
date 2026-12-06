@@ -11,9 +11,9 @@ use crate::cli::parse::{
     WorkflowSource,
 };
 use crate::cli::project_doctor::missing_stage_input_hint;
-use sayuki_core::generate::{GenmerOptions, GentorOptions};
 use sayuki_core::{Result, SayukiError};
 use sayuki_engine::config::SayukiConfig;
+use sayuki_engine::generate::{GenmerOptions, GentorOptions};
 use sayuki_engine::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_engine::run::{
     cleanup_run_workdirs, default_cleanup_statuses, diagnose_log, frame_failures, inspect_run,

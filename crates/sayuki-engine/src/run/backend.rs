@@ -1,5 +1,5 @@
 use super::RunOptions;
-use sayuki_core::xyz::{read_xyz, write_plain_xyz, Frame};
+use crate::xyz::{read_xyz, write_plain_xyz, Frame};
 use sayuki_core::{Result, SayukiError};
 use std::env;
 use std::fs;
@@ -683,7 +683,7 @@ fn render_command_markers_once(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sayuki_core::xyz::{parse_float, Atom};
+    use crate::xyz::{parse_float, Atom};
 
     fn one_atom_frame() -> Frame {
         Frame {

@@ -1,7 +1,7 @@
-use sayuki_core::generate::RotorMode;
-use sayuki_core::isostat::TopologyMode;
 use sayuki_core::{Result, SayukiError};
 use sayuki_engine::config::SayukiConfig;
+use sayuki_engine::generate::RotorMode;
+use sayuki_engine::isostat::TopologyMode;
 use sayuki_engine::run::{EnergyUnit, RunBackend, RunOptions};
 use sayuki_engine::sample::SampleOptions;
 use std::path::PathBuf;
