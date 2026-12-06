@@ -30,8 +30,8 @@ through `cmd` and are not tested.
 The release workflow also packages the agent instructions once as
 `sayukiclus-skill.zip`, from the tagged `skills/sayukiclus` tree. This ZIP
 contains `sayukiclus/SKILL.md` and its references and is covered by
-`SHA256SUMS`. For the alpha.7 CLI, the skill is available from the feature
-checkout. [Skill installation and invocation](user-guide.en.md#use-an-agent)
+`SHA256SUMS`. Before the first release that carries it, copy the
+`skills/sayukiclus` folder from the repository. [Skill installation and invocation](user-guide.en.md#use-an-agent)
 
 ## GitHub Actions Release
 

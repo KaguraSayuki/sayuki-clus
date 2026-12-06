@@ -57,6 +57,16 @@
 
 这些行为以发布说明和对应测试为依据。用已完成项目做收集或迁移验收时，在测试副本上操作，因为 `collect` 会改写输出。实际项目的授权收集直接针对用户指定的工作目录。[alpha.7 说明](releases/v0.4.0-alpha.7.md) · [阶段恢复测试](../tests/cli_stage.rs) · [热化学匹配测试](../tests/cli_thermo.rs)
 
+## 首次试跑的结果
+
+2026-12-06 用 dsh 加载这个 skill，让 Agent 在一台 Slurm 测试服务器上按 `docs/usability-test.zh.md` 跑完 T1–T6，用时约 1.5 小时，T1–T6 全部完成。Agent 自己完成了环境探查、资源方案、模板改写、失败诊断和重试，也正确识别了 T6 的断键结构和鞍点。暴露的问题和处理如下：
+
+- **授权。** 用户要求“资源先提议”，Agent 在一次中断和换模型后收到“继续”，没有展示提议就按自定方案执行。SKILL.md 现在写明：提议要完整展示并等用户批准，中断后的“继续”不算批准。
+- **CREST 阶段的 `collect`。** alpha.7 会在登录节点上重跑 CREST，看起来像进程挂住。已在 0.4 修复分支改为只读回作业结果；skill 提醒 alpha.7 不要这样用。
+- **站点环境。** 没有 module 系统时，Gaussian 需要显式设置环境并预先建好 `GAUSS_SCRDIR`，ORCA 需要与之匹配的 Open MPI，水分子测试发现不了不匹配。skill 写明这些设置的位置，并要求先用真实结构跑一帧；CLI 增加了对应的失败诊断。
+- **模板。** Agent 重写的 Gaussian 模板缺了结尾空行，19 帧全部失败。CLI 现在会自动补上；skill 要求在随附模板上修改，而不是另写一份。
+- **CLI 缺口。** 每个项目要逐个改 4–5 个阶段文件里的站点设置；排除结构只能写 `[run] frames`；没有导出最低几个构象文件的命令。前两项留给 1.0 的 `site.toml` 和 `job.toml`，skill 先说明当前做法和按 `source_frame`/`run_frame` 找文件的方法。
+
 ## 实现及发布
 
 - **一个通用入口。** 在仓库内维护 `skills/sayukiclus/SKILL.md`。frontmatter 的 `name` 为 `sayukiclus`，`description` 写清工具名、构象筛选、项目计算和续算等触发场景。正文保留提问顺序、授权范围及生产命令。用户用哪种语言提问就用哪种语言确认选择。具备终端和文件访问能力的 Agent 可以直接调用同一个 CLI。[Agent Skills 格式](https://agentskills.io/specification)
