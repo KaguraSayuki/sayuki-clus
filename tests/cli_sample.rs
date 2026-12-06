@@ -139,6 +139,79 @@ fn cli_sample_dry_run_prints_plan_without_side_effects() {
     assert!(!output.exists());
     let _ = fs::remove_dir_all(dir);
 }
+// crest_rotamers.xyz writes the energy, the Boltzmann weight, and `!` followed by
+// the origin of the structure (empty in CREST 3, `MTD3` and the like in CREST 2).
+// Collection must turn that into an explicit E label, as it does for the bare
+// number in crest_conformers.xyz, so isostat can read the collected file.
+#[test]
+fn cli_sample_preserves_crest_rotamer_energy_for_isostat() {
+    let dir = temp_dir("cli-sample-rotamers");
+    let input = dir.join("input.xyz");
+    let output = dir.join("sampled.xyz");
+    let cluster = dir.join("cluster.xyz");
+    let workdir = dir.join("sample-work");
+    fs::write(
+        &input,
+        "1\n  -1.0000000000000000        5.0000000000000000E-001 !\nH 0 0 0\n\
+         1\n  -0.99000000   0.50000000 !MTD3\nH 0 0 1.5\n",
+    )
+    .unwrap();
+
+    let status = Command::new(bin())
+        .args([
+            "sample",
+            "-i",
+            input.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--workdir",
+            workdir.to_str().unwrap(),
+            "--crest-bin",
+            "sh -c 'cp input.xyz crest_rotamers.xyz'",
+            "--collect",
+            "rotamers",
+            "-q",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let frames = read_xyz(&output, None).unwrap();
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0].energy_hartree, Some(-1.0));
+    assert_eq!(frames[1].energy_hartree, Some(-0.99));
+    assert_eq!(
+        frames[1].metadata.get("E").map(String::as_str),
+        Some("-0.990000000000")
+    );
+    assert_eq!(
+        frames[1]
+            .metadata
+            .get("original_comment")
+            .map(String::as_str),
+        Some("-0.99000000   0.50000000 !MTD3")
+    );
+
+    for xyz in [&input, &output] {
+        let isostat = Command::new(bin())
+            .args([
+                "isostat",
+                "-i",
+                xyz.to_str().unwrap(),
+                "-o",
+                cluster.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            isostat.status.success(),
+            "{}",
+            String::from_utf8_lossy(&isostat.stderr)
+        );
+        assert_eq!(read_xyz(&cluster, None).unwrap().len(), 2);
+    }
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn cli_sample_preserves_numeric_crest_energy_for_isostat() {
     let dir = temp_dir("cli-sample");

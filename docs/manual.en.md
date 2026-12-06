@@ -810,8 +810,9 @@ Hartree inflates energy gaps about 27 times, so an energy window deletes the
 structures.
 
 Recognised comments include `KEY=value`, `Energy = value a.u.`, xTB's
-`energy: value`, CREST's bare number, and ORCA's
-`Coordinates from ORCA-job NAME E value`. Name other labels with `--energy-key`.
+`energy: value`, CREST's bare number, CREST's rotamer line `value weight !origin`,
+and ORCA's `Coordinates from ORCA-job NAME E value`. Name other labels with
+`--energy-key`.
 
 The most important choice is the energy key. Early stages often use `E`.
 Free-energy stages should use `G`:

@@ -120,7 +120,8 @@ pub struct Frame {
     pub source_index: usize,
     pub energy_hartree: Option<f64>,
     // Label that supplied `energy_hartree`. `None` means unlabeled, which only
-    // happens for frames built in memory or a bare-number comment line.
+    // happens for frames built in memory or a CREST comment line (see
+    // `crest_comment_energy`).
     pub energy_key: Option<String>,
     pub charge: Option<i32>,
     pub multiplicity: Option<i32>,
@@ -380,6 +381,30 @@ pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<Co
     parse_comment_in_unit(comment, energy_keys, EnergyUnit::Hartree)
 }
 
+/// The energy in a comment line CREST wrote, if the line has one of CREST's two
+/// forms. Both are the whole line and carry no label.
+///
+/// - `crest_conformers.xyz`, `crest_best.xyz` and older ensemble files hold the
+///   energy alone: `  -4.18800705`.
+/// - `crest_rotamers.xyz` adds the Boltzmann weight and `!` followed by where the
+///   structure came from. CREST 3 leaves the origin empty
+///   (`  -4.1880070500000004   2.1497569895112131E-002 !`); CREST 2 names the
+///   sampling step (`  -77.55937185   0.10651734 !MTD3`).
+///
+/// The `!` is required for the second form. Two numbers alone could be anything,
+/// a charge and a multiplicity for instance, and reading the first as an energy
+/// would sort structures by it. The weight is not kept: isostat computes its own.
+pub(crate) fn crest_comment_energy(comment: &str) -> Option<f64> {
+    let tokens: Vec<&str> = comment.split_whitespace().collect();
+    match tokens.as_slice() {
+        [energy] => parse_float(energy).ok(),
+        [energy, weight, origin] if origin.starts_with('!') && parse_float(weight).is_ok() => {
+            parse_float(energy).ok()
+        }
+        _ => None,
+    }
+}
+
 /// Parse a comment line, converting its energy to Hartree.
 ///
 /// A unit written beside the value always wins. `default_unit` covers values that
@@ -470,10 +495,8 @@ pub fn parse_comment_in_unit(
         }
     }
 
-    if energy.is_none() && accepts_unlabeled && tokens.len() == 1 {
-        if let Ok(parsed) = parse_float(tokens[0]) {
-            energy = Some(parsed);
-        }
+    if energy.is_none() && accepts_unlabeled {
+        energy = crest_comment_energy(comment);
     }
 
     let unit = if from_orca {
@@ -849,6 +872,39 @@ mod tests {
         assert_eq!(
             parse_comment("-12.5", Some(&e_key)).unwrap().energy_hartree,
             Some(-12.5)
+        );
+    }
+
+    #[test]
+    fn reads_crest_rotamer_comments_as_unlabeled_energies() {
+        let e_key = vec!["E".to_string()];
+        // CREST 3 leaves the origin after `!` empty; CREST 2 names the sampling step.
+        for (comment, expected) in [
+            (
+                "  -4.1880070500000004        2.1497569895112131E-002 !",
+                -4.188_007_05,
+            ),
+            ("  -77.55937185   0.10651734 !MTD3", -77.55937185),
+        ] {
+            let parsed = parse_comment(comment, Some(&e_key)).unwrap();
+            assert_eq!(parsed.energy_hartree, Some(expected), "{comment}");
+            assert_eq!(parsed.energy_key, None, "{comment}");
+        }
+        // Without the `!` marker two numbers are not taken for an energy.
+        for comment in ["-77.55937185 0.10651734", "0 1", "-1.0 0.5 MTD3"] {
+            assert_eq!(
+                parse_comment(comment, Some(&e_key)).unwrap().energy_hartree,
+                None,
+                "{comment}"
+            );
+        }
+        // An explicit free-energy request never falls back to them.
+        let g_key = vec!["G".to_string()];
+        assert_eq!(
+            parse_comment("  -77.55937185   0.10651734 !MTD3", Some(&g_key))
+                .unwrap()
+                .energy_hartree,
+            None
         );
     }
 
