@@ -98,7 +98,8 @@ SayukiClus 现在有第一版独立的 ORCA/Gaussian RRHO/qRRHO 热化学回写�
 | `thermo_correction_key` | 组合自由能时使用的热校正 key，通常是 `Gcorr`。 |
 | `thermo_correction_engine` | 组合自由能时热校正来自的频率程序，例如 `gaussian`。 |
 | `thermo_correction_model` | 组合自由能时热校正模型，例如 `qrrho`。 |
-| `source_frame` | 原始 frame 编号；`run` 收集到能量时会写入，用于后续 `thermo import/combine --source-frame` 对齐。 |
+| `source_frame` | 结构最初来自哪一帧；`run` 收集到能量时写入，输入里已经有的值原样保留，所以经过后面每一步都不变，用于 `thermo import/combine --source-frame` 对齐。经过 `isostat` 以后它是在 `isostat` 输入里的位置，不再是 `run` 的帧号。 |
+| `run_frame` | 这一步 `run` 自己的帧号，也就是放日志的 `frame_NNNNNN` 目录；`run` 收集到能量时写入。`thermo orca/gaussian` 按它找日志。没有它的旧文件退回 `source_frame`，再退回帧在文件里的位置；用哪个都先核对那个目录里的结构和这一帧的坐标一致，不一致就在工作目录里找坐标一致的那一帧，找不到就报错，不会拿别的构象的频率来算。 |
 
 示例：
 

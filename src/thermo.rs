@@ -441,8 +441,7 @@ pub fn run_thermo(options: &ThermoOptions) -> Result<ThermoRunResult> {
     let mut results = Vec::with_capacity(frames.len());
 
     for frame in frames {
-        let log_index = log_index_for_frame(&frame);
-        let log_path = resolve_log_path(options, log_index)?;
+        let (log_index, log_path) = locate_frame_log(options, &frame)?;
         let log_text = fs::read_to_string(&log_path).map_err(|err| {
             SayukiError::new(format!("failed to read {}: {}", log_path.display(), err))
         })?;
@@ -1152,12 +1151,133 @@ fn scaled_frequency(raw_freq_cm: f64, scale: f64, floor_cm: f64) -> f64 {
     (raw_freq_cm * scale).max(floor_cm)
 }
 
-fn log_index_for_frame(frame: &Frame) -> usize {
-    frame
-        .metadata
-        .get("source_frame")
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(frame.source_index)
+// The run frame whose directory holds this frame's log. `run_frame` is that
+// number, written by `run` when it collects. `source_frame` is where the structure
+// came from, and it names a frame of this run only when nothing renumbered the
+// structures before the run: after CREST and `isostat` it is a position in the
+// sampled ensemble, so the Gaussian stage's eighth frame can say 9. Files without
+// `run_frame`, from an older collect or rewritten by `isostat`, fall back to it and
+// then to the frame's position; `locate_frame_log` checks whichever is used.
+// Returns the key that supplied the number, for the error message.
+fn log_index_for_frame(frame: &Frame) -> (usize, &'static str) {
+    for key in ["run_frame", "source_frame"] {
+        if let Some(index) = frame
+            .metadata
+            .get(key)
+            .and_then(|value| value.trim().parse::<usize>().ok())
+        {
+            return (index, key);
+        }
+    }
+    (frame.source_index, "its position in the file")
+}
+
+// A wrong frame number pairs a structure with another conformer's frequencies,
+// and nothing later can tell: the free energy looks normal and sorts like any
+// other. So the directory a number points to has to hold this frame's
+// coordinates. When it holds another structure, or does not exist, the frame
+// directory that does hold them is used instead, and with none the frame stops
+// with an error. A directory with no coordinates to compare is trusted as before.
+// A `log_pattern` names its own files and is not checked.
+fn locate_frame_log(options: &ThermoOptions, frame: &Frame) -> Result<(usize, PathBuf)> {
+    let (index, key) = log_index_for_frame(frame);
+    let path = resolve_log_path(options, index)?;
+    if options.log_pattern.is_some() {
+        return Ok((index, path));
+    }
+    let named_dir = options.work_root.join(format!("frame_{index:06}"));
+    if named_dir.is_dir() && frame_directory_holds(options, frame, &named_dir) != Some(false) {
+        return Ok((index, path));
+    }
+    for (other, dir) in frame_directories(&options.work_root) {
+        if other != index && frame_directory_holds(options, frame, &dir) == Some(true) {
+            return Ok((other, dir.join("run.log")));
+        }
+    }
+    Err(SayukiError::new(format!(
+        "{} frame {}: no frame directory in {} holds this structure. Its {} points to {}, which {}. Check that the thermo work_dir is the stage that computed {}.",
+        options.input_path.display(),
+        frame.source_index,
+        options.work_root.display(),
+        key,
+        named_dir.display(),
+        if named_dir.is_dir() {
+            "holds another structure"
+        } else {
+            "does not exist"
+        },
+        options.input_path.display()
+    )))
+}
+
+// Every `frame_NNNNNN` directory of a run, by frame number.
+fn frame_directories(work_root: &Path) -> Vec<(usize, PathBuf)> {
+    let mut dirs = fs::read_dir(work_root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            let index = name
+                .to_str()?
+                .strip_prefix("frame_")?
+                .parse::<usize>()
+                .ok()?;
+            entry.path().is_dir().then(|| (index, entry.path()))
+        })
+        .collect::<Vec<_>>();
+    dirs.sort();
+    dirs
+}
+
+// Whether a frame directory holds this frame: Some(true) or Some(false) when it
+// has coordinates to compare, None when it has none. The run collected the frame
+// from its result geometry, or from its input when the job wrote none, so either
+// counts.
+fn frame_directory_holds(options: &ThermoOptions, frame: &Frame, frame_dir: &Path) -> Option<bool> {
+    let mut candidates = Vec::new();
+    if let Ok(text) = fs::read_to_string(frame_dir.join("status.json")) {
+        if let Ok(Some(run)) = crate::run::parse_frame_run_json(&text) {
+            // Only the file name: a copied or moved project keeps the absolute
+            // path of the directory where the frame first ran.
+            if let Some(name) = run.result_xyz.as_deref().and_then(Path::file_name) {
+                candidates.push(frame_dir.join(name));
+            }
+        }
+    }
+    candidates.push(frame_dir.join(match options.engine {
+        ThermoEngine::Gaussian => "gaussian.xyz",
+        ThermoEngine::Orca => "orca.xyz",
+    }));
+    candidates.push(frame_dir.join("input.xyz"));
+
+    let mut compared = false;
+    for path in candidates.iter().filter(|path| path.is_file()) {
+        let Ok(mut stored) = read_xyz(path, None) else {
+            continue;
+        };
+        if stored.is_empty() {
+            continue;
+        }
+        compared = true;
+        if same_structure(frame, &stored.remove(0)) {
+            return Some(true);
+        }
+    }
+    compared.then_some(false)
+}
+
+// Collected coordinates are a copy of the stored file, so only print rounding
+// separates them; 1e-4 Angstrom is far below any difference between conformers.
+fn same_structure(frame: &Frame, stored: &Frame) -> bool {
+    const TOLERANCE_ANGSTROM: f64 = 1.0e-4;
+    frame.atoms.len() == stored.atoms.len()
+        && frame.atoms.iter().zip(&stored.atoms).all(|(a, b)| {
+            a.symbol.eq_ignore_ascii_case(&b.symbol)
+                && (a.x - b.x).abs() < TOLERANCE_ANGSTROM
+                && (a.y - b.y).abs() < TOLERANCE_ANGSTROM
+                && (a.z - b.z).abs() < TOLERANCE_ANGSTROM
+        })
 }
 
 fn resolve_log_path(options: &ThermoOptions, index: usize) -> Result<PathBuf> {
