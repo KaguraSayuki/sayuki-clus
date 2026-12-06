@@ -237,7 +237,7 @@ sayukiclus stage run final
 | `plan`, `dry-run` | Add dry-run flags for the selected stage and review the plan. |
 | `run` | Run a local stage or a stage that does not need submit/collect. |
 | `submit` | Add `--scheduler-submit` for a `workflow` scheduler stage. A `source = "sample"` stage instead gets a job script that runs `sayukiclus go <stage>`. It needs `[scheduler]`, and the job is recorded in the work directory's `scheduler.json`. |
-| `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. With `--allow-failed`, `isostat` still runs after failed frames, as long as at least one frame worked. |
+| `collect` | Add `--scheduler-collect` for a `workflow` scheduler stage. With `--allow-failed`, `isostat` still runs after failed frames, as long as at least one frame worked. On a `source = "sample"` stage it reads back the sampler output the job wrote and reruns only `isostat`; it never starts CREST, refuses while the job is still in the queue, and stops if the output is missing. |
 | `status` | For a `workflow` stage with `source = "run"`, read `[run].workdir`, print scheduler/job/queue information, and show all frame status, including failed, cancelled, lost, running, and pending frames. |
 | `failed` | Print the same scheduler/job summary, then show only failed, cancelled, and lost frame jobs for retry planning. |
 | `log` | Print the selected frame work directory, `run.log` path, frame status, and a bounded tail of the log. It is offline and does not query Slurm/PBS. |

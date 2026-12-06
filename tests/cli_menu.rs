@@ -875,6 +875,60 @@ fn a_sampling_stage_in_the_queue_is_not_submitted_twice() {
     assert!(stderr.contains("already in the queue"), "{stderr}");
 }
 
+// The stage job already ran CREST on a compute node and wrote its ensemble.
+// Collecting the stage used to start CREST again on the login node, where a
+// real search runs for minutes with no output and looks like a hang.
+#[test]
+fn collecting_a_sampling_stage_reads_its_job_output_without_running_crest_again() {
+    let lab = Lab::new("collect-sample");
+    lab.program("sbatch", SBATCH_RUNNING_THE_JOB);
+    let runs = lab.root.join("crest-runs");
+    lab.program(
+        "crest",
+        &format!(
+            "#!/bin/sh\necho run >> '{}'\n{}",
+            runs.display(),
+            CREST_WRITING_TWO_CONFORMERS.trim_start_matches("#!/bin/sh\n")
+        ),
+    );
+    fs::write(lab.work.join("water.gjf"), WATER_GJF).unwrap();
+    let answers = format!("{}1\n0\n", NEW_PROJECT_WITH_DEFAULTS);
+    lab.menu(&lab.work, &answers);
+    let project = lab.work.join("water");
+    assert_eq!(read(runs.clone()).lines().count(), 1);
+
+    let collect = lab
+        .command(&project)
+        .args(["collect", "crest"])
+        .output()
+        .unwrap();
+    assert!(collect.status.success(), "{:?}", collect);
+    assert!(stdout(&collect).contains("Reused existing CREST output"));
+    assert_eq!(read(runs.clone()).lines().count(), 1);
+
+    lab.program("squeue", "#!/bin/sh\necho RUNNING\n");
+    let queued = lab
+        .command(&project)
+        .args(["collect", "crest"])
+        .output()
+        .unwrap();
+    assert!(!queued.status.success());
+    let stderr = String::from_utf8_lossy(&queued.stderr);
+    assert!(stderr.contains("still in the queue"), "{stderr}");
+
+    lab.program("squeue", "#!/bin/sh\nexit 0\n");
+    fs::remove_file(project.join(".sayukiclus/crest-100c/crest_conformers.xyz")).unwrap();
+    let missing = lab
+        .command(&project)
+        .args(["collect", "crest"])
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    assert!(stderr.contains("nothing to collect"), "{stderr}");
+    assert_eq!(read(runs).lines().count(), 1);
+}
+
 #[test]
 fn collect_stops_on_failed_frames_unless_told_to_continue() {
     let lab = Lab::new("collect-failed");

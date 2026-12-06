@@ -1091,6 +1091,9 @@ fn run_project_stage(
                 }
                 StageAction::Submit => args.push("--scheduler-submit".to_string()),
                 StageAction::Collect => {
+                    if is_sample_stage(stage)? {
+                        refuse_queued_sample_stage(stage)?;
+                    }
                     args.push("--scheduler-collect".to_string());
                     if options.collect_allow_failed {
                         args.push("--allow-failed".to_string());
@@ -1230,8 +1233,7 @@ fn submit_sample_stage(stage: &ProjectStage) -> Result<()> {
                 stage.name
             ))
         })?;
-    let work_root = config_path_value(&config, "sample", &["work_dir", "workdir", "work_root"])?
-        .unwrap_or_else(|| PathBuf::from(".sayukiclus").join(&stage.name));
+    let work_root = sample_stage_work_root(stage, &config)?;
 
     // A second job would race the first in the same work directory.
     let job = scheduler_job_status(Some(&work_root), scheduler.as_str(), true)?;
@@ -1271,6 +1273,35 @@ fn submit_sample_stage(stage: &ProjectStage) -> Result<()> {
         println!();
     }
     println!("Check it with: sayukiclus status");
+    Ok(())
+}
+
+fn sample_stage_work_root(stage: &ProjectStage, config: &SayukiConfig) -> Result<PathBuf> {
+    Ok(
+        config_path_value(config, "sample", &["work_dir", "workdir", "work_root"])?
+            .unwrap_or_else(|| PathBuf::from(".sayukiclus").join(&stage.name)),
+    )
+}
+
+// `collect` on a sample stage reads back what its job wrote and never starts the
+// sampler (see `SampleOptions::collect_only`). A job still in the queue has not
+// written its ensemble yet, and CREST may be partway through writing it, so
+// collect waits for the job rather than read a file that is still changing.
+// Queue lookups stay best-effort: when the queue cannot be asked, collect goes on
+// and fails only if the output is missing.
+fn refuse_queued_sample_stage(stage: &ProjectStage) -> Result<()> {
+    let config = SayukiConfig::load(&stage.config_path)?;
+    let Some(scheduler) = configured_scheduler(stage, &config)? else {
+        return Ok(());
+    };
+    let work_root = sample_stage_work_root(stage, &config)?;
+    let job = scheduler_job_status(Some(&work_root), &scheduler, true)?;
+    if matches!(job.queue.as_str(), "running" | "pending" | "suspended") {
+        return Err(SayukiError::new(format!(
+            "stage {} is still in the queue as job {} ({}); collect it once the job finishes, and check it with: sayukiclus status",
+            stage.name, job.job, job.queue
+        )));
+    }
     Ok(())
 }
 

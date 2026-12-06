@@ -268,7 +268,7 @@ SayukiClus 会把这层意图映射成本地并发、后端并行和 Slurm/PBS �
 调度器脚本不是化学脚本。它准备队列执行；后端适配器仍然负责创建输入文件、运
 行外部程序和解析输出。
 
-CREST 这类采样阶段不能拆成逐帧任务。`sayukiclus submit crest` 把整个阶段作为一个作业提交：脚本设置资源，然后在计算节点上运行 `sayukiclus go crest`。阶段需要配置 `[scheduler]`，否则 `submit` 会报错，而不是在当前机器上运行。
+CREST 这类采样阶段不能拆成逐帧任务。`sayukiclus submit crest` 把整个阶段作为一个作业提交：脚本设置资源，然后在计算节点上运行 `sayukiclus go crest`。阶段需要配置 `[scheduler]`，否则 `submit` 会报错，而不是在当前机器上运行。作业自己写出阶段结果，作业结束后 `status` 就显示该阶段已完成。不需要 `collect crest`；运行它也只会读回作业的构象系综并重跑 `isostat`，不会再次启动 CREST。
 
 这个设计让续跑、重试和收集语义保持一致：
 

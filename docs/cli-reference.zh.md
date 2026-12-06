@@ -224,7 +224,7 @@ sayukiclus stage run final
 | `plan`, `dry-run` | 给对应阶段追加 dry-run 参数并审核计划。 |
 | `run` | 运行本地阶段，或运行不需要 submit/collect 的阶段。 |
 | `submit` | 给 `workflow` scheduler 阶段追加 `--scheduler-submit`。`source = "sample"` 的阶段写一个运行 `sayukiclus go <stage>` 的作业脚本并提交，需要 `[scheduler]`，作业记录在工作目录的 `scheduler.json`。 |
-| `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。`--allow-failed` 在有失败帧时继续运行 `isostat`，只要至少有一帧成功。 |
+| `collect` | 给 `workflow` scheduler 阶段追加 `--scheduler-collect`。`--allow-failed` 在有失败帧时继续运行 `isostat`，只要至少有一帧成功。对 `source = "sample"` 的阶段，它读回作业写好的采样结果，只重跑 `isostat`，不会再启动 CREST；作业还在队列里时拒绝执行，结果文件不存在时报错。 |
 | `status` | 对 `workflow` 且 `source = "run"` 的阶段读取 `[run].workdir`，先显示调度器、任务编号和队列状态，再显示全部帧状态，包括失败、已取消、失联、运行中和等待中。 |
 | `failed` | 先显示同样的调度器/任务摘要，再只显示失败、已取消和失联的帧任务，供重试规划使用。 |
 | `log` | 显示选定帧的工作目录、`run.log` 路径、帧状态和日志尾部内容。它是离线读取命令，不查询 Slurm/PBS。 |

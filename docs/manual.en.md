@@ -285,7 +285,7 @@ Scheduler scripts are not chemistry scripts. They prepare queue execution; the
 backend adapter still creates input files, runs the external program, and
 parses outputs.
 
-A sampling stage such as CREST cannot be split into frame tasks. `sayukiclus submit crest` submits the whole stage as one job: the script sets resources and runs `sayukiclus go crest` on a compute node. The stage needs a `[scheduler]` section; without one, `submit` stops with an error instead of running on the current machine.
+A sampling stage such as CREST cannot be split into frame tasks. `sayukiclus submit crest` submits the whole stage as one job: the script sets resources and runs `sayukiclus go crest` on a compute node. The stage needs a `[scheduler]` section; without one, `submit` stops with an error instead of running on the current machine. The job writes the stage output itself, so `status` shows the stage as done once it finishes. `collect crest` is not needed; it only reads the job's ensemble back and reruns `isostat`, and never starts CREST again.
 
 This design keeps resume, retry, and collect semantics consistent:
 
