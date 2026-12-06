@@ -946,6 +946,20 @@ mod tests {
         assert!(input[0].1.contains("0 1"));
         assert!(input[0].1.contains("H         0.00000000"));
         assert!(input[0].1.contains("6-31G(d,p)"));
+
+        // Saved without the blank line Gaussian needs after the molecule.
+        fs::write(
+            &template_path,
+            "#p hf/3-21g\n\nT\n\n{charge} {multiplicity}\n{coordinates}\n",
+        )
+        .unwrap();
+        let spin = FrameSpinState {
+            charge: 0,
+            multiplicity: 1,
+            uhf: 0,
+        };
+        let input = backend_input_files(&options, spin, &one_atom_frame()).unwrap();
+        assert!(input[0].1.ends_with("0.00000000\n\n"), "{:?}", input[0].1);
         let _ = fs::remove_file(template_path);
     }
 

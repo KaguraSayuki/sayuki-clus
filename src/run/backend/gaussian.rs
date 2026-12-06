@@ -44,6 +44,21 @@ pub(super) fn validate_options(options: &RunOptions) -> Result<()> {
     Ok(())
 }
 
+// Gaussian reads each input section up to a blank line, the last section too.
+// A template saved without that final blank line ends the molecule section at
+// the end of the file, and every frame stops with "End of file in ZSymb". Editors
+// and scripts drop trailing blank lines easily, so a rendered template always
+// gets one; a template that already ends with a blank line is left as it is.
+fn end_with_blank_line(mut text: String) -> String {
+    let body = text.trim_end_matches(['\n', '\r', ' ', '\t']).len();
+    match text[body..].matches('\n').count() {
+        0 => text.push_str("\n\n"),
+        1 => text.push('\n'),
+        _ => {}
+    }
+    text
+}
+
 fn build_input(options: &RunOptions, frame: &Frame, spin: FrameSpinState) -> Result<String> {
     validate_options(options)?;
 
@@ -57,7 +72,7 @@ fn build_input(options: &RunOptions, frame: &Frame, spin: FrameSpinState) -> Res
                 ))
             })?
             .text;
-        return Ok(render_input_template(
+        return Ok(end_with_blank_line(render_input_template(
             &template,
             Some(frame),
             spin,
@@ -83,7 +98,7 @@ fn build_input(options: &RunOptions, frame: &Frame, spin: FrameSpinState) -> Res
                 ("link0", options.gaussian_link0.clone()),
                 ("extra_sections", options.gaussian_extra_sections.clone()),
             ],
-        ));
+        )));
     }
 
     let mut text = String::new();
@@ -216,6 +231,14 @@ const KNOWN_FAILURES: &[KnownFailure] = &[
     KnownFailure {
         text: "QPERR",
         advice: "Gaussian could not read the route line. Check its keywords in the Gaussian template.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    // Input reached its end inside the molecule section. Rendered templates now
+    // always end with a blank line, so what is left is a template that has no
+    // coordinate placeholder, or one whose sections are out of order.
+    KnownFailure {
+        text: "End of file in ZSymb",
+        advice: "Gaussian reached the end of the input inside the molecule section. Check that the Gaussian template has {coordinates} after the charge and multiplicity line.",
         remedy: FailureRemedy::ChangeSettings,
     },
     KnownFailure {
@@ -432,6 +455,39 @@ mod tests {
 
     fn route(text: &str) -> String {
         format!("{DASHES} {text}\n{DASHES}")
+    }
+
+    #[test]
+    fn end_of_input_in_the_molecule_section_points_at_the_template() {
+        // Lines from a Gaussian 16 C.02 log, with the path replaced.
+        let log = " H                    -0.83478  -2.47602   0.15414 \n End of file in ZSymb.\n Error termination via Lnk1e in /PATH/l101.exe at Sun Dec  6 17:55:15 2026.\n";
+        let found = diagnose(log).unwrap();
+        assert!(found.advice.unwrap().contains("{coordinates}"), "{found:?}");
+    }
+
+    #[test]
+    fn a_rendered_template_always_ends_with_a_blank_line() {
+        let atoms = "0 1\nH 0 0 0";
+        assert_eq!(
+            end_with_blank_line(atoms.to_string()),
+            format!("{atoms}\n\n")
+        );
+        assert_eq!(
+            end_with_blank_line(format!("{atoms}\n")),
+            format!("{atoms}\n\n")
+        );
+        assert_eq!(
+            end_with_blank_line(format!("{atoms}\r\n")),
+            format!("{atoms}\r\n\n")
+        );
+        assert_eq!(
+            end_with_blank_line(format!("{atoms}\n\n")),
+            format!("{atoms}\n\n")
+        );
+        assert_eq!(
+            end_with_blank_line(format!("{atoms}\n\n\n")),
+            format!("{atoms}\n\n\n")
+        );
     }
 
     #[test]
