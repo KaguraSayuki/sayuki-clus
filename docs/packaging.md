@@ -18,7 +18,7 @@ Each release carries one archive per platform group members use, and a
 | `sayukiclus-aarch64-pc-windows-msvc.zip` | Windows on Arm PCs, such as Snapdragon laptops |
 
 The Linux binaries are static and run on any distribution without system
-libraries. Every archive contains the binary, `README.md`, `LICENSE`, `docs/`,
+libraries. Each platform archive contains the binary, `README.md`, `LICENSE`, `docs/`,
 `sayuki.toml`, `scripts/smoke-release.sh`, and
 `scripts/server-validation-smoke.sh`.
 
@@ -26,6 +26,12 @@ The Windows builds are for working with files on a PC: `isostat` and its HTML
 report, `generate`, and `thermo` on logs copied from a server. Commands that
 run calculation programs are meant for the Linux cluster; on Windows they run
 through `cmd` and are not tested.
+
+The release workflow also packages the agent instructions once as
+`sayukiclus-skill.zip`, from the tagged `skills/sayukiclus` tree. This ZIP
+contains `sayukiclus/SKILL.md` and its references and is covered by
+`SHA256SUMS`. For the alpha.7 CLI, the skill is available from the feature
+checkout. [Skill installation and invocation](user-guide.en.md#use-an-agent)
 
 ## GitHub Actions Release
 

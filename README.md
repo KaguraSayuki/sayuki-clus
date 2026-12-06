@@ -207,6 +207,7 @@ the sync script instead of editing long wiki pages by hand.
 | [Wiki Home](docs/index.en.md) | [文档首页](docs/index.zh.md) |
 | [Manual](docs/manual.en.md) | [手册](docs/manual.zh.md) |
 | [User Guide](docs/user-guide.en.md) | [用户指南](docs/user-guide.zh.md) |
+| [Use an agent with the SayukiClus skill](docs/user-guide.en.md#use-an-agent) | [用 Agent 进行计算](docs/user-guide.zh.md#用-agent-进行计算) |
 | [Configuration](docs/config.en.md) | [配置说明](docs/config.zh.md) |
 | [CLI Reference](docs/cli-reference.en.md) | [CLI 参考](docs/cli-reference.zh.md) |
 | [Backends](docs/backends.en.md) | [后端说明](docs/backends.zh.md) |

@@ -147,6 +147,9 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Package the Agent Skill
+        run: git archive --format=zip --prefix=sayukiclus/ --output=artifacts/sayukiclus-skill.zip HEAD:skills/sayukiclus
+
       # The installer checks the archive it downloads against this file.
       - name: Write checksums
         run: |
