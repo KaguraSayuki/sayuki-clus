@@ -1,6 +1,7 @@
 use crate::{Result, SayukiError};
 use regex::Regex;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize, Serializer};
+use std::collections::{BTreeMap, HashMap};
 
 pub const FLOAT_PATTERN: &str = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][-+]?\d+)?";
 // SayukiClus operates on molecular and cluster geometries, not unbounded
@@ -21,11 +22,20 @@ const KCAL_MOL_TO_HARTREE: f64 = 1.0 / 627.5094740631;
 const KJ_MOL_TO_HARTREE: f64 = 1.0 / 2625.4996394799;
 const EV_TO_HARTREE: f64 = 1.0 / 27.211386245988;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// The structure model below (`EnergyUnit`, `EnergyKind`, `Atom`, `Frame`) is
+// serializable because it outlives the 0.4 file formats: 1.0 job state carries
+// structures in it, and report pages pass them to core as JSON. Serialized names
+// are the ones users type, such as `kcal/mol`, so a task file and a page read
+// the same words as the CLI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EnergyUnit {
+    #[serde(rename = "hartree")]
     Hartree,
+    #[serde(rename = "kcal/mol")]
     KcalMol,
+    #[serde(rename = "kj/mol")]
     KjMol,
+    #[serde(rename = "ev")]
     Ev,
 }
 
@@ -65,7 +75,8 @@ impl EnergyUnit {
 /// Physical meaning of an energy label. Frames sorted together must share one
 /// kind: comparing a Gibbs free energy with an electronic energy produces a
 /// number that looks like a conformer gap but has no thermodynamic meaning.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum EnergyKind {
     Electronic,
     Free,
@@ -100,7 +111,7 @@ pub fn energy_kind(key: &str) -> EnergyKind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Atom {
     pub symbol: String,
     pub x: f64,
@@ -109,7 +120,7 @@ pub struct Atom {
     pub extra: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
     pub atoms: Vec<Atom>,
     pub comment: String,
@@ -121,7 +132,17 @@ pub struct Frame {
     pub energy_key: Option<String>,
     pub charge: Option<i32>,
     pub multiplicity: Option<i32>,
+    #[serde(serialize_with = "sorted_map")]
     pub metadata: HashMap<String, String>,
+}
+
+// Comment metadata keeps its `HashMap`, whose order changes from run to run;
+// serialized output sorts the keys so the same frame always writes the same text.
+fn sorted_map<S: Serializer>(
+    map: &HashMap<String, String>,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.collect_map(map.iter().collect::<BTreeMap<_, _>>())
 }
 
 impl Frame {
@@ -953,5 +974,23 @@ mod tests {
 
         let err = parse_xyz("1\nframe\nH NaN 0 0\n", "non-finite.xyz", None).unwrap_err();
         assert!(err.to_string().contains("invalid atom coordinate"));
+    }
+
+    #[test]
+    fn frames_round_trip_through_json_with_sorted_metadata() {
+        let text = "2\n0 1 E=-1.5 kcal/mol source_frame=3 run_frame=7\nH 0 0 0\nH 0 0 0.74 extra\n";
+        let frame = parse_xyz(text, "h2.xyz", None).unwrap().remove(0);
+        let json = serde_json::to_string(&frame).unwrap();
+        assert!(json.contains(r#""metadata":{"E":"-1.5","run_frame":"7","source_frame":"3"}"#));
+        assert!(json.contains(r#""extra":["extra"]"#));
+        let back: Frame = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, frame);
+
+        let unit: EnergyUnit = serde_json::from_str(r#""kcal/mol""#).unwrap();
+        assert_eq!(unit, EnergyUnit::KcalMol);
+        assert_eq!(
+            serde_json::to_string(&EnergyKind::Free).unwrap(),
+            r#""free""#
+        );
     }
 }

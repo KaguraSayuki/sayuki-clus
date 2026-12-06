@@ -36,9 +36,11 @@ const PRETTY_JSON_DEPTH: usize = 4;
 
 pub const DEFAULT_EXTRACT_OUTPUT: &str = "cluster-members.xyz";
 
-/// Minimal JSON value. Isostat has no serde dependency by design, so this keeps
-/// the escaping and number rules in one place instead of formatting by hand at
-/// each field. `Raw` carries text that was already rendered as valid JSON, for
+/// Minimal JSON value. It predates serde in this workspace and stays until the
+/// 1.0 report replaces this export (milestone M4), because it fixes the layout
+/// users diff and script against: four levels on separate lines, scalar arrays
+/// on one. It keeps the escaping and number rules in one place instead of
+/// formatting by hand at each field. `Raw` carries text that was already rendered as valid JSON, for
 /// coordinate arrays too large to hold as one enum value per number. It is
 /// public because `sayuki-web` extends the same document for the report page.
 #[derive(Clone, Debug)]
