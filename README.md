@@ -16,9 +16,9 @@ installation directory.
 
 ## Status
 
-Latest prerelease: `v0.4.0-alpha.7`.
+Latest prerelease: `v0.4.0-alpha.8`.
 
-This alpha fixes two bugs that changed results without saying so: in the standard route `thermo` could give a conformer the free energy of another one, and after a partial `collect` and a `retry` the next stage could start without the retried structures. A project whose thermochemistry stage ran on alpha.6 should run it again. See the [release notes](docs/releases/v0.4.0-alpha.7.md).
+This alpha fixes what agents ran into when they worked through the usability tasks: `collect` on a CREST stage no longer runs CREST again on the login node, a Gaussian template without its last blank line no longer fails every frame, and `collect` states the imaginary-frequency count of every frame it reads. It also ships the agent skill as `sayukiclus-skill.zip`. Projects made by earlier versions should add `memory_per_job` and `walltime` to the CREST stage's `[resources.crest]`. See the [release notes](docs/releases/v0.4.0-alpha.8.md).
 
 ## Quick Start
 

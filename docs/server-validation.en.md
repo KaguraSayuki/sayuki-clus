@@ -18,9 +18,12 @@ available.
 
 ## Acceptance Status
 
-- [x] `v0.4.0-alpha.7` prerelease is the next release target; its fixes ran
-  on a test server with Slurm through the full CREST, Gaussian, ORCA,
-  thermochemistry, and final route, including a retry after a partial collect.
+- [x] `v0.4.0-alpha.8` prerelease is the next release target. It skipped the
+  target-server confirmation by the maintainer's decision; its CREST `collect`
+  and Gaussian template fixes were confirmed on a test server with Slurm.
+- [x] `v0.4.0-alpha.7` fixes ran on a test server with Slurm through the full
+  CREST, Gaussian, ORCA, thermochemistry, and final route, including a retry
+  after a partial collect.
 - [x] Linux `x86_64-unknown-linux-musl` archive is generated and uploaded.
 - [x] Installer and release smoke scripts ship with the archive.
 - [x] A no-dependency server validation smoke entry point exists:
@@ -137,14 +140,14 @@ The server does not need `cargo` or `rustc`. Private repositories require
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.7 --prefix ~/.local --force
+scripts/install-release.sh v0.4.0-alpha.8 --prefix ~/.local --force
 ~/.local/bin/sayukiclus --version
 ```
 
 Manual download:
 
 ```bash
-gh release download v0.4.0-alpha.7 \
+gh release download v0.4.0-alpha.8 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz

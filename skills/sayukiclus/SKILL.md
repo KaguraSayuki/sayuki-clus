@@ -2,7 +2,7 @@
 name: sayukiclus
 description: Guide SayukiClus conformer screening, free-energy ranking, XYZ ensemble cleanup, and Slurm/PBS project recovery. Use for SayukiClus 项目准备、构象筛选、自由能排序和续算. Ask the user to choose the environment, resources, methods, and execution scope.
 metadata:
-  cli-baseline: "v0.4.0-alpha.7"
+  cli-baseline: "v0.4.0-alpha.8"
 ---
 
 # SayukiClus
@@ -26,7 +26,7 @@ For example, if a user says “用这个 XYZ 帮我算构象”, ask what ensemb
 
 ## Prepare and execute
 
-1. Read `sayukiclus --version` on the chosen host when available. The workflow below targets `0.4.0-alpha.7`. For another version, consult its help and the release changes needed for this task. If the CLI or a backend is missing, report which operation needs it and ask the user how to proceed.
+1. Read `sayukiclus --version` on the chosen host when available. The workflow below targets `0.4.0-alpha.8`. For another version, consult its help and the release changes needed for this task. If the CLI or a backend is missing, report which operation needs it and ask the user how to proceed.
 2. For preparation or ensemble processing, read [Project routes and settings](references/project-routes.md). Use non-interactive production commands. Show the effective input, method, resource request, relevant native settings, and the results of `check` and the stage preview. Report a current-stage failure before spending compute time. Preparing inputs can finish even when the actual compute node is unavailable.
 3. Before the first execution, summarize the approved host, stage(s), input, resources, frame limit, command and expected output. Proceed if the user has already authorized exactly that scope. In staged mode, return the outcome at the agreed boundary. In automatic mode, continue through the authorized stages while their conditions hold. For a new site, backend or native template, run one frame of the real structure before the batch, after saying so: one wrong template line fails every frame, and some backend problems show only on a real-sized molecule. Read the scheduler lines in the preview: each approved queue, core, memory and time value must appear. A missing or different one is a change of resources, so fix it or ask before submitting. Count frames in the **actual next-stage input** before launching frame jobs. A cap of 20 permits 18 frames. For 23, stop before submission and ask about a subset, changed screening, or a higher cap.
 4. On resumption, check project status before acting. Track an existing submission by its job ID. For active jobs, partial output, failed frames, retries, or older thermochemistry, read [Status, recovery and result checks](references/recovery.md). A change of environment, resources, method, frame inclusion, or retry scope goes back to the user.

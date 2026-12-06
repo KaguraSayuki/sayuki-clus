@@ -16,7 +16,7 @@ Install a SayukiClus release binary on Linux or macOS without Rust.
 Windows users download the .zip from the release page instead.
 
 Arguments:
-  VERSION                  Release tag, such as v0.4.0-alpha.7. Defaults to latest,
+  VERSION                  Release tag, such as v0.4.0-alpha.8. Defaults to latest,
                            the newest published release, prereleases included.
 
 Options:
@@ -29,7 +29,7 @@ Options:
 
 Downloads use GitHub CLI when it is installed, otherwise curl. Set GH_TOKEN
 only to install from a private fork:
-  GH_TOKEN=... scripts/install-release.sh v0.4.0-alpha.7 --repo OWNER/REPO
+  GH_TOKEN=... scripts/install-release.sh v0.4.0-alpha.8 --repo OWNER/REPO
 EOF
 }
 

@@ -137,7 +137,7 @@ Chinese translation:
 - [中文手册](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/manual.zh.md)
 - [Configuration Reference](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/config.en.md)
 - [CLI Reference](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/cli-reference.en.md)
-- [Release Notes](https://github.com/KaguraSayuki/sayuki-clus/blob/main/docs/releases/v0.4.0-alpha.7.md)
+- [Release Notes](https://github.com/KaguraSayuki/sayuki-clus/blob/main/docs/releases/v0.4.0-alpha.8.md)
 EOF
 }
 
