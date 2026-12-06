@@ -47,8 +47,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc897dd8d9e8bd1ed8cdad82b5966c3e0ecae09fb1907d58efaa013543185d0a"
 
 [[package]]
-name = "sayuki-clus"
+name = "sayuki-cli"
 version = "0.4.0-alpha.8"
 dependencies = [
  "regex",
+ "sayuki-core",
+ "sayuki-engine",
+]
+
+[[package]]
+name = "sayuki-core"
+version = "0.4.0-alpha.8"
+dependencies = [
+ "regex",
+]
+
+[[package]]
+name = "sayuki-engine"
+version = "0.4.0-alpha.8"
+dependencies = [
+ "regex",
+ "sayuki-core",
 ]

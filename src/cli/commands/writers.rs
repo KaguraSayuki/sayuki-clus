@@ -2,11 +2,11 @@ use crate::cli::help::{print_project_help, print_recipe_help, print_script_help}
 use crate::cli::writers::{
     parse_init_args, parse_project_init_args, parse_recipe_write_args, parse_script_write_args,
 };
-use sayuki_clus::init::{init_project, template_text};
-use sayuki_clus::project::{init_project_directory, project_template_text, ProjectTemplate};
-use sayuki_clus::recipe::{recipe_list_table, recipe_text, write_recipe};
-use sayuki_clus::script::{script_text, write_script};
-use sayuki_clus::{Result, SayukiError};
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::init::{init_project, template_text};
+use sayuki_engine::project::{init_project_directory, project_template_text, ProjectTemplate};
+use sayuki_engine::recipe::{recipe_list_table, recipe_text, write_recipe};
+use sayuki_engine::script::{script_text, write_script};
 
 // Writer commands are still CLI-layer code even though the library owns the
 // actual file generation. They decide when --print bypasses filesystem writes,

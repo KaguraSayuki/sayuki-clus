@@ -5,16 +5,16 @@ use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_i32, parse_usize,
     parse_value, RunResourceCliOverrides,
 };
-use sayuki_clus::run::{
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::run::{
     parse_frame_list, parse_run_scheduler, parse_run_scheduler_mode, plan_batch, plan_table,
     run_batch_detailed, scheduler_plan_table, RunOptions,
 };
-use sayuki_clus::{Result, SayukiError};
 use std::path::PathBuf;
 
 // The standalone `run` command owns only the CLI surface for frame execution.
 // Backend-specific chemistry, scheduler script generation, manifest handling,
-// and worker execution stay in the library modules under `sayuki_clus::run`.
+// and worker execution stay in the library modules under `sayuki_engine::run`.
 // Keeping that split visible matters because workflow, scheduler arrays, and
 // future wrappers all need to share the same lower-level planner/executor.
 fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {

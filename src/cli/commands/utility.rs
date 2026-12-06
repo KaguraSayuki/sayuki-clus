@@ -1,7 +1,7 @@
 use crate::cli::help::{print_inspect_help, print_run_pool_help, print_run_worker_help};
 use crate::cli::parse::parse_value;
-use sayuki_clus::run::{inspect_run, inspect_table, run_pool, run_worker};
-use sayuki_clus::{Result, SayukiError};
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::run::{inspect_run, inspect_table, run_pool, run_worker};
 use std::path::PathBuf;
 
 // Inspect is intentionally offline: it reads manifests/status files from a run

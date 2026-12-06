@@ -1,5 +1,5 @@
-use sayuki_clus::run::RunScheduler;
-use sayuki_clus::text_file::read_user_text;
+use sayuki_core::text_file::read_user_text;
+use sayuki_engine::run::RunScheduler;
 use std::fs;
 use std::path::{Path, PathBuf};
 

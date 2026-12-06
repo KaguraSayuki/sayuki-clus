@@ -5,7 +5,7 @@ use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_f64, parse_rotor_mode, parse_u64, parse_usize,
     parse_value,
 };
-use sayuki_clus::generate::{
+use sayuki_core::generate::{
     genmer_report_text, gentor_report_text, parse_bond_spec, parse_genmer_acceptance_quota_spec,
     parse_genmer_centroid_region_spec, parse_genmer_distance_window_spec,
     parse_genmer_fixed_fragment_spec, parse_genmer_fragment_label_spec,
@@ -16,7 +16,7 @@ use sayuki_clus::generate::{
     GenmerFragment, GenmerOptions, GenmerPlacementPreset, GenmerPlaneSide, GentorOptions,
     RotorMode,
 };
-use sayuki_clus::{Result, SayukiError};
+use sayuki_core::{Result, SayukiError};
 use std::path::PathBuf;
 
 // The generate flag parser stays beside the command wrapper while the actual

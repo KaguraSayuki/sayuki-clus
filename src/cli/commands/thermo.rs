@@ -4,13 +4,13 @@ use crate::cli::help::{
 };
 use crate::cli::output::format_frame_indices;
 use crate::cli::parse::{load_config_arg, parse_f64, parse_usize, parse_value};
-use sayuki_clus::thermo::{
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::thermo::{
     combine_sp_thermo, imaginary_frequency_warning, import_thermo_table, parse_thermo_engine,
     parse_thermo_model, parse_thermo_standard_state_setting, run_thermo, run_thermo_ensemble,
     thermo_ensemble_report_text, ThermoCombineOptions, ThermoEnsembleOptions, ThermoImportOptions,
     ThermoOptions, ThermoStandardState,
 };
-use sayuki_clus::{Result, SayukiError};
 use std::path::PathBuf;
 
 // Keep the hand-written thermo parser beside the thermo command wrapper. The

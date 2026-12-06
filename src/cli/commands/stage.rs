@@ -11,10 +11,11 @@ use crate::cli::parse::{
     WorkflowSource,
 };
 use crate::cli::project_doctor::missing_stage_input_hint;
-use sayuki_clus::config::SayukiConfig;
-use sayuki_clus::generate::{GenmerOptions, GentorOptions};
-use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
-use sayuki_clus::run::{
+use sayuki_core::generate::{GenmerOptions, GentorOptions};
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::config::SayukiConfig;
+use sayuki_engine::project::{load_project, ProjectDefinition, ProjectStage};
+use sayuki_engine::run::{
     cleanup_run_workdirs, default_cleanup_statuses, diagnose_log, frame_failures, inspect_run,
     inspect_table, is_failed_status, parse_cleanup_status_list, parse_frame_list,
     parse_run_scheduler, query_scheduler_queue_state, read_scheduler_state,
@@ -23,11 +24,10 @@ use sayuki_clus::run::{
     RunInspectSummary, RunScheduler, StageJobOptions, CANCELLED_STATUS, LOST_STATUS,
     PENDING_STATUS, RUNNING_STATUS,
 };
-use sayuki_clus::sample::SampleOptions;
-use sayuki_clus::thermo::{
+use sayuki_engine::sample::SampleOptions;
+use sayuki_engine::thermo::{
     imaginary_frequency_warning, parse_thermo_log, ThermoEngine, ThermoOptions,
 };
-use sayuki_clus::{Result, SayukiError};
 use std::collections::BTreeSet;
 use std::env;
 use std::fs;
@@ -1324,7 +1324,7 @@ fn workflow_run_args_for_stage(stage: &ProjectStage, config: &str) -> Result<Wor
     Ok(workflow)
 }
 
-fn failed_frame_indices(summary: &sayuki_clus::run::RunInspectSummary) -> Vec<usize> {
+fn failed_frame_indices(summary: &sayuki_engine::run::RunInspectSummary) -> Vec<usize> {
     summary
         .runs
         .iter()
@@ -1557,7 +1557,7 @@ fn stage_log(stage: &ProjectStage, config: &str, options: &StageOptions) -> Resu
     println!(
         "Frame: {}  Status: {}",
         frame,
-        sayuki_clus::run::status_label(run.status)
+        sayuki_engine::run::status_label(run.status)
     );
     // Above the tail, because the tail of a crashed program is often a crash dump.
     if is_failed_status(run.status) {
@@ -1633,7 +1633,7 @@ fn archive_timestamp() -> String {
     format!("{}-{}", seconds, std::process::id())
 }
 
-fn print_cleanup_report(report: &sayuki_clus::run::RunCleanupReport) {
+fn print_cleanup_report(report: &sayuki_engine::run::RunCleanupReport) {
     let mode = if report.force { "apply" } else { "dry-run" };
     println!("Cleanup action: {} ({})", report.action.as_str(), mode);
     println!("Run root: {}", report.root.display());

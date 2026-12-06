@@ -4,11 +4,11 @@ use crate::cli::parse::{
     load_config_arg, parse_energy_unit, parse_f64, parse_on_off, parse_topology_mode, parse_usize,
     parse_value, split_energy_keys,
 };
-use sayuki_clus::isostat::{
+use sayuki_core::isostat::{
     parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection, parse_isostat_mode,
     IsostatOptions, IsostatOutputs, SweepRequest, TopologyMode,
 };
-use sayuki_clus::{Result, SayukiError};
+use sayuki_core::{Result, SayukiError};
 use std::path::PathBuf;
 
 // Extra result files are parsed in one place because `isostat` and `workflow`

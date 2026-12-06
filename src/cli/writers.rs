@@ -1,10 +1,10 @@
 use crate::cli::help::{print_init_help, print_project_help, print_recipe_help, print_script_help};
 use crate::cli::parse::parse_value;
-use sayuki_clus::init::{InitOptions, InitTemplate};
-use sayuki_clus::project::{ProjectInitOptions, ProjectTemplate};
-use sayuki_clus::recipe::{Recipe, RecipeWriteOptions};
-use sayuki_clus::script::ScriptWriteOptions;
-use sayuki_clus::{Result, SayukiError};
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::init::{InitOptions, InitTemplate};
+use sayuki_engine::project::{ProjectInitOptions, ProjectTemplate};
+use sayuki_engine::recipe::{Recipe, RecipeWriteOptions};
+use sayuki_engine::script::ScriptWriteOptions;
 use std::path::PathBuf;
 
 // Init, project-init, recipe, and script write commands share a "write a

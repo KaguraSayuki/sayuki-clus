@@ -1,0 +1,9 @@
+[package]
+name = "sayuki-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "SayukiClus computation: structure formats, isostat, thermochemistry, and generators."
+
+[dependencies]
+regex.workspace = true
