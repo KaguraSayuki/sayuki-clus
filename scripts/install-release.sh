@@ -16,7 +16,8 @@ Install a SayukiClus release binary on Linux or macOS without Rust.
 Windows users download the .zip from the release page instead.
 
 Arguments:
-  VERSION                  Release tag, such as v0.4.0-alpha.6. Defaults to latest.
+  VERSION                  Release tag, such as v0.4.0-alpha.6. Defaults to latest,
+                           the newest published release, prereleases included.
 
 Options:
   --repo OWNER/REPO        GitHub repository. Default: KaguraSayuki/sayuki-clus
@@ -107,27 +108,11 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/sayukiclus-install.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 archive="$tmp/$asset"
 
-# Both download helpers take the release file name and write it into $tmp.
-download_with_gh() {
-  if ! command -v gh >/dev/null 2>&1; then
-    return 1
-  fi
-  if [ "$version" = "latest" ]; then
-    gh release download --repo "$repo" --pattern "$1" --dir "$tmp"
-  else
-    gh release download "$version" --repo "$repo" --pattern "$1" --dir "$tmp"
-  fi
-}
-
-download_with_curl() {
+# curl_get URL ACCEPT: writes the body to stdout.
+curl_get() {
   if ! command -v curl >/dev/null 2>&1; then
     echo "curl not found and gh download is unavailable" >&2
     return 1
-  fi
-  if [ "$version" = "latest" ]; then
-    url="https://github.com/$repo/releases/latest/download/$1"
-  else
-    url="https://github.com/$repo/releases/download/$version/$1"
   fi
   if [ -n "${GH_TOKEN:-}" ]; then
     # Keep the token out of curl's process arguments. The private header file
@@ -137,27 +122,86 @@ download_with_curl() {
     (
       umask 077
       printf 'Authorization: Bearer %s\n' "$GH_TOKEN"
-      printf '%s\n' 'Accept: application/octet-stream'
+      printf 'Accept: %s\n' "$2"
     ) >"$curl_headers"
-    if ! GH_TOKEN= curl -fsSL \
-      -H "@$curl_headers" \
-      "$url" \
-      -o "$tmp/$1"
-    then
+    if ! GH_TOKEN= curl -fsSL -H "@$curl_headers" "$1"; then
       rm -f "$curl_headers"
       return 1
     fi
     rm -f "$curl_headers"
   else
-    curl -fsSL "$url" -o "$tmp/$1"
+    curl -fsSL -H "Accept: $2" "$1"
   fi
+}
+
+# GitHub's own "latest" release never points at a prerelease, and every
+# SayukiClus release so far is one: /releases/latest/download answers 404 and
+# `gh release download` without a tag finds nothing. So "latest" here means the
+# newest published release of either kind. It is resolved once, before any
+# download, so the archive and its SHA256SUMS come from the same release even if
+# another is published meanwhile. The list is newest first. Drafts are skipped:
+# a token with push access would see them, and they have nothing to download.
+# The JSON is read with awk rather than jq, which a cluster may not have. It is
+# split on commas, and each piece is cut back to its first quote, so that compact
+# JSON, where a key can follow `{` or `[`, reads the same as indented JSON.
+# GitHub lists each release's `tag_name` before its `draft` flag.
+latest_tag() {
+  if command -v gh >/dev/null 2>&1; then
+    tag="$(gh api "repos/$repo/releases?per_page=20" \
+      --jq '[.[] | select(.draft | not)][0].tag_name // empty' 2>/dev/null || true)"
+    if [ -n "$tag" ]; then
+      echo "$tag"
+      return 0
+    fi
+  fi
+  curl_get "https://api.github.com/repos/$repo/releases?per_page=20" \
+    application/vnd.github+json |
+    tr ',' '\n' |
+    awk '
+      { sub(/^[^"]*/, "") }
+      /^"tag_name"[[:space:]]*:/ {
+        sub(/^[^:]*:[[:space:]]*"/, ""); sub(/".*/, ""); tag = $0
+      }
+      /^"draft"[[:space:]]*:[[:space:]]*true/ { tag = "" }
+      /^"draft"[[:space:]]*:[[:space:]]*false/ {
+        if (tag != "") { print tag; exit }
+      }
+    '
+}
+
+if [ "$version" = "latest" ]; then
+  version="$(latest_tag || true)"
+  if [ -z "$version" ]; then
+    echo "could not find a published release of $repo" >&2
+    exit 1
+  fi
+  echo "Latest release: $version"
+fi
+
+# Both download helpers take the release file name and write it into $tmp.
+download_with_gh() {
+  if ! command -v gh >/dev/null 2>&1; then
+    return 1
+  fi
+  gh release download "$version" --repo "$repo" --pattern "$1" --dir "$tmp"
+}
+
+download_with_curl() {
+  curl_get "https://github.com/$repo/releases/download/$version/$1" \
+    application/octet-stream >"$tmp/$1" || {
+    rm -f "$tmp/$1"
+    return 1
+  }
 }
 
 download() {
   download_with_gh "$1" 2>/dev/null || download_with_curl "$1"
 }
 
-download "$asset"
+if ! download "$asset"; then
+  echo "could not download $asset from release $version of $repo" >&2
+  exit 1
+fi
 
 if [ ! -f "$archive" ]; then
   found="$(find "$tmp" -maxdepth 1 -name '*.tar.gz' -print | head -n 1)"
