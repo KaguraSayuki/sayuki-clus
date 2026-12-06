@@ -1,4 +1,4 @@
-use sayuki_clus::SayukiError;
+use sayuki_core::SayukiError;
 use std::io::{self, BufRead, Write};
 use std::ops::RangeInclusive;
 use std::str::FromStr;

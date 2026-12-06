@@ -10,23 +10,23 @@ use crate::cli::parse::{
     parse_on_off, parse_topology_mode, parse_u64, parse_usize, parse_value, parse_workflow_source,
     split_energy_keys, RunResourceCliOverrides, SampleResourceCliOverrides, WorkflowSource,
 };
-use sayuki_clus::isostat::{
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::isostat::{
     check_topology_reference, parse_atom_exclusion, parse_atom_selection, parse_dihedral_selection,
     parse_isostat_mode, IsostatOptions, IsostatOutputs, TopologyMode,
 };
-use sayuki_clus::run::{
+use sayuki_engine::run::{
     parse_frame_list, parse_run_scheduler, parse_run_scheduler_mode, plan_batch, plan_table,
     run_batch_detailed, scheduler_plan_table, RunBatchMode, RunOptions, RunScheduler,
 };
-use sayuki_clus::sample::{
+use sayuki_engine::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
     sample_plan_table, SampleOptions,
 };
-use sayuki_clus::thermo::{
+use sayuki_engine::thermo::{
     parse_thermo_engine, parse_thermo_model, parse_thermo_standard_state_setting, run_thermo,
     ThermoOptions, ThermoStandardState,
 };
-use sayuki_clus::{Result, SayukiError};
 use std::path::{Path, PathBuf};
 
 pub(crate) struct WorkflowArgs {

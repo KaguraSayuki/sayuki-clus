@@ -1,14 +1,14 @@
 use crate::cli::parse::{
     parse_generate_stage_command, parse_workflow_source, GenerateStageKind, WorkflowSource,
 };
-use sayuki_clus::config::edit::{replace_config_default, set_config_value, ConfigScalar};
-use sayuki_clus::config::SayukiConfig;
-use sayuki_clus::coordinates::read_coordinate_frames;
-use sayuki_clus::generate::GentorOptions;
-use sayuki_clus::project::load_project;
-use sayuki_clus::run::RunOptions;
-use sayuki_clus::sample::SampleOptions;
-use sayuki_clus::{Result, SayukiError};
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::config::edit::{replace_config_default, set_config_value, ConfigScalar};
+use sayuki_engine::config::SayukiConfig;
+use sayuki_engine::coordinates::read_coordinate_frames;
+use sayuki_engine::generate::GentorOptions;
+use sayuki_engine::project::load_project;
+use sayuki_engine::run::RunOptions;
+use sayuki_engine::sample::SampleOptions;
 use std::env;
 use std::fs;
 use std::io::{self, IsTerminal, Write};

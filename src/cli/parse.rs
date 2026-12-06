@@ -1,9 +1,9 @@
-use sayuki_clus::config::SayukiConfig;
-use sayuki_clus::generate::RotorMode;
-use sayuki_clus::isostat::TopologyMode;
-use sayuki_clus::run::{EnergyUnit, RunBackend, RunOptions};
-use sayuki_clus::sample::SampleOptions;
-use sayuki_clus::{Result, SayukiError};
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::config::SayukiConfig;
+use sayuki_engine::generate::RotorMode;
+use sayuki_engine::isostat::TopologyMode;
+use sayuki_engine::run::{EnergyUnit, RunBackend, RunOptions};
+use sayuki_engine::sample::SampleOptions;
 use std::path::PathBuf;
 
 // Helpers in this module are intentionally small and dependency-free. They are

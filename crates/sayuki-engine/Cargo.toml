@@ -1,0 +1,11 @@
+[package]
+name = "sayuki-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "SayukiClus execution: task files, external programs, schedulers, and run state."
+
+[dependencies]
+regex.workspace = true
+sayuki-core.workspace = true
+sayuki-web.workspace = true

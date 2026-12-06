@@ -210,12 +210,16 @@ sayukiclus generate gentor \
 
 ## 模块边界
 
-建议未来结构：
+当前结构：生成器是纯计算，放在 `sayuki-core`，只通过 `GeneratorFiles` 读写文件；
+磁盘读写和路径检查在 `sayuki-engine`。
 
 ```text
-src/generate.rs
-src/generate/gentor.rs
-src/generate/genmer.rs
+crates/sayuki-core/src/generate.rs
+crates/sayuki-core/src/generate/files.rs
+crates/sayuki-core/src/generate/gentor.rs
+crates/sayuki-core/src/generate/genmer.rs
+crates/sayuki-engine/src/generate.rs
+crates/sayuki-engine/src/generate/path_safety.rs
 ```
 
 CLI 形状待定：

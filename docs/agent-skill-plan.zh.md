@@ -43,7 +43,7 @@
 
 1. **选入口。** 在选定的主机上读 `sayukiclus --version`。若版本有差异，对照该版本的帮助和任务依赖的发布修复，需升级时交给用户决定。新项目用 `new --quick --print` 或 `new --print` 查看模板索引，获准准备后用 `new --quick <目录>` 或 `new <目录>` 建项目。已有项目从 `sayuki.project.toml`、各阶段 TOML 和原生模板读回实际设置。已有带能量的多帧 XYZ 直接走 `isostat`，先确定能量键、单位、聚类阈值及输出路径，可用 `isostat --dry-run` 预览。
 2. **预览。** 在项目目录用非交互方式运行 `check` 和 `plan <stage>`。缺少输入时把 CLI 给出的候选交给用户选择。当前阶段出现 `FAIL` 就停在该阶段，说明具体缺什么。只在计算节点加载的模块可能显示 `WARN`，须说明哪些还待实机验证。用户同意实际探测所配置的程序时才用 `check --probe-executables`。
-3. **按项目逐阶段执行。** 快速项目只有 `crest-xtb`。标准项目为 `crest → gaussian-optfreq → orca-final-sp → gaussian-thermo → combine-free-energy → final-isostat`。本地执行用 `go <stage>`，已配置 Slurm/PBS 的计算阶段用 `submit <stage>`。CREST 的调度作业一次执行整个采样阶段并生成输出。Gaussian/ORCA 的逐帧调度阶段完成后用 `collect <stage>` 汇总。标准项目的最后三个阶段由 `final --dry-run` 预览、`final` 执行。[项目模板](../src/project.rs) · [生产命令](cli-reference.zh.md)
+3. **按项目逐阶段执行。** 快速项目只有 `crest-xtb`。标准项目为 `crest → gaussian-optfreq → orca-final-sp → gaussian-thermo → combine-free-energy → final-isostat`。本地执行用 `go <stage>`，已配置 Slurm/PBS 的计算阶段用 `submit <stage>`。CREST 的调度作业一次执行整个采样阶段并生成输出。Gaussian/ORCA 的逐帧调度阶段完成后用 `collect <stage>` 汇总。标准项目的最后三个阶段由 `final --dry-run` 预览、`final` 执行。[项目模板](../crates/sayuki-engine/src/project.rs) · [生产命令](cli-reference.zh.md)
 4. **恢复与交付。** 从项目级 `status` 读作业号、队列、帧统计、输出和 `NEXT`，离线检查用 `status --no-query`。逐帧失败用 `failed <stage>` 和 `log <stage> <帧号>` 定位。交付时给出结果路径、排序用的能量键和单位、实际纳入及排除的帧与原因。标准模板以 ORCA 单点电子能 `E` 加同一构象的 Gaussian 频率修正 `Gcorr` 得到 `G`，最终给出 `outputs/cluster.final-free-energy.xyz`、文本报告和 `outputs/report.html`。[组合自由能](../examples/lab-production/04-combine-free-energy.toml) · [最终排序](../examples/lab-production/05-final-isostat.toml)
 
 ## alpha.7 中会改变计算结论的细节
@@ -85,4 +85,4 @@
 | 在测试项目中部分收集，再按授权重试 | 观察到重试只处理待恢复帧，随后再次收集。最终阶段集合确实包含获救帧，再启动下游。另测用户明确接受缺帧时，交付中列出缺失帧。 |
 | 给出打乱帧序的旧 XYZ 和频率日志，或带权重的 CREST rotamers | 核对热化学值属于正确的几何，无法匹配时停下说明原因。rotamers 从正确列取得能量。ORCA 耦合簇未收敛样例保持失败，并给出对应诊断。 |
 
-实现时先做 skill 格式和相对链接校验，再用独立 Agent 在临时目录执行这些对话，检查实际文件、CLI 调用和最终帧集合。优先复用仓库的阶段、采样、热化学和 ORCA 回归样例。模拟调度器可检验提交边界，真实集群上的资源与队列行为在获得相应授权后另行验证。[采样测试](../tests/cli_sample.rs) · [ORCA 诊断](../src/run/backend/orca.rs)
+实现时先做 skill 格式和相对链接校验，再用独立 Agent 在临时目录执行这些对话，检查实际文件、CLI 调用和最终帧集合。优先复用仓库的阶段、采样、热化学和 ORCA 回归样例。模拟调度器可检验提交边界，真实集群上的资源与队列行为在获得相应授权后另行验证。[采样测试](../tests/cli_sample.rs) · [ORCA 诊断](../crates/sayuki-engine/src/run/backend/orca.rs)

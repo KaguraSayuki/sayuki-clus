@@ -5,11 +5,11 @@ use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_f64, parse_i32, parse_u64, parse_usize, parse_value,
     SampleResourceCliOverrides,
 };
-use sayuki_clus::sample::{
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::sample::{
     parse_crest_runtype, parse_sample_collect, parse_sample_engine, plan_sample, run_sample,
     sample_plan_table, SampleOptions,
 };
-use sayuki_clus::{Result, SayukiError};
 use std::path::PathBuf;
 
 // Standalone sampling remains an external-process bridge. The CLI parser may

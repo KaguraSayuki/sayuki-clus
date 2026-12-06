@@ -6,7 +6,7 @@ This file is the current decision source for active development. The 1.0 overhau
 
 ## Current Goal
 
-Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. The first job is M0: stop 0.4 from passing structures that have no positive convergence evidence to the next stage, and record a usability baseline on 0.4.
+Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 and M1 are done; next is M2, the `job.toml` job model and the convergence gate.
 
 ## Development Rules
 
@@ -64,14 +64,14 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 
 ### M1: Foundation
 
-- [ ] Split into a workspace: `sayuki-core`, `sayuki-engine`, `sayuki-cli`, `sayuki-web`.
-- [ ] Move xyz, coordinates, isostat, thermo, generate, and log parsing into core; core builds for native and `wasm32-unknown-unknown` in CI.
-- [ ] Adopt `serde`, `serde_json`, `toml`, `toml_edit`, and `clap`.
-- [ ] No user-visible change; every existing test passes.
+- [x] Split into a workspace: `sayuki-core`, `sayuki-engine`, `sayuki-cli`, `sayuki-web`. The root package is `sayuki-cli`, which builds `sayukiclus`, so `tests/`, `examples/`, and `scripts/` keep their paths.
+- [x] Move xyz, coordinates, isostat, thermo, generate, and log parsing into core; core builds for native and `wasm32-unknown-unknown` in CI. Log parsing here is the Gaussian and ORCA frequency logs that thermo reads; the run backends, with their convergence markers and `diagnose` tables, stay in the engine until M2 rewrites them as the `Program` interface, as section 10.3 of the design says. Core takes text and returns results; the generators reach files only through a `GeneratorFiles` trait the engine implements. The engine keeps the readers and writers under the same module names, and the offline isostat page moved to `sayuki-web`. `clippy.toml` in core and web forbids file, process, environment, clock, and thread calls, and CI runs Clippy on the wasm build.
+- [x] Adopt `serde` and `serde_json`: core's structure model (`Atom`, `Frame`, `EnergyUnit`, `EnergyKind`) derives `Serialize` and `Deserialize`. `toml` and `toml_edit` move to M2 with `job.toml` and `site.toml`, and `clap` to M4 with the new command set: replacing the 0.4 TOML subset parser and the hand-written command line now would change their error and help text, which M1 must not, and both are rewritten in those milestones anyway.
+- [x] No user-visible change; every existing test passes. 638 tests pass. Every isostat output, generator run and failure, and thermo command was run on the old and new binaries and gave identical files and messages.
 
 ### M2: Job model and convergence gate
 
-- [ ] `job.toml` (schema 1) and `site.toml` with the user-level lookup order, `site import`, and `site export`.
+- [ ] `job.toml` (schema 1) and `site.toml` with the user-level lookup order, `site import`, and `site export`, read through `serde` with `toml`, and edited with `toml_edit` so comments survive.
 - [ ] Job state, stable structure IDs, and the four structure states: converged, unconverged, suspicious, failed.
 - [ ] `Program` interface for CREST, xTB, Gaussian, and ORCA, each giving positive convergence evidence.
 - [ ] Suspicious checks: topology against the input with metal-aware cutoffs and coordination changes, imaginary frequencies at minima, `<S²>` for open shells, stability results when the template asks for them.
@@ -88,7 +88,7 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 
 ### M4: Entry points and results
 
-- [ ] New command set, menu over `job.toml`, batch jobs, and one-screen status.
+- [ ] New command set on `clap`, menu over `job.toml`, batch jobs, and one-screen status.
 - [ ] `results/`: GaussView single files, `ensemble.xyz` with `vmd_frame` in `summary.csv`, per-step ensembles, `held/` with optimization trajectories, logs, and `methods.txt`.
 - [ ] Static report v2 and the migration tool for the two standard 0.4 project templates.
 - [ ] Exit: 1.0.0-beta.1 to group members.

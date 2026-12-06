@@ -9,15 +9,15 @@ use super::settings::{
 use super::ui::{MenuResult, Ui};
 use super::PROJECT_FILE;
 use crate::cli::input_resolver::InputCandidate;
-use sayuki_clus::config::edit::{
+use sayuki_core::SayukiError;
+use sayuki_engine::config::edit::{
     replace_config_default, replace_in_file, set_config_value, ConfigScalar,
 };
-use sayuki_clus::coordinates::atomic_number;
-use sayuki_clus::project::{
+use sayuki_engine::coordinates::atomic_number;
+use sayuki_engine::project::{
     init_project_directory, load_project, ProjectInitOptions, ProjectTemplate,
 };
-use sayuki_clus::run::RunScheduler;
-use sayuki_clus::SayukiError;
+use sayuki_engine::run::RunScheduler;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};

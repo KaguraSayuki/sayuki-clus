@@ -6,16 +6,23 @@ SayukiClus is an independent Rust CLI for Molclus-style conformer/cluster
 workflows that can run from any directory. It must not depend on Molclus,
 BaneTask, BaneLib, or the private `banexyz.cpp` source.
 
-The maintained implementation is the Rust crate at the repository root:
+The maintained implementation is the Rust workspace at the repository root:
 
-- Binary: `sayukiclus`
-- Crate/package: `sayuki-clus`
-- Library module: `sayuki_clus`
+- Binary: `sayukiclus`, built by the root package `sayuki-cli` from `src/main.rs`
+  and `src/cli/`. The integration tests under `tests/`, `examples/`, and
+  `scripts/` stay at the root, so their paths did not change with the split.
+- `crates/sayuki-core` (`sayuki_core`): pure computation. Structure formats,
+  isostat, thermochemistry, and the generators. It takes text and structures and
+  returns results, and it must build for `wasm32-unknown-unknown`.
+- `crates/sayuki-engine` (`sayuki_engine`): everything that touches files,
+  programs, or schedulers: task files, runs, sampling, scheduler scripts, and
+  the file readers and writers for core's computations.
+- `crates/sayuki-web` (`sayuki_web`): the offline HTML pages, built from core
+  results; it also builds for wasm.
 
 The old Python prototype has been removed. Keep the maintained implementation
-in the Rust crate at the repository root. Python files may exist only as
-external bridge examples, such as ASE scripts, not as a second SayukiClus
-implementation.
+in this workspace. Python files may exist only as external bridge examples,
+such as ASE scripts, not as a second SayukiClus implementation.
 
 The active roadmap is tracked in `Plan.md`. Use it as the decision source for
 post-release refactoring and new work. Completed historical roadmap snapshots
@@ -28,9 +35,13 @@ replaces the project/stage task-file model with one `job.toml` per job and a
 `sayuki-core` (pure computation that must build for wasm), `sayuki-engine`,
 `sayuki-cli`, and `sayuki-web` workspace; adopts `serde`, `toml`, `toml_edit`,
 and `clap`; and lets offline HTML pages compute only through core compiled to
-wasm. The rules and module layout below describe the 0.4 code and stay in force
-for it until the milestone that replaces each part lands. Update them as the
-code changes, not ahead of it.
+wasm. Milestone M1 has landed the workspace, a pure core that CI builds for wasm,
+and serde on core's structure model. `toml` and `toml_edit` arrive with
+`job.toml` and `site.toml` in M2, and `clap` with the new command set in M4,
+because replacing the 0.4 config and command-line parsers earlier would change
+their error and help text. The rules and module layout below describe the
+current code and stay in force until the milestone that replaces each part
+lands. Update them as the code changes, not ahead of it.
 
 Three rules from the overhaul apply now, to 0.4 fixes as well as new code:
 
@@ -66,40 +77,55 @@ compatible unless an explicit migration is planned.
 
 ## Rust Module Layout
 
-- `src/run.rs`: frame scheduling, job execution, collection into `isomers.xyz`.
-- `src/run/backend.rs`: backend preset dispatch, command template rendering,
+Paths below are relative to the crate that owns them: `core/` stands for
+`crates/sayuki-core/src/`, `engine/` for `crates/sayuki-engine/src/`, `web/` for
+`crates/sayuki-web/src/`, and `src/` is the root `sayuki-cli` package.
+
+- Core purity: `crates/sayuki-core/clippy.toml` and `crates/sayuki-web/clippy.toml`
+  forbid file-system, process, environment, clock, and thread calls, because a
+  wasm build compiles them and only fails at run time. Core functions take text
+  and return results; where a computation needs files partway through, as the
+  generators do, it calls a trait the engine implements (`GeneratorFiles`).
+  Core unit tests may use files through `core/test_support.rs`.
+- Shared module names: `engine/xyz.rs`, `coordinates.rs`, `text_file.rs`,
+  `isostat.rs`, `generate.rs`, and `thermo.rs` each re-export the core module of
+  the same name and add only reading and writing, so engine and CLI code import
+  one module. Keep decisions in core and file handling in these wrappers.
+- `engine/safe_write.rs`: atomic same-directory replacement for generated files.
+- `engine/run.rs`: frame scheduling, job execution, collection into `isomers.xyz`.
+- `engine/run/backend.rs`: backend preset dispatch, command template rendering,
   charge / multiplicity / UHF resolution. Keep external-program logic in
-  backend submodules such as `src/run/backend/xtb.rs`,
-  `src/run/backend/orca.rs`, `src/run/backend/gaussian.rs`,
-  `src/run/backend/mopac.rs`, `src/run/backend/openbabel.rs`, and
-  `src/run/backend/ase.rs`.
-- `src/run/backend/diagnose.rs`: turns a failed frame's log into its reason and
+  backend submodules such as `engine/run/backend/xtb.rs`,
+  `engine/run/backend/orca.rs`, `engine/run/backend/gaussian.rs`,
+  `engine/run/backend/mopac.rs`, `engine/run/backend/openbabel.rs`, and
+  `engine/run/backend/ase.rs`.
+- `engine/run/backend/diagnose.rs`: turns a failed frame's log into its reason and
   advice, from tables of real program messages in each backend module. It only
   reads text: whether a frame failed stays with exit status and `log_failure`.
-- `src/run/manifest.rs`: `status.json` and `manifest.json` read/write.
-- `src/run/inspect.rs`: offline inspection of completed or failed run
+- `engine/run/manifest.rs`: `status.json` and `manifest.json` read/write.
+- `engine/run/inspect.rs`: offline inspection of completed or failed run
   directories.
-- `src/run/cleanup.rs`: safe cleanup/archive selection for generated
+- `engine/run/cleanup.rs`: safe cleanup/archive selection for generated
   `frame_XXXXXX` work directories. Keep path safety checks, active-frame
   protection, and the rule that cleanup must not rewrite `manifest.json` or
   `status.json` here rather than in project/stage command code.
-- `src/run/scheduler.rs`: Slurm/PBS/local scheduler planning. Keep scheduler
+- `engine/run/scheduler.rs`: Slurm/PBS/local scheduler planning. Keep scheduler
   script generation here, and keep backend chemistry out of generated shell
   scripts. Array jobs should call `sayukiclus run-worker` for frame execution,
   and a stage job for a whole stage such as CREST should call `sayukiclus go`.
   ORCA requests Slurm task slots (`--ntasks`) because `%pal` runs through
   `mpirun`; thread-based backends keep `--cpus-per-task`.
-- `src/run/scheduler_state.rs`: internal `scheduler.json` read/write for
+- `engine/run/scheduler_state.rs`: internal `scheduler.json` read/write for
   prepared/submitted/collected scheduler stages. This is operational state for
   status display, not a user-authored config format and not a replacement for
   `manifest.json` or per-frame `status.json`.
-- `src/run/scheduler_query.rs`: best-effort Slurm/PBS queue-state lookup for
+- `engine/run/scheduler_query.rs`: best-effort Slurm/PBS queue-state lookup for
   status commands. Missing commands, purged jobs, non-zero scheduler tools, and
   parse failures must become display states rather than hard command failures.
   Keep `inspect` offline; it must not depend on this module.
-- `src/sample.rs`: standalone sampling command planning, subprocess execution,
+- `engine/sample.rs`: standalone sampling command planning, subprocess execution,
   CREST conformer/rotamer collection, and ASE-MD sample collection. Keep
-  engine-specific logic in `src/sample/` modules.
+  engine-specific logic in `engine/sample/` modules.
 - `src/main.rs`: thin binary entrypoint for top-level dispatch, error printing,
   and process exit.
 - `src/cli/menu.rs` and `src/cli/menu/`: the guided menu. `next.rs` turns the
@@ -109,54 +135,67 @@ compatible unless an explicit migration is planned.
   `ui.rs` owns all input, and `generate.rs` asks a few questions and calls
   `generate`. Keep the menu free of execution logic, and keep its files the only
   state: it must read everything back from the task files.
-- `src/text_file.rs`: decoding for files people edit (BOM, UTF-16, legacy code
-  pages). Anything a person may have saved in Notepad is read through it.
-- `src/config/edit.rs`: line-level edits that preserve comments, ordering, and
+- `core/text_file.rs` and `engine/text_file.rs`: decoding for files people edit
+  (BOM, UTF-16, legacy code pages), and the read. Anything a person may have
+  saved in Notepad is read through them.
+- `engine/config/edit.rs`: line-level edits that preserve comments, ordering, and
   legacy-encoded bytes in hand-edited files.
 - `src/cli/`: hand-written CLI parsing, help text, command execution wrappers,
   writer commands, and project-doctor plumbing. Keep parser compatibility
-  comments close to the command modules; `clap` arrives with milestone M1 of
-  the 1.0 overhaul, not piecemeal before it.
-- `src/generate.rs`: public generator option/spec/result types and re-exports.
-  Keep Molclus `gentor`/`genmer` parity work in `src/generate/` submodules,
+  comments close to the command modules; `clap` arrives with the new command
+  set of milestone M4, not piecemeal before it.
+- `core/generate.rs`: public generator option/spec/result types and re-exports.
+  Keep Molclus `gentor`/`genmer` parity work in `core/generate/` submodules,
   not in `run.rs`, `sample.rs`, or backend adapters.
-- `src/generate/gentor.rs`: torsion-based generation, auto-rotor perception,
+- `core/generate/files.rs`: `GeneratorFiles`, the only way the generators reach
+  files, and `GeneratorPath`. The generators decide when to read, recheck paths,
+  and write; implementations decide only how.
+- `engine/generate.rs` and `engine/generate/path_safety.rs`: `DiskFiles`,
+  `run_gentor`, `run_genmer`, and the path checks that refuse an output that is
+  also an input, two outputs naming one file, or an output behind a symlink.
+- `core/generate/gentor.rs`: torsion-based generation, auto-rotor perception,
   collision/dedup rejection, and gentor reports.
-- `src/generate/genmer.rs`: fragment assembly, host/guest regions,
+- `core/generate/genmer.rs`: fragment assembly, host/guest regions,
   pair-distance constraints, quotas, dedup modes, diagnostics, and genmer
   reports.
-- `src/generate/geometry.rs`, `bonding.rs`, `chemistry.rs`,
-  `fingerprint.rs`, `rng.rs`, `parse.rs`, and `report_io.rs`: shared generator
+- `core/generate/geometry.rs`, `bonding.rs`, `chemistry.rs`,
+  `fingerprint.rs`, `rng.rs`, and `parse.rs`: shared generator
   internals. Keep comments on 0-based internal indices vs 1-based user labels,
   deterministic RNG, bonding cutoffs, and approximation limits.
-- `src/isostat/permutation.rs`: permutation-invariant RMSD and the superposition
+- `core/isostat/permutation.rs`: permutation-invariant RMSD and the superposition
   behind it. It knows nothing about energies, thresholds, or clustering policy.
-- `src/isostat/sweep.rs`: threshold grids, per-point cluster counts, and plateau
+- `core/isostat/sweep.rs`: threshold grids, per-point cluster counts, and plateau
   summaries. Every grid point must go through `leader_clusters`; never add a
   second duplicate test here.
-- `src/isostat/export.rs`: JSON/TSV views of `IsostatResult`, member alignment,
-  member-frame extraction, and `run_isostat_outputs`, which validates a request
-  before the first file is written. Exports report decisions and must not make
-  them. JSON is hand-written through its small `Json` type so the crate keeps
-  `regex` as its only runtime dependency.
-- `src/isostat/html.rs` and `src/isostat/report_template.html`: the offline
+- `core/isostat/export.rs`: JSON/TSV views of `IsostatResult`, member
+  alignment, and member-frame extraction. Exports report decisions and must not
+  make them. JSON goes through its small `Json` type, which fixes the layout
+  until the 1.0 report replaces this export in M4.
+- `engine/isostat.rs`: `analyze_isostat`, `run_isostat`, the text report, and
+  `run_isostat_outputs`, which validates a request before the first file is
+  written, including that no two outputs name the same file.
+- `web/isostat_html.rs` and `web/isostat_report_template.html`: the offline
   single-file report. Rust computes and the page displays: the template must not
   compare structures, perceive bonds, or fit anything, must build its DOM with
   `textContent`, and must not load anything from outside the file.
-- `src/config.rs`: lightweight `SayukiConfig` entrypoint, config section/key
-  lookup, typed accessors, and workflow/isostat path getters. Keep it
-  dependency-free unless a stronger TOML need clearly appears.
-- `src/config/parser.rs`: dependency-free syntax parser for the current
+- `core/thermo.rs`: Gaussian and ORCA frequency-log parsing, RRHO/qRRHO,
+  single-point combination, table import, and ensembles, on text and frames.
+- `engine/thermo.rs`: finds each frame's log in a run's frame directories, reads
+  the files, and writes the labeled XYZ and the ensemble report.
+- `engine/config.rs`: lightweight `SayukiConfig` entrypoint, config section/key
+  lookup, typed accessors, and workflow/isostat path getters. It stays on its
+  own parser until `job.toml` replaces it in M2.
+- `engine/config/parser.rs`: dependency-free syntax parser for the current
   `sayuki.toml` subset.
-- `src/config/value.rs`: conversion from parser values into typed accessors and
+- `engine/config/value.rs`: conversion from parser values into typed accessors and
   consistent config type errors.
-- `src/config/resources.rs`: `[resources]` precedence and compatibility
+- `engine/config/resources.rs`: `[resources]` precedence and compatibility
   checks against backend-native and scheduler-native resource keys.
-- `src/config/run.rs`, `sample.rs`, `generate.rs`, `isostat.rs`, and
+- `engine/config/run.rs`, `sample.rs`, `generate.rs`, `isostat.rs`, and
   `thermo.rs`: section-to-options application for each feature surface. Keep
   aliases and precedence behavior stable unless a user-facing migration is
   intentional and documented.
-- Keep new backend-specific logic out of `src/run.rs` unless it is part of the
+- Keep new backend-specific logic out of `engine/run.rs` unless it is part of the
   generic scheduler.
 - `docs/backend-research.md`: notes from official xTB/CREST docs and the
   current backend roadmap.
@@ -218,7 +257,8 @@ Required comments for future code changes:
 
 - Module boundaries: explain what each new module owns, what it must not own,
   and why the boundary exists. This matters especially for `src/cli/`,
-  `src/generate/`, `src/config/`, `src/run/backend/`, and scheduler modules.
+  `core/generate/`, `engine/config/`, `engine/run/backend/`, scheduler modules,
+  and anything that moves between core and the engine.
 - CLI compatibility: document hand-written parser invariants, accepted legacy
   aliases, config-before-CLI precedence, stable stdout text, and help/output
   behavior that shell wrappers or tests may depend on. If a parser migration is
@@ -393,7 +433,7 @@ or compatibility intent.
   Boltzmann weights with mirror degeneracy, and writes `cluster.xyz`. Frames are
   filtered by topology before the energy window, and an empty result is an
   error. It also has optional energy-window, permutation-invariant RMSD
-  (`src/isostat/permutation.rs`), rotational-constant, Boltzmann-weight,
+  (`core/isostat/permutation.rs`), rotational-constant, Boltzmann-weight,
   cumulative-population, and topology filters. `--mode fast` makes the
   fingerprint the gate and lets RMSD and rotational constants only tighten it.
   `--mode cregen` applies the RMSD and rotational rules and defaults of CREGEN,
@@ -829,7 +869,12 @@ Cargo cannot reach crates.io, rerun the same command outside the sandbox.
 
 ## Test Expectations
 
-Integration tests are split by CLI surface:
+Unit tests live beside the code in each crate. Core tests that need files use
+`crates/sayuki-core/src/test_support.rs`; tests that depend on the engine's path
+checks, such as a generator refusing to overwrite its input, live in the engine.
+
+Integration tests in the root `tests/` run the `sayukiclus` binary and are split
+by CLI surface:
 
 - `tests/cli_init.rs`: version and `init` behavior.
 - `tests/cli_menu.rs`: the guided menu, driven through stdin with a fake scheduler.
@@ -857,7 +902,12 @@ Before committing Rust changes, run:
 /Users/hikarisakurai/.cargo/bin/cargo fmt -- --check
 /Users/hikarisakurai/.cargo/bin/cargo clippy --all-targets -- -D warnings
 /Users/hikarisakurai/.cargo/bin/cargo test
+/Users/hikarisakurai/.cargo/bin/cargo clippy -p sayuki-core -p sayuki-web --target wasm32-unknown-unknown -- -D warnings
 ```
+
+Plain `cargo test` and `cargo clippy` cover every crate in the workspace. The
+last command needs `rustup target add wasm32-unknown-unknown` once; CI runs it in
+its `wasm` job.
 
 For behavior changes touching CLI flow, also run the two `cargo run` examples
 listed above.

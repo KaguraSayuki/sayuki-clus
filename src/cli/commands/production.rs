@@ -8,10 +8,10 @@ use crate::cli::help::{
     print_retry_help, print_status_help, print_stop_help, print_submit_help,
 };
 use crate::cli::parse::parse_value;
-use sayuki_clus::project::{
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::project::{
     init_project_directory, project_template_text, ProjectInitOptions, ProjectTemplate,
 };
-use sayuki_clus::{Result, SayukiError};
 use std::path::{Path, PathBuf};
 
 // Production commands are deliberately thin aliases over the stable lower-level

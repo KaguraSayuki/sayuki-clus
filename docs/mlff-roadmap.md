@@ -84,7 +84,7 @@ generation separate from per-frame optimization while still feeding the same
 
 ## Phase MLFF-1: Generic ASE Bridge
 
-- [x] Add `RunBackend::Ase` without expanding `src/run.rs`.
+- [x] Add `RunBackend::Ase` without expanding `crates/sayuki-engine/src/run.rs`.
 - [x] Add `[ase]` config support.
 - [x] Accept `--ase-python`, `--ase-script`, `--ase-result`,
   `--ase-energy-regex`, and `--ase-energy-unit`.

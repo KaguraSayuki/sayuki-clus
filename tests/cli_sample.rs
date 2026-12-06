@@ -1,7 +1,7 @@
 mod common;
 
 use common::{bin, temp_dir};
-use sayuki_clus::xyz::read_xyz;
+use sayuki_engine::xyz::read_xyz;
 use std::fs;
 use std::process::Command;
 

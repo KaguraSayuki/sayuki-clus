@@ -1,17 +1,43 @@
-[package]
-name = "sayuki-clus"
+# The workspace splits SayukiClus by what each part may touch (docs/v1-overhaul.zh.md,
+# section 10.1). The root package is the `sayukiclus` binary, so the examples,
+# scripts, and integration tests keep their paths relative to the repository root.
+[workspace]
+members = ["crates/sayuki-core", "crates/sayuki-engine", "crates/sayuki-web"]
+# Plain `cargo build`, `cargo test`, and `cargo clippy` cover every crate, as they
+# did when this was one package.
+default-members = [
+    ".",
+    "crates/sayuki-core",
+    "crates/sayuki-engine",
+    "crates/sayuki-web",
+]
+resolver = "2"
+
+[workspace.package]
 version = "0.4.0-alpha.8"
 edition = "2021"
-description = "Sayuki-flavored conformer and cluster workflow tools inspired by Molclus."
 license = "MIT"
 
-[lib]
-name = "sayuki_clus"
-path = "src/lib.rs"
+[workspace.dependencies]
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sayuki-core = { path = "crates/sayuki-core" }
+sayuki-engine = { path = "crates/sayuki-engine" }
+sayuki-web = { path = "crates/sayuki-web" }
+
+[package]
+name = "sayuki-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sayuki-flavored conformer and cluster workflow tools inspired by Molclus."
 
 [[bin]]
 name = "sayukiclus"
 path = "src/main.rs"
 
 [dependencies]
-regex = "1"
+regex.workspace = true
+sayuki-core.workspace = true
+sayuki-engine.workspace = true

@@ -3,8 +3,8 @@ use crate::cli::help::print_doctor_help;
 use crate::cli::input_resolver::resolve_project_initial_input;
 use crate::cli::parse::{config_path_arg, parse_value, WorkflowSource};
 use crate::cli::project_doctor::project_doctor_checks;
-use sayuki_clus::doctor::{doctor_table, run_doctor, strict_result, DoctorOptions};
-use sayuki_clus::Result;
+use sayuki_core::Result;
+use sayuki_engine::doctor::{doctor_table, run_doctor, strict_result, DoctorOptions};
 use std::io::{self, Write};
 use std::path::PathBuf;
 

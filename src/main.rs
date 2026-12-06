@@ -16,7 +16,7 @@ use crate::cli::commands::workflow::cmd_workflow;
 use crate::cli::commands::writers::{cmd_init, cmd_project, cmd_recipe, cmd_script};
 use crate::cli::help::{print_help, print_version};
 use crate::cli::menu::cmd_menu;
-use sayuki_clus::{Result, SayukiError};
+use sayuki_core::{Result, SayukiError};
 use std::env;
 use std::io::{self, IsTerminal};
 

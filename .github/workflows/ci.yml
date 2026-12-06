@@ -40,6 +40,25 @@ jobs:
       - name: Run release smoke test
         run: SAYUKICLUS_BIN=target/release/sayukiclus scripts/smoke-release.sh
 
+  # sayuki-core and sayuki-web will also run inside offline report pages, so they
+  # must build for the browser. On this target, file, process, environment, and
+  # clock calls compile and then fail at run time; the clippy.toml in each crate
+  # forbids them, and Clippy runs here on the wasm build as well.
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown
+
+      - name: Build core and web for wasm
+        run: cargo +stable build -p sayuki-core -p sayuki-web --target wasm32-unknown-unknown --locked
+
+      - name: Run Clippy on the wasm build
+        run: cargo +stable clippy -p sayuki-core -p sayuki-web --target wasm32-unknown-unknown --locked -- -D warnings
+
   # Release platforms other than x86_64 Linux. Clippy catches code that only
   # compiles cleanly on Unix; the smoke test runs the local commands, and on
   # Windows it skips the external-program run, which needs a POSIX shell. The
