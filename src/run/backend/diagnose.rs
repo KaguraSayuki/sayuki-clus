@@ -81,6 +81,15 @@ fn readable(line: &str) -> String {
         None => line,
     };
     let message = message.trim().trim_matches('*').trim();
+    // ORCA frames some results in dashes,
+    // `--- The Coupled-Cluster iterations have NOT converged ---`.
+    let message = match message
+        .strip_prefix("---")
+        .and_then(|inner| inner.strip_suffix("---"))
+    {
+        Some(inner) => inner.trim(),
+        None => message,
+    };
     let message = message.strip_prefix("-- ").unwrap_or(message);
     let message = without_stack_number(message);
     let message = message.trim_end_matches(':');

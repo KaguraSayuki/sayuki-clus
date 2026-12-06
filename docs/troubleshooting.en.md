@@ -152,11 +152,12 @@ xTB, ORCA, and Gaussian frames need the program's own statement that the job fin
 | Program | Lines a finished frame needs |
 | --- | --- |
 | xTB | `GEOMETRY OPTIMIZATION CONVERGED` |
-| ORCA | `ORCA TERMINATED NORMALLY`, and the last SCF must not have failed; for an optimization also `THE OPTIMIZATION HAS CONVERGED` and `orca.xyz` |
+| ORCA | `ORCA TERMINATED NORMALLY`, and neither the last SCF nor, in a coupled-cluster job, the last coupled-cluster iterations may have failed; for an optimization also `THE OPTIMIZATION HAS CONVERGED` and `orca.xyz` |
 | Gaussian | `Normal termination of Gaussian` after the last job step starts; for an optimization also `Stationary point found` |
 
 These lines were checked against logs from xTB 6.7.1, ORCA 6.1.1, and Gaussian 16 A.03, B.01, and C.01.
 
+- ORCA's coupled-cluster iterations did not converge, as in DLPNO-CCSD(T): ORCA stops with `This wavefunction IS NOT FULLY CONVERGED!`, even when it calls the result nearly converged. Raise `MaxIter` in a `%mdci` block of the ORCA template, then `retry`.
 - The log stops partway: the walltime or the node usually ended the job. Read it with `sayukiclus log <stage> <frame>`, raise `walltime` in `[resources]`, then `retry`.
 - The optimization ran out of cycles: continue it with `sayukiclus retry <stage> --from-last-geometry`.
 - The job really converged but your program version words these lines differently: send the maintainers the matching lines from `run.log`. Do not edit the log to get past the check.
