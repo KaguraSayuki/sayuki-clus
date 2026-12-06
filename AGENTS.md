@@ -22,6 +22,32 @@ post-release refactoring and new work. Completed historical roadmap snapshots
 live under `docs/archive/`; the v0.4 alpha roadmap was archived as
 `docs/archive/roadmap-v0.4-alpha.md`.
 
+The 1.0 overhaul in `docs/v1-overhaul.zh.md` was adopted on 2026-12-05. It
+replaces the project/stage task-file model with one `job.toml` per job and a
+`site.toml` that works with user permissions only; splits the crate into a
+`sayuki-core` (pure computation that must build for wasm), `sayuki-engine`,
+`sayuki-cli`, and `sayuki-web` workspace; adopts `serde`, `toml`, `toml_edit`,
+and `clap`; and lets offline HTML pages compute only through core compiled to
+wasm. The rules and module layout below describe the 0.4 code and stay in force
+for it until the milestone that replaces each part lands. Update them as the
+code changes, not ahead of it.
+
+Three rules from the overhaul apply now, to 0.4 fixes as well as new code:
+
+- A structure counts as finished only with positive convergence evidence from
+  its program, such as its own optimization-converged marker. Missing evidence
+  or unfamiliar output holds the structure; it is never passed to the next
+  stage, and an optimization never falls back to its input geometry.
+- The default is review: nothing may start the next step without a person,
+  unless a job explicitly opts into automatic advance, which still obeys the
+  rule above.
+- Site and cluster settings must work with user permissions only, with no root
+  or system administrator.
+- The repository is public. Real program logs, structures, and anything about
+  users or their servers never enter it. Test fixtures built from real logs keep
+  only the lines a test needs, with paths, user names, and host names replaced
+  by placeholders.
+
 The current user-facing UX direction is production-command first and
 config-first underneath: present project directories and TOML files as the
 durable task state, but teach users the short production commands first:
@@ -89,8 +115,8 @@ compatible unless an explicit migration is planned.
   legacy-encoded bytes in hand-edited files.
 - `src/cli/`: hand-written CLI parsing, help text, command execution wrappers,
   writer commands, and project-doctor plumbing. Keep parser compatibility
-  comments close to the command modules; do not introduce `clap` during the
-  current refactor track.
+  comments close to the command modules; `clap` arrives with milestone M1 of
+  the 1.0 overhaul, not piecemeal before it.
 - `src/generate.rs`: public generator option/spec/result types and re-exports.
   Keep Molclus `gentor`/`genmer` parity work in `src/generate/` submodules,
   not in `run.rs`, `sample.rs`, or backend adapters.
@@ -228,6 +254,8 @@ or compatibility intent.
 
 - Keep `main` as the stable release branch.
 - Implement new features on `dev` first and push `dev` for review/testing.
+- Feature branches use plain names, without a tool prefix such as `codex/` or
+  `claude/`.
 - Merge or fast-forward `dev` into `main` only after the user confirms the
   feature works on the target machine/server.
 - Publish releases from `main`, not directly from feature work.
@@ -257,6 +285,8 @@ or compatibility intent.
 
 - Use Conventional Commits from now on: `feat:`, `fix:`, `docs:`, `test:`,
   `ci:`, `refactor:`, or `chore:`.
+- Commit under the user's own git identity. Do not add co-author trailers for
+  AI tools.
 - Keep subjects concise and imperative, for example
   `feat: add cregen-style isostat filters`.
 

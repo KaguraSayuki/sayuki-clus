@@ -1,19 +1,22 @@
 # SayukiClus Active Plan
 
-Updated: 2026-10-31.
+Updated: 2026-12-05.
 
-This file is the current decision source for active development after
-`v0.4.0-alpha.4`, with `v0.4.0-alpha.5` in preparation. The completed alpha3
-roadmap was archived to `docs/archive/roadmap-v0.4-alpha3.md`.
+This file is the current decision source for active development. The 1.0 overhaul was adopted on 2026-12-05; its design and decisions D1–D13 are in `docs/v1-overhaul.zh.md`, and this file tracks its milestones. The completed alpha3 roadmap was archived to `docs/archive/roadmap-v0.4-alpha3.md`.
 
 ## Current Goal
 
-Continue the post-alpha4 generator quality pass without reopening server-blocked work. The current U6/U7 production status/recovery work, G1 generator usability pass, G2 optional RDKit torsion bridge, D1 documentation/Wiki consolidation, U8 production-command polish, G3 angle-table export, G4 native `genmer` shape deduplication, G5 bounded duplicate diagnostics, G6 full duplicate-audit TSV export, G7 duplicate-summary readability, G8 `gentor` rotor-audit TSV export, G9 `gentor` rotor-summary work, G10 `genmer` report summarization, G11 `genmer` accepted-assembly TSV export, G12 `genmer` rejection-audit TSV export, G13 `genmer` fingerprint quantization, and G14 accepted-attempt XYZ provenance are complete. The next active generator task should keep improving native seed quality, auditability, or user-facing workflow clarity without adding RDKit or Python as a Rust runtime dependency and without requiring unavailable MAPLE/PBS validation.
+Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. The first job is M0: stop 0.4 from passing structures that have no positive convergence evidence to the next stage, and record a usability baseline on 0.4.
 
 ## Development Rules
 
 - Keep `dev` as the integration branch; merge to `main` only for releases.
-- Use feature branches without a `codex/` prefix.
+- Use feature branches with plain names, without a tool prefix such as `codex/` or `claude/`.
+- Commit under the user's own git identity, without co-author trailers for AI tools.
+- A structure counts as finished only with positive convergence evidence from its program. When the evidence is missing or the output is unfamiliar, hold the structure; never pass it on. This applies to 0.4 fixes as well as 1.0 code.
+- The default advance mode is review: each step is collected, checked, and summarized automatically, and the next step starts only when a person runs `go`. Automatic advance is opt-in per job and still obeys the convergence gate.
+- Site settings must work with user permissions only: no root, no system administrator.
+- The repository is public. Real logs, structures, and anything about users or their servers stay out of it; fixtures from real logs are trimmed excerpts with placeholders for paths, user names, and host names.
 - Keep `stage list` as a simple project index view; make `status` the
   production state overview.
 - Keep `inspect` offline: it must read manifests and status files only, without
@@ -28,17 +31,82 @@ Continue the post-alpha4 generator quality pass without reopening server-blocked
   `docs/wiki/*.md` with `scripts/sync-wiki-docs.sh` after manual, backend, or
   troubleshooting changes instead of maintaining long Wiki pages by hand.
 
-## Active Phase R1: Alpha5 Release Prep
+## Active Phase V1: 1.0 Overhaul
 
-Goal: publish `v0.4.0-alpha.5` from `main` once the user confirms `dev` on the target server.
+Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. Each milestone ends in a usable release; nothing ships to group members before M4.
+
+### M0: Decisions and safety fix
+
+- [x] Write and adopt the overhaul plan, decisions D1–D13.
+- [x] Cut `release/0.4` from `main` (v0.4.0-alpha.5) for 0.4 fixes.
+- [ ] Collect real failure logs from the group's servers: an xTB optimization that did not converge, an ORCA optimization that hit its cycle limit, ORCA and Gaussian SCF failures, a Gaussian NStep limit, a minimum with an imaginary frequency, a broken metal–ligand bond, and an open-shell job with spin contamination. Collect sanitized excerpts of the marker lines, not whole logs, and never push them to this repository.
+  - [x] Received: xTB converged, out of cycles, and SCC failure; ORCA converged, out of cycles, SCF failure, and walltime; Gaussian converged, NStep limit, SCF failure, walltime, and Opt Freq.
+  - [ ] Still needed: a minimum with an imaginary frequency, a broken metal–ligand bond, and an open-shell job with spin contamination.
+- [ ] Fix 0.4: xTB and ORCA optimizations need the program's own convergence marker to count as done, and an ORCA optimization without a result geometry fails instead of falling back to the input geometry. Today xTB is judged only by exit status and `xtbopt.xyz`, and ORCA only by the absence of "ORCA finished by error". Release this as a 0.4 fix.
+  - [x] Implemented on `fix-convergence-gate` for xTB, ORCA, and Gaussian, with collect and resume rechecks, xTB `retry --from-last-geometry`, docs, and draft notes `docs/releases/v0.4.0-alpha.6.md`.
+  - [x] Verify every marker line against the real log excerpts, adjust, and add trimmed fixtures. Checked against xTB 6.7.1, ORCA 6.1.1, and Gaussian 16 A.03/B.01/C.01. Five assumptions were wrong and are fixed: xTB 6.7.1 writes no `xtblast.xyz`; xTB prints the cause of a fatal error inside a fenced block, not on the line before `abnormal termination`; ORCA 6.1.1 wraps its out-of-cycles message over two lines, so a one-line match missed it; `ExtOpt` is not an optimization keyword; Gaussian prints `Berny optimization.` in the Freq step too.
+  - [ ] Still unseen in a real log: ORCA's `NOT FULLY CONVERGED`.
+  - [x] Release packages for Linux x86_64 and arm64 (static), macOS (Apple silicon and Intel, one archive each), and Windows x86_64 and arm64, with `SHA256SUMS` checked by the installer, on `cross-platform-release`. Built on real runners: Linux and macOS passed; the Windows smoke stopped at the runner's `RUNNER~1` temporary path and is fixed, awaiting a rerun.
+  - [ ] Merge into `release/0.4`, confirm on the target server, and release v0.4.0-alpha.6.
+- [x] Write the usability test protocol: `docs/usability-test.zh.md`.
+- [ ] Run the usability baseline on 0.4 with three group members who did not take part in development (tasks T1–T6), and record where they get stuck.
+
+### M1: Foundation
+
+- [ ] Split into a workspace: `sayuki-core`, `sayuki-engine`, `sayuki-cli`, `sayuki-web`.
+- [ ] Move xyz, coordinates, isostat, thermo, generate, and log parsing into core; core builds for native and `wasm32-unknown-unknown` in CI.
+- [ ] Adopt `serde`, `serde_json`, `toml`, `toml_edit`, and `clap`.
+- [ ] No user-visible change; every existing test passes.
+
+### M2: Job model and convergence gate
+
+- [ ] `job.toml` (schema 1) and `site.toml` with the user-level lookup order, `site import`, and `site export`.
+- [ ] Job state, stable structure IDs, and the four structure states: converged, unconverged, suspicious, failed.
+- [ ] `Program` interface for CREST, xTB, Gaussian, and ORCA, each giving positive convergence evidence.
+- [ ] Suspicious checks: topology against the input with metal-aware cutoffs and coordination changes, imaginary frequencies at minima, `<S²>` for open shells, stability results when the template asks for them.
+- [ ] Keep presets, declarative final energy, and a local executor.
+- [ ] Exit: `quick` and `standard` run end to end locally with fake programs and real-log fixtures.
+
+### M3: Step wrap-up and advance
+
+- [ ] Wrap-up job after each step through scheduler dependencies, with a fallback to the next `status`/`go` when dependencies are unavailable.
+- [ ] Review mode by default; `retry`, `drop`, `accept`; pilot runs; opt-in automatic advance; scheduler mail.
+- [ ] `site init` probes programs, directory permissions, dependencies, mail, and compute-node submission.
+- [ ] A fake Slurm test harness for queueing, arrays, dependencies, and job ends.
+- [ ] Exit: on real Slurm, the standard route and one transition-metal catalytic intermediate run through in review mode, and no held structure reaches the next step.
+
+### M4: Entry points and results
+
+- [ ] New command set, menu over `job.toml`, batch jobs, and one-screen status.
+- [ ] `results/`: GaussView single files, `ensemble.xyz` with `vmd_frame` in `summary.csv`, per-step ensembles, `held/` with optimization trajectories, logs, and `methods.txt`.
+- [ ] Static report v2 and the migration tool for the two standard 0.4 project templates.
+- [ ] Exit: 1.0.0-beta.1 to group members.
+
+### M5: Browser side
+
+- [ ] Re-clustering and held-structure comparison inside `report.html` through core compiled to wasm.
+- [ ] `workbench.html`: viewing, torsion seeds by clicking bonds, cluster assembly.
+- [ ] Exit: 1.0.0-beta.2.
+
+### M6: Validation and documentation
+
+- [ ] Every release gate in section 13 of the design.
+- [ ] Rewrite the docs around the six tasks; move development records and validation logs to `docs/archive/`.
+- [ ] Validate PBS, or mark it experimental.
+- [ ] Exit: 1.0.0-rc.1, then 1.0.0.
+
+## Completed Phase R1: Alpha5 Release
+
+Goal: publish `v0.4.0-alpha.5` from `main`.
 
 - [x] Fix `scripts/smoke-release.sh`, which still called the removed `menu --lang` and would have failed the release workflow and the installer.
 - [x] Run the release smoke test in CI, so a stale script fails on push rather than on the tag.
 - [x] Bump package and version references, and add `docs/releases/v0.4.0-alpha.5.md`.
 - [x] Target-server confirmation skipped: the target server is down, and the user chose to release without it. The release notes say so.
-- [ ] Merge `dev` into `main`, tag `v0.4.0-alpha.5`, and check the published archive with the installer.
+- [x] Merge `dev` into `main` and tag `v0.4.0-alpha.5`; the prerelease was published on 2026-10-31.
+- [ ] Check the published archive with the installer.
 
-Going public is separate work: the docs and installer still describe a private repository, and `install-release.sh` defaults to `latest`, which GitHub does not resolve while every release is a prerelease.
+Going public is separate work: the docs and installer still describe a private repository, and `install-release.sh` defaults to `latest`, which GitHub does not resolve while every release is a prerelease. Decision D8 schedules it for the 1.0 betas.
 
 ## Completed Phase U10: Guided Menu
 
