@@ -42,6 +42,7 @@ pub use inspect::{
     frame_failures, inspect_run, inspect_table, is_failed_status, status_label, FrameFailureGroup,
     RunInspectSummary,
 };
+pub(crate) use manifest::parse_frame_run_json;
 pub use manifest::{write_manifest, FrameRun};
 use scheduler::{backend_parallelism, omp_threads_for_backend};
 pub use scheduler::{
@@ -1063,12 +1064,23 @@ fn extract_energy(log_text: &str, regex: &Regex) -> Option<f64> {
     parse_float(matched.as_str()).ok()
 }
 
+// Writes the collected comment: the energy, then two frame numbers that mean
+// different things. `source_frame` is where the structure came from. A value the
+// input already carries is kept, so it survives every later stage and is what
+// `thermo combine` aligns the high-level and frequency results by; only a frame
+// that arrives without one gets its run number. `run_frame` is always this run's
+// own frame number, the `frame_NNNNNN` directory that holds the log. The two
+// differ as soon as anything renumbers the structures before the run, which the
+// standard route always does: `isostat` after CREST writes `source_frame` as the
+// position in the sampled ensemble and drops duplicates, so the Gaussian stage's
+// eighth frame can carry `source_frame=9`. `thermo` finds logs by `run_frame`.
 fn apply_log_energy_with_unit(
     frame: &mut Frame,
     log_text: &str,
     regex: Option<&Regex>,
     unit: EnergyUnit,
     method: Option<&str>,
+    run_frame: usize,
 ) {
     let Some(regex) = regex else {
         return;
@@ -1097,14 +1109,15 @@ fn apply_log_energy_with_unit(
         .unwrap_or_default();
     if previous_comment.is_empty() {
         frame.comment = format!(
-            "E={:.12} source_frame={}{}",
-            energy_hartree, source_frame, method
+            "E={:.12} source_frame={} run_frame={}{}",
+            energy_hartree, source_frame, run_frame, method
         );
     } else {
         frame.comment = format!(
-            "E={:.12} source_frame={}{} original_comment='{}'",
+            "E={:.12} source_frame={} run_frame={}{} original_comment='{}'",
             energy_hartree,
             source_frame,
+            run_frame,
             method,
             previous_comment.replace('\'', "\\'")
         );
@@ -1390,6 +1403,7 @@ fn process_frame(
                 energy_regex,
                 options.energy_unit,
                 energy_method_label(options),
+                index,
             );
         }
         let run = FrameRun {
@@ -1478,6 +1492,7 @@ fn process_frame(
         energy_regex,
         options.energy_unit,
         energy_method_label(options),
+        index,
     );
 
     Ok(FrameJobOutput {
@@ -1812,6 +1827,7 @@ fn collect_scheduler_outputs(
                 energy_regex.as_ref(),
                 worker_options.energy_unit,
                 energy_method_label(&worker_options),
+                index,
             );
             run.result_xyz = Some(result_path);
             write_frame_status(&status_path, &run)?;
@@ -2732,6 +2748,7 @@ mod tests {
             Some(&regex),
             EnergyUnit::KcalMol,
             None,
+            1,
         );
         assert!((frame.energy_hartree.unwrap() - 1.0).abs() < 1e-12);
         assert!(frame.comment.contains("E=1.000000000000"));
@@ -2757,11 +2774,13 @@ mod tests {
             Some(&regex),
             EnergyUnit::Hartree,
             Some("gxtb"),
+            3,
         );
         assert_eq!(frame.energy_hartree, Some(-3.0));
         assert!(frame.comment.starts_with("E=-3.000000000000 "));
         assert!(frame.comment.contains("method=gxtb"));
-        assert!(frame.comment.contains("source_frame=1"));
+        // The run's own number is written beside the inherited one, not over it.
+        assert!(frame.comment.contains("source_frame=1 run_frame=3"));
         assert!(frame.comment.contains("old E=-2.0"));
     }
 
