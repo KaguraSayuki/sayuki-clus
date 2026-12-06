@@ -75,6 +75,10 @@ trap 'rm -rf "$stage"' EXIT
 cp "$binary" "$stage/sayukiclus$exe"
 cp README.md LICENSE "$stage/"
 cp -R docs "$stage/docs"
+# Usability-test participants may read the documentation that ships with the
+# program, so the test protocol, its materials, and its reports stay out of the
+# archive: they name the expected answers. They remain in the repository.
+rm -rf "$stage/docs/usability" "$stage/docs/usability-test.zh.md"
 cp examples/sayuki.toml "$stage/sayuki.toml"
 mkdir -p "$stage/scripts"
 cp scripts/smoke-release.sh "$stage/scripts/"

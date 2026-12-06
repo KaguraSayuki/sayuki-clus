@@ -846,3 +846,14 @@ Before committing Rust changes, run:
 
 For behavior changes touching CLI flow, also run the two `cargo run` examples
 listed above.
+
+Runs of real programs, on a test server or for usability snapshots, use the
+cheapest level that still makes the program write its normal output: CREST with
+GFN-FF, Gaussian HF/3-21G, ORCA HF-3c, and xTB through ORCA's `XTB2` where no
+`xtb` binary is installed. What these runs check, convergence markers, frequency
+tables, error lines, and file handling, does not depend on the method, and a
+production functional turns a check of minutes into one of hours. Use a
+production method only when the behavior under test depends on it. A failure
+that a cheap level does not produce on its own, such as an SCF that does not
+converge, is made by lowering the program's limit in that one input, for example
+`SCF=(MaxCycle=5)` or `Opt(MaxCycles=3)` in Gaussian.
