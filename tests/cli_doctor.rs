@@ -222,6 +222,75 @@ fn cli_doctor_rejects_the_gnome_screen_reader_as_orca() {
     let _ = fs::remove_dir_all(dir);
 }
 
+// A queued stage without a memory or time limit is submitted with the queue's
+// defaults. The job script just lacks the line, so `check` is where it shows.
+#[cfg(unix)]
+#[test]
+fn cli_check_warns_when_a_queued_stage_sets_no_memory_or_time() {
+    let dir = temp_dir("cli-doctor-job-limits");
+    let project = dir.join("job");
+    let output = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "job"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    fs::write(project.join("input.xyz"), "1\n0 1\nH 0 0 0\n").unwrap();
+    let path = path_with_stub_programs(&dir, &["crest", "g16", "orca", "sbatch"]);
+    let check = || {
+        let output = Command::new(bin())
+            .current_dir(&project)
+            .env("MODULESHOME", "/usr/share/modules")
+            .env("PATH", &path)
+            .arg("check")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).to_string()
+    };
+    let crest = project.join("00-crest-100c.toml");
+    let template = fs::read_to_string(&crest).unwrap();
+    assert!(template.contains("memory_per_job = \"240G\""), "{template}");
+    assert!(template.contains("walltime = \"48:00:00\""), "{template}");
+    let queued = format!(
+        "{}\n[scheduler]\nkind = \"slurm\"\nqueue = \"cpu\"\n",
+        template
+    );
+
+    // The templates set both, for the CREST stage as for the others.
+    fs::write(&crest, &queued).unwrap();
+    let stdout = check();
+    assert!(!stdout.contains("the job script sets no"), "{stdout}");
+
+    fs::write(
+        &crest,
+        queued
+            .replace("memory_per_job = \"240G\"\n", "")
+            .replace("walltime = \"48:00:00\"\n", ""),
+    )
+    .unwrap();
+    let stdout = check();
+    assert!(
+        stdout.contains(
+            "WARN   stage:crest    the job script sets no memory or time limit, so the queue's default applies; set memory_per_job and walltime in [resources.crest]"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        !stdout.contains("stage:gaussian-optfreq: the job script sets no"),
+        "{stdout}"
+    );
+
+    fs::write(&crest, queued.replace("walltime = \"48:00:00\"\n", "")).unwrap();
+    let stdout = check();
+    assert!(
+        stdout.contains(
+            "sets no time limit, so the queue's default applies; set walltime in [resources.crest]"
+        ),
+        "{stdout}"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
 // The stub prints what `sinfo -h -N -o %P|%c|%m` prints on a one-node cluster. It
 // sits first on PATH, so this test does not depend on the machine's real Slurm.
 #[cfg(unix)]

@@ -288,7 +288,8 @@ or compatibility intent.
   `module load` cannot be verified from a login shell. An `orca` that is the
   GNOME screen reader fails the same way, from a read of the file, never a run.
   Slurm stages are also compared with read-only `sinfo`: a missing partition or
-  a job larger than a node fails, and no `sinfo` only warns. They also compare a
+  a job larger than a node fails, and no `sinfo` only warns. A queued stage with
+  no memory or time limit warns, because its job script then has no such line. They also compare a
   `.gjf`/`.inp` input's charge and spin with the stage settings. `go`, `submit`,
   `collect`, and `final` name the earlier stage to run when an input is missing.
 - `sayukiclus plan`: short dry-run review. In project mode it previews a stage
@@ -309,7 +310,10 @@ or compatibility intent.
   scheduler. `failed`, `log`, `retry`, and `collect` state the reason read from
   each log by `diagnose_log`. `retry --from-last-geometry` leaves `restart.xyz` in
   the frame directory for the next preparation to start from once. `collect` warns
-  about imaginary frequencies in Gaussian/ORCA logs, ahead of the thermo stage.
+  about imaginary frequencies in Gaussian/ORCA logs, ahead of the thermo stage,
+  and prints one `Frequencies:` line naming the frames read and each imaginary
+  count, also when there is none. The count comes from the frequency table, never
+  Gaussian's `Low frequencies ---` line, which agents misread as a count.
 - `sayukiclus submit <sample stage>`: submits the whole stage as one job whose
   script runs `sayukiclus go <stage>`, recorded in the work directory's
   `scheduler.json` with mode `stage`. Without `[scheduler]` it refuses rather

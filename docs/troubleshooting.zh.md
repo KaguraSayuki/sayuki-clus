@@ -29,7 +29,7 @@ sayukiclus archive <stage>
 
 ## 大任务前
 
-在 Slurm 上，`sayukiclus check` 会用 `sinfo` 比较每个阶段：分区不存在、CPU 或内存超过单个节点都会判为失败。模板里的值描述的是另一个集群，所以要先设置 `[scheduler].queue` 和 `[resources]`。
+在 Slurm 上，`sayukiclus check` 会用 `sinfo` 比较每个阶段：分区不存在、CPU 或内存超过单个节点都会判为失败。模板里的值描述的是另一个集群，所以要先设置 `[scheduler].queue` 和 `[resources]`。排队的阶段没有 `memory_per_job` 或 `walltime` 时，无论 Slurm 还是 PBS，`check` 都会警告：作业脚本里没有内存或时限那一行，用的是队列的默认值。
 
 先跑：
 
@@ -167,6 +167,8 @@ xTB、ORCA 和 Gaussian 的帧需要程序自己说明作业已经结束，优�
 ## 虚频
 
 有虚频的帧是鞍点，不是极小点，它的 `G` 不可靠。它仍然会得到 `G` 并参与排序，所以 SayukiClus 只警告、不删除：收集做频率的阶段时、运行 `thermo` 时、`isostat` 汇总里和菜单完成页都会提示。除非要找过渡态，否则请重新优化这些帧。
+
+收集做了频率的 Gaussian 或 ORCA 阶段时，`collect` 还会打印一行 `Frequencies:`：读了几帧，以及每个有虚频的帧有几个虚频、最低是多少；都没有虚频时也会明说。这个数取自频率表，即 Gaussian 的 `Frequencies --` 行或 ORCA 的 `VIBRATIONAL FREQUENCIES` 段，不设阈值。Gaussian 的 `Low frequencies ---` 一行不是虚频个数：它还列出六个平动和转动，真正的极小点也常有略小于零的值。
 
 ## CREST 跑得太久
 

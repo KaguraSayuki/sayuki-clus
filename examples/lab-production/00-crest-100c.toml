@@ -6,6 +6,8 @@ report = "outputs/isostat.crest-screened.txt"
 
 [resources.crest]
 cores_per_job = 96
+memory_per_job = "240G"
+walltime = "48:00:00"
 
 [sample]
 input = "input.xyz"

@@ -1124,8 +1124,8 @@ fn run_project_stage(
             }
             run_workflow(&args, WorkflowCaller::Stage(&stage.name))?;
             if action == StageAction::Collect {
-                if let Some(warning) = collected_imaginary_warning(stage, &config) {
-                    println!("{}", warning);
+                for line in collected_frequency_report(stage, &config) {
+                    println!("{}", line);
                 }
             }
             Ok(())
@@ -1387,26 +1387,83 @@ pub(crate) fn stage_failure_report(stage: &ProjectStage) -> Result<StageFailureR
 // which in the standard route comes after the expensive single points. Collecting is
 // the first moment a saddle point can be pointed out, and it happens once, so reading
 // every log here is fine where it would not be for `status`.
-fn collected_imaginary_warning(stage: &ProjectStage, config: &str) -> Option<String> {
-    let workflow = workflow_run_args_for_stage(stage, config).ok()?;
-    let engine = match workflow.run_options.backend {
-        RunBackend::Gaussian => ThermoEngine::Gaussian,
-        RunBackend::Orca => ThermoEngine::Orca,
-        _ => return None,
+//
+// The report names every frame it read, also when none has an imaginary mode. Agents
+// in the first usability rounds, given silence, read the logs themselves and took
+// Gaussian's "Low frequencies ---" line for the count: that line also lists the six
+// rotations and translations, which are slightly negative in many true minima, and
+// two of three models dropped good structures as saddle points. The count here comes
+// from the frequency table only, the same values the thermo stage uses, and has no
+// threshold: any negative frequency counts. A frame whose log has no frequencies, as
+// in a single-point stage, is left out, so such a stage prints nothing.
+fn collected_frequency_report(stage: &ProjectStage, config: &str) -> Vec<String> {
+    let Ok(workflow) = workflow_run_args_for_stage(stage, config) else {
+        return Vec::new();
     };
-    let summary = inspect_run(workflow.run_options.work_root.as_ref()?).ok()?;
-    let frames = summary
-        .runs
+    let (engine, table) = match workflow.run_options.backend {
+        RunBackend::Gaussian => (
+            ThermoEngine::Gaussian,
+            "the \"Frequencies --\" table (the \"Low frequencies ---\" line also lists rotations and translations and is not a count)",
+        ),
+        RunBackend::Orca => (ThermoEngine::Orca, "the VIBRATIONAL FREQUENCIES table"),
+        _ => return Vec::new(),
+    };
+    let Some(summary) = workflow
+        .run_options
+        .work_root
+        .as_ref()
+        .and_then(|root| inspect_run(root).ok())
+    else {
+        return Vec::new();
+    };
+    let mut checked = 0usize;
+    let mut saddles = Vec::new();
+    for run in summary.runs.iter().filter(|run| run.status == 0) {
+        let log = fs::read(summary.frame_dir(run).join("run.log")).unwrap_or_default();
+        let Ok(data) = parse_thermo_log(engine, &String::from_utf8_lossy(&log)) else {
+            continue;
+        };
+        checked += 1;
+        let imaginary = data
+            .frequencies_cm
+            .iter()
+            .copied()
+            .filter(|freq| *freq < 0.0)
+            .collect::<Vec<_>>();
+        if let Some(lowest) = imaginary.iter().copied().reduce(f64::min) {
+            saddles.push((run.index, imaginary.len(), lowest));
+        }
+    }
+    if checked == 0 {
+        return Vec::new();
+    }
+    if saddles.is_empty() {
+        return vec![format!(
+            "Frequencies: read {} frame(s) from {}; none has an imaginary frequency.",
+            checked, table
+        )];
+    }
+    let found = saddles
         .iter()
-        .filter(|run| run.status == 0)
-        .filter(|run| {
-            let log = fs::read(summary.frame_dir(run).join("run.log")).unwrap_or_default();
-            parse_thermo_log(engine, &String::from_utf8_lossy(&log))
-                .is_ok_and(|data| data.frequencies_cm.iter().any(|freq| *freq < 0.0))
+        .map(|(index, count, lowest)| {
+            format!(
+                "frame {} has {} imaginary, lowest {:.1} cm^-1",
+                index, count, lowest
+            )
         })
-        .map(|run| run.index)
+        .collect::<Vec<_>>()
+        .join("; ");
+    let frames = saddles
+        .iter()
+        .map(|(index, _, _)| *index)
         .collect::<Vec<_>>();
-    (!frames.is_empty()).then(|| imaginary_frequency_warning(&format_frame_indices(&frames)))
+    vec![
+        format!(
+            "Frequencies: read {} frame(s) from {}; {}.",
+            checked, table, found
+        ),
+        imaginary_frequency_warning(&format_frame_indices(&frames)),
+    ]
 }
 
 fn stage_status(
