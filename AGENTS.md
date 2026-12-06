@@ -183,6 +183,14 @@ compatible unless an explicit migration is planned.
   bilingual docs for new content.
 - `docs/packaging.md`: release artifact and private-repository installation
   notes.
+- `skills/sayukiclus/`: the agent skill. `SKILL.md` holds the questions and
+  approval rules, `references/` the project routes and recovery. Keep its
+  commands and version notes in step with the CLI: a change to a production
+  command, a stage template, or a failure diagnosis may need a line here. The
+  release workflow packages the folder as `sayukiclus-skill.zip`.
+- `docs/usability-test.zh.md` and `docs/usability/`: the usability protocol, its
+  public materials, and one report per round. Agent sessions and snapshots hold
+  real logs and server details and stay out of the repository.
 - `docs/wiki/`: generated GitHub Wiki source. The long Wiki pages are a
   synchronized navigation mirror, not a second documentation source. Update
   `docs/manual.*.md`, `docs/backends.*.md`, or `docs/troubleshooting.*.md`
