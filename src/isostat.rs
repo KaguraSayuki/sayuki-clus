@@ -3102,15 +3102,16 @@ pub fn summary_table(result: &IsostatResult) -> String {
             row.push_str(&format!(" {:>10}", delta_rot));
         }
         row.push_str(&format!(" {:>2} {:>12}", stats.mirror_degeneracy, weight));
+        // Each row prints exactly the PC columns the header named. Slicing,
+        // unlike `take`, still panics if a frame has fewer components, so a
+        // short vector cannot shift the later columns of the table.
         if let Some(pca) = &result.pca {
-            for component_idx in 0..pca_columns {
-                let value = pca.coordinates[idx].values[component_idx];
+            for value in &pca.coordinates[idx].values[..pca_columns] {
                 row.push_str(&format!(" {:>12.6}", value));
             }
         }
         if let Some(analysis) = &result.dihedral_pca {
-            for component_idx in 0..dihedral_pca_columns {
-                let value = analysis.coordinates[idx].values[component_idx];
+            for value in &analysis.coordinates[idx].values[..dihedral_pca_columns] {
                 row.push_str(&format!(" {:>12.6}", value));
             }
             if include_dihedral_group {
