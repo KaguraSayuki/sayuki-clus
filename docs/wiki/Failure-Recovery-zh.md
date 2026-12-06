@@ -153,11 +153,12 @@ xTB、ORCA 和 Gaussian 的帧需要程序自己说明作业已经结束，优�
 | 程序 | 帧完成需要的行 |
 | --- | --- |
 | xTB | `GEOMETRY OPTIMIZATION CONVERGED` |
-| ORCA | `ORCA TERMINATED NORMALLY`，且最后一次 SCF 没有失败；优化还需要 `THE OPTIMIZATION HAS CONVERGED` 和 `orca.xyz` |
+| ORCA | `ORCA TERMINATED NORMALLY`，且最后一次 SCF 没有失败，耦合簇作业的最后一次耦合簇迭代也没有失败；优化还需要 `THE OPTIMIZATION HAS CONVERGED` 和 `orca.xyz` |
 | Gaussian | 最后一个作业步开始之后的 `Normal termination of Gaussian`；优化还需要 `Stationary point found` |
 
 这些行已经用 xTB 6.7.1、ORCA 6.1.1 和 Gaussian 16 A.03、B.01、C.01 的日志核对过。
 
+- ORCA 的耦合簇迭代没有收敛，例如 DLPNO-CCSD(T)：ORCA 以 `This wavefunction IS NOT FULLY CONVERGED!` 停下，即使它说结果接近收敛也一样。在 ORCA 模板里加一个 `%mdci` 块调大 `MaxIter`，再 `retry`。
 - 日志中途断了：通常是 walltime 或节点结束了作业。用 `sayukiclus log <stage> <frame>` 查看，调大 `[resources]` 的 `walltime`，再 `retry`。
 - 优化步数用完：用 `sayukiclus retry <stage> --from-last-geometry` 接着算。
 - 作业确实收敛了，但你的程序版本对这些行的措辞不同：把 `run.log` 里对应的行发给维护者。不要为了通过检查去改日志。

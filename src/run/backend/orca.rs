@@ -134,8 +134,8 @@ const KNOWN_FAILURES: &[KnownFailure] = &[
         remedy: FailureRemedy::ChangeSettings,
     },
     KnownFailure {
-        text: "NOT FULLY CONVERGED",
-        advice: "The SCF did not converge. Add SlowConv or KDIIS to the ! line in the ORCA template, then rerun.",
+        text: CORRELATION_NOT_CONVERGED,
+        advice: "The coupled-cluster iterations did not converge. Raise MaxIter in a %mdci block of the ORCA template, then rerun.",
         remedy: FailureRemedy::ChangeSettings,
     },
     KnownFailure {
@@ -162,8 +162,23 @@ const KNOWN_FAILURES: &[KnownFailure] = &[
 
 const TERMINATION_BOOKKEEPING: &[&str] = &["ORCA finished by error", "Calling Command", "[file "];
 
+// ORCA's general abort for a wavefunction that did not converge,
+//
+//        This wavefunction IS NOT FULLY CONVERGED!
+//        You can't use it for properties or numerical calculations !
+//        Aborting the run ...
+//
+// It follows the line that names the calculation, so it is read only when the table
+// above finds nothing; otherwise, as the last match, it would hide that line.
+const UNCONVERGED_ABORT: &[KnownFailure] = &[KnownFailure {
+    text: "IS NOT FULLY CONVERGED",
+    advice: "ORCA stopped because a wavefunction did not converge. The lines above this message in run.log name the calculation; raise its iteration limit or change its convergence settings, then rerun.",
+    remedy: FailureRemedy::ChangeSettings,
+}];
+
 pub(super) fn diagnose(log_text: &str) -> Option<FailureDiagnosis> {
     find_known(log_text, KNOWN_FAILURES)
+        .or_else(|| find_known(log_text, UNCONVERGED_ABORT))
         .or_else(|| line_before(log_text, "ORCA finished by error", TERMINATION_BOOKKEEPING))
         .or_else(|| unconverged_optimization(log_text))
 }
@@ -210,14 +225,30 @@ fn unconverged_optimization(log_text: &str) -> Option<FailureDiagnosis> {
 //               *           SCF CONVERGED AFTER  13 CYCLES          *
 //               *        SCF NOT CONVERGED AFTER 124 CYCLES         *
 //
-// "NOT FULLY CONVERGED" has not been seen in a real log yet. None of these lines can
-// pass a frame on its own.
+// ORCA 6.1.1's SCF has no third, nearly converged result. "NOT FULLY CONVERGED"
+// comes from coupled cluster instead (MDCI, also used for CEPA, CISD, and QCISD):
+//
+//               --- The Coupled-Cluster iterations have converged ---
+//               --- The Coupled-Cluster iterations have NOT converged ---
+//      The MDCI iterations HAVE NOT FULLY CONVERGED!
+//      However the calculation shows signs of convergence (DE < 1.0e-06)
+//  FINAL SINGLE POINT ENERGY      -113.876169309302   (Wavefunction not fully converged!)
+//
+// QCI and coupled-pair runs print two spaces before "converged", so only the words
+// before it are matched. Unconverged, ORCA 6.1.1 then aborts with "This wavefunction
+// IS NOT FULLY CONVERGED!" and no termination line, even after the nearly converged
+// message, which says results "are printed nevertheless". A final energy so marked is
+// never a result. None of these lines can pass a frame on its own.
 const NORMAL_TERMINATION: &str = "ORCA TERMINATED NORMALLY";
 const OPTIMIZATION_CONVERGED: &str = "THE OPTIMIZATION HAS CONVERGED";
 const OPTIMIZATION_OUT_OF_CYCLES: &str = "did not converge but reached the maximum number of";
 const OPTIMIZATION_BANNER: &str = "Geometry Optimization Run";
 const SCF_CONVERGED: &str = "SCF CONVERGED AFTER";
-const SCF_NOT_CONVERGED: &[&str] = &["SCF NOT CONVERGED", "NOT FULLY CONVERGED"];
+const SCF_NOT_CONVERGED: &str = "SCF NOT CONVERGED";
+const CORRELATION_CONVERGED: &str = "iterations have converged";
+const CORRELATION_NOT_CONVERGED: &str = "iterations have NOT";
+const FINAL_ENERGY: &str = "FINAL SINGLE POINT ENERGY";
+const ENERGY_NOT_CONVERGED: &str = "not fully converged";
 
 // Whether the job optimized the geometry, read from its log rather than from the
 // options, because a template can write any ! line and a worker spec does not carry
@@ -252,7 +283,7 @@ fn last_scf_failed(log_text: &str) -> bool {
         .lines()
         .rev()
         .find_map(|line| {
-            if SCF_NOT_CONVERGED.iter().any(|text| line.contains(text)) {
+            if line.contains(SCF_NOT_CONVERGED) {
                 Some(true)
             } else if line.contains(SCF_CONVERGED) {
                 Some(false)
@@ -261,6 +292,34 @@ fn last_scf_failed(log_text: &str) -> bool {
             }
         })
         .unwrap_or(false)
+}
+
+// Coupled cluster is judged the same way, by its last result, since a job can run
+// MDCI more than once. A job without MDCI prints neither line.
+fn last_correlation_failed(log_text: &str) -> bool {
+    log_text
+        .lines()
+        .rev()
+        .find_map(|line| {
+            if line.contains(CORRELATION_NOT_CONVERGED) {
+                Some(true)
+            } else if line.contains(CORRELATION_CONVERGED) {
+                Some(false)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(false)
+}
+
+// ORCA marks the energy line itself when the wavefunction behind it did not
+// converge, whichever method that was.
+fn final_energy_marked_unconverged(log_text: &str) -> bool {
+    log_text
+        .lines()
+        .rev()
+        .find(|line| line.contains(FINAL_ENERGY))
+        .is_some_and(|line| line.contains(ENERGY_NOT_CONVERGED))
 }
 
 pub(super) fn log_failure(log_text: &str, result_path: &Path) -> Option<String> {
@@ -272,6 +331,12 @@ pub(super) fn log_failure(log_text: &str, result_path: &Path) -> Option<String> 
     }
     if last_scf_failed(log_text) {
         return Some("ORCA's last SCF did not converge".to_string());
+    }
+    if last_correlation_failed(log_text) {
+        return Some("ORCA's coupled-cluster iterations did not converge".to_string());
+    }
+    if final_energy_marked_unconverged(log_text) {
+        return Some("ORCA marked its final energy as not fully converged".to_string());
     }
     let optimization = runs_optimization(log_text);
     if optimization && log_text.contains(OPTIMIZATION_OUT_OF_CYCLES) {
@@ -334,6 +399,16 @@ mod tests {
     const SCF_BAD: &str = "               *        SCF NOT CONVERGED AFTER 124 CYCLES         *\n";
     const SCF_ERROR: &str = "ORCA finished by error termination in LEANSCF\n";
     const MAX_CYCLES: &str = "       The optimization did not converge but reached the maximum number of\n       optimization cycles.\n";
+    // DLPNO-CCSD(T) on formaldehyde, with %mdci MaxIter lowered to stop it early.
+    const ECHO_CC: &str = "|  1> ! DLPNO-CCSD(T) cc-pVDZ cc-pVDZ/C TightSCF\n";
+    const CC_OK: &str = "               --- The Coupled-Cluster iterations have converged ---\n";
+    const CC_BAD: &str =
+        "               --- The Coupled-Cluster iterations have NOT converged ---\n";
+    const CC_NEARLY: &str = "     The MDCI iterations HAVE NOT FULLY CONVERGED! \n     However the calculation shows signs of convergence (DE < 1.0e-06)\n     Therefore 'results' are printed nevertheless. \n";
+    const ENERGY_OK: &str = "FINAL SINGLE POINT ENERGY      -114.218123383788\n";
+    const ENERGY_BAD: &str =
+        "FINAL SINGLE POINT ENERGY      -113.876169309302   (Wavefunction not fully converged!)\n";
+    const WAVEFUNCTION_ABORT: &str = "     This wavefunction IS NOT FULLY CONVERGED! \n     You can't use it for properties or numerical calculations !\n     Aborting the run ...\n     Please restart calculation (with larger maxiter/different convergence flags)\n";
 
     fn scratch(name: &str) -> PathBuf {
         let dir =
@@ -431,6 +506,50 @@ mod tests {
             "Some launcher complaint\n{rule}\n\nORCA finished by error termination in Startup\n"
         );
         assert_eq!(diagnose(&log).unwrap().reason, "Some launcher complaint");
+    }
+
+    // ORCA 6.1.1 aborts after unconverged coupled cluster, nearly converged or not.
+    // Its SCF converged, so the reason must not be the SCF.
+    #[test]
+    fn unconverged_coupled_cluster_is_not_an_scf_failure() {
+        let missing = Path::new("/nonexistent/orca.xyz");
+        assert_eq!(
+            log_failure(
+                &format!("{ECHO_CC}{SCF_OK}{CC_OK}{ENERGY_OK}{NORMAL}"),
+                missing
+            ),
+            None
+        );
+        for log in [
+            format!("{ECHO_CC}{SCF_OK}{CC_BAD}{ENERGY_BAD}{WAVEFUNCTION_ABORT}"),
+            format!("{ECHO_CC}{SCF_OK}{CC_BAD}{CC_NEARLY}{ENERGY_BAD}{WAVEFUNCTION_ABORT}"),
+        ] {
+            assert_eq!(
+                log_failure(&log, missing).as_deref(),
+                Some("ORCA's coupled-cluster iterations did not converge")
+            );
+            let found = diagnose(&log).unwrap();
+            assert_eq!(
+                found.reason,
+                "The Coupled-Cluster iterations have NOT converged"
+            );
+            assert!(found.advice.unwrap().contains("%mdci"));
+            assert_eq!(found.remedy, FailureRemedy::ChangeSettings);
+        }
+    }
+
+    // Without a line naming the calculation, ORCA's own abort and energy mark still
+    // hold the frame and give the reason.
+    #[test]
+    fn an_energy_marked_unconverged_holds_the_frame() {
+        let log = format!("{ECHO_SP}{SCF_OK}{ENERGY_BAD}{WAVEFUNCTION_ABORT}");
+        assert_eq!(
+            log_failure(&log, Path::new("/nonexistent/orca.xyz")).as_deref(),
+            Some("ORCA marked its final energy as not fully converged")
+        );
+        let found = diagnose(&log).unwrap();
+        assert_eq!(found.reason, "This wavefunction IS NOT FULLY CONVERGED!");
+        assert!(!found.advice.unwrap().contains("SCF"));
     }
 
     #[test]
