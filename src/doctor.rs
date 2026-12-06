@@ -1083,9 +1083,7 @@ mod tests {
             "#!/bin/sh\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"-c\" ]; then\n  echo 9.9.9\n  exit 0\nfi\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
         )
         .unwrap();
-        let mut permissions = fs::metadata(&fake_python).unwrap().permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&fake_python, permissions).unwrap();
+        make_runnable(&fake_python);
 
         let checks = check_ase_environment(
             fake_python.to_str().unwrap(),
@@ -1129,9 +1127,7 @@ mod tests {
             "#!/bin/sh\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"-c\" ]; then\n  echo 2024.09.1\n  exit 0\nfi\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
         )
         .unwrap();
-        let mut permissions = fs::metadata(&fake_python).unwrap().permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&fake_python, permissions).unwrap();
+        make_runnable(&fake_python);
 
         let checks = check_rdkit_environment(fake_python.to_str().unwrap(), true);
         let import = checks
@@ -1154,9 +1150,7 @@ mod tests {
             "#!/bin/sh\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"-c\" ]; then\n  echo 'No module named rdkit' >&2\n  exit 1\nfi\nif [ \"$1\" = \"-I\" ] && [ \"$2\" = \"--version\" ]; then\n  echo Python fake\n  exit 0\nfi\nexit 1\n",
         )
         .unwrap();
-        let mut permissions = fs::metadata(&fake_python).unwrap().permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(&fake_python, permissions).unwrap();
+        make_runnable(&fake_python);
 
         let checks = check_rdkit_environment(fake_python.to_str().unwrap(), true);
         let import = checks
@@ -1179,6 +1173,30 @@ mod tests {
             run_probe_command_with_timeout(&mut command, false, Duration::from_millis(50)).unwrap();
         assert!(matches!(outcome, ProbeOutcome::TimedOut));
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    // Make a script just written by `fs::write` executable, and return once it can
+    // be run. Tests in this binary run in parallel threads, and a thread that forks
+    // while this one still has the file open for writing leaves a child holding that
+    // descriptor until the child execs. Running the script in that window fails with
+    // ETXTBSY ("Text file busy"), which the probe under test reports as a warning;
+    // it happened on an arm64 release runner. The write descriptor is already closed
+    // here, so once one run gets past ETXTBSY no process can hold one again. The
+    // fake scripts exit 1 without arguments and touch nothing.
+    #[cfg(unix)]
+    fn make_runnable(path: &Path) {
+        let mut permissions = fs::metadata(path).unwrap().permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(path, permissions).unwrap();
+        for _ in 0..200 {
+            match Command::new(path).output() {
+                Err(err) if err.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(Duration::from_millis(10))
+                }
+                _ => return,
+            }
+        }
+        panic!("{} stayed busy", path.display());
     }
 
     fn temp_dir(name: &str) -> PathBuf {
