@@ -723,6 +723,7 @@ fn workflow_run_project_status(
 
     let job_status = scheduler_job_status(Some(&work_root), &scheduler, query_scheduler)?;
     let output = output_state(output_path.as_deref()).to_string();
+    let uncollected = submitted_since_last_collect(&work_root);
 
     let Ok(summary) = inspect_run(&work_root) else {
         let next = if job_status.scheduler == "local" {
@@ -764,7 +765,7 @@ fn workflow_run_project_status(
         queue: job_status.queue,
         frames: frame_counts_text(&counts),
         output: output.clone(),
-        next: next_for_run_stage(&counts, &output),
+        next: next_for_run_stage(&counts, &output, uncollected),
         counts: Some(StageFrameCounts {
             total: counts.total,
             ok: counts.ok,
@@ -894,7 +895,28 @@ fn push_nonzero_count(parts: &mut Vec<String>, label: &str, value: usize) {
     }
 }
 
-fn next_for_run_stage(counts: &FrameStatusCounts, output: &str) -> String {
+// An output file can exist and still miss frames. `collect` writes the frames that
+// worked even when it stops on a failed one, and `collect --allow-failed` does so on
+// purpose; `retry` then submits the failed frames as a new job. Once that job ends
+// every frame is ok and the output exists, but the retried frames are only in their
+// frame directories until the stage is collected again. `scheduler.json` tells the
+// two apart: `submit` and `retry` write a fresh record with `submitted_at` and no
+// `last_collect_at`, and `collect` sets `last_collect_at`. The timestamps are whole
+// seconds, so a missing `last_collect_at` is the main signal and the comparison only
+// covers records written some other way. The record is read from disk only, so this
+// holds with `--no-query` too.
+fn submitted_since_last_collect(work_root: &Path) -> bool {
+    let Ok(Some(state)) = read_scheduler_state(work_root) else {
+        return false;
+    };
+    match (state.submitted_at, state.last_collect_at) {
+        (Some(submitted), Some(collected)) => collected < submitted,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
+fn next_for_run_stage(counts: &FrameStatusCounts, output: &str, uncollected: bool) -> String {
     if counts.failed + counts.cancelled + counts.lost + counts.never_started > 0 {
         return "retry".to_string();
     }
@@ -904,7 +926,7 @@ fn next_for_run_stage(counts: &FrameStatusCounts, output: &str) -> String {
     if counts.running + counts.pending > 0 {
         return "collect".to_string();
     }
-    if counts.total > 0 && counts.ok == counts.total && output == "ok" {
+    if counts.total > 0 && counts.ok == counts.total && output == "ok" && !uncollected {
         return "done".to_string();
     }
     if counts.total > 0 && counts.ok == counts.total {

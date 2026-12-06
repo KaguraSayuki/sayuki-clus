@@ -288,7 +288,10 @@ STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT
 `FRAMES` is compact local state from the run work directory, for example
 `ok=12/16,failed=1,running=2,pending=1`. `OUTPUT` reports whether the main
 configured stage output exists. `NEXT` suggests the next command: `plan`,
-`submit`, `collect`, `retry`, `inspect`, or `done`.
+`submit`, `collect`, `retry`, `inspect`, or `done`. An existing output does not
+make a stage `done` while a job submitted after the last `collect` has results
+in the frame directories, as after `retry`: `NEXT` stays `collect` until they are
+collected.
 
 When a scheduler-backed run stage has a recorded job id, `status` tries a
 best-effort queue lookup. Slurm uses `squeue -h -j <JOBID> -o %T`; PBS uses

@@ -274,7 +274,8 @@ STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT
 `ok=12/16,failed=1,running=2,pending=1`。输出列（`OUTPUT`）表示主要阶段
 产物是否存在。下一步列（`NEXT`）给出建议动作：计划（`plan`）、提交
 （`submit`）、收集（`collect`）、重试（`retry`）、检查（`inspect`）或完成
-（`done`）。
+（`done`）。上次 `collect` 之后又提交过任务（例如 `retry`）时，即使产物已经存在，
+下一步也保持 `collect`，直到这些帧收集进来，不会显示 `done`。
 
 调度器阶段记录了任务编号时，`status` 会尝试查询队列。Slurm 使用
 `squeue -h -j <JOBID> -o %T`；PBS 优先使用 `qstat -f <JOBID>`，失败后回退到
