@@ -2,8 +2,8 @@ use crate::cli::commands::isostat::parse_isostat_output_arg;
 use crate::cli::help::{print_workflow_help, print_workflow_help_all};
 use crate::cli::input_resolver::{resolve_initial_input, InitialInputSection};
 use crate::cli::output::{
-    print_isostat_plan, print_isostat_summary, print_run_batch_result, print_sample_split_outputs,
-    run_isostat_stage,
+    print_isostat_plan, print_isostat_summary, print_run_batch_lines, print_run_batch_result,
+    print_sample_split_outputs, print_scheduler_collect_hint, run_isostat_stage,
 };
 use crate::cli::parse::{
     config_path_arg, load_config_arg, parse_backend, parse_energy_unit, parse_f64, parse_i32,
@@ -936,11 +936,27 @@ fn check_isostat_outputs(workflow: &WorkflowArgs, input: &Path) -> Result<()> {
     )
 }
 
+// Who started a workflow. The `workflow` command, and `go` or `plan` in a
+// single-task directory, keep naming workflow's own long flags in hints and
+// errors: those flags are the only way to collect such a task, and scripts built
+// on `workflow` read that text. A project stage names `submit`, `status` and
+// `collect` instead, the commands its users are taught; the long flags would
+// send them down to a layer they never needed to learn.
+#[derive(Clone, Copy)]
+pub(crate) enum WorkflowCaller<'a> {
+    Command,
+    Stage(&'a str),
+}
+
 // Workflow is the config-first orchestration command. It deliberately composes
 // the public run/sample/thermo/isostat planners and executors instead of owning
 // backend chemistry or file-format logic itself. That keeps the standalone
 // commands and workflow dry-runs reviewing the same planned operations.
 pub(crate) fn cmd_workflow(args: &[String]) -> Result<()> {
+    run_workflow(args, WorkflowCaller::Command)
+}
+
+pub(crate) fn run_workflow(args: &[String], caller: WorkflowCaller) -> Result<()> {
     let workflow = parse_workflow_args(args)?;
     match workflow.source {
         WorkflowSource::Run => {
@@ -968,9 +984,13 @@ pub(crate) fn cmd_workflow(args: &[String]) -> Result<()> {
                 && !workflow.run_options.scheduler_submit
                 && !workflow.run_options.scheduler_collect
             {
-                return Err(SayukiError::new(
-                    "workflow with slurm/pbs scheduler cannot continue to isostat until jobs are collected; run scheduler submit first, then rerun workflow with --scheduler-collect",
-                ));
+                return Err(SayukiError::new(match caller {
+                    WorkflowCaller::Command => "workflow with slurm/pbs scheduler cannot continue to isostat until jobs are collected; run scheduler submit first, then rerun workflow with --scheduler-collect".to_string(),
+                    WorkflowCaller::Stage(stage) => format!(
+                        "stage {stage} runs its frames as {} jobs, so 'go' cannot run it here; submit them with 'sayukiclus submit {stage}', then run 'sayukiclus collect {stage}' once they finish",
+                        workflow.run_options.scheduler.as_str()
+                    ),
+                }));
             }
             // Isostat runs after the frame jobs, so a bad reference must stop the
             // stage here instead of after the jobs have spent their queue time.
@@ -986,8 +1006,26 @@ pub(crate) fn cmd_workflow(args: &[String]) -> Result<()> {
                 RunBatchMode::SchedulerPrepared | RunBatchMode::SchedulerSubmitted
             ) {
                 if !workflow.quiet {
-                    print_run_batch_result(&run_result, &workflow.run_options);
-                    println!("Collect with --scheduler-collect after scheduler jobs finish.");
+                    print_run_batch_lines(&run_result, &workflow.run_options);
+                    match caller {
+                        WorkflowCaller::Command => {
+                            print_scheduler_collect_hint(&run_result, &workflow.run_options);
+                            println!(
+                                "Collect with --scheduler-collect after scheduler jobs finish."
+                            );
+                        }
+                        WorkflowCaller::Stage(stage) => {
+                            if run_result.mode == RunBatchMode::SchedulerSubmitted {
+                                println!("Check it with: sayukiclus status");
+                                println!(
+                                    "Once the jobs finish, collect them with: sayukiclus collect {}",
+                                    stage
+                                );
+                            } else {
+                                println!("Submit them with: sayukiclus submit {}", stage);
+                            }
+                        }
+                    }
                 }
                 return Ok(());
             }

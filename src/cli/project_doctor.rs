@@ -9,7 +9,7 @@ use sayuki_clus::isostat::IsostatOptions;
 use sayuki_clus::project::{load_project, ProjectDefinition, ProjectStage};
 use sayuki_clus::run::{
     effective_cpus_per_task, parse_run_scheduler, query_slurm_partitions, RunBackend, RunOptions,
-    RunScheduler,
+    RunScheduler, SlurmPartition,
 };
 use sayuki_clus::sample::{SampleEngine, SampleOptions};
 use sayuki_clus::text_file::read_user_text;
@@ -1348,6 +1348,15 @@ fn check_slurm_stage_limits(
             ),
         };
         report(status, detail);
+        // The size is still worth judging, against the largest node of any
+        // partition: the queue name is often not the only template default left,
+        // and reporting one fault per `check` makes the user go round twice. A job
+        // that fits some partition says nothing here, because the queue the user
+        // picks decides the real limit.
+        let every = partitions.iter().collect::<Vec<_>>();
+        for detail in slurm_size_failures(request, &every, None) {
+            report(CheckStatus::Fail, detail);
+        }
         return;
     }
     let names = candidates
@@ -1355,39 +1364,14 @@ fn check_slurm_stage_limits(
         .map(|partition| partition.name.as_str())
         .collect::<Vec<_>>()
         .join(",");
-    let max_cpus = candidates.iter().map(|p| p.max_cpus).max().unwrap_or(0);
-    let max_memory_mb = candidates
-        .iter()
-        .map(|p| p.max_memory_mb)
-        .max()
-        .unwrap_or(0);
-    let mut fits = true;
-    if request.nodes <= 1 && request.cpus > max_cpus {
-        fits = false;
-        report(
-            CheckStatus::Fail,
-            format!(
-                "job asks for {} CPUs, but partition {} has at most {} on a node; lower cores_per_job in [resources]",
-                request.cpus, names, max_cpus
-            ),
-        );
-    }
-    if let Some((memory, wanted_mb)) = request
-        .memory
-        .and_then(|memory| Some((memory, parse_memory_mb(memory)?)))
-    {
-        if max_memory_mb > 1 && wanted_mb > max_memory_mb as f64 {
-            fits = false;
-            report(
-                CheckStatus::Fail,
-                format!(
-                    "job asks for {} of memory, but partition {} has at most {} MB on a node; lower memory_per_job in [resources]",
-                    memory, names, max_memory_mb
-                ),
-            );
-        }
-    }
-    if fits {
+    let failures = slurm_size_failures(request, &candidates, Some(&names));
+    if failures.is_empty() {
+        let max_cpus = candidates.iter().map(|p| p.max_cpus).max().unwrap_or(0);
+        let max_memory_mb = candidates
+            .iter()
+            .map(|p| p.max_memory_mb)
+            .max()
+            .unwrap_or(0);
         report(
             CheckStatus::Ok,
             format!(
@@ -1396,6 +1380,50 @@ fn check_slurm_stage_limits(
             ),
         );
     }
+    for detail in failures {
+        report(CheckStatus::Fail, detail);
+    }
+}
+
+// Compares one job with the largest node among `partitions`: the ones it names
+// when `names` is given, else every partition on the machine. A multi-node job is
+// only judged on memory, which Slurm counts per node.
+fn slurm_size_failures(
+    request: &SlurmRequest,
+    partitions: &[&SlurmPartition],
+    names: Option<&str>,
+) -> Vec<String> {
+    let max_cpus = partitions.iter().map(|p| p.max_cpus).max().unwrap_or(0);
+    let max_memory_mb = partitions
+        .iter()
+        .map(|p| p.max_memory_mb)
+        .max()
+        .unwrap_or(0);
+    let limit = |amount: String| match names {
+        Some(names) => format!("partition {} has at most {} on a node", names, amount),
+        None => format!("no partition here has a node with more than {}", amount),
+    };
+    let mut failures = Vec::new();
+    if request.nodes <= 1 && request.cpus > max_cpus {
+        failures.push(format!(
+            "job asks for {} CPUs, but {}; lower cores_per_job in [resources]",
+            request.cpus,
+            limit(max_cpus.to_string())
+        ));
+    }
+    if let Some((memory, wanted_mb)) = request
+        .memory
+        .and_then(|memory| Some((memory, parse_memory_mb(memory)?)))
+    {
+        if max_memory_mb > 1 && wanted_mb > max_memory_mb as f64 {
+            failures.push(format!(
+                "job asks for {} of memory, but {}; lower memory_per_job in [resources]",
+                memory,
+                limit(format!("{} MB", max_memory_mb))
+            ));
+        }
+    }
+    failures
 }
 
 fn program_fix(section: &str, program_key: &str) -> String {

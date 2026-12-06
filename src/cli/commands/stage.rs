@@ -1,7 +1,9 @@
 use crate::cli::commands::generate::cmd_generate;
 use crate::cli::commands::isostat::cmd_isostat;
 use crate::cli::commands::thermo::cmd_thermo;
-use crate::cli::commands::workflow::{cmd_workflow, parse_workflow_args, WorkflowArgs};
+use crate::cli::commands::workflow::{
+    parse_workflow_args, run_workflow, WorkflowArgs, WorkflowCaller,
+};
 use crate::cli::help::print_stage_help;
 use crate::cli::output::format_frame_indices;
 use crate::cli::parse::{
@@ -1095,7 +1097,7 @@ fn run_project_stage(
                     return stage_cleanup(stage, &config, RunCleanupAction::Archive, options);
                 }
             }
-            cmd_workflow(&args)?;
+            run_workflow(&args, WorkflowCaller::Stage(&stage.name))?;
             if action == StageAction::Collect {
                 if let Some(warning) = collected_imaginary_warning(stage, &config) {
                     println!("{}", warning);
@@ -1629,7 +1631,7 @@ fn stage_retry(
     if workflow.run_options.scheduler != RunScheduler::Local {
         args.push("--scheduler-submit".to_string());
     }
-    cmd_workflow(&args)
+    run_workflow(&args, WorkflowCaller::Stage(&stage.name))
 }
 
 fn stage_stop(stage: &ProjectStage, config: &str, frames: &[usize]) -> Result<()> {

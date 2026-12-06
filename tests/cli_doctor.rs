@@ -261,12 +261,24 @@ fn cli_doctor_compares_slurm_stages_with_sinfo() {
     fs::set_permissions(&sinfo, fs::Permissions::from_mode(0o755)).unwrap();
 
     // The templates describe another cluster, so the queue name is the first miss.
+    // Their size is wrong for this one too, and the same check says so, judged
+    // against the largest node of any partition.
     let wrong_queue = check();
     let stdout = String::from_utf8_lossy(&wrong_queue.stdout);
     assert!(!wrong_queue.status.success(), "{stdout}");
     assert!(
         stdout
             .contains("partition cpu does not exist here; set [scheduler].queue to one of: local"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("job asks for 24 CPUs, but no partition here has a node with more than 20"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(
+            "job asks for 240G of memory, but no partition here has a node with more than 90000 MB"
+        ),
         "{stdout}"
     );
 
@@ -302,6 +314,16 @@ fn cli_doctor_compares_slurm_stages_with_sinfo() {
     );
     assert!(!stdout.contains("job asks for"), "{stdout}");
     assert!(!stdout.contains("does not exist here"), "{stdout}");
+
+    // A job that fits some node is not blamed for the queue name alone.
+    edit("queue = \"local\"", "queue = \"cpu\"");
+    let fits_elsewhere = check();
+    let stdout = String::from_utf8_lossy(&fits_elsewhere.stdout);
+    assert!(
+        stdout.contains("partition cpu does not exist here"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("job asks for"), "{stdout}");
     let _ = fs::remove_dir_all(dir);
 }
 

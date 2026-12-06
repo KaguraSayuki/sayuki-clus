@@ -780,6 +780,49 @@ fn cli_stage_submits_and_collects_fake_slurm_stage() {
     )
     .unwrap();
 
+    // `go` cannot run a Slurm stage on this machine, and names the commands that do.
+    let go = Command::new(bin())
+        .current_dir(&dir)
+        .env("PATH", &path)
+        .args(["go", "fake-slurm"])
+        .output()
+        .unwrap();
+    assert!(!go.status.success());
+    let go_stderr = String::from_utf8_lossy(&go.stderr);
+    assert!(
+        go_stderr.contains(
+            "submit them with 'sayukiclus submit fake-slurm', then run 'sayukiclus collect fake-slurm' once they finish"
+        ),
+        "{go_stderr}"
+    );
+    assert!(!dir.join(".sayukiclus/fake-slurm").exists());
+
+    // The bare workflow command keeps its long-form collect line, which scripts read.
+    let standalone = Command::new(bin())
+        .current_dir(&dir)
+        .env("PATH", &path)
+        .args([
+            "workflow",
+            "--config",
+            "fake-slurm.toml",
+            "--scheduler-submit",
+            "--workdir",
+            ".sayukiclus/standalone",
+        ])
+        .output()
+        .unwrap();
+    assert!(standalone.status.success());
+    let standalone_stdout = String::from_utf8_lossy(&standalone.stdout);
+    assert!(
+        standalone_stdout.contains(
+            "After the array finishes, collect with: sayukiclus run --scheduler slurm --scheduler-collect"
+        ),
+        "{standalone_stdout}"
+    );
+    assert!(
+        standalone_stdout.contains("Collect with --scheduler-collect after scheduler jobs finish.")
+    );
+
     let submit = Command::new(bin())
         .current_dir(&dir)
         .env("PATH", &path)
@@ -790,6 +833,20 @@ fn cli_stage_submits_and_collects_fake_slurm_stage() {
     let submit_stdout = String::from_utf8_lossy(&submit.stdout);
     assert!(submit_stdout.contains("Stage fake-slurm: workflow --config fake-slurm.toml"));
     assert!(submit_stdout.contains("Submitted batch job 4242"));
+    // A project stage names its own production commands, not workflow's flags.
+    assert!(
+        submit_stdout.contains("Check it with: sayukiclus status"),
+        "{submit_stdout}"
+    );
+    assert!(
+        submit_stdout
+            .contains("Once the jobs finish, collect them with: sayukiclus collect fake-slurm"),
+        "{submit_stdout}"
+    );
+    assert!(
+        !submit_stdout.contains("--scheduler-collect"),
+        "{submit_stdout}"
+    );
     let workdir = dir.join(".sayukiclus/fake-slurm");
     assert!(workdir.join("submit.slurm").exists());
     assert!(workdir.join("frame_000001/worker.json").exists());

@@ -31,6 +31,13 @@ pub(crate) fn format_one_based_atoms(atoms: &[usize]) -> String {
 // the run is complete. Slurm/PBS array jobs are asynchronous, so users must
 // collect frame directories later before isostat or workflow can continue.
 pub(crate) fn print_run_batch_result(result: &RunBatchResult, options: &RunOptions) {
+    print_run_batch_lines(result, options);
+    print_scheduler_collect_hint(result, options);
+}
+
+// The lines `print_run_batch_result` prints before its follow-up command. Project
+// stages print these and then name their own production command instead.
+pub(crate) fn print_run_batch_lines(result: &RunBatchResult, options: &RunOptions) {
     match result.mode {
         RunBatchMode::LocalCompleted | RunBatchMode::SchedulerCollected => {
             let reused = result.runs.iter().filter(|run| run.reused).count();
@@ -60,14 +67,24 @@ pub(crate) fn print_run_batch_result(result: &RunBatchResult, options: &RunOptio
                     println!("Submit output: {}", trimmed);
                 }
             }
-            println!(
-                "After the array finishes, collect with: sayukiclus run --scheduler {} --scheduler-collect --workdir {} -i {} -o {}",
-                options.scheduler.as_str(),
-                result.work_root.display(),
-                options.input_path.display(),
-                options.output_path.display()
-            );
         }
+    }
+}
+
+// The long form is the one command that collects a bare `run` or `workflow`
+// directory, so those commands keep printing it word for word.
+pub(crate) fn print_scheduler_collect_hint(result: &RunBatchResult, options: &RunOptions) {
+    if matches!(
+        result.mode,
+        RunBatchMode::SchedulerPrepared | RunBatchMode::SchedulerSubmitted
+    ) {
+        println!(
+            "After the array finishes, collect with: sayukiclus run --scheduler {} --scheduler-collect --workdir {} -i {} -o {}",
+            options.scheduler.as_str(),
+            result.work_root.display(),
+            options.input_path.display(),
+            options.output_path.display()
+        );
     }
 }
 
