@@ -903,6 +903,101 @@ fn cli_stage_submits_and_collects_fake_slurm_stage() {
     let _ = fs::remove_dir_all(dir);
 }
 
+// `collect` writes the frames that worked even when it stops on a failed one, and
+// `--allow-failed` does so on purpose. After `retry` and a successful job, every
+// frame is ok and the output exists, yet the retried frame is not in it. Status must
+// ask for `collect` there rather than call the stage done, or the next stage starts
+// without the structure the user just rescued.
+#[test]
+fn cli_status_asks_to_collect_frames_retried_after_a_partial_collect() {
+    let dir = temp_dir("cli-stage-retry-then-collect");
+    let fake_bin_dir = dir.join("bin");
+    fs::create_dir_all(&fake_bin_dir).unwrap();
+    let fake_sbatch = fake_bin_dir.join("sbatch");
+    fs::write(&fake_sbatch, "#!/bin/sh\necho Submitted batch job 4343\n").unwrap();
+    let mut perms = fs::metadata(&fake_sbatch).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&fake_sbatch, perms).unwrap();
+    let path = format!(
+        "{}:{}",
+        fake_bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    fs::write(
+        dir.join("sayuki.project.toml"),
+        "[project]\nname = \"retry-collect\"\n\n[stage.opt]\norder = 10\ncommand = \"workflow\"\nconfig = \"opt.toml\"\nscheduler = \"slurm\"\n",
+    )
+    .unwrap();
+    // Frame 2 fails until the test lets it pass, as an SCF failure would until the
+    // route is fixed.
+    fs::write(
+        dir.join("opt.toml"),
+        format!(
+            "[workflow]\nsource = \"run\"\nisomers_output = \"isomers.xyz\"\noutput = \"cluster.xyz\"\n\n[run]\ninput = \"traj.xyz\"\noutput = \"isomers.xyz\"\ncommand = \"if [ {{index}} = 2 ] && [ -z \\\"$LET_FRAME_2_PASS\\\" ]; then exit 3; fi; cp input.xyz result.xyz; echo E=-{{index}}.0\"\nresult_xyz = \"result.xyz\"\nenergy_regex = \"E=([-+0-9.]+)\"\nworkdir = \".sayukiclus/opt\"\n\n[scheduler]\nkind = \"slurm\"\ncpus_per_task = 1\nbin = \"{}\"\n\n[isostat]\nenergy_key = \"E\"\n",
+            bin()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("traj.xyz"),
+        "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n",
+    )
+    .unwrap();
+    let workdir = dir.join(".sayukiclus/opt");
+    let sayukiclus = |args: &[&str]| {
+        Command::new(bin())
+            .current_dir(&dir)
+            .env("PATH", &path)
+            .env_remove("LET_FRAME_2_PASS")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let run_worker = |index: usize, pass: bool| {
+        let frame_dir = workdir.join(format!("frame_{:06}", index));
+        let mut command = Command::new(bin());
+        command.args(["run-worker", "--frame-dir", frame_dir.to_str().unwrap()]);
+        if pass {
+            command.env("LET_FRAME_2_PASS", "1");
+        } else {
+            command.env_remove("LET_FRAME_2_PASS");
+        }
+        command.output().unwrap();
+    };
+    let next_step = || {
+        let status = sayukiclus(&["status", "--no-query"]);
+        assert!(status.status.success());
+        let stdout = String::from_utf8_lossy(&status.stdout).to_string();
+        let row = stdout
+            .lines()
+            .find(|line| line.starts_with("opt "))
+            .unwrap_or_else(|| panic!("{stdout}"))
+            .to_string();
+        row.split_whitespace().last().unwrap().to_string()
+    };
+
+    assert!(sayukiclus(&["submit", "opt"]).status.success());
+    run_worker(1, false);
+    run_worker(2, false);
+    let partial = sayukiclus(&["collect", "opt", "--allow-failed"]);
+    assert!(
+        partial.status.success(),
+        "{}",
+        String::from_utf8_lossy(&partial.stderr)
+    );
+    assert_eq!(read_xyz(dir.join("isomers.xyz"), None).unwrap().len(), 1);
+    assert_eq!(next_step(), "retry");
+
+    assert!(sayukiclus(&["retry", "opt"]).status.success());
+    run_worker(2, true);
+    assert_eq!(next_step(), "collect");
+
+    assert!(sayukiclus(&["collect", "opt"]).status.success());
+    assert_eq!(read_xyz(dir.join("isomers.xyz"), None).unwrap().len(), 2);
+    assert_eq!(next_step(), "done");
+    let _ = fs::remove_dir_all(dir);
+}
+
 // `run-worker` records each frame's absolute directory in its status.json, because
 // the Slurm script passes an absolute `--frame-dir`. A project copied after its
 // workers ran still carries the original paths. Here collect in the copy has since
