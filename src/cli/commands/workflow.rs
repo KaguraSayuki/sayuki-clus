@@ -471,7 +471,12 @@ pub(crate) fn parse_workflow_args(args: &[String]) -> Result<WorkflowArgs> {
                     parse_run_scheduler_mode(&parse_value(args, &mut index, "--scheduler-mode")?)?
             }
             "--scheduler-submit" => run_options.scheduler_submit = true,
-            "--scheduler-collect" => run_options.scheduler_collect = true,
+            // A sample source has no frames to gather: its job wrote the
+            // sampler output already, so collect only reads that output back.
+            "--scheduler-collect" => {
+                run_options.scheduler_collect = true;
+                sample_options.collect_only = true;
+            }
             "--allow-failed" => run_options.scheduler_allow_failed = true,
             "--scheduler-array-throttle" | "--array-throttle" => {
                 run_options.scheduler_array_throttle = Some(parse_usize(

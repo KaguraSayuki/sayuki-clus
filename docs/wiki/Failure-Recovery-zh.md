@@ -218,7 +218,9 @@ energy_unit = "hartree"
 - `%Mem` 和 `%NProcShared`；
 - `%Chk` 路径和存储策略；
 - scheduler 环境 setup；
-- `run.log` 最后一段。
+- `run.log` 最后一段；
+- `End of file in ZSymb`：Gaussian 读到输入末尾时还在分子段里，检查模板在电荷和多重度一行之后是否有 `{coordinates}`。渲染后的模板末尾缺少 Gaussian 需要的空行时，SayukiClus 会自动补上。
+- 在 Gaussian 任何终止行之前出现 `FIO-F-/OPEN/`，表示 Gaussian 打不开下一行给出的文件，通常是作业里的 `GAUSS_SCRDIR` 目录不存在；在 `[gaussian].setup` 里创建它，例如 `mkdir -p "$GAUSS_SCRDIR"`。
 
 大规模 Gaussian 阶段前先跑一个 frame 测试。
 
@@ -229,6 +231,8 @@ energy_unit = "hartree"
 - `orca` 可执行程序和 license/environment；
 - `orca` 是否真的是 ORCA：Ubuntu 桌面的 `/usr/bin/orca` 是 GNOME 屏幕阅读器，`sayukiclus check` 会报告，此时把 `[orca].bin` 设为完整路径；
 - `%pal` 是否匹配分配核心；`prte-rmaps-base:alloc-error` 或 `not enough slots` 表示 `mpirun` 拿到的 task 槽位少于 `%pal`，如果 Slurm 脚本里还是 `--cpus-per-task=N` 而不是 `--ntasks=N`，请用 `submit` 重新生成；
+- `mpirun: not found` 表示作业环境里没有 Open MPI：在 `[scheduler].prelude` 里把它的 `bin` 和 `lib` 加进 `PATH` 和 `LD_LIBRARY_PATH`；
+- Open MPI 报 `MPI_Type_match_size`（常见于 `LEANSCF`），说明 Open MPI 的构建与 ORCA 不匹配；换成带 Fortran 支持的构建曾解决过这个问题。小分子测试可能在不匹配的构建下也能跑通，所以要用真实结构测试；
 - `.inp` 模板中的内存 block；
 - `run.log` 里的收敛信息；
 - 当前计算是否应该产生 `orca.xyz`。

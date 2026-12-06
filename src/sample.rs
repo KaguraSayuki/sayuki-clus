@@ -236,6 +236,12 @@ pub struct SampleOptions {
     pub rotamers_output_path: Option<PathBuf>,
     pub dry_run: bool,
     pub resume: bool,
+    /// Collect what an earlier sampler run left in the work directory, and
+    /// never start the sampler. `collect` on a sample stage sets this: the
+    /// stage job already ran CREST on a compute node, and starting it again
+    /// here would run a whole conformer search on the login node, unseen,
+    /// and overwrite the job's ensemble. Missing sampler output is an error.
+    pub collect_only: bool,
     pub keepdir: bool,
 }
 
@@ -283,6 +289,7 @@ impl Default for SampleOptions {
             rotamers_output_path: None,
             dry_run: false,
             resume: false,
+            collect_only: false,
             keepdir: false,
         }
     }
@@ -1087,6 +1094,19 @@ fn can_reuse(plan: &SamplePlan) -> bool {
     plan.collect_paths.iter().all(|item| item.path.exists())
 }
 
+fn missing_sampler_output(plan: &SamplePlan) -> SayukiError {
+    let missing = plan
+        .collect_paths
+        .iter()
+        .find(|item| !item.path.exists())
+        .map(|item| item.path.display().to_string())
+        .unwrap_or_default();
+    SayukiError::new(format!(
+        "nothing to collect: {} does not exist; the sampling job writes it when it finishes",
+        missing
+    ))
+}
+
 // CREST reads this copy with its own TOML parser, which a byte-order mark from
 // Notepad would stop. Legacy bytes stay as they are: they can only be in comments,
 // and rewriting them here would lose them.
@@ -1178,9 +1198,11 @@ pub fn run_sample(options: &SampleOptions) -> Result<SampleResult> {
     let plan = plan_sample(options)?;
 
     let mut reused = false;
-    let status = if options.resume && can_reuse(&plan) {
+    let status = if (options.resume || options.collect_only) && can_reuse(&plan) {
         reused = true;
         0
+    } else if options.collect_only {
+        return Err(missing_sampler_output(&plan));
     } else {
         fs::create_dir_all(&plan.workdir)?;
         // Samplers and bridge scripts still see a normal `input.xyz` inside

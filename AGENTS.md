@@ -345,6 +345,9 @@ or compatibility intent.
   `scheduler.json` with mode `stage`. Without `[scheduler]` it refuses rather
   than run on the current machine. `status` shows such a stage as `wait` until
   the output appears, or `inspect` once the queue says the job ended without one.
+  `collect` on such a stage sets `SampleOptions::collect_only`: it reads back the
+  sampler output the job wrote and reruns `isostat`, never starts the sampler,
+  and refuses while the job is still in the queue.
 - `sayukiclus collect <stage> --allow-failed`: continues to `isostat` with the
   frames that worked. Plain `collect` still stops on the first failed frame.
 - `sayukiclus init`: writes starter config-first task files. `--template`

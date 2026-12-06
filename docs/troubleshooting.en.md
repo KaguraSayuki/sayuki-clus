@@ -221,7 +221,9 @@ Gaussian logs containing `Error termination` fail the frame, and so do logs with
 - `%Mem` and `%NProcShared`;
 - `%Chk` path and storage policy;
 - scheduler environment setup;
-- the final part of `run.log`.
+- the final part of `run.log`;
+- `End of file in ZSymb`: Gaussian reached the end of the input inside the molecule section, so check that the template has `{coordinates}` after the charge and multiplicity line. SayukiClus adds the blank line Gaussian needs at the end of a rendered template.
+- `FIO-F-/OPEN/` before any Gaussian termination line means Gaussian could not open the file named on the next line, usually because `GAUSS_SCRDIR` does not exist inside the job; create it in `[gaussian].setup`, for example `mkdir -p "$GAUSS_SCRDIR"`.
 
 Use a one-frame test before submitting a large Gaussian stage.
 
@@ -232,6 +234,8 @@ Check:
 - `orca` executable and license/environment;
 - whether `orca` is really ORCA: on Ubuntu desktops `/usr/bin/orca` is the GNOME screen reader, which `sayukiclus check` reports, so set `[orca].bin` to the full path;
 - `%pal` versus allocated cores; `prte-rmaps-base:alloc-error` or `not enough slots` means `mpirun` found fewer task slots than `%pal`, so regenerate the stage with `submit` if the Slurm script still has `--cpus-per-task=N` instead of `--ntasks=N`;
+- `mpirun: not found` means the job's environment has no Open MPI: put its `bin` and `lib` on `PATH` and `LD_LIBRARY_PATH` in `[scheduler].prelude`;
+- `MPI_Type_match_size` from Open MPI, often inside `LEANSCF`, comes from an Open MPI build that does not match ORCA's; a build with Fortran support has fixed it. A small test molecule can run with the wrong build, so test with the real structure;
 - memory blocks in the `.inp` template;
 - convergence messages in `run.log`;
 - whether the calculation should produce `orca.xyz`.

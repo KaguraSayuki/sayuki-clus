@@ -128,6 +128,23 @@ const KNOWN_FAILURES: &[KnownFailure] = &[
         advice: "MPI had fewer slots than %pal nprocs asks for. Set [resources].cores_per_job and let SayukiClus write %pal, or lower nprocs in the ORCA template, then rerun.",
         remedy: FailureRemedy::ChangeSettings,
     },
+    // With %pal, ORCA starts its parallel modules through `mpirun` from PATH, and
+    // /bin/sh reports it missing. The job's environment, not the login shell's,
+    // decides this, so `check` can only warn about it when a prelude exists.
+    KnownFailure {
+        text: "mpirun: not found",
+        advice: "ORCA runs in parallel through mpirun, and the job could not find it. Put Open MPI's bin and lib directories on PATH and LD_LIBRARY_PATH in [scheduler].prelude, then rerun.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
+    // Open MPI aborting inside an ORCA module. Seen with ORCA 6.1.1 under Open MPI
+    // builds other than the one that site used for ORCA, while a small test
+    // molecule ran with every build; a Fortran-enabled build fixed it there. The
+    // advice stays general because the matching build is a fact of each site.
+    KnownFailure {
+        text: "MPI_Type_match_size",
+        advice: "Open MPI stopped ORCA's parallel run. This happens with an Open MPI build that does not match ORCA's; one built with Fortran support has fixed it. Put a matching build first on PATH and LD_LIBRARY_PATH in [scheduler].prelude, and test with this structure: a small molecule can run with a mismatched build.",
+        remedy: FailureRemedy::ChangeSettings,
+    },
     KnownFailure {
         text: "SCF NOT CONVERGED",
         advice: "The SCF did not converge. Add SlowConv or KDIIS to the ! line in the ORCA template, then rerun.",
@@ -496,6 +513,25 @@ mod tests {
         assert!(log_failure(&log, Path::new("/nonexistent/orca.xyz"))
             .unwrap()
             .starts_with("ORCA reported error termination: There are not enough slots"));
+    }
+
+    // Lines from ORCA 6.1.1 logs under Slurm, with paths, host names and process
+    // numbers replaced; lines between the quoted ones are left out.
+    #[test]
+    fn a_missing_mpirun_is_named_with_where_to_add_it() {
+        let log = "Atom  23H    basis set group =>   3\nsh: 1: mpirun: not found\n\nORCA finished by error termination in Startup\nCalling Command: mpirun -np 4  /PATH/orca_startup_mpi orca-final-sp.int.tmp orca-final-sp\n";
+        let found = diagnose(log).unwrap();
+        assert_eq!(found.reason, "sh: 1: mpirun: not found");
+        assert!(found.advice.unwrap().contains("[scheduler].prelude"));
+    }
+
+    #[test]
+    fn an_open_mpi_abort_points_at_the_mpi_build() {
+        let log = "Performing Cholesky decomposition & store         ...        [HOST:1234] *** An error occurred in MPI_Type_match_size\n[HOST:1234] *** MPI_ERRORS_ARE_FATAL (processes in this communicator will now abort,\nORCA finished by error termination in LEANSCF\nCalling Command: mpirun -np 4  /PATH/orca_leanscf_mpi orca-final-sp.gbw orca-final-sp\n  .... aborting the run\n";
+        let found = diagnose(log).unwrap();
+        assert!(found.reason.contains("MPI_Type_match_size"), "{found:?}");
+        assert!(found.advice.unwrap().contains("Fortran"));
+        assert_eq!(found.remedy, FailureRemedy::ChangeSettings);
     }
 
     // An error no table knows still never reports a dashed rule as its reason.
