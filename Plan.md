@@ -9,9 +9,9 @@ alpha.5 release preparation. The completed alpha3 roadmap is archived in
 ## Agent Skill
 
 The [SayukiClus skill](skills/sayukiclus/SKILL.md) targets the published
-`v0.4.0-alpha.7` CLI. The user chooses the environment, resource limits,
-scientific method and stages the agent may execute. The next tagged release
-packages the skill separately from the platform binaries. [Design and acceptance scenarios (中文)](docs/agent-skill-plan.zh.md)
+`v0.4.0-alpha.8` CLI. The user chooses the environment, resource limits,
+scientific method and stages the agent may execute. Each tagged release from
+alpha.8 on packages the skill as `sayukiclus-skill.zip`, separately from the platform binaries. [Design and acceptance scenarios (中文)](docs/agent-skill-plan.zh.md)
 
 ## Current Goal
 
