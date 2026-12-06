@@ -1884,7 +1884,7 @@ fn require_energies(frames: &[Frame], options: &IsostatOptions) -> Result<()> {
             .map(|keys| keys.join(","))
             .unwrap_or_else(|| DEFAULT_ENERGY_KEYS.join(","));
         return Err(SayukiError::new(format!(
-            "isostat requires energies in all frames; missing frame(s): {}. Looked for {}; frame {} comment is {:?}. Supported comments: KEY=value, 'Energy = value a.u.', 'energy: value' (xTB), a bare number (CREST), 'ORCA-job NAME E value'; use --energy-key for another label",
+            "isostat requires energies in all frames; missing frame(s): {}. Looked for {}; frame {} comment is {:?}. Supported comments: KEY=value, 'Energy = value a.u.', 'energy: value' (xTB), a bare number or 'value weight !origin' (CREST), 'ORCA-job NAME E value'; use --energy-key for another label",
             listed.join(", "),
             keys,
             first.source_index,
