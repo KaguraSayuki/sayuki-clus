@@ -3,6 +3,12 @@
 这份指南记录常用流程。完整教学顺序见 [SayukiClus 手册](manual.zh.md)，精确选
 项见 [CLI 参考](cli-reference.zh.md)。
 
+## 用 Agent 进行计算
+
+从源码检出安装时，将完整的 `skills/sayukiclus` 文件夹放入 Agent 客户端的技能目录。如果选用的发布版本带有 `sayukiclus-skill.zip`，将压缩包直接解压到技能目录。DeepSeek Harness（dsh）对应的入口为 `~/.dsh/skills/sayukiclus/SKILL.md`，同目录应有随包提供的 `references/`。
+
+在 dsh 聊天框输入 `/sayukiclus`，后接空格和任务。例如“/sayukiclus 用 ligand.xyz 准备 CREST 构象初筛。先问我在哪算、给多少资源、用什么方法，到预览为止。”也可以只查已有作业，或授权连续执行指定阶段并设定帧数上限。CLI 和计算后端由用户在选定的计算主机上提供。
+
 ## 用菜单代替下面的流程
 
 下面的流程都可以不记命令：把分子文件和提交脚本上传到一个文件夹，输入 `sayukiclus`，按提示操作。详见[手册 1.3 节](manual.zh.md)。

@@ -6,12 +6,12 @@ The CLI roadmap below records development after `v0.4.0-alpha.4` through the
 alpha.5 release preparation. The completed alpha3 roadmap is archived in
 `docs/archive/roadmap-v0.4-alpha3.md`.
 
-## Proposed Agent Skill
+## Agent Skill
 
-Design a distributable skill against the published `v0.4.0-alpha.7` CLI.
-The user chooses the environment, resource limits, scientific method, and which
-stages the agent may execute. The proposal covers project setup, inspection,
-recovery, and behavioral acceptance tests. [Skill design (中文)](docs/agent-skill-plan.zh.md)
+The [SayukiClus skill](skills/sayukiclus/SKILL.md) targets the published
+`v0.4.0-alpha.7` CLI. The user chooses the environment, resource limits,
+scientific method and stages the agent may execute. The next tagged release
+packages the skill separately from the platform binaries. [Design and acceptance scenarios (中文)](docs/agent-skill-plan.zh.md)
 
 ## Current Goal
 
