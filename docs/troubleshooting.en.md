@@ -223,6 +223,7 @@ Gaussian logs containing `Error termination` fail the frame, and so do logs with
 - scheduler environment setup;
 - the final part of `run.log`;
 - `End of file in ZSymb`: Gaussian reached the end of the input inside the molecule section, so check that the template has `{coordinates}` after the charge and multiplicity line. SayukiClus adds the blank line Gaussian needs at the end of a rendered template.
+- `FIO-F-/OPEN/` before any Gaussian termination line means Gaussian could not open the file named on the next line, usually because `GAUSS_SCRDIR` does not exist inside the job; create it in `[gaussian].setup`, for example `mkdir -p "$GAUSS_SCRDIR"`.
 
 Use a one-frame test before submitting a large Gaussian stage.
 

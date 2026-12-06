@@ -203,6 +203,14 @@ const KNOWN_FAILURES: &[KnownFailure] = &[
         advice: "Gaussian could not write its scratch file, usually because the disk is full. Free space or point GAUSS_SCRDIR at a larger disk.",
         remedy: FailureRemedy::ChangeSettings,
     },
+    // Gaussian's Fortran runtime failing to open a file, before Gaussian prints
+    // any termination line of its own. The line after it names the file; seen
+    // with a GAUSS_SCRDIR that did not exist inside the job.
+    KnownFailure {
+        text: "FIO-F-/OPEN/",
+        advice: "Gaussian could not open a file; run.log names it on the next line. Usually GAUSS_SCRDIR does not exist in the job: create it in [gaussian].setup, for example mkdir -p \"$GAUSS_SCRDIR\".",
+        remedy: FailureRemedy::ChangeSettings,
+    },
     KnownFailure {
         text: "could not allocate memory",
         advice: "Gaussian could not get the memory in %Mem. Lower [gaussian].mem or raise memory_per_job.",
@@ -463,6 +471,14 @@ mod tests {
         let log = " H                    -0.83478  -2.47602   0.15414 \n End of file in ZSymb.\n Error termination via Lnk1e in /PATH/l101.exe at Sun Dec  6 17:55:15 2026.\n";
         let found = diagnose(log).unwrap();
         assert!(found.advice.unwrap().contains("{coordinates}"), "{found:?}");
+    }
+
+    #[test]
+    fn a_missing_scratch_directory_is_explained() {
+        // Lines from a Gaussian 16 C.02 run under /bin/sh, with paths replaced.
+        let log = "sh: 93: ulimit: Illegal option -u\nFIO/stdio: No such file or directory\nFIO-F-/OPEN/unit=11/error code returned by host stdio - 2.\n File name = /PATH/Gau-1234.inp\n In source file ml0.f, at line number 197\nAborted (core dumped)\n";
+        let found = diagnose(log).unwrap();
+        assert!(found.advice.unwrap().contains("GAUSS_SCRDIR"), "{found:?}");
     }
 
     #[test]

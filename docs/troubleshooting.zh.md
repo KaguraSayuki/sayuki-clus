@@ -215,6 +215,7 @@ energy_unit = "hartree"
 - scheduler 环境 setup；
 - `run.log` 最后一段；
 - `End of file in ZSymb`：Gaussian 读到输入末尾时还在分子段里，检查模板在电荷和多重度一行之后是否有 `{coordinates}`。渲染后的模板末尾缺少 Gaussian 需要的空行时，SayukiClus 会自动补上。
+- 在 Gaussian 任何终止行之前出现 `FIO-F-/OPEN/`，表示 Gaussian 打不开下一行给出的文件，通常是作业里的 `GAUSS_SCRDIR` 目录不存在；在 `[gaussian].setup` 里创建它，例如 `mkdir -p "$GAUSS_SCRDIR"`。
 
 大规模 Gaussian 阶段前先跑一个 frame 测试。
 
