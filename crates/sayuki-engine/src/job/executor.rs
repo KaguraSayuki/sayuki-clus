@@ -78,8 +78,8 @@ pub enum GoOutcome {
 }
 
 /// Default resources for a calculation when neither the job nor the site sets them.
-const DEFAULT_CORES: u32 = 1;
-const DEFAULT_MEMORY_GB: u32 = 4;
+pub(super) const DEFAULT_CORES: u32 = 1;
+pub(super) const DEFAULT_MEMORY_GB: u32 = 4;
 
 fn step_cores(job: &Job, step: &Step) -> u32 {
     step.cores

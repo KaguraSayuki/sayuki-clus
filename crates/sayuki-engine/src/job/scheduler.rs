@@ -119,12 +119,116 @@ fn job_name(kind: SchedulerKind, raw: &str) -> String {
     name
 }
 
-fn quote(text: &str) -> String {
+pub(super) fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-fn has_space(path: &Path) -> bool {
-    path.to_string_lossy().chars().any(char::is_whitespace)
+/// The directive lines of one scheduler job. Every job SayukiClus submits starts
+/// with these: the array, the wrap-up, and `site init`'s probe and dependency jobs,
+/// so the probe asks the queue for what real jobs will ask.
+pub(super) struct Header<'a> {
+    pub kind: SchedulerKind,
+    pub name: &'a str,
+    /// Tasks of an array job; 1 for a single job.
+    pub tasks: usize,
+    pub throttle: Option<u32>,
+    pub cores: u32,
+    /// ORCA: one task slot per core, because `%pal` starts `mpirun`, and Open MPI
+    /// counts slots from Slurm's task count. Thread-based programs take one task
+    /// with every core.
+    pub mpi_slots: bool,
+    pub memory_gb: u32,
+    pub walltime: Option<&'a str>,
+    pub queue: Option<&'a str>,
+    pub account: Option<&'a str>,
+    /// Where the scheduler writes the job's output: a path, or for Slurm a pattern
+    /// such as `dir/array-%A_%a.out`. Directive lines are not shell-quoted, so a
+    /// path with spaces is left out and the output goes where the scheduler puts it
+    /// by default.
+    pub output: Option<String>,
+    pub mail: &'a Mail,
+}
+
+pub(super) fn header(header: &Header<'_>) -> String {
+    let mut out = String::from("#!/bin/sh\n");
+    let output = header
+        .output
+        .as_deref()
+        .filter(|output| !output.chars().any(char::is_whitespace));
+    match header.kind {
+        SchedulerKind::Pbs => {
+            out.push_str(&format!("#PBS -N {}\n", header.name));
+            // PBS versions disagree on a throttle syntax, so none is written.
+            if header.tasks > 1 {
+                out.push_str(&format!("#PBS -J 1-{}\n", header.tasks));
+            }
+            out.push_str(&format!("#PBS -l ncpus={}\n", header.cores));
+            out.push_str(&format!("#PBS -l mem={}gb\n", header.memory_gb));
+            if let Some(walltime) = header.walltime {
+                out.push_str(&format!("#PBS -l walltime={walltime}\n"));
+            }
+            if let Some(queue) = header.queue {
+                out.push_str(&format!("#PBS -q {queue}\n"));
+            }
+            if let Some(account) = header.account {
+                out.push_str(&format!("#PBS -A {account}\n"));
+            }
+            // PBS starts a job with a fresh login environment; -V carries over the
+            // one that found the programs at submission, as Slurm does by default.
+            out.push_str("#PBS -j oe\n#PBS -V\n");
+            if let Some(output) = output {
+                out.push_str(&format!("#PBS -o {output}\n"));
+            }
+            match header.mail {
+                Mail::Off => {}
+                Mail::Default => out.push_str("#PBS -m ae\n"),
+                Mail::To(address) => out.push_str(&format!("#PBS -m ae\n#PBS -M {address}\n")),
+            }
+        }
+        _ => {
+            out.push_str(&format!("#SBATCH --job-name={}\n", header.name));
+            if header.tasks > 1 {
+                out.push_str(&format!("#SBATCH --array=1-{}", header.tasks));
+                if let Some(throttle) = header.throttle {
+                    out.push_str(&format!("%{throttle}"));
+                }
+                out.push('\n');
+            }
+            out.push_str("#SBATCH --nodes=1\n");
+            if header.mpi_slots {
+                out.push_str(&format!(
+                    "#SBATCH --ntasks={}\n#SBATCH --cpus-per-task=1\n",
+                    header.cores
+                ));
+            } else {
+                out.push_str(&format!(
+                    "#SBATCH --ntasks=1\n#SBATCH --cpus-per-task={}\n",
+                    header.cores
+                ));
+            }
+            out.push_str(&format!("#SBATCH --mem={}G\n", header.memory_gb));
+            if let Some(walltime) = header.walltime {
+                out.push_str(&format!("#SBATCH --time={walltime}\n"));
+            }
+            if let Some(queue) = header.queue {
+                out.push_str(&format!("#SBATCH --partition={queue}\n"));
+            }
+            if let Some(account) = header.account {
+                out.push_str(&format!("#SBATCH --account={account}\n"));
+            }
+            if let Some(output) = output {
+                out.push_str(&format!("#SBATCH --output={output}\n"));
+            }
+            match header.mail {
+                Mail::Off => {}
+                Mail::Default => out.push_str("#SBATCH --mail-type=END,FAIL\n"),
+                Mail::To(address) => out.push_str(&format!(
+                    "#SBATCH --mail-type=END,FAIL\n#SBATCH --mail-user={address}\n"
+                )),
+            }
+        }
+    }
+    out
 }
 
 /// The array job's script.
@@ -135,9 +239,6 @@ struct ArrayScript<'a> {
     throttle: Option<u32>,
     cores: u32,
     memory_gb: u32,
-    /// ORCA: one task slot per core, because `%pal` starts `mpirun`, and Open MPI
-    /// counts slots from Slurm's task count. Thread-based programs take one task
-    /// with every core.
     mpi_slots: bool,
     walltime: Option<&'a str>,
     queue: Option<&'a str>,
@@ -147,73 +248,29 @@ struct ArrayScript<'a> {
 }
 
 fn array_script(script: &ArrayScript<'_>) -> String {
-    let mut out = String::from("#!/bin/sh\n");
-    match script.kind {
-        SchedulerKind::Pbs => {
-            out.push_str(&format!("#PBS -N {}\n", script.name));
-            // PBS versions disagree on a throttle syntax, so none is written.
-            if script.tasks > 1 {
-                out.push_str(&format!("#PBS -J 1-{}\n", script.tasks));
-            }
-            out.push_str(&format!("#PBS -l ncpus={}\n", script.cores));
-            out.push_str(&format!("#PBS -l mem={}gb\n", script.memory_gb));
-            if let Some(walltime) = script.walltime {
-                out.push_str(&format!("#PBS -l walltime={walltime}\n"));
-            }
-            if let Some(queue) = script.queue {
-                out.push_str(&format!("#PBS -q {queue}\n"));
-            }
-            if let Some(account) = script.account {
-                out.push_str(&format!("#PBS -A {account}\n"));
-            }
-            // PBS starts a job with a fresh login environment; -V carries over the
-            // one that found the programs at submission, as Slurm does by default.
-            out.push_str("#PBS -j oe\n#PBS -V\n");
-            out.push_str("TASK_ID=${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-1}}\n");
-        }
-        _ => {
-            out.push_str(&format!("#SBATCH --job-name={}\n", script.name));
-            if script.tasks > 1 {
-                out.push_str(&format!("#SBATCH --array=1-{}", script.tasks));
-                if let Some(throttle) = script.throttle {
-                    out.push_str(&format!("%{throttle}"));
-                }
-                out.push('\n');
-            }
-            out.push_str("#SBATCH --nodes=1\n");
-            if script.mpi_slots {
-                out.push_str(&format!(
-                    "#SBATCH --ntasks={}\n#SBATCH --cpus-per-task=1\n",
-                    script.cores
-                ));
-            } else {
-                out.push_str(&format!(
-                    "#SBATCH --ntasks=1\n#SBATCH --cpus-per-task={}\n",
-                    script.cores
-                ));
-            }
-            out.push_str(&format!("#SBATCH --mem={}G\n", script.memory_gb));
-            if let Some(walltime) = script.walltime {
-                out.push_str(&format!("#SBATCH --time={walltime}\n"));
-            }
-            if let Some(queue) = script.queue {
-                out.push_str(&format!("#SBATCH --partition={queue}\n"));
-            }
-            if let Some(account) = script.account {
-                out.push_str(&format!("#SBATCH --account={account}\n"));
-            }
-            // Directive lines are not shell-quoted; a path with spaces leaves the
-            // output where Slurm puts it by default.
-            if !has_space(script.dir) {
-                let pattern = if script.tasks > 1 { "%A_%a" } else { "%j" };
-                out.push_str(&format!(
-                    "#SBATCH --output={}/array-{pattern}.out\n",
-                    script.dir.display()
-                ));
-            }
-            out.push_str("TASK_ID=${SLURM_ARRAY_TASK_ID:-1}\n");
-        }
-    }
+    // A Slurm array names each task's output; PBS keeps its own names for arrays.
+    let output = (script.kind != SchedulerKind::Pbs).then(|| {
+        let pattern = if script.tasks > 1 { "%A_%a" } else { "%j" };
+        format!("{}/array-{pattern}.out", script.dir.display())
+    });
+    let mut out = header(&Header {
+        kind: script.kind,
+        name: script.name,
+        tasks: script.tasks,
+        throttle: script.throttle,
+        cores: script.cores,
+        mpi_slots: script.mpi_slots,
+        memory_gb: script.memory_gb,
+        walltime: script.walltime,
+        queue: script.queue,
+        account: script.account,
+        output,
+        mail: &Mail::Off,
+    });
+    out.push_str(match script.kind {
+        SchedulerKind::Pbs => "TASK_ID=${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-1}}\n",
+        _ => "TASK_ID=${SLURM_ARRAY_TASK_ID:-1}\n",
+    });
     out.push_str(&format!(
         "ID=$(sed -n \"${{TASK_ID}}p\" {})\n",
         quote(&script.dir.join(IDS_FILE).to_string_lossy())
@@ -247,55 +304,41 @@ struct WrapupScript<'a> {
     env: &'a [(&'static str, String)],
 }
 
-fn wrapup_script(script: &WrapupScript<'_>) -> String {
-    let mut out = String::from("#!/bin/sh\n");
-    let output = script.dir.join(WRAPUP_OUTPUT);
-    match script.kind {
-        SchedulerKind::Pbs => {
-            out.push_str(&format!("#PBS -N {}\n#PBS -l ncpus=1\n", script.name));
-            out.push_str(&format!(
-                "#PBS -l mem={WRAPUP_MEMORY_GB}gb\n#PBS -l walltime={WRAPUP_WALLTIME}\n"
-            ));
-            if let Some(queue) = script.queue {
-                out.push_str(&format!("#PBS -q {queue}\n"));
-            }
-            if let Some(account) = script.account {
-                out.push_str(&format!("#PBS -A {account}\n"));
-            }
-            out.push_str("#PBS -j oe\n#PBS -V\n");
-            if !has_space(&output) {
-                out.push_str(&format!("#PBS -o {}\n", output.display()));
-            }
-            match script.mail {
-                Mail::Off => {}
-                Mail::Default => out.push_str("#PBS -m ae\n"),
-                Mail::To(address) => out.push_str(&format!("#PBS -m ae\n#PBS -M {address}\n")),
-            }
-        }
-        _ => {
-            out.push_str(&format!("#SBATCH --job-name={}\n", script.name));
-            out.push_str("#SBATCH --nodes=1\n#SBATCH --ntasks=1\n#SBATCH --cpus-per-task=1\n");
-            out.push_str(&format!(
-                "#SBATCH --mem={WRAPUP_MEMORY_GB}G\n#SBATCH --time={WRAPUP_WALLTIME}\n"
-            ));
-            if let Some(queue) = script.queue {
-                out.push_str(&format!("#SBATCH --partition={queue}\n"));
-            }
-            if let Some(account) = script.account {
-                out.push_str(&format!("#SBATCH --account={account}\n"));
-            }
-            if !has_space(&output) {
-                out.push_str(&format!("#SBATCH --output={}\n", output.display()));
-            }
-            match script.mail {
-                Mail::Off => {}
-                Mail::Default => out.push_str("#SBATCH --mail-type=END,FAIL\n"),
-                Mail::To(address) => out.push_str(&format!(
-                    "#SBATCH --mail-type=END,FAIL\n#SBATCH --mail-user={address}\n"
-                )),
-            }
-        }
+/// The resources of a wrap-up job, which `site init` also asks for to learn
+/// whether the queue takes it.
+pub(super) fn wrapup_header<'a>(
+    kind: SchedulerKind,
+    name: &'a str,
+    queue: Option<&'a str>,
+    account: Option<&'a str>,
+    output: &Path,
+    mail: &'a Mail,
+) -> Header<'a> {
+    Header {
+        kind,
+        name,
+        tasks: 1,
+        throttle: None,
+        cores: 1,
+        mpi_slots: false,
+        memory_gb: WRAPUP_MEMORY_GB,
+        walltime: Some(WRAPUP_WALLTIME),
+        queue,
+        account,
+        output: Some(output.display().to_string()),
+        mail,
     }
+}
+
+fn wrapup_script(script: &WrapupScript<'_>) -> String {
+    let mut out = header(&wrapup_header(
+        script.kind,
+        script.name,
+        script.queue,
+        script.account,
+        &script.dir.join(WRAPUP_OUTPUT),
+        script.mail,
+    ));
     for (name, value) in script.env {
         out.push_str(&format!("export {name}={}\n", quote(value)));
     }
@@ -330,7 +373,7 @@ fn parse_job_id(kind: SchedulerKind, stdout: &str) -> Option<String> {
     (!id.is_empty()).then(|| id.to_string())
 }
 
-fn submit_script(
+pub(super) fn submit_script(
     kind: SchedulerKind,
     dir: &Path,
     script: &str,

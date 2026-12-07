@@ -18,11 +18,13 @@
 //! - `review`: a person's `retry`, `accept`, and `drop` on held structures.
 //! - `report`: `status` and the summaries the other commands print.
 //! - `scheduler`: Slurm and PBS scripts, submission, and queue lookups.
+//! - `probe`: `site init`'s test job, which checks the site on a compute node.
 
 pub mod check;
 pub mod executor;
 pub mod keep;
 pub mod method;
+pub mod probe;
 pub mod program;
 pub mod report;
 pub mod review;

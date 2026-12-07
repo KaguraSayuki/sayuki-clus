@@ -9,17 +9,22 @@ use std::path::{Path, PathBuf};
 // expected to know as parameters. Reading it is a convenience, not a parser for
 // Slurm or PBS: a value that is not understood stays unset and the menu shows what
 // it found, so the user can correct it before anything runs.
+//
+// `sayukiclus site init --from` reads the same facts into `site.toml`, which is
+// why the parser is visible to the whole CLI; M4 moves it there for good.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct JobScript {
-    pub(super) scheduler: RunScheduler,
-    pub(super) queue: Option<String>,
-    pub(super) account: Option<String>,
-    pub(super) cores: Option<usize>,
-    pub(super) memory_gb: Option<usize>,
-    pub(super) walltime: Option<String>,
-    pub(super) gaussian_load: Option<String>,
-    pub(super) orca_load: Option<String>,
-    pub(super) crest_load: Option<String>,
+pub(crate) struct JobScript {
+    pub(crate) scheduler: RunScheduler,
+    pub(crate) queue: Option<String>,
+    pub(crate) account: Option<String>,
+    pub(crate) cores: Option<usize>,
+    pub(crate) memory_gb: Option<usize>,
+    pub(crate) walltime: Option<String>,
+    /// `--mail-user` (Slurm) or `-M` (PBS): where the scheduler sends mail.
+    pub(crate) mail_user: Option<String>,
+    pub(crate) gaussian_load: Option<String>,
+    pub(crate) orca_load: Option<String>,
+    pub(crate) crest_load: Option<String>,
 }
 
 const JOB_SCRIPT_SUFFIXES: &[&str] = &["sh", "slurm", "pbs", "sbatch", "job", "sub"];
@@ -49,7 +54,7 @@ pub(super) fn job_scripts_in(dirs: &[&Path]) -> Vec<(PathBuf, JobScript)> {
     found
 }
 
-pub(super) fn parse_job_script(text: &str) -> Option<JobScript> {
+pub(crate) fn parse_job_script(text: &str) -> Option<JobScript> {
     let scheduler = if text.lines().any(|line| line.trim().starts_with("#SBATCH")) {
         RunScheduler::Slurm
     } else if text.lines().any(|line| line.trim().starts_with("#PBS")) {
@@ -64,6 +69,7 @@ pub(super) fn parse_job_script(text: &str) -> Option<JobScript> {
         cores: None,
         memory_gb: None,
         walltime: None,
+        mail_user: None,
         gaussian_load: None,
         orca_load: None,
         crest_load: None,
@@ -120,6 +126,7 @@ fn read_slurm_directives(text: &str, script: &mut JobScript) {
                 "-n" | "--ntasks" => tasks = value.parse::<usize>().ok(),
                 "--mem" => script.memory_gb = memory_gb(&value),
                 "--mem-per-cpu" => mem_per_cpu = memory_gb_exact(&value),
+                "--mail-user" => script.mail_user = Some(value).filter(|value| !value.is_empty()),
                 _ => {}
             }
         }
@@ -138,6 +145,7 @@ fn read_pbs_directives(text: &str, script: &mut JobScript) {
             match key.as_str() {
                 "-q" => script.queue = Some(value),
                 "-A" => script.account = Some(value),
+                "-M" => script.mail_user = Some(value).filter(|value| !value.is_empty()),
                 "-l" => read_pbs_resources(&value, script),
                 _ => {}
             }
@@ -247,12 +255,13 @@ mod tests {
     #[test]
     fn reads_a_slurm_gaussian_script() {
         let script = parse_job_script(
-            "#!/bin/bash\r\n#SBATCH -p cpu\r\n#SBATCH --job-name=g16\r\n#SBATCH --nodes=1\r\n#SBATCH --ntasks-per-node=32\r\n#SBATCH --mem=128G\r\n#SBATCH --time=24:00:00\r\n#SBATCH -A chem\r\nmodule load intel\r\nmodule load gaussian/16\r\nexport GAUSS_SCRDIR=/tmp\r\nexport OMP_NUM_THREADS=1\r\ng16 < mol.gjf > mol.log\r\n",
+            "#!/bin/bash\r\n#SBATCH -p cpu\r\n#SBATCH --mail-user=someone@example.org\r\n#SBATCH --job-name=g16\r\n#SBATCH --nodes=1\r\n#SBATCH --ntasks-per-node=32\r\n#SBATCH --mem=128G\r\n#SBATCH --time=24:00:00\r\n#SBATCH -A chem\r\nmodule load intel\r\nmodule load gaussian/16\r\nexport GAUSS_SCRDIR=/tmp\r\nexport OMP_NUM_THREADS=1\r\ng16 < mol.gjf > mol.log\r\n",
         )
         .unwrap();
         assert_eq!(script.scheduler, RunScheduler::Slurm);
         assert_eq!(script.queue.as_deref(), Some("cpu"));
         assert_eq!(script.account.as_deref(), Some("chem"));
+        assert_eq!(script.mail_user.as_deref(), Some("someone@example.org"));
         assert_eq!(script.cores, Some(32));
         assert_eq!(script.memory_gb, Some(128));
         assert_eq!(script.walltime.as_deref(), Some("24:00:00"));
@@ -284,11 +293,12 @@ mod tests {
     #[test]
     fn reads_torque_and_pbs_pro_resources() {
         let torque = parse_job_script(
-            "#PBS -q workq\n#PBS -l nodes=1:ppn=24,walltime=48:00:00\n#PBS -l mem=64gb\nsource /opt/orca/env.sh\n",
+            "#PBS -q workq\n#PBS -M someone@example.org\n#PBS -l nodes=1:ppn=24,walltime=48:00:00\n#PBS -l mem=64gb\nsource /opt/orca/env.sh\n",
         )
         .unwrap();
         assert_eq!(torque.scheduler, RunScheduler::Pbs);
         assert_eq!(torque.queue.as_deref(), Some("workq"));
+        assert_eq!(torque.mail_user.as_deref(), Some("someone@example.org"));
         assert_eq!(torque.cores, Some(24));
         assert_eq!(torque.memory_gb, Some(64));
         assert_eq!(torque.walltime.as_deref(), Some("48:00:00"));

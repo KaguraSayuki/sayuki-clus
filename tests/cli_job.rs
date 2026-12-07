@@ -1007,7 +1007,9 @@ echo "                             ****ORCA TERMINATED NORMALLY****"
 // `FakeSlurm::run` plays the scheduler for one job, an array once per task; running
 // jobs in ID order keeps every `afterany` dependency. A file `refuse-dependency` in
 // the queue makes `sbatch` refuse `--dependency`, as a site without job
-// dependencies would.
+// dependencies would. `sbatch --test-only` queues nothing and answers as Slurm
+// does, or, with a file `refuse-node-submit`, refuses inside a job as a site whose
+// compute nodes may not submit. `scontrol show config` prints a MailProg.
 #[cfg(unix)]
 struct FakeSlurm {
     bin: PathBuf,
@@ -1028,13 +1030,23 @@ fn fake_slurm(dir: &Path) -> FakeSlurm {
 queue='{queue_text}'
 dependency=
 script=
+test_only=
 for arg in "$@"; do
   case "$arg" in
     --dependency=*) dependency=${{arg#--dependency=}} ;;
+    --test-only) test_only=1 ;;
     -*) ;;
     *) script=$arg ;;
   esac
 done
+if [ -n "$test_only" ]; then
+  if [ -n "$SLURM_JOB_ID" ] && [ -e "$queue/refuse-node-submit" ]; then
+    echo "sbatch: error: Batch job submission failed: Access/permission denied" >&2
+    exit 1
+  fi
+  echo "sbatch: Job 9999 to start at 2026-01-05T10:00:00 using 1 processors on nodes node01 in partition cpu" >&2
+  exit 0
+fi
 if [ -n "$dependency" ] && [ -e "$queue/refuse-dependency" ]; then
   echo "sbatch: error: dependencies are not accepted here" >&2
   exit 1
@@ -1069,7 +1081,9 @@ echo "$state"
     );
     write_program(
         &bin.join("scontrol"),
-        &format!("#!/bin/sh\necho \"$@\" >> '{queue_text}/scontrol'\n"),
+        &format!(
+            "#!/bin/sh\nif [ \"$1 $2\" = \"show config\" ]; then\n  echo 'MailProg                = /usr/sbin/sendmail'\n  exit 0\nfi\necho \"$@\" >> '{queue_text}/scontrol'\n"
+        ),
     );
     FakeSlurm { bin, queue }
 }
@@ -1328,4 +1342,320 @@ fn automatic_advance_under_slurm_submits_from_the_wrap_up_job() {
     );
     assert_eq!(state(&job)["steps"][1]["units"]["c003"]["attempts"], 2);
     assert_eq!(slurm.file("last").trim(), "1008");
+}
+
+// A CREST that prints only a version line, which is all the probe asks of it.
+#[cfg(unix)]
+fn fake_crest_version(dir: &Path) -> PathBuf {
+    let path = dir.join("fake-crest-version");
+    write_program(
+        &path,
+        "#!/bin/sh\necho ' Version 3.0.2, Mon Jan  5 10:00:00 2026'\n",
+    );
+    path
+}
+
+#[cfg(unix)]
+fn is_root() -> bool {
+    Command::new("id")
+        .arg("-u")
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim() == "0")
+        .unwrap_or(false)
+}
+
+// `site init --from` writes the settings a job script holds, then updates them key
+// by key: what a person added stays. Without a scheduler the probe runs here at
+// once: Gaussian and ORCA each run one single point with the site's cores and
+// memory, CREST prints its version, and a program behind a missing or closed
+// directory is named with the directory and its fix.
+#[cfg(unix)]
+#[test]
+fn site_init_reads_a_job_script_and_probes_the_programs() {
+    let dir = temp_dir("site-init");
+    let home = dir.join("home");
+    fs::write(
+        dir.join("g16.sh"),
+        "#!/bin/bash\n#SBATCH -p cpu\n#SBATCH -A chem\n#SBATCH --ntasks-per-node=32\n#SBATCH --mem=128G\n#SBATCH --mail-user=someone@example.org\nmodule load gaussian/16\nmodule load crest xtb\ng16 < mol.gjf > mol.log\n",
+    )
+    .unwrap();
+    let init = ["site", "init", "--from", "g16.sh", "--no-probe"];
+    let wrote = stdout(&sayukiclus(&dir, &home, &init));
+    assert!(
+        wrote.contains("Read g16.sh: Slurm, queue cpu, account chem, 32 cores, 128 GB, mail to someone@example.org; load lines for Gaussian, CREST. Not in it: time limit; set them under [scheduler] in site.toml."),
+        "{wrote}"
+    );
+    let site = fs::read_to_string(home.join("site.toml")).unwrap();
+    assert!(
+        site.contains("kind = \"slurm\"\nqueue = \"cpu\"\naccount = \"chem\"\ncores = 32\nmemory_gb = 128\nnotify = \"someone@example.org\""),
+        "{site}"
+    );
+    assert!(
+        site.contains("[programs.xtb]\nload = \"module load crest xtb\""),
+        "{site}"
+    );
+    let again = refused(&sayukiclus(&dir, &home, &init));
+    assert!(
+        again.contains("already exists; pass --force to update it"),
+        "{again}"
+    );
+    fs::write(
+        home.join("site.toml"),
+        format!("{site}\n# Our group's method.\n[methods]\nPBE0 = {{ program = \"gaussian\", keywords = \"PBE1PBE/6-31G(d)\" }}\n")
+            .replace("queue = \"cpu\"", "queue = \"old\""),
+    )
+    .unwrap();
+    let updated = stdout(&sayukiclus(
+        &dir,
+        &home,
+        &["site", "init", "--from", "g16.sh", "--no-probe", "--force"],
+    ));
+    assert!(
+        updated.contains("the old file is kept as site.toml.bak"),
+        "{updated}"
+    );
+    let site = fs::read_to_string(home.join("site.toml")).unwrap();
+    assert!(site.contains("queue = \"cpu\""), "{site}");
+    assert!(site.contains("# Our group's method."), "{site}");
+    assert!(site.contains("PBE1PBE/6-31G(d)"), "{site}");
+    assert!(fs::read_to_string(home.join("site.toml.bak"))
+        .unwrap()
+        .contains("queue = \"old\""));
+
+    let probe_home = dir.join("probe-home");
+    let gaussian = fake_gaussian_optfreq(&dir);
+    let orca = fake_orca(&dir);
+    let crest = fake_crest_version(&dir);
+    let closed = dir.join("closed");
+    fs::create_dir_all(&closed).unwrap();
+    write_site(
+        &probe_home,
+        &[("gaussian", &gaussian), ("orca", &orca), ("crest", &crest)],
+    );
+    let site = probe_home.join("site.toml");
+    let text = fs::read_to_string(&site).unwrap();
+    fs::write(
+        &site,
+        format!(
+            "{text}\n[programs.xtb]\nload = \"export PATH='{}/bin':$PATH\"\n\n[scheduler]\ncores = 2\n",
+            closed.display()
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    let probed = sayukiclus(&dir, &probe_home, &["site", "init"]);
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+    let probed = stdout(&probed);
+    assert!(
+        probed.contains("Probing on this machine; each program runs one short calculation.\nProbe 1 (this machine, "),
+        "{probed}"
+    );
+    assert!(
+        probed.contains("): 2 cores, 4 GB, dopamine (22 atoms)."),
+        "{probed}"
+    );
+    assert!(
+        probed.contains(&format!(
+            "ok    Gaussian: {} ran HF/3-21G on dopamine (22 atoms) with 2 cores in ",
+            gaussian.display()
+        )),
+        "{probed}"
+    );
+    assert!(
+        probed.contains(&format!(
+            "ok    ORCA: {} ran HF-3c on dopamine",
+            orca.display()
+        )),
+        "{probed}"
+    );
+    assert!(
+        probed.contains(&format!(
+            "FAIL  xTB: not found here; its load lines put {}/bin on PATH, but ",
+            closed.display()
+        )),
+        "{probed}"
+    );
+    // Root enters every directory, so for root the closed one only lacks bin/.
+    if is_root() {
+        assert!(
+            probed.contains("on PATH, but that directory does not exist here"),
+            "{probed}"
+        );
+    } else {
+        assert!(
+            probed.contains(&format!(
+                "{} is closed to you (d---------",
+                closed.display()
+            )),
+            "{probed}"
+        );
+        assert!(
+            probed.contains(&format!("`chmod o+x {}`", closed.display())),
+            "{probed}"
+        );
+    }
+    assert!(
+        probed.contains(&format!(
+            "ok    CREST: {} runs (Version 3.0.2",
+            crest.display()
+        )),
+        "{probed}"
+    );
+    assert!(
+        probed.contains("ok    scheduler: none; steps run on this machine"),
+        "{probed}"
+    );
+    assert!(probed.contains("1 problem to fix in site.toml"), "{probed}");
+    let probe_dir = probe_home.join("probe/1");
+    let gjf = fs::read_to_string(probe_dir.join("gaussian/input.gjf")).unwrap();
+    assert!(
+        gjf.starts_with("%NProcShared=2\n%Mem=3072MB\n#P HF/3-21G\n"),
+        "{gjf}"
+    );
+    let inp = fs::read_to_string(probe_dir.join("orca/input.inp")).unwrap();
+    assert!(
+        inp.starts_with("! HF-3c\n%pal nprocs 2 end\n%maxcore 1536\n"),
+        "{inp}"
+    );
+    let shown = stdout(&sayukiclus(&dir, &probe_home, &["site", "probe"]));
+    assert!(probed.ends_with(&shown), "{shown}");
+}
+
+// Under Slurm the probe is a job, and a second job shaped like a wrap-up waits for
+// it. The report reads what the probe left: sayukiclus and each program on the
+// node, whether the dependency held, the mail Slurm was asked for, and whether the
+// node could submit, which a job with automatic advance is then warned about.
+#[cfg(unix)]
+#[test]
+fn site_probe_under_slurm_checks_dependencies_mail_and_submission() {
+    let dir = temp_dir("site-probe-slurm");
+    let home = dir.join("home");
+    let crest = fake_crest(&dir);
+    let gaussian = fake_gaussian_optfreq(&dir);
+    let broken_orca = dir.join("broken-orca");
+    write_program(
+        &broken_orca,
+        "#!/bin/sh\necho '               *                SCF CONVERGED AFTER  12 CYCLES     *'\necho 'ORCA finished by error termination in MPI'\nexit 1\n",
+    );
+    write_site(
+        &home,
+        &[
+            ("crest", &crest),
+            ("gaussian", &gaussian),
+            ("orca", &broken_orca),
+        ],
+    );
+    let site = home.join("site.toml");
+    let text = fs::read_to_string(&site).unwrap();
+    fs::write(
+        &site,
+        format!("{text}\n[scheduler]\nkind = \"slurm\"\nqueue = \"cpu\"\ncores = 4\nmemory_gb = 8\nnotify = \"someone@example.org\"\n"),
+    )
+    .unwrap();
+    let slurm = fake_slurm(&dir);
+    fs::write(slurm.queue.join("refuse-node-submit"), "").unwrap();
+
+    let started = stdout(&slurm.sayukiclus(&dir, &home, &["site", "init"]));
+    assert!(
+        started.contains("Submitted probe job 1001 to Slurm: 4 cores, 8 GB, at most 30 minutes, to try Gaussian, ORCA, xTB, CREST on a compute node with dopamine (22 atoms).\nJob 1002 waits for it, as each step's wrap-up job will."),
+        "{started}"
+    );
+    let probe_script = slurm.file("1001.sh");
+    assert!(
+        probe_script.contains("#SBATCH --ntasks=4\n#SBATCH --cpus-per-task=1\n#SBATCH --mem=8G\n#SBATCH --time=00:30:00\n#SBATCH --partition=cpu\n"),
+        "{probe_script}"
+    );
+    assert!(
+        probe_script
+            .contains("#SBATCH --mail-type=END,FAIL\n#SBATCH --mail-user=someone@example.org\n"),
+        "{probe_script}"
+    );
+    assert!(
+        probe_script.contains("sbatch --test-only --wrap=true --partition='cpu'"),
+        "{probe_script}"
+    );
+    assert_eq!(slurm.file("1002.dependency").trim(), "afterany:1001");
+    assert!(
+        slurm
+            .file("1002.sh")
+            .contains("#SBATCH --cpus-per-task=1\n#SBATCH --mem=2G\n#SBATCH --time=01:00:00\n"),
+        "{}",
+        slurm.file("1002.sh")
+    );
+
+    let waiting = stdout(&slurm.sayukiclus(&dir, &home, &["site", "probe"]));
+    assert!(
+        waiting.contains(
+            "Probe 1: Slurm job 1001 is PENDING. Run `sayukiclus site probe` again once it ends."
+        ),
+        "{waiting}"
+    );
+    assert!(
+        waiting.contains("ok    mail: probe job 1001 asked Slurm to mail someone@example.org, which it does with /usr/sbin/sendmail."),
+        "{waiting}"
+    );
+
+    slurm.run_all(&home);
+    let report = stdout(&slurm.sayukiclus(&dir, &home, &["site", "probe"]));
+    assert!(report.contains("Probe 1 (Slurm job 1001 on "), "{report}");
+    assert!(
+        report.contains(&format!(
+            "ok    sayukiclus {} runs on the compute node, so each step's wrap-up can run there as a job",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!(
+            "ok    Gaussian: {} ran HF/3-21G on dopamine (22 atoms) with 4 cores",
+            gaussian.display()
+        )),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!(
+            "FAIL  ORCA: {} ran HF-3c and failed: ORCA finished by error termination in MPI (",
+            broken_orca.display()
+        )),
+        "{report}"
+    );
+    assert!(
+        report.contains("ok    job dependencies: job 1002 waited for the probe"),
+        "{report}"
+    );
+    assert!(
+        report.contains("warn  submission from compute nodes: sbatch refused (sbatch: error: Batch job submission failed: Access/permission denied), so advance = \"auto\" then waits for `sayukiclus job go`"),
+        "{report}"
+    );
+    assert!(
+        report.ends_with("1 problem to fix in site.toml (`sayukiclus site show` prints it); then `sayukiclus site init` probes again.\n"),
+        "{report}"
+    );
+
+    fs::write(dir.join("butane.xyz"), xyz(&butane(), "butane")).unwrap();
+    stdout(&slurm.sayukiclus(&dir, &home, &["job", "new", "butane.xyz"]));
+    let job = dir.join("butane");
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        toml.replacen("advance = \"review\"", "advance = \"auto\"", 1),
+    )
+    .unwrap();
+    let check = stdout(&slurm.sayukiclus(&job, &home, &["job", "check"]));
+    assert!(
+        check.contains("warn  advance = \"auto\": the last site probe found that compute nodes cannot run sbatch"),
+        "{check}"
+    );
+
+    fs::write(slurm.queue.join("refuse-dependency"), "").unwrap();
+    let again = stdout(&slurm.sayukiclus(&dir, &home, &["site", "init"]));
+    assert!(
+        again.contains("Submitted probe job 1003 to Slurm"),
+        "{again}"
+    );
+    assert!(
+        again.contains("Slurm took no job that waits for another (sbatch said: sbatch: error: dependencies are not accepted here), so `sayukiclus job status` or `go` will wrap each step up instead of a wrap-up job."),
+        "{again}"
+    );
 }

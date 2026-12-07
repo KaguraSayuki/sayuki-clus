@@ -525,27 +525,136 @@ pub fn import_site(source: &Path, force: bool) -> Result<PathBuf> {
         table.insert("template", template.into());
         document["methods"][name.as_str()] = toml_edit::value(table);
     }
+    let (user, target) = user_site()?;
+    if target.exists() && !force {
+        return Err(SayukiError::new(format!(
+            "{} already exists; pass --force to replace it (the old file is kept as {BACKUP_FILE})",
+            target.display()
+        )));
+    }
+    write_user_site(&user, &target, &document.to_string())?;
+    Ok(target)
+}
+
+const BACKUP_FILE: &str = "site.toml.bak";
+
+// The user's own directory and the site file in it.
+fn user_site() -> Result<(PathBuf, PathBuf)> {
     let user = user_dir().ok_or_else(|| {
         SayukiError::new(
             "cannot find the home directory; set SAYUKICLUS_HOME to a directory of your own",
         )
     })?;
     let target = user.join(SITE_FILE);
+    Ok((user, target))
+}
+
+// The text must still read as a site file before it replaces anything, and a file
+// it replaces is kept as `site.toml.bak`.
+fn write_user_site(user: &Path, target: &Path, text: &str) -> Result<()> {
+    SiteFile::parse(text, target)?;
+    fs::create_dir_all(user)?;
     if target.exists() {
+        fs::copy(target, user.join(BACKUP_FILE))?;
+    }
+    atomic_write(target, text.as_bytes())
+}
+
+pub fn scheduler_kind_name(kind: SchedulerKind) -> &'static str {
+    match kind {
+        SchedulerKind::Local => "local",
+        SchedulerKind::Slurm => "slurm",
+        SchedulerKind::Pbs => "pbs",
+    }
+}
+
+/// `site init`: puts what a job script says into the user's own `site.toml`. A new
+/// file is `changes` under `header`, a comment saying where it came from. A file
+/// that exists needs `force`, and is then updated key by key through `toml_edit`:
+/// the keys `changes` sets are replaced, and its comments, methods, and every other
+/// key stay. The old file is kept as `site.toml.bak`. Returns where it was written
+/// and whether a file was there before.
+pub fn update_user_site(changes: &SiteFile, header: &str, force: bool) -> Result<(PathBuf, bool)> {
+    let (user, target) = user_site()?;
+    let existed = target.exists();
+    let text = if existed {
         if !force {
             return Err(SayukiError::new(format!(
-                "{} already exists; pass --force to replace it (the old file is kept as site.toml.bak)",
+                "{} already exists; pass --force to update it from the job script (the old file is kept as {BACKUP_FILE})",
                 target.display()
             )));
         }
-        fs::copy(&target, user.join("site.toml.bak"))?;
+        let text = read_site_text(&target)?;
+        SiteFile::parse(&text, &target)?;
+        let mut document = text
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(|error| SayukiError::new(format!("{}: {error}", target.display())))?;
+        merge_site(&mut document, changes);
+        document.to_string()
+    } else {
+        format!("{header}{}", site_text(changes)?)
+    };
+    write_user_site(&user, &target, &text)?;
+    Ok((target, existed))
+}
+
+// The table under `key`, made when it is missing. An inline table stays inline.
+fn child_table<'a>(
+    parent: &'a mut dyn toml_edit::TableLike,
+    key: &str,
+    implicit: bool,
+) -> &'a mut dyn toml_edit::TableLike {
+    if !parent.get(key).is_some_and(toml_edit::Item::is_table_like) {
+        let mut table = toml_edit::Table::new();
+        table.set_implicit(implicit);
+        parent.insert(key, toml_edit::Item::Table(table));
     }
-    fs::create_dir_all(&user)?;
-    let written = document.to_string();
-    // The result must still read as a site file before it replaces anything.
-    SiteFile::parse(&written, &target)?;
-    atomic_write(&target, written.as_bytes())?;
-    Ok(target)
+    parent
+        .get_mut(key)
+        .and_then(toml_edit::Item::as_table_like_mut)
+        .expect("a table was just put here")
+}
+
+fn merge_site(document: &mut toml_edit::DocumentMut, changes: &SiteFile) {
+    use toml_edit::value;
+    if let Some(scheduler) = &changes.scheduler {
+        let table = child_table(document.as_table_mut(), "scheduler", false);
+        if let Some(kind) = scheduler.kind {
+            table.insert("kind", value(scheduler_kind_name(kind)));
+        }
+        for (key, text) in [
+            ("queue", &scheduler.queue),
+            ("account", &scheduler.account),
+            ("walltime", &scheduler.walltime),
+            ("notify", &scheduler.notify),
+        ] {
+            if let Some(text) = text {
+                table.insert(key, value(text.clone()));
+            }
+        }
+        for (key, number) in [
+            ("cores", scheduler.cores),
+            ("memory_gb", scheduler.memory_gb),
+            ("max_queued_jobs", scheduler.max_queued_jobs),
+        ] {
+            if let Some(number) = number {
+                table.insert(key, value(i64::from(number)));
+            }
+        }
+    }
+    if changes.programs.is_empty() {
+        return;
+    }
+    let programs = child_table(document.as_table_mut(), "programs", true);
+    for (program, section) in &changes.programs {
+        let table = child_table(programs, program.name(), false);
+        if let Some(load) = &section.load {
+            table.insert("load", value(load.clone()));
+        }
+        if let Some(command) = &section.command {
+            table.insert("command", value(command.clone()));
+        }
+    }
 }
 
 #[cfg(test)]

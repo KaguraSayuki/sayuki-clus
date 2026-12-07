@@ -8,11 +8,13 @@
 //! loads with `[programs.X] load` is only a warning when it is missing here, because
 //! `module load` cannot be tested from a login shell. Under Slurm or PBS, the
 //! command that submits jobs must be here, and `[scheduler] notify` must be a value
-//! the scripts can use.
+//! the scripts can use. A job with `advance = "auto"` is warned when the newest
+//! site probe found that compute nodes cannot submit jobs (`probe::node_can_submit`).
 
 use super::method::{check_job_keywords, render, resolve_method, Fill, Method};
+use super::probe::node_can_submit;
 use super::scheduler::{label, mail_setting, submit_program};
-use super::spec::Step;
+use super::spec::{Advance, Step};
 use super::Job;
 use crate::doctor::{check_stage_program, stage_program_ready, CheckStatus};
 use sayuki_core::evidence::Program;
@@ -136,6 +138,14 @@ fn check_scheduler(job: &Job, report: &mut CheckReport) {
     }
     if let Err(error) = mail_setting(site.notify.as_deref()) {
         report.push(CheckStatus::Fail, format!("scheduler: {error}"));
+    }
+    if job.spec.advance == Advance::Auto && node_can_submit() == Some(false) {
+        report.push(
+            CheckStatus::Warn,
+            format!(
+                "advance = \"auto\": the last site probe found that compute nodes cannot run {submit}, so each step waits for `sayukiclus job go` before it starts (`sayukiclus site probe`)"
+            ),
+        );
     }
     // Without a time limit the job script has no --time line, and the partition's
     // default applies, which on many sites is short enough to stop a DFT step.

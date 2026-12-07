@@ -9,18 +9,30 @@
 //! The job directory is a positional argument and defaults to the current
 //! directory, as it will in 1.0. `retry`, `accept`, and `drop` take structure IDs
 //! as their positional arguments instead, so their job directory is `--dir`.
+//!
+//! `site init --from` reads a job script through the 0.4 menu's parser
+//! (`menu::job_script`), which M4 moves under `site init` (section 12 of the design).
 
 use crate::cli::help::{print_job_help, print_site_help};
+use crate::cli::menu::job_script::{parse_job_script, JobScript};
 use crate::cli::parse::{parse_i32, parse_value};
+use sayuki_core::evidence::Program;
 use sayuki_core::{Result, SayukiError};
 use sayuki_engine::job::check::check_job;
 use sayuki_engine::job::executor::{go, wrapup, GoOutcome};
+use sayuki_engine::job::probe::{self, scheduler_here};
 use sayuki_engine::job::report::status;
 use sayuki_engine::job::review::{accept, drop_structures, retry, RetryRequest};
-use sayuki_engine::job::site::{export_site, import_site, site_text, Site, SITE_FILE};
+use sayuki_engine::job::site::{
+    export_site, import_site, site_text, update_user_site, ProgramSection, SchedulerKind,
+    SchedulerSection, Site, SiteFile, SCHEMA, SITE_FILE,
+};
 use sayuki_engine::job::spec::Preset;
 use sayuki_engine::job::{create_job, Job, NewJob};
-use std::path::PathBuf;
+use sayuki_engine::run::RunScheduler;
+use sayuki_engine::text_file::read_user_text;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 pub(crate) fn cmd_job(args: &[String]) -> Result<()> {
     let Some(action) = args.first() else {
@@ -351,10 +363,239 @@ pub(crate) fn cmd_site(args: &[String]) -> Result<()> {
             );
             Ok(())
         }
+        "init" => site_init(rest),
+        "probe" => {
+            if let Some(extra) = rest.first() {
+                return Err(SayukiError::new(format!(
+                    "unknown site probe option: {extra}"
+                )));
+            }
+            println!("{}", probe::report()?);
+            Ok(())
+        }
         other => Err(SayukiError::new(format!(
-            "unknown site action: {other}; use show, import, or export"
+            "unknown site action: {other}; use init, probe, show, import, or export"
         ))),
     }
+}
+
+// `site init`: settings from a job script, or a minimal file when there are none
+// anywhere, then the probe. Existing settings with no `--from` are probed as they
+// are, so `site init` is also how a person checks the site again.
+fn site_init(args: &[String]) -> Result<()> {
+    let mut from = None;
+    let mut molecule = None;
+    let mut force = false;
+    let mut probe = true;
+    let mut index = 0usize;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--from" => from = Some(PathBuf::from(parse_value(args, &mut index, "--from")?)),
+            "--molecule" => {
+                molecule = Some(PathBuf::from(parse_value(args, &mut index, "--molecule")?))
+            }
+            "--force" => force = true,
+            "--no-probe" => probe = false,
+            other => {
+                return Err(SayukiError::new(format!(
+                    "unknown site init option: {other}"
+                )))
+            }
+        }
+        index += 1;
+    }
+    if let Some(path) = &from {
+        let text = read_user_text(path)
+            .map_err(|error| {
+                SayukiError::new(format!("failed to read {}: {error}", path.display()))
+            })?
+            .text;
+        let script = parse_job_script(&text).ok_or_else(|| {
+            SayukiError::new(format!(
+                "{} has no #SBATCH or #PBS lines; name a job script you submit calculations with",
+                path.display()
+            ))
+        })?;
+        let header = format!(
+            "# SayukiClus site settings, read from {} by `sayukiclus site init`.\n# Edit them freely: `sayukiclus site show` prints them, and\n# `sayukiclus site init` probes them again.\n\n",
+            path.display()
+        );
+        let (written, existed) = update_user_site(&site_from_script(&script), &header, force)?;
+        println!("{}", describe_script(path, &script));
+        if existed {
+            println!(
+                "Updated {}; the old file is kept as site.toml.bak.",
+                written.display()
+            );
+        } else {
+            println!("Wrote {}.", written.display());
+        }
+    } else {
+        let site = Site::load()?;
+        if site.sources.is_empty() {
+            let kind = scheduler_here();
+            // No scheduler section for this machine: a user file that said
+            // `local` would hide a group's scheduler added later.
+            let changes = SiteFile {
+                schema: SCHEMA,
+                scheduler: (kind != SchedulerKind::Local).then(|| SchedulerSection {
+                    kind: Some(kind),
+                    ..SchedulerSection::default()
+                }),
+                ..SiteFile::default()
+            };
+            let header = "# SayukiClus site settings, written by `sayukiclus site init`.\n# Set queue, cores, memory_gb, and walltime under [scheduler] and each program's\n# load lines under [programs.NAME], or let `sayukiclus site init --from job.sh --force`\n# read them from a job script that works on this cluster.\n\n";
+            let (written, _) = update_user_site(&changes, header, false)?;
+            println!(
+                "Wrote {}: {}.",
+                written.display(),
+                match kind {
+                    SchedulerKind::Local => "no sbatch or qsub here, so steps run on this machine",
+                    SchedulerKind::Slurm =>
+                        "sbatch is here, so steps go to Slurm; its queue, cores, memory, and time limit are not set yet",
+                    SchedulerKind::Pbs =>
+                        "qsub is here, so steps go to PBS; its queue, cores, memory, and time limit are not set yet",
+                }
+            );
+            if kind != SchedulerKind::Local {
+                println!("`sayukiclus site init --from job.sh --force` reads them from a job script that works here.");
+            }
+        } else {
+            println!(
+                "Probing the site settings in place ({}).",
+                site.describe_sources()
+            );
+        }
+    }
+    if !probe {
+        return Ok(());
+    }
+    let site = Site::load()?;
+    if site.scheduler().kind.unwrap_or_default() == SchedulerKind::Local {
+        println!("Probing on this machine; each program runs one short calculation.");
+    }
+    println!("{}", probe::start(&site, molecule.as_deref())?);
+    Ok(())
+}
+
+// A load line that mentions xTB goes to xTB as well as CREST; CREST 2 needs it.
+fn site_from_script(script: &JobScript) -> SiteFile {
+    let mut programs = BTreeMap::new();
+    let mut add = |program: Program, load: &Option<String>| {
+        if let Some(load) = load {
+            programs.insert(
+                program,
+                ProgramSection {
+                    load: Some(load.clone()),
+                    command: None,
+                },
+            );
+        }
+    };
+    add(Program::Gaussian, &script.gaussian_load);
+    add(Program::Orca, &script.orca_load);
+    add(Program::Crest, &script.crest_load);
+    if script
+        .crest_load
+        .as_deref()
+        .is_some_and(|load| load.to_ascii_lowercase().contains("xtb"))
+    {
+        add(Program::Xtb, &script.crest_load);
+    }
+    let to_u32 = |value: Option<usize>| value.and_then(|value| u32::try_from(value).ok());
+    SiteFile {
+        schema: SCHEMA,
+        scheduler: Some(SchedulerSection {
+            kind: Some(match script.scheduler {
+                RunScheduler::Pbs => SchedulerKind::Pbs,
+                _ => SchedulerKind::Slurm,
+            }),
+            queue: script.queue.clone(),
+            account: script.account.clone(),
+            cores: to_u32(script.cores),
+            memory_gb: to_u32(script.memory_gb),
+            walltime: script.walltime.clone(),
+            max_queued_jobs: None,
+            // PBS takes a user name in -M as well as an address; mail to a user
+            // name is the scheduler's default, `mail`.
+            notify: script.mail_user.as_ref().map(|user| {
+                if user.contains('@') {
+                    user.clone()
+                } else {
+                    "mail".to_string()
+                }
+            }),
+        }),
+        programs,
+        ..SiteFile::default()
+    }
+}
+
+fn describe_script(path: &Path, script: &JobScript) -> String {
+    let mut found = vec![match script.scheduler {
+        RunScheduler::Pbs => "PBS".to_string(),
+        _ => "Slurm".to_string(),
+    }];
+    let mut missing = Vec::new();
+    // A value the script does not set is named only when a job needs it.
+    for (value, needed) in [
+        (
+            script.queue.as_ref().map(|queue| format!("queue {queue}")),
+            "queue",
+        ),
+        (
+            script
+                .account
+                .as_ref()
+                .map(|account| format!("account {account}")),
+            "",
+        ),
+        (script.cores.map(|cores| format!("{cores} cores")), "cores"),
+        (
+            script.memory_gb.map(|memory| format!("{memory} GB")),
+            "memory",
+        ),
+        (
+            script
+                .walltime
+                .as_ref()
+                .map(|time| format!("time limit {time}")),
+            "time limit",
+        ),
+        (
+            script
+                .mail_user
+                .as_ref()
+                .map(|user| format!("mail to {user}")),
+            "",
+        ),
+    ] {
+        match value {
+            Some(value) => found.push(value),
+            None if !needed.is_empty() => missing.push(needed),
+            None => {}
+        }
+    }
+    let loads = [
+        (&script.gaussian_load, "Gaussian"),
+        (&script.orca_load, "ORCA"),
+        (&script.crest_load, "CREST"),
+    ]
+    .into_iter()
+    .filter_map(|(load, name)| load.as_ref().map(|_| name))
+    .collect::<Vec<_>>();
+    let mut text = format!("Read {}: {}", path.display(), found.join(", "));
+    if !loads.is_empty() {
+        text.push_str(&format!("; load lines for {}", loads.join(", ")));
+    }
+    text.push('.');
+    if !missing.is_empty() {
+        text.push_str(&format!(
+            " Not in it: {}; set them under [scheduler] in site.toml.",
+            missing.join(", ")
+        ));
+    }
+    text
 }
 
 fn paths_and_force(args: &[String], action: &str) -> Result<(Vec<PathBuf>, bool)> {

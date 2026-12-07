@@ -223,7 +223,7 @@ fn gaussian_job_keywords(task: Task) -> &'static str {
     }
 }
 
-fn keywords_template(
+pub(super) fn keywords_template(
     program: Program,
     task: Task,
     keywords: &str,
