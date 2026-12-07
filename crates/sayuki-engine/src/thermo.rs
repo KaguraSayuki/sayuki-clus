@@ -175,7 +175,7 @@ fn log_index_for_frame(frame: &Frame) -> (usize, &'static str) {
             return (index, key);
         }
     }
-    (frame.source_index, "its position in the file")
+    (frame.source_index, "position in the file")
 }
 
 // A wrong frame number pairs a structure with another conformer's frequencies,
