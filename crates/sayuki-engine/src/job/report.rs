@@ -274,6 +274,19 @@ fn activity(job: &Job, state: &JobState) -> Activity {
     }
 }
 
+// A truncated calculation may leave enough coordinates to retry but can never
+// be accepted. Keep the empty-selection message consistent with review::accept.
+fn review_options(record: &StepRecord) -> &'static str {
+    if records(record).any(|(_, unit)| {
+        unit.state == StructureState::Suspicious
+            || (unit.state == StructureState::Converged && unit.dropped.is_some())
+    }) {
+        "Retry or drop held structures. Use `sayukiclus job accept` with a reason only after reviewing a suspicious result or to undo an eligible drop."
+    } else {
+        "Use `sayukiclus job retry` to rerun failed or unconverged calculations, or `sayukiclus job drop` to leave them out."
+    }
+}
+
 /// The one thing a person should do next.
 pub(super) fn next_action(job: &Job, state: &JobState, activity: &Activity) -> String {
     if let Activity::Busy { next, .. } = activity {
@@ -293,8 +306,9 @@ pub(super) fn next_action(job: &Job, state: &JobState, activity: &Activity) -> S
     if let Some(final_result) = &state.final_result {
         return if final_result.entries.is_empty() {
             format!(
-                "The route is finished without a final structure; retry, accept, or drop the held structures of step {} to change that.",
-                record.name
+                "The route is finished without a final structure after step {}. {}",
+                record.name,
+                review_options(record)
             )
         } else {
             format!("The route is finished; the final ensemble is {RESULTS_DIR}/{ENSEMBLE_FILE}.")
@@ -302,8 +316,9 @@ pub(super) fn next_action(job: &Job, state: &JobState, activity: &Activity) -> S
     }
     if record.kept.is_empty() {
         return format!(
-            "No structure passed step {}, so the route stops here; retry, accept, or drop the held structures above (`sayukiclus job retry`, `accept`, `drop`).",
-            record.name
+            "No structure passed step {}, so the route stops here. {}",
+            record.name,
+            review_options(record)
         );
     }
     match job.spec.steps.get(index + 1) {
