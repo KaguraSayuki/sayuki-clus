@@ -1,8 +1,9 @@
+---
 blank_issues_enabled: true
 contact_links:
-  - name: "Quick start / 快速开始"
-    url: "https://github.com/KaguraSayuki/sayuki-clus#documentation"
-    about: "Choose the English or Chinese quick start and job reference."
-  - name: "Release notes / 版本说明"
-    url: "https://github.com/KaguraSayuki/sayuki-clus/releases"
-    about: "Check which changes and known limitations apply to your release."
+- name: 快速开始 / Quick start
+  url: https://github.com/KaguraSayuki/sayuki-clus#documentation
+  about: 查看中英文快速开始和任务参考。 / Read the quick start and job reference in Chinese or English.
+- name: 版本说明 / Release notes
+  url: https://github.com/KaguraSayuki/sayuki-clus/releases
+  about: 查看各版本的变更和已知限制。 / Check release changes and known limitations.

@@ -1,0 +1,44 @@
+---
+name: 使用求助 / Usage question
+description: 询问作业配置、命令或输出含义。 / Ask about job configuration, commands, or output.
+labels:
+- question
+body:
+- type: markdown
+  attributes:
+    value: |-
+      可使用中文或英文填写。公开报告请使用合成示例及脱敏片段，保留原始结构、输入、日志和站点信息于本地。
+
+      Use Chinese or English. Use synthetic examples and sanitized excerpts in this public report. Keep original structures, inputs, logs, and site details private.
+- type: textarea
+  id: question
+  attributes:
+    label: 你的问题 / Your question
+    description: 希望解决哪个问题或判断下一步操作？ / What question or next step do you need help with?
+  validations:
+    required: true
+- type: textarea
+  id: context
+  attributes:
+    label: 使用场景 / Context
+    description: 注明相关版本、命令或作业步骤。 / Give the relevant version, command, or job step.
+  validations:
+    required: false
+- type: dropdown
+  id: execution
+  attributes:
+    label: 运行方式 / Execution mode
+    options:
+    - 本地 / Local
+    - Slurm 调度 / Slurm scheduler
+    - PBS 调度 / PBS scheduler
+    - 未运行或不确定 / Not run or unsure
+  validations:
+    required: false
+- type: textarea
+  id: attempts
+  attributes:
+    label: 已尝试的操作 / What you tried
+    description: 可列出查过的文档、试过的设置或简短的脱敏输出。 / List documentation consulted, settings tried, or a short sanitized output excerpt.
+  validations:
+    required: false

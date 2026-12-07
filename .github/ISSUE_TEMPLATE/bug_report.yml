@@ -1,0 +1,61 @@
+---
+name: 程序缺陷 / Bug report
+description: 报告可复现的命令或状态异常。 / Report a reproducible command or state error.
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: |-
+      可使用中文或英文填写。公开报告请使用合成示例及脱敏片段，保留原始结构、输入、日志和站点信息于本地。
+
+      Use Chinese or English. Use synthetic examples and sanitized excerpts in this public report. Keep original structures, inputs, logs, and site details private.
+- type: input
+  id: version
+  attributes:
+    label: 版本 / Version
+    description: 填写 `sayukiclus --version` 的输出或提交号。 / Enter the output of `sayukiclus --version` or the commit ID.
+  validations:
+    required: true
+- type: textarea
+  id: environment
+  attributes:
+    label: 运行环境 / Environment
+    description: 注明操作系统、相关后端和版本；如使用模拟程序，请注明。 / Give the OS and relevant backend versions. Identify any simulated programs.
+  validations:
+    required: false
+- type: textarea
+  id: steps
+  attributes:
+    label: 复现步骤 / Steps to reproduce
+    description: 列出最少的命令和设置，可用合成数据举例。 / List the minimum commands and settings. Use synthetic data for examples.
+  validations:
+    required: true
+- type: textarea
+  id: expected
+  attributes:
+    label: 预期结果 / Expected behavior
+    description: 按文档或以往行为，应该发生什么？ / What should happen according to the documentation or previous behavior?
+  validations:
+    required: true
+- type: textarea
+  id: observed
+  attributes:
+    label: 实际结果 / Actual behavior
+    description: 程序实际输出了什么？如适用，附退出码或简短报错。 / What happened? Include the exit code or a short error message where relevant.
+  validations:
+    required: true
+- type: textarea
+  id: impact
+  attributes:
+    label: 影响 / Impact
+    description: 哪些结果、用户操作或后续计算受到了影响？ / Which results, user actions, or downstream calculations are affected?
+  validations:
+    required: false
+- type: textarea
+  id: evidence
+  attributes:
+    label: 补充证据 / Supporting evidence
+    description: 可贴简短的脱敏诊断、文档链接或对照结果。 / Include a short sanitized diagnostic, documentation link, or reference result.
+  validations:
+    required: false
