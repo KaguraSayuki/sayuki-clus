@@ -703,7 +703,10 @@ or compatibility intent.
   `"pbs"`, `go` submits each batch as an array job, whose task N runs the N-th
   `run.sh`, and a one-core wrap-up job with `afterany` that runs `job wrapup`;
   when the scheduler refuses the dependency, `status` or `go` wraps up once the
-  calculations end. Files go to `.sayuki/jobs/<step>-<n>/`. `notify` asks for
+  calculations end. A calculation the scheduler stopped (time limit, `scancel`,
+  node failure) has a log but no `exit_code` and is failed, whatever its partial
+  log shows, so `auto` never reruns it by itself. Files go to
+  `.sayuki/jobs/<step>-<n>/`. `notify` asks for
   scheduler mail on the wrap-up job, which `scontrol update` renames with the
   step's summary. `job retry`, `job accept --reason`, and `job drop` act on held
   structures of the latest step: unconverged and failed structures can only be

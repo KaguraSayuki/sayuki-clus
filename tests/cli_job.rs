@@ -1387,6 +1387,49 @@ fn automatic_advance_under_slurm_submits_from_the_wrap_up_job() {
     assert_eq!(slurm.file("last").trim(), "1008");
 }
 
+// A calculation Slurm stops partway, by a time limit, `scancel`, or a failed node,
+// leaves a log but no `exit_code`. The wrap-up calls it failed, whatever the
+// partial log shows, and automatic advance retries only the unconverged c003:
+// rerunning a stopped calculation is a person's decision. c001 is stopped during
+// its frequencies, after an optimization that converged.
+#[cfg(unix)]
+#[test]
+fn a_calculation_the_scheduler_stopped_is_failed_and_not_retried_by_itself() {
+    let (slurm, home, job) = slurm_job("job-slurm-stopped", "kind = \"slurm\"\n", |toml| {
+        toml.replacen(
+            "advance = \"review\"",
+            "advance = \"auto\"\nmax_held = 0.5",
+            1,
+        )
+    });
+    stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    slurm.run(1001, &home, &[]);
+    let sampled = slurm.run(1002, &home, &[]);
+    assert!(
+        sampled.contains("Submitted step dft: 4 calculations as Slurm job 1003"),
+        "{sampled}"
+    );
+    slurm.run(1003, &home, &[]);
+    let unit = job.join(".sayuki/dft/c001");
+    let log = fs::read_to_string(unit.join("run.log")).unwrap();
+    let cut = log.find(" Harmonic frequencies").unwrap();
+    fs::write(unit.join("run.log"), &log[..cut]).unwrap();
+    fs::remove_file(unit.join("exit_code")).unwrap();
+
+    let wrapped = slurm.run(1004, &home, &[]);
+    assert!(
+        wrapped.contains("dft c001 failed      the calculation was stopped before it ended (time limit, cancel, or node failure); retry or drop it"),
+        "{wrapped}"
+    );
+    assert!(
+        wrapped.contains("Retrying 1 unconverged structure once from its last geometry: c003\n"),
+        "{wrapped}"
+    );
+    let dft = &state(&job)["steps"][1]["units"];
+    assert_eq!(dft["c001"]["state"], "failed");
+    assert_eq!(dft["c001"]["attempts"], 1);
+}
+
 // A CREST that prints only a version line, which is all the probe asks of it.
 #[cfg(unix)]
 fn fake_crest_version(dir: &Path) -> PathBuf {
@@ -1425,7 +1468,7 @@ fn site_init_reads_a_job_script_and_probes_the_programs() {
     let init = ["site", "init", "--from", "g16.sh", "--no-probe"];
     let wrote = stdout(&sayukiclus(&dir, &home, &init));
     assert!(
-        wrote.contains("Read g16.sh: Slurm, queue cpu, account chem, 32 cores, 128 GB, mail to someone@example.org; load lines for Gaussian, CREST. Not in it: time limit; set them under [scheduler] in site.toml."),
+        wrote.contains("Read g16.sh: Slurm, queue cpu, account chem, 32 cores, 128 GB, mail to someone@example.org; load lines for Gaussian, xTB, CREST. Not in it: time limit (set under [scheduler] in site.toml); load lines for ORCA (set under [programs] where one is not on PATH)."),
         "{wrote}"
     );
     let site = fs::read_to_string(home.join("site.toml")).unwrap();
@@ -1638,7 +1681,7 @@ fn site_probe_under_slurm_checks_dependencies_mail_and_submission() {
         "{waiting}"
     );
     assert!(
-        waiting.contains("warn  mail: probe job 1001 requested mail to someone@example.org; Slurm lists /usr/sbin/sendmail as MailProg."),
+        waiting.contains("warn  mail: probe jobs 1001 and 1002 requested mail to someone@example.org; Slurm lists /usr/sbin/sendmail as MailProg. Mail should arrive as each job ends."),
         "{waiting}"
     );
 

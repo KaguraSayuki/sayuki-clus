@@ -24,9 +24,10 @@
 //! - Job dependencies: a second job, shaped like a wrap-up job
 //!   (`scheduler::wrapup_header`), waits for the probe with `afterany`. A scheduler
 //!   that refuses it gives the same fallback `scheduler::submit` already takes.
-//! - Mail: the probe job asks for mail as `[scheduler] notify` says, and Slurm's
-//!   `MailProg` is read with `scontrol show config`. Whether mail arrives shows only
-//!   in the user's inbox, so the report names the job to look for.
+//! - Mail: the probe job and the dependency job ask for mail as `[scheduler] notify`
+//!   says, as each step's wrap-up job does, and Slurm's `MailProg` is read with
+//!   `scontrol show config`. Whether mail arrives shows only in the user's inbox, so
+//!   the report names the jobs to look for and stays a warning.
 //! - Submission from a compute node, which only `advance = "auto"` needs:
 //!   `sbatch --test-only` (Slurm), or a held `qsub` deleted at once (PBS). `job
 //!   check` reads this finding through `node_can_submit`.
@@ -894,9 +895,14 @@ fn login_findings(record: &ProbeRecord, report: &mut CheckReport) {
     } else {
         mail.clone()
     };
-    let unsure = format!(
-        "Confirm receipt after job {probe_job} ends. If it never arrives, check the recipient and ask the scheduler administrator for the mail program exit status."
-    );
+    // Slurm mails from the controller as its own user (SlurmUser), so a mail
+    // program set up for this user can still fail there; a real site's msmtp
+    // could not read its account file as the slurm user. Only the inbox shows it.
+    let jobs = match &record.dependency_job {
+        Some(dependency) => format!("probe jobs {probe_job} and {dependency}"),
+        None => format!("probe job {probe_job}"),
+    };
+    let unsure = "Mail should arrive as each job ends. If none does, check the address, then ask the scheduler administrator for the mail program's exit status: the scheduler sends mail as its own user, so a mail setup that works for you can fail for it.";
     match (record.scheduler, record.mail_program.as_deref()) {
         (SchedulerKind::Slurm, Some(program))
             if program.is_empty() || program.eq_ignore_ascii_case("(null)") =>
@@ -908,11 +914,11 @@ fn login_findings(record: &ProbeRecord, report: &mut CheckReport) {
         }
         (SchedulerKind::Slurm, Some(program)) => report.lines.push((
             CheckStatus::Warn,
-            format!("mail: probe job {probe_job} requested mail to {to}; Slurm lists {program} as MailProg. {unsure}"),
+            format!("mail: {jobs} requested mail to {to}; Slurm lists {program} as MailProg. {unsure}"),
         )),
         _ => report.lines.push((
             CheckStatus::Warn,
-            format!("mail: probe job {probe_job} asked {label} to mail {to}. {unsure}"),
+            format!("mail: {jobs} asked {label} to mail {to}. {unsure}"),
         )),
     }
 }
