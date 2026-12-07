@@ -946,7 +946,7 @@ fn check_isostat_outputs(workflow: &WorkflowArgs, input: &Path) -> Result<()> {
 // backend chemistry or file-format logic itself. That keeps the standalone
 // commands and workflow dry-runs reviewing the same planned operations.
 pub(crate) fn cmd_workflow(args: &[String]) -> Result<()> {
-    let workflow = parse_workflow_args(args)?;
+    let workflow = parse_workflow_args(args).map_err(SayukiError::into_usage)?;
     match workflow.source {
         WorkflowSource::Run => {
             if workflow.run_options.dry_run {

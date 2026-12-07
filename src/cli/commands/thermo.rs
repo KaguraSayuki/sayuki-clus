@@ -328,7 +328,7 @@ pub(crate) fn parse_thermo_args(args: &[String]) -> Result<(ThermoCommand, bool)
 // subcommand dispatch and printed summaries so future formula changes do not
 // accidentally reshape user-facing diagnostics or smoke-test output.
 pub(crate) fn cmd_thermo(args: &[String]) -> Result<()> {
-    let (command, quiet) = parse_thermo_args(args)?;
+    let (command, quiet) = parse_thermo_args(args).map_err(SayukiError::into_usage)?;
     match command {
         ThermoCommand::Compute(options) => {
             let result = run_thermo(&options)?;

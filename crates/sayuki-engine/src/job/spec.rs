@@ -124,6 +124,10 @@ pub struct StepSection {
     /// Scheduler time limit for each calculation, such as `24:00:00`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub walltime: Option<String>,
+    /// More command-line options for CREST or xTB, such as `-mquick`; see
+    /// `program_options`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<String>,
 }
 
 /// `keep = "standard"`, or a table that starts from a preset and overrides numbers:
@@ -499,6 +503,8 @@ pub struct Step {
     pub walltime: Option<String>,
     /// Inputs run before the first stop, lowest energy first.
     pub pilot: Option<usize>,
+    /// Command-line words added after the ones the job sets (CREST and xTB only).
+    pub options: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -614,6 +620,103 @@ fn merge_step(base: &mut StepSection, over: &StepSection) {
     if over.walltime.is_some() {
         base.walltime.clone_from(&over.walltime);
     }
+    if over.options.is_some() {
+        base.options.clone_from(&over.options);
+    }
+}
+
+// Options the job sets itself, from the molecule, the method, the kind, and the
+// resources. A second value would contradict the job's record of what ran, and
+// most programs take the last one silently, so these are refused rather than
+// passed on. The rest is the user's: CREST's run modes and xTB's settings change
+// how a step searches or converges, which `methods.txt` reports with the options.
+const CREST_SET_BY_JOB: &[(&str, &str)] = &[
+    ("--chrg", "[molecule] charge"),
+    ("-chrg", "[molecule] charge"),
+    ("--uhf", "[molecule] multiplicity"),
+    ("-uhf", "[molecule] multiplicity"),
+    ("-T", "the step's cores"),
+    ("--T", "the step's cores"),
+    ("--threads", "the step's cores"),
+    ("--alpb", "[molecule] solvent"),
+    ("-alpb", "[molecule] solvent"),
+    ("--gbsa", "[molecule] solvent"),
+    ("-gbsa", "[molecule] solvent"),
+    ("--gfn0", "the step's method"),
+    ("--gfn1", "the step's method"),
+    ("--gfn2", "the step's method"),
+    ("--gfnff", "the step's method"),
+    ("--gff", "the step's method"),
+    ("--gfn2//gfnff", "the step's method"),
+    ("-gfn0", "the step's method"),
+    ("-gfn1", "the step's method"),
+    ("-gfn2", "the step's method"),
+    ("-gfnff", "the step's method"),
+];
+
+const XTB_SET_BY_JOB: &[(&str, &str)] = &[
+    ("--chrg", "[molecule] charge"),
+    ("-c", "[molecule] charge"),
+    ("--uhf", "[molecule] multiplicity"),
+    ("-u", "[molecule] multiplicity"),
+    ("-P", "the step's cores"),
+    ("--parallel", "the step's cores"),
+    ("--alpb", "[molecule] solvent"),
+    ("--gbsa", "[molecule] solvent"),
+    ("-g", "[molecule] solvent"),
+    ("--gfn", "the step's method"),
+    ("--gfnff", "the step's method"),
+    ("--opt", "the step's kind"),
+    ("-o", "the step's kind"),
+    ("--ohess", "the step's kind"),
+    ("--hess", "the step's kind"),
+    ("--md", "the step's kind"),
+    ("--omd", "the step's kind"),
+    ("--metaopt", "the step's kind"),
+    ("--modef", "the step's kind"),
+    ("--scan", "the step's kind"),
+];
+
+/// `options = "-mquick"`: words added to a CREST or xTB command line, after the
+/// ones the job sets (Plan.md, from the M3 run whose 112-atom intermediate needed
+/// CREST `-mquick` to finish in its time limit). Gaussian and ORCA take theirs in
+/// the method, where `check` can read them.
+///
+/// Each word must be plain, made of letters, digits, and `-_.,:=+/`, because it
+/// reaches `run.sh` unquoted and must mean the same in every shell. A word that
+/// sets what the job sets is refused with the field to change instead.
+pub fn program_options(program: Program, raw: &str, context: &str) -> Result<Vec<String>> {
+    let set_by_job = match program {
+        Program::Crest => CREST_SET_BY_JOB,
+        Program::Xtb => XTB_SET_BY_JOB,
+        Program::Gaussian | Program::Orca => {
+            return Err(SayukiError::new(format!(
+                "{context}: options are for crest and xtb; {} takes its keywords in the method",
+                program.label()
+            )))
+        }
+    };
+    let words = raw
+        .split_whitespace()
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    for word in &words {
+        if !word
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || "-_.,:=+/".contains(ch))
+        {
+            return Err(SayukiError::new(format!(
+                "{context}: options take plain words such as -mquick, and {word:?} has a character the shell would read"
+            )));
+        }
+        let flag = word.split('=').next().unwrap_or(word);
+        if let Some((_, field)) = set_by_job.iter().find(|(name, _)| *name == flag) {
+            return Err(SayukiError::new(format!(
+                "{context}: options may not set {flag}, which the job sets from {field}"
+            )));
+        }
+    }
+    Ok(words)
 }
 
 pub const DEFAULT_MAX_HELD: f64 = 0.1;
@@ -814,6 +917,10 @@ impl JobFile {
                 Some(keep) => KeepRules::from_section(keep, &context)?,
                 None => KeepRules::preset("all")?,
             };
+            let options = match &section.options {
+                Some(raw) => program_options(program, raw, &context)?,
+                None => Vec::new(),
+            };
             steps.push(Step {
                 name: section.name.clone(),
                 task,
@@ -824,6 +931,7 @@ impl JobFile {
                 memory_gb: section.memory_gb,
                 walltime: section.walltime.clone(),
                 pilot,
+                options,
             });
         }
 
@@ -1145,6 +1253,31 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("crest runs only"));
+    }
+
+    #[test]
+    fn options_reach_crest_and_xtb_but_not_what_the_job_sets() {
+        let spec = job(&format!(
+            "{MINIMAL}[[step]]\nname = \"sample\"\noptions = \"-mquick  --noreftopo\"\n"
+        ))
+        .unwrap();
+        assert_eq!(spec.steps[0].options, ["-mquick", "--noreftopo"]);
+        assert!(spec.steps[1].options.is_empty());
+
+        let refused = |options: &str, step: &str| {
+            job(&format!(
+                "{MINIMAL}[[step]]\nname = \"{step}\"\noptions = \"{options}\"\n"
+            ))
+            .unwrap_err()
+            .to_string()
+        };
+        assert!(refused("-T 8", "sample")
+            .contains("options may not set -T, which the job sets from the step's cores"));
+        assert!(refused("--chrg=1", "sample").contains("[molecule] charge"));
+        assert!(refused("--gfnff", "sample").contains("the step's method"));
+        assert!(refused("-mquick;rm", "sample").contains("a character the shell would read"));
+        assert!(refused("SCF=XQC", "dft")
+            .contains("options are for crest and xtb; Gaussian takes its keywords in the method"));
     }
 
     #[test]

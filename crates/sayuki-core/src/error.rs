@@ -4,13 +4,31 @@ use std::fmt::{Display, Formatter};
 #[derive(Debug, Clone)]
 pub struct SayukiError {
     message: String,
+    /// The command line, or the `--config` file it names, could not be read as
+    /// options. The binary exits 2 for these and 1 for everything else, the 1.x
+    /// exit codes (docs/v1-overhaul.zh.md, section 11).
+    usage: bool,
 }
 
 impl SayukiError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            usage: false,
         }
+    }
+
+    /// Marks an error from reading the command line. The hand-written parsers of
+    /// the tools and `dev` commands return ordinary errors; their callers mark
+    /// every error of the parse step, which reads options and the `--config` file
+    /// and starts no work.
+    pub fn into_usage(mut self) -> Self {
+        self.usage = true;
+        self
+    }
+
+    pub fn is_usage(&self) -> bool {
+        self.usage
     }
 }
 

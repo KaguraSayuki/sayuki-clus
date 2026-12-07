@@ -732,7 +732,7 @@ pub(crate) fn parse_generate_args(args: &[String]) -> Result<(GenerateCommand, b
 // including 1-based atom/bond labels, because those messages double as smoke
 // diagnostics for Molclus-style gentor/genmer parity work.
 pub(crate) fn cmd_generate(args: &[String]) -> Result<()> {
-    let (command, quiet) = parse_generate_args(args)?;
+    let (command, quiet) = parse_generate_args(args).map_err(SayukiError::into_usage)?;
     match command {
         GenerateCommand::Gentor(options) => {
             let result = run_gentor(&options)?;

@@ -301,6 +301,7 @@ fn calculation(
                 title: "SayukiClus site probe",
             },
             command: &command,
+            options: &[],
         },
         workdir,
     )

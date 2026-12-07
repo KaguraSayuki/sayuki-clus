@@ -946,7 +946,10 @@ fn method_words(job: &Job, step: &Step) -> String {
         Err(error) => return format!("method not readable: {error}"),
     };
     let (text, origin) = match method {
-        Method::Level(level) => return format!("level {level}"),
+        Method::Level(level) if step.options.is_empty() => return format!("level {level}"),
+        Method::Level(level) => {
+            return format!("level {level}, options {}", step.options.join(" "))
+        }
         Method::Template { text, origin } => (text, origin),
     };
     let atoms = job

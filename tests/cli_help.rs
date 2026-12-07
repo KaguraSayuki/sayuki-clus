@@ -59,6 +59,34 @@ fn cli_retired_commands_name_their_replacement() {
     assert_eq!(unknown.status.code(), Some(2));
 }
 
+// The tools and `dev` commands keep their hand-written parsers, and a wrong option
+// is still a command-line error, 2; a file they cannot read is a failure, 1.
+#[test]
+fn cli_tools_exit_2_on_a_wrong_option_and_1_on_a_failure() {
+    for args in [
+        &["isostat", "--no-such-option"][..],
+        &["gen", "torsion", "--no-such-option"],
+        &["thermo", "ensemble", "--no-such-option"],
+        &["dev", "inspect", "--no-such-option"],
+    ] {
+        let output = Command::new(bin()).args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("--no-such-option"), "{args:?}: {stderr}");
+    }
+    let missing = Command::new(bin())
+        .args([
+            "isostat",
+            "-i",
+            "/nonexistent/isomers.xyz",
+            "-o",
+            "/nonexistent/cluster.xyz",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(1));
+}
+
 #[test]
 fn cli_gen_help_shows_user_friendly_aliases() {
     let output = Command::new(bin())

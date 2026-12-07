@@ -21,8 +21,11 @@ use sayuki_core::{Result, SayukiError};
 use std::io::IsTerminal;
 
 /// Exit code for a command that could not do what it was asked. clap exits with
-/// 2 for a command line it cannot parse; both are part of the 1.x contract.
+/// 2 for a command line it cannot parse, and so does a tool or `dev` command whose
+/// hand-written parser refused its options (`SayukiError::is_usage`); both codes
+/// are part of the 1.x contract.
 const EXIT_FAILED: i32 = 1;
+const EXIT_USAGE: i32 = 2;
 
 // Commands that read the site settings, before which the 0.4 menu's saved
 // settings become `site.toml` (`adopt_menu_defaults`). Not the tools, which need
@@ -85,6 +88,10 @@ fn main() {
     }
     if let Err(error) = run(Cli::parse()).map_err(|error: SayukiError| error) {
         eprintln!("sayukiclus: {error}");
-        std::process::exit(EXIT_FAILED);
+        std::process::exit(if error.is_usage() {
+            EXIT_USAGE
+        } else {
+            EXIT_FAILED
+        });
     }
 }

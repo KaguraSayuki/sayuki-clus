@@ -225,7 +225,7 @@ fn parse_sample_args(args: &[String]) -> Result<(SampleOptions, bool)> {
 }
 
 pub(crate) fn cmd_sample(args: &[String]) -> Result<()> {
-    let (options, quiet) = parse_sample_args(args)?;
+    let (options, quiet) = parse_sample_args(args).map_err(SayukiError::into_usage)?;
     if options.dry_run {
         // Dry-run intentionally goes through the same planner used by execution.
         // That keeps CREST/ASE command rendering, copied helper paths, and

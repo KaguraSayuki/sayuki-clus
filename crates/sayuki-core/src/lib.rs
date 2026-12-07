@@ -19,6 +19,7 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods, clippy::disallowed_types))]
 
 pub mod coordinates;
+pub mod diagnose;
 pub mod error;
 pub mod evidence;
 pub mod frame_list;

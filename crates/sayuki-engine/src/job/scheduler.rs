@@ -25,7 +25,8 @@
 //! `.sayuki/jobs/<step>-<n>/`. Their shape follows the 0.4 scheduler scripts
 //! without using those modules, which M4 retires: ORCA asks Slurm for task slots
 //! because `%pal` starts `mpirun`, and PBS reads the array index from
-//! `PBS_ARRAY_INDEX`. PBS has not been tried on a real server yet.
+//! `PBS_ARRAY_INDEX`. PBS has not been tried on a real server yet; the tests run
+//! it against a fake PBS Pro (`fake_pbs` in tests/cli_job.rs).
 
 use super::executor::{EXIT_CODE_FILE, SCRIPT_FILE, STARTED_FILE};
 use super::site::SchedulerKind;

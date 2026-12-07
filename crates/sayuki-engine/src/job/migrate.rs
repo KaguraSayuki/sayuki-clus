@@ -906,7 +906,9 @@ pub fn plan(dir: &Path, site: &Site) -> Result<Migration> {
                         }
                     }
                     if let Some(args) = text(&sample.table, "crest", &["args", "extra_args"]) {
-                        dropped.push(format!("nor the CREST arguments `{args}`"));
+                        dropped.push(format!(
+                            "nor the CREST arguments `{args}`, which the sample step's options can carry if they are still wanted"
+                        ));
                     }
                     notes.push(format!(
                         "1.0 runs CREST with the job's level, charge, multiplicity, and solvent, and CREST's own sampling settings: {}.",

@@ -39,7 +39,7 @@ fn parse_inspect_args(args: &[String]) -> Result<(PathBuf, bool)> {
 }
 
 pub(crate) fn cmd_inspect(args: &[String]) -> Result<()> {
-    let (path, failed_only) = parse_inspect_args(args)?;
+    let (path, failed_only) = parse_inspect_args(args).map_err(SayukiError::into_usage)?;
     let summary = inspect_run(path)?;
     print!("{}", inspect_table(&summary, failed_only));
     Ok(())
@@ -73,7 +73,7 @@ fn parse_run_worker_args(args: &[String]) -> Result<PathBuf> {
 }
 
 pub(crate) fn cmd_run_worker(args: &[String]) -> Result<()> {
-    let frame_dir = parse_run_worker_args(args)?;
+    let frame_dir = parse_run_worker_args(args).map_err(SayukiError::into_usage)?;
     run_worker(frame_dir)?;
     Ok(())
 }
@@ -103,7 +103,7 @@ fn parse_run_pool_args(args: &[String]) -> Result<PathBuf> {
 }
 
 pub(crate) fn cmd_run_pool(args: &[String]) -> Result<()> {
-    let workdir = parse_run_pool_args(args)?;
+    let workdir = parse_run_pool_args(args).map_err(SayukiError::into_usage)?;
     run_pool(workdir)?;
     Ok(())
 }

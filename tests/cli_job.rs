@@ -30,10 +30,16 @@ fn quick_route_holds_a_broken_conformer_and_ranks_the_rest() {
         "{toml}"
     );
     assert!(toml.contains("preset = \"quick\""), "{toml}");
+    // A large molecule's CREST run needs -mquick to finish in its time limit.
+    fs::write(
+        job.join("job.toml"),
+        format!("{toml}\n[[step]]\nname = \"sample\"\noptions = \"-mquick\"\n"),
+    )
+    .unwrap();
 
     let check = stdout(&sayukiclus(&job, &home, &["check"]));
     assert!(
-        check.contains("ok    step sample (crest sample): method gfn2, keep wide"),
+        check.contains("ok    step sample (crest sample): method gfn2, options -mquick, keep wide"),
         "{check}"
     );
     assert!(check.contains("ok    CREST: found"), "{check}");
@@ -57,9 +63,11 @@ fn quick_route_holds_a_broken_conformer_and_ranks_the_rest() {
 
     let script = fs::read_to_string(job.join(".sayuki/sample/input/run.sh")).unwrap();
     assert!(
-        script.contains("input.xyz --gfn2 --chrg 0 --uhf 0 -T 1 > run.log 2>&1"),
+        script.contains("input.xyz --gfn2 --chrg 0 --uhf 0 -T 1 -mquick > run.log 2>&1"),
         "{script}"
     );
+    let methods = fs::read_to_string(job.join("results/methods.txt")).unwrap();
+    assert!(methods.contains("level gfn2, options -mquick"), "{methods}");
 
     let ensemble = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
     let ids = ensemble
@@ -904,6 +912,69 @@ echo "                             ****ORCA TERMINATED NORMALLY****"
     assert!(ensemble.contains("id=c001 E=-158.3000000000"), "{ensemble}");
 }
 
+// Calculations that fail for a reason outside the molecule: c002's ORCA cannot
+// find mpirun, with the lines of a real ORCA 6.1.1 log under Slurm (paths
+// replaced), and c003 is killed with SIGKILL, as a job's memory limit kills it,
+// so `run.sh` ends with status 137 and the log just stops. Both are failed with
+// what to change, not unconverged, so automatic advance leaves them alone.
+#[cfg(unix)]
+#[test]
+fn environment_failures_are_failed_with_what_to_change() {
+    let dir = temp_dir("job-environment-failures");
+    let home = dir.join("home");
+    let orca = dir.join("fake-orca");
+    write_program(
+        &orca,
+        r#"#!/bin/sh
+id=$(basename "$PWD")
+case "$id" in
+  c002)
+    echo "Atom  23H    basis set group =>   3"
+    echo "sh: 1: mpirun: not found"
+    echo ""
+    echo "ORCA finished by error termination in Startup"
+    echo "Calling Command: mpirun -np 4  /PATH/orca_startup_mpi orca-final-sp.int.tmp orca-final-sp"
+    exit 1 ;;
+  c003)
+    echo "               *                SCF ITERATIONS                  *"
+    kill -9 $$ ;;
+esac
+echo "               *                SCF CONVERGED AFTER  12 CYCLES     *"
+echo "FINAL SINGLE POINT ENERGY      -158.512345678"
+echo "                             ****ORCA TERMINATED NORMALLY****"
+"#,
+    );
+    write_site(&home, &[("orca", &orca)]);
+    let job = dir.join("frames");
+    fs::create_dir_all(&job).unwrap();
+    let ensemble = crest_ensemble();
+    let three = ensemble.lines().take(3 * 16).collect::<Vec<_>>().join("\n") + "\n";
+    fs::write(job.join("frames.xyz"), three).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        "schema = 1\n\n[molecule]\nstructure = \"frames.xyz\"\ncharge = 0\nmultiplicity = 1\n\n[route]\npreset = \"custom\"\nadvance = \"auto\"\nmax_held = 1.0\n\n[[step]]\nname = \"sp\"\nkind = \"sp\"\nprogram = \"orca\"\nmethod = \"HF-3c\"\nkeep = \"all\"\n\n[final]\nenergy = \"sp.E\"\n",
+    )
+    .unwrap();
+
+    let go = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(go.contains("sp (orca sp): 1 converged, 2 failed"), "{go}");
+    assert!(
+        go.contains("sp c002 failed      ORCA log: \"sh: 1: mpirun: not found\". ORCA runs in parallel through mpirun"),
+        "{go}"
+    );
+    assert!(go.contains("[programs.orca] in site.toml"), "{go}");
+    assert!(
+        go.contains("sp c003 failed      the program was killed (exit status 137)"),
+        "{go}"
+    );
+    // Automatic advance retries unconverged structures only.
+    assert!(!job.join(".sayuki/sp/c002.attempt1").exists());
+    assert!(!job.join(".sayuki/sp/c003.attempt1").exists());
+    let state = state(&job);
+    assert_eq!(state["steps"][0]["results"]["c002"]["state"], "failed");
+    assert_eq!(state["steps"][0]["results"]["c003"]["state"], "failed");
+}
+
 // A fake Slurm for the scheduler tests. `sbatch` queues a script and prints its job
 // ID as `--parsable` asks, `squeue` prints a queued job's state or Slurm's "Invalid
 // job id" for one that has left, and `scontrol` records what it was asked.
@@ -913,10 +984,16 @@ echo "                             ****ORCA TERMINATED NORMALLY****"
 // dependencies would. `sbatch --test-only` queues nothing and answers as Slurm
 // does, or, with a file `refuse-node-submit`, refuses inside a job as a site whose
 // compute nodes may not submit. `scontrol show config` prints a MailProg.
+//
+// With `pbs` set (`fake_pbs`) the same queue answers as PBS Pro does: `qsub` prints
+// `1001.pbs01`, or `1001[].pbs01` for an array, and takes `-W depend=afterany:ID`;
+// `qstat ID` prints its table with the state letter Q, or says the job has
+// finished; `qdel` forgets a job. `run` reads `#PBS -J` and sets PBS's variables.
 #[cfg(unix)]
 struct FakeSlurm {
     bin: PathBuf,
     queue: PathBuf,
+    pbs: bool,
 }
 
 #[cfg(unix)]
@@ -1006,7 +1083,94 @@ done
             "#!/bin/sh\nif [ \"$1 $2\" = \"show config\" ]; then\n  echo 'MailProg                = /usr/sbin/sendmail'\n  exit 0\nfi\necho \"$@\" >> '{queue_text}/scontrol'\n"
         ),
     );
-    FakeSlurm { bin, queue }
+    FakeSlurm {
+        bin,
+        queue,
+        pbs: false,
+    }
+}
+
+#[cfg(unix)]
+fn fake_pbs(dir: &Path) -> FakeSlurm {
+    let bin = dir.join("pbs-bin");
+    let queue = dir.join("pbs-queue");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&queue).unwrap();
+    let queue_text = queue.display();
+    write_program(
+        &bin.join("qsub"),
+        &format!(
+            r#"#!/bin/sh
+queue='{queue_text}'
+dependency=
+script=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -W) dependency=${{2#depend=}}; shift ;;
+    -*) ;;
+    *) script=$1 ;;
+  esac
+  shift
+done
+if [ -n "$dependency" ] && [ -e "$queue/refuse-dependency" ]; then
+  echo "qsub: Illegal attribute or resource value" >&2
+  exit 1
+fi
+id=$(( $(cat "$queue/last" 2>/dev/null || echo 1000) + 1 ))
+echo "$id" > "$queue/last"
+cp "$script" "$queue/$id.sh"
+pwd > "$queue/$id.cwd"
+echo "$dependency" > "$queue/$id.dependency"
+echo Q > "$queue/$id.state"
+if grep -q '^#PBS -J' "$script"; then echo "$id[].pbs01"; else echo "$id.pbs01"; fi
+"#
+        ),
+    );
+    write_program(
+        &bin.join("qstat"),
+        &format!(
+            r#"#!/bin/sh
+queue='{queue_text}'
+id=$1
+n=${{id%%[.[]*}}
+state=$(cat "$queue/$n.state" 2>/dev/null)
+if [ -z "$state" ]; then
+  echo "qstat: Unknown Job Id $id" >&2
+  exit 153
+fi
+if [ "$state" = F ]; then
+  echo "qstat: $id Job has finished, use -x or -H to obtain historical job information" >&2
+  exit 35
+fi
+echo "Job id            Name             User              Time Use S Queue"
+echo "----------------  ---------------- ----------------  -------- - -----"
+printf '%-17s %-16s %-17s %8s %s %s\n' "$id" butane user 0 "$state" workq
+"#
+        ),
+    );
+    write_program(
+        &bin.join("qdel"),
+        &format!(
+            r#"#!/bin/sh
+queue='{queue_text}'
+for id in "$@"; do
+  echo "$id" >> "$queue/qdel"
+  n=${{id%%[.[]*}}
+  state=$(cat "$queue/$n.state" 2>/dev/null)
+  if [ -z "$state" ] || [ "$state" = F ]; then
+    echo "qdel: Unknown Job Id $id" >&2
+    exit 153
+  fi
+  echo F > "$queue/$n.state"
+done
+"#
+        ),
+    );
+    FakeSlurm {
+        bin,
+        queue,
+        pbs: true,
+    }
 }
 
 #[cfg(unix)]
@@ -1039,7 +1203,7 @@ impl FakeSlurm {
             .filter_map(|entry| {
                 let name = entry.unwrap().file_name().into_string().unwrap();
                 let id = name.strip_suffix(".state")?.parse().ok()?;
-                (self.file(&name).trim() == "PENDING").then_some(id)
+                matches!(self.file(&name).trim(), "PENDING" | "Q").then_some(id)
             })
             .collect::<Vec<u32>>();
         ids.sort_unstable();
@@ -1053,8 +1217,16 @@ impl FakeSlurm {
         let text = fs::read_to_string(&script).unwrap();
         let tasks = text
             .lines()
-            .find_map(|line| line.strip_prefix("#SBATCH --array=1-"))
+            .find_map(|line| {
+                line.strip_prefix("#SBATCH --array=1-")
+                    .or_else(|| line.strip_prefix("#PBS -J 1-"))
+            })
             .map(|range| range.split('%').next().unwrap().parse::<usize>().unwrap());
+        let (job_variable, task_variable) = if self.pbs {
+            ("PBS_JOBID", "PBS_ARRAY_INDEX")
+        } else {
+            ("SLURM_JOB_ID", "SLURM_ARRAY_TASK_ID")
+        };
         let mut printed = String::new();
         for task in 1..=tasks.unwrap_or(1) {
             if skip.contains(&task) {
@@ -1067,15 +1239,16 @@ impl FakeSlurm {
                 .env("PATH", self.path())
                 .env("SAYUKICLUS_HOME", home)
                 .env_remove("SAYUKICLUS_SITE")
-                .env("SLURM_JOB_ID", id.to_string());
+                .env(job_variable, id.to_string());
             if tasks.is_some() {
-                command.env("SLURM_ARRAY_TASK_ID", task.to_string());
+                command.env(task_variable, task.to_string());
             }
             let output = command.output().unwrap();
             printed.push_str(&String::from_utf8_lossy(&output.stdout));
             printed.push_str(&String::from_utf8_lossy(&output.stderr));
         }
-        fs::write(self.queue.join(format!("{id}.state")), "DONE\n").unwrap();
+        let done = if self.pbs { "F\n" } else { "DONE\n" };
+        fs::write(self.queue.join(format!("{id}.state")), done).unwrap();
         printed
     }
 
@@ -1366,6 +1539,82 @@ fn stop_cancels_a_running_step_and_status_wraps_it_up() {
     );
     let again = stdout(&slurm.sayukiclus(&job, &home, &["stop"]));
     assert!(again.contains("Nothing is running in butane."), "{again}");
+}
+
+// The same route under PBS: `qsub` IDs carry the server name, an array's also
+// `[]`, the wrap-up waits with `-W depend=afterany:`, the array script reads
+// PBS_ARRAY_INDEX, and `stop` cancels with `qdel`. PBS itself has not run this; the
+// fake answers as PBS Pro's documentation and messages say.
+#[cfg(unix)]
+#[test]
+fn pbs_runs_each_step_as_an_array_and_a_wrap_up_job() {
+    let (home, job) = standard_job("job-pbs", |toml| toml);
+    let site = home.join("site.toml");
+    let text = fs::read_to_string(&site).unwrap();
+    fs::write(
+        &site,
+        format!("{text}\n[scheduler]\nkind = \"pbs\"\nqueue = \"workq\"\n"),
+    )
+    .unwrap();
+    let pbs = fake_pbs(job.parent().unwrap());
+
+    let check = stdout(&pbs.sayukiclus(&job, &home, &["check"]));
+    assert!(
+        check.contains("ok    scheduler: PBS, qsub found"),
+        "{check}"
+    );
+
+    let submitted = stdout(&pbs.sayukiclus(&job, &home, &["go"]));
+    assert!(
+        submitted.contains("Submitted step sample: 1 calculation as PBS job 1001.pbs01, and wrap-up job 1002.pbs01 after it."),
+        "{submitted}"
+    );
+    assert_eq!(pbs.file("1002.dependency"), "afterany:1001.pbs01\n");
+    let status = stdout(&pbs.sayukiclus(&job, &home, &["status"]));
+    assert!(
+        status.contains("PBS job 1001.pbs01 queued, 0 of 1 calculations finished"),
+        "{status}"
+    );
+
+    pbs.run(1001, &home, &[]);
+    let wrapped = pbs.run(1002, &home, &[]);
+    assert!(
+        wrapped.contains("sample (crest sample): 5 conformers: 4 converged, 1 suspicious; kept 4"),
+        "{wrapped}"
+    );
+
+    let dft = stdout(&pbs.sayukiclus(&job, &home, &["go"]));
+    assert!(
+        dft.contains("Submitted step dft: 4 calculations as PBS job 1003[].pbs01, and wrap-up job 1004.pbs01 after it."),
+        "{dft}"
+    );
+    let array = pbs.file("1003.sh");
+    assert!(
+        array.contains("#PBS -J 1-4\n") && array.contains("#PBS -q workq\n"),
+        "{array}"
+    );
+    assert_eq!(pbs.file("1004.dependency"), "afterany:1003[].pbs01\n");
+    let running = stdout(&pbs.sayukiclus(&job, &home, &["status"]));
+    assert!(running.contains("PBS job 1003[].pbs01 queued"), "{running}");
+
+    pbs.run(1003, &home, &[4]);
+    let wrapped = pbs.run(1004, &home, &[]);
+    assert!(
+        wrapped.contains("1 converged, 1 unconverged, 1 suspicious, 1 failed; kept 1"),
+        "{wrapped}"
+    );
+
+    // A retry runs as a new batch, and `stop` cancels it, wrap-up first.
+    stdout(&pbs.sayukiclus(&job, &home, &["retry", "c003"]));
+    let resubmitted = stdout(&pbs.sayukiclus(&job, &home, &["go"]));
+    assert!(resubmitted.contains("PBS job 1005"), "{resubmitted}");
+    let stopped = stdout(&pbs.sayukiclus(&job, &home, &["stop"]));
+    assert!(
+        stopped.contains("Asked PBS to cancel jobs 1006.pbs01 and 1005"),
+        "{stopped}"
+    );
+    let status = stdout(&pbs.sayukiclus(&job, &home, &["status"]));
+    assert!(status.contains("Wrapped up step dft here"), "{status}");
 }
 
 // A wrap-up job submitted before an upgrade runs `sayukiclus job wrapup`, which

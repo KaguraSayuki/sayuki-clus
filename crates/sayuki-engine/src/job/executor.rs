@@ -709,6 +709,7 @@ fn prepare_units(
                 title: &title,
             },
             command: &command,
+            options: &step.options,
         };
         let run = prepare(&calculation, &unit.workdir)
             .map_err(|error| SayukiError::new(format!("step {}: {error}", step.name)))?;
@@ -876,6 +877,10 @@ fn merge_batch(
         let mut verdict = evidence.verdict(step.program, step.task);
         if !unit.workdir.join(EXIT_CODE_FILE).exists() {
             verdict = unfinished(&log);
+        } else if verdict != Verdict::Converged && evidence.failure.is_none() {
+            if let Some(killed) = killed(&unit.workdir) {
+                verdict = killed;
+            }
         }
         if step.task == Task::Sample {
             forget_conformers(state, record, &unit.id);
@@ -920,6 +925,21 @@ fn unfinished(log: &str) -> Verdict {
     Verdict::Failed(
         "the calculation was stopped before it ended (time limit, cancel, or node failure); retry or drop it".to_string(),
     )
+}
+
+// A program killed by SIGKILL ends `run.sh` with status 137 (128 + 9), and its log
+// just stops, which alone reads as unconverged. On a cluster the usual sender is
+// the job's memory limit: Slurm and PBS kill the process that went over it and
+// leave the script running, so `exit_code` is still written. It is failed, so
+// automatic advance does not run it again with the same memory. A log that names
+// its own cause keeps that cause; a converged log is never touched.
+fn killed(workdir: &Path) -> Option<Verdict> {
+    let code = fs::read_to_string(workdir.join(EXIT_CODE_FILE)).ok()?;
+    (code.trim() == "137").then(|| {
+        Verdict::Failed(
+            "the program was killed (exit status 137), usually for using more memory than the job asked for; raise memory_gb for the step, then retry".to_string(),
+        )
+    })
 }
 
 // Sampling again replaces the conformers an earlier attempt produced, records and

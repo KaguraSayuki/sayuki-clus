@@ -38,6 +38,8 @@ pub struct Calculation<'a> {
     pub fill: Fill<'a>,
     /// The site's command for the program, without arguments.
     pub command: &'a str,
+    /// The step's `options`, checked by `spec::program_options`; CREST and xTB only.
+    pub options: &'a [String],
 }
 
 /// Writes the program's input into `workdir` and returns the shell command that
@@ -80,6 +82,11 @@ pub fn prepare(calculation: &Calculation<'_>, workdir: &Path) -> Result<String> 
             }
             if let Some(solvent) = fill.solvent {
                 command.push_str(&format!(" --alpb {}", solvent.crest));
+            }
+            // After the job's own words, so a person reading run.sh sees them last.
+            for word in calculation.options {
+                command.push(' ');
+                command.push_str(word);
             }
             command.push_str(&format!(" > {LOG_FILE} 2>&1"));
             Ok(command)

@@ -135,6 +135,25 @@ pub struct BondChange {
     pub labels: (String, String),
     pub before_angstrom: f64,
     pub after_angstrom: f64,
+    /// The distance at which the pair counts as bonded.
+    #[serde(default)]
+    pub cutoff_angstrom: f64,
+}
+
+/// How close to the cutoff both distances of a change must lie to be called a
+/// shift across it. A real break moves an atom well away: Pd–N 2.20 to 3.05 Å
+/// against a 2.73 Å cutoff, C–C 1.53 to 3.13 Å against 1.90 Å. The M3 run on a
+/// Cu(I) intermediate found Cu–C distances of 2.80 Å before and 2.67–2.70 Å after,
+/// within a tenth of an Å of the cutoff on both sides, which read like a new bond.
+/// The change still holds the structure, because the cutoff is the rule; the
+/// sentence only tells a person to look before dropping it.
+pub const NEAR_CUTOFF_ANGSTROM: f64 = 0.15;
+
+impl BondChange {
+    pub fn near_cutoff(&self) -> bool {
+        (self.before_angstrom - self.cutoff_angstrom).abs() <= NEAR_CUTOFF_ANGSTROM
+            && (self.after_angstrom - self.cutoff_angstrom).abs() <= NEAR_CUTOFF_ANGSTROM
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -161,8 +180,16 @@ impl TopologyChange {
     /// One line per change, for reasons and reports.
     pub fn describe(&self) -> Vec<String> {
         let bond = |kind: &str, change: &BondChange| {
+            let near = if change.near_cutoff() {
+                format!(
+                    "; both near the {:.2} A cutoff, so it may only have shifted",
+                    change.cutoff_angstrom
+                )
+            } else {
+                String::new()
+            };
             format!(
-                "bond {}-{} {kind} ({:.2} -> {:.2} A)",
+                "bond {}-{} {kind} ({:.2} -> {:.2} A{near})",
                 change.labels.0, change.labels.1, change.before_angstrom, change.after_angstrom
             )
         };
@@ -213,6 +240,7 @@ pub fn compare(reference: &[Atom], result: &[Atom], rules: &BondRules) -> Result
         labels: (label(reference, pair.0), label(reference, pair.1)),
         before_angstrom: distance(&reference[pair.0], &reference[pair.1]),
         after_angstrom: distance(&result[pair.0], &result[pair.1]),
+        cutoff_angstrom: rules.cutoff(&reference[pair.0].symbol, &reference[pair.1].symbol),
     };
     let broken = before.difference(&after).map(change).collect::<Vec<_>>();
     let formed = after.difference(&before).map(change).collect::<Vec<_>>();
@@ -289,6 +317,27 @@ mod tests {
         assert!(compare(&pd_n5(2.20), &pd_n5(2.45), &BondRules::default())
             .unwrap()
             .is_empty());
+    }
+
+    // A dative bond that moved a few hundredths of an Å across the cutoff is still
+    // a change, but the sentence says so; one that moved far is not called near.
+    #[test]
+    fn a_shift_across_the_cutoff_is_named_as_one() {
+        let rules = BondRules::default();
+        let cutoff = rules.cutoff("Pd", "N");
+        assert!((cutoff - 2.73).abs() < 0.01, "{cutoff}");
+        let change = compare(&pd_n5(cutoff - 0.05), &pd_n5(cutoff + 0.08), &rules).unwrap();
+        assert!(change.broken[0].near_cutoff());
+        assert_eq!(
+            change.describe()[0],
+            format!(
+                "bond Pd1-N6 broken ({:.2} -> {:.2} A; both near the {cutoff:.2} A cutoff, so it may only have shifted)",
+                cutoff - 0.05,
+                cutoff + 0.08
+            )
+        );
+        let far = compare(&pd_n5(2.20), &pd_n5(cutoff + 0.08), &rules).unwrap();
+        assert!(!far.broken[0].near_cutoff());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use crate::cli::commands::workflow::parse_workflow_args;
 use crate::cli::help::print_doctor_help;
 use crate::cli::parse::{config_path_arg, parse_value, WorkflowSource};
-use sayuki_core::Result;
+use sayuki_core::{Result, SayukiError};
 use sayuki_engine::doctor::{doctor_table, run_doctor, strict_result, DoctorOptions};
 use std::io::{self, Write};
 
@@ -73,7 +73,7 @@ pub(crate) fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
 // The command wrapper prints the environment and config report; `--strict` turns
 // a failed check into a failed command.
 pub(crate) fn cmd_doctor(args: &[String]) -> Result<()> {
-    let options = parse_doctor_args(args)?;
+    let options = parse_doctor_args(args).map_err(SayukiError::into_usage)?;
     let report = run_doctor(&options);
     print!("{}", doctor_table(&report));
     io::stdout().flush()?;

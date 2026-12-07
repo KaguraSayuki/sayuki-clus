@@ -100,10 +100,15 @@ pub fn check_job(job: &Job, steps: Range<usize>) -> CheckReport {
                 report.push(
                     CheckStatus::Ok,
                     format!(
-                        "step {} ({} {}): method {origin}, keep {}",
+                        "step {} ({} {}): method {origin}{}, keep {}",
                         step.name,
                         step.program.name(),
                         step.task.name(),
+                        if step.options.is_empty() {
+                            String::new()
+                        } else {
+                            format!(", options {}", step.options.join(" "))
+                        },
                         step.keep.name
                     ),
                 );

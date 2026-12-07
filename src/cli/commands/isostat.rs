@@ -301,7 +301,7 @@ pub(crate) fn cmd_isostat(args: &[String]) -> Result<()> {
         outputs,
         quiet,
         dry_run,
-    } = parse_isostat_args(args)?;
+    } = parse_isostat_args(args).map_err(SayukiError::into_usage)?;
     if dry_run {
         if !quiet {
             print_isostat_plan(

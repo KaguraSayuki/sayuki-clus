@@ -19,6 +19,7 @@
 //! marker differently, add its line here with a fixture, never a looser match.
 
 use crate::coordinates::atomic_number_symbol;
+use crate::diagnose::diagnose;
 use crate::thermo::{gaussian_electronic_energy, parse_gaussian_thermo_log, parse_orca_thermo_log};
 use crate::xyz::{parse_float, Atom, FLOAT_PATTERN};
 use crate::{Result, SayukiError};
@@ -128,6 +129,12 @@ pub struct Evidence {
     /// The program's own words when it stopped on an error, for the reason shown
     /// to a person. Convergence failures are recorded in the fields below instead.
     pub error: Option<String>,
+    /// A known cause from `diagnose`, with what to change, for a log without a
+    /// normal termination. It makes the calculation failed, not unconverged:
+    /// running the same input again in the same environment fails the same way,
+    /// so automatic advance must not retry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
     pub optimization: Optimization,
     /// The last SCF (or SCC, or coupled-cluster iteration) result in the log.
     pub scf_converged: Option<bool>,
@@ -179,18 +186,26 @@ impl StructureState {
 impl Evidence {
     /// Reads `log` as written by `program` for a step of kind `task`.
     pub fn read(program: Program, task: Task, log: &str) -> Result<Self> {
-        match program {
-            Program::Crest => Ok(crest_evidence(log)),
-            Program::Xtb => xtb_evidence(task, log),
-            Program::Gaussian => gaussian_evidence(log),
-            Program::Orca => orca_evidence(log),
+        let mut evidence = match program {
+            Program::Crest => crest_evidence(log),
+            Program::Xtb => xtb_evidence(task, log)?,
+            Program::Gaussian => gaussian_evidence(log)?,
+            Program::Orca => orca_evidence(log)?,
+        };
+        // A line `diagnose` matches can also appear in a run that went on and
+        // ended normally, so only a log without that ending is explained.
+        if !evidence.normal_termination {
+            evidence.failure = diagnose(program, log).map(|found| found.sentence(program));
         }
+        Ok(evidence)
     }
 
     /// Decides the outcome. Convergence failures come before other errors because
     /// they say what to do next: continue from the last geometry or change the SCF
-    /// settings, where an error needs its message read. Missing evidence is never a
-    /// pass: each requirement of the task must be shown by the log.
+    /// settings, where an error needs its message read. A known cause (`failure`)
+    /// comes before the program's bare error line because it says what to change.
+    /// Missing evidence is never a pass: each requirement of the task must be
+    /// shown by the log.
     pub fn verdict(&self, program: Program, task: Task) -> Verdict {
         let label = program.label();
         if self.optimization == Optimization::OutOfCycles {
@@ -203,6 +218,9 @@ impl Evidence {
             return Verdict::Unconverged(format!(
                 "{label} marked its final energy as not fully converged"
             ));
+        }
+        if let Some(failure) = &self.failure {
+            return Verdict::Failed(failure.clone());
         }
         if let Some(error) = &self.error {
             return Verdict::Failed(error.clone());

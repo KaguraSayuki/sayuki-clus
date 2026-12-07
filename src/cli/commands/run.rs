@@ -370,7 +370,7 @@ fn parse_run_args(args: &[String]) -> Result<(RunOptions, bool)> {
 }
 
 pub(crate) fn cmd_run(args: &[String]) -> Result<()> {
-    let (options, quiet) = parse_run_args(args)?;
+    let (options, quiet) = parse_run_args(args).map_err(SayukiError::into_usage)?;
     if options.dry_run {
         // Dry-run must use the real batch planner instead of a lighter preview.
         // That exposes frame selection, scheduler-array scripts, backend command
