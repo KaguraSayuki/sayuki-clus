@@ -278,6 +278,67 @@ fn standard_route_holds_saddle_points_and_unconverged_structures() {
         assert!(methods.contains(line), "{line}\n{methods}");
     }
 
+    // report.html (section 9.2) holds the same ranking and held structures as the
+    // files beside it, as data the page only draws, and loads nothing.
+    let page = fs::read_to_string(job.join("results/report.html")).unwrap();
+    assert!(page.contains("default-src 'none'"));
+    assert!(!page.contains("<script src") && !page.contains("https://"));
+    let report = report_data(&page);
+    assert_eq!(report["job"], "butane");
+    assert_eq!(report["formula"], "C4H10");
+    assert_eq!(report["energy_key"], "G");
+    assert_eq!(report["finished"], true);
+    assert_eq!(report["ensemble"][0]["id"], "c001");
+    assert_eq!(report["ensemble"][1]["id"], "c004");
+    assert_eq!(
+        report["ensemble"][0]["files"],
+        serde_json::json!([
+            "structures/01_c001_dG0.00.gjf",
+            "structures/01_c001_dG0.00.xyz",
+            "logs/01_c001_dft.log",
+            "logs/01_c001_sp.log"
+        ])
+    );
+    assert_eq!(
+        report["steps"][1]["outcome"],
+        "2 converged, 1 unconverged, 1 imaginary freq; kept 2"
+    );
+    let held = report["held"].as_array().unwrap();
+    // A conformer CREST broke is drawn with that bond, against the structure it
+    // was sampled from: atoms C3 and C4, 0-based 2 and 3.
+    let c005 = held.iter().find(|held| held["id"] == "c005").unwrap();
+    assert_eq!(c005["step"], "sample");
+    assert_eq!(c005["checks"], serde_json::json!(["bond change"]));
+    let picture = &report["structures"][c005["picture"].as_u64().unwrap() as usize];
+    assert_eq!(picture["broken"], serde_json::json!([2, 3]));
+    assert_eq!(picture["formed"], serde_json::json!([]));
+    let c002 = held.iter().find(|held| held["id"] == "c002").unwrap();
+    assert_eq!(c002["checks"], serde_json::json!(["imaginary freq"]));
+    assert!((c002["imaginary_cm"][0].as_f64().unwrap() + 303.73).abs() < 0.01);
+    assert_eq!(
+        c002["files"],
+        serde_json::json!(["held/c002_dft.log", "held/c002_dft_trj.xyz"])
+    );
+    let c003 = held.iter().find(|held| held["id"] == "c003").unwrap();
+    assert_eq!(c003["state"], "unconverged");
+    assert_eq!(c003["geometry"], "last");
+    // One picture for each final structure and each held one, all of 14 atoms.
+    let pictures = report["structures"].as_array().unwrap();
+    assert_eq!(pictures.len(), 5);
+    assert!(pictures
+        .iter()
+        .all(|picture| picture["xyz"].as_array().unwrap().len() == 42));
+    assert_eq!(report["symbols"].as_array().unwrap().len(), 14);
+    assert!(report["files"]
+        .as_array()
+        .unwrap()
+        .contains(&serde_json::json!("summary.csv")));
+    assert!(
+        report["next"].as_str().unwrap().contains("finished"),
+        "{}",
+        report["next"]
+    );
+
     // `job results` rebuilds the folder from the state alone.
     fs::remove_dir_all(job.join("results")).unwrap();
     let rebuilt = stdout(&sayukiclus(&job, &home, &["results"]));
@@ -1736,4 +1797,14 @@ fn site_probe_under_slurm_checks_dependencies_mail_and_submission() {
         again.contains("Slurm took no job that waits for another (sbatch said: sbatch: error: dependencies are not accepted here), so `sayukiclus status` or `go` will wrap each step up instead of a wrap-up job."),
         "{again}"
     );
+}
+
+// The data a results/report.html page embeds, as the page's script reads it.
+fn report_data(page: &str) -> serde_json::Value {
+    let start = page
+        .find("id=\"report-data\">")
+        .map(|at| at + "id=\"report-data\">".len())
+        .expect("report data block");
+    let end = start + page[start..].find("</script>").expect("end of report data");
+    serde_json::from_str(&page[start..end]).expect("report data is JSON")
 }

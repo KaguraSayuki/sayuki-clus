@@ -13,6 +13,9 @@
 //!   held/c023_dft_trj.xyz    its optimization path, where the program left one
 //!   logs/01_c017_dft.log     the outputs of the lowest few final structures
 //!   methods.txt              programs, methods, rules, and decisions by hand
+//!   report.html              one offline page of all the above: the route, the
+//!                            ranked table and its chart, a 3D view, and the held
+//!                            structures with their reasons and changed bonds
 //! ```
 //!
 //! The folder is generated from `.sayuki/state.json` and nothing else, so it can be
@@ -27,18 +30,26 @@
 //! the job's atom order, which VMD needs, and that is checked again on export.
 //!
 //! What this module must not do: decide anything. States, selections, and final
-//! energies come from the state as the wrap-up left them.
+//! energies come from the state as the wrap-up left them. `report.html` shows the
+//! same numbers as `summary.csv`; the page itself only draws them
+//! (`sayuki_web::job_report`).
 
 use super::executor::{load_state, step_method};
 use super::method::{gaussian_route, render, Fill, Method};
 use super::program::LOG_FILE;
-use super::report::{records, settled, step_line};
+use super::report::{
+    check_word, next_action, records, result_counts, settled, step_line, Activity,
+};
 use super::spec::{preset_name, Advance, KeepRules, Step, ThermoModel};
-use super::state::{JobLock, JobState, STATE_DIR};
+use super::state::{JobLock, JobState, StepRecord, STATE_DIR};
 use super::Job;
 use sayuki_core::evidence::{gaussian_geometries, Program, Task};
 use sayuki_core::xyz::{xyz_text, Atom, Frame};
 use sayuki_core::{Result, SayukiError};
+use sayuki_web::job_report::{
+    atoms_in, formula, job_report_html, symbols, JobReport, ReportDecision, ReportEntry,
+    ReportHeld, ReportStep, ReportStructure, COORDINATE_SCALE, MAX_EMBEDDED_ATOMS,
+};
 use std::fs;
 use std::path::Path;
 
@@ -47,6 +58,7 @@ pub const ENSEMBLE_FILE: &str = "ensemble.xyz";
 pub const SUMMARY_FILE: &str = "summary.csv";
 pub const METHODS_FILE: &str = "methods.txt";
 pub const HELD_FILE: &str = "held.xyz";
+pub const REPORT_FILE: &str = "report.html";
 const STAGING_DIR: &str = "results.new";
 const OLD_DIR: &str = "results.old";
 
@@ -85,6 +97,8 @@ pub fn write_results(job: &Job, state: &JobState) -> Result<Vec<String>> {
     write_held(job, state, &mut out)?;
     write_logs(job, state, &rows, &mut out)?;
     write_methods(job, state, &mut out)?;
+    // Last, so its links name every other file of the folder.
+    write_report(job, state, &rows, key, &mut out)?;
     swap_in(job, &staging)?;
     Ok(out
         .files
@@ -570,6 +584,10 @@ fn write_logs(job: &Job, state: &JobState, rows: &[Row], out: &mut Output<'_>) -
 // would give it: the structure, each step's program, method, and selection, the
 // final energy, what each step produced, and every decision made by hand.
 fn write_methods(job: &Job, state: &JobState, out: &mut Output<'_>) -> Result<()> {
+    out.write(METHODS_FILE, methods_text(job, state).as_bytes())
+}
+
+fn methods_text(job: &Job, state: &JobState) -> String {
     let spec = &job.spec;
     let mut lines = vec![
         format!(
@@ -596,10 +614,7 @@ fn write_methods(job: &Job, state: &JobState, out: &mut Output<'_>) -> Result<()
         format!(
             "Route: {}; advance: {}",
             preset_name(spec.preset),
-            match spec.advance {
-                Advance::Review => "review after every step",
-                Advance::Auto => "automatic",
-            }
+            advance_words(spec.advance)
         ),
         String::new(),
         "Steps".to_string(),
@@ -670,7 +685,245 @@ fn write_methods(job: &Job, state: &JobState, out: &mut Output<'_>) -> Result<()
         lines.extend(decided.into_iter().map(|line| line.trim().to_string()));
     }
     lines.push(String::new());
-    out.write(METHODS_FILE, lines.join("\n").as_bytes())
+    lines.join("\n")
+}
+
+fn advance_words(advance: Advance) -> &'static str {
+    match advance {
+        Advance::Review => "review after every step",
+        Advance::Auto => "automatic",
+    }
+}
+
+// `report.html`: the state arranged for one page. Every number is one this folder
+// already holds, ranked as `summary.csv` ranks it; this function only gathers
+// them, with each structure's files for links. The pictures are the geometries the
+// other files hold: an entry's latest geometry, a held structure's as `held.xyz`
+// has it, marked with the bonds it formed or broke against the geometry its step
+// started from. Pictures stop at `MAX_EMBEDDED_ATOMS`, entries by rank first, and
+// the page names how many went without.
+fn write_report(
+    job: &Job,
+    state: &JobState,
+    rows: &[Row],
+    key: &str,
+    out: &mut Output<'_>,
+) -> Result<()> {
+    let spec = &job.spec;
+    let rules = &spec.checks.bonds;
+    let first = job
+        .structures
+        .first()
+        .map(|frame| frame.atoms.as_slice())
+        .unwrap_or_default();
+    let mut pictures = Pictures::default();
+    let width = rank_width(rows.len());
+    let frequency_step = spec
+        .steps
+        .iter()
+        .rev()
+        .find(|step| has_frequencies(step.task));
+    let unit = |step: &Step, id: &str| {
+        state
+            .step(&step.name)
+            .and_then(|record| record.results.get(id))
+    };
+    let ensemble = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let prefixes = [
+                format!("structures/{:0width$}_{}_", index + 1, row.id),
+                format!("logs/{:0width$}_{}_", index + 1, row.id),
+            ];
+            ReportEntry {
+                rank: index + 1,
+                id: row.id.clone(),
+                relative_kcal: row.relative_kcal,
+                population: row.population,
+                energy_hartree: row.energy_hartree,
+                step_energies: spec
+                    .steps
+                    .iter()
+                    .map(|step| unit(step, &row.id).and_then(|unit| unit.energy_hartree))
+                    .collect(),
+                imaginary_cm: frequency_step
+                    .and_then(|step| unit(step, &row.id))
+                    .map(|unit| unit.imaginary_cm.clone())
+                    .unwrap_or_default(),
+                picture: state
+                    .latest_atoms(&row.id)
+                    .and_then(|atoms| pictures.add(atoms, rules, None)),
+                files: files_starting(&out.files, &prefixes),
+            }
+        })
+        .collect();
+    let mut held = Vec::new();
+    let mut decided = Vec::new();
+    for (index, record) in state.steps.iter().enumerate() {
+        for (id, unit) in records(record) {
+            if let Some((decision, reason)) = match (&unit.dropped, &unit.accepted) {
+                (Some(why), _) => Some(("dropped", why)),
+                (None, Some(why)) => Some(("accepted", why)),
+                (None, None) => None,
+            } {
+                decided.push(ReportDecision {
+                    step: record.name.clone(),
+                    id: id.clone(),
+                    decision: decision.to_string(),
+                    reason: reason.clone(),
+                });
+            }
+            if !unit.is_held() {
+                continue;
+            }
+            let before = state.atoms_before(index, id);
+            let (picture, geometry) = match &unit.atoms {
+                Some(atoms) => (
+                    pictures.add(atoms, rules, gate_reference(state, index, record, id)),
+                    "last",
+                ),
+                None => (
+                    before.and_then(|atoms| pictures.add(atoms, rules, None)),
+                    "step-input",
+                ),
+            };
+            let prefix = format!("held/{id}_{}", record.name);
+            held.push(ReportHeld {
+                id: id.clone(),
+                step: record.name.clone(),
+                state: unit.state.name().to_string(),
+                reasons: unit.reasons.clone(),
+                checks: unit
+                    .checks
+                    .iter()
+                    .map(|check| check_word(*check).to_string())
+                    .collect(),
+                imaginary_cm: unit.imaginary_cm.clone(),
+                geometry: geometry.to_string(),
+                picture,
+                files: files_starting(
+                    &out.files,
+                    &[format!("{prefix}.log"), format!("{prefix}_trj.xyz")],
+                ),
+            });
+        }
+    }
+    let steps = spec
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(index, step)| ReportStep {
+            name: step.name.clone(),
+            program: step.program.label().to_string(),
+            task: task_words(step.task).to_string(),
+            method: method_words(job, step),
+            keep: keep_words(&step.keep),
+            outcome: state.steps.get(index).map(|record| {
+                let mut outcome = format!(
+                    "{}; kept {}",
+                    result_counts(record, step.task),
+                    record.kept.len()
+                );
+                if record.running.is_some() {
+                    outcome.push_str("; a batch was running");
+                } else if !record.waiting.is_empty() {
+                    outcome.push_str(&format!("; {} wait for the pilot", record.waiting.len()));
+                }
+                outcome
+            }),
+        })
+        .collect();
+    let next = match state.steps.last() {
+        Some(record) if record.running.is_some() => format!(
+            "Step {} was running when this page was written; `sayukiclus status` shows how far it has got.",
+            record.name
+        ),
+        _ => next_action(job, state, &Activity::Idle),
+    };
+    let report = JobReport {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        job: job.name.clone(),
+        structure: spec.structure.clone(),
+        formula: formula(first),
+        charge: job.charge,
+        multiplicity: job.multiplicity,
+        solvent: spec.solvent.map(|solvent| solvent.name.to_string()),
+        route: preset_name(spec.preset).to_string(),
+        advance: advance_words(spec.advance).to_string(),
+        energy_key: key.to_string(),
+        steps_run: state.steps.len(),
+        finished: state.final_result.is_some(),
+        next,
+        steps,
+        ensemble,
+        energy_steps: spec.steps.iter().map(|step| step.name.clone()).collect(),
+        held,
+        decided,
+        methods: methods_text(job, state),
+        files: out.files.clone(),
+        symbols: symbols(first),
+        structures: pictures.structures,
+        structures_left_out: pictures.left_out,
+        coordinate_scale: COORDINATE_SCALE,
+    };
+    out.write(REPORT_FILE, job_report_html(&report).as_bytes())
+}
+
+// The geometry the gate compared a structure with: what the step started it
+// from, or, for a conformer a sampling step made, the structure it was sampled
+// from. A conformer's own record holds its sampled geometry, which would show no
+// change at all.
+fn gate_reference<'a>(
+    state: &'a JobState,
+    index: usize,
+    record: &StepRecord,
+    id: &str,
+) -> Option<&'a [Atom]> {
+    let parent = state
+        .structures
+        .get(id)
+        .and_then(|structure| structure.parent.as_deref())
+        .filter(|_| !record.units.contains_key(id));
+    state.atoms_before(index, parent.unwrap_or(id))
+}
+
+/// The pictures of one report, within `MAX_EMBEDDED_ATOMS`.
+#[derive(Default)]
+struct Pictures {
+    structures: Vec<ReportStructure>,
+    atoms: usize,
+    left_out: usize,
+}
+
+impl Pictures {
+    fn add(
+        &mut self,
+        atoms: &[Atom],
+        rules: &sayuki_core::topology::BondRules,
+        reference: Option<&[Atom]>,
+    ) -> Option<usize> {
+        if self.atoms + atoms.len() > MAX_EMBEDDED_ATOMS {
+            self.left_out += 1;
+            return None;
+        }
+        let picture = ReportStructure::new(atoms, rules, reference);
+        self.atoms += atoms_in(&picture);
+        self.structures.push(picture);
+        Some(self.structures.len() - 1)
+    }
+}
+
+fn files_starting(files: &[String], prefixes: &[String]) -> Vec<String> {
+    files
+        .iter()
+        .filter(|file| {
+            prefixes
+                .iter()
+                .any(|prefix| file.starts_with(prefix.as_str()))
+        })
+        .cloned()
+        .collect()
 }
 
 fn task_words(task: Task) -> &'static str {

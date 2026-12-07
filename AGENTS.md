@@ -196,6 +196,12 @@ Paths below are relative to the crate that owns them: `core/` stands for
   single-file report. Rust computes and the page displays: the template must not
   compare structures, perceive bonds, or fit anything, must build its DOM with
   `textContent`, and must not load anything from outside the file.
+- `web/job_report.rs` and `web/job_report_template.html`: a job's
+  `results/report.html`, under the same rules. The engine's `results.rs` gathers
+  the state's numbers into `JobReport`; this module adds only what a picture
+  needs, in Rust: centred coordinates, bonds from the job's bond rules, and the
+  bonds a held structure formed or broke against the geometry its step started
+  from (a sampled conformer's parent). Pictures stop at `MAX_EMBEDDED_ATOMS`.
 - `core/thermo.rs`: Gaussian and ORCA frequency-log parsing, RRHO/qRRHO,
   single-point combination, table import, and ensembles, on text and frames.
 - `core/evidence.rs`: what a CREST, xTB, Gaussian, or ORCA log says about
@@ -442,8 +448,10 @@ or compatibility intent.
   `vmd_frame`), `ensemble.xyz` with `id=` and `E=` or `G=` comments,
   `structures/NN_cXXX_dG0.00.gjf` and `.xyz` (`[results] structures`),
   `steps/N-name.xyz`, `held/` with each held calculation's log and optimization
-  path, `logs/` for the five lowest, and `methods.txt`. `sayukiclus results`
-  rebuilds it by hand. Every multi-frame file is checked for the job's atom order.
+  path, `logs/` for the five lowest, `methods.txt`, and `report.html`, one offline
+  page with the route, the ranked table and its ΔE/ΔG and population charts, a 3D
+  view, and the held structures with their reasons, changed bonds, and files.
+  `sayukiclus results` rebuilds it by hand. Every multi-frame file is checked for the job's atom order.
 - `sayukiclus status [jobs...]` prints each step, the held structures with their
   reasons, decisions made by hand, the queue, and the final ensemble, and wraps up
   a batch whose wrap-up job is gone. `go` and `status` with no argument take this

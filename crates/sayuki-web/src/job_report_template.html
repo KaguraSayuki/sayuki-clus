@@ -1,0 +1,799 @@
+<!doctype html>
+<!--
+  Template for results/report.html. crates/sayuki-web/src/job_report.rs replaces
+  the data slot with the job's report as JSON and returns one self-contained file.
+
+  Display only. Every rank, energy, population, reason, bond, and coordinate comes
+  from the embedded data, which the engine took from the job's state. This script
+  may rotate a view, page a table, and format numbers. It must not compare
+  structures, perceive bonds, or fit anything: a second answer here could
+  disagree with ensemble.xyz and summary.csv.
+
+  Reasons and file names are text from program output, so the DOM is built with
+  textContent only. The policy below blocks every connection; links to the other
+  files of results/ are plain navigation inside the downloaded folder.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>SayukiClus report</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #76746e;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --ring: rgba(11, 11, 11, 0.10);
+  --wash: rgba(11, 11, 11, 0.05);
+  --series: #2a78d6;
+  --accent: #eb6834;
+  --warn: #b4540f;
+  --atom-edge: rgba(11, 11, 11, 0.45);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --muted: #9b9a93;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --ring: rgba(255, 255, 255, 0.10);
+    --wash: rgba(255, 255, 255, 0.06);
+    --series: #3987e5;
+    --accent: #d95926;
+    --warn: #f0a15e;
+    --atom-edge: rgba(255, 255, 255, 0.35);
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1280px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 24px; font-weight: 600; margin: 0 0 4px; overflow-wrap: anywhere; }
+h2 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+h3 { font-size: 14px; font-weight: 600; margin: 12px 0 4px; }
+p { margin: 0 0 8px; }
+a { color: var(--series); }
+.sub { color: var(--ink-2); overflow-wrap: anywhere; }
+.note { color: var(--ink-2); font-size: 13px; }
+.next { font-weight: 600; margin-top: 12px; }
+.card {
+  background: var(--surface);
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--ring);
+  padding: 16px;
+  margin-top: 16px;
+  min-width: 0;
+}
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 16px; }
+.tile { background: var(--surface); border-radius: 8px; box-shadow: 0 0 0 1px var(--ring); padding: 12px; }
+.tile .label { color: var(--ink-2); font-size: 13px; }
+.tile .value { font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.chart { display: block; width: 100%; height: 180px; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 1040px) { .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.split > .card { margin-top: 0; }
+.stack { margin-top: 16px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th { text-align: right; font-weight: 600; color: var(--ink-2); font-size: 13px; padding: 4px 8px; border-bottom: 1px solid var(--axis); white-space: nowrap; }
+td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; vertical-align: top; }
+th.text, td.text { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+th.left, td.left { text-align: left; }
+th:first-child, td:first-child { text-align: left; }
+tr.selected td { background: var(--wash); }
+tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+td button.row {
+  all: unset; cursor: pointer; font-weight: 600; display: inline-block; padding: 2px 4px; border-radius: 4px;
+}
+td button.row:hover { background: var(--wash); }
+button.row:focus-visible, button.plain:focus-visible, input:focus-visible, canvas:focus-visible {
+  outline: 2px solid var(--series); outline-offset: 2px;
+}
+button.plain {
+  font: inherit; color: var(--ink); background: var(--surface); border: 0; border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--axis); padding: 4px 10px; cursor: pointer;
+}
+button.plain:hover:not(:disabled) { background: var(--wash); }
+button.plain:disabled { color: var(--muted); cursor: default; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
+.bar label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.pager { color: var(--ink-2); }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--ink-2); font-size: 13px; margin: 4px 0; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 18px; height: 3px; display: inline-block; }
+.swatch.dashed { background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 7px); }
+.state { color: var(--warn); font-weight: 600; }
+#view3d { display: block; width: 100%; height: 420px; background: var(--surface); border-radius: 6px; box-shadow: 0 0 0 1px var(--grid); touch-action: none; cursor: grab; }
+#view3d:active { cursor: grabbing; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; margin: 0; }
+ul.files { columns: 2 260px; margin: 0; padding-left: 18px; }
+ul.plain { margin: 0; padding-left: 18px; }
+footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title"></h1>
+    <p class="sub" id="subtitle"></p>
+    <div class="tiles" id="tiles"></div>
+    <p class="next" id="next"></p>
+  </header>
+
+  <section class="card" aria-labelledby="steps-title">
+    <h2 id="steps-title">Route</h2>
+    <div class="scroll"><table id="steps"></table></div>
+  </section>
+
+  <section class="card" aria-labelledby="chart-title" id="chart-card">
+    <h2 id="chart-title"></h2>
+    <p class="note" id="chart-note"></p>
+    <h3 id="energy-chart-title"></h3>
+    <canvas class="chart" id="energy-chart" role="img" aria-label="Relative energy of each structure by rank. The table below lists the same values."></canvas>
+    <h3 id="population-chart-title">Boltzmann population by rank</h3>
+    <canvas class="chart" id="population-chart" role="img" aria-label="Population of each structure by rank. The table below lists the same values."></canvas>
+  </section>
+
+  <div class="split stack">
+    <section class="card" aria-labelledby="ensemble-title">
+      <h2 id="ensemble-title"></h2>
+      <p class="note" id="ensemble-note"></p>
+      <div class="scroll"><table id="ensemble"></table></div>
+      <div class="bar pager" id="ensemble-pager"></div>
+    </section>
+
+    <section class="card" aria-labelledby="view-title" id="view-card">
+      <h2 id="view-title">Structure</h2>
+      <p class="note" id="view-note"></p>
+      <canvas id="view3d" tabindex="0" role="img" aria-label="3D view of the selected structure. Drag or use arrow keys to rotate, scroll or use plus and minus to zoom."></canvas>
+      <div class="legend" id="view-legend" hidden>
+        <span><i class="swatch" style="background:var(--accent)"></i>bond formed in this step</span>
+        <span><i class="swatch dashed"></i>bond broken in this step</span>
+      </div>
+      <div class="bar">
+        <button class="plain" id="reset" type="button">Reset view</button>
+        <button class="plain" id="zoom-out" type="button" aria-label="Zoom out">&minus;</button>
+        <button class="plain" id="zoom-in" type="button" aria-label="Zoom in">+</button>
+        <label><input type="checkbox" id="hide-h"> Hide hydrogens</label>
+        <label><input type="checkbox" id="labels"> Atom numbers</label>
+      </div>
+      <ul class="plain" id="view-files"></ul>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="held-title" id="held-card">
+    <h2 id="held-title">Held structures</h2>
+    <p class="note">The gate stopped these: none of them went on to the next step. Each can be retried, accepted with a reason (suspicious ones only), or dropped: <code>sayukiclus retry</code>, <code>accept</code>, <code>drop</code>, or the menu.</p>
+    <div class="scroll"><table id="held"></table></div>
+    <div class="bar pager" id="held-pager"></div>
+  </section>
+
+  <section class="card" aria-labelledby="decided-title" id="decided-card">
+    <h2 id="decided-title">Decided by hand</h2>
+    <div class="scroll"><table id="decided"></table></div>
+  </section>
+
+  <section class="card" aria-labelledby="methods-title">
+    <h2 id="methods-title">Methods</h2>
+    <p class="note">The text of methods.txt: each step's program, method, and selection, for a methods section.</p>
+    <pre id="methods"></pre>
+  </section>
+
+  <section class="card" aria-labelledby="files-title">
+    <h2 id="files-title">Files in results/</h2>
+    <p class="note">summary.csv opens in Excel, ensemble.xyz in VMD (vmd_frame in summary.csv counts its frames from 0), and structures/ in GaussView.</p>
+    <ul class="files" id="files"></ul>
+  </section>
+
+  <footer id="footer"></footer>
+  <noscript><p>This report draws its tables and pictures with JavaScript, which is turned off. Its data is stored as JSON in this file; summary.csv beside it holds the same table.</p></noscript>
+</main>
+
+<script type="application/json" id="report-data">__JOB_REPORT_DATA__</script>
+<script>
+(function () {
+  'use strict';
+
+  var DATA = JSON.parse(document.getElementById('report-data').textContent);
+  var KEY = DATA.energy_key;
+  // Limits for what is drawn, not for what is reported: tables page through all.
+  var PAGE = 25;
+  var CHART_LIMIT = 200;
+
+  var ELEMENT_COLOURS = {
+    H: '#e6e4dc', B: '#f0b4b4', C: '#70747c', N: '#3f62e0', O: '#e5484d', F: '#7fcf4e', Na: '#a56cd6',
+    Mg: '#6fbf3a', Al: '#b3a6a6', Si: '#d9b48f', P: '#ef8a2b', S: '#dfbb2c', Cl: '#3cb878', K: '#8b5fc9',
+    Ca: '#57b84a', Ti: '#9aa0a8', Fe: '#d7702e', Co: '#d98ca0', Ni: '#57b86a', Cu: '#c9823f', Zn: '#7d80b0',
+    Br: '#a33a2a', Ru: '#3a8f8f', Rh: '#2f7f9a', Pd: '#5f8fa8', Ag: '#b0b0b8', I: '#8a2f9e', Pt: '#a8a8b8', Au: '#d4af37',
+    Ir: '#3d6fa0', Mn: '#9c6ad0', Cr: '#8a99c7', Sn: '#7f8f8f', Se: '#d68a1e', Li: '#c98ff0', Os: '#3f7f8f'
+  };
+  var DEFAULT_ROTATION = [0.866, 0, 0.5, 0.171, 0.94, -0.296, -0.47, 0.342, 0.814];
+
+  var state = {
+    ensemblePage: 0,
+    heldPage: 0,
+    selected: null,
+    selectedRank: null,
+    rotation: DEFAULT_ROTATION.slice(),
+    zoom: 1,
+    hideH: false,
+    labels: false
+  };
+  var picture = null;
+  var drawQueued = false;
+
+  function byId(id) { return document.getElementById(id); }
+  function el(tag, text, className) {
+    var node = document.createElement(tag);
+    if (text !== undefined && text !== null) { node.textContent = String(text); }
+    if (className) { node.className = className; }
+    return node;
+  }
+  function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
+  function token(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function fixed(value, digits) { return value === null || value === undefined ? '–' : Number(value).toFixed(digits); }
+  function percent(value) { return value === null || value === undefined ? '–' : (value * 100).toFixed(1) + '%'; }
+  function plural(count, word) { return count + ' ' + word + (count === 1 ? '' : 's'); }
+  function lowestImaginary(modes) {
+    if (!modes || modes.length === 0) { return ''; }
+    return modes.length + ' (' + Number(modes[0]).toFixed(1) + ' cm⁻¹' + (modes.length > 1 ? ', …' : '') + ')';
+  }
+  function link(path) {
+    var a = el('a', path);
+    a.href = path.split('/').map(encodeURIComponent).join('/');
+    return a;
+  }
+
+  function renderHeader() {
+    document.title = DATA.job + ' · SayukiClus report';
+    byId('title').textContent = DATA.job;
+    var molecule = [DATA.structure + ' (' + DATA.formula + ')', 'charge ' + DATA.charge, 'multiplicity ' + DATA.multiplicity,
+      DATA.solvent ? DATA.solvent + ', implicit' : 'gas phase'];
+    byId('subtitle').textContent = molecule.join(' · ') + ' · route ' + DATA.route + ', ' + DATA.advance;
+    var tiles = [
+      ['Steps run', DATA.steps_run + ' of ' + DATA.steps.length],
+      [DATA.finished ? 'Final structures' : 'Kept so far', String(DATA.ensemble.length)],
+      ['Held', String(DATA.held.length)],
+      ['Decided by hand', String(DATA.decided.length)]
+    ];
+    var box = byId('tiles');
+    tiles.forEach(function (tile) {
+      var node = el('div', null, 'tile');
+      node.appendChild(el('div', tile[0], 'label'));
+      node.appendChild(el('div', tile[1], 'value'));
+      box.appendChild(node);
+    });
+    byId('next').textContent = DATA.next;
+  }
+
+  function renderSteps() {
+    var table = byId('steps');
+    var head = el('tr');
+    ['#', 'Step', 'Program', 'Method', 'Keep', 'Outcome'].forEach(function (title, index) {
+      head.appendChild(el('th', title, index === 1 ? 'left' : index > 1 ? 'text' : ''));
+    });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    DATA.steps.forEach(function (step, index) {
+      var row = el('tr');
+      row.appendChild(el('td', index + 1));
+      row.appendChild(el('td', step.name, 'left'));
+      row.appendChild(el('td', step.program + ', ' + step.task, 'text'));
+      row.appendChild(el('td', step.method, 'text'));
+      row.appendChild(el('td', step.keep, 'text'));
+      row.appendChild(el('td', step.outcome === null ? 'not run yet' : step.outcome, 'text'));
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+  }
+
+  // ---- Charts: bars by rank, values as the table gives them.
+
+  // `unit` is the axis when every value is zero; `format` gets the tick step too,
+  // to choose its decimals.
+  function drawBars(canvas, values, format, colour, unit) {
+    var width = canvas.clientWidth || 600;
+    var height = canvas.clientHeight || 180;
+    var ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    var ctx = canvas.getContext('2d');
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    var left = 56, right = 8, top = 8, bottom = 22;
+    var plotWidth = width - left - right;
+    var plotHeight = height - top - bottom;
+    var largest = 0;
+    values.forEach(function (value) { if (value !== null && value > largest) { largest = value; } });
+    // Round ticks: a step of 1, 2, or 5 times a power of ten, four or five of them.
+    var raw = (largest > 0 ? largest : unit) / 4;
+    var power = Math.pow(10, Math.floor(Math.log10(raw)));
+    var tickStep = [1, 2, 5, 10].map(function (factor) { return factor * power; })
+      .find(function (candidate) { return candidate >= raw; });
+    var ticks = Math.max(1, Math.ceil((largest > 0 ? largest : unit) / tickStep - 1e-9));
+    var maximum = tickStep * ticks;
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillStyle = token('--ink-2');
+    ctx.strokeStyle = token('--grid');
+    ctx.lineWidth = 1;
+    for (var tick = 0; tick <= ticks; tick += 1) {
+      var y = top + plotHeight - plotHeight * tick / ticks;
+      ctx.beginPath();
+      ctx.moveTo(left, Math.round(y) + 0.5);
+      ctx.lineTo(width - right, Math.round(y) + 0.5);
+      ctx.stroke();
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(format(tickStep * tick, tickStep), left - 6, y);
+    }
+    var slot = plotWidth / Math.max(values.length, 1);
+    var barWidth = Math.max(1, Math.min(28, slot * 0.7));
+    // The selected structure's bar takes the accent colour, as its row does.
+    var accent = token('--accent');
+    values.forEach(function (value, index) {
+      if (value === null) { return; }
+      var barHeight = plotHeight * value / maximum;
+      var x = left + slot * index + (slot - barWidth) / 2;
+      ctx.fillStyle = index === state.selectedRank ? accent : colour;
+      ctx.fillRect(x, top + plotHeight - barHeight, barWidth, Math.max(barHeight, value > 0 ? 1 : 0));
+    });
+    ctx.fillStyle = token('--ink-2');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    var every = Math.max(1, Math.ceil(values.length / 12));
+    for (var index = 0; index < values.length; index += every) {
+      ctx.fillText(String(index + 1), left + slot * index + slot / 2, top + plotHeight + 4);
+    }
+  }
+
+  function renderCharts() {
+    var entries = DATA.ensemble.slice(0, CHART_LIMIT);
+    var energies = entries.map(function (entry) { return entry.relative_kcal; });
+    if (!DATA.finished || entries.length === 0) {
+      byId('chart-card').hidden = true;
+      return;
+    }
+    byId('chart-title').textContent = 'Final ensemble: Δ' + KEY + ' and population';
+    byId('energy-chart-title').textContent = 'Δ' + KEY + ' by rank, kcal/mol';
+    byId('chart-note').textContent = entries.length < DATA.ensemble.length
+      ? 'The charts show the lowest ' + entries.length + ' of ' + DATA.ensemble.length + ' structures; the table lists all.'
+      : 'Rank 1 is the lowest. The table below lists the same values.';
+    drawBars(byId('energy-chart'), energies, function (value, tickStep) {
+      return value.toFixed(tickStep >= 1 ? 0 : tickStep >= 0.1 ? 1 : 2);
+    }, token('--series'), 1);
+    drawBars(byId('population-chart'), entries.map(function (entry) { return entry.population; }),
+      function (value, tickStep) { return (value * 100).toFixed(tickStep >= 0.01 ? 0 : 1) + '%'; }, token('--series'), 1);
+  }
+
+  // ---- Tables.
+
+  function pager(box, page, pages, label, go) {
+    clear(box);
+    if (pages <= 1) { return; }
+    var previous = el('button', 'Previous', 'plain');
+    previous.type = 'button';
+    previous.disabled = page === 0;
+    previous.addEventListener('click', function () { go(page - 1); });
+    box.appendChild(previous);
+    box.appendChild(el('span', label));
+    var next = el('button', 'Next', 'plain');
+    next.type = 'button';
+    next.disabled = page >= pages - 1;
+    next.addEventListener('click', function () { go(page + 1); });
+    box.appendChild(next);
+  }
+
+  function selectButton(label, kind, index, description) {
+    var button = el('button', label, 'row');
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Show ' + description + ' in 3D');
+    button.addEventListener('click', function () { select(kind, index); });
+    return button;
+  }
+
+  function renderEnsemble() {
+    byId('ensemble-title').textContent = DATA.finished ? 'Final ensemble' : 'Kept so far';
+    byId('ensemble-note').textContent = DATA.finished
+      ? 'Lowest first, as in ensemble.xyz and summary.csv. Select an ID to see it in 3D.'
+      : 'What the latest step kept, lowest first; Δ' + KEY + ' and populations follow the last step. Select an ID to see it in 3D.';
+    var table = byId('ensemble');
+    clear(table);
+    var titles = ['Rank', 'ID', 'Δ' + KEY + ' (kcal/mol)', 'Population', KEY + ' (Hartree)'];
+    DATA.energy_steps.forEach(function (name) { titles.push(name + ' E (Hartree)'); });
+    titles.push('Imaginary');
+    var head = el('tr');
+    titles.forEach(function (title, index) { head.appendChild(el('th', title, index === 1 ? 'left' : '')); });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    var start = state.ensemblePage * PAGE;
+    var end = Math.min(start + PAGE, DATA.ensemble.length);
+    for (var index = start; index < end; index += 1) {
+      var entry = DATA.ensemble[index];
+      var row = el('tr', null, state.selected && state.selected.kind === 'entry' && state.selected.index === index ? 'selected' : '');
+      row.appendChild(el('td', entry.rank));
+      var id = el('td', null, 'left');
+      if (entry.picture !== null) {
+        id.appendChild(selectButton(entry.id, 'entry', index, entry.id));
+      } else {
+        id.textContent = entry.id;
+      }
+      row.appendChild(id);
+      row.appendChild(el('td', fixed(entry.relative_kcal, 2)));
+      row.appendChild(el('td', percent(entry.population)));
+      row.appendChild(el('td', fixed(entry.energy_hartree, 8)));
+      entry.step_energies.forEach(function (value) { row.appendChild(el('td', fixed(value, 8))); });
+      row.appendChild(el('td', entry.imaginary_cm.length === 0 ? '0' : lowestImaginary(entry.imaginary_cm)));
+      body.appendChild(row);
+    }
+    if (DATA.ensemble.length === 0) {
+      var empty = el('tr');
+      var cell = el('td', DATA.steps_run === 0 ? 'Nothing has run yet.' : 'No structure has passed yet.', 'text');
+      cell.colSpan = titles.length;
+      empty.appendChild(cell);
+      body.appendChild(empty);
+    }
+    table.appendChild(body);
+    pager(byId('ensemble-pager'), state.ensemblePage, Math.ceil(DATA.ensemble.length / PAGE),
+      (start + 1) + '–' + end + ' of ' + DATA.ensemble.length, function (page) {
+        state.ensemblePage = page;
+        renderEnsemble();
+      });
+  }
+
+  function renderHeld() {
+    if (DATA.held.length === 0) {
+      byId('held-card').hidden = true;
+      return;
+    }
+    var table = byId('held');
+    clear(table);
+    var head = el('tr');
+    ['ID', 'Step', 'State', 'Why', 'Imaginary', 'Files'].forEach(function (title, index) {
+      head.appendChild(el('th', title, index === 3 || index === 5 ? 'text' : index < 3 ? 'left' : ''));
+    });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    var start = state.heldPage * PAGE;
+    var end = Math.min(start + PAGE, DATA.held.length);
+    for (var index = start; index < end; index += 1) {
+      var held = DATA.held[index];
+      var row = el('tr', null, state.selected && state.selected.kind === 'held' && state.selected.index === index ? 'selected' : '');
+      var id = el('td');
+      if (held.picture !== null) {
+        id.appendChild(selectButton(held.id, 'held', index, held.id + ' of step ' + held.step));
+      } else {
+        id.textContent = held.id;
+      }
+      row.appendChild(id);
+      row.appendChild(el('td', held.step, 'left'));
+      row.appendChild(el('td', held.state, 'state left'));
+      var why = el('td', null, 'text');
+      held.reasons.forEach(function (reason, position) {
+        if (position > 0) { why.appendChild(el('br')); }
+        why.appendChild(document.createTextNode(reason));
+      });
+      row.appendChild(why);
+      row.appendChild(el('td', lowestImaginary(held.imaginary_cm)));
+      var files = el('td', null, 'text');
+      held.files.forEach(function (file, position) {
+        if (position > 0) { files.appendChild(el('br')); }
+        files.appendChild(link(file));
+      });
+      row.appendChild(files);
+      body.appendChild(row);
+    }
+    table.appendChild(body);
+    pager(byId('held-pager'), state.heldPage, Math.ceil(DATA.held.length / PAGE),
+      (start + 1) + '–' + end + ' of ' + DATA.held.length, function (page) {
+        state.heldPage = page;
+        renderHeld();
+      });
+  }
+
+  function renderDecided() {
+    if (DATA.decided.length === 0) {
+      byId('decided-card').hidden = true;
+      return;
+    }
+    var table = byId('decided');
+    var head = el('tr');
+    ['Step', 'ID', 'Decision', 'Reason'].forEach(function (title, index) {
+      head.appendChild(el('th', title, index === 3 ? 'text' : 'left'));
+    });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    DATA.decided.forEach(function (decision) {
+      var row = el('tr');
+      row.appendChild(el('td', decision.step, 'left'));
+      row.appendChild(el('td', decision.id, 'left'));
+      row.appendChild(el('td', decision.decision, 'left'));
+      row.appendChild(el('td', decision.reason, 'text'));
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+  }
+
+  function renderFiles() {
+    byId('methods').textContent = DATA.methods;
+    var list = byId('files');
+    DATA.files.forEach(function (file) {
+      var item = el('li');
+      item.appendChild(link(file));
+      list.appendChild(item);
+    });
+    byId('footer').textContent = 'Written by SayukiClus ' + DATA.version + ' from the job\'s state. It is rebuilt after every step and every retry, accept, or drop; `sayukiclus results` rebuilds it by hand.';
+  }
+
+  // ---- 3D: one structure at a time, rotated and projected here, nothing else.
+
+  var view = byId('view3d');
+
+  function decode(values) {
+    var out = new Float64Array(values.length);
+    for (var i = 0; i < values.length; i += 1) { out[i] = values[i] / DATA.coordinate_scale; }
+    return out;
+  }
+
+  function select(kind, index) {
+    var item = kind === 'entry' ? DATA.ensemble[index] : DATA.held[index];
+    state.selected = { kind: kind, index: index };
+    state.selectedRank = kind === 'entry' ? index : null;
+    var source = DATA.structures[item.picture];
+    picture = {
+      xyz: decode(source.xyz),
+      bonds: source.bonds,
+      formed: source.formed,
+      broken: source.broken
+    };
+    var note;
+    if (kind === 'entry') {
+      note = item.id + ', rank ' + item.rank + (item.relative_kcal === null ? '' : ', Δ' + KEY + ' ' + fixed(item.relative_kcal, 2) + ' kcal/mol')
+        + (item.population === null ? '' : ', population ' + percent(item.population)) + '.';
+    } else {
+      note = item.id + ', held in step ' + item.step + ' (' + item.state + '), '
+        + (item.geometry === 'last' ? 'at the last geometry the step left' : 'at the geometry the step started from, since it left none') + '.';
+    }
+    byId('view-note').textContent = note;
+    byId('view-legend').hidden = picture.formed.length === 0 && picture.broken.length === 0;
+    var files = byId('view-files');
+    clear(files);
+    item.files.forEach(function (file) {
+      var entry = el('li');
+      entry.appendChild(link(file));
+      files.appendChild(entry);
+    });
+    renderEnsemble();
+    renderHeld();
+    renderCharts();
+    queueDraw();
+    if (kind === 'held') { byId('view-card').scrollIntoView({ block: 'nearest' }); }
+  }
+
+  function multiply(a, b) {
+    var out = new Array(9);
+    for (var row = 0; row < 3; row += 1) {
+      for (var column = 0; column < 3; column += 1) {
+        out[row * 3 + column] = a[row * 3] * b[column] + a[row * 3 + 1] * b[column + 3] + a[row * 3 + 2] * b[column + 6];
+      }
+    }
+    return out;
+  }
+
+  function spin(dx, dy) {
+    var cy = Math.cos(dx), sy = Math.sin(dx), cx = Math.cos(dy), sx = Math.sin(dy);
+    var aroundY = [cy, 0, sy, 0, 1, 0, -sy, 0, cy];
+    var aroundX = [1, 0, 0, 0, cx, -sx, 0, sx, cx];
+    state.rotation = multiply(multiply(aroundX, aroundY), state.rotation);
+    queueDraw();
+  }
+
+  function zoomBy(factor) {
+    state.zoom = Math.max(0.3, Math.min(8, state.zoom * factor));
+    queueDraw();
+  }
+
+  function queueDraw() {
+    if (drawQueued) { return; }
+    drawQueued = true;
+    window.requestAnimationFrame(function () {
+      drawQueued = false;
+      draw();
+    });
+  }
+
+  function draw() {
+    var width = view.clientWidth || 400;
+    var height = view.clientHeight || 400;
+    var ratio = window.devicePixelRatio || 1;
+    if (view.width !== Math.round(width * ratio) || view.height !== Math.round(height * ratio)) {
+      view.width = Math.round(width * ratio);
+      view.height = Math.round(height * ratio);
+    }
+    var ctx = view.getContext('2d');
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    if (!picture) {
+      ctx.fillStyle = token('--muted');
+      ctx.textAlign = 'center';
+      ctx.font = '14px system-ui, sans-serif';
+      ctx.fillText('Select an ID to see its structure.', width / 2, height / 2);
+      return;
+    }
+    var symbols = DATA.symbols;
+    var xyz = picture.xyz;
+    var furthest = 1;
+    for (var k = 0; k < xyz.length; k += 3) {
+      furthest = Math.max(furthest, Math.sqrt(xyz[k] * xyz[k] + xyz[k + 1] * xyz[k + 1] + xyz[k + 2] * xyz[k + 2]));
+    }
+    var r = state.rotation;
+    var scale = (Math.min(width, height) / 2 - 8) / (furthest + 0.6) * state.zoom;
+    var cx = width / 2;
+    var cy = height / 2;
+    var p = new Float64Array(xyz.length);
+    for (var i = 0; i < xyz.length; i += 3) {
+      var x = xyz[i], y = xyz[i + 1], z = xyz[i + 2];
+      p[i] = cx + scale * (r[0] * x + r[1] * y + r[2] * z);
+      p[i + 1] = cy - scale * (r[3] * x + r[4] * y + r[5] * z);
+      p[i + 2] = r[6] * x + r[7] * y + r[8] * z;
+    }
+    function hidden(atom) { return state.hideH && symbols[atom] === 'H'; }
+
+    // Painter's algorithm over atoms and half bonds, far to near, so each half of
+    // a bond takes its atom's colour. Changed bonds are drawn on top.
+    var items = [];
+    var count = symbols.length;
+    var index;
+    for (index = 0; index < count; index += 1) {
+      if (!hidden(index)) { items.push({ z: p[index * 3 + 2], atom: index }); }
+    }
+    var bonds = picture.bonds;
+    for (index = 0; index < bonds.length; index += 2) {
+      var a = bonds[index], b = bonds[index + 1];
+      if (hidden(a) || hidden(b)) { continue; }
+      var midX = (p[a * 3] + p[b * 3]) / 2;
+      var midY = (p[a * 3 + 1] + p[b * 3 + 1]) / 2;
+      items.push({ z: p[a * 3 + 2] - 0.01, bond: a, x: midX, y: midY });
+      items.push({ z: p[b * 3 + 2] - 0.01, bond: b, x: midX, y: midY });
+    }
+    items.sort(function (left, right) { return left.z - right.z; });
+    var depthSpan = 1;
+    items.forEach(function (item) { depthSpan = Math.max(depthSpan, Math.abs(item.z)); });
+    var edge = token('--atom-edge');
+    var bondWidth = Math.max(2, Math.min(7, 0.16 * scale));
+    ctx.lineCap = 'round';
+    items.forEach(function (item) {
+      ctx.globalAlpha = 0.72 + 0.28 * (item.z / depthSpan + 1) / 2;
+      if (item.atom !== undefined) {
+        var atom = item.atom;
+        var radius = Math.max(2.5, (symbols[atom] === 'H' ? 0.2 : 0.34) * scale);
+        ctx.beginPath();
+        ctx.arc(p[atom * 3], p[atom * 3 + 1], radius, 0, Math.PI * 2);
+        ctx.fillStyle = ELEMENT_COLOURS[symbols[atom]] || '#9a8fc0';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = edge;
+        ctx.stroke();
+      } else {
+        ctx.lineWidth = bondWidth;
+        ctx.strokeStyle = ELEMENT_COLOURS[symbols[item.bond]] || '#9a8fc0';
+        ctx.beginPath();
+        ctx.moveTo(p[item.bond * 3], p[item.bond * 3 + 1]);
+        ctx.lineTo(item.x, item.y);
+        ctx.stroke();
+      }
+    });
+    ctx.globalAlpha = 1;
+    var accent = token('--accent');
+    function changed(pairs, dashed) {
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = Math.max(2, bondWidth * 0.6);
+      ctx.setLineDash(dashed ? [6, 5] : []);
+      for (var position = 0; position < pairs.length; position += 2) {
+        var left = pairs[position], right = pairs[position + 1];
+        ctx.beginPath();
+        ctx.moveTo(p[left * 3], p[left * 3 + 1]);
+        ctx.lineTo(p[right * 3], p[right * 3 + 1]);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+    changed(picture.formed, false);
+    changed(picture.broken, true);
+    if (state.labels) {
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = token('--ink');
+      for (index = 0; index < count; index += 1) {
+        if (!hidden(index)) { ctx.fillText(symbols[index] + (index + 1), p[index * 3] + 4, p[index * 3 + 1] - 2); }
+      }
+    }
+  }
+
+  function bindViewer() {
+    var last = null;
+    view.addEventListener('pointerdown', function (event) {
+      last = [event.clientX, event.clientY];
+      view.setPointerCapture(event.pointerId);
+    });
+    view.addEventListener('pointermove', function (event) {
+      if (!last) { return; }
+      spin((event.clientX - last[0]) * 0.01, (event.clientY - last[1]) * 0.01);
+      last = [event.clientX, event.clientY];
+    });
+    function release() { last = null; }
+    view.addEventListener('pointerup', release);
+    view.addEventListener('pointercancel', release);
+    view.addEventListener('wheel', function (event) {
+      event.preventDefault();
+      zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1);
+    }, { passive: false });
+    view.addEventListener('keydown', function (event) {
+      var step = 0.15;
+      var moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+      if (moves[event.key]) {
+        event.preventDefault();
+        spin(moves[event.key][0], moves[event.key][1]);
+      } else if (event.key === '+' || event.key === '=') {
+        zoomBy(1.1);
+      } else if (event.key === '-') {
+        zoomBy(1 / 1.1);
+      }
+    });
+    byId('reset').addEventListener('click', function () {
+      state.rotation = DEFAULT_ROTATION.slice();
+      state.zoom = 1;
+      queueDraw();
+    });
+    byId('zoom-in').addEventListener('click', function () { zoomBy(1.2); });
+    byId('zoom-out').addEventListener('click', function () { zoomBy(1 / 1.2); });
+    byId('hide-h').addEventListener('change', function (event) { state.hideH = event.target.checked; queueDraw(); });
+    byId('labels').addEventListener('change', function (event) { state.labels = event.target.checked; queueDraw(); });
+    window.addEventListener('resize', function () { renderCharts(); queueDraw(); });
+  }
+
+  renderHeader();
+  renderSteps();
+  renderCharts();
+  renderEnsemble();
+  renderHeld();
+  renderDecided();
+  renderFiles();
+  bindViewer();
+  if (DATA.structures_left_out > 0) {
+    byId('view-note').textContent = plural(DATA.structures_left_out, 'structure') + ' have no picture here, to keep this page small; their XYZ files are in results/.';
+  }
+  var first = DATA.ensemble.findIndex(function (entry) { return entry.picture !== null; });
+  if (first >= 0) {
+    select('entry', first);
+  } else {
+    var held = DATA.held.findIndex(function (item) { return item.picture !== null; });
+    if (held >= 0) { select('held', held); } else { queueDraw(); }
+  }
+})();
+</script>
+</body>
+</html>

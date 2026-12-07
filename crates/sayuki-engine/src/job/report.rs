@@ -558,7 +558,7 @@ pub struct StatusRow {
 }
 
 // What a held structure is held for, in the words of the status table.
-fn check_word(check: Check) -> &'static str {
+pub(super) fn check_word(check: Check) -> &'static str {
     match check {
         Check::Topology => "bond change",
         Check::Imaginary => "imaginary freq",
@@ -570,7 +570,7 @@ fn check_word(check: Check) -> &'static str {
 // A finished step in a few words: what it produced, then the held structures by
 // what held them. A suspicious structure is counted once for each check that
 // found something; one recorded before checks were kept counts as suspicious.
-fn result_counts(record: &StepRecord, task: Task) -> String {
+pub(super) fn result_counts(record: &StepRecord, task: Task) -> String {
     let results = &record.results;
     let live = |unit: &&UnitRecord| unit.dropped.is_none() && unit.accepted.is_none();
     let count = |state: StructureState| {

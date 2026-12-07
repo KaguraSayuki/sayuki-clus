@@ -244,6 +244,8 @@ name = "sayuki-web"
 version = "0.4.0-alpha.8"
 dependencies = [
  "sayuki-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
