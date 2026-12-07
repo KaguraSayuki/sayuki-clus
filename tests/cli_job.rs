@@ -1480,6 +1480,35 @@ fn check_refuses_the_gnome_screen_reader_as_orca() {
     assert!(printed.contains("is the GNOME screen reader"), "{printed}");
 }
 
+// A template that sets its own solvent is warned when [molecule] says another, or
+// none: CREST and ORCA follow [molecule], so the Gaussian step alone would run in
+// water. The warning does not stop `go`.
+#[test]
+fn check_warns_when_a_template_solvent_differs_from_the_job() {
+    let (home, job) = standard_job("job-template-solvent", |toml| {
+        toml + "\n[[step]]\nname = \"dft\"\nmethod = \"dft.gjf\"\n"
+    });
+    fs::write(
+        job.join("dft.gjf"),
+        "%NProcShared={nproc}\n%Mem={mem}\n#P B3LYP/6-31G(d) Opt Freq SCRF=(SMD,Solvent=Water)\n\n{title}\n\n{charge} {multiplicity}\n{coordinates}\n\n",
+    )
+    .unwrap();
+    let check = stdout(&sayukiclus(&job, &home, &["check"]));
+    assert!(
+        check.contains("warn  step dft: method dft.gjf: the template sets a solvent, but [molecule] solvent is not set"),
+        "{check}"
+    );
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        toml.replace("[route]", "solvent = \"water\"\n\n[route]"),
+    )
+    .unwrap();
+    let check = stdout(&sayukiclus(&job, &home, &["check"]));
+    assert!(!check.contains("solvent is"), "{check}");
+    assert!(!check.contains("sets a solvent"), "{check}");
+}
+
 // A CREST that prints only a version line, which is all the probe asks of it.
 #[cfg(unix)]
 fn fake_crest_version(dir: &Path) -> PathBuf {

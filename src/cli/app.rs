@@ -280,7 +280,7 @@ pub(crate) enum DevCommand {
 /// subcommand"; a person who learned 0.4 deserves the new word. These run before
 /// clap, so they also catch a 0.4 wrapper script.
 pub(crate) fn retired(command: &str) -> Option<String> {
-    let project = "1.0 runs jobs instead of 0.4 projects: `sayukiclus new <structure>` makes one and `sayukiclus go` runs it. Finish a 0.4 project with SayukiClus 0.4.";
+    let project = "1.0 runs jobs instead of 0.4 projects: `sayukiclus new <structure>` makes one and `sayukiclus go` runs it. `sayukiclus dev migrate` writes a job.toml for a 0.4 project.";
     let instead = |new: &str| format!("`{command}` is a 0.4 project command; {new}. {project}");
     Some(match command {
         "project" | "stage" | "init" | "recipe" | "script" => {

@@ -10,14 +10,18 @@
 //! command that submits jobs must be here, and `[scheduler] notify` must be a value
 //! the scripts can use. A job with `advance = "auto"` is warned when the newest
 //! site probe found that compute nodes cannot submit jobs (`probe::node_can_submit`).
+//! A method template that sets its own solvent, or none, while `[molecule] solvent`
+//! says another, is warned: the other steps follow `[molecule]`, so one step would
+//! run in another medium than the rest without anything saying so.
 
-use super::method::{check_job_keywords, render, resolve_method, Fill, Method};
+use super::method::{check_job_keywords, gaussian_route, render, resolve_method, Fill, Method};
 use super::probe::node_can_submit;
 use super::scheduler::{label, mail_setting, submit_program};
 use super::spec::{Advance, Step};
 use super::Job;
 use crate::doctor::{check_stage_program, stage_program_ready, CheckStatus};
 use sayuki_core::evidence::Program;
+use sayuki_core::solvent::Solvent;
 use std::collections::BTreeSet;
 use std::ops::Range;
 
@@ -92,16 +96,21 @@ pub fn check_job(job: &Job, steps: Range<usize>) -> CheckReport {
     for step in job.spec.steps.get(steps).unwrap_or_default() {
         programs.insert(step.program);
         match check_method(job, step) {
-            Ok(origin) => report.push(
-                CheckStatus::Ok,
-                format!(
-                    "step {} ({} {}): method {origin}, keep {}",
-                    step.name,
-                    step.program.name(),
-                    step.task.name(),
-                    step.keep.name
-                ),
-            ),
+            Ok((origin, solvent)) => {
+                report.push(
+                    CheckStatus::Ok,
+                    format!(
+                        "step {} ({} {}): method {origin}, keep {}",
+                        step.name,
+                        step.program.name(),
+                        step.task.name(),
+                        step.keep.name
+                    ),
+                );
+                if let Some(warning) = solvent {
+                    report.push(CheckStatus::Warn, warning);
+                }
+            }
             Err(error) => report.push(CheckStatus::Fail, error),
         }
     }
@@ -171,8 +180,9 @@ fn check_scheduler(job: &Job, report: &mut CheckReport) {
 
 // Resolves the method and renders it once with the first structure, so a template
 // with an unknown placeholder or the wrong job keywords fails here rather than in
-// the middle of a step.
-fn check_method(job: &Job, step: &Step) -> Result<String, String> {
+// the middle of a step. Returns where the method came from and, for a template, a
+// warning when its solvent and the job's disagree.
+fn check_method(job: &Job, step: &Step) -> Result<(String, Option<String>), String> {
     let method = resolve_method(
         step,
         &job.site,
@@ -195,8 +205,58 @@ fn check_method(job: &Job, step: &Step) -> Result<String, String> {
         check_job_keywords(step.program, step.task, text)
             .and_then(|()| render(step.program, text, &fill))
             .map_err(|error| format!("step {}: method {origin}: {error}", step.name))?;
+        let warning = solvent_mismatch(step, text, job.spec.solvent)
+            .map(|problem| format!("step {}: method {origin}: {problem}", step.name));
+        return Ok((method.origin(), warning));
     }
-    Ok(method.origin())
+    Ok((method.origin(), None))
+}
+
+// What a template says about the solvent, read from its keywords: `{solvent}` follows
+// `[molecule]`; Gaussian's SCRF in the route, or ORCA's CPCM, SMD, or COSMO
+// anywhere in the input, sets one of its own. A `.gjf` from GaussView usually
+// carries its SCRF, and `from-input` keeps it as written, which is why this is
+// checked. The name is compared loosely, with the table's names and aliases, and
+// only to warn: the template stays as the person wrote it.
+fn solvent_mismatch(step: &Step, text: &str, job: Option<&Solvent>) -> Option<String> {
+    if text.contains("{solvent}") {
+        return None;
+    }
+    let searched = match step.program {
+        Program::Gaussian => gaussian_route(text).unwrap_or_default(),
+        _ => text.to_string(),
+    }
+    .to_ascii_lowercase();
+    let own = match step.program {
+        Program::Gaussian => searched.contains("scrf"),
+        _ => ["cpcm", "smd", "cosmo"]
+            .iter()
+            .any(|word| searched.contains(word)),
+    };
+    match (own, job) {
+        (false, None) => None,
+        (true, None) => Some(
+            "the template sets a solvent, but [molecule] solvent is not set, so the other steps run in the gas phase; set [molecule] solvent in job.toml to the same one".to_string(),
+        ),
+        (false, Some(solvent)) => Some(format!(
+            "the template sets no solvent and has no {{solvent}}, so this step runs in the gas phase while [molecule] solvent is {}; add the solvent, or {{solvent}}, to the template's route",
+            solvent.name
+        )),
+        (true, Some(solvent)) => {
+            let mut names = [solvent.name, solvent.gaussian, solvent.orca]
+                .into_iter()
+                .chain(solvent.aliases.iter().copied())
+                .map(str::to_ascii_lowercase);
+            if names.any(|name| searched.contains(&name)) {
+                None
+            } else {
+                Some(format!(
+                    "the template sets a solvent that does not look like [molecule] solvent {}; check that every step uses the same one",
+                    solvent.name
+                ))
+            }
+        }
+    }
 }
 
 fn check_program(job: &Job, program: Program, report: &mut CheckReport) {

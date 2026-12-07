@@ -519,10 +519,13 @@ pub fn status(job: &Job) -> Result<String> {
                 ),
                 (None, _) => format!("  done     {}", step_line(record, step.program, step.task)),
             },
-            None if index == state.steps.len() && ready => format!(
-                "  next     {label}: {} structures to run",
-                state.next_inputs().len()
-            ),
+            None if index == state.steps.len() && ready => {
+                let count = state.next_inputs().len();
+                format!(
+                    "  next     {label}: {count} structure{} to run",
+                    if count == 1 { "" } else { "s" }
+                )
+            }
             None => format!("  later    {label}"),
         };
         lines.push(line);
