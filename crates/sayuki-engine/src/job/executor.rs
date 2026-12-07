@@ -853,9 +853,17 @@ fn merge_batch(
 
 // A calculation without `exit_code` was stopped by the scheduler before its script
 // ended: a time limit, a cancel, or a failed node. Whatever its log says, it is not
-// a result, though its last geometry can still be a restart. Only a batch that went
-// to a scheduler gets here; one run on this machine is wrapped up after every
-// calculation wrote `exit_code`.
+// a result, though its last geometry can still be a restart for `job retry`. Only a
+// batch that went to a scheduler gets here; one run on this machine is wrapped up
+// after every calculation wrote `exit_code`.
+//
+// It is failed, not unconverged. Section 6.4 calls a run unconverged when the
+// program ended without convergence evidence, and this one never ended. The state
+// also decides automatic advance, which retries only unconverged structures: a
+// wrap-up job must not undo a person's `scancel`, and the same time limit would stop
+// the same calculation again. The partial log's own verdict is not repeated either:
+// a Gaussian `Opt Freq` stopped during its frequencies reads as an optimization
+// without a frequency table, and that advice (the template lacks `Freq`) is wrong.
 fn unfinished(log: &str) -> Verdict {
     if log.trim().is_empty() {
         return Verdict::Failed(
@@ -863,8 +871,6 @@ fn unfinished(log: &str) -> Verdict {
                 .to_string(),
         );
     }
-    // The partial log can lack a frequency table or a termination marker even
-    // when the input is correct. Report the scheduler interruption first.
     Verdict::Failed(
         "the calculation was stopped before it ended (time limit, cancel, or node failure); retry or drop it".to_string(),
     )

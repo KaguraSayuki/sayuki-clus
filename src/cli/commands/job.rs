@@ -579,41 +579,47 @@ fn describe_script(path: &Path, script: &JobScript) -> String {
             None => {}
         }
     }
-    let loads = [
-        (&script.gaussian_load, "Gaussian"),
-        (&script.orca_load, "ORCA"),
-        (&script.crest_load, "CREST"),
-    ]
-    .into_iter()
-    .filter_map(|(load, name)| load.as_ref().map(|_| name))
-    .collect::<Vec<_>>();
-    let mut text = format!("Read {}: {}", path.display(), found.join(", "));
-    if !loads.is_empty() {
-        text.push_str(&format!("; load lines for {}", loads.join(", ")));
-    }
-    text.push('.');
-    if !missing.is_empty() {
-        text.push_str(&format!(
-            " Not in it: {}; set them under [scheduler] in site.toml.",
-            missing.join(", ")
-        ));
-    }
+    // Loads are named from what lands in site.toml, so xTB counts when the CREST
+    // line loads it too.
     let imported = site_from_script(script);
-    let absent = [
+    let (loads, absent): (Vec<_>, Vec<_>) = [
         Program::Gaussian,
         Program::Orca,
         Program::Xtb,
         Program::Crest,
     ]
     .into_iter()
-    .filter(|program| !imported.programs.contains_key(program))
-    .map(|program| program.label())
-    .collect::<Vec<_>>();
-    if !absent.is_empty() {
-        text.push_str(&format!(
-            " Not in it: load lines for {}; set them under [programs] if needed.",
-            absent.join(", ")
+    .partition(|program| imported.programs.contains_key(program));
+    let names = |programs: &[Program]| {
+        programs
+            .iter()
+            .map(|program| program.label())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut text = format!("Read {}: {}", path.display(), found.join(", "));
+    if !loads.is_empty() {
+        text.push_str(&format!("; load lines for {}", names(&loads)));
+    }
+    text.push('.');
+    // One "Not in it" sentence: scheduler values a job needs, then the programs the
+    // script loads nothing for. A program already on PATH needs no load line, so
+    // those are named without being called errors; the probe finds out.
+    let mut not_in_it = Vec::new();
+    if !missing.is_empty() {
+        not_in_it.push(format!(
+            "{} (set under [scheduler] in site.toml)",
+            missing.join(", ")
         ));
+    }
+    if !absent.is_empty() {
+        not_in_it.push(format!(
+            "load lines for {} (set under [programs] where one is not on PATH)",
+            names(&absent)
+        ));
+    }
+    if !not_in_it.is_empty() {
+        text.push_str(&format!(" Not in it: {}.", not_in_it.join("; ")));
     }
     text
 }
