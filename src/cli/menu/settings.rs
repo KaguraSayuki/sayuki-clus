@@ -86,68 +86,9 @@ impl ProjectFiles {
     }
 }
 
-// Program spellings differ on purpose. Gaussian's come from the SCRF keyword list,
-// ORCA's from its solvent table (SMD-capable entries only), and CREST takes xTB's
-// ALPB names, whose list excludes several common solvents, which is why this is a
-// short table of solvents all three share. `dichloromethane` is the spelling the
-// project's CREST template was validated with.
-pub(super) struct Solvent {
-    pub(super) name: &'static str,
-    gaussian: &'static str,
-    orca: &'static str,
-    crest: &'static str,
-}
-
-pub(super) const SOLVENTS: &[Solvent] = &[
-    Solvent {
-        name: "Dichloromethane",
-        gaussian: "Dichloromethane",
-        orca: "CH2Cl2",
-        crest: "dichloromethane",
-    },
-    Solvent {
-        name: "Water",
-        gaussian: "Water",
-        orca: "water",
-        crest: "water",
-    },
-    Solvent {
-        name: "Methanol",
-        gaussian: "Methanol",
-        orca: "methanol",
-        crest: "methanol",
-    },
-    Solvent {
-        name: "Acetonitrile",
-        gaussian: "Acetonitrile",
-        orca: "acetonitrile",
-        crest: "acetonitrile",
-    },
-    Solvent {
-        name: "Chloroform",
-        gaussian: "Chloroform",
-        orca: "chloroform",
-        crest: "chcl3",
-    },
-    Solvent {
-        name: "Toluene",
-        gaussian: "Toluene",
-        orca: "toluene",
-        crest: "toluene",
-    },
-    Solvent {
-        name: "Tetrahydrofuran",
-        gaussian: "TetraHydroFuran",
-        orca: "THF",
-        crest: "thf",
-    },
-    Solvent {
-        name: "DMSO",
-        gaussian: "DiMethylSulfoxide",
-        orca: "DMSO",
-        crest: "dmso",
-    },
-];
+// The solvent table lives in core, where 1.0 jobs read it too. Its program
+// spellings are unchanged from the table this menu used to hold.
+pub(super) use sayuki_core::solvent::{Solvent, SOLVENTS};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct ClusterSettings {

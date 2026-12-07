@@ -1943,7 +1943,7 @@ pub fn normalized_symbol(symbol: &str) -> String {
     normalized
 }
 
-fn covalent_radius(symbol: &str) -> f64 {
+pub fn covalent_radius(symbol: &str) -> f64 {
     match normalized_symbol(symbol).as_str() {
         "H" => 0.31,
         "He" => 0.28,
