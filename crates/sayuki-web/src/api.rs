@@ -109,7 +109,7 @@ fn select_call(request: &SelectRequest) -> Result<Value> {
             Ok(request
                 .symbols
                 .iter()
-                .zip(candidate.xyz.chunks_exact(3))
+                .zip(candidate.xyz.as_chunks::<3>().0)
                 .map(|(symbol, point)| Atom {
                     symbol: symbol.clone(),
                     x: point[0] / request.scale,
