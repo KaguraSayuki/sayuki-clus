@@ -13,6 +13,7 @@ pub mod doctor;
 pub mod generate;
 pub mod init;
 pub mod isostat;
+pub mod job;
 pub mod project;
 pub mod recipe;
 pub mod run;

@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 /// The programs 1.0 supports (decision D5). Serialized names are the ones a user
 /// writes in `job.toml`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Program {
     Crest,
