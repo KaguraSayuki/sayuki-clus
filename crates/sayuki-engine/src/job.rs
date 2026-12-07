@@ -14,6 +14,7 @@
 //! - `program`: the adapters for CREST, xTB, Gaussian, and ORCA.
 //! - `keep`: selection after a step, through isostat.
 //! - `check`: the checks `check` prints and `go` runs first.
+//! - `edit`: the few settings the menu changes in `job.toml`, comments kept.
 //! - `executor`: `go` on this machine: batches, the wrap-up after each, and the
 //!   advance. Slurm and PBS reuse the same wrap-up.
 //! - `review`: a person's `retry`, `accept`, and `drop` on held structures.
@@ -23,6 +24,7 @@
 //! - `probe`: `site init`'s test job, which checks the site on a compute node.
 
 pub mod check;
+pub mod edit;
 pub mod executor;
 pub mod keep;
 pub mod method;
@@ -68,19 +70,13 @@ impl Job {
     }
 
     pub fn load_with_site(dir: &Path, site: Site) -> Result<Self> {
-        let job_file = dir.join(JOB_FILE);
-        if !job_file.is_file() {
-            return Err(SayukiError::new(format!(
-                "{} has no {JOB_FILE}; run this in a job directory or name one",
-                dir.display()
-            )));
-        }
-        let text = read_user_text(&job_file)
-            .map_err(|error| {
-                SayukiError::new(format!("failed to read {}: {error}", job_file.display()))
-            })?
-            .text;
-        let file = JobFile::parse(&text)?;
+        Self::from_text(dir, &read_job_text(dir)?, site)
+    }
+
+    /// A job from the text of its `job.toml`, which need not be the file on disk:
+    /// `edit` checks a change this way before it writes it.
+    pub fn from_text(dir: &Path, text: &str, site: Site) -> Result<Self> {
+        let file = JobFile::parse(text)?;
         let structure_path = dir.join(file.molecule.structure.trim());
         let structure_text = read_user_text(&structure_path)
             .map_err(|error| {
@@ -136,6 +132,22 @@ impl Job {
             multiplicity,
         })
     }
+}
+
+/// The text of a job's `job.toml`, decoded as a person may have saved it.
+pub fn read_job_text(dir: &Path) -> Result<String> {
+    let job_file = dir.join(JOB_FILE);
+    if !job_file.is_file() {
+        return Err(SayukiError::new(format!(
+            "{} has no {JOB_FILE}; run this in a job directory or name one",
+            dir.display()
+        )));
+    }
+    Ok(read_user_text(&job_file)
+        .map_err(|error| {
+            SayukiError::new(format!("failed to read {}: {error}", job_file.display()))
+        })?
+        .text)
 }
 
 /// What `new` is given.

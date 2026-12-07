@@ -8,6 +8,11 @@
 //! still running from one that was interrupted by asking whether the lock is held,
 //! and asks the scheduler, best effort, about a submitted batch.
 //!
+//! With several jobs, `status` prints one line for each (`status_row`): the
+//! latest step and what it is doing, its structures counted by state with held
+//! ones by the check that held them, and the next action, which starts with
+//! `you:` when a person has to act and `wait` when nothing is theirs to do.
+//!
 //! It estimates the time a batch has left from the calculations that finished:
 //! `started` is written before each calculation and `exit_code` after it, and their
 //! times are the measurement. The calculations running now are the slots. The
@@ -22,6 +27,7 @@ use super::spec::{preset_name, Advance};
 use super::state::{lock_is_held, Batch, FinalRecord, JobState, StepRecord, UnitRecord, STATE_DIR};
 use super::Job;
 use sayuki_core::evidence::{Program, StructureState, Task};
+use sayuki_core::gate::Check;
 use sayuki_core::Result;
 use std::collections::BTreeMap;
 use std::fs;
@@ -169,12 +175,19 @@ pub(super) fn final_lines(record: &FinalRecord) -> Vec<String> {
 pub(super) enum Activity {
     /// No batch is running.
     Idle,
-    /// A batch is running, stopped, or with the scheduler: the word for the status
-    /// table, what to say after the step's name, and the next action.
+    /// A batch is running, stopped, or with the scheduler.
     Busy {
+        /// The word for the step: running, ready, or stopped.
         word: &'static str,
+        /// What to say after the step's name.
         detail: String,
+        /// The next action, as a sentence.
         next: String,
+        /// The batch in a few words, for the table of several jobs.
+        result: String,
+        /// The table's next action when a person has nothing to do; `None` when
+        /// they should run `go`.
+        wait: Option<String>,
     },
 }
 
@@ -188,14 +201,32 @@ fn activity(job: &Job, state: &JobState) -> Activity {
         return Activity::Idle;
     };
     let step = &record.name;
-    let (progress, ended) = progress(job, step, batch);
-    let busy = |word, detail: String, next: String| Activity::Busy { word, detail, next };
+    let progress = progress(job, step, batch);
+    let ended = progress.ended();
+    let waiting = progress.wait();
+    let busy =
+        |word, detail: String, next: String, result: String, wait: Option<String>| Activity::Busy {
+            word,
+            detail,
+            next,
+            result,
+            wait,
+        };
+    let to_run = format!(
+        "{} to {}",
+        batch.ids.len(),
+        if batch.retry { "retry" } else { "run" }
+    );
+    let progress_text = progress.text();
+    let short = progress.short();
     let Some(submission) = &batch.submitted else {
         if lock_is_held(&job.dir) {
             return busy(
                 "running",
-                progress,
+                progress_text,
                 format!("Wait: step {step} is running."),
+                short,
+                Some(waiting),
             );
         }
         if job.site.scheduler().kind.unwrap_or_default() != SchedulerKind::Local {
@@ -213,6 +244,8 @@ fn activity(job: &Job, state: &JobState) -> Activity {
                 }
                 .to_string(),
                 format!("Next: run `sayukiclus go` to submit step {step}."),
+                to_run,
+                None,
             );
         }
         // `retry --prepare` writes inputs and starts nothing.
@@ -226,12 +259,16 @@ fn activity(job: &Job, state: &JobState) -> Activity {
                 "ready",
                 "prepared, not started".to_string(),
                 format!("Next: run `sayukiclus go` to run step {step}."),
+                to_run,
+                None,
             );
         }
         return busy(
             "stopped",
-            format!("{progress}; interrupted"),
+            format!("{progress_text}; interrupted"),
             format!("Next: run `sayukiclus go` to finish step {step}, which was interrupted."),
+            short,
+            None,
         );
     };
     let label = scheduler_label(submission.scheduler);
@@ -243,17 +280,28 @@ fn activity(job: &Job, state: &JobState) -> Activity {
     if !ended {
         match queue_state(submission.scheduler, id) {
             Queue::Waiting(queue) => {
+                let wait = if progress.started() {
+                    waiting
+                } else {
+                    format!("wait: {label} job {id} {queue}")
+                };
                 return busy(
                     "running",
-                    format!("{label} job {id} {queue}, {progress}"),
+                    format!("{label} job {id} {queue}, {progress_text}"),
                     format!("Wait: step {step} is running as {label} job {id}; {after}."),
-                )
+                    short,
+                    Some(wait),
+                );
             }
             Queue::Unknown(why) => {
                 return busy(
                     "running",
-                    format!("{label} job {id}, {progress}; the queue cannot be read here ({why})"),
+                    format!(
+                        "{label} job {id}, {progress_text}; the queue cannot be read here ({why})"
+                    ),
                     format!("Wait: step {step} is running as {label} job {id}; {after}."),
+                    short,
+                    Some(format!("wait: {label} job {id}")),
                 )
             }
             Queue::Gone => {}
@@ -264,11 +312,15 @@ fn activity(job: &Job, state: &JobState) -> Activity {
             "running",
             format!("calculations ended; wrap-up job {wrapup} has not finished"),
             format!("Wait: wrap-up job {wrapup} finishes step {step}."),
+            short,
+            Some(format!("wait: wrap-up job {wrapup}")),
         ),
         None => busy(
             "running",
             "calculations ended".to_string(),
             format!("Next: run `sayukiclus go` to wrap up step {step}."),
+            short,
+            None,
         ),
     }
 }
@@ -330,9 +382,57 @@ pub(super) fn next_action(job: &Job, state: &JobState, activity: &Activity) -> S
     }
 }
 
-// Finished calculations of a running batch and the time the rest should take,
-// and whether every calculation has ended.
-fn progress(job: &Job, step: &str, batch: &Batch) -> (String, bool) {
+/// How far a running batch has got.
+struct Progress {
+    finished: usize,
+    running: usize,
+    total: usize,
+    retry: bool,
+    /// The time the rest should take, once a calculation has finished.
+    left: Option<Duration>,
+}
+
+impl Progress {
+    fn ended(&self) -> bool {
+        self.finished == self.total
+    }
+
+    fn started(&self) -> bool {
+        self.finished + self.running > 0
+    }
+
+    fn short(&self) -> String {
+        format!(
+            "{}{} of {} finished",
+            if self.retry { "retry, " } else { "" },
+            self.finished,
+            self.total
+        )
+    }
+
+    fn text(&self) -> String {
+        let mut text = format!(
+            "{}{} of {} calculations finished",
+            if self.retry { "retry, " } else { "" },
+            self.finished,
+            self.total
+        );
+        if let Some(left) = self.left {
+            text.push_str(&format!(", about {} left", human(left)));
+        }
+        text
+    }
+
+    fn wait(&self) -> String {
+        match self.left {
+            Some(left) => format!("wait, about {} left", human(left)),
+            None => "wait".to_string(),
+        }
+    }
+}
+
+// Finished calculations of a running batch and the time the rest should take.
+fn progress(job: &Job, step: &str, batch: &Batch) -> Progress {
     let step_dir = job.dir.join(STATE_DIR).join(step);
     let modified = |path: std::path::PathBuf| fs::metadata(path).and_then(|meta| meta.modified());
     let (mut finished, mut running) = (0usize, 0usize);
@@ -355,17 +455,19 @@ fn progress(job: &Job, step: &str, batch: &Batch) -> (String, bool) {
         }
     }
     let total = batch.ids.len();
-    let mut text = format!(
-        "{}{finished} of {total} calculations finished",
-        if batch.retry { "retry, " } else { "" }
-    );
     let remaining = total - finished;
-    if remaining > 0 && !durations.is_empty() {
+    let left = (remaining > 0 && !durations.is_empty()).then(|| {
         let mean = durations.iter().sum::<Duration>() / durations.len() as u32;
         let rounds = remaining.div_ceil(running.max(1));
-        text.push_str(&format!(", about {} left", human(mean * rounds as u32)));
+        mean * rounds as u32
+    });
+    Progress {
+        finished,
+        running,
+        total,
+        retry: batch.retry,
+        left,
     }
-    (text, remaining == 0)
 }
 
 fn human(duration: Duration) -> String {
@@ -441,6 +543,163 @@ pub fn status(job: &Job) -> Result<String> {
     }
     lines.push(next_action(job, &state, &activity));
     Ok(lines.join("\n"))
+}
+
+/// One job's line in the table `status` prints for several jobs (section 7.6).
+pub struct StatusRow {
+    /// The latest step, as `2/3 dft done`.
+    pub step: String,
+    /// Its structures, or how far its batch has got.
+    pub result: String,
+    /// `you: ...` when a person has to act, `wait ...` when not, or `finished`.
+    pub next: String,
+    /// A batch `status` wrapped up on the way, as `status` reports it.
+    pub note: Option<String>,
+}
+
+// What a held structure is held for, in the words of the status table.
+fn check_word(check: Check) -> &'static str {
+    match check {
+        Check::Topology => "bond change",
+        Check::Imaginary => "imaginary freq",
+        Check::Spin => "spin contaminated",
+        Check::Stability => "unstable wavefunction",
+    }
+}
+
+// A finished step in a few words: what it produced, then the held structures by
+// what held them. A suspicious structure is counted once for each check that
+// found something; one recorded before checks were kept counts as suspicious.
+fn result_counts(record: &StepRecord, task: Task) -> String {
+    let results = &record.results;
+    let live = |unit: &&UnitRecord| unit.dropped.is_none() && unit.accepted.is_none();
+    let count = |state: StructureState| {
+        results
+            .values()
+            .filter(live)
+            .filter(|unit| unit.state == state)
+            .count()
+    };
+    let mut parts = Vec::new();
+    let converged = count(StructureState::Converged);
+    if task == Task::Sample {
+        parts.push(format!("{} conformers", results.len()));
+    } else if converged > 0 {
+        parts.push(format!("{converged} converged"));
+    }
+    for state in [StructureState::Unconverged, StructureState::Failed] {
+        let found = count(state);
+        if found > 0 {
+            parts.push(format!("{found} {}", state.name()));
+        }
+    }
+    let mut by_check = BTreeMap::new();
+    let mut unexplained = 0usize;
+    for unit in results
+        .values()
+        .filter(live)
+        .filter(|unit| unit.state == StructureState::Suspicious)
+    {
+        if unit.checks.is_empty() {
+            unexplained += 1;
+        }
+        for check in &unit.checks {
+            *by_check.entry(check_word(*check)).or_insert(0usize) += 1;
+        }
+    }
+    for (word, found) in by_check {
+        parts.push(format!("{found} {word}"));
+    }
+    if unexplained > 0 {
+        parts.push(format!("{unexplained} suspicious"));
+    }
+    let accepted = results
+        .values()
+        .filter(|unit| unit.accepted.is_some() && unit.dropped.is_none())
+        .count();
+    if accepted > 0 {
+        parts.push(format!("{accepted} accepted"));
+    }
+    let dropped = results
+        .values()
+        .filter(|unit| unit.dropped.is_some())
+        .count();
+    if dropped > 0 {
+        parts.push(format!("{dropped} dropped"));
+    }
+    if parts.is_empty() {
+        "-".to_string()
+    } else {
+        parts.join(", ")
+    }
+}
+
+/// `status` for the table of several jobs. `shown` is how the person named the
+/// job, so the next action is a command they can copy from where they are; `.`
+/// is the job they are in, which commands need no name for.
+pub fn status_row(job: &Job, shown: &str) -> Result<StatusRow> {
+    let note = settle(job)?;
+    let state = load_state(job)?;
+    let total = job.spec.steps.len();
+    let (go, here) = if shown == "." {
+        ("sayukiclus go".to_string(), String::new())
+    } else {
+        (format!("sayukiclus go {shown}"), format!("{shown}/"))
+    };
+    let Some(index) = state.steps.len().checked_sub(1) else {
+        let first = job.spec.steps.first().map_or("", |step| step.name.as_str());
+        return Ok(StatusRow {
+            step: format!("0/{total} {first} next"),
+            result: "-".to_string(),
+            next: format!("you: {go}"),
+            note,
+        });
+    };
+    let record = &state.steps[index];
+    let step = &job.spec.steps[index];
+    let position = format!("{}/{total} {}", index + 1, record.name);
+    if let Activity::Busy {
+        word, result, wait, ..
+    } = activity(job, &state)
+    {
+        return Ok(StatusRow {
+            step: format!("{position} {word}"),
+            result,
+            next: wait.unwrap_or_else(|| format!("you: {go}")),
+            note,
+        });
+    }
+    let held = records(record).any(|(_, unit)| unit.is_held());
+    let held_dir = format!("{here}{RESULTS_DIR}/held/");
+    let (word, next) = if let Some(final_result) = &state.final_result {
+        if final_result.entries.is_empty() {
+            (
+                "done",
+                format!("you: nothing reached the end; check {held_dir}"),
+            )
+        } else {
+            ("done", format!("finished: {here}{RESULTS_DIR}/"))
+        }
+    } else if !record.waiting.is_empty() {
+        (
+            "pilot done",
+            if held {
+                format!("you: check {held_dir}")
+            } else {
+                format!("you: check the pilot, then {go}")
+            },
+        )
+    } else if record.kept.is_empty() {
+        ("done", format!("you: nothing passed; check {held_dir}"))
+    } else {
+        ("done", format!("you: review, then {go}"))
+    };
+    Ok(StatusRow {
+        step: format!("{position} {word}"),
+        result: result_counts(record, step.task),
+        next,
+        note,
+    })
 }
 
 /// One line for the wrap-up job's mail: the job, the latest step with results, its

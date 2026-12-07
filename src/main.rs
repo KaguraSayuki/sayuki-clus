@@ -14,8 +14,10 @@ use crate::cli::commands::job::{
 };
 use crate::cli::commands::site::cmd_site;
 use crate::cli::commands::thermo::cmd_thermo;
+use crate::cli::menu::run_menu;
 use clap::{CommandFactory, Parser};
 use sayuki_core::{Result, SayukiError};
+use std::io::IsTerminal;
 
 /// Exit code for a command that could not do what it was asked. clap exits with
 /// 2 for a command line it cannot parse; both are part of the 1.x contract.
@@ -23,7 +25,11 @@ const EXIT_FAILED: i32 = 1;
 
 fn run(cli: Cli) -> Result<()> {
     let Some(command) = cli.command else {
-        // Bare `sayukiclus` prints the help until the menu over job.toml arrives.
+        // Bare `sayukiclus` is the menu at a terminal. Piped or captured, as in a
+        // script or an agent's shell, nobody can answer it, so it prints the help.
+        if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+            return run_menu();
+        }
         Cli::command().print_help()?;
         println!();
         return Ok(());
@@ -44,6 +50,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Thermo(rest) => cmd_thermo(&rest.args),
         Command::Dev(command) => cmd_dev(command),
         Command::Job(rest) => cmd_interim_job(&rest.args),
+        Command::Menu => run_menu(),
     }
 }
 

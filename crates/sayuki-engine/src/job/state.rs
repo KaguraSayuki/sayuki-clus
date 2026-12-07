@@ -30,6 +30,7 @@
 use super::site::SchedulerKind;
 use crate::safe_write::atomic_write;
 use sayuki_core::evidence::StructureState;
+use sayuki_core::gate::Check;
 use sayuki_core::xyz::Atom;
 use sayuki_core::{Result, SayukiError};
 use serde::{Deserialize, Serialize};
@@ -128,6 +129,11 @@ pub struct UnitRecord {
     pub state: StructureState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reasons: Vec<String>,
+    /// The gate checks that found something on a converged structure, so a
+    /// summary can count held structures by kind. States written before this
+    /// field have none, and their suspicious structures count as suspicious.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<Check>,
     /// The work directory, relative to the job directory.
     pub workdir: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

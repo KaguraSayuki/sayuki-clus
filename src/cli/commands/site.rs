@@ -82,7 +82,7 @@ fn script_hint() -> String {
 // `site init`: settings from a job script, or a minimal file when there are none
 // anywhere, then the probe. Existing settings with no `--from` are probed as they
 // are, so `site init` is also how a person checks the site again.
-fn site_init(args: SiteInitArgs) -> Result<()> {
+pub(crate) fn site_init(args: SiteInitArgs) -> Result<()> {
     let SiteInitArgs {
         from,
         molecule,

@@ -9,14 +9,15 @@
 //! directory when it is a job, else every subdirectory that is one, so a person
 //! who made several jobs with `new` runs them all from the folder above. A
 //! command for one job takes it as its argument, or `--job` where the arguments
-//! are structure IDs, and defaults to this directory.
+//! are structure IDs, and defaults to this directory. `status` prints one job in
+//! full and several as one table (`StatusTable`), which the menu shows too.
 
 use crate::cli::app::{AcceptArgs, DropArgs, JobArg, JobsArgs, NewArgs, RetryArgs};
 use crate::cli::input_resolver::coordinate_inputs_in;
 use sayuki_core::{Result, SayukiError};
 use sayuki_engine::job::check::check_job;
 use sayuki_engine::job::executor::{go, stop, wrapup, GoOutcome};
-use sayuki_engine::job::report::status;
+use sayuki_engine::job::report::{status, status_row};
 use sayuki_engine::job::results::rebuild;
 use sayuki_engine::job::review::{accept, drop_structures, retry, RetryRequest};
 use sayuki_engine::job::spec::Preset;
@@ -145,17 +146,109 @@ fn list_structures() -> Result<()> {
 }
 
 pub(crate) fn cmd_go(args: JobsArgs) -> Result<()> {
-    each_job(args.jobs, "jobs could not go on", |job| match go(job)? {
+    each_job(args.jobs, "jobs could not go on", go_report)
+}
+
+/// What `go` prints for one job.
+pub(crate) fn go_report(job: &Job) -> Result<String> {
+    match go(job)? {
         GoOutcome::Ran { report } => Ok(report),
         GoOutcome::Finished => Ok(format!(
             "Every step of {} has run; see `sayukiclus status`.",
             job.name
         )),
-    })
+    }
 }
 
+/// `status`: one job in full, several as one table (section 7.6).
 pub(crate) fn cmd_status(args: JobsArgs) -> Result<()> {
-    each_job(args.jobs, "jobs could not be read", status)
+    let dirs = job_dirs(args.jobs)?;
+    if let [dir] = dirs.as_slice() {
+        println!("{}", status(&load_job(Some(dir.clone()))?)?);
+        return Ok(());
+    }
+    let table = StatusTable::read(&dirs);
+    println!("{}", table.text());
+    println!("One job in full: sayukiclus status <job>");
+    many_failed(table.failed, dirs.len(), "jobs could not be read")
+}
+
+/// The rows of the status table and the lines that follow it: errors, and batches
+/// `status` wrapped up on the way. A job that cannot be read keeps its row, so the
+/// table still lists every job. The job one is in (`.`) is named by its directory.
+pub(crate) struct StatusTable {
+    pub(crate) rows: Vec<[String; 4]>,
+    pub(crate) after: Vec<String>,
+    pub(crate) failed: usize,
+}
+
+impl StatusTable {
+    pub(crate) fn read(dirs: &[PathBuf]) -> Self {
+        let mut table = Self {
+            rows: Vec::new(),
+            after: Vec::new(),
+            failed: 0,
+        };
+        for dir in dirs {
+            let shown = dir.display().to_string();
+            match load_job(Some(dir.clone())).and_then(|job| {
+                let row = status_row(&job, &shown)?;
+                Ok((job.name, row))
+            }) {
+                Ok((name, row)) => {
+                    let label = if shown == "." { name } else { shown };
+                    if let Some(note) = row.note {
+                        table.after.push(format!("{label}: {note}"));
+                    }
+                    table.rows.push([label, row.step, row.result, row.next]);
+                }
+                Err(error) => {
+                    table.failed += 1;
+                    table.after.push(format!("sayukiclus: {shown}: {error}"));
+                    table.rows.push([
+                        shown.clone(),
+                        "?".to_string(),
+                        "cannot be read".to_string(),
+                        format!("you: sayukiclus status {shown}"),
+                    ]);
+                }
+            }
+        }
+        table
+    }
+
+    pub(crate) fn text(&self) -> String {
+        let mut rows = vec![["JOB", "STEP", "RESULT", "NEXT"].map(String::from)];
+        rows.extend(self.rows.iter().cloned());
+        let mut lines = table(&rows);
+        lines.extend(self.after.iter().cloned());
+        lines.join("\n")
+    }
+}
+
+// Columns padded to their widest cell, two spaces apart; the last is not padded,
+// so no line ends in spaces.
+fn table<const N: usize>(rows: &[[String; N]]) -> Vec<String> {
+    let mut widths = [0usize; N];
+    for row in rows {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = (*width).max(cell.chars().count());
+        }
+    }
+    rows.iter()
+        .map(|row| {
+            let mut line = String::new();
+            for (index, cell) in row.iter().enumerate() {
+                if index + 1 == N {
+                    line.push_str(cell);
+                } else {
+                    line.push_str(cell);
+                    line.push_str(&" ".repeat(widths[index] - cell.chars().count() + 2));
+                }
+            }
+            line
+        })
+        .collect()
 }
 
 pub(crate) fn cmd_results(args: JobArg) -> Result<()> {
@@ -243,7 +336,7 @@ pub(crate) fn cmd_interim_job(args: &[String]) -> Result<()> {
     )))
 }
 
-fn load_job(dir: Option<PathBuf>) -> Result<Job> {
+pub(crate) fn load_job(dir: Option<PathBuf>) -> Result<Job> {
     let dir = dir.unwrap_or_else(|| PathBuf::from("."));
     require_job(&dir)?;
     Job::load(&dir)
@@ -273,6 +366,15 @@ fn job_dirs(given: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     if !given.is_empty() {
         return Ok(given);
     }
+    let found = jobs_here()?;
+    if found.is_empty() {
+        require_job(Path::new("."))?;
+    }
+    Ok(found)
+}
+
+/// This directory when it is a job, else its subdirectories that are, sorted.
+pub(crate) fn jobs_here() -> Result<Vec<PathBuf>> {
     let here = PathBuf::from(".");
     if here.join(JOB_FILE).is_file() {
         return Ok(vec![here]);
@@ -287,9 +389,6 @@ fn job_dirs(given: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
         })
         .collect::<Vec<_>>();
     found.sort();
-    if found.is_empty() {
-        require_job(&here)?;
-    }
     Ok(found)
 }
 

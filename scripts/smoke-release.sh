@@ -115,4 +115,13 @@ EOF
 "$bin" status "$tmp/water-job" | grep -q 'sample'
 "$bin" </dev/null | grep -q 'sayukiclus new molecule.gjf'
 
+# The menu has to start and leave cleanly on a server, with no terminal attached:
+# closed input ends it wherever it is waiting.
+mkdir -p "$tmp/menu"
+case "$bin" in
+  */*) menu_bin=$(cd "$(dirname "$bin")" && pwd)/$(basename "$bin") ;;
+  *) menu_bin=$bin ;;
+esac
+(cd "$tmp/menu" && "$menu_bin" menu </dev/null) | grep -q '^SayukiClus '
+
 echo "SayukiClus release smoke test passed."

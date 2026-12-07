@@ -28,11 +28,37 @@ use super::executor::{
     drive, launch_batch, load_state, preflight, prepare_batch, refresh_final, save_and_export,
     select_step,
 };
-use super::report::{final_lines, next_action, step_lines, Activity};
+use super::report::{final_lines, next_action, records, step_lines, Activity};
 use super::state::{JobLock, JobState, UnitRecord};
 use super::Job;
 use sayuki_core::evidence::StructureState;
 use sayuki_core::{Result, SayukiError};
+
+/// A held structure of the latest step, as the menu offers it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeldStructure {
+    pub id: String,
+    pub state: StructureState,
+    pub reason: String,
+}
+
+/// The latest step's name and its held structures, or `None` before any step has
+/// run. These are the structures `retry`, `accept`, and `drop` act on.
+pub fn held_structures(job: &Job) -> Result<Option<(String, Vec<HeldStructure>)>> {
+    let state = load_state(job)?;
+    let Some(step) = state.steps.last() else {
+        return Ok(None);
+    };
+    let held = records(step)
+        .filter(|(_, unit)| unit.is_held())
+        .map(|(id, unit)| HeldStructure {
+            id: id.clone(),
+            state: unit.state,
+            reason: unit.reasons.join("; "),
+        })
+        .collect();
+    Ok(Some((step.name.clone(), held)))
+}
 
 /// What to run again.
 #[derive(Clone, Debug, Default)]

@@ -824,6 +824,7 @@ fn unit_record(state: StructureState, reasons: Vec<String>, workdir: String) -> 
     UnitRecord {
         state,
         reasons,
+        checks: Vec::new(),
         workdir,
         energy_hartree: None,
         thermo: None,
@@ -1018,6 +1019,7 @@ fn gate_unit(
     }
     let (structure_state, reasons) = decide(&verdict, &found);
     let mut entry = unit_record(structure_state, reasons, String::new());
+    entry.checks = found.iter().map(|finding| finding.check).collect();
     entry.energy_hartree = evidence.energy_hartree;
     entry.imaginary_cm = evidence.imaginary_frequencies();
     entry.s2 = evidence.s2;
@@ -1108,6 +1110,7 @@ fn sampled_conformers(
         }
         let (structure_state, reasons) = decide(&verdict, &found);
         let mut entry = unit_record(structure_state, reasons, workdir.to_string());
+        entry.checks = found.iter().map(|finding| finding.check).collect();
         entry.energy_hartree = frame.energy_hartree;
         entry.atoms = Some(frame.atoms.clone());
         state.structures.insert(

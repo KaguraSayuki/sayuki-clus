@@ -99,6 +99,17 @@ pub fn is_metal(symbol: &str) -> bool {
         3 | 4 | 11 | 12 | 13 | 19..=31 | 37..=50 | 55..=84 | 87..=103 | 104..=112)
 }
 
+/// The d- and f-block elements: the transition metals, lanthanides, and actinides.
+/// A structure with none of them is main-group chemistry, where automatic advance
+/// is offered; one with them is where a pilot is suggested first.
+pub fn is_transition_metal(symbol: &str) -> bool {
+    let symbol = normalized_symbol(symbol);
+    let Some(number) = crate::coordinates::atomic_number(&symbol) else {
+        return false;
+    };
+    matches!(number, 21..=30 | 39..=48 | 57..=80 | 89..=112)
+}
+
 fn distance(left: &Atom, right: &Atom) -> f64 {
     ((left.x - right.x).powi(2) + (left.y - right.y).powi(2) + (left.z - right.z).powi(2)).sqrt()
 }
@@ -230,6 +241,16 @@ pub fn compare(reference: &[Atom], result: &[Atom], rules: &BondRules) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transition_metals_are_the_d_and_f_blocks() {
+        for symbol in ["Sc", "Cu", "zn", "Pd", "La", "Gd", "Hg", "U"] {
+            assert!(is_transition_metal(symbol), "{symbol}");
+        }
+        for symbol in ["Na", "Mg", "Al", "Sn", "C", "Ga", "X"] {
+            assert!(!is_transition_metal(symbol), "{symbol}");
+        }
+    }
 
     fn atom(symbol: &str, x: f64, y: f64, z: f64) -> Atom {
         Atom {

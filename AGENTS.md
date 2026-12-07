@@ -77,9 +77,11 @@ tools that need no job. Their names, the exit codes (0 done, 1 could not, 2 the
 command line is wrong), and `job.toml` and `site.toml` keys are the 1.x contract
 (section 11). `dev` is hidden from the help and the user documentation and makes
 no compatibility promise. A 0.4 command name is answered before clap with the
-1.0 word for it (`app::retired`) and exits 1. The numbered menu over `job.toml`
-returns in M4 as a front end only: every action calls a command, and every setting
-lands in the job's or the site's files.
+1.0 word for it (`app::retired`) and exits 1. Above the commands sits the numbered
+menu, `sayukiclus` alone at a terminal, for users who should not need to learn
+any of them. It is a front end only: every action calls the function a command
+calls, and every setting lands in a structured field of `job.toml` or in
+`site.toml`.
 
 ## Rust Module Layout
 
@@ -137,7 +139,14 @@ Paths below are relative to the crate that owns them: `core/` stands for
   and `dev`. `job.rs` finds the job directories: a many-job command (`go`,
   `status`) takes this directory when it is a job, else every subdirectory with a
   `job.toml`, heads each report with its directory, and carries on past a job
-  that fails. A directory with `sayuki.project.toml` is named a 0.4 project.
+  that fails; `status` of several jobs is one table (`StatusTable`). A directory
+  with `sayuki.project.toml` is named a 0.4 project.
+- `src/cli/menu.rs` and `src/cli/menu/ui.rs`: the numbered menu. It makes jobs
+  (one or a batch), shows the status table and runs `go`, handles held
+  structures, changes a few settings through `job::edit`, and sets up the site on
+  first use. Option numbers are fixed; Enter takes the suggested one. It keeps no
+  state of its own and holds no execution logic; `ui.rs` owns all input, and
+  closed input ends the menu from any depth.
 - `src/cli/job_script.rs`: reads the scheduler, resources, load lines, and mail
   address from a user's Slurm/PBS script, for `site init --from`.
 - `core/text_file.rs` and `engine/text_file.rs`: decoding for files people edit
@@ -197,7 +206,10 @@ Paths below are relative to the crate that owns them: `core/` stands for
 - `core/solvent.rs`: the solvent table that maps one name onto each program's
   keyword, shared by the job model and the 0.4 menu.
 - `engine/job.rs` and `engine/job/`: the 1.0 job model. `spec.rs` reads
-  `job.toml` and expands presets; `site.rs` owns `site.toml`, its lookup order,
+  `job.toml` and expands presets; `edit.rs` changes its solvent, charge and
+  multiplicity, advance mode, a step's pilot, and a step's method through
+  `toml_edit`, checks the new text as a whole job before writing it, and refuses
+  molecule changes once a step has run; `site.rs` owns `site.toml`, its lookup order,
   and `site import`/`export`; `state.rs` owns `.sayuki/state.json`, structure IDs,
   and the job lock; `method.rs` resolves and fills method templates; `program.rs`
   holds the four program adapters; `keep.rs` selects through isostat; `check.rs`
@@ -209,7 +221,8 @@ Paths below are relative to the crate that owns them: `core/` stands for
   wrap-up jobs, with `afterany` and a fallback to `status`/`go` when dependencies
   are refused, and looks queues up best effort. `review.rs` holds `retry`,
   `accept`, and `drop`, which change only the latest step. `report.rs` prints
-  `status` and the summaries. `probe.rs` is `site init`'s compute-node probe: the
+  `status`, its row in the table of several jobs (`status_row`), and the
+  summaries. `probe.rs` is `site init`'s compute-node probe: the
   job only writes plain files, and `site probe` judges them on the login node.
   The job model must not reuse the 0.4 `run`, `stage`, or `project` modules,
   which M4 retires.
@@ -374,8 +387,16 @@ or compatibility intent.
 
 ## Current Capabilities
 
-- `sayukiclus` alone prints the help until the M4 menu returns. Every command's
-  output is English.
+- `sayukiclus` alone at a terminal, or the hidden `sayukiclus menu`: the numbered
+  menu. On first use with no site settings it asks to read them from a job script
+  or import a file. It lists the status table of the jobs here and the structure
+  files without a job, and offers fixed options: make jobs (pick files, route,
+  solvent, and charge and multiplicity for files that do not say; then a pilot of
+  3 is suggested for a job with a transition metal, and automatic advance is
+  offered, default no, only to closed-shell main-group jobs), run the next step of
+  one or every job, show a job, retry, drop, or accept held structures, change
+  settings, and site settings. Piped or captured, bare `sayukiclus` prints the
+  help. Every command's output is English.
 - `sayukiclus new <file>...`: one job directory per structure file, named after
   it (`-o` for one file), with a copy of the structure and a `job.toml` for the
   standard route (CREST, Gaussian opt+freq, ORCA single point) or, with
@@ -414,7 +435,12 @@ or compatibility intent.
 - `sayukiclus status [jobs...]` prints each step, the held structures with their
   reasons, decisions made by hand, the queue, and the final ensemble, and wraps up
   a batch whose wrap-up job is gone. `go` and `status` with no argument take this
-  directory when it is a job, else every subdirectory with a `job.toml`.
+  directory when it is a job, else every subdirectory with a `job.toml`. With
+  several jobs `status` prints one table, `JOB STEP RESULT NEXT`: the latest step
+  as `2/3 dft done`, its structures with held ones counted by the check that held
+  them (`imaginary freq`, `bond change`, `spin contaminated`, `unstable
+  wavefunction`, from `checks` in the state), or a running batch's progress, and
+  the next action, `you: ...` or `wait ...` with the time left.
 - `sayukiclus retry`, `accept --reason`, and `drop` act on held structures of the
   latest step: unconverged and failed structures can only be retried or dropped,
   and an earlier attempt stays as `<id>.attemptN`; `retry --prepare` writes the
@@ -880,6 +906,7 @@ by CLI surface:
 - `tests/cli_help.rs`: the version, the top-level help, the answers for retired
   0.4 commands and their exit codes, and the compact and full help of the tools
   and `dev` commands.
+- `tests/cli_menu.rs`: the menu, driven through stdin with `sayukiclus menu`.
 - `tests/cli_text_files.rs`: reading files saved by Notepad, through `new`.
 - `tests/cli_doctor.rs`: `dev doctor` backend checks.
 - `tests/cli_isostat.rs`: `isostat` sorting/report behavior.
@@ -890,7 +917,9 @@ by CLI surface:
 - `tests/cli_sample_ase.rs`: ASE-MD sampling bridge behavior.
 - `tests/cli_thermo.rs`: `thermo` parsing, combination, import, and ensembles.
 - `tests/cli_workflow.rs`: `dev workflow` source pipelines.
-- `tests/cli_job.rs`: the job model end to end. Each test writes a `site.toml`
+- `tests/cli_job.rs`: the job model end to end, with the fake programs and
+  structures of `tests/common/job.rs`, which `cli_menu.rs` shares. Each test
+  writes a `site.toml`
   under its own `SAYUKICLUS_HOME` that points at fake programs printing real-log
   markers, chosen by the structure ID in the work directory's name. `FakeSlurm`
   plays the scheduler: `sbatch` queues scripts into a directory, `squeue` reads
@@ -902,8 +931,9 @@ by CLI surface:
   directory.
 
 Shared integration-test helpers live in `tests/common/`. Generator XYZ fixtures
-live in `tests/common/generate.rs`; keep fixture-only `allow(dead_code)` scoped
-there because each integration target compiles its own copy of `tests/common`.
+live in `tests/common/generate.rs` and the job tests' fake programs in
+`tests/common/job.rs`; keep fixture-only `allow(dead_code)` scoped to those
+modules because each integration target compiles its own copy of `tests/common`.
 
 Before committing Rust changes, run:
 

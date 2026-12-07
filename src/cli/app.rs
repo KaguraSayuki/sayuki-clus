@@ -14,6 +14,7 @@
 //! - Tools that need no job (`isostat`, `gen`, `thermo`). Their options are the
 //!   0.4 ones, which scripts already use, so clap hands every word after the
 //!   command to the hand-written parser unchanged, `--help` included.
+//! - `menu`, hidden: the numbered menu that bare `sayukiclus` opens at a terminal.
 //! - `dev`: the 0.4 single-task commands and the entry points scheduler scripts
 //!   call. It is hidden from the help and kept out of the user documentation; its
 //!   commands are not a compatibility promise.
@@ -83,6 +84,10 @@ pub(crate) enum Command {
     /// Lower-level commands for development and wrappers
     #[command(subcommand, hide = true)]
     Dev(DevCommand),
+    /// The menu, whatever the terminal: bare `sayukiclus` opens it only at one.
+    /// Hidden, for tests and for a person whose terminal is not detected as one.
+    #[command(hide = true)]
+    Menu,
     /// The interim entry point of milestones M2 and M3. Only `job wrapup` is kept,
     /// for wrap-up jobs submitted by a binary from before the upgrade.
     #[command(hide = true, disable_help_flag = true)]

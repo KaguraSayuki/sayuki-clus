@@ -168,7 +168,11 @@ pub(crate) fn coordinate_inputs_in(dir: &Path) -> Result<CoordinateScan> {
             continue;
         };
         scan.candidates.push(InputCandidate {
-            display_path: path.clone(),
+            // `./butane.xyz` reads as `butane.xyz`, which is what `new` takes.
+            display_path: path
+                .strip_prefix(".")
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|_| path.clone()),
             config_value,
             format,
             frame_count: frames.len(),
