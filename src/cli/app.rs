@@ -274,6 +274,8 @@ pub(crate) enum DevCommand {
     /// Run a 0.4 frame pool; scheduler scripts call this
     #[command(disable_help_flag = true)]
     RunPool(PassThrough),
+    /// Say what this build carries: the version and the pages' wasm module
+    BuildInfo,
 }
 
 /// Commands 1.0 retired, with what replaced them. clap would only say "unrecognized

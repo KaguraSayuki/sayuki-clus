@@ -7,8 +7,10 @@
 //! files: the engine writes the page it returns. Like core, it must build for
 //! `wasm32-unknown-unknown`.
 
+pub mod api;
 pub mod isostat_html;
 pub mod job_report;
+pub mod page_wasm;
 
 pub use isostat_html::{isostat_html, DEFAULT_HTML_MAX_MEMBERS};
 pub use job_report::{job_report_html, JobReport};

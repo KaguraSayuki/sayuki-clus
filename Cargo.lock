@@ -214,6 +214,7 @@ dependencies = [
  "regex",
  "sayuki-core",
  "sayuki-engine",
+ "sayuki-web",
  "serde_json",
 ]
 
@@ -237,6 +238,13 @@ dependencies = [
  "serde_json",
  "toml",
  "toml_edit",
+]
+
+[[package]]
+name = "sayuki-wasm"
+version = "1.0.0-beta.1"
+dependencies = [
+ "sayuki-web",
 ]
 
 [[package]]

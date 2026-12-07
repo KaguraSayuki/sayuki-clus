@@ -61,6 +61,31 @@ impl KeepRules {
         }
     }
 
+    /// Refuses numbers a selection cannot use, for `job.toml` and for a page alike:
+    /// every threshold positive, the population a fraction, a count of at least 1.
+    pub fn check(&self) -> Result<()> {
+        let positive = [
+            ("energy_window", self.energy_window),
+            ("rmsd", self.rmsd),
+            ("energy_threshold", self.energy_threshold),
+            ("population", self.population),
+        ];
+        for (field, value) in positive {
+            if value.is_some_and(|value| !(value.is_finite() && value > 0.0)) {
+                return Err(SayukiError::new(format!(
+                    "keep {field} must be a positive number"
+                )));
+            }
+        }
+        if self.population.is_some_and(|population| population > 1.0) {
+            return Err(SayukiError::new("keep population is a fraction, at most 1"));
+        }
+        if self.max_structures == Some(0) {
+            return Err(SayukiError::new("keep max_structures must be at least 1"));
+        }
+        Ok(())
+    }
+
     /// The rules as an inline TOML table for `keep =` in `job.toml`: the preset
     /// they started from and every number that differs from it, so the line a
     /// page offers reads like one a person would write. Rules equal to their

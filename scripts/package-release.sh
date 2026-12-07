@@ -50,6 +50,10 @@ case "${target:-$host_target}" in
   *-windows-*) exe=".exe" ;;
 esac
 
+# The pages' wasm module goes into every released binary; build.rs embeds it
+# from where this leaves it. It needs `rustup target add wasm32-unknown-unknown`.
+CARGO="$cargo_bin" scripts/build-wasm.sh
+
 case "$target" in
   "")
     "$cargo_bin" build --release --locked
@@ -90,7 +94,7 @@ if [ -z "$target" ] || [ "$target" = "$host_target" ]; then
 fi
 
 if [ "${SKIP_SMOKE:-0}" != "1" ] && [ "$can_smoke" -eq 1 ]; then
-  SAYUKICLUS_BIN="$binary" sh scripts/smoke-release.sh
+  SAYUKICLUS_BIN="$binary" SAYUKICLUS_REQUIRE_WASM=1 sh scripts/smoke-release.sh
 elif [ "${SKIP_SMOKE:-0}" != "1" ]; then
   echo "Skipping smoke test for target $suffix on host $host"
 fi

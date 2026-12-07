@@ -18,7 +18,12 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
+
+      # The tests and the release binary below carry the pages' wasm module, as
+      # released binaries do.
+      - name: Build the pages' wasm module
+        run: CARGO="cargo +stable" scripts/build-wasm.sh
 
       - name: Check formatting
         run: cargo +stable fmt --check
@@ -38,9 +43,9 @@ jobs:
         run: cargo +stable build --release --locked
 
       - name: Run release smoke test
-        run: SAYUKICLUS_BIN=target/release/sayukiclus scripts/smoke-release.sh
+        run: SAYUKICLUS_BIN=target/release/sayukiclus SAYUKICLUS_REQUIRE_WASM=1 scripts/smoke-release.sh
 
-  # sayuki-core and sayuki-web will also run inside offline report pages, so they
+  # sayuki-core and sayuki-web also run inside offline report pages, so they
   # must build for the browser. On this target, file, process, environment, and
   # clock calls compile and then fail at run time; the clippy.toml in each crate
   # forbids them, and Clippy runs here on the wasm build as well.
@@ -57,7 +62,14 @@ jobs:
         run: cargo +stable build -p sayuki-core -p sayuki-web --target wasm32-unknown-unknown --locked
 
       - name: Run Clippy on the wasm build
-        run: cargo +stable clippy -p sayuki-core -p sayuki-web --target wasm32-unknown-unknown --locked -- -D warnings
+        run: cargo +stable clippy -p sayuki-core -p sayuki-web -p sayuki-wasm --target wasm32-unknown-unknown --locked -- -D warnings
+
+      # The module the pages embed, checked through the pages' own loader in
+      # Node: it loads with no imports, matches this version, and computes.
+      - name: Build and check the pages' wasm module
+        run: |
+          CARGO="cargo +stable" scripts/build-wasm.sh
+          node scripts/check-wasm.mjs
 
   # Release platforms other than x86_64 Linux. Clippy catches code that only
   # compiles cleanly on Unix; the smoke test runs the local commands, and on

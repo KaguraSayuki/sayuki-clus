@@ -14,6 +14,15 @@ trap 'rm -rf "$tmp"' EXIT
 "$bin" --version
 "$bin" --help >/dev/null
 
+# Released binaries carry the pages' wasm module (scripts/build-wasm.sh); the
+# release workflow sets SAYUKICLUS_REQUIRE_WASM=1 so one built without it fails.
+if [ "${SAYUKICLUS_REQUIRE_WASM:-0}" = 1 ]; then
+  "$bin" dev build-info | grep -q '^wasm module: [0-9]' || {
+    echo "this build has no wasm module" >&2
+    exit 1
+  }
+fi
+
 cat >"$tmp/isomers.xyz" <<'EOF'
 2
 E=-1.000000

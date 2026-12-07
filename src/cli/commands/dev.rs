@@ -1,8 +1,10 @@
 //! `sayukiclus dev`: commands that jobs do not need (docs/v1-overhaul.zh.md,
 //! section 8.1), kept out of the help and the user documentation.
 //!
-//! `wrapup` is what a step's wrap-up job runs, and `migrate` turns a standard 0.4
-//! project into a job once (`commands::migrate`). The others are the 0.4 single-task
+//! `wrapup` is what a step's wrap-up job runs, `migrate` turns a standard 0.4
+//! project into a job once (`commands::migrate`), and `build-info` says whether
+//! this build carries the pages' wasm module, which the release smoke test
+//! requires. The others are the 0.4 single-task
 //! commands, each still on its hand-written parser and the 0.4 `run`, `sample`,
 //! and `config` modules: per-frame runs of any backend, CREST or ASE sampling,
 //! `workflow` pipelines from a `sayuki.toml`, offline `inspect`, backend `doctor`
@@ -20,6 +22,7 @@ use crate::cli::commands::sample::cmd_sample;
 use crate::cli::commands::utility::{cmd_inspect, cmd_run_pool, cmd_run_worker};
 use crate::cli::commands::workflow::cmd_workflow;
 use sayuki_core::Result;
+use sayuki_web::page_wasm;
 
 pub(crate) fn cmd_dev(command: DevCommand) -> Result<()> {
     match command {
@@ -36,5 +39,23 @@ pub(crate) fn cmd_dev(command: DevCommand) -> Result<()> {
         DevCommand::Doctor(rest) => cmd_doctor(&rest.args),
         DevCommand::RunWorker(rest) => cmd_run_worker(&rest.args),
         DevCommand::RunPool(rest) => cmd_run_pool(&rest.args),
+        DevCommand::BuildInfo => {
+            cmd_build_info();
+            Ok(())
+        }
+    }
+}
+
+// The first line matches `--version`; the second is what
+// `scripts/smoke-release.sh` looks for when SAYUKICLUS_REQUIRE_WASM=1.
+fn cmd_build_info() {
+    println!("sayukiclus {}", env!("CARGO_PKG_VERSION"));
+    if page_wasm::has_wasm() {
+        println!(
+            "wasm module: {} bytes; report.html selects again in the browser",
+            page_wasm::PAGE_WASM.len()
+        );
+    } else {
+        println!("wasm module: none; build it with scripts/build-wasm.sh before cargo build");
     }
 }

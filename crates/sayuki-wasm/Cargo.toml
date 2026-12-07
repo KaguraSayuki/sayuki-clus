@@ -1,0 +1,16 @@
+[package]
+name = "sayuki-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The wasm module that SayukiClus pages embed: sayuki-web's calls behind three exports."
+
+# Built only for wasm32-unknown-unknown, by scripts/build-wasm.sh, and left out of
+# the workspace's default members, so a native build never makes a library of it.
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+sayuki-web.workspace = true

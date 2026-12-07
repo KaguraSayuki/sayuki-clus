@@ -82,7 +82,7 @@ jobs:
           fi
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add "$TARGET"
+          rustup target add "$TARGET" wasm32-unknown-unknown
 
       - name: Package
         run: SKIP_SMOKE=1 scripts/package-release.sh "$TARGET"
@@ -122,7 +122,7 @@ jobs:
               bin="$dir/sayukiclus-x86_64"
               ;;
           esac
-          SAYUKICLUS_BIN="$bin" sh "$dir/scripts/smoke-release.sh"
+          SAYUKICLUS_BIN="$bin" SAYUKICLUS_REQUIRE_WASM=1 sh "$dir/scripts/smoke-release.sh"
 
       - name: Upload artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7

@@ -1,0 +1,220 @@
+//! The calls a page makes into Rust: JSON in, JSON out.
+//!
+//! A page embeds core compiled to wasm (`crates/sayuki-wasm`), and every number it
+//! shows after a person changes a setting comes from here, never from the page's
+//! script (docs/v1-overhaul.zh.md, section 9.2). The interface is one function
+//! over strings, so the wasm module needs no bindings generator and the page no
+//! glue beyond copying bytes: `call(op, input)` answers `{"ok": ...}` or
+//! `{"error": "..."}`. It is ordinary Rust, so the native tests exercise exactly
+//! what the page runs.
+//!
+//! The documents are part of no contract: each page is built with the module it
+//! embeds, and the two change together.
+//!
+//! Calls:
+//! - `version`: the SayukiClus version the module was built from, which the page
+//!   compares with its own so a page never runs a mismatched module.
+//! - `select`: the selection after a step (`sayuki_core::keep::select`) on
+//!   structures the page holds, with the rules the person set. Coordinates come as
+//!   the page stores them, integers in units of `1/scale` Å, so the page sends what
+//!   it has; the result is what `go` keeps with those rules, up to that rounding.
+
+use sayuki_core::keep::{relative_kcal, select, Candidate, KeepRules};
+use sayuki_core::xyz::Atom;
+use sayuki_core::{Result, SayukiError};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+/// Runs one call and answers in JSON. A malformed request is an error answer,
+/// never a panic: a panic in wasm traps, and the page would lose its module.
+pub fn call(op: &str, input: &str) -> String {
+    let result = match op {
+        "version" => Ok(json!(env!("CARGO_PKG_VERSION"))),
+        "select" => parse(input).and_then(|request| select_call(&request)),
+        other => Err(SayukiError::new(format!("unknown call {other}"))),
+    };
+    match result {
+        Ok(value) => json!({ "ok": value }).to_string(),
+        Err(error) => json!({ "error": error.to_string() }).to_string(),
+    }
+}
+
+fn parse<T: for<'de> Deserialize<'de>>(input: &str) -> Result<T> {
+    serde_json::from_str(input).map_err(|error| SayukiError::new(format!("bad request: {error}")))
+}
+
+#[derive(Debug, Deserialize)]
+struct SelectRequest {
+    /// Element symbols, in the atom order every structure keeps.
+    symbols: Vec<String>,
+    /// Coordinates are integers in units of `1/scale` Å.
+    scale: f64,
+    candidates: Vec<SelectCandidate>,
+    rules: KeepRules,
+    free_energy: bool,
+    temperature: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct SelectCandidate {
+    id: String,
+    energy_hartree: f64,
+    xyz: Vec<f64>,
+}
+
+#[derive(Debug, Serialize)]
+struct SelectAnswer {
+    /// Kept structures, lowest first.
+    kept: Vec<KeptEntry>,
+    /// Removed structures and why.
+    dropped: BTreeMap<String, String>,
+    /// The rules as `keep =` would carry them in `job.toml`.
+    toml: String,
+}
+
+#[derive(Debug, Serialize)]
+struct KeptEntry {
+    id: String,
+    relative_kcal: f64,
+    population: f64,
+}
+
+fn select_call(request: &SelectRequest) -> Result<Value> {
+    request.rules.check()?;
+    if !(request.scale.is_finite() && request.scale > 0.0) {
+        return Err(SayukiError::new("scale must be a positive number"));
+    }
+    if !(request.temperature.is_finite() && request.temperature > 0.0) {
+        return Err(SayukiError::new("temperature must be a positive number"));
+    }
+    let atoms = request
+        .candidates
+        .iter()
+        .map(|candidate| {
+            if candidate.xyz.len() != request.symbols.len() * 3 {
+                return Err(SayukiError::new(format!(
+                    "{} has {} coordinates for {} atoms",
+                    candidate.id,
+                    candidate.xyz.len(),
+                    request.symbols.len()
+                )));
+            }
+            if !candidate.energy_hartree.is_finite() {
+                return Err(SayukiError::new(format!(
+                    "{} has no finite energy",
+                    candidate.id
+                )));
+            }
+            Ok(request
+                .symbols
+                .iter()
+                .zip(candidate.xyz.chunks_exact(3))
+                .map(|(symbol, point)| Atom {
+                    symbol: symbol.clone(),
+                    x: point[0] / request.scale,
+                    y: point[1] / request.scale,
+                    z: point[2] / request.scale,
+                    extra: Vec::new(),
+                })
+                .collect::<Vec<_>>())
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let candidates = request
+        .candidates
+        .iter()
+        .zip(&atoms)
+        .map(|(candidate, atoms)| Candidate {
+            id: &candidate.id,
+            atoms,
+            energy_hartree: candidate.energy_hartree,
+        })
+        .collect::<Vec<_>>();
+    let selection = select(
+        &candidates,
+        &request.rules,
+        request.free_energy,
+        request.temperature,
+    )?;
+    let energy_of = |id: &str| {
+        request
+            .candidates
+            .iter()
+            .find(|candidate| candidate.id == id)
+            .map_or(f64::NAN, |candidate| candidate.energy_hartree)
+    };
+    let lowest = selection.kept.first().map_or(0.0, |(id, _)| energy_of(id));
+    let answer = SelectAnswer {
+        kept: selection
+            .kept
+            .iter()
+            .map(|(id, population)| KeptEntry {
+                id: id.clone(),
+                relative_kcal: relative_kcal(energy_of(id), lowest),
+                population: *population,
+            })
+            .collect(),
+        dropped: selection.dropped,
+        toml: request.rules.toml_value(),
+    };
+    serde_json::to_value(answer).map_err(|error| SayukiError::new(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(rules: &str) -> String {
+        // Water twice, the second a hair higher, and a bent water 6.3 kcal/mol up,
+        // in thousandths of an Å.
+        format!(
+            r#"{{"symbols":["O","H","H"],"scale":1000,
+            "candidates":[
+              {{"id":"c001","energy_hartree":-76.0,"xyz":[0,0,0,960,0,0,-240,930,0]}},
+              {{"id":"c002","energy_hartree":-75.999999,"xyz":[0,0,0,960,0,0,-240,930,0]}},
+              {{"id":"c003","energy_hartree":-75.99,"xyz":[0,0,0,960,0,0,-900,400,0]}}],
+            "rules":{rules},"free_energy":false,"temperature":298.15}}"#
+        )
+    }
+
+    fn answer(op: &str, input: &str) -> Value {
+        serde_json::from_str(&call(op, input)).unwrap()
+    }
+
+    #[test]
+    fn select_keeps_what_the_job_would_and_names_the_line() {
+        let final_rules = serde_json::to_string(&KeepRules::preset("final").unwrap()).unwrap();
+        let value = answer("select", &request(&final_rules));
+        let ok = &value["ok"];
+        assert_eq!(ok["kept"].as_array().unwrap().len(), 1, "{value}");
+        assert_eq!(ok["kept"][0]["id"], "c001");
+        assert_eq!(ok["dropped"]["c002"], "duplicate of c001");
+        assert_eq!(ok["dropped"]["c003"], "outside keep final");
+        assert_eq!(ok["toml"], "\"final\"");
+
+        let mut wider = KeepRules::preset("final").unwrap();
+        wider.energy_window = Some(8.0);
+        let value = answer("select", &request(&serde_json::to_string(&wider).unwrap()));
+        let ok = &value["ok"];
+        assert_eq!(ok["kept"].as_array().unwrap().len(), 2, "{value}");
+        let gap = ok["kept"][1]["relative_kcal"].as_f64().unwrap();
+        assert!((gap - 6.275).abs() < 0.001, "{gap}");
+        assert_eq!(ok["toml"], "{ preset = \"final\", energy_window = 8.0 }");
+    }
+
+    #[test]
+    fn bad_requests_are_answers_not_panics() {
+        let value = answer("select", "{");
+        assert!(value["error"].as_str().unwrap().starts_with("bad request"));
+        let mut rules = KeepRules::preset("final").unwrap();
+        rules.rmsd = Some(-1.0);
+        let value = answer("select", &request(&serde_json::to_string(&rules).unwrap()));
+        assert_eq!(value["error"], "keep rmsd must be a positive number");
+        let short = request(&serde_json::to_string(&KeepRules::preset("all").unwrap()).unwrap())
+            .replace("[0,0,0,960,0,0,-900,400,0]", "[0,0,0]");
+        let value = answer("select", &short);
+        assert_eq!(value["error"], "c003 has 3 coordinates for 3 atoms");
+        assert_eq!(answer("nothing", "")["error"], "unknown call nothing");
+        assert_eq!(answer("version", "")["ok"], env!("CARGO_PKG_VERSION"));
+    }
+}

@@ -303,39 +303,12 @@ fn keep_rules(section: &KeepSection, context: &str) -> Result<KeepRules> {
         KeepSection::Table(table) => {
             let mut rules = KeepRules::preset(table.preset.as_deref().unwrap_or("standard").trim())
                 .map_err(in_context)?;
-            let positive = |value: Option<f64>, field: &str| -> Result<Option<f64>> {
-                match value {
-                    Some(value) if !(value.is_finite() && value > 0.0) => Err(SayukiError::new(
-                        format!("{context}: keep {field} must be a positive number"),
-                    )),
-                    other => Ok(other),
-                }
-            };
-            if let Some(window) = positive(table.energy_window, "energy_window")? {
-                rules.energy_window = Some(window);
-            }
-            if let Some(rmsd) = positive(table.rmsd, "rmsd")? {
-                rules.rmsd = Some(rmsd);
-            }
-            if let Some(threshold) = positive(table.energy_threshold, "energy_threshold")? {
-                rules.energy_threshold = Some(threshold);
-            }
-            if let Some(population) = positive(table.population, "population")? {
-                if population > 1.0 {
-                    return Err(SayukiError::new(format!(
-                        "{context}: keep population is a fraction, at most 1"
-                    )));
-                }
-                rules.population = Some(population);
-            }
-            if let Some(count) = table.max_structures {
-                if count == 0 {
-                    return Err(SayukiError::new(format!(
-                        "{context}: keep max_structures must be at least 1"
-                    )));
-                }
-                rules.max_structures = Some(count);
-            }
+            rules.energy_window = table.energy_window.or(rules.energy_window);
+            rules.rmsd = table.rmsd.or(rules.rmsd);
+            rules.energy_threshold = table.energy_threshold.or(rules.energy_threshold);
+            rules.population = table.population.or(rules.population);
+            rules.max_structures = table.max_structures.or(rules.max_structures);
+            rules.check().map_err(in_context)?;
             Ok(rules)
         }
     }

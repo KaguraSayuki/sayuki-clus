@@ -2,9 +2,15 @@
 # section 10.1). The root package is the `sayukiclus` binary, so the examples,
 # scripts, and integration tests keep their paths relative to the repository root.
 [workspace]
-members = ["crates/sayuki-core", "crates/sayuki-engine", "crates/sayuki-web"]
+members = [
+    "crates/sayuki-core",
+    "crates/sayuki-engine",
+    "crates/sayuki-web",
+    "crates/sayuki-wasm",
+]
 # Plain `cargo build`, `cargo test`, and `cargo clippy` cover every crate, as they
-# did when this was one package.
+# did when this was one package, except `sayuki-wasm`, which builds only for the
+# browser (scripts/build-wasm.sh).
 default-members = [
     ".",
     "crates/sayuki-core",
@@ -45,6 +51,19 @@ clap.workspace = true
 regex.workspace = true
 sayuki-core.workspace = true
 sayuki-engine.workspace = true
+sayuki-web.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+
+# The wasm module the pages embed (scripts/build-wasm.sh). Every byte lands in
+# each report.html, so it is built for size: one codegen unit, link-time
+# optimization, no debug information, and abort on panic, which wasm needs anyway.
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
