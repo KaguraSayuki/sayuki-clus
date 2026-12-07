@@ -466,7 +466,10 @@ pub fn render(program: Program, template: &str, fill: &Fill<'_>) -> Result<Strin
     // more is killed. Both programs take more than their own setting: ORCA's
     // %maxcore is per core and its manual advises leaving a quarter for the program
     // itself, and Gaussian's %Mem sizes only its work arrays. Each gets three
-    // quarters.
+    // quarters. ORCA's share is divided among its ranks with no floor: a floor of
+    // 500 MB asked 24 ranks on a 4 GB allocation for 12 GB on a real cluster, and
+    // a small %maxcore only makes ORCA slower, while too large a one gets the job
+    // killed.
     let program_mb = u64::from(fill.memory_gb) * 1024 * 3 / 4;
     let maxcore = program_mb / u64::from(fill.cores.max(1));
     if program == Program::Orca && maxcore == 0 {
