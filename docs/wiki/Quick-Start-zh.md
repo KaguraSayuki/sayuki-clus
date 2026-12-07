@@ -93,6 +93,8 @@ sayukiclus drop c031 --reason "断了 Pd-N 键"
 
 `sayukiclus results` 手动重新生成 `results/`。
 
+从 1.0.0-beta.2 起，`report.html` 里的 **Try another selection** 可以试别的筛选规则：改能量窗口、RMSD、布居或数量，页面用编译进页面的 SayukiClus 代码重新筛选最终系综（最后一步之前则是最新一步），显示会保留哪些结构。要采用这条规则，按页面的提示把它给出的 `keep =` 行写进 `job.toml`，再运行 `sayukiclus go`。每个被拦下的结构都叠在它被比较的那个几何上显示。
+
 ## 7. 一批分子
 
 ```bash
@@ -133,3 +135,13 @@ advance = "auto"   # 自动进入下一步；被拦下的结构仍然不会进�
 ## 11. 用 Agent
 
 每个 release 都带有 `sayukiclus-skill.zip`，解压到 Agent 客户端的技能目录即可，例如 DeepSeek Harness 是 `~/.dsh/skills/`，解压后应有 `~/.dsh/skills/sayukiclus/SKILL.md`。装好后，Agent 会先问清楚在哪台机器上算、用多少资源、用什么方法、算到哪一步。每次提交、重算、放行或排除结构之前，它都会先征得你的同意。
+
+## 12. 工作台
+
+从 1.0.0-beta.2 起，每个 release 还带有 `workbench.html`。下载一次，用浏览器打开即可，离线可用，不会把文件发到任何地方。它能打开单帧或多帧的 `.xyz`、`.gjf`、`.inp`，以及 Gaussian 和 ORCA 的输出文件，输出里的各个几何会带着能量按轨迹播放。它有三个标签页：
+
+- **Torsion seeds**：列出能转的键，并预先勾选值得转的键；在 3D 视图里点一根键可以勾选或取消，然后生成初猜。对应 `sayukiclus gen torsion`。
+- **Cluster seeds**：把当前显示的结构加为片段，设置份数和是否固定，选盒子或球壳，然后生成初猜。对应 `sayukiclus gen assemble`。
+- **Remove duplicates**：用 `cregen` 或 `fast` 模式对当前文件运行 `isostat` 去重。
+
+所有结果都列在 Files 里，可以下载为 XYZ。每个输入框都标着它对应的命令行选项，留空就用命令的默认值。

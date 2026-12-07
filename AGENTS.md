@@ -59,7 +59,12 @@ its offline `report.html`; the 1.0 command set on `clap`, which retired the 0.4
 project and stage files and their commands; the menu over `job.toml`; and
 `dev migrate` for the two 0.4 project templates. Its exit, 1.0.0-beta.1, has the
 version, the quick start and job reference, the rewritten skill, and release
-notes; the tag is the maintainer's. The 0.4 single-task commands (`run`, `sample`, `workflow`,
+notes, and was released. M5 has landed the browser side: `report.html` tries
+other keep rules through core compiled to wasm and draws a held structure over
+the geometry it was compared with, and `workbench.html`, a release asset, views
+structures, makes torsion and cluster seeds, and removes duplicates. Its exit,
+1.0.0-beta.2, has the version, the docs, and release notes; the tag is the
+maintainer's. The 0.4 single-task commands (`run`, `sample`, `workflow`,
 `inspect`, `doctor`) and the scheduler entry points stay under the hidden
 `sayukiclus dev`, on their hand-written parsers and `sayuki.toml`; `isostat`,
 `gen`, and `thermo` keep their 0.4 options too. The rules and module layout below

@@ -111,6 +111,8 @@ Failed and unconverged structures can only be retried or dropped. Only a suspici
 
 `sayukiclus results` rebuilds the folder by hand.
 
+From 1.0.0-beta.2, **Try another selection** in `report.html` shows what another keep rule would keep from the final ensemble, or, before the last step, from the latest step. Change the energy window, RMSD, population, or count, and the page selects again with SayukiClus's own code, compiled into the page. To use the rule, set the `keep =` line it gives in `job.toml` where it says, and run `sayukiclus go`. Each held structure is drawn over the geometry it was compared with.
+
 ## 7. A batch of molecules
 
 ```bash
@@ -153,3 +155,13 @@ For any other project, it says what it could not convert and prints a proposed `
 ## 11. With an agent
 
 Each release has a `sayukiclus-skill.zip` asset. Extract it into your agent's skills directory; for DeepSeek Harness, the skill should end up at `~/.dsh/skills/sayukiclus/SKILL.md`. With it, the agent first asks which machine, how many resources, which methods, and how far to go. Before each submission, retry, acceptance, or dropped structure, it waits for your approval.
+
+## 12. The workbench
+
+Each release from 1.0.0-beta.2 also has a `workbench.html` asset. Download it once and open it in a browser. It works offline and sends no file anywhere. It opens `.xyz` files with one or many frames, `.gjf` and `.inp` files, and Gaussian and ORCA logs, whose geometries play as a trajectory with their energies. It has three tabs:
+
+- **Torsion seeds** lists the bonds that can turn and picks the ones worth turning. Click a bond in the 3D view to pick it or leave it out, then make the seeds. This is `sayukiclus gen torsion`.
+- **Cluster seeds** takes the shown structure as a fragment. Set its copies and whether it stays in place, add other fragments, choose a box or a shell, and make the seeds. This is `sayukiclus gen assemble`.
+- **Remove duplicates** runs `isostat` on the shown file, in `cregen` or `fast` mode.
+
+Every result is listed under Files and downloads as XYZ. Each field is labelled with the command-line option it sets, and an empty field keeps the command's default.

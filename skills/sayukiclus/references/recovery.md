@@ -34,7 +34,7 @@ A held structure never goes on to the next step.
 1. List the held structures from `status`, by ID, state, and reason. Read their logs, which are in `results/held/` with the optimization path, or in `.sayuki/<step>/<ID>/run.log`.
    - Quote the lines that matter.
    - Distinguish a program error from an environment failure, such as a program that did not start, a missing library, or a scratch directory. A failed reason quotes the program's line as `ORCA log: "..."` and, for a known cause, says what to change; `exit status 137` usually means the job's memory limit. When every calculation of a step fails alike, the cause is usually the site: propose the change to the load lines or resources, then retry once the user approves.
-   - `results/report.html` draws a held structure with the bond it broke or formed.
+   - `results/report.html` draws a held structure with the bond it broke or formed, over the geometry it was compared with.
 2. Present the choices that apply, with their cost and scientific consequence:
    - `sayukiclus retry ID...` runs again from the last geometry; `--from-input` starts from the step's input instead. `--all-unconverged` and `--all-failed` select by state, and `--prepare` writes the inputs for review before the next `go` runs them. A method change in `job.toml` before a retry applies to the retry.
    - `sayukiclus drop ID... --reason TEXT` leaves structures out.
@@ -61,7 +61,7 @@ A held structure never goes on to the next step.
 | `logs/` | The program outputs of the five lowest structures. |
 | `held/` | `held.xyz` and each held calculation's log and path. |
 | `methods.txt` | Programs, methods, keep rules, thermochemistry settings, outcome per step, and decisions by hand, for a methods section. |
-| `report.html` | All of the above on one offline page. |
+| `report.html` | All of the above on one offline page. Its **Try another selection** shows what another keep rule would keep and gives the `keep =` line; a rule the user chose there is a change of method like any other: write the line into `job.toml` only on their approval, then `go` selects again. |
 
 When reporting a final `G` ranking, give the following:
 

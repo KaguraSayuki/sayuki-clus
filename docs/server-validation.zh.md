@@ -179,14 +179,14 @@ ASE CPU-only smoke:
 
 ```bash
 gh auth login
-scripts/install-release.sh v1.0.0-beta.1 --prefix ~/.local --force
+scripts/install-release.sh v1.0.0-beta.2 --prefix ~/.local --force
 ~/.local/bin/sayukiclus --version
 ```
 
 如果服务器只能手动下载：
 
 ```bash
-gh release download v1.0.0-beta.1 \
+gh release download v1.0.0-beta.2 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz

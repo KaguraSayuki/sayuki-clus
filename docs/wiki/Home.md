@@ -32,4 +32,4 @@ These describe 0.4's project files and stage commands, which 1.0 retired: [Core 
 
 - [Quick Start](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/quickstart.en.md) · [快速开始](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/quickstart.zh.md)
 - [Job Reference](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.en.md) · [任务参考](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.zh.md)
-- [Release Notes](https://github.com/KaguraSayuki/sayuki-clus/blob/main/docs/releases/v1.0.0-beta.1.md)
+- [Release Notes](https://github.com/KaguraSayuki/sayuki-clus/blob/main/docs/releases/v1.0.0-beta.2.md)

@@ -1,6 +1,6 @@
 # SayukiClus 1.0 Job Reference
 
-This page lists the commands, `job.toml`, and `site.toml` of 1.0.0-beta.1. Start with the [quick start](quickstart.en.md).
+This page lists the commands, `job.toml`, and `site.toml` of 1.0.0-beta.2. Start with the [quick start](quickstart.en.md).
 
 The following are the 1.x contract and keep their names throughout 1.x:
 
@@ -198,7 +198,7 @@ A failed calculation shows the program's own line for the cause and, for causes 
 
 - The molecule is fixed once the first step has started, because the results were computed with it. The molecule is the structure file, charge, multiplicity, and solvent. For another molecule or solvent, make a new job with `new`.
 - The method, keep rules, and resources may change at any time. Results that exist keep the method they ran with, and `retry` and later batches use the new settings.
-- A changed `keep` applies at the next `go`, which selects again and says so: the latest step's, while no later step has started, and `[final] keep`. `status` says when one is waiting. A step whose structures went on to the next step keeps its selection.
+- A changed `keep` applies at the next `go`, which selects again and says so: the latest step's, while no later step has started, and `[final] keep`. `status` says when one is waiting. A step whose structures went on to the next step keeps its selection. To try a rule before writing it, use **Try another selection** in `results/report.html`: it selects with the same code and gives the line to write.
 - `pilot` applies only before its step's first batch.
 - `advance` may change at any time. It decides what happens after the next wrap-up.
 

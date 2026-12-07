@@ -1,12 +1,12 @@
 # SayukiClus Active Plan
 
-Updated: 2026-12-06.
+Updated: 2026-12-07.
 
 This file is the current decision source for active development. The 1.0 overhaul was adopted on 2026-12-05; its design and decisions D1–D14 are in `docs/v1-overhaul.zh.md`, and this file tracks its milestones. The completed alpha3 roadmap was archived to `docs/archive/roadmap-v0.4-alpha3.md`.
 
 ## Current Goal
 
-Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M4 are complete: 1.0.0-beta.1 is ready, and its tag is the maintainer's. The next milestone is M5.
+Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M5 are complete: 1.0.0-beta.1 is released, 1.0.0-beta.2 is ready, and its tag is the maintainer's. The next milestone is M6.
 
 ## Development Rules
 
@@ -107,9 +107,10 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 
 ### M5: Browser side
 
-- [ ] Re-clustering and held-structure comparison inside `report.html` through core compiled to wasm.
-- [ ] `workbench.html`: viewing, torsion seeds by clicking bonds, cluster assembly.
-- [ ] Exit: 1.0.0-beta.2.
+- [x] Re-clustering and held-structure comparison inside `report.html` through core compiled to wasm. Selection moved into core (`KeepTable`, `select`), and a structure left out says why in the rule's numbers. The page's "Try another selection" sends the typed numbers to the embedded module, which selects the final ensemble, or before that the latest complete step, from the same candidates `go` would, and gives the `keep =` line; `go` selects again where `job.toml`'s rule differs from the one the state recorded. A held structure is drawn over the geometry the gate compared it with, fitted onto it.
+- [x] `workbench.html`: viewing, torsion seeds by clicking bonds, cluster assembly. It opens XYZ, `.gjf`, `.inp`, and Gaussian and ORCA logs (an optimization plays with its energies), turns clicked bonds into `gen torsion` seeds (chemical mode's bonds are suggested, less those with only hydrogens beyond one end), assembles `gen assemble` clusters from fragments with copies, fixed fragments, and a box or shell, and removes duplicates with `isostat` (T3). `dev workbench` writes it, and the release publishes it with `SHA256SUMS`. The wasm crate builds two modules: `report.html` carries a 0.3 MB one that only selects, and the workbench the 1.5 MB one with the file readers, most of it the regular expressions of XYZ comments.
+- [x] Exit: 1.0.0-beta.2. The version is bumped; the quick start, job reference, index, packaging notes, and skill describe both pages, and `docs/releases/v1.0.0-beta.2.md` holds the notes. The tag is the maintainer's.
+- Found while building M5, for M6: `keep = "all"` gives Boltzmann populations without the mirror degeneracy the deduplicating presets count through isostat, so the same structures show different populations under `all` and under `final`; the two should agree or the difference be documented. The workbench sends a file's whole text with every call, so a long Gaussian log is read again for each click; fine for optimizations of ordinary size, worth caching if a user meets it. Removing duplicates needs an energy in every frame, as `isostat` does, so freshly generated seeds cannot be deduplicated there; `gen`'s own `--dedup-thresh` covers them.
 
 ### M6: Validation and documentation
 

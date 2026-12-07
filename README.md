@@ -6,7 +6,7 @@ Each molecule is a **job**: a directory with its structure file and `job.toml`. 
 
 ## Status
 
-Latest prerelease: `v1.0.0-beta.1`, for group members to try. It replaces the 0.4 project and stage files with one `job.toml` per job and a `site.toml` that needs only user permissions. A job runs the same way locally and on Slurm or PBS, and its results land in `results/`, which includes a single-file report page. `sayukiclus dev migrate` converts the standard 0.4 projects into jobs. See the [release notes](docs/releases/v1.0.0-beta.1.md).
+Latest prerelease: `v1.0.0-beta.2`, for group members to try. 1.0 replaces the 0.4 project and stage files with one `job.toml` per job and a `site.toml` that needs only user permissions. A job runs the same way locally and on Slurm or PBS, and its results land in `results/`, which includes a single-file report page that can try other selection rules in the browser. Each release also carries `workbench.html`, an offline page for viewing structures, making torsion and cluster seeds, and removing duplicates. `sayukiclus dev migrate` converts the standard 0.4 projects into jobs. See the release notes of [beta.2](docs/releases/v1.0.0-beta.2.md) and [beta.1](docs/releases/v1.0.0-beta.1.md).
 
 ## Install
 
@@ -51,7 +51,7 @@ Held structures are handled with `retry`, `accept --reason`, and `drop`.
 
 | File | Contents |
 | --- | --- |
-| `report.html` | One offline page with the ranking, charts, a 3D view, and the held structures. |
+| `report.html` | One offline page with the ranking, charts, a 3D view, and the held structures. It can try other selection rules. |
 | `summary.csv` | The ranking, for Excel. |
 | `ensemble.xyz` | The final ensemble, for VMD. |
 | `structures/*.gjf` | One file per final structure, for GaussView. |
@@ -66,6 +66,8 @@ sayukiclus isostat -i isomers.xyz -o cluster.xyz --report isostat.txt   # dedupl
 sayukiclus gen torsion -i molecule.xyz --auto-torsions --count 50       # starting structures
 sayukiclus thermo gaussian ...                                          # RRHO/qRRHO from frequency logs
 ```
+
+`workbench.html`, on each release page, does the first two in a browser, offline: it opens XYZ, `.gjf`, `.inp`, and Gaussian and ORCA logs, turns bonds you click into torsion seeds, assembles clusters from fragments, and removes duplicates.
 
 ## Documentation
 
@@ -91,7 +93,5 @@ Each release has a `sayukiclus-skill.zip` asset: the `skills/sayukiclus` folder,
 - isostat: CREGEN-like deduplication with energy windows, permutation-invariant RMSD, rotational constants, topology, and Boltzmann weights. It writes text, JSON, TSV, and offline HTML reports.
 - Thermochemistry: RRHO and qRRHO from Gaussian and ORCA frequency logs, with standard-state corrections. Full Shermo parity is not claimed.
 - Planned for 1.0 (see [Plan](Plan.md)):
-  - re-clustering and comparison inside `report.html` through WebAssembly;
-  - a `workbench.html`;
   - validation against CREGEN and Shermo;
   - rewritten documentation.

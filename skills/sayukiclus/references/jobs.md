@@ -1,6 +1,6 @@
 # Jobs and settings
 
-Commands run in the job directory unless they name one. Read `job.toml` before changing a job. The full reference of every field is the [job reference](https://github.com/KaguraSayuki/sayuki-clus/blob/v1.0.0-beta.1/docs/job-reference.en.md).
+Commands run in the job directory unless they name one. Read `job.toml` before changing a job. The full reference of every field is the [job reference](https://github.com/KaguraSayuki/sayuki-clus/blob/v1.0.0-beta.2/docs/job-reference.en.md).
 
 ## Choose the entry point
 
@@ -11,6 +11,7 @@ Commands run in the job directory unless they name one. Read `job.toml` before c
 | Several structures with one route | `sayukiclus new a.gjf b.gjf ...` makes one job each. `go` and `status` in the folder above take every job there, and `status` prints one table. |
 | An existing job | `sayukiclus status`, then read `job.toml`. |
 | Multi-frame XYZ with energies | Standalone `isostat`. Confirm the energy key, units, criteria, and output paths. For example, for electronic energies in Hartree: `sayukiclus isostat -i ensemble.xyz -o ranked.xyz --energy-key E --energy-unit hartree --dry-run`. Then run the same arguments without `--dry-run` once authorized. |
+| The user wants to see structures, pick torsions by hand, or assemble a cluster on their own computer | Point them to `workbench.html` on the release page: an offline page that runs `gen torsion`, `gen assemble`, and `isostat` in the browser. What it makes downloads as XYZ, which can start a job. |
 
 `new` takes `--charge`, `--multiplicity`, and `--solvent` for every file it is given.
 
