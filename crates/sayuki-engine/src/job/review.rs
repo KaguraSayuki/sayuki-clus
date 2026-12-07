@@ -15,14 +15,18 @@
 //!   method is resolved again, so a template edited before the retry applies. The
 //!   earlier attempt's work directory stays as `<id>.attemptN`. A converged
 //!   structure has nothing to retry; retrying a sampling step reruns the sampling
-//!   and replaces its conformers.
+//!   and replaces its conformers. With `prepare_only` the retry is recorded and its
+//!   inputs written, and nothing runs until the next `go`, so a person or an agent
+//!   asked to prepare but not run can show the inputs without writing them by hand.
 //! - `accept` lets a suspicious structure pass and records the person's reason. An
 //!   unconverged or failed structure has no geometry anyone can vouch for, so it
 //!   can only be retried or dropped. `accept` also undoes a `drop`, so a mistyped
 //!   ID costs nothing.
 //! - `drop` keeps a structure out of the selection, with an optional reason.
 
-use super::executor::{drive, launch_batch, load_state, preflight, refresh_final, select_step};
+use super::executor::{
+    drive, launch_batch, load_state, preflight, prepare_batch, refresh_final, select_step,
+};
 use super::report::{final_lines, next_action, step_lines, Activity};
 use super::state::{JobLock, JobState, UnitRecord};
 use super::Job;
@@ -37,6 +41,8 @@ pub struct RetryRequest {
     pub all_failed: bool,
     /// Start from the geometry the step gave each structure, not its last one.
     pub from_input: bool,
+    /// Write the inputs and stop; the next `go` runs them.
+    pub prepare_only: bool,
 }
 
 fn latest_step(state: &JobState, action: &str) -> Result<usize> {
@@ -159,6 +165,24 @@ pub fn retry(job: &Job, request: &RetryRequest) -> Result<String> {
         }
     );
     launch_batch(job, &mut state, index, ids, true, request.from_input)?;
+    if request.prepare_only {
+        let prepared = prepare_batch(job, &state, index)?;
+        let dirs = prepared
+            .iter()
+            .map(|(_, workdir)| {
+                workdir
+                    .strip_prefix(&job.dir)
+                    .unwrap_or(workdir)
+                    .display()
+                    .to_string()
+            })
+            .collect::<Vec<_>>();
+        return Ok(format!(
+            "{}\nPrepared without running: {}. Each directory holds the input and run.sh. `sayukiclus job go` runs them and writes the inputs again from the method, so change job.toml or the template, not these files.",
+            first.replacen("Retrying", "A retry of", 1),
+            dirs.join(", ")
+        ));
+    }
     drive(job, &mut state, index, vec![first], false)
 }
 

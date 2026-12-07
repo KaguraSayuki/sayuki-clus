@@ -206,6 +206,19 @@ fn activity(job: &Job, state: &JobState) -> Activity {
                 format!("Next: run `sayukiclus job go` to submit step {step}."),
             );
         }
+        // `retry --prepare` writes inputs and starts nothing.
+        let step_dir = job.dir.join(STATE_DIR).join(step);
+        if !batch
+            .ids
+            .iter()
+            .any(|id| step_dir.join(id).join(STARTED_FILE).exists())
+        {
+            return busy(
+                "ready",
+                "prepared, not started".to_string(),
+                format!("Next: run `sayukiclus job go` to run step {step}."),
+            );
+        }
         return busy(
             "stopped",
             format!("{progress}; interrupted"),

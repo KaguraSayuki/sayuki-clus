@@ -551,15 +551,25 @@ fn held_structures_are_retried_or_dropped_and_the_gate_still_rules() {
     let no_reason = refused(&sayukiclus(&job, &home, &["job", "accept", "c002"]));
     assert!(no_reason.contains("accept needs a reason"), "{no_reason}");
 
-    let retried = stdout(&sayukiclus(
+    // Prepared first: the inputs are written and nothing runs until go.
+    let prepared = stdout(&sayukiclus(
         &job,
         &home,
-        &["job", "retry", "--all-unconverged"],
+        &["job", "retry", "--all-unconverged", "--prepare"],
     ));
     assert!(
-        retried.contains("Retrying c003 in step dft from the last geometry."),
-        "{retried}"
+        prepared.contains("A retry of c003 in step dft from the last geometry.\nPrepared without running: .sayuki/dft/c003."),
+        "{prepared}"
     );
+    assert!(job.join(".sayuki/dft/c003/input.gjf").exists());
+    assert!(!job.join(".sayuki/dft/c003/run.log").exists());
+    let ready = stdout(&sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        ready.contains("ready    dft (gaussian optfreq): prepared, not started")
+            && ready.contains("Next: run `sayukiclus job go` to run step dft."),
+        "{ready}"
+    );
+    let retried = stdout(&sayukiclus(&job, &home, &["job", "go"]));
     assert!(
         retried.contains("3 converged, 1 suspicious; kept 3"),
         "{retried}"
@@ -1271,6 +1281,39 @@ fn slurm_runs_each_step_as_an_array_and_a_wrap_up_job() {
     assert!(
         wrapped.contains("dft c004 failed      the calculation never ran or left no log"),
         "{wrapped}"
+    );
+
+    // A prepared retry writes its inputs and submits nothing; the next go does.
+    let prepared = stdout(&slurm.sayukiclus(
+        &job,
+        &home,
+        &[
+            "job",
+            "retry",
+            "--all-unconverged",
+            "--all-failed",
+            "--prepare",
+        ],
+    ));
+    assert!(
+        prepared.contains("A retry of c003, c004 in step dft from the last geometry.\nPrepared without running: .sayuki/dft/c003, .sayuki/dft/c004."),
+        "{prepared}"
+    );
+    assert!(job.join(".sayuki/dft/c003/input.gjf").exists());
+    assert!(job.join(".sayuki/dft/c003.attempt1/run.log").exists());
+    assert_eq!(slurm.file("last").trim(), "1004");
+    let ready = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        ready.contains("not submitted yet")
+            && ready.contains("Next: run `sayukiclus job go` to submit step dft."),
+        "{ready}"
+    );
+    let resubmitted = stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        resubmitted.contains(
+            "Submitted step dft: 2 calculations as Slurm job 1005, and wrap-up job 1006 after it."
+        ),
+        "{resubmitted}"
     );
 }
 

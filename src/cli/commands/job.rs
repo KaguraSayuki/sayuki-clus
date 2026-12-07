@@ -82,6 +82,7 @@ pub(crate) fn cmd_job(args: &[String]) -> Result<()> {
                 all_unconverged: args.all_unconverged,
                 all_failed: args.all_failed,
                 from_input: args.from_input,
+                prepare_only: args.prepare_only,
             };
             println!("{}", retry(&Job::load(&args.dir)?, &request)?);
             Ok(())
@@ -172,6 +173,7 @@ struct Decision {
     all_unconverged: bool,
     all_failed: bool,
     from_input: bool,
+    prepare_only: bool,
 }
 
 impl Decision {
@@ -195,6 +197,7 @@ impl Decision {
                 "--all-unconverged" if retry => parsed.all_unconverged = true,
                 "--all-failed" if retry => parsed.all_failed = true,
                 "--from-input" if retry => parsed.from_input = true,
+                "--prepare" if retry => parsed.prepare_only = true,
                 other if other.starts_with('-') => {
                     return Err(SayukiError::new(format!(
                         "unknown job {action} option: {other}"

@@ -537,15 +537,7 @@ fn execute(
             }
         }
         None => {
-            let method = resolve_method(
-                step,
-                &job.site,
-                &job.dir,
-                &job.spec.structure,
-                Some(&job.structure_text),
-                job.spec.solvent,
-            )?;
-            let pending = prepare_units(job, step, &method, &units)?;
+            let pending = prepare_units(job, step, &step_method(job, step)?, &units)?;
             match job.site.scheduler().kind.unwrap_or_default() {
                 SchedulerKind::Local => run_local(job, pending)?,
                 _ if pending.is_empty() => {}
@@ -575,6 +567,35 @@ fn execute(
     wrap_up(job, index, &units, &batch, state)?;
     state.save(&job.dir)?;
     Ok(true)
+}
+
+fn step_method(job: &Job, step: &Step) -> Result<Method> {
+    resolve_method(
+        step,
+        &job.site,
+        &job.dir,
+        &job.spec.structure,
+        Some(&job.structure_text),
+        job.spec.solvent,
+    )
+}
+
+/// Writes the inputs and `run.sh` of the step's recorded batch without running
+/// them, for a person to read first (`job retry --prepare`). The batch stays
+/// recorded, and `go` runs it, writing the inputs again from the method, so a
+/// change belongs in `job.toml` or the template, never in these files.
+pub(super) fn prepare_batch(
+    job: &Job,
+    state: &JobState,
+    index: usize,
+) -> Result<Vec<(String, PathBuf)>> {
+    let step = &job.spec.steps[index];
+    let batch = state.steps[index]
+        .running
+        .clone()
+        .ok_or_else(|| SayukiError::new(format!("step {} has no batch to run", step.name)))?;
+    let units = batch_units(job, state, index, &batch)?;
+    prepare_units(job, step, &step_method(job, step)?, &units)
 }
 
 // The calculations of a batch. Each starts from the geometry the step gave it; a
