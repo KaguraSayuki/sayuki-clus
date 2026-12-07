@@ -42,6 +42,8 @@ pub struct JobFile {
     pub thermo: Option<ThermoSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resources: Option<ResourcesSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub results: Option<ResultsSection>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -211,6 +213,17 @@ pub struct ThermoSection {
     pub freq_scale: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qrrho_cutoff: Option<f64>,
+}
+
+/// What `results/` writes besides the files it always writes (section 9.1).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResultsSection {
+    /// Formats of the single-structure files in `results/structures/`: `gjf` for
+    /// GaussView, `xyz`. An empty list writes none; `ensemble.xyz` is written
+    /// whatever this says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structures: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -524,6 +537,23 @@ pub struct JobSpec {
     pub memory_gb: Option<u32>,
     pub walltime: Option<String>,
     pub parallel: u32,
+    pub results: ResultsSettings,
+}
+
+/// The single-structure formats `results/structures/` holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResultsSettings {
+    pub gjf: bool,
+    pub xyz: bool,
+}
+
+impl Default for ResultsSettings {
+    fn default() -> Self {
+        Self {
+            gjf: true,
+            xyz: true,
+        }
+    }
 }
 
 impl JobSpec {
@@ -871,7 +901,34 @@ impl JobFile {
                 .and_then(|section| section.parallel)
                 .unwrap_or(1)
                 .max(1),
+            results: self.results_settings()?,
         })
+    }
+
+    fn results_settings(&self) -> Result<ResultsSettings> {
+        let Some(formats) = self
+            .results
+            .as_ref()
+            .and_then(|section| section.structures.as_ref())
+        else {
+            return Ok(ResultsSettings::default());
+        };
+        let mut settings = ResultsSettings {
+            gjf: false,
+            xyz: false,
+        };
+        for format in formats {
+            match format.trim().to_ascii_lowercase().as_str() {
+                "gjf" => settings.gjf = true,
+                "xyz" => settings.xyz = true,
+                other => {
+                    return Err(SayukiError::new(format!(
+                        "job.toml: [results] structures takes \"gjf\" and \"xyz\", not \"{other}\""
+                    )))
+                }
+            }
+        }
+        Ok(settings)
     }
 
     fn check_settings(&self) -> Result<CheckSettings> {
@@ -1108,6 +1165,20 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("computes no frequencies"));
+    }
+
+    #[test]
+    fn results_formats_are_chosen_in_job_toml() {
+        assert_eq!(job(MINIMAL).unwrap().results, ResultsSettings::default());
+        let only_xyz = job(&format!("{MINIMAL}[results]\nstructures = [\"xyz\"]\n")).unwrap();
+        assert!(!only_xyz.results.gjf && only_xyz.results.xyz);
+        let wrong = job(&format!("{MINIMAL}[results]\nstructures = [\"pdb\"]\n"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            wrong.contains("[results] structures takes \"gjf\" and \"xyz\", not \"pdb\""),
+            "{wrong}"
+        );
     }
 
     #[test]

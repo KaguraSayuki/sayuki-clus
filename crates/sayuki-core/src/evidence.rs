@@ -584,6 +584,26 @@ pub fn gaussian_last_geometry(log: &str) -> Option<Vec<Atom>> {
         })
 }
 
+/// Every geometry a Gaussian log printed, in order: an optimization's path, for
+/// `results/held/`. One header is read throughout, `Input orientation:` when the
+/// log has it and `Standard orientation:` otherwise, because Gaussian prints both
+/// at each step unless the route says `NoSymm`, and mixing them would make the
+/// molecule jump between frames.
+pub fn gaussian_geometries(log: &str) -> Vec<Vec<Atom>> {
+    let lines = log.lines().collect::<Vec<_>>();
+    let header = if log.contains("Input orientation:") {
+        "Input orientation:"
+    } else {
+        "Standard orientation:"
+    };
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.contains(header))
+        .filter_map(|(index, _)| gaussian_orientation_block(&lines[index + 1..]))
+        .collect()
+}
+
 // The table under an orientation header:
 //
 //  ---------------------------------------------------------------------
@@ -849,5 +869,17 @@ mod tests {
         assert_eq!(atoms[0].symbol, "C");
         assert_eq!(atoms[1].symbol, "O");
         assert_eq!(atoms[0].z, 0.2);
+
+        // The path reads one header only, so the standard orientation, a rotated
+        // copy of the same step, never joins it.
+        let path = gaussian_geometries(&log);
+        assert_eq!(path.len(), 2);
+        assert_eq!((path[0][0].z, path[1][0].z), (0.1, 0.2));
+        let standard = format!(
+            "{}{}",
+            table("Standard orientation:", "0.300000"),
+            table("Standard orientation:", "0.400000")
+        );
+        assert_eq!(gaussian_geometries(&standard).len(), 2);
     }
 }

@@ -1,0 +1,812 @@
+//! `results/`: what a person takes home from a job (docs/v1-overhaul.zh.md,
+//! section 9.1).
+//!
+//! ```text
+//! results/
+//!   summary.csv              rank, ID, relative energy, population, each step's
+//!                            energies, imaginary modes, frame and vmd_frame
+//!   ensemble.xyz             the final ensemble, lowest first (final only)
+//!   structures/01_c017_dG0.00.gjf, .xyz   one file per final structure
+//!   steps/2-dft.xyz          what each step kept
+//!   held/held.xyz            structures the gate held, at their last geometry
+//!   held/c023_dft.log        the program's output of a held calculation
+//!   held/c023_dft_trj.xyz    its optimization path, where the program left one
+//!   logs/01_c017_dft.log     the outputs of the lowest few final structures
+//!   methods.txt              programs, methods, rules, and decisions by hand
+//! ```
+//!
+//! The folder is generated from `.sayuki/state.json` and nothing else, so it can be
+//! rebuilt at any time (`sayukiclus job results`). It is rebuilt after every
+//! wrap-up and every `retry`, `accept`, or `drop`, which lets a person download a
+//! job halfway through. It is built in `.sayuki/results.new` and swapped in whole,
+//! so a reader never sees half of it and a file from an earlier selection never
+//! outlives it; a person's own files belong outside it.
+//!
+//! The layout, the columns of `summary.csv`, and the comment keys of the XYZ
+//! files are part of the 1.x contract (section 11). Every multi-frame file keeps
+//! the job's atom order, which VMD needs, and that is checked again on export.
+//!
+//! What this module must not do: decide anything. States, selections, and final
+//! energies come from the state as the wrap-up left them.
+
+use super::executor::{load_state, step_method};
+use super::method::{gaussian_route, render, Fill, Method};
+use super::program::LOG_FILE;
+use super::report::{records, settled, step_line};
+use super::spec::{preset_name, Advance, KeepRules, Step, ThermoModel};
+use super::state::{JobLock, JobState, STATE_DIR};
+use super::Job;
+use sayuki_core::evidence::{gaussian_geometries, Program, Task};
+use sayuki_core::xyz::{xyz_text, Atom, Frame};
+use sayuki_core::{Result, SayukiError};
+use std::fs;
+use std::path::Path;
+
+pub const RESULTS_DIR: &str = "results";
+pub const ENSEMBLE_FILE: &str = "ensemble.xyz";
+pub const SUMMARY_FILE: &str = "summary.csv";
+pub const METHODS_FILE: &str = "methods.txt";
+pub const HELD_FILE: &str = "held.xyz";
+const STAGING_DIR: &str = "results.new";
+const OLD_DIR: &str = "results.old";
+
+/// Final structures whose program outputs are copied to `logs/`: enough for the
+/// frequencies and an SI table, few enough that `results/` stays small.
+const LOG_COUNT: usize = 5;
+
+// ORCA writes the path of an optimization beside its input as `<base>_trj.xyz`,
+// and xTB writes its own as `xtbopt.log`, which is XYZ despite the name. Gaussian
+// leaves only its log, which is read for the path.
+const ORCA_TRAJECTORY: &str = "input_trj.xyz";
+const XTB_TRAJECTORY: &str = "xtbopt.log";
+
+/// Rebuilds `results/` from the state. Returns the files it wrote, relative to the
+/// job directory, for a person to be told.
+pub fn write_results(job: &Job, state: &JobState) -> Result<Vec<String>> {
+    let staging = job.dir.join(STATE_DIR).join(STAGING_DIR);
+    if staging.exists() {
+        fs::remove_dir_all(&staging)?;
+    }
+    fs::create_dir_all(&staging)?;
+    let mut out = Output {
+        root: &staging,
+        files: Vec::new(),
+    };
+    let rows = rows(state);
+    let key = final_key(job, state);
+    write_summary(job, state, &rows, key, &mut out)?;
+    if let Some(final_result) = &state.final_result {
+        if !final_result.entries.is_empty() {
+            write_ensemble(job, state, &rows, key, &mut out)?;
+            write_structures(job, state, &rows, key, &mut out)?;
+        }
+    }
+    write_steps(job, state, &mut out)?;
+    write_held(job, state, &mut out)?;
+    write_logs(job, state, &rows, &mut out)?;
+    write_methods(job, state, &mut out)?;
+    swap_in(job, &staging)?;
+    Ok(out
+        .files
+        .into_iter()
+        .map(|file| format!("{RESULTS_DIR}/{file}"))
+        .collect())
+}
+
+/// `job results`: rebuilds `results/` by hand, for a folder a failed export left
+/// stale or one a person emptied. It takes the job lock like every command that
+/// writes, so it never races a wrap-up.
+pub fn rebuild(job: &Job) -> Result<String> {
+    let _lock = JobLock::acquire(&job.dir)?;
+    let state = load_state(job)?;
+    let files = write_results(job, &state)?;
+    let what = if state.final_result.is_some() {
+        "the final ensemble"
+    } else if state.steps.iter().any(|step| !step.kept.is_empty()) {
+        "the route so far; the final ensemble follows the last step"
+    } else {
+        "nothing yet; run `sayukiclus job go`"
+    };
+    Ok(format!(
+        "Rebuilt {RESULTS_DIR}/ from {what} ({} file{}).",
+        files.len(),
+        if files.len() == 1 { "" } else { "s" }
+    ))
+}
+
+// Replaces `results/` with the staged folder. The old one is moved aside first,
+// because a directory cannot be renamed over another, and removed last.
+fn swap_in(job: &Job, staging: &Path) -> Result<()> {
+    let target = job.dir.join(RESULTS_DIR);
+    let old = job.dir.join(STATE_DIR).join(OLD_DIR);
+    if old.exists() {
+        fs::remove_dir_all(&old)?;
+    }
+    if target.exists() {
+        fs::rename(&target, &old)?;
+    }
+    fs::rename(staging, &target)?;
+    if old.exists() {
+        fs::remove_dir_all(&old)?;
+    }
+    Ok(())
+}
+
+struct Output<'a> {
+    root: &'a Path,
+    files: Vec<String>,
+}
+
+impl Output<'_> {
+    fn write(&mut self, name: &str, bytes: &[u8]) -> Result<()> {
+        let path = self.root.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&path, bytes)?;
+        self.files.push(name.to_string());
+        Ok(())
+    }
+
+    fn copy(&mut self, from: &Path, name: &str) -> Result<()> {
+        if !from.is_file() {
+            return Ok(());
+        }
+        let path = self.root.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(from, &path)?;
+        self.files.push(name.to_string());
+        Ok(())
+    }
+}
+
+/// One structure in `summary.csv`, ranked: the final ensemble when the route is
+/// finished, else what the latest step kept, in its order, without the final
+/// columns.
+struct Row {
+    id: String,
+    relative_kcal: Option<f64>,
+    population: Option<f64>,
+    energy_hartree: Option<f64>,
+}
+
+fn rows(state: &JobState) -> Vec<Row> {
+    if let Some(final_result) = &state.final_result {
+        return final_result
+            .entries
+            .iter()
+            .map(|entry| Row {
+                id: entry.id.clone(),
+                relative_kcal: Some(entry.relative_kcal),
+                population: Some(entry.population),
+                energy_hartree: Some(entry.energy_hartree),
+            })
+            .collect();
+    }
+    state
+        .steps
+        .iter()
+        .rev()
+        .find(|step| !step.kept.is_empty())
+        .map(|step| {
+            step.kept
+                .iter()
+                .map(|id| Row {
+                    id: id.clone(),
+                    relative_kcal: None,
+                    population: None,
+                    energy_hartree: None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `G` when the final energy is a free energy, else `E`, as in `ensemble.xyz`.
+/// The route decides it, so a file written before the final has the same columns.
+fn final_key(job: &Job, state: &JobState) -> &'static str {
+    let free = match &state.final_result {
+        Some(record) => record.free_energy,
+        None => job
+            .spec
+            .final_energy
+            .terms
+            .iter()
+            .any(|term| term.quantity.is_free_energy()),
+    };
+    if free {
+        "G"
+    } else {
+        "E"
+    }
+}
+
+fn has_frequencies(task: Task) -> bool {
+    matches!(task, Task::Freq | Task::Optfreq)
+}
+
+// `summary.csv` opens in Excel by double-click: UTF-8 with a byte-order mark,
+// commas, and one header line. The columns are fixed by the route, so a file
+// written halfway has the same header as the finished one; cells a step has not
+// filled yet are empty. `frame` counts from 1 in `ensemble.xyz`, `vmd_frame` from
+// 0 as VMD does.
+fn write_summary(
+    job: &Job,
+    state: &JobState,
+    rows: &[Row],
+    key: &str,
+    out: &mut Output<'_>,
+) -> Result<()> {
+    let mut header = vec![
+        "rank".to_string(),
+        "id".to_string(),
+        format!("d{key}_kcal"),
+        "population_pct".to_string(),
+        format!("{key}_hartree"),
+    ];
+    for step in &job.spec.steps {
+        header.push(format!("{}_E_hartree", step.name));
+        if has_frequencies(step.task) {
+            header.push(format!("{}_G_hartree", step.name));
+        }
+    }
+    header.extend(["imaginary", "frame", "vmd_frame"].map(String::from));
+    let frequency_step = job
+        .spec
+        .steps
+        .iter()
+        .rev()
+        .find(|step| has_frequencies(step.task));
+    let in_ensemble = state
+        .final_result
+        .as_ref()
+        .is_some_and(|record| !record.entries.is_empty());
+    let mut text = String::from("\u{feff}");
+    text.push_str(&header.join(","));
+    text.push('\n');
+    for (index, row) in rows.iter().enumerate() {
+        let unit = |step: &Step| {
+            state
+                .step(&step.name)
+                .and_then(|record| record.results.get(&row.id))
+        };
+        let mut cells = vec![
+            (index + 1).to_string(),
+            row.id.clone(),
+            optional(row.relative_kcal, 2),
+            optional(row.population.map(|value| value * 100.0), 1),
+            optional(row.energy_hartree, 8),
+        ];
+        for step in &job.spec.steps {
+            cells.push(optional(unit(step).and_then(|unit| unit.energy_hartree), 8));
+            if has_frequencies(step.task) {
+                cells.push(optional(
+                    unit(step)
+                        .and_then(|unit| unit.thermo.as_ref())
+                        .map(|thermo| thermo.g),
+                    8,
+                ));
+            }
+        }
+        cells.push(
+            frequency_step
+                .and_then(unit)
+                .map(|unit| unit.imaginary_cm.len().to_string())
+                .unwrap_or_default(),
+        );
+        if in_ensemble {
+            cells.push((index + 1).to_string());
+            cells.push(index.to_string());
+        } else {
+            cells.extend([String::new(), String::new()]);
+        }
+        text.push_str(&cells.join(","));
+        text.push('\n');
+    }
+    out.write(SUMMARY_FILE, text.as_bytes())
+}
+
+fn optional(value: Option<f64>, decimals: usize) -> String {
+    value
+        .map(|value| format!("{value:.decimals$}"))
+        .unwrap_or_default()
+}
+
+// The comment keys `id=`, `E=`/`G=`, `dE_kcal=`/`dG_kcal=`, `population=`, and
+// `rank=` are part of the 1.x contract: `isostat --energy-key G` reads this file
+// back, and scripts read the IDs.
+fn write_ensemble(
+    job: &Job,
+    state: &JobState,
+    rows: &[Row],
+    key: &str,
+    out: &mut Output<'_>,
+) -> Result<()> {
+    let frames = rows
+        .iter()
+        .enumerate()
+        .map(|(rank, row)| {
+            let energy = row.energy_hartree.unwrap_or(f64::NAN);
+            frame(
+                job,
+                state.latest_atoms(&row.id).unwrap_or_default().to_vec(),
+                format!(
+                    "id={} {key}={energy:.10} d{key}_kcal={:.3} population={:.4} rank={}",
+                    row.id,
+                    row.relative_kcal.unwrap_or(f64::NAN),
+                    row.population.unwrap_or(f64::NAN),
+                    rank + 1
+                ),
+                Some((energy, key)),
+            )
+        })
+        .collect::<Vec<_>>();
+    write_frames(job, ENSEMBLE_FILE, &frames, out)
+}
+
+// One file per final structure, named so the folder sorts by rank and the name
+// says the structure and its energy: `01_c017_dG0.00.gjf`. The `.gjf` is for
+// GaussView to open; its route is a bare `#`, so it says nothing about a method
+// that was not run.
+fn write_structures(
+    job: &Job,
+    state: &JobState,
+    rows: &[Row],
+    key: &str,
+    out: &mut Output<'_>,
+) -> Result<()> {
+    let settings = job.spec.results;
+    let width = rank_width(rows.len());
+    for (index, row) in rows.iter().enumerate() {
+        let atoms = state.latest_atoms(&row.id).unwrap_or_default();
+        check_atom_order(job, atoms, &format!("structure {}", row.id))?;
+        let relative = row.relative_kcal.unwrap_or(f64::NAN);
+        let base = format!(
+            "structures/{:0width$}_{}_d{key}{relative:.2}",
+            index + 1,
+            row.id
+        );
+        let title = format!(
+            "{} rank {} d{key} {relative:.2} kcal/mol {key} {:.10} Hartree",
+            row.id,
+            index + 1,
+            row.energy_hartree.unwrap_or(f64::NAN)
+        );
+        if settings.gjf {
+            let mut text = format!("#\n\n{title}\n\n{} {}\n", job.charge, job.multiplicity);
+            text.push_str(&coordinate_lines(atoms));
+            text.push('\n');
+            out.write(&format!("{base}.gjf"), text.as_bytes())?;
+        }
+        if settings.xyz {
+            let mut text = format!("{}\n{title}\n", atoms.len());
+            text.push_str(&coordinate_lines(atoms));
+            out.write(&format!("{base}.xyz"), text.as_bytes())?;
+        }
+    }
+    Ok(())
+}
+
+fn rank_width(count: usize) -> usize {
+    count.to_string().len().max(2)
+}
+
+fn coordinate_lines(atoms: &[Atom]) -> String {
+    atoms
+        .iter()
+        .map(|atom| {
+            format!(
+                "{:<2} {:>14.8} {:>14.8} {:>14.8}\n",
+                atom.symbol, atom.x, atom.y, atom.z
+            )
+        })
+        .collect()
+}
+
+// What each step kept, lowest first, as the next step received it. The energy is
+// the step's own electronic energy, the one its selection ranked by.
+fn write_steps(job: &Job, state: &JobState, out: &mut Output<'_>) -> Result<()> {
+    for (index, record) in state.steps.iter().enumerate() {
+        if record.kept.is_empty() {
+            continue;
+        }
+        let lowest = record
+            .kept
+            .first()
+            .and_then(|id| record.results.get(id))
+            .and_then(|unit| unit.energy_hartree);
+        let frames = record
+            .kept
+            .iter()
+            .filter_map(|id| {
+                let unit = record.results.get(id)?;
+                let atoms = unit.atoms.clone()?;
+                let mut comment = format!("id={id} step={}", record.name);
+                if let Some(energy) = unit.energy_hartree {
+                    comment.push_str(&format!(" E={energy:.10}"));
+                    if let Some(lowest) = lowest {
+                        comment.push_str(&format!(
+                            " dE_kcal={:.3}",
+                            super::keep::relative_kcal(energy, lowest)
+                        ));
+                    }
+                }
+                if let Some(thermo) = &unit.thermo {
+                    comment.push_str(&format!(" G={:.10}", thermo.g));
+                }
+                Some(frame(
+                    job,
+                    atoms,
+                    comment,
+                    unit.energy_hartree.map(|energy| (energy, "E")),
+                ))
+            })
+            .collect::<Vec<_>>();
+        write_frames(
+            job,
+            &format!("steps/{}-{}.xyz", index + 1, record.name),
+            &frames,
+            out,
+        )?;
+    }
+    Ok(())
+}
+
+// Structures the gate held and no person has settled, in every step: a sampling
+// step's failed calculation and its suspicious conformers, and each held
+// calculation of the other steps. The geometry is the last one the step left, or
+// the one the step started from when it left none, and the comment says which;
+// neither is ever passed on. Each held calculation's log is copied beside it, with
+// its optimization path where there is one.
+fn write_held(job: &Job, state: &JobState, out: &mut Output<'_>) -> Result<()> {
+    let mut frames = Vec::new();
+    for (index, record) in state.steps.iter().enumerate() {
+        let Some(step) = job.spec.steps.get(index) else {
+            continue;
+        };
+        for (id, unit) in records(record).filter(|(_, unit)| unit.is_held()) {
+            let (atoms, geometry) = match &unit.atoms {
+                Some(atoms) => (atoms.clone(), "last"),
+                None => (
+                    state.atoms_before(index, id).unwrap_or_default().to_vec(),
+                    "step-input",
+                ),
+            };
+            let reason = unit.reasons.join("; ").replace('"', "'");
+            frames.push(frame(
+                job,
+                atoms,
+                format!(
+                    "id={id} step={} state={} geometry={geometry} reason=\"{reason}\"",
+                    record.name,
+                    unit.state.name()
+                ),
+                None,
+            ));
+            if record.units.contains_key(id) {
+                let workdir = job.dir.join(&unit.workdir);
+                out.copy(
+                    &workdir.join(LOG_FILE),
+                    &format!("held/{id}_{}.log", record.name),
+                )?;
+                write_trajectory(job, step, id, &workdir, out)?;
+            }
+        }
+    }
+    if frames.is_empty() {
+        return Ok(());
+    }
+    write_frames(job, &format!("held/{HELD_FILE}"), &frames, out)
+}
+
+fn write_trajectory(
+    job: &Job,
+    step: &Step,
+    id: &str,
+    workdir: &Path,
+    out: &mut Output<'_>,
+) -> Result<()> {
+    if !matches!(step.task, Task::Opt | Task::Optfreq) {
+        return Ok(());
+    }
+    let name = format!("held/{id}_{}_trj.xyz", step.name);
+    match step.program {
+        Program::Orca => out.copy(&workdir.join(ORCA_TRAJECTORY), &name),
+        Program::Xtb => out.copy(&workdir.join(XTB_TRAJECTORY), &name),
+        Program::Gaussian => {
+            let log = fs::read_to_string(workdir.join(LOG_FILE)).unwrap_or_default();
+            let path = gaussian_geometries(&log);
+            if path.is_empty() {
+                return Ok(());
+            }
+            let total = path.len();
+            let frames = path
+                .into_iter()
+                .enumerate()
+                .map(|(index, atoms)| {
+                    frame(
+                        job,
+                        atoms,
+                        format!("id={id} step={} geometry={}/{total}", step.name, index + 1),
+                        None,
+                    )
+                })
+                .collect::<Vec<_>>();
+            write_frames(job, &name, &frames, out)
+        }
+        Program::Crest => Ok(()),
+    }
+}
+
+// The program outputs of the lowest final structures, one per calculation step,
+// for the frequencies and the supporting information.
+fn write_logs(job: &Job, state: &JobState, rows: &[Row], out: &mut Output<'_>) -> Result<()> {
+    let width = rank_width(rows.len());
+    for (index, row) in rows.iter().take(LOG_COUNT).enumerate() {
+        for step in job
+            .spec
+            .steps
+            .iter()
+            .filter(|step| step.task != Task::Sample)
+        {
+            let Some(unit) = state
+                .step(&step.name)
+                .and_then(|record| record.results.get(&row.id))
+            else {
+                continue;
+            };
+            out.copy(
+                &job.dir.join(&unit.workdir).join(LOG_FILE),
+                &format!("logs/{:0width$}_{}_{}.log", index + 1, row.id, step.name),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+// A plain account of how the results were made, in the order a methods section
+// would give it: the structure, each step's program, method, and selection, the
+// final energy, what each step produced, and every decision made by hand.
+fn write_methods(job: &Job, state: &JobState, out: &mut Output<'_>) -> Result<()> {
+    let spec = &job.spec;
+    let mut lines = vec![
+        format!(
+            "SayukiClus {}: methods of job {}",
+            env!("CARGO_PKG_VERSION"),
+            job.name
+        ),
+        String::new(),
+        format!(
+            "Structure: {}, {} atoms, charge {}, multiplicity {}",
+            spec.structure,
+            job.structures.first().map_or(0, |frame| frame.atoms.len()),
+            job.charge,
+            job.multiplicity
+        ),
+        format!(
+            "Solvent: {}",
+            spec.solvent
+                .map_or("none (gas phase)".to_string(), |solvent| format!(
+                    "{}, implicit",
+                    solvent.name
+                ))
+        ),
+        format!(
+            "Route: {}; advance: {}",
+            preset_name(spec.preset),
+            match spec.advance {
+                Advance::Review => "review after every step",
+                Advance::Auto => "automatic",
+            }
+        ),
+        String::new(),
+        "Steps".to_string(),
+    ];
+    for (index, step) in spec.steps.iter().enumerate() {
+        lines.push(format!(
+            "{}. {}: {}, {}, {}. Keep \"{}\": {}.",
+            index + 1,
+            step.name,
+            step.program.label(),
+            task_words(step.task),
+            method_words(job, step),
+            step.keep.name,
+            keep_words(&step.keep)
+        ));
+    }
+    let thermo = &spec.thermo;
+    lines.push(String::new());
+    lines.push(format!(
+        "Final energy: {} = {}, kept with \"{}\": {}.",
+        final_key(job, state),
+        spec.final_energy.expression,
+        spec.final_energy.keep.name,
+        keep_words(&spec.final_energy.keep)
+    ));
+    if spec.steps.iter().any(|step| has_frequencies(step.task)) {
+        lines.push(format!(
+            "Thermochemistry at {:.2} K: {}, frequencies scaled by {}, {}.",
+            thermo.temperature,
+            match thermo.model {
+                ThermoModel::Rrho => "RRHO".to_string(),
+                ThermoModel::Qrrho => format!(
+                    "quasi-RRHO (entropy interpolated below {:.0} cm-1)",
+                    thermo.qrrho_cutoff
+                ),
+            },
+            thermo.freq_scale,
+            match thermo.concentration_molar {
+                Some(molar) => format!("standard state {molar} mol/L"),
+                None => "standard state 1 atm".to_string(),
+            }
+        ));
+    }
+    lines.push(String::new());
+    lines.push("Outcome".to_string());
+    for (index, record) in state.steps.iter().enumerate() {
+        let Some(step) = spec.steps.get(index) else {
+            continue;
+        };
+        lines.push(format!(
+            "{}. {}",
+            index + 1,
+            step_line(record, step.program, step.task)
+        ));
+    }
+    match &state.final_result {
+        Some(record) => lines.push(format!(
+            "Final: {} structure{}",
+            record.entries.len(),
+            if record.entries.len() == 1 { "" } else { "s" }
+        )),
+        None => lines.push("Final: the route has not finished".to_string()),
+    }
+    let decided = state.steps.iter().flat_map(settled).collect::<Vec<_>>();
+    if !decided.is_empty() {
+        lines.push(String::new());
+        lines.push("Decided by hand".to_string());
+        lines.extend(decided.into_iter().map(|line| line.trim().to_string()));
+    }
+    lines.push(String::new());
+    out.write(METHODS_FILE, lines.join("\n").as_bytes())
+}
+
+fn task_words(task: Task) -> &'static str {
+    match task {
+        Task::Sample => "conformer search",
+        Task::Opt => "optimization",
+        Task::Freq => "frequencies",
+        Task::Optfreq => "optimization and frequencies",
+        Task::Sp => "single point",
+    }
+}
+
+// The method as the program was given it: the route of a Gaussian input, the `!`
+// lines of an ORCA input, or the level of xTB and CREST. A template is filled as
+// a calculation fills it, so the solvent keywords appear as they ran; only those
+// lines are kept, which do not depend on the structure, cores, or memory.
+fn method_words(job: &Job, step: &Step) -> String {
+    let method = match step_method(job, step) {
+        Ok(method) => method,
+        Err(error) => return format!("method not readable: {error}"),
+    };
+    let (text, origin) = match method {
+        Method::Level(level) => return format!("level {level}"),
+        Method::Template { text, origin } => (text, origin),
+    };
+    let atoms = job
+        .structures
+        .first()
+        .map(|frame| frame.atoms.as_slice())
+        .unwrap_or_default();
+    let fill = Fill {
+        charge: job.charge,
+        multiplicity: job.multiplicity,
+        atoms,
+        solvent: job.spec.solvent,
+        cores: 1,
+        memory_gb: 1,
+        title: &job.name,
+    };
+    let filled = render(step.program, &text, &fill).unwrap_or(text);
+    let keywords = if step.program == Program::Gaussian {
+        gaussian_route(&filled).unwrap_or_default()
+    } else {
+        filled
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with('!'))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    // Where the method came from, unless the keywords already say it: a template
+    // file, a site method, the uploaded input, or the built-in method.
+    let source = if origin.starts_with("built-in") {
+        Some("built-in".to_string())
+    } else if keywords.contains(origin.as_str()) {
+        None
+    } else {
+        Some(format!("from {origin}"))
+    };
+    match (keywords.is_empty(), source) {
+        (true, _) => format!("method {origin}"),
+        (false, Some(source)) => format!("{keywords} ({source})"),
+        (false, None) => keywords,
+    }
+}
+
+fn keep_words(rules: &KeepRules) -> String {
+    let mut words = Vec::new();
+    if let Some(window) = rules.energy_window {
+        words.push(format!("energy window {window} kcal/mol"));
+    }
+    if rules.dedup {
+        let mut dedup = "duplicates removed".to_string();
+        if let Some(rmsd) = rules.rmsd {
+            dedup.push_str(&format!(" at RMSD {rmsd} Å"));
+        }
+        if let Some(threshold) = rules.energy_threshold {
+            dedup.push_str(&format!(" within {threshold} kcal/mol"));
+        }
+        words.push(dedup);
+    }
+    if let Some(population) = rules.population {
+        words.push(format!("cumulative population {population}"));
+    }
+    if let Some(count) = rules.max_structures {
+        words.push(format!("at most {count} structures"));
+    }
+    if words.is_empty() {
+        "every structure that passed".to_string()
+    } else {
+        words.join(", ")
+    }
+}
+
+fn frame(job: &Job, atoms: Vec<Atom>, comment: String, energy: Option<(f64, &str)>) -> Frame {
+    Frame {
+        atoms,
+        comment,
+        source_index: 0,
+        energy_hartree: energy.map(|(value, _)| value),
+        energy_key: energy.map(|(_, key)| key.to_string()),
+        charge: Some(job.charge),
+        multiplicity: Some(job.multiplicity),
+        metadata: Default::default(),
+    }
+}
+
+// Every frame of a multi-frame file has the job's atoms in the job's order, which
+// VMD needs to read the file as one trajectory. SayukiClus never reorders atoms,
+// so a difference here is a bug, and the file is refused rather than written.
+fn write_frames(job: &Job, name: &str, frames: &[Frame], out: &mut Output<'_>) -> Result<()> {
+    for (index, frame) in frames.iter().enumerate() {
+        check_atom_order(job, &frame.atoms, &format!("frame {} of {name}", index + 1))?;
+    }
+    let frames = frames
+        .iter()
+        .map(|frame| (frame.clone(), Some(frame.comment.clone())))
+        .collect::<Vec<_>>();
+    out.write(name, xyz_text(&frames)?.as_bytes())
+}
+
+fn check_atom_order(job: &Job, atoms: &[Atom], what: &str) -> Result<()> {
+    let Some(reference) = job.structures.first() else {
+        return Ok(());
+    };
+    let same = atoms.len() == reference.atoms.len()
+        && atoms
+            .iter()
+            .zip(&reference.atoms)
+            .all(|(atom, expected)| atom.symbol.eq_ignore_ascii_case(&expected.symbol));
+    if same {
+        Ok(())
+    } else {
+        Err(SayukiError::new(format!(
+            "{what} does not have the atoms of {} in their order, so results/ was not written",
+            job.spec.structure
+        )))
+    }
+}

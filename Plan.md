@@ -98,7 +98,7 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 ### M4: Entry points and results
 
 - [ ] New command set on `clap`, menu over `job.toml`, batch jobs, and one-screen status.
-- [ ] `results/`: GaussView single files, `ensemble.xyz` with `vmd_frame` in `summary.csv`, per-step ensembles, `held/` with optimization trajectories, logs, and `methods.txt`.
+- [x] `results/`: GaussView single files, `ensemble.xyz` with `vmd_frame` in `summary.csv`, per-step ensembles, `held/` with optimization trajectories, logs, and `methods.txt`. It is rebuilt from the state after every wrap-up, `retry`, `accept`, and `drop`, built beside the old folder and swapped in whole, and `job results` rebuilds it by hand. The formats of `structures/` are chosen with `[results] structures` in `job.toml`; the design's site-wide choice waits for a need.
 - [ ] Static report v2 and the migration tool for the two standard 0.4 project templates.
 - [ ] Exit: 1.0.0-beta.1 to group members.
 

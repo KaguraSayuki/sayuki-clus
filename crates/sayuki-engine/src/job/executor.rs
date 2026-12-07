@@ -44,6 +44,7 @@ use super::keep::{relative_kcal, select, Candidate};
 use super::method::{resolve_method, Fill, Method};
 use super::program::{crest_conformers, prepare, result_geometry, Calculation, LOG_FILE};
 use super::report::{final_lines, next_action, short_summary, step_lines, Activity};
+use super::results::{write_results, ENSEMBLE_FILE, RESULTS_DIR, SUMMARY_FILE};
 use super::scheduler;
 use super::site::SchedulerKind;
 use super::spec::{Advance, Quantity, Step, ThermoModel};
@@ -52,11 +53,10 @@ use super::state::{
     UnitRecord, INPUT_ID, STATE_DIR,
 };
 use super::Job;
-use crate::safe_write::atomic_write;
 use sayuki_core::evidence::{Evidence, Program, StructureState, Task, Verdict};
 use sayuki_core::gate::{decide, findings, GateInput};
 use sayuki_core::thermo::{thermo_frame, ThermoEngine, ThermoOptions, ThermoStandardState};
-use sayuki_core::xyz::{xyz_text, Atom, Frame};
+use sayuki_core::xyz::{Atom, Frame};
 use sayuki_core::{Result, SayukiError};
 use std::collections::BTreeMap;
 use std::fs;
@@ -67,8 +67,6 @@ use std::sync::Mutex;
 pub const EXIT_CODE_FILE: &str = "exit_code";
 pub const STARTED_FILE: &str = "started";
 pub const SCRIPT_FILE: &str = "run.sh";
-pub const RESULTS_DIR: &str = "results";
-pub const ENSEMBLE_FILE: &str = "ensemble.xyz";
 
 /// What `go` did.
 #[derive(Debug)]
@@ -266,8 +264,12 @@ pub fn settle(job: &Job) -> Result<Option<String>> {
         return Ok(None);
     }
     wrap_up(job, index, &units, &batch, &mut state)?;
-    state.save(&job.dir)?;
-    Ok(Some(format!("Wrapped up step {name} here, because {why}.")))
+    let mut message = format!("Wrapped up step {name} here, because {why}.");
+    if let Some(warning) = save_and_export(job, &state)? {
+        message.push('\n');
+        message.push_str(&warning);
+    }
+    Ok(Some(message))
 }
 
 /// The checks of `job check` for one step, run before any of its batches starts,
@@ -479,7 +481,9 @@ fn after_batch(job: &Job, state: &JobState, index: usize, lines: &mut Vec<String
         lines.push(if final_result.entries.is_empty() {
             "The route is finished without a final structure.".to_string()
         } else {
-            format!("Wrote {RESULTS_DIR}/{ENSEMBLE_FILE}. The route is finished.")
+            format!(
+                "Wrote {RESULTS_DIR}/: the final ensemble is {RESULTS_DIR}/{ENSEMBLE_FILE}, ranked in {RESULTS_DIR}/{SUMMARY_FILE}. The route is finished."
+            )
         });
         return Next::Stop;
     }
@@ -565,11 +569,11 @@ fn execute(
         }
     }
     wrap_up(job, index, &units, &batch, state)?;
-    state.save(&job.dir)?;
+    lines.extend(save_and_export(job, state)?);
     Ok(true)
 }
 
-fn step_method(job: &Job, step: &Step) -> Result<Method> {
+pub(super) fn step_method(job: &Job, step: &Step) -> Result<Method> {
     resolve_method(
         step,
         &job.site,
@@ -920,13 +924,23 @@ pub(super) fn select_step(job: &Job, state: &mut JobState, index: usize) -> Resu
 pub(super) fn refresh_final(job: &Job, state: &mut JobState) -> Result<()> {
     let complete = state.steps.len() == job.spec.steps.len()
         && state.steps.last().is_some_and(StepRecord::is_complete);
-    if complete {
-        state.final_result = Some(final_energy(job, state)?);
-        write_ensemble(job, state)
+    state.final_result = if complete {
+        Some(final_energy(job, state)?)
     } else {
-        state.final_result = None;
-        Ok(())
-    }
+        None
+    };
+    Ok(())
+}
+
+/// Saves the state and rebuilds `results/` from it, in that order, so the folder
+/// never shows a state that was not saved. A failed export does not undo the
+/// wrap-up: the state is already safe and `job results` can rebuild the folder,
+/// so the failure comes back as a line to print rather than an error.
+pub(super) fn save_and_export(job: &Job, state: &JobState) -> Result<Option<String>> {
+    state.save(&job.dir)?;
+    Ok(write_results(job, state).err().map(|error| {
+        format!("Could not rebuild {RESULTS_DIR}/: {error}. The step is wrapped up; run `sayukiclus job results` to try again.")
+    }))
 }
 
 // One structure through the gate, with its thermochemistry when the step computed
@@ -1164,50 +1178,4 @@ fn final_energy(job: &Job, state: &JobState) -> Result<FinalRecord> {
         dropped: selection.dropped,
         incomplete,
     })
-}
-
-// A first export of the final ensemble, lowest first. M4 builds `results/` around
-// it; the comment keys `id=`, `E=`/`G=`, and `population=` are part of the 1.x
-// contract (section 11).
-fn write_ensemble(job: &Job, state: &JobState) -> Result<()> {
-    let Some(final_result) = &state.final_result else {
-        return Ok(());
-    };
-    let path = job.dir.join(RESULTS_DIR).join(ENSEMBLE_FILE);
-    if final_result.entries.is_empty() {
-        // A retry, accept, or drop can empty an ensemble that was written before;
-        // the file must not outlive the selection it came from.
-        if path.exists() {
-            fs::remove_file(&path)?;
-        }
-        return Ok(());
-    }
-    let key = if final_result.free_energy { "G" } else { "E" };
-    let frames = final_result
-        .entries
-        .iter()
-        .enumerate()
-        .map(|(rank, entry)| {
-            let frame = Frame {
-                atoms: state.latest_atoms(&entry.id).unwrap_or_default().to_vec(),
-                comment: format!(
-                    "id={} {key}={:.10} d{key}_kcal={:.3} population={:.4} rank={}",
-                    entry.id,
-                    entry.energy_hartree,
-                    entry.relative_kcal,
-                    entry.population,
-                    rank + 1
-                ),
-                source_index: rank + 1,
-                energy_hartree: Some(entry.energy_hartree),
-                energy_key: Some(key.to_string()),
-                charge: Some(job.charge),
-                multiplicity: Some(job.multiplicity),
-                metadata: Default::default(),
-            };
-            (frame.clone(), Some(frame.comment))
-        })
-        .collect::<Vec<_>>();
-    fs::create_dir_all(job.dir.join(RESULTS_DIR))?;
-    atomic_write(&path, xyz_text(&frames)?.as_bytes())
 }

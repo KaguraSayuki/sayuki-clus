@@ -205,7 +205,8 @@ Paths below are relative to the crate that owns them: `core/` stands for
   and `site import`/`export`; `state.rs` owns `.sayuki/state.json`, structure IDs,
   and the job lock; `method.rs` resolves and fills method templates; `program.rs`
   holds the four program adapters; `keep.rs` selects through isostat; `check.rs`
-  holds the preflight checks. `executor.rs` runs a step in batches recorded in
+  holds the preflight checks. `results.rs` rebuilds `results/` from the state
+  alone and decides nothing. `executor.rs` runs a step in batches recorded in
   the state before anything starts, wraps each batch up through the gate, and
   decides the advance: review stops, a pilot stops, and auto goes on only while
   `max_held` allows. `scheduler.rs` writes and submits the Slurm/PBS array and
@@ -693,7 +694,14 @@ or compatibility intent.
   `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time, records each
   structure's state, selects with the step's keep rule, and after the last step
   adds up `[final] energy`, applies the final keep, and writes
-  `results/ensemble.xyz` with `id=` and `E=` or `G=` comments. Each step runs as
+  `results/ensemble.xyz` with `id=` and `E=` or `G=` comments. After every
+  wrap-up and every `retry`, `accept`, or `drop`, `results/` is rebuilt from the
+  state: `summary.csv` (UTF-8 with a BOM, with `frame` and a 0-based `vmd_frame`),
+  `ensemble.xyz`, `structures/NN_cXXX_dG0.00.gjf` and `.xyz` (`[results]
+  structures`), `steps/N-name.xyz`, `held/` with each held calculation's log and
+  optimization path, `logs/` for the five lowest, and `methods.txt`; `job results`
+  rebuilds it by hand. Every multi-frame file is checked for the job's atom order.
+  Each step runs as
   batches recorded in `.sayuki/state.json` before any calculation starts; an
   interrupted `go` reruns only calculations without an `exit_code`. `pilot = N`
   runs the N lowest structures first and stops. `advance = "review"`, the

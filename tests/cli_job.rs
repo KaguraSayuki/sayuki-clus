@@ -410,6 +410,17 @@ fn standard_route_holds_saddle_points_and_unconverged_structures() {
         dft.contains("dft c003 unconverged Gaussian optimization ran out of cycles"),
         "{dft}"
     );
+    // Halfway, results/ ranks what the latest step kept, without final columns,
+    // and has no ensemble yet.
+    let summary = fs::read_to_string(job.join("results/summary.csv")).unwrap();
+    assert!(
+        summary.contains("\n1,c001,,,,-13.10000000,-158.12345600,"),
+        "{summary}"
+    );
+    assert!(summary.contains("\n2,c004,,,,"), "{summary}");
+    assert!(!job.join("results/ensemble.xyz").exists());
+    assert!(!job.join("results/structures").exists());
+    assert!(job.join("results/held/held.xyz").exists());
     let input = fs::read_to_string(job.join(".sayuki/dft/c001/input.gjf")).unwrap();
     assert!(
         input.contains("#P PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine Opt Freq SCRF=(IEFPCM,Solvent=Water)"),
@@ -450,6 +461,95 @@ fn standard_route_holds_saddle_points_and_unconverged_structures() {
     assert!(
         !ensemble.contains("c002") && !ensemble.contains("c003"),
         "{ensemble}"
+    );
+
+    // results/ (section 9.1): a table Excel opens, one file per final structure,
+    // what each step kept, the held structures with their logs and paths, the
+    // outputs of the lowest structures, and the methods.
+    let summary = fs::read_to_string(job.join("results/summary.csv")).unwrap();
+    let mut rows = summary.lines();
+    assert_eq!(
+        rows.next().unwrap(),
+        "\u{feff}rank,id,dG_kcal,population_pct,G_hartree,sample_E_hartree,dft_E_hartree,dft_G_hartree,sp_E_hartree,imaginary,frame,vmd_frame"
+    );
+    let first = rows.next().unwrap();
+    assert!(first.starts_with("1,c001,0.00,"), "{summary}");
+    assert!(first.contains(",-158.12345600,"), "{summary}");
+    assert!(first.contains(",-158.51234568,"), "{summary}");
+    assert!(first.ends_with(",0,1,0"), "{summary}");
+    assert!(
+        rows.next().unwrap().starts_with("2,c004,0.93,"),
+        "{summary}"
+    );
+    assert_eq!(rows.next(), None, "{summary}");
+
+    let gjf = fs::read_to_string(job.join("results/structures/01_c001_dG0.00.gjf")).unwrap();
+    assert!(
+        gjf.starts_with("#\n\nc001 rank 1 dG 0.00 kcal/mol G -158.39"),
+        "{gjf}"
+    );
+    assert!(gjf.contains("\n\n0 1\nC      0.00000000"), "{gjf}");
+    assert!(gjf.ends_with("\n\n"), "{gjf}");
+    assert!(job.join("results/structures/01_c001_dG0.00.xyz").exists());
+    assert!(job.join("results/structures/02_c004_dG0.93.gjf").exists());
+
+    let kept = fs::read_to_string(job.join("results/steps/2-dft.xyz")).unwrap();
+    assert!(
+        kept.contains("id=c001 step=dft E=-158.1234560000 dE_kcal=0.000 G=-158.01"),
+        "{kept}"
+    );
+    assert!(kept.contains("id=c004 step=dft"), "{kept}");
+    assert!(!kept.contains("c002") && !kept.contains("c003"), "{kept}");
+    assert!(job.join("results/steps/1-sample.xyz").exists());
+    assert!(job.join("results/steps/3-sp.xyz").exists());
+
+    let held = fs::read_to_string(job.join("results/held/held.xyz")).unwrap();
+    assert!(
+        held.contains("id=c002 step=dft state=suspicious geometry=last reason=\"1 imaginary frequency, lowest -303.7 cm-1\""),
+        "{held}"
+    );
+    assert!(
+        held.contains("id=c003 step=dft state=unconverged geometry=last reason=\"Gaussian optimization ran out of cycles\""),
+        "{held}"
+    );
+    let log = fs::read_to_string(job.join("results/held/c003_dft.log")).unwrap();
+    assert!(log.contains("Number of steps exceeded"), "{log}");
+    // The fake Gaussian prints c002's orientation twice and c003's once.
+    let path = fs::read_to_string(job.join("results/held/c002_dft_trj.xyz")).unwrap();
+    assert!(path.contains("id=c002 step=dft geometry=2/2"), "{path}");
+    let path = fs::read_to_string(job.join("results/held/c003_dft_trj.xyz")).unwrap();
+    assert!(path.contains("id=c003 step=dft geometry=1/1"), "{path}");
+
+    for log in [
+        "01_c001_dft.log",
+        "01_c001_sp.log",
+        "02_c004_dft.log",
+        "02_c004_sp.log",
+    ] {
+        assert!(job.join("results/logs").join(log).exists(), "{log}");
+    }
+
+    let methods = fs::read_to_string(job.join("results/methods.txt")).unwrap();
+    for line in [
+        "Structure: butane.xyz, 14 atoms, charge 0, multiplicity 1",
+        "2. dft: Gaussian, optimization and frequencies, #P PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine Opt Freq SCRF=(IEFPCM,Solvent=Water) (built-in). Keep \"standard\": energy window 3 kcal/mol, duplicates removed at RMSD 0.2 Å.",
+        "3. sp: ORCA, single point, ! wB97M-V def2-TZVPP TightSCF (built-in).",
+        "Final energy: G = sp.E + dft.Gcorr, kept with \"final\"",
+        "2. dft (gaussian optfreq): 2 converged, 1 unconverged, 1 suspicious; kept 2",
+    ] {
+        assert!(methods.contains(line), "{line}\n{methods}");
+    }
+
+    // `job results` rebuilds the folder from the state alone.
+    fs::remove_dir_all(job.join("results")).unwrap();
+    let rebuilt = stdout(&sayukiclus(&job, &home, &["job", "results"]));
+    assert!(
+        rebuilt.contains("Rebuilt results/ from the final ensemble"),
+        "{rebuilt}"
+    );
+    assert_eq!(
+        fs::read_to_string(job.join("results/summary.csv")).unwrap(),
+        summary
     );
 }
 
@@ -1375,7 +1475,7 @@ fn automatic_advance_under_slurm_submits_from_the_wrap_up_job() {
         "{printed}"
     );
     assert!(
-        printed.contains("Wrote results/ensemble.xyz. The route is finished."),
+        printed.contains("the final ensemble is results/ensemble.xyz, ranked in results/summary.csv. The route is finished."),
         "{printed}"
     );
     let status = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));

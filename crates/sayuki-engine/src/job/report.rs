@@ -14,9 +14,8 @@
 //! estimate assumes the rest take as long as the finished ones did on average,
 //! which is rough for conformers of different shapes and says so by rounding.
 
-use super::executor::{
-    load_state, settle, ENSEMBLE_FILE, EXIT_CODE_FILE, RESULTS_DIR, STARTED_FILE,
-};
+use super::executor::{load_state, settle, EXIT_CODE_FILE, STARTED_FILE};
+use super::results::{ENSEMBLE_FILE, RESULTS_DIR};
 use super::scheduler::{label as scheduler_label, queue_state, Queue};
 use super::site::SchedulerKind;
 use super::spec::{preset_name, Advance};
@@ -61,7 +60,7 @@ fn count_states(units: &BTreeMap<String, UnitRecord>) -> String {
 
 // The structures of a step a person may want to look at: a sampling step's own
 // calculation first, then what came out of it.
-fn records(step: &StepRecord) -> impl Iterator<Item = (&String, &UnitRecord)> {
+pub(super) fn records(step: &StepRecord) -> impl Iterator<Item = (&String, &UnitRecord)> {
     step.units.iter().chain(
         step.results
             .iter()
@@ -84,7 +83,7 @@ fn held(step: &StepRecord) -> Vec<String> {
         .collect()
 }
 
-fn settled(step: &StepRecord) -> Vec<String> {
+pub(super) fn settled(step: &StepRecord) -> Vec<String> {
     records(step)
         .filter_map(|(id, unit)| {
             let (what, why) = match (&unit.dropped, &unit.accepted) {
@@ -97,7 +96,7 @@ fn settled(step: &StepRecord) -> Vec<String> {
         .collect()
 }
 
-fn step_line(step: &StepRecord, program: Program, task: Task) -> String {
+pub(super) fn step_line(step: &StepRecord, program: Program, task: Task) -> String {
     let produced = if task == Task::Sample {
         format!(
             "{} conformers: {}",

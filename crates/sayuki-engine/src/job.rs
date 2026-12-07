@@ -17,6 +17,7 @@
 //!   advance. Slurm and PBS reuse the same wrap-up.
 //! - `review`: a person's `retry`, `accept`, and `drop` on held structures.
 //! - `report`: `status` and the summaries the other commands print.
+//! - `results`: `results/`, rebuilt from the state after every wrap-up and review.
 //! - `scheduler`: Slurm and PBS scripts, submission, and queue lookups.
 //! - `probe`: `site init`'s test job, which checks the site on a compute node.
 
@@ -27,6 +28,7 @@ pub mod method;
 pub mod probe;
 pub mod program;
 pub mod report;
+pub mod results;
 pub mod review;
 pub mod scheduler;
 pub mod site;

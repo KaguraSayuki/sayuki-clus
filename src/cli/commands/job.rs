@@ -22,6 +22,7 @@ use sayuki_engine::job::check::check_job;
 use sayuki_engine::job::executor::{go, wrapup, GoOutcome};
 use sayuki_engine::job::probe::{self, scheduler_here};
 use sayuki_engine::job::report::status;
+use sayuki_engine::job::results::rebuild;
 use sayuki_engine::job::review::{accept, drop_structures, retry, RetryRequest};
 use sayuki_engine::job::site::{
     export_site, import_site, site_text, update_user_site, ProgramSection, SchedulerKind,
@@ -73,6 +74,11 @@ pub(crate) fn cmd_job(args: &[String]) -> Result<()> {
         "status" => {
             let job = Job::load(&job_dir(rest, "status")?)?;
             println!("{}", status(&job)?);
+            Ok(())
+        }
+        "results" => {
+            let job = Job::load(&job_dir(rest, "results")?)?;
+            println!("{}", rebuild(&job)?);
             Ok(())
         }
         "retry" => {
@@ -133,7 +139,7 @@ pub(crate) fn cmd_job(args: &[String]) -> Result<()> {
             Ok(())
         }
         other => Err(SayukiError::new(format!(
-            "unknown job action: {other}; use new, check, go, status, retry, accept, or drop"
+            "unknown job action: {other}; use new, check, go, status, results, retry, accept, or drop"
         ))),
     }
 }
