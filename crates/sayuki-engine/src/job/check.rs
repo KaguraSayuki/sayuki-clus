@@ -6,12 +6,15 @@
 //! the job's first structure, and a PATH lookup of each program through the same
 //! rules as the 0.4 `check` (`doctor::check_stage_program`). A program the site
 //! loads with `[programs.X] load` is only a warning when it is missing here, because
-//! `module load` cannot be tested from a login shell.
+//! `module load` cannot be tested from a login shell. Under Slurm or PBS, the
+//! command that submits jobs must be here, and `[scheduler] notify` must be a value
+//! the scripts can use.
 
 use super::method::{check_job_keywords, render, resolve_method, Fill, Method};
+use super::scheduler::{label, mail_setting, submit_program};
 use super::spec::Step;
 use super::Job;
-use crate::doctor::{check_stage_program, CheckStatus};
+use crate::doctor::{check_stage_program, stage_program_ready, CheckStatus};
 use sayuki_core::evidence::Program;
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -103,7 +106,57 @@ pub fn check_job(job: &Job, steps: Range<usize>) -> CheckReport {
     for program in programs {
         check_program(job, program, &mut report);
     }
+    check_scheduler(job, &mut report);
     report
+}
+
+fn check_scheduler(job: &Job, report: &mut CheckReport) {
+    let site = job.site.scheduler();
+    let kind = site.kind.unwrap_or_default();
+    let Some(submit) = submit_program(kind) else {
+        report.push(
+            CheckStatus::Ok,
+            "scheduler: none; `sayukiclus job go` runs each step on this machine",
+        );
+        return;
+    };
+    if stage_program_ready(submit) {
+        report.push(
+            CheckStatus::Ok,
+            format!("scheduler: {}, {submit} found", label(kind)),
+        );
+    } else {
+        report.push(
+            CheckStatus::Fail,
+            format!(
+                "scheduler: {}, but {submit} is not in PATH here; run this on a login node, or set [scheduler] kind = \"local\" in site.toml",
+                label(kind)
+            ),
+        );
+    }
+    if let Err(error) = mail_setting(site.notify.as_deref()) {
+        report.push(CheckStatus::Fail, format!("scheduler: {error}"));
+    }
+    // Without a time limit the job script has no --time line, and the partition's
+    // default applies, which on many sites is short enough to stop a DFT step.
+    let untimed = job
+        .spec
+        .steps
+        .iter()
+        .filter(|step| {
+            step.walltime.is_none() && job.spec.walltime.is_none() && site.walltime.is_none()
+        })
+        .map(|step| step.name.as_str())
+        .collect::<Vec<_>>();
+    if !untimed.is_empty() {
+        report.push(
+            CheckStatus::Warn,
+            format!(
+                "scheduler: no time limit for step {}; the queue's default applies. Set walltime in [resources] of job.toml or [scheduler] of site.toml",
+                untimed.join(", ")
+            ),
+        );
+    }
 }
 
 // Resolves the method and renders it once with the first structure, so a template

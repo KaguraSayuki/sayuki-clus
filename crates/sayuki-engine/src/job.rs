@@ -17,6 +17,7 @@
 //!   advance. Slurm and PBS reuse the same wrap-up.
 //! - `review`: a person's `retry`, `accept`, and `drop` on held structures.
 //! - `report`: `status` and the summaries the other commands print.
+//! - `scheduler`: Slurm and PBS scripts, submission, and queue lookups.
 
 pub mod check;
 pub mod executor;
@@ -25,6 +26,7 @@ pub mod method;
 pub mod program;
 pub mod report;
 pub mod review;
+pub mod scheduler;
 pub mod site;
 pub mod spec;
 pub mod state;

@@ -2,15 +2,23 @@
 //! `accept`, and `drop` print after they change it (docs/v1-overhaul.zh.md,
 //! section 7.6).
 //!
-//! Nothing here changes the job, so `status` runs without the job's lock while a
-//! `go` works. It tells a `go` that is still running from one that was interrupted
-//! by asking whether the lock is held, and it estimates the time a batch has left
-//! from the calculations that finished: the executor writes `started` before each
-//! calculation and `exit_code` after it, and their times are the measurement. The
-//! estimate assumes the rest take as long as those did on average, which is rough
-//! for conformers of different shapes and says so by rounding.
+//! `status` reads without the job's lock while a `go` works, with one exception:
+//! a batch whose calculations ended under a scheduler that ran no wrap-up job is
+//! wrapped up first (`executor::settle`, section 7.2). It tells a `go` that is
+//! still running from one that was interrupted by asking whether the lock is held,
+//! and asks the scheduler, best effort, about a submitted batch.
+//!
+//! It estimates the time a batch has left from the calculations that finished:
+//! `started` is written before each calculation and `exit_code` after it, and their
+//! times are the measurement. The calculations running now are the slots. The
+//! estimate assumes the rest take as long as the finished ones did on average,
+//! which is rough for conformers of different shapes and says so by rounding.
 
-use super::executor::{load_state, ENSEMBLE_FILE, EXIT_CODE_FILE, RESULTS_DIR, STARTED_FILE};
+use super::executor::{
+    load_state, settle, ENSEMBLE_FILE, EXIT_CODE_FILE, RESULTS_DIR, STARTED_FILE,
+};
+use super::scheduler::{label as scheduler_label, queue_state, Queue};
+use super::site::SchedulerKind;
 use super::spec::{preset_name, Advance};
 use super::state::{lock_is_held, Batch, FinalRecord, JobState, StepRecord, UnitRecord, STATE_DIR};
 use super::Job;
@@ -158,23 +166,100 @@ pub(super) fn final_lines(record: &FinalRecord) -> Vec<String> {
     lines
 }
 
-/// The one thing a person should do next. `running_now` says whether a command
-/// holds the job's lock, which separates a running batch from an interrupted one.
-pub(super) fn next_action(job: &Job, state: &JobState, running_now: bool) -> String {
+/// What is happening to the latest step's batch.
+pub(super) enum Activity {
+    /// No batch is running.
+    Idle,
+    /// A batch is running, stopped, or with the scheduler: the word for the status
+    /// table, what to say after the step's name, and the next action.
+    Busy {
+        word: &'static str,
+        detail: String,
+        next: String,
+    },
+}
+
+// Reads the running batch of the latest step, if any: on this machine through the
+// job's lock, under a scheduler through the queue.
+fn activity(job: &Job, state: &JobState) -> Activity {
+    let Some(record) = state.steps.last() else {
+        return Activity::Idle;
+    };
+    let Some(batch) = &record.running else {
+        return Activity::Idle;
+    };
+    let step = &record.name;
+    let (progress, ended) = progress(job, step, batch);
+    let busy = |word, detail: String, next: String| Activity::Busy { word, detail, next };
+    let Some(submission) = &batch.submitted else {
+        if lock_is_held(&job.dir) {
+            return busy(
+                "running",
+                progress,
+                format!("Wait: step {step} is running."),
+            );
+        }
+        if job.site.scheduler().kind.unwrap_or_default() != SchedulerKind::Local {
+            return busy(
+                "ready",
+                "not submitted yet".to_string(),
+                format!("Next: run `sayukiclus job go` to submit step {step}."),
+            );
+        }
+        return busy(
+            "stopped",
+            format!("{progress}; interrupted"),
+            format!("Next: run `sayukiclus job go` to finish step {step}, which was interrupted."),
+        );
+    };
+    let label = scheduler_label(submission.scheduler);
+    let id = &submission.array_job;
+    let after = match &submission.wrapup_job {
+        Some(wrapup) => format!("wrap-up job {wrapup} runs after it"),
+        None => "`sayukiclus job status` wraps it up once it ends".to_string(),
+    };
+    if !ended {
+        match queue_state(submission.scheduler, id) {
+            Queue::Waiting(queue) => {
+                return busy(
+                    "running",
+                    format!("{label} job {id} {queue}, {progress}"),
+                    format!("Wait: step {step} is running as {label} job {id}; {after}."),
+                )
+            }
+            Queue::Unknown(why) => {
+                return busy(
+                    "running",
+                    format!("{label} job {id}, {progress}; the queue cannot be read here ({why})"),
+                    format!("Wait: step {step} is running as {label} job {id}; {after}."),
+                )
+            }
+            Queue::Gone => {}
+        }
+    }
+    match &submission.wrapup_job {
+        Some(wrapup) => busy(
+            "running",
+            format!("calculations ended; wrap-up job {wrapup} has not finished"),
+            format!("Wait: wrap-up job {wrapup} finishes step {step}."),
+        ),
+        None => busy(
+            "running",
+            "calculations ended".to_string(),
+            format!("Next: run `sayukiclus job go` to wrap up step {step}."),
+        ),
+    }
+}
+
+/// The one thing a person should do next.
+pub(super) fn next_action(job: &Job, state: &JobState, activity: &Activity) -> String {
+    if let Activity::Busy { next, .. } = activity {
+        return next.clone();
+    }
     let Some(index) = state.steps.len().checked_sub(1) else {
         return "Next: run `sayukiclus job go`.".to_string();
     };
     let record = &state.steps[index];
-    if record.running.is_some() {
-        return if running_now {
-            format!("Wait: step {} is running.", record.name)
-        } else {
-            format!(
-                "Next: run `sayukiclus job go` to finish step {}, which was interrupted.",
-                record.name
-            )
-        };
-    }
     if !record.waiting.is_empty() {
         return format!(
             "Next: check the pilot structures of step {}, then run `sayukiclus job go` for the other {}.",
@@ -208,23 +293,28 @@ pub(super) fn next_action(job: &Job, state: &JobState, running_now: bool) -> Str
     }
 }
 
-// Finished calculations of a running batch, and the time the rest should take
-// with `slots` of them running at once.
-fn progress(job: &Job, step: &str, batch: &Batch, slots: usize) -> String {
+// Finished calculations of a running batch and the time the rest should take,
+// and whether every calculation has ended.
+fn progress(job: &Job, step: &str, batch: &Batch) -> (String, bool) {
     let step_dir = job.dir.join(STATE_DIR).join(step);
-    let mut finished = 0usize;
+    let modified = |path: std::path::PathBuf| fs::metadata(path).and_then(|meta| meta.modified());
+    let (mut finished, mut running) = (0usize, 0usize);
     let mut durations = Vec::new();
     for id in &batch.ids {
         let dir = step_dir.join(id);
-        let Ok(end) = fs::metadata(dir.join(EXIT_CODE_FILE)).and_then(|meta| meta.modified())
-        else {
-            continue;
-        };
-        finished += 1;
-        if let Ok(start) = fs::metadata(dir.join(STARTED_FILE)).and_then(|meta| meta.modified()) {
-            if let Ok(duration) = end.duration_since(start) {
-                durations.push(duration);
+        let start = modified(dir.join(STARTED_FILE));
+        match modified(dir.join(EXIT_CODE_FILE)) {
+            Ok(end) => {
+                finished += 1;
+                if let Ok(duration) = start.and_then(|start| {
+                    end.duration_since(start)
+                        .map_err(|error| std::io::Error::other(error.to_string()))
+                }) {
+                    durations.push(duration);
+                }
             }
+            Err(_) if start.is_ok() => running += 1,
+            Err(_) => {}
         }
     }
     let total = batch.ids.len();
@@ -235,10 +325,10 @@ fn progress(job: &Job, step: &str, batch: &Batch, slots: usize) -> String {
     let remaining = total - finished;
     if remaining > 0 && !durations.is_empty() {
         let mean = durations.iter().sum::<Duration>() / durations.len() as u32;
-        let rounds = remaining.div_ceil(slots.max(1));
+        let rounds = remaining.div_ceil(running.max(1));
         text.push_str(&format!(", about {} left", human(mean * rounds as u32)));
     }
-    text
+    (text, remaining == 0)
 }
 
 fn human(duration: Duration) -> String {
@@ -257,8 +347,9 @@ fn human(duration: Duration) -> String {
 /// `status`: every step, held structures, decisions made by hand, and the next
 /// action.
 pub fn status(job: &Job) -> Result<String> {
+    let settled_here = settle(job)?;
     let state = load_state(job)?;
-    let running_now = lock_is_held(&job.dir);
+    let activity = activity(job, &state);
     let advance = match job.spec.advance {
         Advance::Review => "review each step".to_string(),
         Advance::Auto => format!("advance automatically, max_held {:.2}", job.spec.max_held),
@@ -277,21 +368,17 @@ pub fn status(job: &Job) -> Result<String> {
             step.task.name()
         );
         let line = match state.steps.get(index) {
-            Some(record) => match &record.running {
-                Some(batch) => {
-                    let progress = progress(job, &record.name, batch, job.spec.parallel as usize);
-                    if running_now {
-                        format!("  running  {label}: {progress}")
-                    } else {
-                        format!("  stopped  {label}: {progress}; interrupted")
-                    }
+            Some(record) => match (&record.running, &activity) {
+                (Some(_), Activity::Busy { word, detail, .. }) => {
+                    format!("  {word:<8} {label}: {detail}")
                 }
-                None if !record.waiting.is_empty() => format!(
+                (Some(_), Activity::Idle) => format!("  running  {label}"),
+                (None, _) if !record.waiting.is_empty() => format!(
                     "  pilot    {}; {} waiting",
                     step_line(record, step.program, step.task),
                     record.waiting.len()
                 ),
-                None => format!("  done     {}", step_line(record, step.program, step.task)),
+                (None, _) => format!("  done     {}", step_line(record, step.program, step.task)),
             },
             None if index == state.steps.len() && ready => format!(
                 "  next     {label}: {} structures to run",
@@ -301,6 +388,7 @@ pub fn status(job: &Job) -> Result<String> {
         };
         lines.push(line);
     }
+    lines.extend(settled_here);
     let held = state.steps.iter().flat_map(held).collect::<Vec<_>>();
     if !held.is_empty() {
         lines.push("Held structures:".to_string());
@@ -314,6 +402,34 @@ pub fn status(job: &Job) -> Result<String> {
     if let Some(record) = &state.final_result {
         lines.extend(final_lines(record));
     }
-    lines.push(next_action(job, &state, running_now));
+    lines.push(next_action(job, &state, &activity));
     Ok(lines.join("\n"))
+}
+
+/// One line for the wrap-up job's mail: the job, the latest step with results, its
+/// counts, and what happens next.
+pub(super) fn short_summary(job: &Job, state: &JobState) -> String {
+    let Some(record) = state.steps.iter().rev().find(|step| !step.units.is_empty()) else {
+        return format!("{}: nothing ran", job.name);
+    };
+    let next = if state.final_result.is_some() {
+        "finished"
+    } else if state
+        .steps
+        .last()
+        .is_some_and(|step| step.running.is_some())
+    {
+        "running on"
+    } else if !record.waiting.is_empty() {
+        "pilot, review"
+    } else {
+        "review"
+    };
+    format!(
+        "{} {}: {}, kept {}; {next}",
+        job.name,
+        record.name,
+        count_states(&record.results),
+        record.kept.len()
+    )
 }

@@ -793,7 +793,7 @@ echo " Normal termination of Gaussian 16 at Mon Jan  5 10:00:00 2026."
     // Link 0 lines of the uploaded file are dropped: cores and memory are the site's.
     assert!(
         input.starts_with(
-            "%NProcShared=1\n%Mem=4GB\n#P PBE1PBE/def2SVP Opt\n\npd opt input\n\n2 1\n"
+            "%NProcShared=1\n%Mem=3072MB\n#P PBE1PBE/def2SVP Opt\n\npd opt input\n\n2 1\n"
         ),
         "{input}"
     );
@@ -999,4 +999,333 @@ echo "                             ****ORCA TERMINATED NORMALLY****"
     assert!((moved - 0.01).abs() < 1e-9, "{moved}");
     let ensemble = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
     assert!(ensemble.contains("id=c001 E=-158.3000000000"), "{ensemble}");
+}
+
+// A fake Slurm for the scheduler tests. `sbatch` queues a script and prints its job
+// ID as `--parsable` asks, `squeue` prints a queued job's state or Slurm's "Invalid
+// job id" for one that has left, and `scontrol` records what it was asked.
+// `FakeSlurm::run` plays the scheduler for one job, an array once per task; running
+// jobs in ID order keeps every `afterany` dependency. A file `refuse-dependency` in
+// the queue makes `sbatch` refuse `--dependency`, as a site without job
+// dependencies would.
+#[cfg(unix)]
+struct FakeSlurm {
+    bin: PathBuf,
+    queue: PathBuf,
+}
+
+#[cfg(unix)]
+fn fake_slurm(dir: &Path) -> FakeSlurm {
+    let bin = dir.join("slurm-bin");
+    let queue = dir.join("slurm-queue");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&queue).unwrap();
+    let queue_text = queue.display();
+    write_program(
+        &bin.join("sbatch"),
+        &format!(
+            r#"#!/bin/sh
+queue='{queue_text}'
+dependency=
+script=
+for arg in "$@"; do
+  case "$arg" in
+    --dependency=*) dependency=${{arg#--dependency=}} ;;
+    -*) ;;
+    *) script=$arg ;;
+  esac
+done
+if [ -n "$dependency" ] && [ -e "$queue/refuse-dependency" ]; then
+  echo "sbatch: error: dependencies are not accepted here" >&2
+  exit 1
+fi
+id=$(( $(cat "$queue/last" 2>/dev/null || echo 1000) + 1 ))
+echo "$id" > "$queue/last"
+cp "$script" "$queue/$id.sh"
+pwd > "$queue/$id.cwd"
+echo "$dependency" > "$queue/$id.dependency"
+echo PENDING > "$queue/$id.state"
+echo "$id"
+"#
+        ),
+    );
+    write_program(
+        &bin.join("squeue"),
+        &format!(
+            r#"#!/bin/sh
+queue='{queue_text}'
+while [ $# -gt 0 ]; do
+  if [ "$1" = -j ]; then id=$2; fi
+  shift
+done
+state=$(cat "$queue/$id.state" 2>/dev/null)
+if [ -z "$state" ] || [ "$state" = DONE ]; then
+  echo "slurm_load_jobs error: Invalid job id specified" >&2
+  exit 1
+fi
+echo "$state"
+"#
+        ),
+    );
+    write_program(
+        &bin.join("scontrol"),
+        &format!("#!/bin/sh\necho \"$@\" >> '{queue_text}/scontrol'\n"),
+    );
+    FakeSlurm { bin, queue }
+}
+
+#[cfg(unix)]
+impl FakeSlurm {
+    fn path(&self) -> std::ffi::OsString {
+        let mut path = self.bin.clone().into_os_string();
+        path.push(":");
+        path.push(std::env::var_os("PATH").unwrap_or_default());
+        path
+    }
+
+    fn sayukiclus(&self, dir: &Path, home: &Path, args: &[&str]) -> Output {
+        Command::new(bin())
+            .args(args)
+            .current_dir(dir)
+            .env("SAYUKICLUS_HOME", home)
+            .env_remove("SAYUKICLUS_SITE")
+            .env("PATH", self.path())
+            .output()
+            .unwrap()
+    }
+
+    fn file(&self, name: &str) -> String {
+        fs::read_to_string(self.queue.join(name)).unwrap_or_default()
+    }
+
+    fn pending(&self) -> Vec<u32> {
+        let mut ids = fs::read_dir(&self.queue)
+            .unwrap()
+            .filter_map(|entry| {
+                let name = entry.unwrap().file_name().into_string().unwrap();
+                let id = name.strip_suffix(".state")?.parse().ok()?;
+                (self.file(&name).trim() == "PENDING").then_some(id)
+            })
+            .collect::<Vec<u32>>();
+        ids.sort_unstable();
+        ids
+    }
+
+    // Runs job `id` as Slurm would and leaves it DONE; array tasks in `skip` never
+    // start, as on a node that failed. Returns what the job printed.
+    fn run(&self, id: u32, home: &Path, skip: &[usize]) -> String {
+        let script = self.queue.join(format!("{id}.sh"));
+        let text = fs::read_to_string(&script).unwrap();
+        let tasks = text
+            .lines()
+            .find_map(|line| line.strip_prefix("#SBATCH --array=1-"))
+            .map(|range| range.split('%').next().unwrap().parse::<usize>().unwrap());
+        let mut printed = String::new();
+        for task in 1..=tasks.unwrap_or(1) {
+            if skip.contains(&task) {
+                continue;
+            }
+            let mut command = Command::new("sh");
+            command
+                .arg(&script)
+                .current_dir(self.file(&format!("{id}.cwd")).trim())
+                .env("PATH", self.path())
+                .env("SAYUKICLUS_HOME", home)
+                .env_remove("SAYUKICLUS_SITE")
+                .env("SLURM_JOB_ID", id.to_string());
+            if tasks.is_some() {
+                command.env("SLURM_ARRAY_TASK_ID", task.to_string());
+            }
+            let output = command.output().unwrap();
+            printed.push_str(&String::from_utf8_lossy(&output.stdout));
+            printed.push_str(&String::from_utf8_lossy(&output.stderr));
+        }
+        fs::write(self.queue.join(format!("{id}.state")), "DONE\n").unwrap();
+        printed
+    }
+
+    fn run_all(&self, home: &Path) -> String {
+        let mut printed = String::new();
+        while let Some(&id) = self.pending().first() {
+            printed.push_str(&self.run(id, home, &[]));
+        }
+        printed
+    }
+}
+
+// A standard-route butane job on a site with the fake Slurm.
+#[cfg(unix)]
+fn slurm_job(
+    name: &str,
+    scheduler: &str,
+    edit: impl FnOnce(String) -> String,
+) -> (FakeSlurm, PathBuf, PathBuf) {
+    let (home, job) = standard_job(name, edit);
+    let site = home.join("site.toml");
+    let text = fs::read_to_string(&site).unwrap();
+    fs::write(&site, format!("{text}\n[scheduler]\n{scheduler}")).unwrap();
+    let slurm = fake_slurm(job.parent().unwrap());
+    (slurm, home, job)
+}
+
+// Each step goes to Slurm as an array and a wrap-up job that waits for it. The
+// wrap-up decides the states, stops for review, and names itself with a summary
+// for the end-of-job mail. A calculation whose array task never ran is failed.
+#[cfg(unix)]
+#[test]
+fn slurm_runs_each_step_as_an_array_and_a_wrap_up_job() {
+    let (slurm, home, job) = slurm_job(
+        "job-slurm",
+        "kind = \"slurm\"\nnotify = \"mail\"\nmax_queued_jobs = 2\n",
+        |toml| toml,
+    );
+    let check = stdout(&slurm.sayukiclus(&job, &home, &["job", "check"]));
+    assert!(
+        check.contains("ok    scheduler: Slurm, sbatch found"),
+        "{check}"
+    );
+
+    let submitted = stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        submitted.contains("Submitted step sample: 1 calculation as Slurm job 1001, and wrap-up job 1002 after it."),
+        "{submitted}"
+    );
+    assert_eq!(slurm.file("1002.dependency"), "afterany:1001\n");
+    let wrapup = slurm.file("1002.sh");
+    assert!(
+        wrapup.contains("#SBATCH --mail-type=END,FAIL\n"),
+        "{wrapup}"
+    );
+    assert!(
+        wrapup.contains(" job wrapup '") && wrapup.ends_with(" --batch '1001'\n"),
+        "{wrapup}"
+    );
+    assert!(!slurm.file("1001.sh").contains("--array"));
+
+    let status = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        status.contains(
+            "running  sample (crest sample): Slurm job 1001 PENDING, 0 of 1 calculations finished"
+        ),
+        "{status}"
+    );
+    assert!(
+        status.contains(
+            "Wait: step sample is running as Slurm job 1001; wrap-up job 1002 runs after it."
+        ),
+        "{status}"
+    );
+    let early = stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        early.contains("Step sample is still running: Slurm job 1001 is PENDING; 0 of 1 calculations finished."),
+        "{early}"
+    );
+
+    slurm.run(1001, &home, &[]);
+    let wrapped = slurm.run(1002, &home, &[]);
+    assert!(
+        wrapped.contains("sample (crest sample): 5 conformers: 4 converged, 1 suspicious; kept 4"),
+        "{wrapped}"
+    );
+    assert!(wrapped.contains("for step dft (4 structures)"), "{wrapped}");
+    assert!(
+        slurm.file("scontrol").contains(
+            "update JobId=1002 JobName=butane sample: 4 converged, 1 suspicious, kept 4; review"
+        ),
+        "{}",
+        slurm.file("scontrol")
+    );
+
+    let dft = stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        dft.contains(
+            "Submitted step dft: 4 calculations as Slurm job 1003, and wrap-up job 1004 after it."
+        ),
+        "{dft}"
+    );
+    let array = slurm.file("1003.sh");
+    assert!(
+        array.contains("#SBATCH --array=1-4%2\n") && array.contains("#SBATCH --mem=4G\n"),
+        "{array}"
+    );
+    slurm.run(1003, &home, &[4]);
+    let wrapped = slurm.run(1004, &home, &[]);
+    assert!(
+        wrapped.contains("1 converged, 1 unconverged, 1 suspicious, 1 failed; kept 1"),
+        "{wrapped}"
+    );
+    assert!(
+        wrapped.contains("dft c004 failed      the calculation never ran or left no log"),
+        "{wrapped}"
+    );
+}
+
+// Where Slurm takes no job with a dependency, the array still runs and `status`
+// wraps the step up once it has ended.
+#[cfg(unix)]
+#[test]
+fn without_job_dependencies_status_wraps_the_step_up() {
+    let (slurm, home, job) = slurm_job("job-nodeps", "kind = \"slurm\"\n", |toml| toml);
+    fs::write(slurm.queue.join("refuse-dependency"), "").unwrap();
+    let submitted = stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        submitted.contains("The scheduler took no wrap-up job that waits for it (sbatch said: sbatch: error: dependencies are not accepted here), so `sayukiclus job status` or `go` wraps the step up once the calculations end."),
+        "{submitted}"
+    );
+    let waiting = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        waiting.contains("Wait: step sample is running as Slurm job 1001; `sayukiclus job status` wraps it up once it ends."),
+        "{waiting}"
+    );
+
+    slurm.run(1001, &home, &[]);
+    let status = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        status.contains(
+            "Wrapped up step sample here, because the scheduler took no wrap-up job for it."
+        ),
+        "{status}"
+    );
+    assert!(
+        status.contains(
+            "done     sample (crest sample): 5 conformers: 4 converged, 1 suspicious; kept 4"
+        ),
+        "{status}"
+    );
+    assert!(status.contains("for step dft (4 structures)"), "{status}");
+}
+
+// In auto mode each wrap-up job submits what comes next: the dft step, a retry of
+// its unconverged structure, then the sp step, until the route is finished.
+#[cfg(unix)]
+#[test]
+fn automatic_advance_under_slurm_submits_from_the_wrap_up_job() {
+    let (slurm, home, job) = slurm_job("job-slurm-auto", "kind = \"slurm\"\n", |toml| {
+        toml.replacen(
+            "advance = \"review\"",
+            "advance = \"auto\"\nmax_held = 0.3",
+            1,
+        )
+    });
+    stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    let printed = slurm.run_all(&home);
+    assert!(
+        printed.contains("Advancing automatically to step dft (4 structures).\nSubmitted step dft: 4 calculations as Slurm job 1003, and wrap-up job 1004 after it."),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("Retrying 1 unconverged structure once from its last geometry: c003\nSubmitted step dft: 1 calculation as Slurm job 1005"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("Wrote results/ensemble.xyz. The route is finished."),
+        "{printed}"
+    );
+    let status = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        status.contains("Final (G = sp.E + dft.Gcorr, 298.15 K): 3 structures"),
+        "{status}"
+    );
+    assert_eq!(state(&job)["steps"][1]["units"]["c003"]["attempts"], 2);
+    assert_eq!(slurm.file("last").trim(), "1008");
 }

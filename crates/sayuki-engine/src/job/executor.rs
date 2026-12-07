@@ -26,8 +26,14 @@
 //! held; otherwise it stops as review does. Neither mode passes a held structure
 //! on: that is the gate's decision, not the advance's.
 //!
-//! Resume. Each calculation runs `run.sh` in `.sayuki/<step>/<id>/`; the executor
-//! writes `started` before it and `exit_code` when it ends. The batch is saved in
+//! Schedulers. With `[scheduler] kind = "slurm"` or `"pbs"` in the site settings, a
+//! batch is submitted instead of run here (see `scheduler.rs`), and its wrap-up
+//! happens in a wrap-up job, or in `status` or `go` when no wrap-up job does it.
+//! Every path goes through the same `wrap_up` and `after_batch`.
+//!
+//! Resume. Each calculation runs `run.sh` in `.sayuki/<step>/<id>/`; the executor,
+//! or the scheduler's array job, writes `started` before it and `exit_code` when it
+//! ends. The batch is saved in
 //! the state before its first calculation starts, so a `go` interrupted before the
 //! wrap-up finds the same batch again and runs only the calculations without
 //! `exit_code`. A calculation directory without `exit_code` is cleared before it
@@ -37,7 +43,9 @@ use super::check::check_job;
 use super::keep::{relative_kcal, select, Candidate};
 use super::method::{resolve_method, Fill, Method};
 use super::program::{crest_conformers, prepare, result_geometry, Calculation, LOG_FILE};
-use super::report::{final_lines, next_action, step_lines};
+use super::report::{final_lines, next_action, short_summary, step_lines, Activity};
+use super::scheduler;
+use super::site::SchedulerKind;
 use super::spec::{Advance, Quantity, Step, ThermoModel};
 use super::state::{
     Batch, FinalEntry, FinalRecord, JobLock, JobState, StepRecord, StructureRecord, ThermoRecord,
@@ -179,7 +187,7 @@ pub fn go(job: &Job) -> Result<GoOutcome> {
             launch_batch(job, &mut state, index, ids, false, false)?;
         }
         if state.steps[index].running.is_some() {
-            let report = drive(job, &mut state, index, Vec::new())?;
+            let report = drive(job, &mut state, index, Vec::new(), false)?;
             return Ok(GoOutcome::Ran { report });
         }
     }
@@ -187,8 +195,79 @@ pub fn go(job: &Job) -> Result<GoOutcome> {
         return Ok(GoOutcome::Finished);
     }
     let index = start_step(job, &mut state)?;
-    let report = drive(job, &mut state, index, Vec::new())?;
+    let report = drive(job, &mut state, index, Vec::new(), false)?;
     Ok(GoOutcome::Ran { report })
+}
+
+/// The wrap-up job's entry (`sayukiclus job wrapup`): wraps up the batch whose
+/// array job is `array_job` and advances as `go` would. When `status` or `go`
+/// wrapped that batch up first, there is nothing left to do.
+pub fn wrapup(job: &Job, array_job: &str) -> Result<String> {
+    let _lock = JobLock::acquire(&job.dir)?;
+    let mut state = load_state(job)?;
+    let index = state.steps.iter().rposition(|step| {
+        step.running
+            .as_ref()
+            .and_then(|batch| batch.submitted.as_ref())
+            .is_some_and(|submission| submission.array_job == array_job)
+    });
+    let Some(index) = index else {
+        return Ok(format!(
+            "Nothing to wrap up: job {array_job} is not a running batch of {}.",
+            job.name
+        ));
+    };
+    let report = drive(job, &mut state, index, Vec::new(), true)?;
+    scheduler::notify(job, &short_summary(job, &state));
+    Ok(report)
+}
+
+/// `status`'s share of the wrap-up (section 7.2). A batch whose calculations have
+/// ended is wrapped up here when no wrap-up job will do it: the scheduler refused
+/// the dependency, or the wrap-up job left the queue without doing it. It never
+/// advances, because starting work is for `go` and the wrap-up job. Returns what it
+/// did, for `status` to say; a job another command is working on is left alone.
+pub fn settle(job: &Job) -> Result<Option<String>> {
+    let waiting = |state: &JobState| {
+        state
+            .steps
+            .last()
+            .and_then(|step| step.running.as_ref())
+            .is_some_and(|batch| batch.submitted.is_some())
+    };
+    if !waiting(&load_state(job)?) {
+        return Ok(None);
+    }
+    let Ok(_lock) = JobLock::acquire(&job.dir) else {
+        return Ok(None);
+    };
+    let mut state = load_state(job)?;
+    if !waiting(&state) {
+        return Ok(None);
+    }
+    let index = state.steps.len() - 1;
+    let batch = state.steps[index].running.clone().expect("checked above");
+    let submission = batch.submitted.clone().expect("checked above");
+    let why = match &submission.wrapup_job {
+        None => "the scheduler took no wrap-up job for it".to_string(),
+        Some(wrapup) => match scheduler::queue_state(submission.scheduler, wrapup) {
+            scheduler::Queue::Gone => format!(
+                "its wrap-up job {wrapup} ended without doing it; see {}/{}",
+                submission.dir,
+                scheduler::WRAPUP_OUTPUT
+            ),
+            _ => return Ok(None),
+        },
+    };
+    let units = batch_units(job, &state, index, &batch)?;
+    let name = state.steps[index].name.clone();
+    let workdirs = units.iter().map(|unit| unit.workdir.as_path());
+    if scheduler::check_ended(&name, workdirs, &submission).is_err() {
+        return Ok(None);
+    }
+    wrap_up(job, index, &units, &batch, &mut state)?;
+    state.save(&job.dir)?;
+    Ok(Some(format!("Wrapped up step {name} here, because {why}.")))
 }
 
 /// The checks of `job check` for one step, run before any of its batches starts,
@@ -310,9 +389,27 @@ pub(super) fn drive(
     state: &mut JobState,
     mut index: usize,
     mut lines: Vec<String>,
+    mut ended: bool,
 ) -> Result<String> {
+    let queued = job.site.scheduler().kind.unwrap_or_default() != SchedulerKind::Local;
+    let mut automatic = false;
     loop {
-        run_batch(job, state, index)?;
+        match execute(job, state, index, ended, &mut lines) {
+            Ok(true) => {}
+            Ok(false) => return Ok(lines.join("\n")),
+            // A batch the advance launched by itself, on a compute node that may not
+            // submit jobs, stays recorded and unsubmitted for the next `go`; the
+            // wrap-up that launched it is saved, and the reason is said last.
+            Err(error) if automatic && queued => {
+                lines.push(format!(
+                    "Automatic advance stopped: {error}. Run `sayukiclus job go` where the scheduler accepts jobs to submit step {}.",
+                    job.spec.steps[index].name
+                ));
+                return Ok(lines.join("\n"));
+            }
+            Err(error) => return Err(error),
+        }
+        ended = false;
         lines.extend(step_lines(job, state, index));
         match after_batch(job, state, index, &mut lines) {
             Next::Stop => return Ok(lines.join("\n")),
@@ -324,11 +421,15 @@ pub(super) fn drive(
                     ids.join(", ")
                 ));
                 launch_batch(job, state, index, ids, true, false)?;
+                automatic = true;
             }
             // A next step that cannot start stops the advance; the step that just
             // finished is saved, and the reason is the last thing said.
             Next::Step => match start_step(job, state) {
-                Ok(next) => index = next,
+                Ok(next) => {
+                    index = next;
+                    automatic = true;
+                }
                 Err(error) => {
                     lines.push(format!("Automatic advance stopped: {error}"));
                     return Ok(lines.join("\n"));
@@ -383,7 +484,7 @@ fn after_batch(job: &Job, state: &JobState, index: usize, lines: &mut Vec<String
         return Next::Stop;
     }
     if !auto || record.kept.is_empty() {
-        lines.push(next_action(job, state, false));
+        lines.push(next_action(job, state, &Activity::Idle));
         return Next::Stop;
     }
     let held = record
@@ -407,24 +508,73 @@ fn after_batch(job: &Job, state: &JobState, index: usize, lines: &mut Vec<String
     Next::Step
 }
 
-fn run_batch(job: &Job, state: &mut JobState, index: usize) -> Result<()> {
+/// Moves the running batch of step `index` on: runs it here, or submits it, or
+/// finds that the scheduler has finished it. Returns true once the batch is
+/// wrapped up and saved; false when it is with the scheduler, after saying so in
+/// `lines`. `ended` says the caller knows the calculations have ended, as the
+/// wrap-up job does: its dependency waited for them.
+fn execute(
+    job: &Job,
+    state: &mut JobState,
+    index: usize,
+    ended: bool,
+    lines: &mut Vec<String>,
+) -> Result<bool> {
     let step = &job.spec.steps[index];
     let batch = state.steps[index]
         .running
         .clone()
         .ok_or_else(|| SayukiError::new(format!("step {} has no batch to run", step.name)))?;
-    let method = resolve_method(
-        step,
-        &job.site,
-        &job.dir,
-        &job.spec.structure,
-        Some(&job.structure_text),
-        job.spec.solvent,
-    )?;
     let units = batch_units(job, state, index, &batch)?;
-    run_units(job, step, &method, &units)?;
+    match &batch.submitted {
+        Some(submission) => {
+            if !ended {
+                let workdirs = units.iter().map(|unit| unit.workdir.as_path());
+                if let Err(still) = scheduler::check_ended(&step.name, workdirs, submission) {
+                    lines.push(still);
+                    return Ok(false);
+                }
+            }
+        }
+        None => {
+            let method = resolve_method(
+                step,
+                &job.site,
+                &job.dir,
+                &job.spec.structure,
+                Some(&job.structure_text),
+                job.spec.solvent,
+            )?;
+            let pending = prepare_units(job, step, &method, &units)?;
+            match job.site.scheduler().kind.unwrap_or_default() {
+                SchedulerKind::Local => run_local(job, pending)?,
+                _ if pending.is_empty() => {}
+                kind => {
+                    let settings = scheduler::BatchSettings {
+                        kind,
+                        step,
+                        cores: step_cores(job, step),
+                        memory_gb: step_memory(job, step),
+                        walltime: step
+                            .walltime
+                            .clone()
+                            .or_else(|| job.spec.walltime.clone())
+                            .or_else(|| job.site.scheduler().walltime),
+                    };
+                    let (submission, line) = scheduler::submit(job, &settings, &pending)?;
+                    lines.push(line);
+                    if let Some(running) = state.steps[index].running.as_mut() {
+                        running.submitted = Some(submission);
+                    }
+                    state.save(&job.dir)?;
+                    return Ok(false);
+                }
+            }
+        }
+    }
     wrap_up(job, index, &units, &batch, state)?;
-    state.save(&job.dir)
+    state.save(&job.dir)?;
+    Ok(true)
 }
 
 // The calculations of a batch. Each starts from the geometry the step gave it; a
@@ -457,7 +607,14 @@ fn batch_units(job: &Job, state: &JobState, index: usize, batch: &Batch) -> Resu
         .collect()
 }
 
-fn run_units(job: &Job, step: &Step, method: &Method, units: &[Unit]) -> Result<()> {
+/// Writes `run.sh` and the program input for each calculation that has not ended,
+/// and returns those calculations. A directory without `exit_code` is cleared first.
+fn prepare_units(
+    job: &Job,
+    step: &Step,
+    method: &Method,
+    units: &[Unit],
+) -> Result<Vec<(String, PathBuf)>> {
     let cores = step_cores(job, step);
     let memory_gb = step_memory(job, step);
     let command = job.site.command(step.program);
@@ -504,8 +661,17 @@ fn run_units(job: &Job, step: &Step, method: &Method, units: &[Unit]) -> Result<
             run
         );
         fs::write(unit.workdir.join(SCRIPT_FILE), script)?;
-        pending.push(unit.workdir.clone());
+        pending.push((unit.id.clone(), unit.workdir.clone()));
     }
+    Ok(pending)
+}
+
+// Runs the prepared calculations on this machine, `parallel` at a time.
+fn run_local(job: &Job, pending: Vec<(String, PathBuf)>) -> Result<()> {
+    let pending = pending
+        .into_iter()
+        .map(|(_, workdir)| workdir)
+        .collect::<Vec<_>>();
     let parallel = (job.spec.parallel as usize).min(pending.len()).max(1);
     let queue = Mutex::new(pending.into_iter());
     let failures = Mutex::new(Vec::new());
@@ -640,7 +806,10 @@ fn merge_batch(
         };
         let log = read_log(&unit.workdir);
         let evidence = Evidence::read(step.program, step.task, &log)?;
-        let verdict = evidence.verdict(step.program, step.task);
+        let mut verdict = evidence.verdict(step.program, step.task);
+        if !unit.workdir.join(EXIT_CODE_FILE).exists() {
+            verdict = unfinished(verdict, &log);
+        }
         if step.task == Task::Sample {
             forget_conformers(state, record, &unit.id);
             let (unit_state, reasons) = decide(&verdict, &[]);
@@ -659,6 +828,27 @@ fn merge_batch(
         record.results.insert(unit.id.clone(), entry);
     }
     Ok(())
+}
+
+// A calculation without `exit_code` was stopped by the scheduler before its script
+// ended: a time limit, a cancel, or a failed node. Whatever its log says, it is not
+// a result, though its last geometry can still be a restart. Only a batch that went
+// to a scheduler gets here; one run on this machine is wrapped up after every
+// calculation wrote `exit_code`.
+fn unfinished(verdict: Verdict, log: &str) -> Verdict {
+    if log.trim().is_empty() {
+        return Verdict::Failed(
+            "the calculation never ran or left no log; the scheduler may have cancelled it"
+                .to_string(),
+        );
+    }
+    match verdict {
+        Verdict::Failed(reason) => Verdict::Failed(reason),
+        _ => Verdict::Unconverged(
+            "the calculation was stopped before it ended (time limit, cancel, or node failure)"
+                .to_string(),
+        ),
+    }
 }
 
 // Sampling again replaces the conformers an earlier attempt produced, records and

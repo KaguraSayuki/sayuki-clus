@@ -7,7 +7,7 @@
 //! placeholders, and never edits the template file itself:
 //!
 //! - `{charge}`, `{multiplicity}`, `{coordinates}` (one `El x y z` line per atom)
-//! - `{nproc}`, `{mem}` (Gaussian, `8GB`), `{maxcore}` (ORCA, MB per core)
+//! - `{nproc}`, `{mem}` (Gaussian, `6144MB` of 8 GB), `{maxcore}` (ORCA, MB per core)
 //! - `{solvent}`: `SCRF=(IEFPCM,Solvent=Dichloromethane)` for Gaussian,
 //!   `CPCM(CH2Cl2)` for ORCA, nothing in the gas phase
 //! - `{title}`: job, step, and structure, for the Gaussian title line
@@ -462,10 +462,13 @@ pub fn render(program: Program, template: &str, fill: &Fill<'_>) -> Result<Strin
         (Program::Gaussian, Some(solvent)) => format!("SCRF=(IEFPCM,Solvent={})", solvent.gaussian),
         (_, Some(solvent)) => format!("CPCM({})", solvent.orca),
     };
-    // ORCA's %maxcore is per core; leave a quarter of the memory to the program
-    // itself, as ORCA's manual advises.
-    let maxcore =
-        (u64::from(fill.memory_gb) * 1024 * 3 / 4 / u64::from(fill.cores.max(1))).max(500);
+    // `memory_gb` is what the scheduler gives the calculation, and a job that uses
+    // more is killed. Both programs take more than their own setting: ORCA's
+    // %maxcore is per core and its manual advises leaving a quarter for the program
+    // itself, and Gaussian's %Mem sizes only its work arrays. Each gets three
+    // quarters.
+    let program_mb = u64::from(fill.memory_gb) * 1024 * 3 / 4;
+    let maxcore = (program_mb / u64::from(fill.cores.max(1))).max(500);
     let mut text = template.to_string();
     let lower = text.to_ascii_lowercase();
     match program {
@@ -518,7 +521,7 @@ pub fn render(program: Program, template: &str, fill: &Fill<'_>) -> Result<Strin
             "multiplicity" => fill.multiplicity.to_string(),
             "coordinates" => coordinates.clone(),
             "nproc" => fill.cores.to_string(),
-            "mem" => format!("{}GB", fill.memory_gb),
+            "mem" => format!("{program_mb}MB"),
             "maxcore" => maxcore.to_string(),
             "solvent" => solvent.clone(),
             "title" => fill.title.to_string(),
@@ -589,7 +592,7 @@ mod tests {
         check_job_keywords(Program::Gaussian, Task::Optfreq, &template).unwrap();
         let atoms = atoms();
         let input = render(Program::Gaussian, &template, &fill(&atoms)).unwrap();
-        assert!(input.starts_with("%NProcShared=8\n%Mem=16GB\n#P PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine Opt Freq SCRF=(IEFPCM,Solvent=Dichloromethane)\n"));
+        assert!(input.starts_with("%NProcShared=8\n%Mem=12288MB\n#P PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine Opt Freq SCRF=(IEFPCM,Solvent=Dichloromethane)\n"));
         assert!(input.contains("\n0 1\nO "));
 
         let solvent = find_solvent("dcm").unwrap();

@@ -23,7 +23,7 @@
 //! - `drop` keeps a structure out of the selection, with an optional reason.
 
 use super::executor::{drive, launch_batch, load_state, preflight, refresh_final, select_step};
-use super::report::{final_lines, next_action, step_lines};
+use super::report::{final_lines, next_action, step_lines, Activity};
 use super::state::{JobLock, JobState, UnitRecord};
 use super::Job;
 use sayuki_core::evidence::StructureState;
@@ -159,7 +159,7 @@ pub fn retry(job: &Job, request: &RetryRequest) -> Result<String> {
         }
     );
     launch_batch(job, &mut state, index, ids, true, request.from_input)?;
-    drive(job, &mut state, index, vec![first])
+    drive(job, &mut state, index, vec![first], false)
 }
 
 /// Lets suspicious structures of the latest step pass, or undoes a `drop`.
@@ -262,6 +262,6 @@ fn decide_by_hand(
     if let Some(final_result) = &state.final_result {
         lines.extend(final_lines(final_result));
     }
-    lines.push(next_action(job, &state, false));
+    lines.push(next_action(job, &state, &Activity::Idle));
     Ok((lines, name))
 }

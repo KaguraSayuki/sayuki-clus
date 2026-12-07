@@ -14,7 +14,7 @@ use crate::cli::help::{print_job_help, print_site_help};
 use crate::cli::parse::{parse_i32, parse_value};
 use sayuki_core::{Result, SayukiError};
 use sayuki_engine::job::check::check_job;
-use sayuki_engine::job::executor::{go, GoOutcome};
+use sayuki_engine::job::executor::{go, wrapup, GoOutcome};
 use sayuki_engine::job::report::status;
 use sayuki_engine::job::review::{accept, drop_structures, retry, RetryRequest};
 use sayuki_engine::job::site::{export_site, import_site, site_text, Site, SITE_FILE};
@@ -90,6 +90,33 @@ pub(crate) fn cmd_job(args: &[String]) -> Result<()> {
                 "{}",
                 drop_structures(&Job::load(&args.dir)?, &args.ids, args.reason.as_deref())?
             );
+            Ok(())
+        }
+        // Run by the wrap-up job a step submits (sayuki_engine::job::scheduler); a
+        // person never needs it, so the help only mentions it.
+        "wrapup" => {
+            let mut dir = None;
+            let mut batch = None;
+            let mut index = 0usize;
+            while index < rest.len() {
+                match rest[index].as_str() {
+                    "--batch" => batch = Some(parse_value(rest, &mut index, "--batch")?),
+                    other if other.starts_with('-') => {
+                        return Err(SayukiError::new(format!(
+                            "unknown job wrapup option: {other}"
+                        )))
+                    }
+                    other => dir = Some(PathBuf::from(other)),
+                }
+                index += 1;
+            }
+            let batch = batch.ok_or_else(|| {
+                SayukiError::new(
+                    "job wrapup needs --batch <array job ID>; the wrap-up job passes it",
+                )
+            })?;
+            let job = Job::load(&dir.unwrap_or_else(|| PathBuf::from(".")))?;
+            println!("{}", wrapup(&job, &batch)?);
             Ok(())
         }
         other => Err(SayukiError::new(format!(
