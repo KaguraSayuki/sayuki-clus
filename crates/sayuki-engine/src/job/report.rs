@@ -202,7 +202,17 @@ fn activity(job: &Job, state: &JobState) -> Activity {
         if job.site.scheduler().kind.unwrap_or_default() != SchedulerKind::Local {
             return busy(
                 "ready",
-                "not submitted yet".to_string(),
+                if batch.retry
+                    && batch.ids.iter().all(|id| {
+                        let dir = job.dir.join(STATE_DIR).join(step).join(id);
+                        dir.join("run.sh").is_file() && !dir.join(STARTED_FILE).exists()
+                    })
+                {
+                    "prepared, not started"
+                } else {
+                    "not submitted yet"
+                }
+                .to_string(),
                 format!("Next: run `sayukiclus job go` to submit step {step}."),
             );
         }

@@ -598,6 +598,23 @@ fn describe_script(path: &Path, script: &JobScript) -> String {
             missing.join(", ")
         ));
     }
+    let imported = site_from_script(script);
+    let absent = [
+        Program::Gaussian,
+        Program::Orca,
+        Program::Xtb,
+        Program::Crest,
+    ]
+    .into_iter()
+    .filter(|program| !imported.programs.contains_key(program))
+    .map(|program| program.label())
+    .collect::<Vec<_>>();
+    if !absent.is_empty() {
+        text.push_str(&format!(
+            " Not in it: load lines for {}; set them under [programs] if needed.",
+            absent.join(", ")
+        ));
+    }
     text
 }
 

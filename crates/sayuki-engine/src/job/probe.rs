@@ -213,7 +213,9 @@ fn molecule(path: Option<&Path>) -> Result<Molecule> {
 // Prints the first directory on the way to $1 that this user cannot enter, or
 // that does not exist, and a file at the end that cannot be run. Fields are
 // separated by tabs, because paths may hold spaces.
-const WALK: &str = r#"walk() {
+const WALK: &str = r#"walk() (
+  # The caller splits PATH on colons; use normal field splitting inside this walk.
+  IFS=" "
   rest=${1#/}
   dir=
   while [ -n "$rest" ]; do
@@ -224,10 +226,18 @@ const WALK: &str = r#"walk() {
     [ -n "$part" ] || continue
     dir=$dir/$part
     if [ ! -e "$dir" ]; then printf 'missing\t%s\n' "$dir"; return; fi
-    if [ -d "$dir" ] && [ ! -x "$dir" ]; then printf 'blocked\t%s\t%s\n' "$dir" "$(ls -ld "$dir" 2>&1)"; return; fi
+    if [ -d "$dir" ] && [ ! -x "$dir" ]; then
+      # POSIX access selects owner, group, or other bits in that order.
+      set -- $(ls -nd "$dir" | awk '{print $3, $4}')
+      class=o
+      if [ "$1" = "$(id -u)" ]; then class=u
+      else case " $(id -G) " in *" $2 "*) class=g ;; esac; fi
+      printf 'blocked\t%s\t%s\t%s\n' "$dir" "$(ls -ld "$dir" 2>&1)" "$class"
+      return
+    fi
   done
   if [ -f "$dir" ] && [ ! -x "$dir" ]; then printf 'notexec\t%s\t%s\n' "$dir" "$(ls -ld "$dir" 2>&1)"; fi
-}
+)
 "#;
 
 // One program's check: its load lines, the lookup, the directory walk, then the
@@ -469,7 +479,7 @@ pub fn start(site: &Site, molecule_path: Option<&Path>) -> Result<String> {
             scheduler.queue.as_deref(),
             scheduler.account.as_deref(),
             &dir.join(DEPENDENCY_OUTPUT),
-            &Mail::Off,
+            &mail,
         )),
         quote(&dir.to_string_lossy())
     );
@@ -706,6 +716,12 @@ fn access_reason(work: &Path, place: &str) -> Option<String> {
             .unwrap_or_default();
         match fields.as_slice() {
             ["added", dir] => added = Some(dir),
+            ["blocked", dir, listing, class @ ("u" | "g" | "o")] => {
+                return Some(format!(
+                    "{via}{dir} is closed to you ({listing}); its owner can open it with `chmod {class}+x {dir}`"
+                ))
+            }
+            // Existing probe directories predate the recorded access class.
             ["blocked", dir, listing] => {
                 return Some(format!(
                     "{via}{dir} is closed to you ({listing}); its owner can open it with `chmod o+x {dir}`, or `chmod g+x {dir}` for a group you share, without root"

@@ -865,7 +865,7 @@ fn unfinished(verdict: Verdict, log: &str) -> Verdict {
     }
     match verdict {
         Verdict::Failed(reason) => Verdict::Failed(reason),
-        _ => Verdict::Unconverged(
+        _ => Verdict::Failed(
             "the calculation was stopped before it ended (time limit, cancel, or node failure)"
                 .to_string(),
         ),

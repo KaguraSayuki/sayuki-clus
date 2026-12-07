@@ -205,10 +205,44 @@ fn read_load_lines(text: &str, script: &mut JobScript) {
     let mut gaussian = Vec::new();
     let mut orca = Vec::new();
     let mut crest = Vec::new();
+    // Submit-generated scripts load the literal modules at the call site. The
+    // positional parameters and scratch helper only exist in the original shell.
+    // Rebuild the portable setup, without running or copying the helper bodies.
+    let wrapped = text.lines().any(|line| line.trim() == "submit_modules() {")
+        && text
+            .lines()
+            .any(|line| line.trim() == r#"module load "$@""#);
     for line in text.lines().map(str::trim) {
+        let normalized;
+        let line = if wrapped {
+            if line == r#"module load "$@""# || line.contains("$(submit_scratch ") {
+                continue;
+            }
+            if let Some(modules) = line.strip_prefix("submit_modules ") {
+                if !modules
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b" _-./+".contains(&c))
+                {
+                    continue;
+                }
+                normalized = format!("module load {modules}");
+                normalized.as_str()
+            } else if let Some(init) = line
+                .strip_prefix("source ")
+                .and_then(|p| p.strip_suffix("/init/bash"))
+            {
+                normalized = format!(". {init}/init/sh");
+                normalized.as_str()
+            } else {
+                line
+            }
+        } else {
+            line
+        };
         let is_load = [
             "module load ",
             "module add ",
+            "module use ",
             "ml ",
             "source ",
             ". ",
@@ -270,6 +304,23 @@ mod tests {
             Some("module load intel\nmodule load gaussian/16\nexport GAUSS_SCRDIR=/tmp")
         );
         assert_eq!(script.orca_load, None);
+    }
+
+    #[test]
+    fn imports_literal_modules_from_submit_helper() {
+        let script = parse_job_script(
+            r#"#SBATCH -c 2
+submit_modules() {
+    source /example/modules/init/bash
+    module use /example/modules/tree
+    module load "$@"
+}
+submit_modules gaussian/16 nbo/7
+export GAUSS_SCRDIR="$(submit_scratch gaussian)"
+"#,
+        )
+        .unwrap();
+        assert_eq!(script.gaussian_load.as_deref(), Some(". /example/modules/init/sh\nmodule use /example/modules/tree\nmodule load gaussian/16 nbo/7"));
     }
 
     #[test]

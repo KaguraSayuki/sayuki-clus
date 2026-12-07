@@ -1304,7 +1304,7 @@ fn slurm_runs_each_step_as_an_array_and_a_wrap_up_job() {
     assert_eq!(slurm.file("last").trim(), "1004");
     let ready = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));
     assert!(
-        ready.contains("not submitted yet")
+        ready.contains("prepared, not started")
             && ready.contains("Next: run `sayukiclus job go` to submit step dft."),
         "{ready}"
     );
@@ -1534,7 +1534,7 @@ fn site_init_reads_a_job_script_and_probes_the_programs() {
             "{probed}"
         );
         assert!(
-            probed.contains(&format!("`chmod o+x {}`", closed.display())),
+            probed.contains(&format!("`chmod u+x {}`", closed.display())),
             "{probed}"
         );
     }
@@ -1619,6 +1619,9 @@ fn site_probe_under_slurm_checks_dependencies_mail_and_submission() {
         "{probe_script}"
     );
     assert_eq!(slurm.file("1002.dependency").trim(), "afterany:1001");
+    assert!(slurm
+        .file("1002.sh")
+        .contains("#SBATCH --mail-user=someone@example.org"));
     assert!(
         slurm
             .file("1002.sh")
