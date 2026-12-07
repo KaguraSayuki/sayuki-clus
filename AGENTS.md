@@ -42,8 +42,8 @@ with stable structure IDs, the convergence gate, and a local executor, reached
 through the interim `sayukiclus job` and `sayukiclus site` commands. M3 has
 landed batches with a wrap-up after each, locally or as a Slurm/PBS array and a
 wrap-up job, `retry`/`accept`/`drop`, pilots, opt-in automatic advance, scheduler
-mail, and `site init` with its compute-node probe; its exit, a real Slurm run of
-the standard route and a transition-metal intermediate, is still open. `clap`
+mail, and `site init` with its compute-node probe; its exit, the standard route
+on dopamine and a Cu(I) model in review mode on real Slurm, has passed. `clap`
 arrives with the new command set in M4, which also retires the 0.4 project and
 stage files; until then the 0.4 config and command-line parsers stay, because
 replacing them earlier would change their error and help text. The rules and module layout below describe the
