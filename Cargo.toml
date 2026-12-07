@@ -43,3 +43,6 @@ path = "src/main.rs"
 regex.workspace = true
 sayuki-core.workspace = true
 sayuki-engine.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

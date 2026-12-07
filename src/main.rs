@@ -3,6 +3,7 @@ mod cli;
 use crate::cli::commands::doctor::cmd_doctor;
 use crate::cli::commands::generate::cmd_generate;
 use crate::cli::commands::isostat::cmd_isostat;
+use crate::cli::commands::job::{cmd_job, cmd_site};
 use crate::cli::commands::production::{
     cmd_archive, cmd_check, cmd_clean, cmd_collect, cmd_failed, cmd_final, cmd_go, cmd_log,
     cmd_new, cmd_plan, cmd_retry, cmd_status, cmd_stop, cmd_submit,
@@ -58,6 +59,9 @@ fn run() -> Result<()> {
         "script" => cmd_script(&args[1..]),
         "generate" | "gen" | "seed" => cmd_generate(&args[1..]),
         "isostat" => cmd_isostat(&args[1..]),
+        // The 1.0 job model, before M4 moves its actions to the top level.
+        "job" => cmd_job(&args[1..]),
+        "site" => cmd_site(&args[1..]),
         "thermo" | "shermo" => cmd_thermo(&args[1..]),
         "run" => cmd_run(&args[1..]),
         "sample" => cmd_sample(&args[1..]),

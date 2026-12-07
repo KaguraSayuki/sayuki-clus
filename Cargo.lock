@@ -99,6 +99,7 @@ dependencies = [
  "regex",
  "sayuki-core",
  "sayuki-engine",
+ "serde_json",
 ]
 
 [[package]]

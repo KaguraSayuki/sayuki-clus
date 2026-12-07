@@ -542,7 +542,18 @@ pub fn render(program: Program, template: &str, fill: &Fill<'_>) -> Result<Strin
             "the method template has no {coordinates} placeholder, so the structure would not reach the program",
         ));
     }
-    Ok(out)
+    // An empty placeholder, such as `{solvent}` in the gas phase, leaves spaces at
+    // the end of its line. Neither program needs them, and a person reading the
+    // input should not wonder about them; blank lines, which Gaussian needs, stay.
+    let mut trimmed = out
+        .lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n");
+    if out.ends_with('\n') {
+        trimmed.push('\n');
+    }
+    Ok(trimmed)
 }
 
 #[cfg(test)]

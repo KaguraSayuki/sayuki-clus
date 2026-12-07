@@ -22,6 +22,7 @@
 //! others as they are. A calculation directory without `exit_code` is cleared
 //! before it runs again, so a half-written log never mixes with a new one.
 
+use super::check::check_job;
 use super::keep::{relative_kcal, select, Candidate};
 use super::method::{resolve_method, Fill, Method};
 use super::program::{crest_conformers, prepare, result_geometry, Calculation, LOG_FILE};
@@ -156,6 +157,14 @@ pub fn go(job: &Job) -> Result<GoOutcome> {
     let Some(step) = job.spec.steps.get(index) else {
         return Ok(GoOutcome::Finished);
     };
+    let report = check_job(job, index..index + 1);
+    if report.failures() > 0 {
+        return Err(SayukiError::new(format!(
+            "step {} cannot start:\n{}\nFix these, then run `sayukiclus job go` again.",
+            step.name,
+            report.text(true)
+        )));
+    }
     let inputs = state.next_inputs();
     if inputs.is_empty() {
         let last = state
@@ -645,6 +654,9 @@ fn write_ensemble(job: &Job, state: &JobState) -> Result<()> {
     let Some(final_result) = &state.final_result else {
         return Ok(());
     };
+    if final_result.entries.is_empty() {
+        return Ok(());
+    }
     let key = if final_result.free_energy { "G" } else { "E" };
     let frames = final_result
         .entries
@@ -744,6 +756,12 @@ fn final_lines(record: &FinalRecord) -> Vec<String> {
         record.temperature,
         record.entries.len()
     )];
+    if record.entries.is_empty() {
+        lines[0] = format!(
+            "Final ({key} = {}): no structure reached the end of the route",
+            record.expression
+        );
+    }
     for entry in record.entries.iter().take(10) {
         lines.push(format!(
             "  {:<6} d{key} {:>7.2} kcal/mol  {:>5.1} %",
@@ -772,9 +790,18 @@ fn step_report(job: &Job, state: &JobState, index: usize) -> String {
     }
     if let Some(final_result) = &state.final_result {
         lines.extend(final_lines(final_result));
+        if final_result.entries.is_empty() {
+            lines.push("The route is finished without a final structure.".to_string());
+        } else {
+            lines.push(format!(
+                "Wrote {}/{ENSEMBLE_FILE}. The route is finished.",
+                RESULTS_DIR
+            ));
+        }
+    } else if record.kept.is_empty() {
         lines.push(format!(
-            "Wrote {}/{ENSEMBLE_FILE}. The route is finished.",
-            RESULTS_DIR
+            "No structure passed step {}, so the route stops here; the reasons are above.",
+            record.name
         ));
     } else if let Some(next) = job.spec.steps.get(index + 1) {
         lines.push(format!(
@@ -823,6 +850,10 @@ pub fn status(job: &Job) -> Result<String> {
     match &state.final_result {
         Some(record) => lines.extend(final_lines(record)),
         None if state.steps.is_empty() => lines.push("Next: sayukiclus job go".to_string()),
+        None if state.next_inputs().is_empty() => lines.push(format!(
+            "No structure passed step {}, so the route stops here.",
+            state.steps.last().map_or("", |step| step.name.as_str())
+        )),
         None => lines.push("Next: review the results, then sayukiclus job go".to_string()),
     }
     Ok(lines.join("\n"))
