@@ -1,0 +1,277 @@
+//! Job state: `.sayuki/state.json` (docs/v1-overhaul.zh.md, section 6.4).
+//!
+//! The state records which steps have finished, and for each structure in each
+//! step its state, the reasons a person reads, its energy and thermochemistry, and
+//! the geometry the step produced. Only the wrap-up after a step writes it, and it
+//! does so while holding the job's lock, so two `go` commands cannot interleave.
+//! Calculations write only their own work directories; the wrap-up reads those and
+//! merges them in here. `status` reads the file without the lock: every write
+//! replaces the whole file at once.
+//!
+//! Structure IDs. Each structure gets an ID once and keeps it to the end: `input`
+//! for a job's single starting structure, `c001`, `c002`, ... for sampled
+//! conformers in the order the sampler ranks them, or for the frames of a
+//! multi-structure input file in file order. A step's result for `c017` is still
+//! `c017`, which is what lets the final energy add `sp.E` and `dft.Gcorr` of the
+//! same structure. The parent of a conformer is the structure it was sampled from.
+//!
+//! The file is internal and carries a version; it is not part of the 1.x contract
+//! (section 11), so its layout may change with a migration.
+
+use crate::safe_write::atomic_write;
+use sayuki_core::evidence::StructureState;
+use sayuki_core::xyz::Atom;
+use sayuki_core::{Result, SayukiError};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
+use std::path::{Path, PathBuf};
+
+pub const STATE_DIR: &str = ".sayuki";
+pub const STATE_FILE: &str = "state.json";
+pub const LOCK_FILE: &str = "lock";
+pub const STATE_VERSION: u32 = 1;
+
+pub const INPUT_ID: &str = "input";
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct JobState {
+    pub version: u32,
+    pub structures: BTreeMap<String, StructureRecord>,
+    /// Finished steps, in route order.
+    pub steps: Vec<StepRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_result: Option<FinalRecord>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StructureRecord {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Where the structure came from: `input`, `input frame 3`, or the step that
+    /// sampled it.
+    pub origin: String,
+    /// The geometry it started with: the input structure, or as sampled.
+    pub atoms: Vec<Atom>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StepRecord {
+    pub name: String,
+    /// One record per structure that ran in the step. A sampling step has one,
+    /// for the structure it sampled from.
+    pub units: BTreeMap<String, UnitRecord>,
+    /// Structures that came out of the step: the units themselves, or for a
+    /// sampling step the conformers, each with its gate state.
+    pub results: BTreeMap<String, UnitRecord>,
+    /// IDs that passed the gate and the selection, lowest energy first. These are
+    /// the next step's input.
+    pub kept: Vec<String>,
+    /// IDs that passed the gate but were removed by the selection, with the reason.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dropped: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UnitRecord {
+    pub state: StructureState,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasons: Vec<String>,
+    /// The work directory, relative to the job directory.
+    pub workdir: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy_hartree: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermo: Option<ThermoRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imaginary_cm: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s2: Option<f64>,
+    /// The geometry the step produced; for an unconverged structure, its last
+    /// geometry, kept only as a restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atoms: Option<Vec<Atom>>,
+}
+
+/// Thermochemistry of one structure from its frequency step, in Hartree.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ThermoRecord {
+    pub zpe: f64,
+    pub hcorr: f64,
+    pub gcorr: f64,
+    pub h: f64,
+    pub g: f64,
+    pub temperature: f64,
+    pub model: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FinalRecord {
+    pub expression: String,
+    pub free_energy: bool,
+    pub temperature: f64,
+    /// Kept structures, lowest first.
+    pub entries: Vec<FinalEntry>,
+    /// Structures that had every term but were removed by the final selection.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dropped: BTreeMap<String, String>,
+    /// Structures that reached the end of the route without every term, with why.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub incomplete: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FinalEntry {
+    pub id: String,
+    pub energy_hartree: f64,
+    pub relative_kcal: f64,
+    pub population: f64,
+}
+
+impl JobState {
+    pub fn new() -> Self {
+        Self {
+            version: STATE_VERSION,
+            ..Self::default()
+        }
+    }
+
+    pub fn path(job_dir: &Path) -> PathBuf {
+        job_dir.join(STATE_DIR).join(STATE_FILE)
+    }
+
+    /// Reads the state, or a new one when the job has not run yet.
+    pub fn load(job_dir: &Path) -> Result<Self> {
+        let path = Self::path(job_dir);
+        if !path.exists() {
+            return Ok(Self::new());
+        }
+        let text = fs::read_to_string(&path)?;
+        let state: Self = serde_json::from_str(&text)
+            .map_err(|error| SayukiError::new(format!("{} is damaged: {error}", path.display())))?;
+        if state.version != STATE_VERSION {
+            return Err(SayukiError::new(format!(
+                "{} has version {}, this SayukiClus reads version {STATE_VERSION}",
+                path.display(),
+                state.version
+            )));
+        }
+        Ok(state)
+    }
+
+    pub fn save(&self, job_dir: &Path) -> Result<()> {
+        let path = Self::path(job_dir);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut text = serde_json::to_string_pretty(self)
+            .map_err(|error| SayukiError::new(format!("failed to write job state: {error}")))?;
+        text.push('\n');
+        atomic_write(&path, text.as_bytes())
+    }
+
+    pub fn step(&self, name: &str) -> Option<&StepRecord> {
+        self.steps.iter().find(|step| step.name == name)
+    }
+
+    /// The structures a step after `done_steps` starts from: the kept results of
+    /// the last finished step, or every starting structure.
+    pub fn next_inputs(&self) -> Vec<String> {
+        match self.steps.last() {
+            Some(step) => step.kept.clone(),
+            None => self
+                .structures
+                .values()
+                .filter(|record| record.parent.is_none())
+                .map(|record| record.id.clone())
+                .collect(),
+        }
+    }
+
+    /// The latest geometry of a structure: its result in the last step that
+    /// produced one, else the geometry it started with.
+    pub fn latest_atoms(&self, id: &str) -> Option<&[Atom]> {
+        self.steps
+            .iter()
+            .rev()
+            .find_map(|step| step.results.get(id).and_then(|unit| unit.atoms.as_deref()))
+            .or_else(|| {
+                self.structures
+                    .get(id)
+                    .map(|record| record.atoms.as_slice())
+            })
+    }
+}
+
+/// The job's lock, held while a command changes the job. Dropping it releases it.
+pub struct JobLock {
+    _file: File,
+}
+
+impl JobLock {
+    /// Takes the lock, or says which command to wait for. `File::try_lock` is an
+    /// advisory lock that the system releases when the process ends, so a killed
+    /// `go` never leaves the job locked.
+    pub fn acquire(job_dir: &Path) -> Result<Self> {
+        let dir = job_dir.join(STATE_DIR);
+        fs::create_dir_all(&dir)?;
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join(LOCK_FILE))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Self { _file: file }),
+            Err(std::fs::TryLockError::WouldBlock) => Err(SayukiError::new(format!(
+                "another sayukiclus command is working on {}; wait for it to finish",
+                job_dir.display()
+            ))),
+            Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn scratch() -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("sayuki-state-{}-{stamp}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn state_round_trips_and_the_lock_is_exclusive() {
+        let dir = scratch();
+        let mut state = JobState::new();
+        state.structures.insert(
+            INPUT_ID.to_string(),
+            StructureRecord {
+                id: INPUT_ID.to_string(),
+                parent: None,
+                origin: "input".to_string(),
+                atoms: Vec::new(),
+            },
+        );
+        state.save(&dir).unwrap();
+        assert_eq!(JobState::load(&dir).unwrap(), state);
+        assert_eq!(state.next_inputs(), vec![INPUT_ID.to_string()]);
+
+        let lock = JobLock::acquire(&dir).unwrap();
+        assert!(JobLock::acquire(&dir)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("another sayukiclus command"));
+        drop(lock);
+        assert!(JobLock::acquire(&dir).is_ok());
+        let _ = fs::remove_dir_all(dir);
+    }
+}

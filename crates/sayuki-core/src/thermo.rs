@@ -908,16 +908,22 @@ fn last_symmetry_number(text: &str, pattern: &str) -> Result<Option<usize>> {
         .filter(|number| *number > 0))
 }
 
-pub fn parse_gaussian_thermo_log(text: &str) -> Result<ThermoLogData> {
+/// The last electronic energy in a Gaussian log: SCF, MP2–MP5, CC, or TD-DFT,
+/// whichever the job printed last. Job checks in `evidence` use the same reading.
+pub fn gaussian_electronic_energy(text: &str) -> Result<Option<f64>> {
     let energy_re = Regex::new(&format!(
         r"(?i)(?:SCF\s+Done:\s+E\([^)]+\)\s*=|EUMP[23]\s*=|UMP4\([^)]*\)\s*=|\bMP5\s*=|E\(CORR\)\s*=|CCSD\(T\)\s*=|Total\s+Energy,\s*E\(TD-HF/TD-DFT\)\s*=)\s*({})",
         crate::xyz::FLOAT_PATTERN
     ))?;
-    let electronic_energy_hartree = energy_re
+    Ok(energy_re
         .captures_iter(text)
         .filter_map(|caps| caps.get(1))
         .filter_map(|matched| parse_float(matched.as_str()).ok())
-        .last();
+        .last())
+}
+
+pub fn parse_gaussian_thermo_log(text: &str) -> Result<ThermoLogData> {
+    let electronic_energy_hartree = gaussian_electronic_energy(text)?;
 
     let frequency_line_re = Regex::new(r"(?i)^\s*Frequencies\s+--\s+(.+)$")?;
     let value_re = Regex::new(crate::xyz::FLOAT_PATTERN)?;

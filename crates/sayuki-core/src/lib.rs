@@ -20,12 +20,16 @@
 
 pub mod coordinates;
 pub mod error;
+pub mod evidence;
 pub mod frame_list;
+pub mod gate;
 pub mod generate;
 pub mod isostat;
 pub mod json;
+pub mod solvent;
 pub mod text_file;
 pub mod thermo;
+pub mod topology;
 pub mod xyz;
 
 #[cfg(test)]

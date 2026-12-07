@@ -281,7 +281,7 @@ pub fn atomic_number(symbol: &str) -> Option<usize> {
         .filter(|number| *number > 0)
 }
 
-fn atomic_number_symbol(number: usize) -> Option<&'static str> {
+pub fn atomic_number_symbol(number: usize) -> Option<&'static str> {
     SYMBOLS.get(number).copied().filter(|item| !item.is_empty())
 }
 

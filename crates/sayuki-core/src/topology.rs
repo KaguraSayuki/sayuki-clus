@@ -1,0 +1,319 @@
+//! Bond perception and comparison for the convergence gate (docs/v1-overhaul.zh.md,
+//! section 7.1, the topology check).
+//!
+//! Two atoms are bonded when their distance is at most a cutoff: the sum of their
+//! covalent radii (the table isostat uses) times a scale. Bonds that involve a
+//! metal get their own, looser scale, because metal–ligand distances vary far more
+//! than covalent ones and a dative bond stretched by 0.2 Å is not broken. A person
+//! can replace the cutoff for any element pair, such as `Pd-N = 2.6`, for a system
+//! whose bonds these rules misjudge.
+//!
+//! This is the light distance-graph perception isostat already uses, not bond
+//! orders or a full graph isomorphism: atom order is fixed by the programs, so the
+//! comparison is bond by bond between the same atom indices. It reports what
+//! changed; whether a change makes a structure suspicious is the gate's decision.
+
+use crate::isostat::{covalent_radius, normalized_symbol};
+use crate::xyz::Atom;
+use crate::{Result, SayukiError};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Scales on the covalent-radius sum. 1.25 is isostat's topology scale. 1.30 for
+/// metals keeps, for example, Pd–N at 2.20 Å bonded (cutoff 2.73 Å) and reports
+/// it broken at 3.05 Å, as in a real [Pd(NH3)5]2+ optimization that pushed its
+/// apical ammine away.
+pub const DEFAULT_BOND_SCALE: f64 = 1.25;
+pub const DEFAULT_METAL_BOND_SCALE: f64 = 1.30;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BondRules {
+    pub scale: f64,
+    pub metal_scale: f64,
+    /// Cutoffs in Å for element pairs, keyed by the two symbols in sorted order.
+    pub pair_cutoffs: BTreeMap<(String, String), f64>,
+}
+
+impl Default for BondRules {
+    fn default() -> Self {
+        Self {
+            scale: DEFAULT_BOND_SCALE,
+            metal_scale: DEFAULT_METAL_BOND_SCALE,
+            pair_cutoffs: BTreeMap::new(),
+        }
+    }
+}
+
+impl BondRules {
+    /// Adds a cutoff written as `"Pd-N"`, in either order.
+    pub fn set_pair_cutoff(&mut self, pair: &str, cutoff: f64) -> Result<()> {
+        let (left, right) = pair.split_once('-').ok_or_else(|| {
+            SayukiError::new(format!(
+                "bond cutoff key {pair} should name two elements, such as Pd-N"
+            ))
+        })?;
+        if !(cutoff.is_finite() && cutoff > 0.0) {
+            return Err(SayukiError::new(format!(
+                "bond cutoff for {pair} must be a positive distance in Angstrom"
+            )));
+        }
+        let key = pair_key(
+            &normalized_symbol(left.trim()),
+            &normalized_symbol(right.trim()),
+        );
+        self.pair_cutoffs.insert(key, cutoff);
+        Ok(())
+    }
+
+    pub fn cutoff(&self, left: &str, right: &str) -> f64 {
+        let (left, right) = (normalized_symbol(left), normalized_symbol(right));
+        if let Some(cutoff) = self.pair_cutoffs.get(&pair_key(&left, &right)) {
+            return *cutoff;
+        }
+        let scale = if is_metal(&left) || is_metal(&right) {
+            self.metal_scale
+        } else {
+            self.scale
+        };
+        scale * (covalent_radius(&left) + covalent_radius(&right))
+    }
+}
+
+fn pair_key(left: &str, right: &str) -> (String, String) {
+    if left <= right {
+        (left.to_string(), right.to_string())
+    } else {
+        (right.to_string(), left.to_string())
+    }
+}
+
+/// Metals for the cutoff and the coordination report: alkali and alkaline-earth
+/// metals, the transition metals, lanthanides and actinides, and the p-block metals
+/// Al, Ga, In, Sn, Tl, Pb, and Bi. Metalloids (B, Si, Ge, As, Sb, Te) are not.
+pub fn is_metal(symbol: &str) -> bool {
+    let symbol = normalized_symbol(symbol);
+    let Some(number) = crate::coordinates::atomic_number(&symbol) else {
+        return false;
+    };
+    matches!(number,
+        3 | 4 | 11 | 12 | 13 | 19..=31 | 37..=50 | 55..=84 | 87..=103 | 104..=112)
+}
+
+fn distance(left: &Atom, right: &Atom) -> f64 {
+    ((left.x - right.x).powi(2) + (left.y - right.y).powi(2) + (left.z - right.z).powi(2)).sqrt()
+}
+
+/// Bonds as 0-based index pairs, lower index first.
+pub fn bonds(atoms: &[Atom], rules: &BondRules) -> BTreeSet<(usize, usize)> {
+    let mut found = BTreeSet::new();
+    for i in 0..atoms.len() {
+        for j in (i + 1)..atoms.len() {
+            if distance(&atoms[i], &atoms[j]) <= rules.cutoff(&atoms[i].symbol, &atoms[j].symbol) {
+                found.insert((i, j));
+            }
+        }
+    }
+    found
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BondChange {
+    /// 0-based atom indices.
+    pub atoms: (usize, usize),
+    /// Labels as people read them: element and 1-based index, such as `Pd1`.
+    pub labels: (String, String),
+    pub before_angstrom: f64,
+    pub after_angstrom: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CoordinationChange {
+    pub atom: usize,
+    pub label: String,
+    pub before: usize,
+    pub after: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TopologyChange {
+    pub broken: Vec<BondChange>,
+    pub formed: Vec<BondChange>,
+    /// Metal atoms whose number of bonded neighbors changed.
+    pub coordination: Vec<CoordinationChange>,
+}
+
+impl TopologyChange {
+    pub fn is_empty(&self) -> bool {
+        self.broken.is_empty() && self.formed.is_empty() && self.coordination.is_empty()
+    }
+
+    /// One line per change, for reasons and reports.
+    pub fn describe(&self) -> Vec<String> {
+        let bond = |kind: &str, change: &BondChange| {
+            format!(
+                "bond {}-{} {kind} ({:.2} -> {:.2} A)",
+                change.labels.0, change.labels.1, change.before_angstrom, change.after_angstrom
+            )
+        };
+        self.broken
+            .iter()
+            .map(|change| bond("broken", change))
+            .chain(self.formed.iter().map(|change| bond("formed", change)))
+            .chain(self.coordination.iter().map(|change| {
+                format!(
+                    "{} coordination {} -> {}",
+                    change.label, change.before, change.after
+                )
+            }))
+            .collect()
+    }
+}
+
+fn label(atoms: &[Atom], index: usize) -> String {
+    format!("{}{}", normalized_symbol(&atoms[index].symbol), index + 1)
+}
+
+/// Compares the bonds of `result` with those of `reference`, atom by atom. The two
+/// must hold the same elements in the same order; anything else means the result
+/// does not belong to this structure, which is an error rather than a change.
+pub fn compare(reference: &[Atom], result: &[Atom], rules: &BondRules) -> Result<TopologyChange> {
+    if reference.len() != result.len() {
+        return Err(SayukiError::new(format!(
+            "result has {} atoms, input has {}",
+            result.len(),
+            reference.len()
+        )));
+    }
+    if let Some(index) = (0..reference.len()).find(|index| {
+        normalized_symbol(&reference[*index].symbol) != normalized_symbol(&result[*index].symbol)
+    }) {
+        return Err(SayukiError::new(format!(
+            "result atom {} is {}, input atom {} is {}",
+            index + 1,
+            normalized_symbol(&result[index].symbol),
+            index + 1,
+            normalized_symbol(&reference[index].symbol)
+        )));
+    }
+    let before = bonds(reference, rules);
+    let after = bonds(result, rules);
+    let change = |pair: &(usize, usize)| BondChange {
+        atoms: *pair,
+        labels: (label(reference, pair.0), label(reference, pair.1)),
+        before_angstrom: distance(&reference[pair.0], &reference[pair.1]),
+        after_angstrom: distance(&result[pair.0], &result[pair.1]),
+    };
+    let broken = before.difference(&after).map(change).collect::<Vec<_>>();
+    let formed = after.difference(&before).map(change).collect::<Vec<_>>();
+    let count = |set: &BTreeSet<(usize, usize)>, atom: usize| {
+        set.iter().filter(|(i, j)| *i == atom || *j == atom).count()
+    };
+    let coordination = (0..reference.len())
+        .filter(|atom| is_metal(&reference[*atom].symbol))
+        .filter_map(|atom| {
+            let (old, new) = (count(&before, atom), count(&after, atom));
+            (old != new).then(|| CoordinationChange {
+                atom,
+                label: label(reference, atom),
+                before: old,
+                after: new,
+            })
+        })
+        .collect();
+    Ok(TopologyChange {
+        broken,
+        formed,
+        coordination,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn atom(symbol: &str, x: f64, y: f64, z: f64) -> Atom {
+        Atom {
+            symbol: symbol.to_string(),
+            x,
+            y,
+            z,
+            extra: Vec::new(),
+        }
+    }
+
+    // [Pd(NH3)5]2+ reduced to the Pd–N skeleton: four equatorial N at 2.07 Å and
+    // an apical N at 2.20 Å, which a real optimization pushed to 3.05 Å.
+    fn pd_n5(apical: f64) -> Vec<Atom> {
+        vec![
+            atom("Pd", 0.0, 0.0, 0.0),
+            atom("N", 2.07, 0.0, 0.0),
+            atom("N", -2.07, 0.0, 0.0),
+            atom("N", 0.0, 2.07, 0.0),
+            atom("N", 0.0, -2.07, 0.0),
+            atom("N", 0.0, 0.0, apical),
+        ]
+    }
+
+    #[test]
+    fn a_stretched_metal_ligand_bond_is_reported_broken() {
+        let change = compare(&pd_n5(2.20), &pd_n5(3.05), &BondRules::default()).unwrap();
+        assert_eq!(
+            change.describe(),
+            vec![
+                "bond Pd1-N6 broken (2.20 -> 3.05 A)".to_string(),
+                "Pd1 coordination 5 -> 4".to_string(),
+            ]
+        );
+        // A modest stretch of a dative bond is not a change.
+        assert!(compare(&pd_n5(2.20), &pd_n5(2.45), &BondRules::default())
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_pair_cutoff_overrides_the_scales() {
+        let mut rules = BondRules::default();
+        rules.set_pair_cutoff("n-pd", 3.2).unwrap();
+        assert!(compare(&pd_n5(2.20), &pd_n5(3.05), &rules)
+            .unwrap()
+            .is_empty());
+        assert!(rules.set_pair_cutoff("PdN", 3.2).is_err());
+    }
+
+    #[test]
+    fn organic_bonds_use_the_covalent_scale() {
+        let ethane = |cc: f64| vec![atom("C", 0.0, 0.0, 0.0), atom("C", cc, 0.0, 0.0)];
+        let rules = BondRules::default();
+        assert!(compare(&ethane(1.53), &ethane(1.85), &rules)
+            .unwrap()
+            .is_empty());
+        let change = compare(&ethane(1.53), &ethane(2.10), &rules).unwrap();
+        assert_eq!(
+            change.describe(),
+            vec!["bond C1-C2 broken (1.53 -> 2.10 A)"]
+        );
+    }
+
+    #[test]
+    fn a_result_with_other_atoms_is_an_error() {
+        let rules = BondRules::default();
+        let short = &pd_n5(2.2)[..5];
+        assert!(compare(&pd_n5(2.2), short, &rules).is_err());
+        let mut swapped = pd_n5(2.2);
+        swapped[1].symbol = "O".to_string();
+        assert!(compare(&pd_n5(2.2), &swapped, &rules)
+            .unwrap_err()
+            .to_string()
+            .contains("result atom 2 is O"));
+    }
+
+    #[test]
+    fn metals_exclude_metalloids() {
+        for metal in ["Li", "Mg", "Al", "Fe", "Pd", "Pt", "Sn", "Gd", "U"] {
+            assert!(is_metal(metal), "{metal}");
+        }
+        for other in ["H", "B", "C", "Si", "Ge", "As", "Sb", "Te", "Se", "Cl"] {
+            assert!(!is_metal(other), "{other}");
+        }
+    }
+}
