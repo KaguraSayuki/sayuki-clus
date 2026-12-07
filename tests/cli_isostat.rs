@@ -1028,6 +1028,7 @@ fn cli_workflow_isostat_source_accepts_the_same_outputs() {
     let dir = temp_dir("cli-workflow-isostat-outputs");
     let run = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "--source",
             "isostat",
@@ -1047,7 +1048,14 @@ fn cli_workflow_isostat_source_accepts_the_same_outputs() {
     assert!(dir.join("report.html").exists());
 
     let plan = Command::new(bin())
-        .args(["workflow", "--source", "isostat", "-i", "missing.xyz"])
+        .args([
+            "dev",
+            "workflow",
+            "--source",
+            "isostat",
+            "-i",
+            "missing.xyz",
+        ])
         .args(["--tsv", &outputs_of(&dir, "isostat.tsv"), "--dry-run"])
         .output()
         .unwrap();
@@ -1061,7 +1069,7 @@ fn cli_workflow_rejects_a_bad_output_request_before_the_frame_jobs_run() {
     let dir = temp_dir("cli-workflow-outputs-preflight");
     let isomers = dir.join("isomers.xyz");
     let run = Command::new(bin())
-        .args(["workflow", "-i", "examples/traj.xyz"])
+        .args(["dev", "workflow", "-i", "examples/traj.xyz"])
         .args(["--command", "cp input.xyz result.xyz && echo E=-1.0"])
         .args([
             "--result-xyz",

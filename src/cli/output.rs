@@ -79,7 +79,7 @@ pub(crate) fn print_scheduler_collect_hint(result: &RunBatchResult, options: &Ru
         RunBatchMode::SchedulerPrepared | RunBatchMode::SchedulerSubmitted
     ) {
         println!(
-            "After the array finishes, collect with: sayukiclus run --scheduler {} --scheduler-collect --workdir {} -i {} -o {}",
+            "After the array finishes, collect with: sayukiclus dev run --scheduler {} --scheduler-collect --workdir {} -i {} -o {}",
             options.scheduler.as_str(),
             result.work_root.display(),
             options.input_path.display(),

@@ -5,40 +5,78 @@ fn bin() -> &'static str {
 }
 
 #[test]
-fn cli_top_help_points_to_config_first_flow() {
+fn cli_prints_version() {
+    let output = Command::new(bin()).arg("--version").output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.starts_with("sayukiclus "));
+}
+
+// The help lists the job commands and the tools, and keeps `dev` out of sight.
+#[test]
+fn cli_top_help_lists_the_job_commands() {
     let output = Command::new(bin()).arg("--help").output().unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("PRODUCTION QUICK START"));
-    assert!(stdout.contains("sayukiclus new dopamine-job"));
-    assert!(stdout.contains("sayukiclus check"));
-    assert!(stdout.contains("sayukiclus plan crest"));
-    assert!(stdout.contains("PRODUCTION COMMANDS"));
-    assert!(stdout.contains("seed      Generate initial traj.xyz"));
-    assert!(stdout.contains("failed    Show failed/cancelled/lost frames"));
-    assert!(stdout.contains("log       Show the path and tail"));
-    assert!(stdout.contains("DEVELOPMENT AND TEST COMMANDS"));
-    assert!(stdout.contains("BUILDING BLOCKS"));
+    for command in [
+        "new", "go", "status", "results", "retry", "accept", "drop", "stop", "check", "site",
+        "isostat", "gen", "thermo",
+    ] {
+        assert!(
+            stdout.contains(&format!("\n  {command} ")),
+            "help is missing {command}:\n{stdout}"
+        );
+    }
+    assert!(!stdout.contains("\n  dev "), "{stdout}");
+    assert!(stdout.contains("sayukiclus new molecule.gjf"), "{stdout}");
+    assert!(stdout.contains("Exit codes: 0 done"), "{stdout}");
+}
+
+// A 0.4 command gets the 1.0 word for it and fails with 1; an unknown word is a
+// command-line error, 2.
+#[test]
+fn cli_retired_commands_name_their_replacement() {
+    let collect = Command::new(bin())
+        .args(["collect", "dft"])
+        .output()
+        .unwrap();
+    assert_eq!(collect.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&collect.stderr);
+    assert!(
+        stderr.contains("`sayukiclus go` submits a step"),
+        "{stderr}"
+    );
+
+    let run = Command::new(bin())
+        .args(["run", "-i", "x.xyz"])
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("`sayukiclus dev run`"), "{stderr}");
+
+    let unknown = Command::new(bin()).arg("frobnicate").output().unwrap();
+    assert_eq!(unknown.status.code(), Some(2));
 }
 
 #[test]
-fn cli_seed_help_shows_user_friendly_aliases() {
+fn cli_gen_help_shows_user_friendly_aliases() {
     let output = Command::new(bin())
-        .args(["seed", "--help"])
+        .args(["gen", "--help"])
         .output()
         .unwrap();
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("sayukiclus seed <SUBCOMMAND>"));
+    assert!(stdout.contains("sayukiclus gen <SUBCOMMAND>"));
     assert!(stdout.contains("torsion, gentor"));
     assert!(stdout.contains("assemble, genmer, cluster"));
-    assert!(stdout.contains("sayukiclus seed torsion --config gentor.toml"));
+    assert!(stdout.contains("sayukiclus gen torsion --config gentor.toml"));
 }
 
 #[test]
-fn cli_seed_torsion_help_lists_rdkit_strict_rotor_mode() {
+fn cli_gen_torsion_help_lists_rdkit_strict_rotor_mode() {
     let output = Command::new(bin())
-        .args(["seed", "torsion", "--help"])
+        .args(["gen", "torsion", "--help"])
         .output()
         .unwrap();
     assert!(output.status.success());
@@ -49,7 +87,7 @@ fn cli_seed_torsion_help_lists_rdkit_strict_rotor_mode() {
 #[test]
 fn cli_workflow_help_is_compact_but_help_all_keeps_advanced_options() {
     let compact = Command::new(bin())
-        .args(["workflow", "--help"])
+        .args(["dev", "workflow", "--help"])
         .output()
         .unwrap();
     assert!(compact.status.success());
@@ -60,7 +98,7 @@ fn cli_workflow_help_is_compact_but_help_all_keeps_advanced_options() {
     assert!(!stdout.contains("RUN SCHEDULER OPTIONS"));
 
     let full = Command::new(bin())
-        .args(["workflow", "--help-all"])
+        .args(["dev", "workflow", "--help-all"])
         .output()
         .unwrap();
     assert!(full.status.success());
@@ -75,7 +113,7 @@ fn cli_workflow_help_is_compact_but_help_all_keeps_advanced_options() {
 #[test]
 fn cli_run_help_is_compact_but_help_all_keeps_backend_options() {
     let compact = Command::new(bin())
-        .args(["run", "--help"])
+        .args(["dev", "run", "--help"])
         .output()
         .unwrap();
     assert!(compact.status.success());
@@ -86,7 +124,7 @@ fn cli_run_help_is_compact_but_help_all_keeps_backend_options() {
     assert!(!stdout.contains("OPEN BABEL PRESET OPTIONS"));
 
     let full = Command::new(bin())
-        .args(["run", "--help-all"])
+        .args(["dev", "run", "--help-all"])
         .output()
         .unwrap();
     assert!(full.status.success());

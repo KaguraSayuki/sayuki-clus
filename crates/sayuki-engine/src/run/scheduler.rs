@@ -1,4 +1,3 @@
-use super::scheduler_state::{parse_scheduler_job_id, write_scheduler_state, SchedulerState};
 use super::{FramePlan, RunBackend, RunOptions};
 use sayuki_core::{Result, SayukiError};
 use std::fs;
@@ -7,7 +6,7 @@ use std::process::Command;
 
 // Scheduler support is intentionally a planning layer around the same per-frame
 // worker path used by local execution. Generated Slurm/PBS scripts should only
-// set resources and call `sayukiclus run-worker`; backend chemistry, input
+// set resources and call `sayukiclus dev run-worker`; backend chemistry, input
 // rendering, energy parsing, resume, and collection stay in the normal run
 // machinery so local, prepare/submit, and collect flows cannot drift apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,14 +38,6 @@ impl RunScheduler {
             Self::Local => "submit.sh",
             Self::Slurm => "submit.slurm",
             Self::Pbs => "submit.pbs",
-        }
-    }
-
-    fn stage_script_name(self) -> &'static str {
-        match self {
-            Self::Local => "stage-job.sh",
-            Self::Slurm => "stage-job.slurm",
-            Self::Pbs => "stage-job.pbs",
         }
     }
 }
@@ -406,7 +397,7 @@ fn slurm_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> R
     ));
     out.push_str("TASK_ID=${SLURM_ARRAY_TASK_ID:?SLURM_ARRAY_TASK_ID is not set}\n");
     out.push_str("FRAME_DIR=$(printf \"%s/frame_%06d\" \"$ROOT\" \"$TASK_ID\")\n");
-    out.push_str("exec \"$SAYUKICLUS_BIN\" run-worker --frame-dir \"$FRAME_DIR\"\n");
+    out.push_str("exec \"$SAYUKICLUS_BIN\" dev run-worker --frame-dir \"$FRAME_DIR\"\n");
     Ok(out)
 }
 
@@ -475,7 +466,7 @@ fn slurm_pool_script(root: &Path, options: &RunOptions, frame_indices: &[usize])
         cpus_per_worker
     ));
     out.push_str("export SAYUKICLUS_POOL_BIND=${SAYUKICLUS_POOL_BIND:-split}\n");
-    out.push_str("exec \"$SAYUKICLUS_BIN\" run-pool --workdir \"$ROOT\"\n");
+    out.push_str("exec \"$SAYUKICLUS_BIN\" dev run-pool --workdir \"$ROOT\"\n");
     Ok(out)
 }
 
@@ -524,7 +515,7 @@ fn pbs_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -> Res
         "if test -z \"$TASK_ID\"; then echo \"PBS array index is not set\" >&2; exit 2; fi\n",
     );
     out.push_str("FRAME_DIR=$(printf \"%s/frame_%06d\" \"$ROOT\" \"$TASK_ID\")\n");
-    out.push_str("exec \"$SAYUKICLUS_BIN\" run-worker --frame-dir \"$FRAME_DIR\"\n");
+    out.push_str("exec \"$SAYUKICLUS_BIN\" dev run-worker --frame-dir \"$FRAME_DIR\"\n");
     Ok(out)
 }
 
@@ -576,7 +567,7 @@ fn pbs_pool_script(root: &Path, options: &RunOptions, frame_indices: &[usize]) -
         cpus_per_worker
     ));
     out.push_str("export SAYUKICLUS_POOL_BIND=${SAYUKICLUS_POOL_BIND:-split}\n");
-    out.push_str("exec \"$SAYUKICLUS_BIN\" run-pool --workdir \"$ROOT\"\n");
+    out.push_str("exec \"$SAYUKICLUS_BIN\" dev run-pool --workdir \"$ROOT\"\n");
     Ok(out)
 }
 
@@ -692,200 +683,9 @@ pub(crate) fn submit_scheduler_script(script: SchedulerScript) -> Result<Schedul
     Ok(SchedulerSubmission { script, stdout })
 }
 
-// A stage job runs one whole project stage on a compute node. CREST cannot be
-// split into frame tasks, so it has no array script, yet running it from a login
-// node takes that node's cores and dies with the SSH session. The script only sets
-// resources and calls `sayukiclus go`, so the stage runs exactly as it does from a
-// terminal and no chemistry enters the script. The job is recorded in the work
-// directory's `scheduler.json` with mode "stage", where `status` finds it.
-#[derive(Clone, Debug)]
-pub struct StageJobOptions {
-    pub scheduler: RunScheduler,
-    pub project_dir: PathBuf,
-    pub stage: String,
-    pub job_name: String,
-    pub queue: Option<String>,
-    pub account: Option<String>,
-    pub time: Option<String>,
-    pub mem: Option<String>,
-    pub cpus: usize,
-    pub prelude: String,
-    pub bin: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StageJobSubmission {
-    pub script: PathBuf,
-    pub job_id: Option<String>,
-    pub output: String,
-}
-
-pub fn render_stage_job_script(root: &Path, options: &StageJobOptions) -> Result<String> {
-    if options.cpus == 0 {
-        return Err(SayukiError::new("a stage job needs at least one CPU"));
-    }
-    validate_directive_values(
-        &options.job_name,
-        options.queue.as_deref(),
-        options.account.as_deref(),
-        options.time.as_deref(),
-        options.mem.as_deref(),
-    )?;
-    let project = absolute_path(&options.project_dir)?;
-    let bin = match options.bin.as_deref().map(str::trim) {
-        Some(bin) if !bin.is_empty() => bin.to_string(),
-        _ => std::env::current_exe()?.to_string_lossy().to_string(),
-    };
-    // Directive lines are not shell-quoted, so a path with spaces falls back to
-    // the scheduler's default log location instead of splitting the directive.
-    let log_dir = Some(root.to_string_lossy().to_string())
-        .filter(|path| !path.chars().any(char::is_whitespace));
-    let mut out = String::from("#!/bin/sh\n");
-    match options.scheduler {
-        RunScheduler::Local => {
-            return Err(SayukiError::new("local scheduler does not use stage jobs"));
-        }
-        RunScheduler::Slurm => {
-            out.push_str(&format!("#SBATCH --job-name={}\n", options.job_name));
-            push_optional_directive(&mut out, "#SBATCH --partition=", "", options.queue.as_ref());
-            push_optional_directive(&mut out, "#SBATCH --account=", "", options.account.as_ref());
-            push_optional_directive(&mut out, "#SBATCH --time=", "", options.time.as_ref());
-            push_optional_directive(&mut out, "#SBATCH --mem=", "", options.mem.as_ref());
-            out.push_str("#SBATCH --nodes=1\n#SBATCH --ntasks=1\n");
-            out.push_str(&format!("#SBATCH --cpus-per-task={}\n", options.cpus));
-            if let Some(dir) = &log_dir {
-                out.push_str(&format!("#SBATCH --output={}/stage-%j.out\n", dir));
-            }
-        }
-        RunScheduler::Pbs => {
-            out.push_str(&format!("#PBS -N {}\n", options.job_name));
-            push_optional_directive(&mut out, "#PBS -q ", "", options.queue.as_ref());
-            push_optional_directive(&mut out, "#PBS -A ", "", options.account.as_ref());
-            push_optional_directive(&mut out, "#PBS -l walltime=", "", options.time.as_ref());
-            push_optional_directive(&mut out, "#PBS -l mem=", "", options.mem.as_ref());
-            out.push_str(&format!("#PBS -l ncpus={}\n", options.cpus));
-            out.push_str("#PBS -j oe\n");
-            if let Some(dir) = &log_dir {
-                out.push_str(&format!("#PBS -o {}/stage.out\n", dir));
-            }
-        }
-    }
-    out.push_str("set -eu\n");
-    let prelude = options.prelude.trim();
-    if !prelude.is_empty() {
-        out.push_str(prelude);
-        out.push('\n');
-    }
-    out.push_str(&format!("cd {}\n", shell_quote(&project.to_string_lossy())));
-    out.push_str(&format!(
-        "exec {} go {}\n",
-        shell_quote(&bin),
-        shell_quote(&options.stage)
-    ));
-    Ok(out)
-}
-
-pub fn submit_stage_job(root: &Path, options: &StageJobOptions) -> Result<StageJobSubmission> {
-    let script_text = render_stage_job_script(root, options)?;
-    fs::create_dir_all(root)?;
-    let path = root.join(options.scheduler.stage_script_name());
-    fs::write(&path, script_text)?;
-    let submit_command = options
-        .scheduler
-        .submit_program()
-        .map(|program| format!("{} {}", program, shell_quote(&path.to_string_lossy())));
-    let submission = submit_scheduler_script(SchedulerScript {
-        path: path.clone(),
-        submit_command: submit_command.clone(),
-        submit_program: options.scheduler.submit_program(),
-    })?;
-    let job_id = parse_scheduler_job_id(options.scheduler, &submission.stdout);
-    let now = super::unix_timestamp();
-    write_scheduler_state(
-        root,
-        &SchedulerState {
-            scheduler: options.scheduler.as_str().to_string(),
-            mode: "stage".to_string(),
-            submit_script: Some(path.clone()),
-            submit_command,
-            created_at: Some(now),
-            submitted_at: Some(now),
-            job_id: job_id.clone(),
-            submit_output: Some(submission.stdout.clone()),
-            ..SchedulerState::default()
-        },
-    )?;
-    Ok(StageJobSubmission {
-        script: path,
-        job_id,
-        output: submission.stdout,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn stage_job_options(scheduler: RunScheduler) -> StageJobOptions {
-        StageJobOptions {
-            scheduler,
-            project_dir: PathBuf::from("/data/my project"),
-            stage: "crest".to_string(),
-            job_name: "sayuki-crest".to_string(),
-            queue: Some("cpu".to_string()),
-            account: None,
-            time: Some("48:00:00".to_string()),
-            mem: Some("240G".to_string()),
-            cpus: 24,
-            prelude: "module load crest".to_string(),
-            bin: Some("/opt/bin/sayukiclus".to_string()),
-        }
-    }
-
-    #[test]
-    fn slurm_stage_job_runs_the_stage_on_one_node() {
-        let script = render_stage_job_script(
-            Path::new(".sayukiclus/crest"),
-            &stage_job_options(RunScheduler::Slurm),
-        )
-        .unwrap();
-        for line in [
-            "#SBATCH --partition=cpu",
-            "#SBATCH --nodes=1",
-            "#SBATCH --cpus-per-task=24",
-            "#SBATCH --time=48:00:00",
-            "#SBATCH --mem=240G",
-            "#SBATCH --output=.sayukiclus/crest/stage-%j.out",
-            "module load crest",
-            "cd '/data/my project'",
-            "exec /opt/bin/sayukiclus go crest",
-        ] {
-            assert!(script.lines().any(|item| item == line), "{line}\n{script}");
-        }
-    }
-
-    #[test]
-    fn pbs_stage_job_names_the_queue_and_log() {
-        let script = render_stage_job_script(
-            Path::new(".sayukiclus/crest"),
-            &stage_job_options(RunScheduler::Pbs),
-        )
-        .unwrap();
-        assert!(script.contains("#PBS -q cpu\n"));
-        assert!(script.contains("#PBS -l ncpus=24\n"));
-        assert!(script.contains("#PBS -o .sayukiclus/crest/stage.out\n"));
-    }
-
-    #[test]
-    fn stage_jobs_refuse_directive_injection_and_unsplittable_log_paths() {
-        let mut options = stage_job_options(RunScheduler::Slurm);
-        options.queue = Some("cpu\nrm -rf x".to_string());
-        assert!(render_stage_job_script(Path::new("work"), &options).is_err());
-
-        let options = stage_job_options(RunScheduler::Slurm);
-        let script = render_stage_job_script(Path::new("my work"), &options).unwrap();
-        assert!(!script.contains("--output="));
-    }
 
     #[test]
     fn slurm_script_uses_array_throttle_and_worker() {

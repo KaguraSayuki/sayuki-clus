@@ -5,7 +5,7 @@
 //! and `exit_code` beside it as the local executor does; it does nothing else, so
 //! chemistry, the gate, and the selection stay in the wrap-up, which reads the logs.
 //! The wrap-up job takes one core, depends on the array with `afterany`, and runs
-//! `sayukiclus job wrapup <job> --batch <array job>`. When the scheduler refuses
+//! `sayukiclus dev wrapup <job> --batch <array job>`. When the scheduler refuses
 //! the dependency there is no wrap-up job, and `status` or `go` wraps the batch up
 //! once its calculations have ended. Any of the three may do it: the wrap-up holds
 //! the job's lock and acts only on the batch it names, so a second one finds
@@ -343,7 +343,7 @@ fn wrapup_script(script: &WrapupScript<'_>) -> String {
         out.push_str(&format!("export {name}={}\n", quote(value)));
     }
     out.push_str(&format!(
-        "exec {} job wrapup {} --batch {}\n",
+        "exec {} dev wrapup {} --batch {}\n",
         quote(&script.bin.to_string_lossy()),
         quote(&script.job_dir.to_string_lossy()),
         quote(script.array_job)
@@ -491,10 +491,10 @@ pub(super) fn submit(
     );
     let line = match &wrapup {
         Ok(wrapup_job) => format!(
-            "Submitted step {step}: {count} as {label} job {array_job}, and wrap-up job {wrapup_job} after it. `sayukiclus job status` follows them."
+            "Submitted step {step}: {count} as {label} job {array_job}, and wrap-up job {wrapup_job} after it. `sayukiclus status` follows them."
         ),
         Err(error) => format!(
-            "Submitted step {step}: {count} as {label} job {array_job}. The scheduler took no wrap-up job that waits for it ({error}), so `sayukiclus job status` or `go` wraps the step up once the calculations end."
+            "Submitted step {step}: {count} as {label} job {array_job}. The scheduler took no wrap-up job that waits for it ({error}), so `sayukiclus status` or `go` wraps the step up once the calculations end."
         ),
     };
     let submission = Submission {
@@ -599,6 +599,35 @@ pub fn queue_state(kind: SchedulerKind, id: &str) -> Queue {
         "{program} said: {}",
         first_line(&stderr).unwrap_or("nothing")
     ))
+}
+
+/// Cancels jobs, best effort per job: one the scheduler has already forgotten
+/// counts as cancelled. Returns an error with the scheduler's words when it refuses.
+pub(super) fn cancel(kind: SchedulerKind, ids: &[&str]) -> Result<()> {
+    let program = match kind {
+        SchedulerKind::Local => return Ok(()),
+        SchedulerKind::Slurm => "scancel",
+        SchedulerKind::Pbs => "qdel",
+    };
+    for id in ids {
+        let output = Command::new(program)
+            .arg(id)
+            .output()
+            .map_err(|error| SayukiError::new(format!("{program} could not start: {error}")))?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let lower = stderr.to_ascii_lowercase();
+        let gone = lower.contains("invalid job id")
+            || lower.contains("unknown job id")
+            || lower.contains("has finished")
+            || lower.contains("already completing or completed");
+        if !output.status.success() && !gone {
+            return Err(SayukiError::new(format!(
+                "{program} {id} failed: {}",
+                first_line(&stderr).unwrap_or("no message")
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Whether a submitted batch has ended: `Ok` when it has, else the line that says
@@ -713,7 +742,7 @@ mod tests {
         });
         assert_eq!(
             script,
-            "#!/bin/sh\n#SBATCH --job-name=tm-int-dft-wrapup\n#SBATCH --nodes=1\n#SBATCH --ntasks=1\n#SBATCH --cpus-per-task=1\n#SBATCH --mem=2G\n#SBATCH --time=01:00:00\n#SBATCH --partition=chem\n#SBATCH --account=grp\n#SBATCH --output=/work/tm-int/.sayuki/jobs/dft-1/wrapup.out\n#SBATCH --mail-type=END,FAIL\n#SBATCH --mail-user=someone@example.org\nexport SAYUKICLUS_HOME='/home/u/.sayukiclus'\nexec '/home/u/bin/sayukiclus' job wrapup '/work/tm-int' --batch '4242'\n"
+            "#!/bin/sh\n#SBATCH --job-name=tm-int-dft-wrapup\n#SBATCH --nodes=1\n#SBATCH --ntasks=1\n#SBATCH --cpus-per-task=1\n#SBATCH --mem=2G\n#SBATCH --time=01:00:00\n#SBATCH --partition=chem\n#SBATCH --account=grp\n#SBATCH --output=/work/tm-int/.sayuki/jobs/dft-1/wrapup.out\n#SBATCH --mail-type=END,FAIL\n#SBATCH --mail-user=someone@example.org\nexport SAYUKICLUS_HOME='/home/u/.sayukiclus'\nexec '/home/u/bin/sayukiclus' dev wrapup '/work/tm-int' --batch '4242'\n"
         );
         assert_eq!(mail_setting(Some("mail")), Ok(Mail::Default));
         assert_eq!(mail_setting(None), Ok(Mail::Off));

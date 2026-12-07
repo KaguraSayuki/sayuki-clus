@@ -884,6 +884,7 @@ fn thermo_reads_the_log_of_the_run_frame_not_the_source_frame() {
     let run = Command::new(bin())
         .current_dir(&dir)
         .args([
+            "dev",
             "run",
             "-i",
             "screened.xyz",

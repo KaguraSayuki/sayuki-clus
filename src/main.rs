@@ -1,82 +1,60 @@
+//! The `sayukiclus` binary: parses the command line with clap (`cli::app`), runs
+//! the command, and turns its result into the exit code. Errors are printed as
+//! one `sayukiclus: ...` line on stderr whose end says what to do next.
+
 mod cli;
 
-use crate::cli::commands::doctor::cmd_doctor;
+use crate::cli::app::{retired, Cli, Command};
+use crate::cli::commands::dev::cmd_dev;
 use crate::cli::commands::generate::cmd_generate;
 use crate::cli::commands::isostat::cmd_isostat;
-use crate::cli::commands::job::{cmd_job, cmd_site};
-use crate::cli::commands::production::{
-    cmd_archive, cmd_check, cmd_clean, cmd_collect, cmd_failed, cmd_final, cmd_go, cmd_log,
-    cmd_new, cmd_plan, cmd_retry, cmd_status, cmd_stop, cmd_submit,
+use crate::cli::commands::job::{
+    cmd_accept, cmd_check, cmd_drop, cmd_go, cmd_interim_job, cmd_new, cmd_results, cmd_retry,
+    cmd_status, cmd_stop,
 };
-use crate::cli::commands::run::cmd_run;
-use crate::cli::commands::sample::cmd_sample;
-use crate::cli::commands::stage::cmd_stage;
+use crate::cli::commands::site::cmd_site;
 use crate::cli::commands::thermo::cmd_thermo;
-use crate::cli::commands::utility::{cmd_inspect, cmd_run_pool, cmd_run_worker};
-use crate::cli::commands::workflow::cmd_workflow;
-use crate::cli::commands::writers::{cmd_init, cmd_project, cmd_recipe, cmd_script};
-use crate::cli::help::{print_help, print_version};
-use crate::cli::menu::cmd_menu;
+use clap::{CommandFactory, Parser};
 use sayuki_core::{Result, SayukiError};
-use std::env;
-use std::io::{self, IsTerminal};
 
-fn run() -> Result<()> {
-    let args = env::args().skip(1).collect::<Vec<_>>();
-    // Bare `sayukiclus` at a terminal is the guided menu. Anything piped or captured
-    // keeps getting the help text, which wrappers and tests have always received.
-    if args.is_empty() && io::stdin().is_terminal() && io::stdout().is_terminal() {
-        return cmd_menu(&[]);
-    }
-    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
-        print_help();
+/// Exit code for a command that could not do what it was asked. clap exits with
+/// 2 for a command line it cannot parse; both are part of the 1.x contract.
+const EXIT_FAILED: i32 = 1;
+
+fn run(cli: Cli) -> Result<()> {
+    let Some(command) = cli.command else {
+        // Bare `sayukiclus` prints the help until the menu over job.toml arrives.
+        Cli::command().print_help()?;
+        println!();
         return Ok(());
-    }
-    if matches!(args[0].as_str(), "-V" | "--version" | "version") {
-        print_version();
-        return Ok(());
-    }
-    match args[0].as_str() {
-        "menu" => cmd_menu(&args[1..]),
-        "project" => cmd_project(&args[1..]),
-        "stage" => cmd_stage(&args[1..]),
-        "new" => cmd_new(&args[1..]),
-        "check" => cmd_check(&args[1..]),
-        "plan" => cmd_plan(&args[1..]),
-        "go" => cmd_go(&args[1..]),
-        "submit" => cmd_submit(&args[1..]),
-        "collect" => cmd_collect(&args[1..]),
-        "status" => cmd_status(&args[1..]),
-        "failed" | "failures" => cmd_failed(&args[1..]),
-        "log" | "logs" => cmd_log(&args[1..]),
-        "stop" | "cancel" => cmd_stop(&args[1..]),
-        "retry" => cmd_retry(&args[1..]),
-        "clean" | "cleanup" => cmd_clean(&args[1..]),
-        "archive" => cmd_archive(&args[1..]),
-        "final" => cmd_final(&args[1..]),
-        "init" => cmd_init(&args[1..]),
-        "recipe" => cmd_recipe(&args[1..]),
-        "script" => cmd_script(&args[1..]),
-        "generate" | "gen" | "seed" => cmd_generate(&args[1..]),
-        "isostat" => cmd_isostat(&args[1..]),
-        // The 1.0 job model, before M4 moves its actions to the top level.
-        "job" => cmd_job(&args[1..]),
-        "site" => cmd_site(&args[1..]),
-        "thermo" | "shermo" => cmd_thermo(&args[1..]),
-        "run" => cmd_run(&args[1..]),
-        "sample" => cmd_sample(&args[1..]),
-        "workflow" => cmd_workflow(&args[1..]),
-        "inspect" => cmd_inspect(&args[1..]),
-        "doctor" => cmd_doctor(&args[1..]),
-        "run-worker" => cmd_run_worker(&args[1..]),
-        "run-pool" => cmd_run_pool(&args[1..]),
-        other => Err(SayukiError::new(format!("unknown command: {}", other))),
+    };
+    match command {
+        Command::New(args) => cmd_new(args),
+        Command::Go(args) => cmd_go(args),
+        Command::Status(args) => cmd_status(args),
+        Command::Results(args) => cmd_results(args),
+        Command::Retry(args) => cmd_retry(args),
+        Command::Accept(args) => cmd_accept(args),
+        Command::Drop(args) => cmd_drop(args),
+        Command::Stop(args) => cmd_stop(args),
+        Command::Check(args) => cmd_check(args),
+        Command::Site(command) => cmd_site(command),
+        Command::Isostat(rest) => cmd_isostat(&rest.args),
+        Command::Gen(rest) => cmd_generate(&rest.args),
+        Command::Thermo(rest) => cmd_thermo(&rest.args),
+        Command::Dev(command) => cmd_dev(command),
+        Command::Job(rest) => cmd_interim_job(&rest.args),
     }
 }
 
 fn main() {
-    if let Err(err) = run() {
-        eprintln!("sayukiclus: {}", err);
-        std::process::exit(1);
+    let first = std::env::args().nth(1);
+    if let Some(message) = first.as_deref().and_then(retired) {
+        eprintln!("sayukiclus: {message}");
+        std::process::exit(EXIT_FAILED);
+    }
+    if let Err(error) = run(Cli::parse()).map_err(|error: SayukiError| error) {
+        eprintln!("sayukiclus: {error}");
+        std::process::exit(EXIT_FAILED);
     }
 }

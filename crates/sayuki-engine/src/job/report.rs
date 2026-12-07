@@ -212,7 +212,7 @@ fn activity(job: &Job, state: &JobState) -> Activity {
                     "not submitted yet"
                 }
                 .to_string(),
-                format!("Next: run `sayukiclus job go` to submit step {step}."),
+                format!("Next: run `sayukiclus go` to submit step {step}."),
             );
         }
         // `retry --prepare` writes inputs and starts nothing.
@@ -225,20 +225,20 @@ fn activity(job: &Job, state: &JobState) -> Activity {
             return busy(
                 "ready",
                 "prepared, not started".to_string(),
-                format!("Next: run `sayukiclus job go` to run step {step}."),
+                format!("Next: run `sayukiclus go` to run step {step}."),
             );
         }
         return busy(
             "stopped",
             format!("{progress}; interrupted"),
-            format!("Next: run `sayukiclus job go` to finish step {step}, which was interrupted."),
+            format!("Next: run `sayukiclus go` to finish step {step}, which was interrupted."),
         );
     };
     let label = scheduler_label(submission.scheduler);
     let id = &submission.array_job;
     let after = match &submission.wrapup_job {
         Some(wrapup) => format!("wrap-up job {wrapup} runs after it"),
-        None => "`sayukiclus job status` wraps it up once it ends".to_string(),
+        None => "`sayukiclus status` wraps it up once it ends".to_string(),
     };
     if !ended {
         match queue_state(submission.scheduler, id) {
@@ -268,7 +268,7 @@ fn activity(job: &Job, state: &JobState) -> Activity {
         None => busy(
             "running",
             "calculations ended".to_string(),
-            format!("Next: run `sayukiclus job go` to wrap up step {step}."),
+            format!("Next: run `sayukiclus go` to wrap up step {step}."),
         ),
     }
 }
@@ -280,9 +280,9 @@ fn review_options(record: &StepRecord) -> &'static str {
         unit.state == StructureState::Suspicious
             || (unit.state == StructureState::Converged && unit.dropped.is_some())
     }) {
-        "Retry or drop held structures. Use `sayukiclus job accept` with a reason only after reviewing a suspicious result or to undo an eligible drop."
+        "Retry or drop held structures. Use `sayukiclus accept` with a reason only after reviewing a suspicious result or to undo an eligible drop."
     } else {
-        "Use `sayukiclus job retry` to rerun failed or unconverged calculations, or `sayukiclus job drop` to leave them out."
+        "Use `sayukiclus retry` to rerun failed or unconverged calculations, or `sayukiclus drop` to leave them out."
     }
 }
 
@@ -292,12 +292,12 @@ pub(super) fn next_action(job: &Job, state: &JobState, activity: &Activity) -> S
         return next.clone();
     }
     let Some(index) = state.steps.len().checked_sub(1) else {
-        return "Next: run `sayukiclus job go`.".to_string();
+        return "Next: run `sayukiclus go`.".to_string();
     };
     let record = &state.steps[index];
     if !record.waiting.is_empty() {
         return format!(
-            "Next: check the pilot structures of step {}, then run `sayukiclus job go` for the other {}.",
+            "Next: check the pilot structures of step {}, then run `sayukiclus go` for the other {}.",
             record.name,
             record.waiting.len()
         );
@@ -322,11 +322,11 @@ pub(super) fn next_action(job: &Job, state: &JobState, activity: &Activity) -> S
     }
     match job.spec.steps.get(index + 1) {
         Some(next) => format!(
-            "Next: review the results, then run `sayukiclus job go` for step {} ({} structures).",
+            "Next: review the results, then run `sayukiclus go` for step {} ({} structures).",
             next.name,
             record.kept.len()
         ),
-        None => "Next: run `sayukiclus job go`.".to_string(),
+        None => "Next: run `sayukiclus go`.".to_string(),
     }
 }
 

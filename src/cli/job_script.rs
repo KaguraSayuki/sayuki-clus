@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 // down by someone in their group. It states the queue, the core and memory limits,
 // and how Gaussian gets loaded, which are exactly the site facts they cannot be
 // expected to know as parameters. Reading it is a convenience, not a parser for
-// Slurm or PBS: a value that is not understood stays unset and the menu shows what
-// it found, so the user can correct it before anything runs.
-//
-// `sayukiclus site init --from` reads the same facts into `site.toml`, which is
-// why the parser is visible to the whole CLI; M4 moves it there for good.
+// Slurm or PBS: a value that is not understood stays unset and `site init --from`
+// says what it found and what it did not, so the user can correct `site.toml`
+// before anything runs. It belongs to `site init` (docs/v1-overhaul.zh.md, section
+// 10.3) and holds no site logic of its own: `commands::site` turns a `JobScript`
+// into `site.toml` keys.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct JobScript {
     pub(crate) scheduler: RunScheduler,
@@ -30,7 +30,7 @@ pub(crate) struct JobScript {
 const JOB_SCRIPT_SUFFIXES: &[&str] = &["sh", "slurm", "pbs", "sbatch", "job", "sub"];
 const JOB_SCRIPT_MAX_BYTES: u64 = 64 * 1024;
 
-pub(super) fn job_scripts_in(dirs: &[&Path]) -> Vec<(PathBuf, JobScript)> {
+pub(crate) fn job_scripts_in(dirs: &[&Path]) -> Vec<(PathBuf, JobScript)> {
     let mut found = dirs
         .iter()
         .filter_map(|dir| fs::read_dir(dir).ok())

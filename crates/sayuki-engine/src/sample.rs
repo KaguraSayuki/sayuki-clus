@@ -237,10 +237,11 @@ pub struct SampleOptions {
     pub dry_run: bool,
     pub resume: bool,
     /// Collect what an earlier sampler run left in the work directory, and
-    /// never start the sampler. `collect` on a sample stage sets this: the
-    /// stage job already ran CREST on a compute node, and starting it again
-    /// here would run a whole conformer search on the login node, unseen,
-    /// and overwrite the job's ensemble. Missing sampler output is an error.
+    /// never start the sampler. `dev workflow --scheduler-collect` on a sample
+    /// source sets this: the scheduler job already ran CREST on a compute node,
+    /// and starting it again here would run a whole conformer search on the
+    /// login node, unseen, and overwrite the job's ensemble. Missing sampler
+    /// output is an error.
     pub collect_only: bool,
     pub keepdir: bool,
 }

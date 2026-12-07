@@ -1,9 +1,7 @@
 mod backend;
-mod cleanup;
 mod inspect;
 mod manifest;
 mod scheduler;
-mod scheduler_query;
 mod scheduler_state;
 mod state_json;
 
@@ -33,30 +31,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
-pub use backend::{diagnose_log, FailureDiagnosis, FailureRemedy, RunBackend};
-pub use cleanup::{
-    cleanup_run_workdirs, default_cleanup_statuses, parse_cleanup_status_list, RunCleanupAction,
-    RunCleanupEntry, RunCleanupOptions, RunCleanupReport, RunCleanupStatus,
-};
-pub use inspect::{
-    frame_failures, inspect_run, inspect_table, is_failed_status, status_label, FrameFailureGroup,
-    RunInspectSummary,
-};
+use backend::diagnose_log;
+pub use backend::{FailureDiagnosis, FailureRemedy, RunBackend};
+use inspect::is_failed_status;
+pub use inspect::{inspect_run, inspect_table, status_label, RunInspectSummary};
 pub(crate) use manifest::parse_frame_run_json;
 pub use manifest::{write_manifest, FrameRun};
 use scheduler::{backend_parallelism, omp_threads_for_backend};
 pub use scheduler::{
-    effective_cpus_per_task, parse_run_scheduler, parse_run_scheduler_mode,
-    render_stage_job_script, scheduler_plan_table, submit_stage_job, RunScheduler,
-    RunSchedulerMode, StageJobOptions, StageJobSubmission,
-};
-pub use scheduler_query::{
-    normalize_scheduler_queue_state, query_scheduler_queue_state, query_slurm_partitions,
-    SchedulerQueueState, SlurmPartition,
-};
-pub use scheduler_state::{
-    read_scheduler_state, scheduler_state_path, SchedulerCollectSummary,
-    SchedulerState as RunSchedulerState,
+    effective_cpus_per_task, parse_run_scheduler, parse_run_scheduler_mode, scheduler_plan_table,
+    RunScheduler, RunSchedulerMode,
 };
 
 pub use crate::xyz::EnergyUnit;
@@ -2206,7 +2190,7 @@ fn run_worker_with_affinity(frame_dir: &Path, cpu_list: &str) -> Result<FrameRun
         .arg("-c")
         .arg(cpu_list)
         .arg(exe)
-        .arg("run-worker")
+        .args(["dev", "run-worker"])
         .arg("--frame-dir")
         .arg(frame_dir)
         .status()?;

@@ -29,6 +29,7 @@ fn cli_run_backend_override_selects_matching_resource_section() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "run",
             "--config",
             config.to_str().unwrap(),
@@ -45,6 +46,7 @@ fn cli_run_backend_override_selects_matching_resource_section() {
 
     let cli_override = Command::new(bin())
         .args([
+            "dev",
             "run",
             "--config",
             config.to_str().unwrap(),
@@ -72,6 +74,7 @@ fn cli_run_backend_override_selects_matching_resource_section() {
     .unwrap();
     let conflict = Command::new(bin())
         .args([
+            "dev",
             "run",
             "--config",
             config.to_str().unwrap(),
@@ -97,6 +100,7 @@ fn cli_run_keeps_backend_token_when_it_is_another_options_value() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "run",
             "--input",
             input.to_str().unwrap(),
@@ -124,6 +128,7 @@ fn cli_run_collects_fake_backend_results() {
     fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 1\n").unwrap();
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -163,6 +168,7 @@ fn cli_run_accepts_gaussian_input_as_single_frame() {
     .unwrap();
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             input.to_str().unwrap(),
@@ -206,6 +212,7 @@ fn cli_run_resumes_completed_frame_directories() {
 
     let first = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -227,6 +234,7 @@ fn cli_run_resumes_completed_frame_directories() {
 
     let second = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -254,7 +262,7 @@ fn cli_run_resumes_completed_frame_directories() {
     assert!(manifest.contains("\"reused\":true"));
 
     let inspect = Command::new(bin())
-        .args(["inspect", workdir.to_str().unwrap()])
+        .args(["dev", "inspect", workdir.to_str().unwrap()])
         .output()
         .unwrap();
     assert!(inspect.status.success());
@@ -277,6 +285,7 @@ fn cli_run_frames_selects_original_indices() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -330,6 +339,7 @@ fn cli_run_append_merges_recovered_frames_and_manifest() {
 
     let first = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -353,6 +363,7 @@ fn cli_run_append_merges_recovered_frames_and_manifest() {
 
     let recovery = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -386,7 +397,7 @@ fn cli_run_append_merges_recovered_frames_and_manifest() {
     assert!(manifest.contains("\"index\":3"));
 
     let inspect = Command::new(bin())
-        .args(["inspect", workdir.to_str().unwrap()])
+        .args(["dev", "inspect", workdir.to_str().unwrap()])
         .output()
         .unwrap();
     assert!(inspect.status.success());
@@ -405,6 +416,7 @@ fn cli_run_slurm_dry_run_prints_array_worker_plan_without_side_effects() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -451,6 +463,7 @@ fn cli_run_slurm_prepare_worker_and_collect_fake_gaussian() {
         "sh -c 'cp input.xyz gaussian.xyz && echo OMP=$OMP_NUM_THREADS SAY=$SAYUKICLUS_CPUS_PER_TASK E=-1.0 && echo Normal termination of Gaussian'";
     let prepare = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -484,7 +497,12 @@ fn cli_run_slurm_prepare_worker_and_collect_fake_gaussian() {
     for index in 1..=2 {
         let frame_dir = workdir.join(format!("frame_{:06}", index));
         let worker = Command::new(bin())
-            .args(["run-worker", "--frame-dir", frame_dir.to_str().unwrap()])
+            .args([
+                "dev",
+                "run-worker",
+                "--frame-dir",
+                frame_dir.to_str().unwrap(),
+            ])
             .status()
             .unwrap();
         assert!(worker.success());
@@ -492,6 +510,7 @@ fn cli_run_slurm_prepare_worker_and_collect_fake_gaussian() {
 
     let collect = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -541,6 +560,7 @@ fn cli_run_scheduler_collect_persists_successful_frames_before_failure() {
         "if grep -q FAIL input.xyz; then exit 2; fi; cp input.xyz result.xyz; echo E=-{index}.0";
     let prepare = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -567,7 +587,12 @@ fn cli_run_scheduler_collect_persists_successful_frames_before_failure() {
     for index in 1..=3 {
         let frame_dir = workdir.join(format!("frame_{index:06}"));
         let worker = Command::new(bin())
-            .args(["run-worker", "--frame-dir", frame_dir.to_str().unwrap()])
+            .args([
+                "dev",
+                "run-worker",
+                "--frame-dir",
+                frame_dir.to_str().unwrap(),
+            ])
             .status()
             .unwrap();
         assert_eq!(worker.success(), index != 2);
@@ -575,6 +600,7 @@ fn cli_run_scheduler_collect_persists_successful_frames_before_failure() {
 
     let collect = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -618,6 +644,7 @@ fn cli_run_slurm_pool_prepare_supervisor_and_collect_fake_gaussian() {
 
     let prepare = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -655,13 +682,14 @@ fn cli_run_slurm_pool_prepare_supervisor_and_collect_fake_gaussian() {
     let pool = Command::new(bin())
         .env("SAYUKICLUS_POOL_WORKERS", "2")
         .env("SAYUKICLUS_CANCEL_POLL_SECONDS", "1")
-        .args(["run-pool", "--workdir", workdir.to_str().unwrap()])
+        .args(["dev", "run-pool", "--workdir", workdir.to_str().unwrap()])
         .status()
         .unwrap();
     assert!(pool.success());
 
     let collect = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -705,6 +733,7 @@ fn cli_run_renders_spin_placeholders_and_inspects_manifest() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -756,7 +785,7 @@ fn cli_run_renders_spin_placeholders_and_inspects_manifest() {
 
     let output = Command::new(bin())
         .env("PATH", path)
-        .args(["inspect", workdir.to_str().unwrap()])
+        .args(["dev", "inspect", workdir.to_str().unwrap()])
         .output()
         .unwrap();
     assert!(output.status.success());
@@ -776,6 +805,7 @@ fn cli_run_xtb_backend_uses_preset_defaults() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -841,6 +871,7 @@ fn cli_run_gxtb_method_omits_default_zero_uhf_and_records_provenance() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -880,6 +911,7 @@ fn cli_run_orca_backend_generates_input_and_collects_energy() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -942,7 +974,7 @@ fn cli_run_orca_backend_starts_a_bare_program_by_full_path() {
     paths.extend(env::split_paths(&existing));
     let run = || {
         Command::new(bin())
-            .args(["run", "-i", traj.to_str().unwrap()])
+            .args(["dev", "run", "-i", traj.to_str().unwrap()])
             .args(["-o", isomers.to_str().unwrap()])
             .args(["--workdir", workdir.to_str().unwrap()])
             .args(["--backend", "orca", "--orca-pal", "4", "--resume"])
@@ -984,7 +1016,7 @@ fn cli_run_orca_backend_applies_multiline_setup() {
     .unwrap();
 
     let status = Command::new(bin())
-        .args(["run", "--config", config.to_str().unwrap(), "-q"])
+        .args(["dev", "run", "--config", config.to_str().unwrap(), "-q"])
         .status()
         .unwrap();
     assert!(status.success());
@@ -1006,6 +1038,7 @@ fn cli_run_orca_backend_falls_back_to_input_geometry_for_single_points() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1046,6 +1079,7 @@ fn cli_run_mopac_backend_generates_input_collects_arc_and_converts_energy() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1091,6 +1125,7 @@ fn cli_run_openbabel_backend_generates_command_and_collects_xyz() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1150,6 +1185,7 @@ fn cli_run_ase_backend_copies_bridge_script_and_collects_ev_energy() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1192,6 +1228,7 @@ fn cli_run_maple_backend_generates_input_and_collects_opt_energy() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1243,6 +1280,7 @@ fn cli_run_maple_single_point_falls_back_to_input_geometry() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1282,6 +1320,7 @@ fn cli_run_maple_frequency_falls_back_to_input_geometry() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1323,6 +1362,7 @@ fn cli_run_maple_scan_is_not_supported_even_with_explicit_result() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1360,6 +1400,7 @@ fn cli_run_maple_backend_rejects_missing_energy_line() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1393,6 +1434,7 @@ fn cli_run_gaussian_backend_handles_mp2_optimization() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1446,6 +1488,7 @@ fn cli_run_gaussian_backend_handles_mp2_single_point_without_coordinates() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1484,6 +1527,7 @@ fn cli_run_gaussian_backend_rejects_error_termination() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "run",
             "-i",
             traj.to_str().unwrap(),
@@ -1515,7 +1559,7 @@ fn run_one_frame(dir: &Path, backend_args: &[&str], extra: &[&str]) -> std::proc
         fs::write(&traj, "1\n0 1\nH 0 0 0\n").unwrap();
     }
     Command::new(bin())
-        .args(["run", "-i", traj.to_str().unwrap()])
+        .args(["dev", "run", "-i", traj.to_str().unwrap()])
         .args(["-o", dir.join("isomers.xyz").to_str().unwrap()])
         .args(["--workdir", dir.join("work").to_str().unwrap()])
         .args(backend_args)

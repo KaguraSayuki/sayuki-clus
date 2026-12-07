@@ -1,0 +1,33 @@
+//! `sayukiclus dev`: commands that jobs do not need (docs/v1-overhaul.zh.md,
+//! section 8.1), kept out of the help and the user documentation.
+//!
+//! `wrapup` is what a step's wrap-up job runs. The others are the 0.4 single-task
+//! commands, each still on its hand-written parser and the 0.4 `run`, `sample`,
+//! and `config` modules: per-frame runs of any backend, CREST or ASE sampling,
+//! `workflow` pipelines from a `sayuki.toml`, offline `inspect`, backend `doctor`
+//! checks, and the `run-worker` and `run-pool` entries their scheduler scripts
+//! call. The job model must not depend on any of them, and none is a 1.x
+//! compatibility promise; they stay until the job model's program adapters cover
+//! what group members still use them for.
+
+use crate::cli::app::DevCommand;
+use crate::cli::commands::doctor::cmd_doctor;
+use crate::cli::commands::job::cmd_wrapup;
+use crate::cli::commands::run::cmd_run;
+use crate::cli::commands::sample::cmd_sample;
+use crate::cli::commands::utility::{cmd_inspect, cmd_run_pool, cmd_run_worker};
+use crate::cli::commands::workflow::cmd_workflow;
+use sayuki_core::Result;
+
+pub(crate) fn cmd_dev(command: DevCommand) -> Result<()> {
+    match command {
+        DevCommand::Wrapup { job, batch } => cmd_wrapup(job, &batch),
+        DevCommand::Run(rest) => cmd_run(&rest.args),
+        DevCommand::Sample(rest) => cmd_sample(&rest.args),
+        DevCommand::Workflow(rest) => cmd_workflow(&rest.args),
+        DevCommand::Inspect(rest) => cmd_inspect(&rest.args),
+        DevCommand::Doctor(rest) => cmd_doctor(&rest.args),
+        DevCommand::RunWorker(rest) => cmd_run_worker(&rest.args),
+        DevCommand::RunPool(rest) => cmd_run_pool(&rest.args),
+    }
+}

@@ -515,7 +515,7 @@ pub fn start(site: &Site, molecule_path: Option<&Path>) -> Result<String> {
     lines.push(match (&record.dependency_job, &record.dependency_refused) {
         (Some(id), _) => format!("Job {id} waits for it, as each step's wrap-up job will."),
         (_, Some(error)) => format!(
-            "{label} took no job that waits for another ({error}), so `sayukiclus job status` or `go` will wrap each step up instead of a wrap-up job."
+            "{label} took no job that waits for another ({error}), so `sayukiclus status` or `go` will wrap each step up instead of a wrap-up job."
         ),
         _ => String::new(),
     });
@@ -563,7 +563,7 @@ pub fn report() -> Result<String> {
 }
 
 /// Whether the newest probe could submit a job from a compute node, when it got
-/// that far. `job check` warns with it when a job asks for automatic advance.
+/// that far. `check` warns with it when a job asks for automatic advance.
 pub fn node_can_submit() -> Option<bool> {
     let dir = latest_dir()?;
     let found = fs::read_to_string(dir.join("submit.where")).ok()?;
@@ -697,7 +697,7 @@ fn sayukiclus_finding(dir: &Path, report: &mut CheckReport) {
         Some(_) => report.lines.push((
             CheckStatus::Warn,
             format!(
-                "sayukiclus did not run on the compute node ({}); wrap-up jobs will fail there, and `sayukiclus job status` or `go` wraps each step up instead. Install it where compute nodes can run it",
+                "sayukiclus did not run on the compute node ({}); wrap-up jobs will fail there, and `sayukiclus status` or `go` wraps each step up instead. Install it where compute nodes can run it",
                 last_line(&output).unwrap_or("no output")
             ),
         )),
@@ -878,7 +878,7 @@ fn login_findings(record: &ProbeRecord, report: &mut CheckReport) {
         report.lines.push((
             CheckStatus::Warn,
             format!(
-                "job dependencies: {label} took no job that waits for another ({error}); `sayukiclus job status` or `go` wraps each step up instead of a wrap-up job"
+                "job dependencies: {label} took no job that waits for another ({error}); `sayukiclus status` or `go` wraps each step up instead of a wrap-up job"
             ),
         ));
     }
@@ -932,7 +932,7 @@ fn dependency_finding(dir: &Path, record: &ProbeRecord, report: &mut CheckReport
     let line = match (started, probe_end) {
         (Some(start), Some(end)) if start < end => (
             CheckStatus::Warn,
-            format!("job dependencies: job {id} started before the probe ended, so `afterany` is not kept here; `sayukiclus job status` or `go` wraps each step up instead"),
+            format!("job dependencies: job {id} started before the probe ended, so `afterany` is not kept here; `sayukiclus status` or `go` wraps each step up instead"),
         ),
         (Some(_), _) => (
             CheckStatus::Ok,
@@ -950,7 +950,7 @@ fn dependency_finding(dir: &Path, record: &ProbeRecord, report: &mut CheckReport
             Queue::Gone => (
                 CheckStatus::Warn,
                 format!(
-                    "job dependencies: job {id}, which waited for the probe, left the queue without running ({}); `sayukiclus job status` or `go` wraps a step up when its wrap-up job does not",
+                    "job dependencies: job {id}, which waited for the probe, left the queue without running ({}); `sayukiclus status` or `go` wraps a step up when its wrap-up job does not",
                     last_line(&read_trimmed(&dir.join(DEPENDENCY_OUTPUT))).unwrap_or("no output")
                 ),
             ),
@@ -965,7 +965,7 @@ fn submit_finding(dir: &Path, record: &ProbeRecord, report: &mut CheckReport) {
     if !where_file.exists() {
         return;
     }
-    let consequence = "advance = \"auto\" then waits for `sayukiclus job go` to start each next step; review mode needs nothing here";
+    let consequence = "advance = \"auto\" then waits for `sayukiclus go` to start each next step; review mode needs nothing here";
     let line = if read_trimmed(&where_file).is_empty() {
         (
             CheckStatus::Warn,

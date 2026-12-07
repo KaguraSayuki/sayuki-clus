@@ -43,12 +43,15 @@ through the interim `sayukiclus job` and `sayukiclus site` commands. M3 has
 landed batches with a wrap-up after each, locally or as a Slurm/PBS array and a
 wrap-up job, `retry`/`accept`/`drop`, pilots, opt-in automatic advance, scheduler
 mail, and `site init` with its compute-node probe; its exit, the standard route
-on dopamine and a Cu(I) model in review mode on real Slurm, has passed. `clap`
-arrives with the new command set in M4, which also retires the 0.4 project and
-stage files; until then the 0.4 config and command-line parsers stay, because
-replacing them earlier would change their error and help text. The rules and module layout below describe the
-current code and stay in force until the milestone that replaces each part
-lands. Update them as the code changes, not ahead of it.
+on dopamine and a Cu(I) model in review mode on real Slurm, has passed. M4 has
+landed `results/`, rebuilt from the state after every wrap-up and review, and
+the 1.0 command set on `clap`, which retired the 0.4 project and stage files and
+their commands. The 0.4 single-task commands (`run`, `sample`, `workflow`,
+`inspect`, `doctor`) and the scheduler entry points stay under the hidden
+`sayukiclus dev`, on their hand-written parsers and `sayuki.toml`; `isostat`,
+`gen`, and `thermo` keep their 0.4 options too. The rules and module layout below
+describe the current code and stay in force until the milestone that replaces
+each part lands. Update them as the code changes, not ahead of it.
 
 Three rules from the overhaul apply now, to 0.4 fixes as well as new code:
 
@@ -66,21 +69,17 @@ Three rules from the overhaul apply now, to 0.4 fixes as well as new code:
   only the lines a test needs, with paths, user names, and host names replaced
   by placeholders.
 
-The current user-facing UX direction is production-command first and
-config-first underneath: present project directories and TOML files as the
-durable task state, but teach users the short production commands first:
-`new`, `check`, `plan`, `go`, `submit`, `collect`, `status`, `failed`, `log`,
-`retry`, and `final`. `isostat` is also a first-class entry point, because
-cleaning an existing ensemble needs no project. Above those sits the numbered
-menu, `sayukiclus` alone at a terminal, for users who should not need to learn
-any of this. It is a front end only: every action calls a production command and
-every setting lands in the task files. Treat `project`, `stage`,
-`workflow`, `doctor`, `init`, `recipe`, and long CLI forms as lower-level
-building blocks for
-development, testing, debugging, wrappers, and custom automation. TOML field
-names are also part of the user interface; prefer readable user-facing aliases
-in new docs and generated templates while keeping older/internal keys
-compatible unless an explicit migration is planned.
+The user-facing UX is command first and file first underneath: a job directory
+with its `job.toml` and `.sayuki/state.json` is the durable state, and users learn
+the 1.0 commands of section 8.1: `new`, `go`, `status`, `results`, `retry`,
+`accept`, `drop`, `stop`, `check`, and `site`. `isostat`, `gen`, and `thermo` are
+tools that need no job. Their names, the exit codes (0 done, 1 could not, 2 the
+command line is wrong), and `job.toml` and `site.toml` keys are the 1.x contract
+(section 11). `dev` is hidden from the help and the user documentation and makes
+no compatibility promise. A 0.4 command name is answered before clap with the
+1.0 word for it (`app::retired`) and exits 1. The numbered menu over `job.toml`
+returns in M4 as a front end only: every action calls a command, and every setting
+lands in the job's or the site's files.
 
 ## Rust Module Layout
 
@@ -112,46 +111,43 @@ Paths below are relative to the crate that owns them: `core/` stands for
 - `engine/run/manifest.rs`: `status.json` and `manifest.json` read/write.
 - `engine/run/inspect.rs`: offline inspection of completed or failed run
   directories.
-- `engine/run/cleanup.rs`: safe cleanup/archive selection for generated
-  `frame_XXXXXX` work directories. Keep path safety checks, active-frame
-  protection, and the rule that cleanup must not rewrite `manifest.json` or
-  `status.json` here rather than in project/stage command code.
 - `engine/run/scheduler.rs`: Slurm/PBS/local scheduler planning. Keep scheduler
   script generation here, and keep backend chemistry out of generated shell
-  scripts. Array jobs should call `sayukiclus run-worker` for frame execution,
-  and a stage job for a whole stage such as CREST should call `sayukiclus go`.
+  scripts. Array jobs call `sayukiclus dev run-worker` for frame execution, and
+  pool jobs `sayukiclus dev run-pool`.
   ORCA requests Slurm task slots (`--ntasks`) because `%pal` runs through
   `mpirun`; thread-based backends keep `--cpus-per-task`.
 - `engine/run/scheduler_state.rs`: internal `scheduler.json` read/write for
-  prepared/submitted/collected scheduler stages. This is operational state for
-  status display, not a user-authored config format and not a replacement for
-  `manifest.json` or per-frame `status.json`.
-- `engine/run/scheduler_query.rs`: best-effort Slurm/PBS queue-state lookup for
-  status commands. Missing commands, purged jobs, non-zero scheduler tools, and
-  parse failures must become display states rather than hard command failures.
-  Keep `inspect` offline; it must not depend on this module.
+  prepared/submitted/collected `dev run` scheduler runs. This is operational
+  state, not a user-authored config format and not a replacement for
+  `manifest.json` or per-frame `status.json`. `inspect` stays offline and never
+  queries Slurm/PBS.
 - `engine/sample.rs`: standalone sampling command planning, subprocess execution,
   CREST conformer/rotamer collection, and ASE-MD sample collection. Keep
   engine-specific logic in `engine/sample/` modules.
 - `src/main.rs`: thin binary entrypoint for top-level dispatch, error printing,
   and process exit.
-- `src/cli/menu.rs` and `src/cli/menu/`: the guided menu. `next.rs` turns the
-  rows `status` prints into one recommended step, `settings.rs` maps a few
-  decisions onto the task files that hold them, `job_script.rs` reads site facts
-  from a user's Slurm/PBS script (`site init --from` uses it too, until M4 moves
-  it there), `profile.rs` keeps per-user answers, and
-  `ui.rs` owns all input, and `generate.rs` asks a few questions and calls
-  `generate`. Keep the menu free of execution logic, and keep its files the only
-  state: it must read everything back from the task files.
+- `src/cli/app.rs`: the 1.0 command set on `clap`, its help, and `retired`, the
+  one-sentence answers for 0.4 command names. It does no work. Tools and `dev`
+  commands take every word after their name as `PassThrough` and hand it to their
+  0.4 parsers, `--help` included, so their options and help text are unchanged.
+  The hidden `job` command keeps `job wrapup` for wrap-up jobs submitted by an
+  M2 or M3 binary.
+- `src/cli/commands/job.rs`, `site.rs`, and `dev.rs`: the job commands, `site`,
+  and `dev`. `job.rs` finds the job directories: a many-job command (`go`,
+  `status`) takes this directory when it is a job, else every subdirectory with a
+  `job.toml`, heads each report with its directory, and carries on past a job
+  that fails. A directory with `sayuki.project.toml` is named a 0.4 project.
+- `src/cli/job_script.rs`: reads the scheduler, resources, load lines, and mail
+  address from a user's Slurm/PBS script, for `site init --from`.
 - `core/text_file.rs` and `engine/text_file.rs`: decoding for files people edit
   (BOM, UTF-16, legacy code pages), and the read. Anything a person may have
   saved in Notepad is read through them.
 - `engine/config/edit.rs`: line-level edits that preserve comments, ordering, and
   legacy-encoded bytes in hand-edited files.
-- `src/cli/`: hand-written CLI parsing, help text, command execution wrappers,
-  writer commands, and project-doctor plumbing. Keep parser compatibility
-  comments close to the command modules; `clap` arrives with the new command
-  set of milestone M4, not piecemeal before it.
+- `src/cli/parse.rs`, `help.rs`, and the other `commands/` modules: the
+  hand-written parsers and help of `isostat`, `gen`, `thermo`, and the `dev`
+  commands. Keep parser compatibility comments close to the command modules.
 - `core/generate.rs`: public generator option/spec/result types and re-exports.
   Keep Molclus `gentor`/`genmer` parity work in `core/generate/` submodules,
   not in `run.rs`, `sample.rs`, or backend adapters.
@@ -378,94 +374,66 @@ or compatibility intent.
 
 ## Current Capabilities
 
-- `sayukiclus` at a terminal, or `sayukiclus menu`: the numbered guided menu. All
-  interface text is English, the same as every command's output. It creates a
-  project in a subfolder from a molecule file (route, charge and spin, solvent,
-  cluster settings), or from a multi-structure file, which starts at the Gaussian
-  stage: the CREST stage and its files are removed from that project. It can
-  generate such a file through `generate gentor` and `generate genmer`. It reads
-  cluster settings from a local `#SBATCH`/`#PBS` script, saves them in
-  `~/.sayukiclus/defaults.toml` (`SAYUKICLUS_HOME` overrides), then shows progress
-  and takes the next step. Settings also cover the Gaussian and ORCA method and
-  basis set and the sampling temperature and length; `refresh_descriptions` rebuilds
-  the `thermo combine` labels and stage summaries from the templates after each
-  change, so they cannot go stale. It writes a `module load` line only when the
-  program is not ready and a module system exists. Piped or captured, bare
-  `sayukiclus` still prints help.
-- `sayukiclus new`: short production entry point for project scaffolds. By
-  default it writes the full Gaussian/ORCA production project; `--quick` writes
-  the CREST/xTB prescreening project. It is a thin wrapper over `project init`
-  and should not grow a separate execution model.
-- `sayukiclus check`: short strict preflight. In a project directory it checks
-  `sayuki.project.toml`; in a single-task directory it checks `sayuki.toml`.
-  Project checks stay side-effect free but look stage programs and
-  `sbatch`/`qsub` up in PATH: a missing program fails unless `setup` or
-  `[scheduler].prelude` may provide it at run time, which only warns because
-  `module load` cannot be verified from a login shell. An `orca` that is the
-  GNOME screen reader fails the same way, from a read of the file, never a run.
-  Slurm stages are also compared with read-only `sinfo`: a missing partition or
-  a job larger than a node fails, and no `sinfo` only warns. A queued stage with
-  no memory or time limit warns, because its job script then has no such line. They also compare a
-  `.gjf`/`.inp` input's charge and spin with the stage settings. `go`, `submit`,
-  `collect`, and `final` name the earlier stage to run when an input is missing.
-- `sayukiclus plan`: short dry-run review. In project mode it previews a stage
-  via `stage dry-run`; in single-task mode it previews a TOML task via
-  `workflow --config ... --dry-run`.
-- `sayukiclus go`, `submit`, `collect`, `status`, `failed`, `log`, `retry`,
-  and `final`: short production aliases over `stage run`, `stage submit`,
-  `stage collect`, project/stage status, `stage failed`, `stage log`,
-  `stage retry --failed`, and the standard final free-energy cleanup chain.
-  Project `status` prints
-  `STAGE COMMAND SCHED JOB QUEUE FRAMES OUTPUT NEXT`; `--no-query` skips
-  Slurm/PBS queue commands and reads local SayukiClus state only. Pending frames
-  whose job has left the queue show as `never-started` with NEXT `retry`, plus the
-  last line of the job log. That reading needs the queue, so it is computed in
-  `status`/`failed`/`retry` and never written to frame records. `failed`
-  lists failed/cancelled/lost frames for retry planning, and `log <stage>
-  <frame>` reads one frame's `run.log` path/tail offline without querying the
-  scheduler. `failed`, `log`, `retry`, and `collect` state the reason read from
-  each log by `diagnose_log`. `retry --from-last-geometry` leaves `restart.xyz` in
-  the frame directory for the next preparation to start from once. `collect` warns
-  about imaginary frequencies in Gaussian/ORCA logs, ahead of the thermo stage,
-  and prints one `Frequencies:` line naming the frames read and each imaginary
-  count, also when there is none. The count comes from the frequency table, never
-  Gaussian's `Low frequencies ---` line, which agents misread as a count.
-- `sayukiclus submit <sample stage>`: submits the whole stage as one job whose
-  script runs `sayukiclus go <stage>`, recorded in the work directory's
-  `scheduler.json` with mode `stage`. Without `[scheduler]` it refuses rather
-  than run on the current machine. `status` shows such a stage as `wait` until
-  the output appears, or `inspect` once the queue says the job ended without one.
-  `collect` on such a stage sets `SampleOptions::collect_only`: it reads back the
-  sampler output the job wrote and reruns `isostat`, never starts the sampler,
-  and refuses while the job is still in the queue.
-- `sayukiclus collect <stage> --allow-failed`: continues to `isostat` with the
-  frames that worked. Plain `collect` still stops on the first failed frame.
-- `sayukiclus init`: writes starter config-first task files. `--template`
-  accepts `xtb`, `crest`, and `ase`; `-o/--output` selects the target path;
-  existing files are not overwritten unless `--force` is passed; `--print`
-  writes the template to stdout without creating a file.
-- `sayukiclus recipe`: lists and writes named stage recipes. `recipe list`
-  shows available recipes. `recipe write xtb-preopt` writes an xTB
-  preoptimization task file, `recipe write gxtb-refine` writes a preliminary
-  gas-phase g-xTB refinement/reranking task file, and `recipe write
-  crest-sample` writes a CREST sampling task file. `recipe write orca-opt`
-  writes an ORCA DFT optimization
-  task file that reads `outputs/cluster.xtb.xyz`, `recipe write orca-sp`
-  writes a high-level ORCA single-point task file, and `recipe write orca-freq`
-  writes an ORCA frequency-check task file; both ORCA follow-up recipes read
-  `outputs/cluster.orca.xyz`. `recipe write gaussian-optfreq` writes the
-  standard-route Gaussian `Opt Freq` stage, `recipe write orca-final-sp` writes
-  ORCA high-level single points on Gaussian opt/freq geometries, and
-  `recipe write standard-free-energy` writes final `isostat` cleanup after
-  `thermo gaussian` plus `thermo combine`. `recipe write final-free-energy`
-  writes a `source = "thermo"` task file that reads ORCA frequency logs, writes
-  `G=` labels into `outputs/isomers.free-energy.xyz`, and then runs final
-  CREGEN-like cleanup. All recipes use staged output paths under `outputs/`.
-  Recipe writes follow the same no-overwrite-by-default, `--force`, and
-  `--print` behavior as `init`.
-- `sayukiclus script write`: writes Linux/POSIX shell wrappers around
-  `workflow --config`. Windows batch/PowerShell wrapper generation is not in
-  scope while the packaged production target is Linux servers.
+- `sayukiclus` alone prints the help until the M4 menu returns. Every command's
+  output is English.
+- `sayukiclus new <file>...`: one job directory per structure file, named after
+  it (`-o` for one file), with a copy of the structure and a `job.toml` for the
+  standard route (CREST, Gaussian opt+freq, ORCA single point) or, with
+  `--quick`, CREST alone. Charge and multiplicity are written only when the file
+  does not carry them. With no file it lists the structure files here, and names a
+  file it could not read.
+- `sayukiclus check`: prints the site, molecule, each step's method and keep
+  rule, a PATH check of each program (an `orca` that is the GNOME screen reader
+  fails, from a read of the file), and the scheduler. It warns when
+  `advance = "auto"` and the last probe found that compute nodes cannot submit.
+- `sayukiclus go [jobs...]` runs those checks for the next step, runs its
+  calculations as `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time,
+  records each structure's state, selects with the step's keep rule, and after
+  the last step adds up `[final] energy` and applies the final keep. Each step
+  runs as batches recorded in `.sayuki/state.json` before any calculation starts;
+  an interrupted `go` reruns only calculations without an `exit_code`. `pilot = N`
+  runs the N lowest structures first and stops. `advance = "review"`, the
+  default, stops after every step; `advance = "auto"` retries unconverged
+  structures once from their last geometry and goes on while at most `max_held`
+  (0.1) of a step's structures are held. Under `[scheduler] kind = "slurm"` or
+  `"pbs"`, `go` submits each batch as an array job, whose task N runs the N-th
+  `run.sh`, and a one-core wrap-up job with `afterany` that runs `dev wrapup`;
+  when the scheduler refuses the dependency, `status` or `go` wraps up once the
+  calculations end. A calculation the scheduler stopped (time limit, `scancel`,
+  node failure) has a log but no `exit_code` and is failed, whatever its partial
+  log shows, so `auto` never reruns it by itself. Files go to
+  `.sayuki/jobs/<step>-<n>/`. `notify` asks for scheduler mail on the wrap-up job,
+  which `scontrol update` renames with the step's summary.
+- `results/`: rebuilt from the state after every wrap-up and every `retry`,
+  `accept`, or `drop`: `summary.csv` (UTF-8 with a BOM, with `frame` and a 0-based
+  `vmd_frame`), `ensemble.xyz` with `id=` and `E=` or `G=` comments,
+  `structures/NN_cXXX_dG0.00.gjf` and `.xyz` (`[results] structures`),
+  `steps/N-name.xyz`, `held/` with each held calculation's log and optimization
+  path, `logs/` for the five lowest, and `methods.txt`. `sayukiclus results`
+  rebuilds it by hand. Every multi-frame file is checked for the job's atom order.
+- `sayukiclus status [jobs...]` prints each step, the held structures with their
+  reasons, decisions made by hand, the queue, and the final ensemble, and wraps up
+  a batch whose wrap-up job is gone. `go` and `status` with no argument take this
+  directory when it is a job, else every subdirectory with a `job.toml`.
+- `sayukiclus retry`, `accept --reason`, and `drop` act on held structures of the
+  latest step: unconverged and failed structures can only be retried or dropped,
+  and an earlier attempt stays as `<id>.attemptN`; `retry --prepare` writes the
+  retry's inputs and stops until the next `go`.
+- `sayukiclus stop` cancels a running step's wrap-up job, then its array
+  (`scancel`/`qdel`; a job already gone counts as cancelled). `status` wraps the
+  step up once both have left the queue, and stopped calculations are failed.
+  A step running on this machine stops with Ctrl-C.
+- `sayukiclus site`: `site show` prints the combined settings, `site export`
+  writes them with templates inline, and `site import` copies such a file into
+  `~/.sayukiclus/` (`SAYUKICLUS_HOME`). `site init --from job.sh` writes the
+  scheduler, resources, load lines, and mail address of a job script into the
+  user's `site.toml`, key by key into an existing one, and `site init` then
+  submits a probe job that loads each program, runs one cheap single point
+  (Gaussian HF/3-21G, ORCA HF-3c, xTB GFN2; CREST `--version`) on dopamine or
+  `--molecule` with the site's cores and memory, names a closed directory with its
+  `chmod` fix, and checks sayukiclus on the node, job dependencies, mail, and
+  submission from compute nodes. `site probe` reads the findings from
+  `~/.sayukiclus/probe/<n>/`; without a scheduler the probe runs here at once.
 - `sayukiclus isostat`: reads multi-frame `isomers.xyz`, clusters structures
   using energy plus element-resolved sorted distance fingerprints, computes
   Boltzmann weights with mirror degeneracy, and writes `cluster.xyz`. Frames are
@@ -534,19 +502,19 @@ or compatibility intent.
   computes Boltzmann weights, an ensemble-average energy, and a
   minimum-referenced conformational free-energy summary from `G` or another
   selected energy key. This is not full Shermo parity.
-- `sayukiclus run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
+- `sayukiclus dev run`: splits `traj.xyz` into `.sayukiclus/run-*/frame_XXXXXX/`,
   runs a generic shell command per frame, extracts optional energies from
   `run.log`, and writes `isomers.xyz` with `source_frame=` provenance when an
   energy is collected. It supports `--jobs` parallel frame execution,
   `--resume` reuse of completed frame directories, and command placeholders for
   `{charge}`, `{multiplicity}`, and `{uhf}`.
-- `sayukiclus workflow`: runs a source stage and then `isostat` as one
+- `sayukiclus dev workflow`: runs a source stage and then `isostat` as one
   command. `--source run` is the default `traj.xyz -> isomers.xyz ->
   cluster.xyz` loop, `--source sample` runs CREST-style sampling into
   `sampled.xyz`, `--source thermo` computes RRHO/qRRHO labels before final
   sorting, and `--source isostat` performs pure config-first post-processing
   on an existing multi-frame XYZ.
-- `sayukiclus sample`: runs an external sampling command in
+- `sayukiclus dev sample`: runs an external sampling command in
   `.sayukiclus/sample-*/`, copies the input to `input.xyz`, and collects
   CREST `crest_conformers.xyz`, `crest_rotamers.xyz`, or ASE-MD
   `ase_sampled.xyz` into `sampled.xyz`.
@@ -559,7 +527,7 @@ or compatibility intent.
   `--crest-runtype` values `v3`, `v4`, `nci`, `entropy`, `screen`, and `mdopt`.
   It also supports `--engine ase-md`, `[ase_sample]`, and
   `SAYUKICLUS_INPUT` / `SAYUKICLUS_OUTPUT` style script metadata.
-- `sayukiclus generate gentor`: first standalone Molclus `gentor`-like
+- `sayukiclus gen torsion` (`generate gentor`): first standalone Molclus `gentor`-like
   generator prototype. It reads one input XYZ frame, requires explicit
   1-based `--torsion A-B-C-D` entries unless `--auto-torsions` is set, supports
   fixed `--seed`, `--angle-step`, `--count`, collision filtering via
@@ -596,7 +564,7 @@ or compatibility intent.
   or acceptance rules. Complex metal
   coordination, complete SMARTS- or RDKit-level aromatic perception, and other
   rotor edge cases are future/optional rather than current release blockers.
-- `sayukiclus generate genmer`: first standalone Molclus `genmer`-like
+- `sayukiclus gen assemble` (`generate genmer`): first standalone Molclus `genmer`-like
   fragment assembler. It reads one or more single-frame fragment XYZ files,
   accepts `--copies` for each fragment, places rigid fragment copies with
   deterministic random rotations/translations inside a cubic `--box-size`,
@@ -684,66 +652,10 @@ or compatibility intent.
   `--pair-centroid-window I-J:A-B` add first discrete multi-region pair
   windows. Stronger symmetry-aware deduplication and assembly controls remain
   deferred.
-- `sayukiclus job` and `sayukiclus site`: the interim entry points of the 1.0
-  job model until M4 moves them to the top level; their text is not a stable
-  interface. `job new <file>` writes a job directory with a copy of the structure
-  and a `job.toml` for the quick or standard route; charge and multiplicity are
-  written only when the file does not carry them. `job check` prints the site,
-  molecule, each step's method and keep rule, and a PATH check of each program.
-  `job go` runs those checks for the next step, runs its calculations as
-  `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time, records each
-  structure's state, selects with the step's keep rule, and after the last step
-  adds up `[final] energy`, applies the final keep, and writes
-  `results/ensemble.xyz` with `id=` and `E=` or `G=` comments. After every
-  wrap-up and every `retry`, `accept`, or `drop`, `results/` is rebuilt from the
-  state: `summary.csv` (UTF-8 with a BOM, with `frame` and a 0-based `vmd_frame`),
-  `ensemble.xyz`, `structures/NN_cXXX_dG0.00.gjf` and `.xyz` (`[results]
-  structures`), `steps/N-name.xyz`, `held/` with each held calculation's log and
-  optimization path, `logs/` for the five lowest, and `methods.txt`; `job results`
-  rebuilds it by hand. Every multi-frame file is checked for the job's atom order.
-  Each step runs as
-  batches recorded in `.sayuki/state.json` before any calculation starts; an
-  interrupted `go` reruns only calculations without an `exit_code`. `pilot = N`
-  runs the N lowest structures first and stops. `advance = "review"`, the
-  default, stops after every step; `advance = "auto"` retries unconverged
-  structures once from their last geometry and goes on while at most `max_held`
-  (0.1) of a step's structures are held. Under `[scheduler] kind = "slurm"` or
-  `"pbs"`, `go` submits each batch as an array job, whose task N runs the N-th
-  `run.sh`, and a one-core wrap-up job with `afterany` that runs `job wrapup`;
-  when the scheduler refuses the dependency, `status` or `go` wraps up once the
-  calculations end. A calculation the scheduler stopped (time limit, `scancel`,
-  node failure) has a log but no `exit_code` and is failed, whatever its partial
-  log shows, so `auto` never reruns it by itself. Files go to
-  `.sayuki/jobs/<step>-<n>/`. `notify` asks for
-  scheduler mail on the wrap-up job, which `scontrol update` renames with the
-  step's summary. `job retry`, `job accept --reason`, and `job drop` act on held
-  structures of the latest step: unconverged and failed structures can only be
-  retried or dropped, and an earlier attempt stays as `<id>.attemptN`; `retry
-  --prepare` writes the retry's inputs and stops until the next `go`. `job
-  status` prints each step, the held structures with their reasons, decisions made
-  by hand, the queue, and the final ensemble, and wraps up a batch whose wrap-up
-  job is gone. `site show` prints the combined settings, `site export` writes them
-  with templates inline, and `site import` copies such a file into
-  `~/.sayukiclus/` (`SAYUKICLUS_HOME`). `site init --from job.sh` writes the
-  scheduler, resources, load lines, and mail address of a job script into the
-  user's `site.toml`, key by key into an existing one, and `site init` then
-  submits a probe job that loads each program, runs one cheap single point
-  (Gaussian HF/3-21G, ORCA HF-3c, xTB GFN2; CREST `--version`) on dopamine or
-  `--molecule` with the site's cores and memory, names a closed directory with its
-  `chmod` fix, and checks sayukiclus on the node, job dependencies, mail, and
-  submission from compute nodes. `site probe` reads the findings from
-  `~/.sayukiclus/probe/<n>/`; without a scheduler the probe runs here at once.
-  `job check` warns when `advance = "auto"` and the last probe found that compute
-  nodes cannot submit.
-- `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
+- `sayukiclus dev inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files. It intentionally stays offline and does not
   query Slurm/PBS, even when `scheduler.json` exists beside the manifest.
-- `sayukiclus clean <stage>` and `sayukiclus archive <stage>`: production
-  recovery helpers for workflow run stages. They preview by default, require
-  `--force` before changing the filesystem, default to failed/cancelled/lost
-  frame directories, protect pending/running frames unless `--include-active`
-  is explicit, and do not rewrite run manifests or frame status records.
-- `sayukiclus doctor`: checks platform, config loading, input planning, xTB
+- `sayukiclus dev doctor`: checks platform, config loading, input planning, xTB
   availability/version, selected g-xTB `--gxtb` capability, ORCA
   availability/version, Gaussian
   availability/version, MOPAC availability/version, Open Babel
@@ -872,20 +784,20 @@ Use the explicit Cargo path if the shell PATH has not been updated:
 /Users/hikarisakurai/.cargo/bin/cargo run -- isostat -i examples/isomers.xyz -o /tmp/sayuki-cluster-filtered.xyz --energy-window 1.0 --rmsd-thresh 0.25 --rot-thresh 0.01 --boltzmann-thresh 0.01 --topology-check filter
 /Users/hikarisakurai/.cargo/bin/cargo run -- isostat -i examples/isomers.xyz -o /tmp/sayuki-subrmsd-cluster.xyz --rmsd-thresh 0.25 --subrmsd-atoms 1-2
 /Users/hikarisakurai/.cargo/bin/cargo run -- isostat -i examples/isomers.xyz -o /tmp/sayuki-pca-cluster.xyz --pca --pccap 1 --report /tmp/sayuki-pca-report.txt
-/Users/hikarisakurai/.cargo/bin/cargo run -- workflow -i examples/traj.xyz --command "cp input.xyz result.xyz && echo E=-1.0" --result-xyz result.xyz --energy-regex 'E=([-+0-9.]+)' -o /tmp/sayuki-workflow-cluster.xyz --isomers-output /tmp/sayuki-workflow-isomers.xyz --workdir /tmp/sayuki-workflow-work
-/Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo GEOMETRY OPTIMIZATION CONVERGED && echo TOTAL ENERGY -1.0'" --xtb-gfn 2 --xtb-opt-level tight --xtb-solvent water --xtb-solvent-model alpb --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
-/Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend orca --orca-bin "sh -c 'cp input.xyz orca.xyz && echo THE OPTIMIZATION HAS CONVERGED && echo FINAL SINGLE POINT ENERGY -1.0 && echo ORCA TERMINATED NORMALLY'" --orca-keywords "B97-3c Opt XYZFILE" --workdir /tmp/sayuki-orca-smoke --output /tmp/sayuki-orca-isomers.xyz
-/Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend gaussian --gaussian-bin "sh -c 'cat >/dev/null; echo E2 = -0.1D+00 EUMP2 = -1.0D+00; echo Normal termination of Gaussian'" --gaussian-route "MP2/6-31G(d)" --workdir /tmp/sayuki-gaussian-smoke --output /tmp/sayuki-gaussian-isomers.xyz
-/Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend mopac --mopac-bin "sh -c 'printf \"FINAL HEAT OF FORMATION = -10.0 KCAL = -41.84 KJ\n\" > mopac.out && cp input.xyz mopac.xyz' sh" --workdir /tmp/sayuki-mopac-smoke --output /tmp/sayuki-mopac-isomers.xyz
-/Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend ase --ase-python sh --ase-script examples/fake_ase_bridge.sh --workdir /tmp/sayuki-ase-smoke --output /tmp/sayuki-ase-isomers.xyz
-/Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/traj.xyz -o /tmp/sayuki-ase-sampled.xyz --engine ase-md --ase-python sh --ase-script examples/fake_ase_sampler.sh --workdir /tmp/sayuki-ase-sample-work
-/Users/hikarisakurai/.cargo/bin/cargo run -- run -i examples/traj.xyz --backend openbabel --obabel-bin "sh -c 'cp input.xyz obabel.xyz && echo 1 molecule converted' sh" --obabel-gen3d --obabel-minimize --obabel-ff UFF --workdir /tmp/sayuki-obabel-smoke --output /tmp/sayuki-obabel-isomers.xyz
-/Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/traj.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --crest-runtype v3 --dry-run
-/Users/hikarisakurai/.cargo/bin/cargo run -- sample -i examples/isomers.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-both-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && cp input.xyz crest_rotamers.xyz'" --collect both
-/Users/hikarisakurai/.cargo/bin/cargo run -- workflow --source sample -i examples/traj.xyz --sample-output /tmp/sayuki-workflow-sampled.xyz -o /tmp/sayuki-workflow-sample-cluster.xyz --workdir /tmp/sayuki-workflow-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --dry-run
-/Users/hikarisakurai/.cargo/bin/cargo run -- inspect /tmp/sayuki-xtb-smoke
-/Users/hikarisakurai/.cargo/bin/cargo run -- workflow --config examples/sayuki.toml --dry-run
-/Users/hikarisakurai/.cargo/bin/cargo run -- doctor --config examples/sayuki.toml --crest
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev workflow -i examples/traj.xyz --command "cp input.xyz result.xyz && echo E=-1.0" --result-xyz result.xyz --energy-regex 'E=([-+0-9.]+)' -o /tmp/sayuki-workflow-cluster.xyz --isomers-output /tmp/sayuki-workflow-isomers.xyz --workdir /tmp/sayuki-workflow-work
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev run -i examples/traj.xyz --backend xtb --xtb-bin "sh -c 'cp input.xyz xtbopt.xyz && echo GEOMETRY OPTIMIZATION CONVERGED && echo TOTAL ENERGY -1.0'" --xtb-gfn 2 --xtb-opt-level tight --xtb-solvent water --xtb-solvent-model alpb --workdir /tmp/sayuki-xtb-smoke --output /tmp/sayuki-xtb-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev run -i examples/traj.xyz --backend orca --orca-bin "sh -c 'cp input.xyz orca.xyz && echo THE OPTIMIZATION HAS CONVERGED && echo FINAL SINGLE POINT ENERGY -1.0 && echo ORCA TERMINATED NORMALLY'" --orca-keywords "B97-3c Opt XYZFILE" --workdir /tmp/sayuki-orca-smoke --output /tmp/sayuki-orca-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev run -i examples/traj.xyz --backend gaussian --gaussian-bin "sh -c 'cat >/dev/null; echo E2 = -0.1D+00 EUMP2 = -1.0D+00; echo Normal termination of Gaussian'" --gaussian-route "MP2/6-31G(d)" --workdir /tmp/sayuki-gaussian-smoke --output /tmp/sayuki-gaussian-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev run -i examples/traj.xyz --backend mopac --mopac-bin "sh -c 'printf \"FINAL HEAT OF FORMATION = -10.0 KCAL = -41.84 KJ\n\" > mopac.out && cp input.xyz mopac.xyz' sh" --workdir /tmp/sayuki-mopac-smoke --output /tmp/sayuki-mopac-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev run -i examples/traj.xyz --backend ase --ase-python sh --ase-script examples/fake_ase_bridge.sh --workdir /tmp/sayuki-ase-smoke --output /tmp/sayuki-ase-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev sample -i examples/traj.xyz -o /tmp/sayuki-ase-sampled.xyz --engine ase-md --ase-python sh --ase-script examples/fake_ase_sampler.sh --workdir /tmp/sayuki-ase-sample-work
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev run -i examples/traj.xyz --backend openbabel --obabel-bin "sh -c 'cp input.xyz obabel.xyz && echo 1 molecule converted' sh" --obabel-gen3d --obabel-minimize --obabel-ff UFF --workdir /tmp/sayuki-obabel-smoke --output /tmp/sayuki-obabel-isomers.xyz
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev sample -i examples/traj.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --crest-runtype v3 --dry-run
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev sample -i examples/isomers.xyz -o /tmp/sayuki-sampled.xyz --workdir /tmp/sayuki-sample-both-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && cp input.xyz crest_rotamers.xyz'" --collect both
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev workflow --source sample -i examples/traj.xyz --sample-output /tmp/sayuki-workflow-sampled.xyz -o /tmp/sayuki-workflow-sample-cluster.xyz --workdir /tmp/sayuki-workflow-sample-work --crest-bin "sh -c 'cp input.xyz crest_conformers.xyz && echo crest fake'" --dry-run
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev inspect /tmp/sayuki-xtb-smoke
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev workflow --config examples/sayuki.toml --dry-run
+/Users/hikarisakurai/.cargo/bin/cargo run -- dev doctor --config examples/sayuki.toml --crest
 scripts/package-release.sh
 SAYUKICLUS_BIN=target/release/sayukiclus scripts/smoke-release.sh
 ```
@@ -965,27 +877,26 @@ checks, such as a generator refusing to overwrite its input, live in the engine.
 Integration tests in the root `tests/` run the `sayukiclus` binary and are split
 by CLI surface:
 
-- `tests/cli_init.rs`: version and `init` behavior.
-- `tests/cli_menu.rs`: the guided menu, driven through stdin with a fake scheduler.
-- `tests/cli_text_files.rs`: reading files saved by Notepad.
-- `tests/cli_project.rs`: `project init` templates.
-- `tests/cli_stage.rs`: project stage list/dry-run/run/retry/submit/collect.
-- `tests/cli_doctor.rs`: project and backend doctor checks.
-- `tests/cli_recipe.rs`: recipe listing/writing and recipe dry-runs.
-- `tests/cli_script.rs`: script wrapper generation.
+- `tests/cli_help.rs`: the version, the top-level help, the answers for retired
+  0.4 commands and their exit codes, and the compact and full help of the tools
+  and `dev` commands.
+- `tests/cli_text_files.rs`: reading files saved by Notepad, through `new`.
+- `tests/cli_doctor.rs`: `dev doctor` backend checks.
 - `tests/cli_isostat.rs`: `isostat` sorting/report behavior.
-- `tests/cli_generate_gentor.rs`: `generate gentor` behavior.
-- `tests/cli_generate_genmer.rs`: `generate genmer` behavior.
-- `tests/cli_run.rs`: `run` and runner backend presets.
-- `tests/cli_sample.rs`: CREST-style `sample` behavior.
+- `tests/cli_generate_gentor.rs`: `gen torsion` behavior.
+- `tests/cli_generate_genmer.rs`: `gen assemble` behavior.
+- `tests/cli_run.rs`: `dev run` and runner backend presets.
+- `tests/cli_sample.rs`: CREST-style `dev sample` behavior.
 - `tests/cli_sample_ase.rs`: ASE-MD sampling bridge behavior.
-- `tests/cli_workflow.rs`: `workflow` source pipelines.
+- `tests/cli_thermo.rs`: `thermo` parsing, combination, import, and ensembles.
+- `tests/cli_workflow.rs`: `dev workflow` source pipelines.
 - `tests/cli_job.rs`: the job model end to end. Each test writes a `site.toml`
   under its own `SAYUKICLUS_HOME` that points at fake programs printing real-log
   markers, chosen by the structure ID in the work directory's name. `FakeSlurm`
   plays the scheduler: `sbatch` queues scripts into a directory, `squeue` reads
-  their states, and `run` executes a job's script, an array once per task, so
-  running jobs in ID order keeps every `afterany`. Marker files make it refuse
+  their states, `scancel` marks a job done, and `run` executes a job's script, an
+  array once per task, so running jobs in ID order keeps every `afterany`. Marker
+  files make it refuse
   dependencies or submission from inside a job. The probe tests check the closed-
   directory message only when not running as root, because root enters every
   directory.

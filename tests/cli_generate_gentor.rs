@@ -146,7 +146,7 @@ fn cli_generate_gentor_reads_rdkit_style_torsion_file() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .args([
-            "seed",
+            "gen",
             "torsion",
             "-i",
             "input.xyz",
@@ -198,7 +198,7 @@ fn cli_generate_gentor_loads_torsion_file_from_config() {
 
     let output = Command::new(bin())
         .current_dir(&dir)
-        .args(["seed", "torsion", "--config", "gentor.toml"])
+        .args(["gen", "torsion", "--config", "gentor.toml"])
         .output()
         .unwrap();
     assert!(output.status.success());
@@ -225,7 +225,7 @@ fn cli_generate_gentor_accepts_seed_torsion_alias() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .args([
-            "seed",
+            "gen",
             "torsion",
             "-i",
             "input.xyz",
@@ -369,7 +369,7 @@ fn cli_generate_gentor_rdkit_like_rotor_mode_skips_terminal_heavy_degree() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .args([
-            "seed",
+            "gen",
             "torsion",
             "-i",
             "input.xyz",
@@ -398,7 +398,7 @@ fn cli_generate_gentor_rdkit_like_rotor_mode_skips_terminal_heavy_degree() {
     let simple = Command::new(bin())
         .current_dir(&dir)
         .args([
-            "seed",
+            "gen",
             "torsion",
             "-i",
             "input.xyz",
@@ -431,7 +431,7 @@ fn cli_generate_gentor_rdkit_strict_rotor_mode_skips_rdkit_style_caps() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .args([
-            "seed",
+            "gen",
             "torsion",
             "-i",
             "input.xyz",
@@ -461,7 +461,7 @@ fn cli_generate_gentor_rdkit_strict_rotor_mode_skips_rdkit_style_caps() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .args([
-            "seed",
+            "gen",
             "torsion",
             "-i",
             "input.xyz",

@@ -16,7 +16,7 @@
 //! ```
 //!
 //! The folder is generated from `.sayuki/state.json` and nothing else, so it can be
-//! rebuilt at any time (`sayukiclus job results`). It is rebuilt after every
+//! rebuilt at any time (`sayukiclus results`). It is rebuilt after every
 //! wrap-up and every `retry`, `accept`, or `drop`, which lets a person download a
 //! job halfway through. It is built in `.sayuki/results.new` and swapped in whole,
 //! so a reader never sees half of it and a file from an earlier selection never
@@ -93,7 +93,7 @@ pub fn write_results(job: &Job, state: &JobState) -> Result<Vec<String>> {
         .collect())
 }
 
-/// `job results`: rebuilds `results/` by hand, for a folder a failed export left
+/// `results`: rebuilds `results/` by hand, for a folder a failed export left
 /// stale or one a person emptied. It takes the job lock like every command that
 /// writes, so it never races a wrap-up.
 pub fn rebuild(job: &Job) -> Result<String> {
@@ -105,7 +105,7 @@ pub fn rebuild(job: &Job) -> Result<String> {
     } else if state.steps.iter().any(|step| !step.kept.is_empty()) {
         "the route so far; the final ensemble follows the last step"
     } else {
-        "nothing yet; run `sayukiclus job go`"
+        "nothing yet; run `sayukiclus go`"
     };
     Ok(format!(
         "Rebuilt {RESULTS_DIR}/ from {what} ({} file{}).",

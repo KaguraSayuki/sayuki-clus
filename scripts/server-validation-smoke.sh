@@ -106,19 +106,19 @@ jobs = 1
 [isostat]
 mode = "cregen"
 EOF
-"$bin" workflow --config sayuki.toml --dry-run >/dev/null
-"$bin" workflow --config sayuki.toml -q
+"$bin" dev workflow --config sayuki.toml --dry-run >/dev/null
+"$bin" dev workflow --config sayuki.toml -q
 assert_file isomers.xyz
 assert_file cluster.xyz
 assert_file workflow-report.txt
-"$bin" inspect .sayukiclus/config-run >/dev/null
+"$bin" dev inspect .sayukiclus/config-run >/dev/null
 
 say "failed-frame recovery"
 case_dir="$root/recovery"
 mkdir -p "$case_dir"
 cd "$case_dir"
 write_traj traj.xyz
-"$bin" run \
+"$bin" dev run \
   -i traj.xyz \
   -o recovery-isomers.xyz \
   --workdir .sayukiclus/recovery \
@@ -128,7 +128,7 @@ write_traj traj.xyz
   --first 1 \
   -q
 assert_file recovery-isomers.xyz
-if "$bin" run \
+if "$bin" dev run \
   -i traj.xyz \
   -o recovery-isomers.xyz \
   --workdir .sayukiclus/recovery \
@@ -143,9 +143,9 @@ then
   echo "expected frame 2 failure did not occur" >&2
   exit 1
 fi
-"$bin" inspect .sayukiclus/recovery --failed >failed.txt
+"$bin" dev inspect .sayukiclus/recovery --failed >failed.txt
 grep -q "failed" failed.txt
-"$bin" run \
+"$bin" dev run \
   -i traj.xyz \
   -o recovery-isomers.xyz \
   --workdir .sayukiclus/recovery \
@@ -174,7 +174,7 @@ for scheduler in slurm pbs; do
       submit_script="submit.pbs"
       ;;
   esac
-  "$bin" run \
+  "$bin" dev run \
     -i traj.xyz \
     -o scheduler-isomers.xyz \
     --workdir ".sayukiclus/$scheduler" \
@@ -192,13 +192,13 @@ for scheduler in slurm pbs; do
       continue
     fi
     worker_count=$((worker_count + 1))
-    "$bin" run-worker --frame-dir "$frame_dir" >/dev/null
+    "$bin" dev run-worker --frame-dir "$frame_dir" >/dev/null
   done
   if [ "$worker_count" -eq 0 ]; then
     echo "no scheduler frame directories were prepared for $scheduler" >&2
     exit 1
   fi
-  "$bin" run \
+  "$bin" dev run \
     -i traj.xyz \
     -o scheduler-isomers.xyz \
     --workdir ".sayukiclus/$scheduler" \

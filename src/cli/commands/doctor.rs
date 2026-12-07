@@ -1,15 +1,12 @@
 use crate::cli::commands::workflow::parse_workflow_args;
 use crate::cli::help::print_doctor_help;
-use crate::cli::input_resolver::resolve_project_initial_input;
 use crate::cli::parse::{config_path_arg, parse_value, WorkflowSource};
-use crate::cli::project_doctor::project_doctor_checks;
 use sayuki_core::Result;
 use sayuki_engine::doctor::{doctor_table, run_doctor, strict_result, DoctorOptions};
 use std::io::{self, Write};
-use std::path::PathBuf;
 
 // Doctor parsing is intentionally close to the doctor command wrapper because
-// it has one unusual behavior: unless `--no-plan` or project-only mode is used,
+// it has one unusual behavior: unless `--no-plan` is used,
 // it reuses workflow parsing to build a dry-run plan for backend/sample checks.
 // Keeping that compatibility hook here keeps `main.rs` as a pure dispatcher.
 pub(crate) fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
@@ -39,18 +36,6 @@ pub(crate) fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
             "--probe-executables" => options.probe_executables = true,
             "--strict" => options.strict = true,
             "--no-plan" => no_plan = true,
-            "--project" => {
-                let next_is_value = args
-                    .get(index + 1)
-                    .map(|value| !value.starts_with('-'))
-                    .unwrap_or(false);
-                if next_is_value {
-                    index += 1;
-                    options.project_path = Some(PathBuf::from(args[index].clone()));
-                } else {
-                    options.project_path = Some(PathBuf::from("sayuki.project.toml"));
-                }
-            }
             "--config" => {
                 passthrough.push(args[index].clone());
                 passthrough.push(parse_value(args, &mut index, "--config")?);
@@ -59,8 +44,7 @@ pub(crate) fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
         }
         index += 1;
     }
-    let project_only = options.project_path.is_some() && options.config_path.is_none();
-    if !(no_plan || project_only)
+    if !no_plan
         && options
             .config_path
             .as_ref()
@@ -86,22 +70,11 @@ pub(crate) fn parse_doctor_args(args: &[String]) -> Result<DoctorOptions> {
     Ok(options)
 }
 
-// The command wrapper combines the generic environment/config doctor report
-// with optional project-stage consistency checks. Project-specific validation
-// lives in `cli::project_doctor`; this wrapper should stay thin and preserve
-// `--strict` behavior.
+// The command wrapper prints the environment and config report; `--strict` turns
+// a failed check into a failed command.
 pub(crate) fn cmd_doctor(args: &[String]) -> Result<()> {
     let options = parse_doctor_args(args)?;
-    if let Some(project_path) = &options.project_path {
-        resolve_project_initial_input(project_path)?;
-    }
-    let mut report = run_doctor(&options);
-    if let Some(project_path) = &options.project_path {
-        report.checks.extend(project_doctor_checks(
-            project_path,
-            options.probe_executables,
-        ));
-    }
+    let report = run_doctor(&options);
     print!("{}", doctor_table(&report));
     io::stdout().flush()?;
     if options.strict {

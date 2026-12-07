@@ -80,50 +80,47 @@ fn xyz_with_a_byte_order_mark_is_read() {
     assert!(output.status.success(), "{:?}", output);
 }
 
+// `new` with no files lists the structure files here, read the way Notepad saved
+// them, and makes a job from one whose title is in GBK.
 #[test]
-fn a_gjf_with_a_gbk_title_is_found_by_a_project() {
+fn a_gjf_with_a_gbk_title_is_listed_and_made_into_a_job() {
     let dir = temp_dir("gbk-gjf");
-    let init = Command::new(bin())
-        .current_dir(&dir)
-        .args(["new", "job"])
-        .output()
-        .unwrap();
-    assert!(init.status.success());
     let mut gjf = b"# opt\r\n\r\n".to_vec();
     gjf.extend([0xD6, 0xD0]);
     gjf.extend(crlf("\n\n0 1\nO 0 0 0\nH 0 0 0.96\nH 0.93 0 -0.24\n\n"));
-    fs::write(dir.join("job/water.gjf"), gjf).unwrap();
+    fs::write(dir.join("water.gjf"), gjf).unwrap();
 
-    let output = Command::new(bin())
-        .current_dir(dir.join("job"))
-        .arg("check")
+    let listed = Command::new(bin())
+        .current_dir(&dir)
+        .arg("new")
         .output()
         .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("candidate coordinate input"), "{stderr}");
-    assert!(stderr.contains("water.gjf"), "{stderr}");
+    let stdout = String::from_utf8_lossy(&listed.stdout);
+    assert!(listed.status.success(), "{listed:?}");
+    assert!(
+        stdout.contains("water.gjf  3 atoms, charge 0, multiplicity 1"),
+        "{stdout}"
+    );
+
+    let made = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "water.gjf"])
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    assert!(dir.join("water/job.toml").exists());
 }
 
 #[test]
 fn a_coordinate_file_that_cannot_be_read_is_named_instead_of_ignored() {
     let dir = temp_dir("unreadable-gjf");
-    let init = Command::new(bin())
-        .current_dir(&dir)
-        .args(["new", "job"])
-        .output()
-        .unwrap();
-    assert!(init.status.success());
-    fs::write(dir.join("job/water.gjf"), "# opt\n\nno coordinates\n").unwrap();
+    fs::write(dir.join("water.gjf"), "# opt\n\nno coordinates\n").unwrap();
 
     let output = Command::new(bin())
-        .current_dir(dir.join("job"))
-        .arg("check")
+        .current_dir(&dir)
+        .arg("new")
         .output()
         .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("water.gjf was found but could not be read"),
-        "{stderr}"
-    );
-    assert!(!stderr.contains("place a .xyz"), "{stderr}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("water.gjf  not readable:"), "{stdout}");
 }

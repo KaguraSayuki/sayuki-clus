@@ -197,7 +197,7 @@ pub fn go(job: &Job) -> Result<GoOutcome> {
     Ok(GoOutcome::Ran { report })
 }
 
-/// The wrap-up job's entry (`sayukiclus job wrapup`): wraps up the batch whose
+/// The wrap-up job's entry (`sayukiclus dev wrapup`): wraps up the batch whose
 /// array job is `array_job` and advances as `go` would. When `status` or `go`
 /// wrapped that batch up first, there is nothing left to do.
 pub fn wrapup(job: &Job, array_job: &str) -> Result<String> {
@@ -218,6 +218,47 @@ pub fn wrapup(job: &Job, array_job: &str) -> Result<String> {
     let report = drive(job, &mut state, index, Vec::new(), true)?;
     scheduler::notify(job, &short_summary(job, &state));
     Ok(report)
+}
+
+/// `stop` (section 8.1): cancels the jobs of the batch the scheduler is running.
+///
+/// The wrap-up job is cancelled before the array, because an array that ends
+/// first would let it start, and under `advance = "auto"` it would submit the next
+/// step. Nothing is wrapped up here: the scheduler ends jobs in its own time, and
+/// `status` or `go` wraps the step up once both have left the queue (`settle`).
+/// Calculations that finished keep their results; the stopped ones have no
+/// `exit_code` and are failed (`unfinished`), so nothing reruns them without a
+/// person. A step running on this machine belongs to the `go` that holds the lock,
+/// which stops with Ctrl-C.
+pub fn stop(job: &Job) -> Result<String> {
+    let _lock = JobLock::acquire(&job.dir).map_err(|error| {
+        SayukiError::new(format!(
+            "{error}. A `go` that runs calculations on this machine stops with Ctrl-C; the next `go` reruns what did not finish"
+        ))
+    })?;
+    let state = load_state(job)?;
+    let running = state.steps.iter().rev().find_map(|step| {
+        let batch = step.running.as_ref()?;
+        Some((step.name.clone(), batch.submitted.clone()))
+    });
+    let Some((step, submission)) = running else {
+        return Ok(format!("Nothing is running in {}.", job.name));
+    };
+    let Some(submission) = submission else {
+        return Ok(format!(
+            "Nothing is running: step {step} was interrupted on this machine. `sayukiclus go` reruns the calculations that did not finish."
+        ));
+    };
+    let mut ids = Vec::new();
+    ids.extend(submission.wrapup_job.as_deref());
+    ids.push(submission.array_job.as_str());
+    scheduler::cancel(submission.scheduler, &ids)?;
+    Ok(format!(
+        "Asked {} to cancel job{} {} of step {step}. Once they have left the queue, `sayukiclus status` wraps the step up: finished calculations keep their results, and stopped ones are failed, to retry or drop.",
+        scheduler::label(submission.scheduler),
+        if ids.len() == 1 { "" } else { "s" },
+        ids.join(" and ")
+    ))
 }
 
 /// `status`'s share of the wrap-up (section 7.2). A batch whose calculations have
@@ -272,14 +313,14 @@ pub fn settle(job: &Job) -> Result<Option<String>> {
     Ok(Some(message))
 }
 
-/// The checks of `job check` for one step, run before any of its batches starts,
+/// The checks of `check` for one step, run before any of its batches starts,
 /// so a template edited before a retry is checked again.
 pub(super) fn preflight(job: &Job, index: usize) -> Result<()> {
     let step = &job.spec.steps[index];
     let report = check_job(job, index..index + 1);
     if report.failures() > 0 {
         return Err(SayukiError::new(format!(
-            "step {} cannot start:\n{}\nFix these, then run `sayukiclus job go` again.",
+            "step {} cannot start:\n{}\nFix these, then run `sayukiclus go` again.",
             step.name,
             report.text(true)
         )));
@@ -300,7 +341,7 @@ fn start_step(job: &Job, state: &mut JobState) -> Result<usize> {
             .last()
             .map_or("the input", |step| step.name.as_str());
         return Err(SayukiError::new(format!(
-            "no structure passed step {last}, so step {} has nothing to run; see `sayukiclus job status`",
+            "no structure passed step {last}, so step {} has nothing to run; see `sayukiclus status`",
             step.name
         )));
     }
@@ -404,7 +445,7 @@ pub(super) fn drive(
             // wrap-up that launched it is saved, and the reason is said last.
             Err(error) if automatic && queued => {
                 lines.push(format!(
-                    "Automatic advance stopped: {error}. Run `sayukiclus job go` where the scheduler accepts jobs to submit step {}.",
+                    "Automatic advance stopped: {error}. Run `sayukiclus go` where the scheduler accepts jobs to submit step {}.",
                     job.spec.steps[index].name
                 ));
                 return Ok(lines.join("\n"));
@@ -450,7 +491,7 @@ fn after_batch(job: &Job, state: &JobState, index: usize, lines: &mut Vec<String
     let record = &state.steps[index];
     if !record.waiting.is_empty() {
         lines.push(format!(
-            "Pilot: {} of the {} structures of step {} ran. Check them, then run `sayukiclus job go` for the other {}.",
+            "Pilot: {} of the {} structures of step {} ran. Check them, then run `sayukiclus go` for the other {}.",
             record.inputs.len() - record.waiting.len(),
             record.inputs.len(),
             step.name,
@@ -499,7 +540,7 @@ fn after_batch(job: &Job, state: &JobState, index: usize, lines: &mut Vec<String
     let total = record.results.len();
     if held as f64 > job.spec.max_held * total as f64 {
         lines.push(format!(
-            "Automatic advance stopped: step {} holds {held} of its {total} structures, more than max_held {:.2} allows. Retry, accept, or drop them, then run `sayukiclus job go`.",
+            "Automatic advance stopped: step {} holds {held} of its {total} structures, more than max_held {:.2} allows. Retry, accept, or drop them, then run `sayukiclus go`.",
             step.name, job.spec.max_held
         ));
         return Next::Stop;
@@ -585,7 +626,7 @@ pub(super) fn step_method(job: &Job, step: &Step) -> Result<Method> {
 }
 
 /// Writes the inputs and `run.sh` of the step's recorded batch without running
-/// them, for a person to read first (`job retry --prepare`). The batch stays
+/// them, for a person to read first (`retry --prepare`). The batch stays
 /// recorded, and `go` runs it, writing the inputs again from the method, so a
 /// change belongs in `job.toml` or the template, never in these files.
 pub(super) fn prepare_batch(
@@ -857,7 +898,7 @@ fn merge_batch(
 
 // A calculation without `exit_code` was stopped by the scheduler before its script
 // ended: a time limit, a cancel, or a failed node. Whatever its log says, it is not
-// a result, though its last geometry can still be a restart for `job retry`. Only a
+// a result, though its last geometry can still be a restart for `retry`. Only a
 // batch that went to a scheduler gets here; one run on this machine is wrapped up
 // after every calculation wrote `exit_code`.
 //
@@ -934,12 +975,12 @@ pub(super) fn refresh_final(job: &Job, state: &mut JobState) -> Result<()> {
 
 /// Saves the state and rebuilds `results/` from it, in that order, so the folder
 /// never shows a state that was not saved. A failed export does not undo the
-/// wrap-up: the state is already safe and `job results` can rebuild the folder,
+/// wrap-up: the state is already safe and `results` can rebuild the folder,
 /// so the failure comes back as a line to print rather than an error.
 pub(super) fn save_and_export(job: &Job, state: &JobState) -> Result<Option<String>> {
     state.save(&job.dir)?;
     Ok(write_results(job, state).err().map(|error| {
-        format!("Could not rebuild {RESULTS_DIR}/: {error}. The step is wrapped up; run `sayukiclus job results` to try again.")
+        format!("Could not rebuild {RESULTS_DIR}/: {error}. The step is wrapped up; run `sayukiclus results` to try again.")
     }))
 }
 

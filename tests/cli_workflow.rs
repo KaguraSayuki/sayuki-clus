@@ -24,6 +24,7 @@ fn cli_workflow_backend_override_selects_matching_resource_section() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "--config",
             config.to_str().unwrap(),
@@ -61,6 +62,7 @@ fn cli_workflow_sample_engine_override_selects_matching_resource_section() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "--config",
             config.to_str().unwrap(),
@@ -88,6 +90,7 @@ fn cli_workflow_keeps_backend_token_when_it_is_another_options_value() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "--source",
             "run",
@@ -135,6 +138,7 @@ fn cli_workflow_config_dry_run_prints_plan_without_side_effects() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "--config",
             config.to_str().unwrap(),
@@ -180,7 +184,7 @@ fn cli_workflow_config_accepts_gaussian_coordinate_input() {
 
     let output = Command::new(bin())
         .current_dir(&dir)
-        .args(["workflow", "--config", "sayuki.toml", "--dry-run"])
+        .args(["dev", "workflow", "--config", "sayuki.toml", "--dry-run"])
         .output()
         .unwrap();
     assert!(output.status.success());
@@ -214,7 +218,7 @@ fn cli_workflow_ase_config_dry_run_prints_bridge_plan_without_side_effects() {
     .unwrap();
 
     let output = Command::new(bin())
-        .args(["workflow", "--config", config.to_str().unwrap()])
+        .args(["dev", "workflow", "--config", config.to_str().unwrap()])
         .output()
         .unwrap();
     assert!(output.status.success());
@@ -252,6 +256,7 @@ fn cli_workflow_sample_config_dry_run_prints_plan_without_side_effects() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "--config",
             config.to_str().unwrap(),
@@ -304,6 +309,7 @@ fn cli_workflow_isostat_config_dry_run_prints_plan_without_side_effects() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "--config",
             config.to_str().unwrap(),
@@ -343,7 +349,7 @@ fn cli_workflow_thermo_config_dry_run_does_not_require_input() {
     .unwrap();
 
     let output = Command::new(bin())
-        .args(["workflow", "--config", config.to_str().unwrap()])
+        .args(["dev", "workflow", "--config", config.to_str().unwrap()])
         .output()
         .unwrap();
     assert!(output.status.success());
@@ -380,7 +386,13 @@ fn cli_workflow_isostat_source_sorts_by_configured_energy_key() {
     .unwrap();
 
     let status = Command::new(bin())
-        .args(["workflow", "--config", config.to_str().unwrap(), "-q"])
+        .args([
+            "dev",
+            "workflow",
+            "--config",
+            config.to_str().unwrap(),
+            "-q",
+        ])
         .status()
         .unwrap();
     assert!(status.success());
@@ -423,7 +435,13 @@ fn cli_workflow_thermo_source_writes_free_energy_then_isostat() {
 
     let status = Command::new(bin())
         .current_dir(&dir)
-        .args(["workflow", "--config", "final-free-energy.toml", "-q"])
+        .args([
+            "dev",
+            "workflow",
+            "--config",
+            "final-free-energy.toml",
+            "-q",
+        ])
         .status()
         .unwrap();
     assert!(status.success());
@@ -455,6 +473,7 @@ fn cli_workflow_runs_batch_then_isostat() {
     fs::write(&traj, "1\nframe1\nH 0 0 0\n1\nframe2\nH 0 0 0.01\n").unwrap();
     let status = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "-i",
             traj.to_str().unwrap(),
@@ -496,6 +515,7 @@ fn cli_workflow_run_source_passes_frames_and_append() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "-i",
             traj.to_str().unwrap(),
@@ -560,7 +580,13 @@ fn cli_workflow_isostat_source_prefers_thermo_energy_by_default() {
     .unwrap();
 
     let status = Command::new(bin())
-        .args(["workflow", "--config", config.to_str().unwrap(), "-q"])
+        .args([
+            "dev",
+            "workflow",
+            "--config",
+            config.to_str().unwrap(),
+            "-q",
+        ])
         .status()
         .unwrap();
     assert!(status.success());
@@ -590,6 +616,7 @@ fn cli_workflow_runs_sample_then_isostat() {
     .unwrap();
     let status = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "--source",
             "sample",
@@ -628,6 +655,7 @@ fn cli_workflow_rejects_bad_topology_reference_before_running_frames() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "-i",
             input.to_str().unwrap(),

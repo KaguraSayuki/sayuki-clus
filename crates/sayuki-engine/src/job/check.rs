@@ -1,6 +1,6 @@
 //! Checks before a step starts (docs/v1-overhaul.zh.md, sections 8.1 and 8.3).
 //!
-//! `job check` prints every result; `job go` runs the same checks for the step it is
+//! `check` prints every result; `go` runs the same checks for the step it is
 //! about to start and refuses on a failure, showing only the lines that need work.
 //! The checks only read: the site files, the job's method templates rendered with
 //! the job's first structure, and a PATH lookup of each program through the same
@@ -118,7 +118,7 @@ fn check_scheduler(job: &Job, report: &mut CheckReport) {
     let Some(submit) = submit_program(kind) else {
         report.push(
             CheckStatus::Ok,
-            "scheduler: none; `sayukiclus job go` runs each step on this machine",
+            "scheduler: none; `sayukiclus go` runs each step on this machine",
         );
         return;
     };
@@ -143,7 +143,7 @@ fn check_scheduler(job: &Job, report: &mut CheckReport) {
         report.push(
             CheckStatus::Warn,
             format!(
-                "advance = \"auto\": the last site probe found that compute nodes cannot run {submit}, so each step waits for `sayukiclus job go` before it starts (`sayukiclus site probe`)"
+                "advance = \"auto\": the last site probe found that compute nodes cannot run {submit}, so each step waits for `sayukiclus go` before it starts (`sayukiclus site probe`)"
             ),
         );
     }

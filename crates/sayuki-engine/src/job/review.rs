@@ -49,13 +49,13 @@ pub struct RetryRequest {
 fn latest_step(state: &JobState, action: &str) -> Result<usize> {
     let index = state.steps.len().checked_sub(1).ok_or_else(|| {
         SayukiError::new(format!(
-            "no step has run yet, so there is nothing to {action}; run `sayukiclus job go` first"
+            "no step has run yet, so there is nothing to {action}; run `sayukiclus go` first"
         ))
     })?;
     let record = &state.steps[index];
     if record.running.is_some() {
         return Err(SayukiError::new(format!(
-            "step {} is still running; wait for it, or run `sayukiclus job go` if it was interrupted, then {action} again",
+            "step {} is still running; wait for it, or run `sayukiclus go` if it was interrupted, then {action} again",
             record.name
         )));
     }
@@ -67,7 +67,7 @@ fn not_here(state: &JobState, index: usize, id: &str) -> SayukiError {
     let record = &state.steps[index];
     if record.waiting.iter().any(|waiting| waiting == id) {
         return SayukiError::new(format!(
-            "{id} has not run in step {} yet; `sayukiclus job go` runs it",
+            "{id} has not run in step {} yet; `sayukiclus go` runs it",
             record.name
         ));
     }
@@ -82,7 +82,7 @@ fn not_here(state: &JobState, index: usize, id: &str) -> SayukiError {
         ));
     }
     SayukiError::new(format!(
-        "step {} has no structure {id}; `sayukiclus job status` lists the held ones",
+        "step {} has no structure {id}; `sayukiclus status` lists the held ones",
         record.name
     ))
 }
@@ -179,7 +179,7 @@ pub fn retry(job: &Job, request: &RetryRequest) -> Result<String> {
             })
             .collect::<Vec<_>>();
         return Ok(format!(
-            "{}\nPrepared without running: {}. Each directory holds the input and run.sh. `sayukiclus job go` runs them and writes the inputs again from the method, so change job.toml or the template, not these files.",
+            "{}\nPrepared without running: {}. Each directory holds the input and run.sh. `sayukiclus go` runs them and writes the inputs again from the method, so change job.toml or the template, not these files.",
             first.replacen("Retrying", "A retry of", 1),
             dirs.join(", ")
         ));
@@ -205,10 +205,10 @@ pub fn accept(job: &Job, ids: &[String], reason: &str) -> Result<String> {
                 "{id} converged in step {step}; it needs no accept"
             ))),
             StructureState::Unconverged => Err(SayukiError::new(format!(
-                "{id} is unconverged in step {step}: its last geometry is only a restart, so it cannot be accepted. Retry it (`sayukiclus job retry {id}`) or drop it."
+                "{id} is unconverged in step {step}: its last geometry is only a restart, so it cannot be accepted. Retry it (`sayukiclus retry {id}`) or drop it."
             ))),
             StructureState::Failed => Err(SayukiError::new(format!(
-                "{id} failed in step {step}, so there is no result to accept. Retry it (`sayukiclus job retry {id}`) or drop it."
+                "{id} failed in step {step}, so there is no result to accept. Retry it (`sayukiclus retry {id}`) or drop it."
             ))),
         }
     }, |unit| {
@@ -260,7 +260,7 @@ fn decide_by_hand(
 ) -> Result<(Vec<String>, String)> {
     if ids.is_empty() {
         return Err(SayukiError::new(format!(
-            "name the structures to {action}, such as `sayukiclus job {action} c017`"
+            "name the structures to {action}, such as `sayukiclus {action} c017`"
         )));
     }
     let _lock = JobLock::acquire(&job.dir)?;

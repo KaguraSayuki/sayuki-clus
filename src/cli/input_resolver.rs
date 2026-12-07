@@ -1,15 +1,7 @@
-use crate::cli::parse::{
-    parse_generate_stage_command, parse_workflow_source, GenerateStageKind, WorkflowSource,
-};
 use sayuki_core::{Result, SayukiError};
-use sayuki_engine::config::edit::{replace_config_default, set_config_value, ConfigScalar};
+use sayuki_engine::config::edit::{set_config_value, ConfigScalar};
 use sayuki_engine::config::SayukiConfig;
 use sayuki_engine::coordinates::read_coordinate_frames;
-use sayuki_engine::generate::GentorOptions;
-use sayuki_engine::project::load_project;
-use sayuki_engine::run::RunOptions;
-use sayuki_engine::sample::SampleOptions;
-use std::env;
 use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -141,80 +133,8 @@ pub(crate) fn resolve_initial_input(
         "input",
         ConfigScalar::Text(&selected.config_value),
     )?;
-    maybe_update_project_default_input(&selected.config_value)?;
     *input_path = PathBuf::from(&selected.config_value);
     Ok(())
-}
-
-pub(crate) fn resolve_project_initial_input(project_path: &Path) -> Result<()> {
-    if !project_path.exists() {
-        return Ok(());
-    }
-    let project = load_project(project_path)?;
-    let Some(stage) = project.stages.first() else {
-        return Ok(());
-    };
-    let previous_dir = env::current_dir()?;
-    env::set_current_dir(&project.root_dir)?;
-    let result = resolve_project_stage_initial_input(&stage.command, &stage.config_path);
-    let restore = env::set_current_dir(previous_dir);
-    match (result, restore) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Err(err), _) => Err(err),
-        (Ok(()), Err(err)) => Err(err.into()),
-    }
-}
-
-fn resolve_project_stage_initial_input(command: &str, config_path: &Path) -> Result<()> {
-    if !config_path.exists() {
-        return Ok(());
-    }
-    let config = SayukiConfig::load(config_path)?;
-    let words = command.split_whitespace().collect::<Vec<_>>();
-    if let Some(GenerateStageKind::Gentor) = parse_generate_stage_command(&words) {
-        let mut options = GentorOptions::default();
-        config.apply_gentor(&mut options)?;
-        return resolve_initial_input(
-            Some(config_path),
-            InitialInputSection::Gentor,
-            &mut options.input_path,
-            false,
-        );
-    }
-    match words.as_slice() {
-        ["workflow"] => {
-            let source = config
-                .workflow_source()?
-                .as_deref()
-                .map(parse_workflow_source)
-                .transpose()?
-                .unwrap_or(WorkflowSource::Run);
-            match source {
-                WorkflowSource::Run => {
-                    let mut options = RunOptions::default();
-                    config.apply_run(&mut options)?;
-                    resolve_initial_input(
-                        Some(config_path),
-                        InitialInputSection::Run,
-                        &mut options.input_path,
-                        false,
-                    )
-                }
-                WorkflowSource::Sample => {
-                    let mut options = SampleOptions::default();
-                    config.apply_sample(&mut options)?;
-                    resolve_initial_input(
-                        Some(config_path),
-                        InitialInputSection::Sample,
-                        &mut options.input_path,
-                        false,
-                    )
-                }
-                WorkflowSource::Isostat | WorkflowSource::Thermo => Ok(()),
-            }
-        }
-        _ => Ok(()),
-    }
 }
 
 pub(crate) fn coordinate_inputs_in(dir: &Path) -> Result<CoordinateScan> {
@@ -343,14 +263,6 @@ fn non_interactive_candidate_error(
     ))
 }
 
-fn maybe_update_project_default_input(value: &str) -> Result<()> {
-    let path = Path::new("sayuki.project.toml");
-    if path.exists() {
-        replace_config_default(path, "project", "default_input", "input.xyz", value)?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -361,7 +273,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = env::temp_dir().join(format!(
+        let path = std::env::temp_dir().join(format!(
             "sayuki-clus-input-resolver-{}-{}-{}",
             std::process::id(),
             stamp,

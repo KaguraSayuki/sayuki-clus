@@ -2,9 +2,10 @@
 //!
 //! A job is a directory with a `job.toml`, its structure file, and the hidden
 //! `.sayuki/` that holds state and the calculations' work directories. This module
-//! and its children replace the 0.4 project and stage files; until milestone M4
-//! swaps the command set, they are reached through `sayukiclus job` and
-//! `sayukiclus site`, and the 0.4 modules beside them are untouched.
+//! and its children replaced the 0.4 project and stage files in milestone M4; the
+//! top-level commands `new`, `go`, `status`, `results`, `retry`, `accept`, `drop`,
+//! `stop`, `check`, and `site` reach them. The 0.4 `run`, `sample`, and `config`
+//! modules beside them stay for `sayukiclus dev` and must not be used here.
 //!
 //! - `spec`: `job.toml`, presets, and everything checked before a program starts.
 //! - `site`: `site.toml`, its lookup order, `site import` and `site export`.
@@ -12,7 +13,7 @@
 //! - `method`: method templates and their placeholders.
 //! - `program`: the adapters for CREST, xTB, Gaussian, and ORCA.
 //! - `keep`: selection after a step, through isostat.
-//! - `check`: the checks `job check` prints and `job go` runs first.
+//! - `check`: the checks `check` prints and `go` runs first.
 //! - `executor`: `go` on this machine: batches, the wrap-up after each, and the
 //!   advance. Slurm and PBS reuse the same wrap-up.
 //! - `review`: a person's `retry`, `accept`, and `drop` on held structures.
@@ -137,7 +138,7 @@ impl Job {
     }
 }
 
-/// What `job new` is given.
+/// What `new` is given.
 #[derive(Clone, Debug)]
 pub struct NewJob {
     pub structure: PathBuf,
@@ -167,7 +168,7 @@ fn toml_string(value: &str) -> String {
     out
 }
 
-/// `job new`: a job directory with a copy of the structure file and a `job.toml`
+/// `new`: a job directory with a copy of the structure file and a `job.toml`
 /// that names it. Charge and multiplicity are written only when the structure file
 /// does not carry them, so they live in one place (section 6.2); an `.xyz` without
 /// them gets 0 and 1, written out where a person sees them. The job is read back
@@ -242,7 +243,7 @@ pub fn create_job(options: &NewJob) -> Result<Job> {
     }
 
     let mut toml = format!(
-        "# SayukiClus job. `sayukiclus job check` reads it back; `sayukiclus job go` runs the next step.\nschema = 1\n\n[molecule]\nstructure = {}\n",
+        "# SayukiClus job. `sayukiclus check` reads it back; `sayukiclus go` runs the next step.\nschema = 1\n\n[molecule]\nstructure = {}\n",
         toml_string(&file_name)
     );
     for (name, given, in_file, default) in [
@@ -262,7 +263,7 @@ pub fn create_job(options: &NewJob) -> Result<Job> {
         None => toml.push_str("# solvent = \"water\"  # gas phase while this is not set\n"),
     }
     toml.push_str(&format!(
-        "\n[route]\npreset = {}  # quick: CREST; standard: CREST, Gaussian opt+freq, ORCA single point\nadvance = \"review\"  # stop after every step until the next `sayukiclus job go`; \"auto\" goes on while at most max_held (0.1) of a step's structures are held\n",
+        "\n[route]\npreset = {}  # quick: CREST; standard: CREST, Gaussian opt+freq, ORCA single point\nadvance = \"review\"  # stop after every step until the next `sayukiclus go`; \"auto\" goes on while at most max_held (0.1) of a step's structures are held\n",
         toml_string(preset_name(options.preset))
     ));
     atomic_write(&job_file, toml.as_bytes())?;

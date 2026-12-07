@@ -5,7 +5,7 @@ This is an optional bridge example, not part of the Rust implementation.
 Install RDKit in your own Python environment, run this script on a molecule
 format RDKit can read, then pass the output to:
 
-    sayukiclus seed torsion --torsion-file rdkit-torsions.txt
+    sayukiclus gen torsion --torsion-file rdkit-torsions.txt
 
 The script keeps RDKit atom order. Do not add/remove hydrogens here unless the
 coordinate file used by SayukiClus has the same atom order. Use

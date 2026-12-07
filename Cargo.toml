@@ -19,6 +19,7 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -40,6 +41,7 @@ name = "sayukiclus"
 path = "src/main.rs"
 
 [dependencies]
+clap.workspace = true
 regex.workspace = true
 sayuki-core.workspace = true
 sayuki-engine.workspace = true

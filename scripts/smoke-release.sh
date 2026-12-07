@@ -72,7 +72,7 @@ case "$(uname -s)" in
 esac
 
 if [ "$windows" -eq 0 ]; then
-  "$bin" workflow \
+  "$bin" dev workflow \
     -i "$tmp/traj.xyz" \
     --command "cp input.xyz result.xyz && echo E=-1.0" \
     --result-xyz result.xyz \
@@ -83,7 +83,7 @@ if [ "$windows" -eq 0 ]; then
     --workdir "$tmp/work" \
     >/dev/null
 
-  "$bin" run \
+  "$bin" dev run \
     -i "$tmp/traj.xyz" \
     -o "$tmp/maple-isomers.xyz" \
     --backend maple \
@@ -102,13 +102,17 @@ if [ "$windows" -eq 0 ]; then
   test -s "$tmp/maple-work/frame_000001/maple_opt.xyz"
 fi
 
-# The menu has to start and leave cleanly on a server, with no terminal attached.
-mkdir -p "$tmp/menu"
-case "$bin" in
-  */*) menu_bin=$(cd "$(dirname "$bin")" && pwd)/$(basename "$bin") ;;
-  *) menu_bin=$bin ;;
-esac
-(cd "$tmp/menu" && "$menu_bin" menu </dev/null) | grep -q 'no molecule file yet'
-"$bin" </dev/null | grep -q 'Guided menu'
+# A job is made and read back on every platform, with no program to run: `new`
+# checks the structure, and `status` reads the job it wrote.
+cat >"$tmp/water.xyz" <<'EOF'
+3
+water
+O 0.000 0.000 0.117
+H 0.000 0.757 -0.467
+H 0.000 -0.757 -0.467
+EOF
+"$bin" new "$tmp/water.xyz" --quick -o "$tmp/water-job" | grep -q 'Route: sample (crest sample)'
+"$bin" status "$tmp/water-job" | grep -q 'sample'
+"$bin" </dev/null | grep -q 'sayukiclus new molecule.gjf'
 
 echo "SayukiClus release smoke test passed."

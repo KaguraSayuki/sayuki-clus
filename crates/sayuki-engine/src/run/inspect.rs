@@ -1,4 +1,3 @@
-use super::backend::{diagnose_log, FailureDiagnosis, RunBackend};
 use super::manifest::{parse_manifest, scan_status_files, FrameRun};
 use super::{
     CANCELLED_STATUS, CANCEL_FILE_NAME, HEARTBEAT_FILE_NAME, LOST_STATUS, PENDING_STATUS,
@@ -50,35 +49,6 @@ impl RunInspectSummary {
             })
             .count()
     }
-}
-
-// Failed frames grouped by the reason in their logs, so a hundred frames that broke
-// the same way read as one line. Still offline: this reads run.log and nothing else.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FrameFailureGroup {
-    pub frames: Vec<usize>,
-    pub diagnosis: Option<FailureDiagnosis>,
-}
-
-pub fn frame_failures(summary: &RunInspectSummary, backend: &RunBackend) -> Vec<FrameFailureGroup> {
-    let mut groups: Vec<FrameFailureGroup> = Vec::new();
-    for run in summary
-        .runs
-        .iter()
-        .filter(|run| is_failed_status(run.status))
-    {
-        // Lossy, because a crash can leave bytes in a log that are not text.
-        let log = fs::read(summary.frame_dir(run).join("run.log")).unwrap_or_default();
-        let diagnosis = diagnose_log(backend, &String::from_utf8_lossy(&log));
-        match groups.iter_mut().find(|group| group.diagnosis == diagnosis) {
-            Some(group) => group.frames.push(run.index),
-            None => groups.push(FrameFailureGroup {
-                frames: vec![run.index],
-                diagnosis,
-            }),
-        }
-    }
-    groups
 }
 
 pub fn is_failed_status(status: i32) -> bool {

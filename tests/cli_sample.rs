@@ -27,6 +27,7 @@ fn cli_sample_engine_override_selects_matching_resource_section() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "--config",
             config.to_str().unwrap(),
@@ -43,6 +44,7 @@ fn cli_sample_engine_override_selects_matching_resource_section() {
 
     let cli_override = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "--config",
             config.to_str().unwrap(),
@@ -70,6 +72,7 @@ fn cli_sample_keeps_engine_token_when_it_is_another_options_value() {
 
     let output = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "--input",
             input.to_str().unwrap(),
@@ -99,6 +102,7 @@ fn cli_sample_dry_run_prints_plan_without_side_effects() {
 
     let output_run = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "-i",
             input.to_str().unwrap(),
@@ -159,6 +163,7 @@ fn cli_sample_preserves_crest_rotamer_energy_for_isostat() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "-i",
             input.to_str().unwrap(),
@@ -223,6 +228,7 @@ fn cli_sample_preserves_numeric_crest_energy_for_isostat() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "-i",
             input.to_str().unwrap(),
@@ -279,6 +285,7 @@ fn cli_sample_preserves_numeric_crest_energy_for_isostat() {
 
     let resumed = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "-i",
             input.to_str().unwrap(),
@@ -312,6 +319,7 @@ fn cli_sample_normalizes_gaussian_input_to_workdir_xyz() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "-i",
             input.to_str().unwrap(),
@@ -354,7 +362,7 @@ fn cli_sample_crest_applies_multiline_setup() {
     .unwrap();
 
     let status = Command::new(bin())
-        .args(["sample", "--config", config.to_str().unwrap(), "-q"])
+        .args(["dev", "sample", "--config", config.to_str().unwrap(), "-q"])
         .status()
         .unwrap();
     assert!(status.success());
@@ -376,6 +384,7 @@ fn cli_sample_collects_both_conformers_and_rotamers() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "-i",
             input.to_str().unwrap(),
@@ -432,6 +441,7 @@ fn cli_sample_config_dry_run_applies_crest_sections_and_cli_overrides() {
 
     let output_run = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "--config",
             config.to_str().unwrap(),
@@ -476,6 +486,7 @@ fn cli_sample_copies_crest_input_and_constraints() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "-i",
             input.to_str().unwrap(),
@@ -516,6 +527,7 @@ fn cli_sample_generates_crest_constraint_helper() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "-i",
             input.to_str().unwrap(),

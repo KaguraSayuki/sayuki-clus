@@ -8,7 +8,7 @@ resume = true
 # export SAYUKI_SOFTWARE=/home/alice/Software
 # export PATH="$SAYUKI_SOFTWARE/bin:$PATH"
 # '''
-# For failed-frame recovery after `sayukiclus inspect --failed`:
+# For failed-frame recovery after `sayukiclus dev inspect --failed`:
 # frames = "5,9-12"
 # append = true
 

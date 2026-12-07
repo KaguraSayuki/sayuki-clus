@@ -32,6 +32,7 @@ fn cli_sample_ase_md_collects_fake_sampler_output() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "sample",
             "-i",
             input.to_str().unwrap(),
@@ -117,7 +118,7 @@ fn cli_sample_ase_md_dry_run_uses_config() {
     .unwrap();
 
     let output_run = Command::new(bin())
-        .args(["sample", "--config", config.to_str().unwrap()])
+        .args(["dev", "sample", "--config", config.to_str().unwrap()])
         .output()
         .unwrap();
     assert!(output_run.status.success());
@@ -158,6 +159,7 @@ fn cli_workflow_runs_ase_md_sample_then_isostat() {
 
     let status = Command::new(bin())
         .args([
+            "dev",
             "workflow",
             "--source",
             "sample",

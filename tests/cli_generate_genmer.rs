@@ -750,7 +750,7 @@ fn cli_generate_genmer_accepts_shape_dedup_mode() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .args([
-            "seed",
+            "gen",
             "assemble",
             "--fragment",
             "host.xyz",
@@ -792,7 +792,7 @@ fn cli_generate_genmer_rejects_invalid_dedup_quantize() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .args([
-            "seed",
+            "gen",
             "assemble",
             "--fragment",
             "h.xyz",
@@ -816,7 +816,7 @@ fn cli_generate_genmer_reports_duplicate_match_audit() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .args([
-            "seed",
+            "gen",
             "assemble",
             "--fragment",
             "h.xyz",
@@ -1023,7 +1023,7 @@ fn cli_generate_genmer_accepts_seed_assemble_alias() {
     let output = Command::new(bin())
         .current_dir(&dir)
         .args([
-            "seed",
+            "gen",
             "assemble",
             "--fragment",
             "h.xyz",
