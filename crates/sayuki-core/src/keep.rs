@@ -19,6 +19,46 @@ use crate::{Result, SayukiError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// `keep` as a table: a preset and the numbers that differ from it, as `job.toml`
+/// writes it (`keep = { preset = "final", energy_window = 2.0 }`) and as a page
+/// sends it. A number left out keeps the preset's, so a table cannot take a
+/// preset's window away, only change it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeepTable {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    /// kcal/mol above the lowest structure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy_window: Option<f64>,
+    /// Duplicate threshold on permutation-invariant RMSD, Å.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rmsd: Option<f64>,
+    /// Duplicate threshold on energy, kcal/mol.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy_threshold: Option<f64>,
+    /// Keep the lowest structures up to this cumulative Boltzmann population.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub population: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_structures: Option<usize>,
+}
+
+impl KeepTable {
+    /// The rules this table means: its preset, `standard` when it names none, with
+    /// its numbers in place of the preset's, checked.
+    pub fn rules(&self) -> Result<KeepRules> {
+        let mut rules = KeepRules::preset(self.preset.as_deref().unwrap_or("standard").trim())?;
+        rules.energy_window = self.energy_window.or(rules.energy_window);
+        rules.rmsd = self.rmsd.or(rules.rmsd);
+        rules.energy_threshold = self.energy_threshold.or(rules.energy_threshold);
+        rules.population = self.population.or(rules.population);
+        rules.max_structures = self.max_structures.or(rules.max_structures);
+        rules.check()?;
+        Ok(rules)
+    }
+}
+
 /// Selection after a step, resolved from a preset and overrides. Duplicates are
 /// removed with isostat in CREGEN mode; `None` thresholds take isostat's CREGEN
 /// defaults.
@@ -86,41 +126,48 @@ impl KeepRules {
         Ok(())
     }
 
-    /// The rules as an inline TOML table for `keep =` in `job.toml`: the preset
-    /// they started from and every number that differs from it, so the line a
-    /// page offers reads like one a person would write. Rules equal to their
-    /// preset are the preset's name alone.
-    pub fn toml_value(&self) -> String {
+    /// The rules as `job.toml` writes them: the preset they started from and every
+    /// number that differs from it.
+    pub fn table(&self) -> KeepTable {
         let base = Self::preset(&self.name).ok();
-        let mut fields = Vec::new();
-        let differs = |value: Option<f64>, preset: Option<f64>| match (value, preset) {
-            (Some(value), Some(preset)) => (value - preset).abs() > 1e-12,
-            (Some(_), None) => true,
-            _ => false,
-        };
-        let base_of = |pick: fn(&Self) -> Option<f64>| base.as_ref().and_then(pick);
-        if differs(self.energy_window, base_of(|rules| rules.energy_window)) {
-            fields.push(format!("energy_window = {}", number(self.energy_window)));
-        }
-        if differs(self.rmsd, base_of(|rules| rules.rmsd)) {
-            fields.push(format!("rmsd = {}", number(self.rmsd)));
-        }
-        if differs(
-            self.energy_threshold,
-            base_of(|rules| rules.energy_threshold),
-        ) {
-            fields.push(format!(
-                "energy_threshold = {}",
-                number(self.energy_threshold)
-            ));
-        }
-        if differs(self.population, base_of(|rules| rules.population)) {
-            fields.push(format!("population = {}", number(self.population)));
-        }
-        if let Some(count) = self.max_structures {
-            if base.as_ref().and_then(|rules| rules.max_structures) != Some(count) {
-                fields.push(format!("max_structures = {count}"));
+        let differs = |value: Option<f64>, pick: fn(&Self) -> Option<f64>| {
+            let preset = base.as_ref().and_then(pick);
+            match (value, preset) {
+                (Some(value), Some(preset)) if (value - preset).abs() <= 1e-12 => None,
+                (value, _) => value,
             }
+        };
+        KeepTable {
+            preset: Some(self.name.clone()),
+            energy_window: differs(self.energy_window, |rules| rules.energy_window),
+            rmsd: differs(self.rmsd, |rules| rules.rmsd),
+            energy_threshold: differs(self.energy_threshold, |rules| rules.energy_threshold),
+            population: differs(self.population, |rules| rules.population),
+            max_structures: self.max_structures.filter(|count| {
+                base.as_ref().and_then(|rules| rules.max_structures) != Some(*count)
+            }),
+        }
+    }
+
+    /// The rules as the value of `keep =` in `job.toml`: the preset's name alone
+    /// when nothing differs from it, else an inline table, so the line a page
+    /// offers reads like one a person would write.
+    pub fn toml_value(&self) -> String {
+        let table = self.table();
+        let mut fields = Vec::new();
+        let numbers = [
+            ("energy_window", table.energy_window),
+            ("rmsd", table.rmsd),
+            ("energy_threshold", table.energy_threshold),
+            ("population", table.population),
+        ];
+        for (field, value) in numbers {
+            if let Some(value) = value {
+                fields.push(format!("{field} = {}", number(value)));
+            }
+        }
+        if let Some(count) = table.max_structures {
+            fields.push(format!("max_structures = {count}"));
         }
         if fields.is_empty() {
             return format!("\"{}\"", self.name);
@@ -131,8 +178,7 @@ impl KeepRules {
 
 // TOML needs a decimal point or digits for a float; `{}` of an f64 prints `3` for
 // 3.0, which TOML would read as an integer and the job then refuse.
-fn number(value: Option<f64>) -> String {
-    let value = value.unwrap_or_default();
+fn number(value: f64) -> String {
     let text = format!("{value}");
     if text.contains('.') || text.contains('e') {
         text
@@ -233,17 +279,46 @@ pub fn select(
             .kept
             .push((representative, stats.boltzmann_weight.unwrap_or(0.0)));
     }
+    let lowest = candidates
+        .iter()
+        .map(|candidate| candidate.energy_hartree)
+        .fold(f64::INFINITY, f64::min);
     for candidate in candidates {
         let id = candidate.id.to_string();
         if !selection.dropped.contains_key(&id)
             && !selection.kept.iter().any(|(kept, _)| *kept == id)
         {
-            selection
-                .dropped
-                .insert(id, format!("outside keep {}", rules.name));
+            let reason = left_out(rules, relative_kcal(candidate.energy_hartree, lowest));
+            selection.dropped.insert(id, reason);
         }
     }
     Ok(selection)
+}
+
+// Why a structure that is no duplicate was left out. Isostat reports counts, not
+// a reason per frame, so this names the rule that can have left it out: the energy
+// window when the structure lies above it (isostat measures it from the lowest
+// candidate, as here), else the population or count limit applied after
+// duplicates are removed. The state records it, and report.html shows it beside
+// the rule a person is trying, so it names that rule's numbers.
+fn left_out(rules: &KeepRules, above_lowest_kcal: f64) -> String {
+    if let Some(window) = rules
+        .energy_window
+        .filter(|window| above_lowest_kcal > *window)
+    {
+        return format!("more than {window} kcal/mol above the lowest");
+    }
+    let population = rules
+        .population
+        .map(|fraction| format!("{}% of the population", (fraction * 1000.0).round() / 10.0));
+    let count = rules
+        .max_structures
+        .map(|count| format!("the {count} lowest"));
+    match (population, count) {
+        (Some(population), Some(count)) => format!("beyond {population} or {count}"),
+        (Some(limit), None) | (None, Some(limit)) => format!("beyond {limit}"),
+        (None, None) => format!("outside keep {}", rules.name),
+    }
 }
 
 const BOLTZMANN_KCAL: f64 = 0.001_987_204_258_640_83;
@@ -337,7 +412,22 @@ mod tests {
         assert_eq!(selection.kept.len(), 1);
         assert_eq!(selection.kept[0].0, "c001");
         assert_eq!(selection.dropped["c002"], "duplicate of c001");
-        assert_eq!(selection.dropped["c003"], "outside keep final");
+        assert_eq!(
+            selection.dropped["c003"],
+            "more than 3 kcal/mol above the lowest"
+        );
+        // Inside a wider window, c003 is cut by the count, and says so.
+        let mut counted = KeepRules::preset("final").unwrap();
+        counted.energy_window = Some(8.0);
+        counted.max_structures = Some(1);
+        let selection = select(&candidates, &counted, false, 298.15).unwrap();
+        assert_eq!(selection.dropped["c003"], "beyond the 1 lowest");
+        counted.population = Some(0.95);
+        let selection = select(&candidates, &counted, false, 298.15).unwrap();
+        assert_eq!(
+            selection.dropped["c003"],
+            "beyond 95% of the population or the 1 lowest"
+        );
         let all = select(
             &candidates,
             &KeepRules::preset("all").unwrap(),

@@ -19,6 +19,12 @@ The maintained implementation is the Rust workspace at the repository root:
   the file readers and writers for core's computations.
 - `crates/sayuki-web` (`sayuki_web`): the offline HTML pages, built from core
   results; it also builds for wasm.
+- `crates/sayuki-wasm` (`sayuki_wasm`): the wasm module the pages embed, a
+  `cdylib` over `sayuki_web::api`. It is not a default member: only
+  `scripts/build-wasm.sh` builds it, for `wasm32-unknown-unknown` with the `wasm`
+  profile, and `sayuki-web`'s `build.rs` embeds the result in the binary, or an
+  empty module when there is none (`dev build-info` says which). CI and the
+  release build it first, and their smoke tests refuse a binary without it.
 
 The old Python prototype has been removed. Keep the maintained implementation
 in this workspace. Python files may exist only as external bridge examples,
@@ -204,9 +210,23 @@ Paths below are relative to the crate that owns them: `core/` stands for
 - `web/job_report.rs` and `web/job_report_template.html`: a job's
   `results/report.html`, under the same rules. The engine's `results.rs` gathers
   the state's numbers into `JobReport`; this module adds only what a picture
-  needs, in Rust: centred coordinates, bonds from the job's bond rules, and the
+  needs, in Rust: centred coordinates, bonds from the job's bond rules, the
   bonds a held structure formed or broke against the geometry its step started
-  from (a sampled conformer's parent). Pictures stop at `MAX_EMBEDDED_ATOMS`.
+  from (a sampled conformer's parent), and that geometry fitted onto it, drawn
+  underneath. Pictures stop at `MAX_EMBEDDED_ATOMS`. The page's "Try another
+  selection" sends the numbers a person types, as `job.toml`'s `keep` table, to
+  the embedded module's `select` and shows its answer and the `keep =` line; it
+  offers the final ensemble, or before that the latest complete step, among the
+  candidates `go` would select from again (`results::report_selection`), and
+  selects nothing itself.
+- `web/api.rs`: the calls a page makes into Rust, one JSON string in and one out
+  (`version`, `select`), as plain Rust so native tests run what the page runs. A
+  bad request is an error answer, never a panic, which would trap the module.
+- `web/page_wasm.rs`, `web/wasm_loader.js`, and `crates/sayuki-web/build.rs`: the
+  embedded module as base64 and the page's loader, which instantiates it
+  asynchronously, checks its version against the page's, and instantiates it
+  again after a trap. Pages need `'wasm-unsafe-eval'` in their CSP.
+  `scripts/check-wasm.mjs` runs the built module through this loader in Node.
 - `core/thermo.rs`: Gaussian and ORCA frequency-log parsing, RRHO/qRRHO,
   single-point combination, table import, and ensembles, on text and frames.
 - `core/evidence.rs`: what a CREST, xTB, Gaussian, or ORCA log says about
@@ -227,9 +247,12 @@ Paths below are relative to the crate that owns them: `core/` stands for
 - `core/gate.rs`: the suspicious checks on a converged structure (topology,
   imaginary frequencies at minima, `<S**2>`, stability) and `decide`, which turns
   a verdict and its findings into one of the four structure states.
-- `core/keep.rs`: `KeepRules` and `select`, the selection after a step through
-  isostat in CREGEN mode, shared by the job model and, through wasm, the pages,
-  so a rule tried in `report.html` keeps what the next `go` would. The state
+- `core/keep.rs`: `KeepTable` (a preset and the numbers that differ, as
+  `job.toml` and the pages write it), `KeepRules`, and `select`, the selection
+  after a step through isostat in CREGEN mode, shared by the job model and,
+  through wasm, the pages, so a rule tried in `report.html` keeps what the next
+  `go` would. A structure left out says why in that rule's numbers: a duplicate,
+  above the energy window, or beyond the population or count limit. The state
   records the rules each selection used (`kept_with`, `FinalRecord::keep`), and
   `go` selects again where `job.toml`'s differ: the latest step while no later
   step has started, and the final ensemble.
@@ -1027,7 +1050,13 @@ Before committing Rust changes, run:
 
 Plain `cargo test` and `cargo clippy` cover every crate in the workspace. The
 last command needs `rustup target add wasm32-unknown-unknown` once; CI runs it in
-its `wasm` job.
+its `wasm` job, with `-p sayuki-wasm`. For changes to a page, `api.rs`, or the
+wasm crate, also build and check the module, then open a page in Chromium:
+
+```bash
+scripts/build-wasm.sh
+node scripts/check-wasm.mjs
+```
 
 For behavior changes touching CLI flow, also run the two `cargo run` examples
 listed above.

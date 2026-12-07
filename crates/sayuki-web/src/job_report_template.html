@@ -7,17 +7,21 @@
   from the embedded data, which the engine took from the job's state. This script
   may rotate a view, page a table, and format numbers. It must not compare
   structures, perceive bonds, or fit anything: a second answer here could
-  disagree with ensemble.xyz and summary.csv.
+  disagree with ensemble.xyz and summary.csv. A selection tried in the page is
+  computed by the embedded wasm module, which is SayukiClus's own Rust (the
+  `select` call of crates/sayuki-web/src/api.rs); this script only sends it the
+  numbers a person typed and shows its answer.
 
   Reasons and file names are text from program output, so the DOM is built with
-  textContent only. The policy below blocks every connection; links to the other
-  files of results/ are plain navigation inside the downloaded folder.
+  textContent only. The policy below blocks every connection and allows only the
+  inline scripts and the module's instantiation; links to the other files of
+  results/ are plain navigation inside the downloaded folder.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; base-uri 'none'; form-action 'none'">
 <title>SayukiClus report</title>
 <style>
 :root {
@@ -124,6 +128,18 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospac
 ul.files { columns: 2 260px; margin: 0; padding-left: 18px; }
 ul.plain { margin: 0; padding-left: 18px; }
 footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 16px; margin: 8px 0; }
+.fields label { display: flex; flex-direction: column; gap: 2px; color: var(--ink-2); font-size: 13px; }
+.fields input, .fields select, input.line {
+  font: inherit; color: var(--ink); background: var(--page); border: 0; border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--axis); padding: 4px 8px; min-width: 0;
+}
+input.line { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+.fields select:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+.verdict { font-weight: 600; margin: 8px 0 4px; }
+.added { color: var(--series); font-weight: 600; }
+.removed { color: var(--warn); }
+.overlay-swatch { background: var(--muted); }
 </style>
 </head>
 <body>
@@ -164,6 +180,7 @@ footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
       <div class="legend" id="view-legend" hidden>
         <span><i class="swatch" style="background:var(--accent)"></i>bond formed in this step</span>
         <span><i class="swatch dashed"></i>bond broken in this step</span>
+        <span id="overlay-legend" hidden><i class="swatch overlay-swatch"></i>the geometry the gate compared it with</span>
       </div>
       <div class="bar">
         <button class="plain" id="reset" type="button">Reset view</button>
@@ -171,10 +188,37 @@ footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
         <button class="plain" id="zoom-in" type="button" aria-label="Zoom in">+</button>
         <label><input type="checkbox" id="hide-h"> Hide hydrogens</label>
         <label><input type="checkbox" id="labels"> Atom numbers</label>
+        <label id="overlay-toggle" hidden><input type="checkbox" id="overlay" checked> Show the geometry it was compared with</label>
       </div>
       <ul class="plain" id="view-files"></ul>
     </section>
   </div>
+
+  <section class="card" aria-labelledby="selection-title" id="selection-card" hidden>
+    <h2 id="selection-title">Try another selection</h2>
+    <p class="note" id="selection-note"></p>
+    <div class="fields">
+      <label>Preset <select id="keep-preset"></select></label>
+      <label>Energy window (kcal/mol) <input id="keep-energy_window" type="number" min="0" step="0.1" inputmode="decimal"></label>
+      <label>Duplicate RMSD (Å) <input id="keep-rmsd" type="number" min="0" step="0.01" inputmode="decimal"></label>
+      <label>Duplicate energy (kcal/mol) <input id="keep-energy_threshold" type="number" min="0" step="0.01" inputmode="decimal"></label>
+      <label>Population up to (%) <input id="keep-population" type="number" min="0" max="100" step="1" inputmode="decimal"></label>
+      <label>At most (structures) <input id="keep-max_structures" type="number" min="1" step="1" inputmode="numeric"></label>
+    </div>
+    <div class="bar">
+      <button class="plain" id="keep-reset" type="button">Back to the job's rule</button>
+    </div>
+    <p class="verdict" id="selection-verdict" aria-live="polite"></p>
+    <p class="note" id="selection-changes"></p>
+    <div class="scroll"><table id="selection-table"></table></div>
+    <div class="bar pager" id="selection-pager"></div>
+    <h3>To use it</h3>
+    <p class="note" id="selection-how"></p>
+    <div class="bar">
+      <input class="line" id="selection-line" type="text" readonly aria-label="The line for job.toml">
+      <button class="plain" id="selection-copy" type="button">Copy</button>
+    </div>
+  </section>
 
   <section class="card" aria-labelledby="held-title" id="held-card">
     <h2 id="held-title">Held structures</h2>
@@ -204,6 +248,10 @@ footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
   <noscript><p>This report draws its tables and pictures with JavaScript, which is turned off. Its data is stored as JSON in this file; summary.csv beside it holds the same table.</p></noscript>
 </main>
 
+<script type="application/octet-stream" id="sayuki-wasm">__SAYUKI_WASM__</script>
+<script>
+__SAYUKI_WASM_LOADER__
+</script>
 <script type="application/json" id="report-data">__JOB_REPORT_DATA__</script>
 <script>
 (function () {
@@ -232,10 +280,15 @@ footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
     rotation: DEFAULT_ROTATION.slice(),
     zoom: 1,
     hideH: false,
-    labels: false
+    labels: false,
+    overlay: true
   };
   var picture = null;
+  var overlayPicture = null;
   var drawQueued = false;
+  var sayuki = sayukiWasm(document.getElementById('sayuki-wasm').textContent.trim(), DATA.version);
+  var FIELDS = ['energy_window', 'rmsd', 'energy_threshold', 'population', 'max_structures'];
+  var trial = { answer: null, page: 0, serial: 0, timer: null, request: null };
 
   function byId(id) { return document.getElementById(id); }
   function el(tag, text, className) {
@@ -400,6 +453,203 @@ footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
     box.appendChild(next);
   }
 
+  // Selecting again. The numbers a person types go to the wasm module's `select`,
+  // the code the next `go` runs; this script shows its answer and the job.toml
+  // line it names, and compares nothing itself beyond listing which IDs appear in
+  // one list and not the other.
+  function presetRules(name) {
+    return DATA.selection.presets.find(function (rules) { return rules.name === name; }) || DATA.selection.presets[0];
+  }
+
+  function fieldInput(name) { return byId('keep-' + name); }
+
+  function placeholder(name, rules) {
+    var value = rules[name];
+    if (value !== null && value !== undefined) {
+      return name === 'population' ? String(value * 100) : String(value);
+    }
+    if (name === 'rmsd' || name === 'energy_threshold') { return 'CREGEN default'; }
+    return name === 'max_structures' ? 'no limit' : 'none';
+  }
+
+  function fillSelectionFields(keep) {
+    var preset = keep.preset || 'standard';
+    byId('keep-preset').value = preset;
+    var rules = presetRules(preset);
+    FIELDS.forEach(function (name) {
+      var input = fieldInput(name);
+      var value = keep[name];
+      input.value = value === null || value === undefined ? '' : String(name === 'population' ? value * 100 : value);
+      input.placeholder = placeholder(name, rules);
+      input.disabled = !rules.dedup;
+    });
+  }
+
+  // The fields as job.toml's table: a preset and the numbers typed, an empty field
+  // leaving the preset's number in place, exactly as a table in job.toml does.
+  function keepTable() {
+    var keep = { preset: byId('keep-preset').value };
+    FIELDS.forEach(function (name) {
+      var raw = fieldInput(name).value.trim();
+      if (raw === '' || fieldInput(name).disabled) { return; }
+      var value = Number(raw);
+      keep[name] = name === 'population' ? value / 100 : value;
+    });
+    return keep;
+  }
+
+  function renderSelectionControls() {
+    var selection = DATA.selection;
+    if (!selection) { return; }
+    byId('selection-card').hidden = false;
+    var what = selection.target === 'final'
+      ? 'the final ensemble'
+      : 'step ' + selection.target + ' (it picks the structures the next step starts from)';
+    byId('selection-note').textContent = 'Change the rule that selected ' + what + ' and see what it would keep. '
+      + 'This page selects with SayukiClus\'s own code, the same the next `sayukiclus go` runs, from the '
+      + plural(selection.candidates.length + selection.left_out, 'structure') + ' that passed. Nothing here changes the job. '
+      + 'An empty field keeps the preset\'s number.';
+    var presetBox = byId('keep-preset');
+    clear(presetBox);
+    selection.presets.forEach(function (rules) {
+      var option = el('option', rules.name);
+      option.value = rules.name;
+      presetBox.appendChild(option);
+    });
+    fillSelectionFields(selection.keep);
+    var how = selection.target === 'final'
+      ? 'In job.toml, under [final], set the line below, then run `sayukiclus go`: it selects the final ensemble again and rebuilds results/.'
+      : 'In job.toml, in the [[step]] table with name = "' + selection.target + '" (add one with that name if there is none), set the line below, then run `sayukiclus go`: it selects again before step ' + selection.target + '\'s structures go on.';
+    byId('selection-how').textContent = how;
+    presetBox.addEventListener('change', function () {
+      var keep = keepTable();
+      FIELDS.forEach(function (name) { delete keep[name]; });
+      fillSelectionFields(keep);
+      scheduleSelection();
+    });
+    FIELDS.forEach(function (name) { fieldInput(name).addEventListener('input', scheduleSelection); });
+    byId('keep-reset').addEventListener('click', function () {
+      fillSelectionFields(selection.keep);
+      scheduleSelection();
+    });
+    byId('selection-copy').addEventListener('click', function () {
+      var line = byId('selection-line');
+      if (!line.value) { return; }
+      var done = function () { byId('selection-copy').textContent = 'Copied'; };
+      var fallback = function () {
+        line.focus();
+        line.select();
+        byId('selection-copy').textContent = 'Press Ctrl+C';
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(line.value).then(done, fallback);
+      } else {
+        fallback();
+      }
+    });
+    byId('selection-line').addEventListener('focus', function (event) { event.target.select(); });
+    if (!sayuki.available || selection.left_out > 0) {
+      presetBox.disabled = true;
+      FIELDS.forEach(function (name) { fieldInput(name).disabled = true; });
+      byId('keep-reset').disabled = true;
+      byId('selection-copy').disabled = true;
+      byId('selection-verdict').textContent = !sayuki.available
+        ? 'This page was written by a SayukiClus build without its wasm module, so it cannot select here.'
+        : plural(selection.left_out, 'structure') + ' had no picture in this page, to keep it small, so it cannot select here.';
+      return;
+    }
+    scheduleSelection();
+  }
+
+  function scheduleSelection() {
+    window.clearTimeout(trial.timer);
+    trial.timer = window.setTimeout(runSelection, 150);
+  }
+
+  function runSelection() {
+    var selection = DATA.selection;
+    if (!trial.request) {
+      trial.request = selection.candidates.map(function (candidate) {
+        return { id: candidate.id, energy_hartree: candidate.energy_hartree, xyz: DATA.structures[candidate.picture].xyz };
+      });
+    }
+    var serial = trial.serial += 1;
+    sayuki.call('select', {
+      symbols: DATA.symbols,
+      scale: DATA.coordinate_scale,
+      candidates: trial.request,
+      keep: keepTable(),
+      free_energy: selection.free_energy,
+      temperature: selection.temperature
+    }).then(function (answer) {
+      if (serial !== trial.serial) { return; }
+      trial.answer = answer;
+      trial.page = 0;
+      renderSelectionResult();
+    });
+  }
+
+  function renderSelectionResult() {
+    var selection = DATA.selection;
+    var answer = trial.answer;
+    var table = byId('selection-table');
+    clear(table);
+    byId('selection-pager').textContent = '';
+    byId('selection-copy').textContent = 'Copy';
+    if (!answer || answer.error) {
+      byId('selection-verdict').textContent = answer ? 'These numbers cannot select: ' + answer.error + '.' : '';
+      byId('selection-changes').textContent = '';
+      byId('selection-line').value = '';
+      return;
+    }
+    var kept = answer.ok.kept;
+    var ids = kept.map(function (entry) { return entry.id; });
+    var added = ids.filter(function (id) { return selection.kept.indexOf(id) < 0; });
+    var removed = selection.kept.filter(function (id) { return ids.indexOf(id) < 0; });
+    byId('selection-verdict').textContent = added.length === 0 && removed.length === 0
+      ? 'This rule keeps the same ' + plural(ids.length, 'structure') + ' as the job.'
+      : 'This rule would keep ' + plural(ids.length, 'structure') + '; the job keeps ' + selection.kept.length + '.';
+    var changes = [];
+    if (added.length > 0) { changes.push('Would add ' + added.join(', ') + '.'); }
+    if (removed.length > 0) {
+      changes.push('Would leave out ' + removed.map(function (id) {
+        return answer.ok.dropped[id] ? id + ' (' + answer.ok.dropped[id] + ')' : id;
+      }).join(', ') + '.');
+    }
+    byId('selection-changes').textContent = changes.join(' ');
+    byId('selection-line').value = 'keep = ' + answer.ok.toml;
+    var head = el('tr');
+    ['Rank', 'ID', 'Δ' + KEY + ' (kcal/mol)', 'Population', 'The job'].forEach(function (title, index) {
+      head.appendChild(el('th', title, index === 1 || index === 4 ? 'left' : ''));
+    });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    var start = trial.page * PAGE;
+    var end = Math.min(start + PAGE, kept.length);
+    for (var index = start; index < end; index += 1) {
+      var entry = kept[index];
+      var row = el('tr', null, state.selected && state.selected.kind === 'candidate' && DATA.selection.candidates[state.selected.index].id === entry.id ? 'selected' : '');
+      row.appendChild(el('td', index + 1));
+      var cell = el('td', null, 'left');
+      var position = selection.candidates.findIndex(function (candidate) { return candidate.id === entry.id; });
+      cell.appendChild(selectButton(entry.id, 'candidate', position, entry.id));
+      row.appendChild(cell);
+      row.appendChild(el('td', fixed(entry.relative_kcal, 2)));
+      row.appendChild(el('td', percent(entry.population)));
+      var isNew = selection.kept.indexOf(entry.id) < 0;
+      row.appendChild(el('td', isNew ? 'would add' : 'keeps', isNew ? 'left added' : 'left'));
+      body.appendChild(row);
+    }
+    table.appendChild(body);
+    pager(byId('selection-pager'), trial.page, Math.ceil(kept.length / PAGE),
+      (kept.length === 0 ? 0 : start + 1) + '–' + end + ' of ' + kept.length, function (page) {
+        trial.page = page;
+        renderSelectionResult();
+      });
+  }
+
   function selectButton(label, kind, index, description) {
     var button = el('button', label, 'row');
     button.type = 'button';
@@ -558,7 +808,8 @@ footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
   }
 
   function select(kind, index) {
-    var item = kind === 'entry' ? DATA.ensemble[index] : DATA.held[index];
+    var item = kind === 'entry' ? DATA.ensemble[index]
+      : kind === 'held' ? DATA.held[index] : DATA.selection.candidates[index];
     state.selected = { kind: kind, index: index };
     state.selectedRank = kind === 'entry' ? index : null;
     var source = DATA.structures[item.picture];
@@ -568,19 +819,29 @@ footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
       formed: source.formed,
       broken: source.broken
     };
+    overlayPicture = null;
     var note;
     if (kind === 'entry') {
       note = item.id + ', rank ' + item.rank + (item.relative_kcal === null ? '' : ', Δ' + KEY + ' ' + fixed(item.relative_kcal, 2) + ' kcal/mol')
         + (item.population === null ? '' : ', population ' + percent(item.population)) + '.';
-    } else {
+    } else if (kind === 'held') {
       note = item.id + ', held in step ' + item.step + ' (' + item.state + '), '
         + (item.geometry === 'last' ? 'at the last geometry the step left' : 'at the geometry the step started from, since it left none') + '.';
+      if (item.overlay !== null) {
+        var reference = DATA.structures[item.overlay];
+        overlayPicture = { xyz: decode(reference.xyz), bonds: reference.bonds };
+        note += ' Grey: the geometry the gate compared it with, fitted on it (RMSD ' + fixed(item.overlay_rmsd, 2) + ' Å).';
+      }
+    } else {
+      note = item.id + ', from the selection tried below the ensemble.';
     }
     byId('view-note').textContent = note;
-    byId('view-legend').hidden = picture.formed.length === 0 && picture.broken.length === 0;
+    byId('view-legend').hidden = picture.formed.length === 0 && picture.broken.length === 0 && overlayPicture === null;
+    byId('overlay-legend').hidden = overlayPicture === null;
+    byId('overlay-toggle').hidden = overlayPicture === null;
     var files = byId('view-files');
     clear(files);
-    item.files.forEach(function (file) {
+    (item.files || []).forEach(function (file) {
       var entry = el('li');
       entry.appendChild(link(file));
       files.appendChild(entry);
@@ -588,8 +849,9 @@ footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
     renderEnsemble();
     renderHeld();
     renderCharts();
+    if (trial.answer) { renderSelectionResult(); }
     queueDraw();
-    if (kind === 'held') { byId('view-card').scrollIntoView({ block: 'nearest' }); }
+    if (kind !== 'entry') { byId('view-card').scrollIntoView({ block: 'nearest' }); }
   }
 
   function multiply(a, b) {
@@ -644,22 +906,54 @@ footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
     }
     var symbols = DATA.symbols;
     var xyz = picture.xyz;
+    var ghost = state.overlay && overlayPicture ? overlayPicture : null;
     var furthest = 1;
-    for (var k = 0; k < xyz.length; k += 3) {
-      furthest = Math.max(furthest, Math.sqrt(xyz[k] * xyz[k] + xyz[k + 1] * xyz[k + 1] + xyz[k + 2] * xyz[k + 2]));
-    }
+    [xyz, ghost ? ghost.xyz : []].forEach(function (points) {
+      for (var k = 0; k < points.length; k += 3) {
+        furthest = Math.max(furthest, Math.sqrt(points[k] * points[k] + points[k + 1] * points[k + 1] + points[k + 2] * points[k + 2]));
+      }
+    });
     var r = state.rotation;
     var scale = (Math.min(width, height) / 2 - 8) / (furthest + 0.6) * state.zoom;
     var cx = width / 2;
     var cy = height / 2;
-    var p = new Float64Array(xyz.length);
-    for (var i = 0; i < xyz.length; i += 3) {
-      var x = xyz[i], y = xyz[i + 1], z = xyz[i + 2];
-      p[i] = cx + scale * (r[0] * x + r[1] * y + r[2] * z);
-      p[i + 1] = cy - scale * (r[3] * x + r[4] * y + r[5] * z);
-      p[i + 2] = r[6] * x + r[7] * y + r[8] * z;
+    function project(points) {
+      var out = new Float64Array(points.length);
+      for (var i = 0; i < points.length; i += 3) {
+        var x = points[i], y = points[i + 1], z = points[i + 2];
+        out[i] = cx + scale * (r[0] * x + r[1] * y + r[2] * z);
+        out[i + 1] = cy - scale * (r[3] * x + r[4] * y + r[5] * z);
+        out[i + 2] = r[6] * x + r[7] * y + r[8] * z;
+      }
+      return out;
     }
+    var p = project(xyz);
     function hidden(atom) { return state.hideH && symbols[atom] === 'H'; }
+
+    // The starting geometry, when shown, goes underneath in thin grey: the
+    // structure the gate held stays the one in colour.
+    if (ghost) {
+      var g = project(ghost.xyz);
+      ctx.strokeStyle = token('--muted');
+      ctx.globalAlpha = 0.65;
+      ctx.lineWidth = Math.max(1, Math.min(3, 0.06 * scale));
+      ctx.lineCap = 'round';
+      for (var gb = 0; gb < ghost.bonds.length; gb += 2) {
+        var ga = ghost.bonds[gb], gc = ghost.bonds[gb + 1];
+        if (hidden(ga) || hidden(gc)) { continue; }
+        ctx.beginPath();
+        ctx.moveTo(g[ga * 3], g[ga * 3 + 1]);
+        ctx.lineTo(g[gc * 3], g[gc * 3 + 1]);
+        ctx.stroke();
+      }
+      for (var gi = 0; gi < symbols.length; gi += 1) {
+        if (hidden(gi)) { continue; }
+        ctx.beginPath();
+        ctx.arc(g[gi * 3], g[gi * 3 + 1], Math.max(1.5, 0.08 * scale), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
 
     // Painter's algorithm over atoms and half bonds, far to near, so each half of
     // a bond takes its atom's colour. Changed bonds are drawn on top.
@@ -772,6 +1066,7 @@ footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
     byId('zoom-out').addEventListener('click', function () { zoomBy(1 / 1.2); });
     byId('hide-h').addEventListener('change', function (event) { state.hideH = event.target.checked; queueDraw(); });
     byId('labels').addEventListener('change', function (event) { state.labels = event.target.checked; queueDraw(); });
+    byId('overlay').addEventListener('change', function (event) { state.overlay = event.target.checked; queueDraw(); });
     window.addEventListener('resize', function () { renderCharts(); queueDraw(); });
   }
 
@@ -783,6 +1078,7 @@ footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
   renderDecided();
   renderFiles();
   bindViewer();
+  renderSelectionControls();
   if (DATA.structures_left_out > 0) {
     byId('view-note').textContent = plural(DATA.structures_left_out, 'structure') + ' have no picture here, to keep this page small; their XYZ files are in results/.';
   }

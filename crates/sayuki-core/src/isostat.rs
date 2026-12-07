@@ -3,8 +3,8 @@ mod permutation;
 mod sweep;
 
 use crate::xyz::{
-    energy_kind, parse_float, validate_finite_coordinates, xyz_text, EnergyKind, EnergyUnit, Frame,
-    DEFAULT_ENERGY_KEYS,
+    energy_kind, parse_float, validate_finite_coordinates, xyz_text, Atom, EnergyKind, EnergyUnit,
+    Frame, DEFAULT_ENERGY_KEYS,
 };
 use crate::{Result, SayukiError};
 use permutation::{permutation_rmsd, permutation_superposition, AtomClasses, Superposition};
@@ -1132,6 +1132,33 @@ pub fn aligned_rmsd(left: &Frame, right: &Frame) -> f64 {
     let left_points = frame_points(left);
     let classes = AtomClasses::singletons(left_points.len());
     permutation_rmsd(&left_points, &frame_points(right), &classes, 0.0)
+}
+
+/// `moving` placed on `onto` by the best proper rigid motion, atoms matched by
+/// index, with the RMSD it reaches. A report overlays a held structure on the
+/// geometry its step started from with this, so a person sees where a bond broke;
+/// nothing decides by it. `None` when the two do not have the same elements in
+/// the same order, since index matching would then pair unlike atoms.
+pub fn superposed_by_index(onto: &[Atom], moving: &[Atom]) -> Option<(f64, Vec<[f64; 3]>)> {
+    let same = onto.len() == moving.len()
+        && onto.iter().zip(moving).all(|(left, right)| {
+            normalized_symbol(&left.symbol) == normalized_symbol(&right.symbol)
+        });
+    if !same || onto.is_empty() {
+        return None;
+    }
+    let points = |atoms: &[Atom]| {
+        atoms
+            .iter()
+            .map(|atom| [atom.x, atom.y, atom.z])
+            .collect::<Vec<_>>()
+    };
+    let (left, right) = (points(onto), points(moving));
+    let fit = permutation_superposition(&left, &right, &AtomClasses::singletons(left.len()), 0.0);
+    Some((
+        fit.rmsd,
+        right.iter().map(|point| fit.apply(*point)).collect(),
+    ))
 }
 
 fn mirrored_frame(frame: &Frame) -> Frame {
@@ -3633,6 +3660,34 @@ mod tests {
         let left = frame_from_points(1, -1.0, &[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]);
         let right = frame_from_points(2, -1.0, &[[5.0, -2.0, 1.0], [6.0, -2.0, 1.0]]);
         assert!(aligned_rmsd(&left, &right) < 1e-8);
+    }
+
+    #[test]
+    fn superposition_by_index_undoes_a_rigid_motion() {
+        let atom = |symbol: &str, x: f64, y: f64, z: f64| Atom {
+            symbol: symbol.to_string(),
+            x,
+            y,
+            z,
+            extra: Vec::new(),
+        };
+        let onto = [
+            atom("O", 0.0, 0.0, 0.0),
+            atom("H", 0.96, 0.0, 0.0),
+            atom("H", -0.24, 0.93, 0.0),
+        ];
+        // The same water turned 90 degrees about z and moved.
+        let moving = [
+            atom("O", 3.0, 1.0, 2.0),
+            atom("H", 3.0, 1.96, 2.0),
+            atom("H", 2.07, 0.76, 2.0),
+        ];
+        let (rmsd, placed) = superposed_by_index(&onto, &moving).unwrap();
+        assert!(rmsd < 1e-6, "{rmsd}");
+        for (point, target) in placed.iter().zip(&onto) {
+            assert!((point[0] - target.x).abs() < 1e-6 && (point[1] - target.y).abs() < 1e-6);
+        }
+        assert!(superposed_by_index(&onto, &moving[..2]).is_none());
     }
 
     #[test]

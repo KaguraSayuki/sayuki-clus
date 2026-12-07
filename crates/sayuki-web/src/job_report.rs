@@ -1,6 +1,6 @@
 //! `results/report.html`: one job's results in one offline page
-//! (docs/v1-overhaul.zh.md, section 9.2). This is the static report of milestone
-//! M4; re-clustering in the page through wasm comes in M5.
+//! (docs/v1-overhaul.zh.md, section 9.2), which is also where a person tries
+//! another selection before the next `go`.
 //!
 //! What the page holds: the molecule and route, each step's method, selection, and
 //! outcome, the ranked ensemble with its energies and populations, the structures
@@ -12,23 +12,39 @@
 //! Boundary: the engine decides, this module arranges, the page displays. Every
 //! number is the state's, as `results/` writes it; this module only adds what a
 //! picture needs and the state does not keep, all computed here in Rust: centred
-//! coordinates, bonds from the job's own bond rules, and the bonds a held structure
-//! broke or formed against the geometry its step started from. The page may rotate
-//! a view, page a table, and format numbers, and must not compare, perceive, or fit
-//! anything, as in the isostat report. It builds its DOM with `textContent`, and its
-//! Content-Security-Policy blocks every outside connection, because XYZ comments
-//! and reasons are text from program output.
+//! coordinates, bonds from the job's own bond rules, the bonds a held structure
+//! broke or formed against the geometry its step started from, and that geometry
+//! laid over the held one by a rigid fit (`superposed_by_index`). The page may
+//! rotate a view, page a table, and format numbers, and must not compare,
+//! perceive, or fit anything, as in the isostat report.
+//!
+//! Selecting again. `selection` carries the structures the current selection chose
+//! from, with their energies and pictures, and the page sends them with the
+//! numbers a person types to `select` in the embedded wasm module
+//! (`crate::api`): the same Rust the next `go` runs, so the page never computes a
+//! selection of its own. What it shows is a preview; the line it offers for
+//! `job.toml` is what makes it real. A build without the module writes the page
+//! without that panel's answers, and says so.
+//!
+//! The page builds its DOM with `textContent`, and its Content-Security-Policy
+//! blocks every outside connection, because XYZ comments and reasons are text from
+//! program output; it allows `'wasm-unsafe-eval'`, which instantiating the module
+//! needs and nothing else uses.
 //!
 //! The data document is part of no contract: the page is the interface, and the
 //! document changes with it. Field names are serde's, so the template and this
 //! file must change together.
 
-use sayuki_core::isostat::normalized_symbol;
+use crate::page_wasm::{wasm_base64, WASM_LOADER};
+use sayuki_core::isostat::{normalized_symbol, superposed_by_index};
+use sayuki_core::keep::{KeepRules, KeepTable};
 use sayuki_core::topology::{bonds, compare, BondRules};
 use sayuki_core::xyz::Atom;
 use serde::Serialize;
 
 const DATA_SLOT: &str = "__JOB_REPORT_DATA__";
+const WASM_SLOT: &str = "__SAYUKI_WASM__";
+const LOADER_SLOT: &str = "__SAYUKI_WASM_LOADER__";
 const TEMPLATE: &str = include_str!("job_report_template.html");
 
 /// Coordinates are stored as integers in thousandths of an Å, which is far finer
@@ -81,6 +97,39 @@ pub struct JobReport {
     /// Entries and held structures left without a picture by `MAX_EMBEDDED_ATOMS`.
     pub structures_left_out: usize,
     pub coordinate_scale: f64,
+    /// What the page may select again; `None` while a batch runs or before
+    /// anything passed.
+    pub selection: Option<ReportSelection>,
+}
+
+/// The selection a person may try again in the page: the final ensemble's, or,
+/// before the end, the latest step's, which picks the next step's input.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct ReportSelection {
+    /// `final`, or the name of the step whose selection this is: `keep =` goes
+    /// under `[final]`, or in the `[[step]]` table with that name.
+    pub target: String,
+    /// `keep` as job.toml has it now.
+    pub keep: KeepTable,
+    /// Every preset's numbers, for the page to show what a field left empty means.
+    pub presets: Vec<KeepRules>,
+    /// The energies are free energies, as `go` passes to `select`.
+    pub free_energy: bool,
+    pub temperature: f64,
+    /// The structures the selection chooses from, each with a picture.
+    pub candidates: Vec<SelectionCandidate>,
+    /// What the job keeps now, lowest first.
+    pub kept: Vec<String>,
+    /// Candidates without a picture under `MAX_EMBEDDED_ATOMS`; with any, the page
+    /// cannot select again, because the result would leave them out.
+    pub left_out: usize,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct SelectionCandidate {
+    pub id: String,
+    pub energy_hartree: f64,
+    pub picture: usize,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -122,6 +171,10 @@ pub struct ReportHeld {
     /// `last` when the step left a geometry, `step-input` when it left none.
     pub geometry: String,
     pub picture: Option<usize>,
+    /// The geometry the gate compared it with, fitted onto `picture` by a rigid
+    /// motion with atoms matched by index, and the RMSD of that fit in Å.
+    pub overlay: Option<usize>,
+    pub overlay_rmsd: Option<f64>,
     pub files: Vec<String>,
 }
 
@@ -147,22 +200,56 @@ pub struct ReportStructure {
     pub broken: Vec<usize>,
 }
 
+fn centre(atoms: &[Atom]) -> [f64; 3] {
+    let count = atoms.len().max(1) as f64;
+    atoms
+        .iter()
+        .fold([0.0; 3], |sum, atom| {
+            [sum[0] + atom.x, sum[1] + atom.y, sum[2] + atom.z]
+        })
+        .map(|value| value / count)
+}
+
+fn scaled(points: impl Iterator<Item = [f64; 3]>, centre: [f64; 3]) -> Vec<i64> {
+    points
+        .flat_map(|point| {
+            [
+                point[0] - centre[0],
+                point[1] - centre[1],
+                point[2] - centre[2],
+            ]
+            .map(|value| (value * COORDINATE_SCALE).round() as i64)
+        })
+        .collect()
+}
+
 impl ReportStructure {
+    /// `reference` fitted onto `atoms` by a rigid motion, atoms matched by index,
+    /// and centred where `ReportStructure::new` centres `atoms`, so the page draws
+    /// the two in one frame. Its bonds are the reference's own. Returns the RMSD
+    /// of the fit too; `None` for a reference of other atoms.
+    pub fn overlay(reference: &[Atom], atoms: &[Atom], rules: &BondRules) -> Option<(Self, f64)> {
+        let (rmsd, placed) = superposed_by_index(atoms, reference)?;
+        let flat = bonds(reference, rules)
+            .into_iter()
+            .flat_map(|(left, right)| [left, right])
+            .collect();
+        let picture = Self {
+            xyz: scaled(placed.into_iter(), centre(atoms)),
+            bonds: flat,
+            formed: Vec::new(),
+            broken: Vec::new(),
+        };
+        Some((picture, rmsd))
+    }
+
     /// A picture of `atoms` with the job's bond rules. With a `reference`, the
     /// geometry the step started from, the bonds that changed are marked.
     pub fn new(atoms: &[Atom], rules: &BondRules, reference: Option<&[Atom]>) -> Self {
-        let count = atoms.len().max(1) as f64;
-        let centre = atoms.iter().fold([0.0; 3], |sum, atom| {
-            [sum[0] + atom.x, sum[1] + atom.y, sum[2] + atom.z]
-        });
-        let centre = centre.map(|value| value / count);
-        let xyz = atoms
-            .iter()
-            .flat_map(|atom| {
-                [atom.x - centre[0], atom.y - centre[1], atom.z - centre[2]]
-                    .map(|value| (value * COORDINATE_SCALE).round() as i64)
-            })
-            .collect();
+        let xyz = scaled(
+            atoms.iter().map(|atom| [atom.x, atom.y, atom.z]),
+            centre(atoms),
+        );
         let flat = |pairs: Vec<(usize, usize)>| {
             pairs
                 .into_iter()
@@ -233,10 +320,24 @@ fn embeddable_json(json: &str) -> String {
     json.replace('<', "\\u003c")
 }
 
-/// The page, with the report embedded as JSON.
+/// The page, with the report embedded as JSON and, when this build has one, the
+/// wasm module that selects again. The module and its loader go in first: they
+/// sit before the data in the template, so text from program output in the data
+/// can never be taken for their slots.
 pub fn job_report_html(report: &JobReport) -> String {
     let data = serde_json::to_string(report).unwrap_or_else(|_| "{}".to_string());
-    TEMPLATE.replacen(DATA_SLOT, &embeddable_json(&data), 1)
+    TEMPLATE
+        .replacen(WASM_SLOT, &wasm_base64(), 1)
+        .replacen(LOADER_SLOT, WASM_LOADER, 1)
+        .replacen(DATA_SLOT, &embeddable_json(&data), 1)
+}
+
+/// Every keep preset, in the order the page offers them.
+pub fn keep_presets() -> Vec<KeepRules> {
+    ["wide", "standard", "final", "all"]
+        .into_iter()
+        .filter_map(|name| KeepRules::preset(name).ok())
+        .collect()
 }
 
 #[cfg(test)]
@@ -289,7 +390,27 @@ mod tests {
         assert!(!page.contains("<link"));
         assert!(!page.contains("@import"));
         assert!(page.contains("default-src 'none'"));
+        assert!(page.contains("script-src 'unsafe-inline' 'wasm-unsafe-eval'"));
         assert_eq!(page.matches("id=\"report-data\"").count(), 1);
+        assert!(page.contains("function sayukiWasm("));
+        assert!(!page.contains(WASM_SLOT) && !page.contains(LOADER_SLOT));
+    }
+
+    #[test]
+    fn a_held_structure_is_overlaid_on_its_reference() {
+        let before = [atom("C", 0.0), atom("O", 1.2), atom("H", 4.0)];
+        let after = [atom("C", 0.0), atom("O", 3.0), atom("H", 4.0)];
+        let (overlay, rmsd) =
+            ReportStructure::overlay(&before, &after, &BondRules::default()).unwrap();
+        // Centred on the held structure, with the reference's own bond.
+        assert_eq!(overlay.xyz.len(), 9);
+        assert_eq!(overlay.bonds, vec![0, 1]);
+        assert!(rmsd > 0.5 && rmsd < 1.0, "{rmsd}");
+        // The fit puts the reference's centre on the held structure's, which the
+        // held picture has at the origin.
+        let reference_centre = overlay.xyz.iter().step_by(3).sum::<i64>() as f64 / 3.0;
+        assert!(reference_centre.abs() < 2.0, "{reference_centre}");
+        assert!(ReportStructure::overlay(&before[..2], &after, &BondRules::default()).is_none());
     }
 
     #[test]

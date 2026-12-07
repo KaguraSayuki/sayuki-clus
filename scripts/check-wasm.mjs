@@ -22,7 +22,7 @@ function expect(what, condition, detail) {
 
 const sayuki = sayukiWasm(readFileSync(wasmPath).toString('base64'), version);
 const water = [0, 0, 0, 960, 0, 0, -240, 930, 0];
-const request = (rules) => ({
+const request = (keep) => ({
   symbols: ['O', 'H', 'H'],
   scale: 1000,
   candidates: [
@@ -30,11 +30,11 @@ const request = (rules) => ({
     { id: 'c002', energy_hartree: -75.999999, xyz: water },
     { id: 'c003', energy_hartree: -75.99, xyz: [0, 0, 0, 960, 0, 0, -900, 400, 0] },
   ],
-  rules,
+  keep,
   free_energy: false,
   temperature: 298.15,
 });
-const final = { name: 'final', dedup: true, energy_window: 3.0, rmsd: 0.2, energy_threshold: null, population: null, max_structures: null };
+const final = { preset: 'final' };
 
 const version_answer = await sayuki.call('version', {});
 expect(`version ${version}`, version_answer.ok === version, version_answer);

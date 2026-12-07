@@ -18,7 +18,7 @@
 
 use sayuki_core::evidence::{Program, Task};
 use sayuki_core::gate::CheckSettings;
-pub use sayuki_core::keep::KeepRules;
+pub use sayuki_core::keep::{KeepRules, KeepTable};
 use sayuki_core::solvent::{find_solvent, Solvent};
 use sayuki_core::{Result, SayukiError};
 use serde::{Deserialize, Serialize};
@@ -138,27 +138,6 @@ pub struct StepSection {
 pub enum KeepSection {
     Preset(String),
     Table(KeepTable),
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct KeepTable {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub preset: Option<String>,
-    /// kcal/mol above the lowest structure.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub energy_window: Option<f64>,
-    /// Duplicate threshold on permutation-invariant RMSD, Å.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rmsd: Option<f64>,
-    /// Duplicate threshold on energy, kcal/mol.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub energy_threshold: Option<f64>,
-    /// Keep the lowest structures up to this cumulative Boltzmann population.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub population: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_structures: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -300,17 +279,7 @@ fn keep_rules(section: &KeepSection, context: &str) -> Result<KeepRules> {
     let in_context = |error: SayukiError| SayukiError::new(format!("{context}: {error}"));
     match section {
         KeepSection::Preset(name) => KeepRules::preset(name.trim()).map_err(in_context),
-        KeepSection::Table(table) => {
-            let mut rules = KeepRules::preset(table.preset.as_deref().unwrap_or("standard").trim())
-                .map_err(in_context)?;
-            rules.energy_window = table.energy_window.or(rules.energy_window);
-            rules.rmsd = table.rmsd.or(rules.rmsd);
-            rules.energy_threshold = table.energy_threshold.or(rules.energy_threshold);
-            rules.population = table.population.or(rules.population);
-            rules.max_structures = table.max_structures.or(rules.max_structures);
-            rules.check().map_err(in_context)?;
-            Ok(rules)
-        }
+        KeepSection::Table(table) => table.rules().map_err(in_context),
     }
 }
 

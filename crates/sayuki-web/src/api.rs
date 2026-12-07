@@ -15,11 +15,13 @@
 //! - `version`: the SayukiClus version the module was built from, which the page
 //!   compares with its own so a page never runs a mismatched module.
 //! - `select`: the selection after a step (`sayuki_core::keep::select`) on
-//!   structures the page holds, with the rules the person set. Coordinates come as
-//!   the page stores them, integers in units of `1/scale` Å, so the page sends what
-//!   it has; the result is what `go` keeps with those rules, up to that rounding.
+//!   structures the page holds, with `keep` as `job.toml` writes it, a preset and
+//!   the numbers that differ, read by the same `KeepTable::rules`. Coordinates come
+//!   as the page stores them, integers in units of `1/scale` Å, so the page sends
+//!   what it has; the result is what `go` keeps with that line, up to that
+//!   rounding, which only matters within 0.001 Å of an RMSD threshold.
 
-use sayuki_core::keep::{relative_kcal, select, Candidate, KeepRules};
+use sayuki_core::keep::{relative_kcal, select, Candidate, KeepTable};
 use sayuki_core::xyz::Atom;
 use sayuki_core::{Result, SayukiError};
 use serde::{Deserialize, Serialize};
@@ -51,7 +53,7 @@ struct SelectRequest {
     /// Coordinates are integers in units of `1/scale` Å.
     scale: f64,
     candidates: Vec<SelectCandidate>,
-    rules: KeepRules,
+    keep: KeepTable,
     free_energy: bool,
     temperature: f64,
 }
@@ -69,7 +71,7 @@ struct SelectAnswer {
     kept: Vec<KeptEntry>,
     /// Removed structures and why.
     dropped: BTreeMap<String, String>,
-    /// The rules as `keep =` would carry them in `job.toml`.
+    /// The value of `keep =` in `job.toml` that selects this way.
     toml: String,
 }
 
@@ -81,7 +83,7 @@ struct KeptEntry {
 }
 
 fn select_call(request: &SelectRequest) -> Result<Value> {
-    request.rules.check()?;
+    let rules = request.keep.rules()?;
     if !(request.scale.is_finite() && request.scale > 0.0) {
         return Err(SayukiError::new("scale must be a positive number"));
     }
@@ -132,7 +134,7 @@ fn select_call(request: &SelectRequest) -> Result<Value> {
         .collect::<Vec<_>>();
     let selection = select(
         &candidates,
-        &request.rules,
+        &rules,
         request.free_energy,
         request.temperature,
     )?;
@@ -155,7 +157,7 @@ fn select_call(request: &SelectRequest) -> Result<Value> {
             })
             .collect(),
         dropped: selection.dropped,
-        toml: request.rules.toml_value(),
+        toml: rules.toml_value(),
     };
     serde_json::to_value(answer).map_err(|error| SayukiError::new(error.to_string()))
 }
@@ -164,7 +166,7 @@ fn select_call(request: &SelectRequest) -> Result<Value> {
 mod tests {
     use super::*;
 
-    fn request(rules: &str) -> String {
+    fn request(keep: &str) -> String {
         // Water twice, the second a hair higher, and a bent water 6.3 kcal/mol up,
         // in thousandths of an Å.
         format!(
@@ -173,7 +175,7 @@ mod tests {
               {{"id":"c001","energy_hartree":-76.0,"xyz":[0,0,0,960,0,0,-240,930,0]}},
               {{"id":"c002","energy_hartree":-75.999999,"xyz":[0,0,0,960,0,0,-240,930,0]}},
               {{"id":"c003","energy_hartree":-75.99,"xyz":[0,0,0,960,0,0,-900,400,0]}}],
-            "rules":{rules},"free_energy":false,"temperature":298.15}}"#
+            "keep":{keep},"free_energy":false,"temperature":298.15}}"#
         )
     }
 
@@ -183,18 +185,21 @@ mod tests {
 
     #[test]
     fn select_keeps_what_the_job_would_and_names_the_line() {
-        let final_rules = serde_json::to_string(&KeepRules::preset("final").unwrap()).unwrap();
-        let value = answer("select", &request(&final_rules));
+        let value = answer("select", &request(r#"{"preset":"final"}"#));
         let ok = &value["ok"];
         assert_eq!(ok["kept"].as_array().unwrap().len(), 1, "{value}");
         assert_eq!(ok["kept"][0]["id"], "c001");
         assert_eq!(ok["dropped"]["c002"], "duplicate of c001");
-        assert_eq!(ok["dropped"]["c003"], "outside keep final");
+        assert_eq!(
+            ok["dropped"]["c003"],
+            "more than 3 kcal/mol above the lowest"
+        );
         assert_eq!(ok["toml"], "\"final\"");
 
-        let mut wider = KeepRules::preset("final").unwrap();
-        wider.energy_window = Some(8.0);
-        let value = answer("select", &request(&serde_json::to_string(&wider).unwrap()));
+        let value = answer(
+            "select",
+            &request(r#"{"preset":"final","energy_window":8.0}"#),
+        );
         let ok = &value["ok"];
         assert_eq!(ok["kept"].as_array().unwrap().len(), 2, "{value}");
         let gap = ok["kept"][1]["relative_kcal"].as_f64().unwrap();
@@ -206,12 +211,17 @@ mod tests {
     fn bad_requests_are_answers_not_panics() {
         let value = answer("select", "{");
         assert!(value["error"].as_str().unwrap().starts_with("bad request"));
-        let mut rules = KeepRules::preset("final").unwrap();
-        rules.rmsd = Some(-1.0);
-        let value = answer("select", &request(&serde_json::to_string(&rules).unwrap()));
+        let value = answer("select", &request(r#"{"preset":"final","rmsd":-1.0}"#));
         assert_eq!(value["error"], "keep rmsd must be a positive number");
-        let short = request(&serde_json::to_string(&KeepRules::preset("all").unwrap()).unwrap())
-            .replace("[0,0,0,960,0,0,-900,400,0]", "[0,0,0]");
+        let value = answer("select", &request(r#"{"preset":"final","window":1.0}"#));
+        assert!(
+            value["error"]
+                .as_str()
+                .unwrap()
+                .contains("unknown field `window`"),
+            "{value}"
+        );
+        let short = request(r#"{"preset":"all"}"#).replace("[0,0,0,960,0,0,-900,400,0]", "[0,0,0]");
         let value = answer("select", &short);
         assert_eq!(value["error"], "c003 has 3 coordinates for 3 atoms");
         assert_eq!(answer("nothing", "")["error"], "unknown call nothing");

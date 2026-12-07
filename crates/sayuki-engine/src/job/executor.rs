@@ -1232,16 +1232,16 @@ fn quantity(unit: &UnitRecord, quantity: Quantity) -> Option<f64> {
     }
 }
 
-// The final energy of each structure the last step kept: the sum the job declares,
-// from the same structure's records in each named step, each of which it passed. A
-// structure missing a term is reported, never given a partial sum.
-fn final_energy(job: &Job, state: &JobState) -> Result<FinalRecord> {
+/// The final energy of each structure the last step kept, in its order: the sum
+/// the job declares, from the same structure's records in each named step, each of
+/// which it passed. A structure missing a term is in the second map with why,
+/// never given a partial sum. The final selection chooses among the sums, and
+/// `report.html` offers the same sums to select again.
+pub(super) fn final_sums(
+    job: &Job,
+    state: &JobState,
+) -> (Vec<(String, f64)>, BTreeMap<String, String>) {
     let final_spec = &job.spec.final_energy;
-    let free_energy = final_spec
-        .terms
-        .iter()
-        .any(|term| term.quantity.is_free_energy());
-    let temperature = job.spec.thermo.temperature;
     let mut incomplete = BTreeMap::new();
     let mut sums = Vec::new();
     let ids = state
@@ -1274,6 +1274,17 @@ fn final_energy(job: &Job, state: &JobState) -> Result<FinalRecord> {
         }
         sums.push((id.clone(), total));
     }
+    (sums, incomplete)
+}
+
+fn final_energy(job: &Job, state: &JobState) -> Result<FinalRecord> {
+    let final_spec = &job.spec.final_energy;
+    let free_energy = final_spec
+        .terms
+        .iter()
+        .any(|term| term.quantity.is_free_energy());
+    let temperature = job.spec.thermo.temperature;
+    let (sums, incomplete) = final_sums(job, state);
     let atoms = sums
         .iter()
         .map(|(id, _)| state.latest_atoms(id).unwrap_or_default().to_vec())

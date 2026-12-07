@@ -34,7 +34,7 @@
 //! same numbers as `summary.csv`; the page itself only draws them
 //! (`sayuki_web::job_report`).
 
-use super::executor::{load_state, step_method};
+use super::executor::{final_sums, load_state, step_method};
 use super::method::{gaussian_route, render, Fill, Method};
 use super::program::LOG_FILE;
 use super::report::{
@@ -44,12 +44,15 @@ use super::spec::{preset_name, Advance, KeepRules, Step, ThermoModel};
 use super::state::{JobLock, JobState, StepRecord, STATE_DIR};
 use super::Job;
 use sayuki_core::evidence::{gaussian_geometries, Program, Task};
+use sayuki_core::topology::BondRules;
 use sayuki_core::xyz::{xyz_text, Atom, Frame};
 use sayuki_core::{Result, SayukiError};
 use sayuki_web::job_report::{
-    atoms_in, formula, job_report_html, symbols, JobReport, ReportDecision, ReportEntry,
-    ReportHeld, ReportStep, ReportStructure, COORDINATE_SCALE, MAX_EMBEDDED_ATOMS,
+    atoms_in, formula, job_report_html, keep_presets, symbols, JobReport, ReportDecision,
+    ReportEntry, ReportHeld, ReportSelection, ReportStep, ReportStructure, SelectionCandidate,
+    COORDINATE_SCALE, MAX_EMBEDDED_ATOMS,
 };
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
@@ -753,7 +756,7 @@ fn write_report(
                     .unwrap_or_default(),
                 picture: state
                     .latest_atoms(&row.id)
-                    .and_then(|atoms| pictures.add(atoms, rules, None)),
+                    .and_then(|atoms| pictures.plain(&row.id, atoms, rules)),
                 files: files_starting(&out.files, &prefixes),
             }
         })
@@ -778,15 +781,24 @@ fn write_report(
                 continue;
             }
             let before = state.atoms_before(index, id);
+            let reference = gate_reference(state, index, record, id);
             let (picture, geometry) = match &unit.atoms {
-                Some(atoms) => (
-                    pictures.add(atoms, rules, gate_reference(state, index, record, id)),
-                    "last",
-                ),
+                Some(atoms) => (pictures.add(atoms, rules, reference), "last"),
                 None => (
                     before.and_then(|atoms| pictures.add(atoms, rules, None)),
                     "step-input",
                 ),
+            };
+            // The geometry the gate compared it with, drawn underneath. Only a
+            // structure shown at its own last geometry has one: shown at its step's
+            // input, the two would be the same. It does not count as a structure
+            // left without a picture when it does not fit.
+            let overlay = match (picture, &unit.atoms, reference) {
+                (Some(_), Some(atoms), Some(reference)) => {
+                    ReportStructure::overlay(reference, atoms, rules)
+                        .and_then(|(overlay, rmsd)| Some((pictures.fit(overlay)?, rmsd)))
+                }
+                _ => None,
             };
             let prefix = format!("held/{id}_{}", record.name);
             held.push(ReportHeld {
@@ -802,6 +814,8 @@ fn write_report(
                 imaginary_cm: unit.imaginary_cm.clone(),
                 geometry: geometry.to_string(),
                 picture,
+                overlay: overlay.map(|(index, _)| index),
+                overlay_rmsd: overlay.map(|(_, rmsd)| rmsd),
                 files: files_starting(
                     &out.files,
                     &[format!("{prefix}.log"), format!("{prefix}_trj.xyz")],
@@ -841,6 +855,7 @@ fn write_report(
         ),
         _ => next_action(job, state, &Activity::Idle),
     };
+    let selection = report_selection(job, state, rules, &mut pictures);
     let report = JobReport {
         version: env!("CARGO_PKG_VERSION").to_string(),
         job: job.name.clone(),
@@ -866,8 +881,91 @@ fn write_report(
         structures: pictures.structures,
         structures_left_out: pictures.left_out,
         coordinate_scale: COORDINATE_SCALE,
+        selection,
     };
     out.write(REPORT_FILE, job_report_html(&report).as_bytes())
+}
+
+// What the page may select again, with the candidates `go` would select among if
+// `keep` changed (`executor::reselect`): the final ensemble's sums once the job
+// has finished; before that the latest step's passing structures, while its
+// batches are all wrapped up and no later step has taken them. A running or
+// waiting step offers nothing, since its selection is not made yet.
+//
+// The page starts from the rule that made the current selection, as the state
+// recorded it, so its first answer matches what the job kept; a job.toml changed
+// since then shows as a difference until the next `go`. Candidates reuse the
+// entries' pictures: an ID's picture is its latest geometry, which is what both
+// selections read.
+fn report_selection(
+    job: &Job,
+    state: &JobState,
+    rules: &BondRules,
+    pictures: &mut Pictures,
+) -> Option<ReportSelection> {
+    let temperature = job.spec.thermo.temperature;
+    let (target, keep, free_energy, temperature, kept, sums) = match &state.final_result {
+        Some(record) => (
+            "final".to_string(),
+            record.keep.as_ref().unwrap_or(&job.spec.final_energy.keep),
+            record.free_energy,
+            record.temperature,
+            record
+                .entries
+                .iter()
+                .map(|entry| entry.id.clone())
+                .collect(),
+            final_sums(job, state).0,
+        ),
+        None => {
+            let record = state.steps.last().filter(|record| record.is_complete())?;
+            let step = job.spec.steps.get(state.steps.len() - 1)?;
+            let sums = record
+                .results
+                .iter()
+                .filter(|(_, unit)| unit.passes() && unit.atoms.is_some())
+                .filter_map(|(id, unit)| Some((id.clone(), unit.energy_hartree?)))
+                .collect();
+            (
+                step.name.clone(),
+                record.kept_with.as_ref().unwrap_or(&step.keep),
+                false,
+                temperature,
+                record.kept.clone(),
+                sums,
+            )
+        }
+    };
+    if sums.is_empty() {
+        return None;
+    }
+    let mut left_out = 0;
+    let candidates = sums
+        .into_iter()
+        .filter_map(|(id, energy_hartree)| {
+            let picture = state
+                .latest_atoms(&id)
+                .and_then(|atoms| pictures.cached(&id, atoms, rules));
+            if picture.is_none() {
+                left_out += 1;
+            }
+            Some(SelectionCandidate {
+                id,
+                energy_hartree,
+                picture: picture?,
+            })
+        })
+        .collect();
+    Some(ReportSelection {
+        target,
+        keep: keep.table(),
+        presets: keep_presets(),
+        free_energy,
+        temperature,
+        candidates,
+        kept,
+        left_out,
+    })
 }
 
 // The geometry the gate compared a structure with: what the step started it
@@ -888,27 +986,58 @@ fn gate_reference<'a>(
     state.atoms_before(index, parent.unwrap_or(id))
 }
 
-/// The pictures of one report, within `MAX_EMBEDDED_ATOMS`.
+/// The pictures of one report, within `MAX_EMBEDDED_ATOMS`. `left_out` counts the
+/// shown structures that went without one; a ghost underneath or a candidate of
+/// the selection that does not fit is accounted for where it is used.
 #[derive(Default)]
 struct Pictures {
     structures: Vec<ReportStructure>,
     atoms: usize,
     left_out: usize,
+    /// Pictures of an ID's latest geometry with no bonds marked, which an entry
+    /// and a candidate of the selection share.
+    latest: HashMap<String, usize>,
 }
 
 impl Pictures {
     fn add(
         &mut self,
         atoms: &[Atom],
-        rules: &sayuki_core::topology::BondRules,
+        rules: &BondRules,
         reference: Option<&[Atom]>,
     ) -> Option<usize> {
-        if self.atoms + atoms.len() > MAX_EMBEDDED_ATOMS {
+        let picture = self.fit(ReportStructure::new(atoms, rules, reference));
+        if picture.is_none() {
             self.left_out += 1;
+        }
+        picture
+    }
+
+    /// `atoms`, the latest geometry of `id`, counted in `left_out` when it does not
+    /// fit.
+    fn plain(&mut self, id: &str, atoms: &[Atom], rules: &BondRules) -> Option<usize> {
+        let picture = self.cached(id, atoms, rules);
+        if picture.is_none() {
+            self.left_out += 1;
+        }
+        picture
+    }
+
+    fn cached(&mut self, id: &str, atoms: &[Atom], rules: &BondRules) -> Option<usize> {
+        if let Some(&index) = self.latest.get(id) {
+            return Some(index);
+        }
+        let index = self.fit(ReportStructure::new(atoms, rules, None))?;
+        self.latest.insert(id.to_string(), index);
+        Some(index)
+    }
+
+    fn fit(&mut self, picture: ReportStructure) -> Option<usize> {
+        let atoms = atoms_in(&picture);
+        if self.atoms + atoms > MAX_EMBEDDED_ATOMS {
             return None;
         }
-        let picture = ReportStructure::new(atoms, rules, reference);
-        self.atoms += atoms_in(&picture);
+        self.atoms += atoms;
         self.structures.push(picture);
         Some(self.structures.len() - 1)
     }

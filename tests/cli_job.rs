@@ -85,10 +85,10 @@ fn quick_route_holds_a_broken_conformer_and_ranks_the_rest() {
     assert_eq!(state["structures"]["c005"]["parent"], "input");
     assert_eq!(state["steps"][0]["results"]["c005"]["state"], "suspicious");
     assert_eq!(state["steps"][0]["kept"].as_array().unwrap().len(), 4);
-    assert!(state["final_result"]["dropped"]["c004"]
-        .as_str()
-        .unwrap()
-        .contains("final"));
+    assert_eq!(
+        state["final_result"]["dropped"]["c004"],
+        "more than 3 kcal/mol above the lowest"
+    );
 
     let again = stdout(&sayukiclus(&job, &home, &["go"]));
     assert!(again.contains("Every step of butane has run"), "{again}");
@@ -198,6 +198,21 @@ fn standard_route_holds_saddle_points_and_unconverged_structures() {
     assert!(!job.join("results/ensemble.xyz").exists());
     assert!(!job.join("results/structures").exists());
     assert!(job.join("results/held/held.xyz").exists());
+    // The page offers dft's selection, which picks what ORCA runs, among the two
+    // structures that passed; the held ones are not candidates.
+    let report = report_data(&fs::read_to_string(job.join("results/report.html")).unwrap());
+    let selection = &report["selection"];
+    assert_eq!(selection["target"], "dft");
+    assert_eq!(selection["keep"]["preset"], "standard");
+    assert_eq!(selection["free_energy"], false);
+    assert_eq!(selection["kept"], serde_json::json!(["c001", "c004"]));
+    let candidates = selection["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|candidate| candidate["id"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(candidates, ["c001", "c004"]);
     // From the folder above, with a second job there, `status` is one table that
     // counts held structures by what held them.
     fs::create_dir_all(dir.join("second")).unwrap();
@@ -376,9 +391,30 @@ fn standard_route_holds_saddle_points_and_unconverged_structures() {
     let c003 = held.iter().find(|held| held["id"] == "c003").unwrap();
     assert_eq!(c003["state"], "unconverged");
     assert_eq!(c003["geometry"], "last");
-    // One picture for each final structure and each held one, all of 14 atoms.
+    // Under each held structure, the geometry the gate compared it with, fitted
+    // onto it: c005's parent has C3-C4 bonded, c005 does not.
+    let ghost = &report["structures"][c005["overlay"].as_u64().unwrap() as usize];
+    let bonds = ghost["bonds"].as_array().unwrap();
+    assert!(bonds.chunks(2).any(|pair| pair == [2, 3]), "{ghost}");
+    assert!(c005["overlay_rmsd"].as_f64().unwrap() > 0.0);
+    assert!(c002["overlay"].is_u64() && c003["overlay"].is_u64());
+    // The final ensemble may be selected again in the page, from the two sums
+    // the final selection chose among, starting from the rule that chose them.
+    let selection = &report["selection"];
+    assert_eq!(selection["target"], "final");
+    assert_eq!(selection["keep"]["preset"], "final");
+    assert_eq!(selection["kept"], serde_json::json!(["c001", "c004"]));
+    assert_eq!(selection["free_energy"], true);
+    assert_eq!(selection["left_out"], 0);
+    let candidates = selection["candidates"].as_array().unwrap();
+    assert_eq!(candidates.len(), 2);
+    // A candidate's picture is its entry's.
+    assert_eq!(candidates[0]["picture"], report["ensemble"][0]["picture"]);
+    assert_eq!(selection["presets"].as_array().unwrap().len(), 4);
+    // One picture for each final structure and each held one, and one under each
+    // held one, all of 14 atoms.
     let pictures = report["structures"].as_array().unwrap();
-    assert_eq!(pictures.len(), 5);
+    assert_eq!(pictures.len(), 8);
     assert!(pictures
         .iter()
         .all(|picture| picture["xyz"].as_array().unwrap().len() == 42));
