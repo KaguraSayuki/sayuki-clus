@@ -57,7 +57,7 @@ pub enum Setting {
 /// Applies one change and says what it did. Nothing is written when the change is
 /// refused or would make a job that does not load.
 pub fn change(dir: &Path, setting: &Setting) -> Result<String> {
-    let _lock = JobLock::acquire(dir).map_err(|_| {
+    let _lock = JobLock::try_acquire(dir)?.ok_or_else(|| {
         SayukiError::new(format!(
             "a command is working on {}; change its settings once it ends",
             dir.display()

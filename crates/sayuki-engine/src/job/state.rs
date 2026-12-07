@@ -319,11 +319,33 @@ pub struct JobLock {
     _file: File,
 }
 
+// How long a lock that looks held is tried again before another command is named,
+// in milliseconds between tries, about half a second in all. `File::try_lock` locks
+// the open file, and a process that starts programs from several threads, as the
+// local executor and the test harness do, copies every open file into each child
+// for the moment between fork and exec, close-on-exec files included. A lock this
+// process dropped a moment ago can still be held by such a copy until the child
+// execs. Another command holds the lock for its whole run, so a short wait tells
+// the two apart.
+const LOCK_RETRY_MS: [u64; 5] = [10, 30, 60, 120, 250];
+
 impl JobLock {
     /// Takes the lock, or says which command to wait for. `File::try_lock` is an
     /// advisory lock that the system releases when the process ends, so a killed
     /// `go` never leaves the job locked.
     pub fn acquire(job_dir: &Path) -> Result<Self> {
+        Self::try_acquire(job_dir)?.ok_or_else(|| {
+            SayukiError::new(format!(
+                "another sayukiclus command is working on {}; wait for it to finish",
+                job_dir.display()
+            ))
+        })
+    }
+
+    /// Takes the lock, `None` when another command holds it, or the error that kept
+    /// the lock file from opening, which callers report as it is rather than as a
+    /// busy job.
+    pub fn try_acquire(job_dir: &Path) -> Result<Option<Self>> {
         let dir = job_dir.join(STATE_DIR);
         fs::create_dir_all(&dir)?;
         let file = OpenOptions::new()
@@ -331,14 +353,17 @@ impl JobLock {
             .truncate(false)
             .write(true)
             .open(dir.join(LOCK_FILE))?;
-        match file.try_lock() {
-            Ok(()) => Ok(Self { _file: file }),
-            Err(std::fs::TryLockError::WouldBlock) => Err(SayukiError::new(format!(
-                "another sayukiclus command is working on {}; wait for it to finish",
-                job_dir.display()
-            ))),
-            Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+        for wait in std::iter::once(0).chain(LOCK_RETRY_MS) {
+            if wait > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+            }
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(Self { _file: file })),
+                Err(std::fs::TryLockError::WouldBlock) => {}
+                Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+            }
         }
+        Ok(None)
     }
 }
 
