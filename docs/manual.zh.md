@@ -1,5 +1,7 @@
 # SayukiClus 手册
 
+> 本页写于 SayukiClus 0.4。1.0 取消了这里描述的项目文件、stage 和 `plan`、`submit`、`collect`、`final` 等命令；1.0 的用法见 [快速开始](quickstart.zh.md) 和 [任务参考](job-reference.zh.md)。本页关于 `isostat`、`gen`、`thermo` 的内容仍然有效。
+
 SayukiClus 是构象和团簇计算的工作流协调器。它不试图变成量子化学程序、力场引
 擎或机器学习势运行时；它给这些程序提供一套可复现的操作系统：文件约定、项目
 阶段、资源计划、调度器提交、结果收集、来源记录和最终构象集清理。

@@ -1,5 +1,7 @@
 # 后端说明
 
+> 本页写于 SayukiClus 0.4。1.0 取消了这里描述的项目文件、stage 和 `plan`、`submit`、`collect`、`final` 等命令；1.0 的用法见 [快速开始](quickstart.zh.md) 和 [任务参考](job-reference.zh.md)。本页关于 `isostat`、`gen`、`thermo` 的内容仍然有效。
+
 SayukiClus backend adapter 是外部程序的小包装层。它负责准备文件、渲染命令、解
 析能量、收集结果几何并标记 frame 成功或失败。科学方法本身仍由外部程序负责。
 

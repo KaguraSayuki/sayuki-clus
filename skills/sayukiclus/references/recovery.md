@@ -1,35 +1,77 @@
-# Status, recovery and result checks
+# Status, held structures and results
 
-## Read the selected project
+## Read the job
 
-Start with `sayukiclus status` in the project. For an offline or copied project use `sayukiclus status --no-query`. Read the stage, job ID, queue, frame counts, output and `NEXT` together. For a frame-based stage, `sayukiclus failed STAGE` lists problem frames and `sayukiclus log STAGE N` shows one frame (1-based). For whole-stage CREST jobs use project status, the scheduler job log and the sampling work directory.
+Start with `sayukiclus status` in the job, or in the folder above several jobs for one table. Read these together:
 
-Pending/running workers or an indeterminate queue require following the existing job. `NEXT` can already say `collect` while workers are active. Wait for their terminal states before collecting. When an ended job wrote no output or never started workers, inspect its job log for setup errors. Reconcile the queue, frame records and actual files before deciding on resubmission.
+- each step;
+- the queue;
+- the held structures with their reasons;
+- the decisions made by hand;
+- the `Next:` line.
 
-## Handle partial collections
+A running step shows how many calculations have finished and the time left. Do not act on a step until its wrap-up has run: `status` says so. When a scheduler job ended without a wrap-up, `status` does the wrap-up itself.
 
-1. Identify the stage, affected frame numbers and reasons. Include the log lines relevant to the failure and distinguish the backend result from any downstream filtering error. Even a nonzero `collect` can write an ensemble containing the successful frames.
-2. Present the choices that apply: correct the cause and retry the failed set, accept a partial ensemble, or stop. State the change in resource use or scientific coverage. A missing conformer can affect the minimum and population estimates. Use `sayukiclus collect STAGE --allow-failed` only with approval to exclude the listed frames.
-3. `sayukiclus retry STAGE` executes locally or submits a new job for the CLI's failed/recoverable set. Compare that set and its cost with the user's authorization first. If only a narrower subset was approved, resolve the mismatch before running. For an optimization, discuss `--from-last-geometry` if a usable geometry exists. Honor the retry limit and stop if the attempted remedy fails again without a new reason to proceed.
-4. After the retry's workers succeed, follow `NEXT=collect` and run the authorized `sayukiclus collect STAGE` again. Verify the recovered frame identities in the collected **pre-filter ensemble** before judging which representatives the subsequent `isostat` retained. An older output file can still be present throughout a retry. A previously run downstream stage may also need regeneration. Confirm the scope before replacing its results.
+Each calculation lives in `.sayuki/<step>/<ID>/`:
 
-When testing recollection on an already completed project, operate on a test copy and check that its selected work directory contains the inspected frames. For an authorized production collection, use the designated project. Retain raw logs and restart data needed by later stages.
+- `run.sh`;
+- the program input;
+- `run.log`;
+- `exit_code`, once it ended.
 
-## Interpret backend evidence
+Structure IDs are fixed: `input` is the starting structure, and `c001`, `c002`, and so on are CREST's conformers. The same ID names a structure in every later step, in `summary.csv`, and as `id=` in `ensemble.xyz`.
 
-- xTB can leave `xtbopt.xyz` after hitting the cycle limit. An optimization needs its convergence evidence in the log. ORCA optimizations need normal termination, the converged-optimization marker and the optimized geometry. For Gaussian Opt/Freq, check the optimization and termination of the final job step. Inspect frequency warnings and imaginary modes before interpreting minimum free energies.
-- For an ORCA coupled-cluster failure (including a DLPNO-CCSD(T) single point), examine the MDCI iteration diagnostic. An annotated final energy `(Wavefunction not fully converged!)` also holds the frame. Discuss `MaxIter` in `%mdci` if appropriate, including the cost. A genuine SCF failure has its own diagnosis. Change electronic settings and retry only within explicit user choices.
-- `collect` warns about imaginary frequencies and keeps those frames. The warning has no threshold: a frame it does not name has no negative value in its frequency table. Count imaginary modes only from that table, Gaussian's `Frequencies --` lines or ORCA's `VIBRATIONAL FREQUENCIES` block, never from Gaussian's `Low frequencies ---` line, which also lists the six rotations and translations and is often negative for a true minimum. From alpha.8, `collect` prints a `Frequencies:` line with the count and lowest value for every frame it reads, also when there is none. Read each warned frame's log, report the modes, and let the user decide: a small one may be numerical noise, several large ones mean a saddle point. An optimization can also break a bond with no warning and all-real frequencies, so compare key distances such as metal–ligand bonds with the starting structure when the chemistry makes that likely.
-- From alpha.8, backend environment failures name themselves in `failed`/`log`: `mpirun: not found` and `MPI_Type_match_size` concern ORCA's Open MPI in `[scheduler].prelude`, and `FIO-F-/OPEN/` before any Gaussian termination line usually means `GAUSS_SCRDIR` does not exist in the job. These fail every frame alike; fix the environment, test one frame, then retry the set.
+## Held structures
 
-## Preserve conformer identity for thermochemistry
+The gate holds a structure for one of these reasons:
 
-Use the collected frequency-stage ensemble and its matching work directory with `thermo gaussian` or `thermo orca`. From alpha.7, `run_frame` identifies the producing stage's frame directory and log. `source_frame` traces the upstream conformer and supports cross-stage alignment for `thermo combine`. Keep both keys. Let the CLI match coordinates when an old XYZ lacks `run_frame` or a number points to a different structure. If matching fails, obtain the correct ensemble, frame directories or logs before producing a ranking.
+- **Failed**: the program stopped with an error, or the scheduler stopped it.
+- **Unconverged**: there is no convergence marker in the log.
+- **Suspicious**: it converged, but a check found something: a bond formed or broken against the step's starting geometry, an imaginary frequency at a minimum, spin contamination, or an unstable wavefunction.
 
-If thermochemistry already ran under alpha.6, identify the frequency logs, affected ensemble and dependent products. Propose rerunning the thermal post-processing against the archived logs with alpha.7 or later, then recomputing the dependent combination and ranking. Reuse verified underlying calculations. For a standard project with all three post-processing stages approved, `sayukiclus final --dry-run` previews that chain. For a custom project read the actual stages.
+A held structure never goes on to the next step.
 
-## Find a conformer's files
+1. List the held structures from `status`, by ID, state, and reason. Read their logs, which are in `results/held/` with the optimization path, or in `.sayuki/<step>/<ID>/run.log`.
+   - Quote the lines that matter.
+   - Distinguish a program error from an environment failure, such as a program that did not start, a missing library, or a scratch directory. When every calculation of a step fails alike, the cause is usually the site: fix the load lines, then retry.
+   - `results/report.html` draws a held structure with the bond it broke or formed.
+2. Present the choices that apply, with their cost and scientific consequence:
+   - `sayukiclus retry ID...` runs again from the last geometry; `--from-input` starts from the step's input instead. `--all-unconverged` and `--all-failed` select by state, and `--prepare` writes the inputs for review before the next `go` runs them. A method change in `job.toml` before a retry applies to the retry.
+   - `sayukiclus drop ID... --reason TEXT` leaves structures out.
+   - `sayukiclus accept ID... --reason TEXT` lets a suspicious structure pass. Failed and unconverged structures cannot be accepted. Accept only on the user's explicit decision and in their words; the reason is kept in `methods.txt`.
 
-Every collected frame carries `source_frame` (its position in the screened CREST ensemble, kept through later stages) and `run_frame` (its frame directory in the stage that wrote it). For a conformer in the final ranking, take its `source_frame`, find the frame with the same `source_frame` in `outputs/isomers.gaussian-optfreq.xyz`, and read that frame's `run_frame`: the Gaussian log and checkpoint are in `frame_` followed by that number padded to six digits, under the stage's `[run].workdir`. Do the same with the ORCA stage's isomers file for its logs. Copy files for delivery; leave the work directories intact.
+   A missing conformer can change the minimum and the populations; say so.
+3. These commands act on the latest step only. Run exactly the IDs the user approved. Report the outcome from `status` afterwards, not from what was intended.
 
-When reporting a final `G` ranking, give the electronic method, correction method, conditions, successful and excluded conformers, and the final ensemble/report paths. If only electronic energies are available, describe the `E` ranking accordingly. [alpha.8 release notes](https://github.com/KaguraSayuki/sayuki-clus/releases/tag/v0.4.0-alpha.8) · [alpha.7 fixes and migration notes](https://github.com/KaguraSayuki/sayuki-clus/releases/tag/v0.4.0-alpha.7)
+**Imaginary frequencies.** The reason gives the count and the lowest mode, such as `1 imaginary frequency, lowest -303.7 cm-1`. It is read from the frequency table: Gaussian's `Frequencies --` lines or ORCA's `VIBRATIONAL FREQUENCIES` block. Never count modes from Gaussian's `Low frequencies ---` line, which includes rotations and translations and is often negative for a true minimum. A small mode may be numerical noise, and several large ones mean a saddle point: the user decides. Report the modes and the log path.
+
+**Bond changes.** A reason such as `bond Pd1-N6 broken (2.20 -> 3.05 A)` names the atoms (1-based) and both distances. When both distances lie near the cutoff, the change may be a cutoff effect: say so, and mention `[checks] bonds = { "Pd-N" = 2.6 }` as a per-pair cutoff the user may choose for later steps.
+
+**Automatic advance.** `advance = "auto"` retries unconverged structures once from their last geometry, and goes on only while at most `max_held` of a step's structures are held. It never passes a held structure on, and never reruns one the scheduler stopped. If the user turned it on, report each step it took.
+
+## Results
+
+`results/` is rebuilt from the state after every wrap-up, `retry`, `accept`, and `drop`; `sayukiclus results` rebuilds it by hand. Do not put files in it.
+
+| File | Read it for |
+| --- | --- |
+| `summary.csv` | The ranking: rank, ID, ΔE or ΔG in kcal/mol, population, each step's energies, imaginary count, `frame`, and 0-based `vmd_frame`. |
+| `ensemble.xyz` | The final ensemble with `id=`, `E=` or `G=`, `population=`, and `rank=` in each comment. `isostat --energy-key G` reads it back. |
+| `structures/NN_cXXX_dG0.00.gjf`, `.xyz` | One file per final structure. |
+| `logs/` | The program outputs of the five lowest structures. |
+| `held/` | `held.xyz` and each held calculation's log and path. |
+| `methods.txt` | Programs, methods, keep rules, thermochemistry settings, outcome per step, and decisions by hand, for a methods section. |
+| `report.html` | All of the above on one offline page. |
+
+When reporting a final `G` ranking, give the following:
+
+- the electronic method (the `sp` step) and the correction method (the `dft` step's `Gcorr`);
+- the temperature, the model, and the standard state from `methods.txt`;
+- the converged, held, accepted, and dropped structures, by ID;
+- the paths.
+
+If only electronic energies were ranked, say `E`.
+
+## Several jobs
+
+In a folder of jobs, `status` prints one line per job: `JOB STEP RESULT NEXT`. Held structures are counted by the check that held them. The NEXT column starts with `you:` when a person must act, and with `wait` while the scheduler works. `go` in that folder runs the next step of every job, and carries on past a job that fails. Ask before running `go` for all of them, and report each job's line.

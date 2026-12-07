@@ -5,6 +5,8 @@
 Canonical source: [docs/backends.en.md](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/backends.en.md)
 
 
+> This page was written for SayukiClus 0.4. 1.0 retired the project files, stages, and commands such as `plan`, `submit`, `collect`, and `final` that it describes; for 1.0, read the [quick start](quickstart.en.md) and the [job reference](job-reference.en.md). What it says about `isostat`, `gen`, and `thermo` still holds.
+
 SayukiClus backend adapters are small wrappers around external programs. They
 prepare files, render commands, parse energies, collect result geometries, and
 mark frames as successful or failed. The external program still owns the

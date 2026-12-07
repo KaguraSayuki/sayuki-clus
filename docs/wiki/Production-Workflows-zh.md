@@ -4,6 +4,8 @@
 
 正式来源：[docs/manual.zh.md](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/manual.zh.md)
 
+> 本页写于 SayukiClus 0.4。1.0 取消了这里描述的项目文件、stage 和 `plan`、`submit`、`collect`、`final` 等命令；1.0 的用法见 [快速开始](Quick-Start-zh) 和 [任务参考](Job-Reference-zh)。
+
 
 ### 6.1. 快速粗筛
 

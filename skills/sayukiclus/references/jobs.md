@@ -1,0 +1,81 @@
+# Jobs and settings
+
+Commands run in the job directory unless they name one. Read `job.toml` before changing a job. The full reference of every field is the [job reference](https://github.com/KaguraSayuki/sayuki-clus/blob/v1.0.0-beta.1/docs/job-reference.en.md).
+
+## Choose the entry point
+
+| Starting point | What to do |
+| --- | --- |
+| One structure, CREST screening only | `sayukiclus new mol.xyz --quick` writes `mol/job.toml` with one step, `sample`. |
+| The standard free-energy route | `sayukiclus new mol.gjf` writes a job with the steps `sample` (CREST), `dft` (Gaussian opt+freq), and `sp` (ORCA single point). The final energy is `G = sp.E + dft.Gcorr`. |
+| Several structures with one route | `sayukiclus new a.gjf b.gjf ...` makes one job each. `go` and `status` in the folder above take every job there, and `status` prints one table. |
+| An existing job | `sayukiclus status`, then read `job.toml`. |
+| Multi-frame XYZ with energies | Standalone `isostat`. Confirm the energy key, units, criteria, and output paths. For example, for electronic energies in Hartree: `sayukiclus isostat -i ensemble.xyz -o ranked.xyz --energy-key E --energy-unit hartree --dry-run`. Then run the same arguments without `--dry-run` once authorized. |
+
+`new` takes `--charge`, `--multiplicity`, and `--solvent` for every file it is given.
+
+- **Charge and multiplicity.** When the file states them (`.gjf`, `.inp`), the file wins and `--charge` is not used. When it does not (most `.xyz`), `new` writes 0 and 1 with a comment asking for a check. Confirm them with the user either way.
+- **Multi-frame input.** A structure file with several frames skips sampling and starts at the first calculation step.
+
+## Translate the approved settings
+
+**Site** (`~/.sayukiclus/site.toml`, `sayukiclus site show`):
+
+- `sayukiclus site init --from job.sh` reads a working job script into the user's `site.toml`: the scheduler, queue, cores, memory, time limit, load lines, and mail address. It then submits a probe job, so the user must approve that submission, or use `--no-probe`.
+- `sayukiclus site probe` reads the findings once the probe job has ended. It reports:
+  - each program run at its cheapest level;
+  - job dependencies;
+  - mail;
+  - submission from compute nodes, which `advance = "auto"` needs;
+  - a directory the user cannot enter, with the `chmod` its owner must run.
+- `[programs.X] load` holds the lines that make a program available: `module load ...`, or `export PATH=...` for a program in a home directory. Job scripts run them before the program.
+  - ORCA with `%pal` needs the Open MPI it was built with on `PATH` and `LD_LIBRARY_PATH` in its load lines.
+  - Gaussian needs `g16root` or `GAUSS_EXEDIR`, and a `GAUSS_SCRDIR` that exists.
+- A group's exported file is installed with `sayukiclus site import FILE`. Never edit another person's files.
+
+**Job** (`job.toml`; `sayukiclus check` reads it back):
+
+- **Molecule.** Set `[molecule] solvent` to one name for every program: water, dichloromethane, methanol, acetonitrile, chloroform, toluene, tetrahydrofuran, or dmso. Without it, every step runs in the gas phase. Charge, multiplicity, and solvent are fixed once the first step has started; a different molecule or solvent is a new job.
+- **Method.** Set the `method` of a step with `[[step]] name = "dft"`:
+  - **Keywords**, such as `method = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ"`. SayukiClus adds Opt, Freq, and the solvent.
+  - **`from-input`** uses the uploaded `.gjf` route or `.inp` `!` lines as written. With `method` left out, a `.gjf` route is used this way by default.
+  - **A template file** (`.gjf`, `.com`, `.inp`) with placeholders.
+  - **`site:NAME`** names a method from the site's `[methods]`.
+
+  A template's own solvent keywords are used as written, and `check` warns when they disagree with `[molecule] solvent`.
+- **Selection.** `keep = "wide"`, `"standard"`, `"final"`, or `"all"`, or a table such as `keep = { preset = "standard", energy_window = 5.0, rmsd = 0.25 }`. Report windows in kcal/mol and RMSD in Å.
+- **Resources.** Set `cores`, `memory_gb`, and `walltime` per step or under `[resources]`; they override the site's `[scheduler]`. Gaussian's `%NProcShared` and `%Mem`, and ORCA's `%pal` and `%maxcore`, are filled from these values. Do not write them into a template.
+- **Pilot.** `pilot = N` on a step runs its N lowest structures first and stops.
+- **Thermochemistry.** `[thermo]` sets the temperature, `qrrho` or `rrho`, the standard state (1 M in solution, 1 atm in the gas phase), the frequency scale, and the qRRHO cutoff. Confirm them separately from CREST's sampling conditions.
+
+Edit only the fields the user approved, and keep their comments. An unknown field is an error, so `check` catches a misspelling.
+
+## Preview and run
+
+`sayukiclus check` prints the following, each marked `ok`, `warn`, or `FAIL`:
+
+- the site;
+- the molecule;
+- each step's method and keep rule;
+- each program;
+- the scheduler.
+
+Distinguish what it tested, which is the files and PATH, from what only a run shows. `check` never runs a calculation; the site probe did, on a compute node.
+
+| Action | What it does | Completion evidence |
+| --- | --- | --- |
+| `sayukiclus go` | Runs the next step on this machine, or under Slurm/PBS submits it as one array job (one task per structure) plus a one-core wrap-up job. Then it returns. | `status` shows the step `done` with its counts. `results/` is rebuilt, and `results/steps/N-name.xyz` holds what the step kept. |
+| `sayukiclus go` after a pilot | Runs the rest of the step. | As above. |
+| `sayukiclus stop` | Cancels a submitted step: its wrap-up job, then its array. | `status` wraps the step up once both have left the queue. Stopped calculations are failed. |
+
+A site without job dependencies wraps up on the next `status` or `go`. A calculation the scheduler stopped (time limit, `scancel`, node failure) is failed, whatever its partial log shows.
+
+## Projects from 0.4
+
+A directory with `sayuki.project.toml` is a 0.4 project. 1.0 does not run it.
+
+1. Propose `sayukiclus dev migrate --dry-run` there, or in the folder that holds several projects, and show the proposed `job.toml` and its notes.
+2. Once the user approves, run it without `--dry-run`. It writes `job.toml` only for the standard and quick projects that `new` or the 0.4 menu made.
+3. For any other project, it prints why and a proposal for the user to check and save by hand.
+
+0.4 results are not carried over: the job starts from its first step. If the user needs a 0.4 run finished, it needs the 0.4 binary.

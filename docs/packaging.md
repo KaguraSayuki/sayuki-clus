@@ -23,15 +23,14 @@ libraries. Each platform archive contains the binary, `README.md`, `LICENSE`, `d
 `scripts/server-validation-smoke.sh`.
 
 The Windows builds are for working with files on a PC: `isostat` and its HTML
-report, `generate`, and `thermo` on logs copied from a server. Commands that
+report, `gen`, and `thermo` on logs copied from a server. Commands that
 run calculation programs are meant for the Linux cluster; on Windows they run
 through `cmd` and are not tested.
 
 The release workflow also packages the agent instructions once as
 `sayukiclus-skill.zip`, from the tagged `skills/sayukiclus` tree. This ZIP
 contains `sayukiclus/SKILL.md` and its references and is covered by
-`SHA256SUMS`. Before the first release that carries it, copy the
-`skills/sayukiclus` folder from the repository. [Skill installation and invocation](user-guide.en.md#use-an-agent)
+`SHA256SUMS`. [Skill installation](quickstart.en.md#11-with-an-agent)
 
 ## GitHub Actions Release
 
@@ -42,8 +41,8 @@ Recommended release flow:
 ```bash
 git switch main
 git merge --ff-only dev
-git tag v0.4.0-alpha.8
-git push origin main v0.4.0-alpha.8
+git tag v1.0.0-beta.1
+git push origin main v1.0.0-beta.1
 ```
 
 Pushing a `v*` tag runs the tests on x86_64 and arm64 Linux, builds each
@@ -52,7 +51,7 @@ smoke script it carries. Both Mac archives build on an Apple silicon runner,
 which runs the Intel build under Rosetta; without Rosetta that job fails rather
 than release an Intel build that never ran. The publish job writes
 `SHA256SUMS` and attaches everything to the GitHub release. Tags containing a
-hyphen, such as `v0.4.0-alpha.8`, are published as prereleases. If
+hyphen, such as `v1.0.0-beta.1`, are published as prereleases. If
 `docs/releases/<tag>.md` exists, it is used as the release notes. Run the
 workflow by hand from the Actions tab to build and test the archives without
 publishing.
@@ -77,14 +76,14 @@ From a checkout instead:
 ```bash
 git clone https://github.com/KaguraSayuki/sayuki-clus.git
 cd sayuki-clus
-scripts/install-release.sh v0.4.0-alpha.8 --prefix ~/.local --force
+scripts/install-release.sh v1.0.0-beta.1 --prefix ~/.local --force
 ```
 
 Manual download:
 
 ```bash
-curl -fLO https://github.com/KaguraSayuki/sayuki-clus/releases/download/v0.4.0-alpha.8/sayukiclus-x86_64-unknown-linux-musl.tar.gz
-curl -fLO https://github.com/KaguraSayuki/sayuki-clus/releases/download/v0.4.0-alpha.8/SHA256SUMS
+curl -fLO https://github.com/KaguraSayuki/sayuki-clus/releases/download/v1.0.0-beta.1/sayukiclus-x86_64-unknown-linux-musl.tar.gz
+curl -fLO https://github.com/KaguraSayuki/sayuki-clus/releases/download/v1.0.0-beta.1/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz
 install -m 0755 sayukiclus ~/.local/bin/sayukiclus
@@ -102,8 +101,8 @@ Prompt in that folder.
 ```bash
 scripts/install-release.sh --help
 scripts/install-release.sh latest
-scripts/install-release.sh v0.4.0-alpha.8 --prefix /opt/sayukiclus --force
-scripts/install-release.sh v0.4.0-alpha.8 --no-smoke
+scripts/install-release.sh v1.0.0-beta.1 --prefix /opt/sayukiclus --force
+scripts/install-release.sh v1.0.0-beta.1 --no-smoke
 GH_TOKEN=... scripts/install-release.sh latest --repo OWNER/PRIVATE-FORK
 ```
 

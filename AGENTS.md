@@ -44,9 +44,12 @@ landed batches with a wrap-up after each, locally or as a Slurm/PBS array and a
 wrap-up job, `retry`/`accept`/`drop`, pilots, opt-in automatic advance, scheduler
 mail, and `site init` with its compute-node probe; its exit, the standard route
 on dopamine and a Cu(I) model in review mode on real Slurm, has passed. M4 has
-landed `results/`, rebuilt from the state after every wrap-up and review, and
-the 1.0 command set on `clap`, which retired the 0.4 project and stage files and
-their commands. The 0.4 single-task commands (`run`, `sample`, `workflow`,
+landed `results/`, rebuilt from the state after every wrap-up and review, with
+its offline `report.html`; the 1.0 command set on `clap`, which retired the 0.4
+project and stage files and their commands; the menu over `job.toml`; and
+`dev migrate` for the two 0.4 project templates. Its exit, 1.0.0-beta.1, has the
+version, the quick start and job reference, the rewritten skill, and release
+notes; the tag is the maintainer's. The 0.4 single-task commands (`run`, `sample`, `workflow`,
 `inspect`, `doctor`) and the scheduler entry points stay under the hidden
 `sayukiclus dev`, on their hand-written parsers and `sayuki.toml`; `isostat`,
 `gen`, and `thermo` keep their 0.4 options too. The rules and module layout below
@@ -264,13 +267,23 @@ Paths below are relative to the crate that owns them: `core/` stands for
   generic scheduler.
 - `docs/backend-research.md`: notes from official xTB/CREST docs and the
   current backend roadmap.
-- `docs/manual.en.md` and `docs/manual.zh.md`: primary user-facing manual.
-  Keep the ORCA-style teaching order here: quickstart, essential concepts,
-  production workflows, configuration, backends, generators, thermochemistry,
-  troubleshooting, and appendices. Do not put developer validation logs or fake
-  backend smoke details in the first user path.
+- `docs/quickstart.en.md` and `docs/quickstart.zh.md`: the 1.0 user path, from
+  installation and site settings through one job, held structures, results,
+  batches, the menu, migration, and the agent skill. Keep it short and task
+  ordered; every field belongs in the job reference instead.
+- `docs/job-reference.en.md` and `docs/job-reference.zh.md`: the 1.0 commands,
+  the job directory, every `job.toml` and `site.toml` field with its default,
+  and what may change after a step has run. Keep these in step with `spec.rs`,
+  `site.rs`, `edit.rs`, and the presets whenever a key or default changes.
+- `docs/manual.en.md` and `docs/manual.zh.md`: the 0.4 manual. Its banner says
+  so; its `isostat`, `gen`, and `thermo` chapters still hold and are what the
+  1.0 docs link to for the tools. M6 rewrites the docs around the six tasks and
+  moves the 0.4 pages to `docs/archive/`; until then, fix the tool chapters here
+  and leave the project and stage chapters as they are. The same banner and rule
+  apply to the user guide, configuration, CLI reference, backend guide, and
+  troubleshooting pages below.
 - `docs/index.en.md` and `docs/index.zh.md`: documentation front doors. Keep
-  these short and point first to the manual.
+  these short and point first to the quick start.
 - `docs/user-guide.en.md` and `docs/user-guide.zh.md`: scenario-driven workflow
   guide. Keep practical recommendations here, but avoid duplicating the full
   reference tables.
@@ -288,17 +301,18 @@ Paths below are relative to the crate that owns them: `core/` stands for
 - `docs/packaging.md`: release artifact and private-repository installation
   notes.
 - `skills/sayukiclus/`: the agent skill. `SKILL.md` holds the questions and
-  approval rules, `references/` the project routes and recovery. Keep its
-  commands and version notes in step with the CLI: a change to a production
-  command, a stage template, or a failure diagnosis may need a line here. The
+  approval rules, `references/jobs.md` the job, settings, and migration notes,
+  and `references/recovery.md` status, held structures, and results. Keep its
+  commands and version notes in step with the CLI: a change to a job command, a
+  preset, a `job.toml` key, or a held reason may need a line here. The
   release workflow packages the folder as `sayukiclus-skill.zip`.
 - `docs/usability-test.zh.md` and `docs/usability/`: the usability protocol, its
   public materials, and one report per round. Agent sessions and snapshots hold
   real logs and server details and stay out of the repository.
 - `docs/wiki/`: generated GitHub Wiki source. The long Wiki pages are a
   synchronized navigation mirror, not a second documentation source. Update
-  `docs/manual.*.md`, `docs/backends.*.md`, or `docs/troubleshooting.*.md`
-  first, then run `scripts/sync-wiki-docs.sh`; do not manually edit generated
+  `docs/quickstart.*.md`, `docs/job-reference.*.md`, `docs/manual.*.md`,
+  `docs/backends.*.md`, or `docs/troubleshooting.*.md` first, then run `scripts/sync-wiki-docs.sh`; do not manually edit generated
   Wiki pages except when changing the sync script itself.
 - `docs/mlff-roadmap.md`: ASE/MAPLE MLFF integration plan.
 - `docs/molclus-gap.en.md` and `docs/molclus-gap.zh.md`: current SayukiClus vs
@@ -424,7 +438,10 @@ or compatibility intent.
 - `sayukiclus check`: prints the site, molecule, each step's method and keep
   rule, a PATH check of each program (an `orca` that is the GNOME screen reader
   fails, from a read of the file), and the scheduler. It warns when
-  `advance = "auto"` and the last probe found that compute nodes cannot submit.
+  `advance = "auto"` and the last probe found that compute nodes cannot submit,
+  and when a template's solvent does not match `[molecule] solvent` (a route with
+  `SCRF`, or an ORCA CPCM/SMD/COSMO line, in a job without one, or neither in a
+  job with one, unless the template has `{solvent}`).
 - `sayukiclus go [jobs...]` runs those checks for the next step, runs its
   calculations as `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time,
   records each structure's state, selects with the step's keep rule, and after

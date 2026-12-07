@@ -2,6 +2,7 @@
 
 - [Home](Home)
 - [Quick Start](Quick-Start)
+- [Job Reference](Job-Reference)
 - [Core Concepts](Core-Concepts)
 - [Production Workflows](Production-Workflows)
 - [Candidate Generation](Candidate-Generation)
@@ -14,6 +15,7 @@
 
 - [首页](Home)
 - [快速开始](Quick-Start-zh)
+- [任务参考](Job-Reference-zh)
 - [核心概念](Core-Concepts-zh)
 - [生产工作流](Production-Workflows-zh)
 - [候选结构生成](Candidate-Generation-zh)

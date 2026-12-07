@@ -4,6 +4,8 @@
 
 Canonical source: [docs/manual.en.md](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/manual.en.md)
 
+> This page was written for SayukiClus 0.4. 1.0 retired the project files, stages, and commands such as `plan`, `submit`, `collect`, and `final` that it describes; for 1.0, read the [Quick Start](Quick-Start) and the [Job Reference](Job-Reference).
+
 
 ### 6.1. Fast Prescreen
 

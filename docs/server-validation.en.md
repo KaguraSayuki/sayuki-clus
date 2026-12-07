@@ -140,14 +140,14 @@ The server does not need `cargo` or `rustc`. Private repositories require
 
 ```bash
 gh auth login
-scripts/install-release.sh v0.4.0-alpha.8 --prefix ~/.local --force
+scripts/install-release.sh v1.0.0-beta.1 --prefix ~/.local --force
 ~/.local/bin/sayukiclus --version
 ```
 
 Manual download:
 
 ```bash
-gh release download v0.4.0-alpha.8 \
+gh release download v1.0.0-beta.1 \
   -R KaguraSayuki/sayuki-clus \
   -p sayukiclus-x86_64-unknown-linux-musl.tar.gz
 tar -xzf sayukiclus-x86_64-unknown-linux-musl.tar.gz

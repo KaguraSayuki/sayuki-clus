@@ -5,6 +5,8 @@
 Canonical source: [docs/manual.en.md](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/manual.en.md)
 
 
+> This page was written for SayukiClus 0.4. 1.0 retired the project files, stages, and commands such as `plan`, `submit`, `collect`, and `final` that it describes; for 1.0, read the [quick start](quickstart.en.md) and the [job reference](job-reference.en.md). What it says about `isostat`, `gen`, and `thermo` still holds.
+
 SayukiClus is a workflow coordinator for conformer and cluster calculations.
 It does not try to become a quantum chemistry program, a force-field engine, or
 a machine-learning potential runtime. Instead, it gives those programs a

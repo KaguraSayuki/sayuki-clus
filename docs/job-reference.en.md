@@ -1,0 +1,239 @@
+# SayukiClus 1.0 Job Reference
+
+This page lists the commands, `job.toml`, and `site.toml` of 1.0.0-beta.1. Start with the [quick start](quickstart.en.md).
+
+The following are the 1.x contract and keep their names throughout 1.x:
+
+- the command names;
+- the exit codes;
+- the field names of both files.
+
+In M6 this page will be replaced by a reference generated from the code.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `new [FILE...]` | Makes one job directory per structure file (`.xyz`, `.gjf`, `.com`, `.inp`), named after the file. With one file, `-o DIR` names another directory. Options are `--quick` (same as `--preset quick`), `--charge`, `--multiplicity`, `--solvent`, and `--force`, which replaces an existing `job.toml`. With no file, it lists the structure files here. |
+| `check [JOB]` | Checks the site, the molecule, each step's method and keep rule, whether each program is on PATH, and the scheduler. It exits 1 on any `FAIL`. |
+| `go [JOB...]` | Runs or submits the next step. With no argument, it takes this directory when it is a job, else every subdirectory with a `job.toml`. |
+| `status [JOB...]` | Prints each step, the held structures and their reasons, decisions made by hand, the queue, and the final ensemble. With several jobs, it prints one table. It also wraps up a batch whose wrap-up job is gone. |
+| `results [JOB]` | Rebuilds `results/` from the state. |
+| `retry [ID...]` | Runs held structures of the latest step again. `--all-unconverged` and `--all-failed` pick structures by state. A retry starts from the last geometry; `--from-input` starts from the step's input instead. `--prepare` only writes the inputs, and the next `go` runs them. |
+| `accept ID... --reason TEXT` | Lets suspicious structures pass. The reason is required. |
+| `drop ID... [--reason TEXT]` | Leaves structures out of the selection. |
+| `stop [JOB]` | Cancels a running step's wrap-up job, then its array job. A step running on this machine stops with Ctrl-C. |
+| `site init [--from SCRIPT] [--molecule FILE] [--no-probe] [--force]` | Writes the site settings, then submits a probe job. |
+| `site probe` | Reads the findings of the last probe. |
+| `site show`, `site export [-o FILE]`, `site import FILE` | Shows, exports, or imports the site settings. |
+| `isostat`, `gen`, `thermo` | Tools that need no job. See the [manual](manual.en.md) and their `--help`. |
+
+`retry`, `accept`, and `drop` act on the job in this directory, or on the one `--job DIR` names. Exit codes: 0 done, 1 the command could not do it, 2 the command line is wrong.
+
+## The job directory
+
+```text
+dopamine/
+  dopamine.gjf          a copy of the structure file
+  job.toml              the job; edit it by hand
+  .sayuki/state.json    each structure's state, energies, and decisions; SayukiClus keeps it, do not edit
+  .sayuki/<step>/<ID>/  each calculation's input, run.sh, log, and exit_code
+  .sayuki/jobs/         the scripts and outputs of Slurm or PBS jobs
+  results/              see section 6 of the quick start; rebuilt whole every time, so keep your own files elsewhere
+```
+
+Structure IDs: the starting structure is `input`, and the conformers from sampling are `c001`, `c002`, and so on. A structure keeps its ID through every later step, in file names, in `summary.csv`, and as `id=` in `ensemble.xyz`.
+
+## `job.toml`
+
+```toml
+schema = 1
+
+[molecule]
+structure = "dopamine.gjf"
+charge = 1              # read from a .gjf or .inp when left out
+multiplicity = 1
+solvent = "water"       # left out, or gas, is the gas phase
+
+[route]
+preset = "standard"     # quick, standard, or custom
+advance = "review"      # review or auto
+max_held = 0.1          # used only with auto
+
+[[step]]                # overrides the preset step of the same name; with custom, these are the route
+name = "dft"
+method = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ"
+keep = { preset = "standard", energy_window = 5.0 }
+pilot = 3
+cores = 32
+memory_gb = 64
+walltime = "48:00:00"
+
+[final]
+energy = "sp.E + dft.Gcorr"
+keep = "final"
+
+[checks]
+bonds = { "Pd-N" = 2.6 }
+
+[thermo]
+temperature = 298.15
+
+[resources]
+parallel = 4
+
+[results]
+structures = ["gjf", "xyz"]
+```
+
+An unknown field is an error, so a misspelled name is caught rather than ignored.
+
+### `[molecule]`
+
+- `structure`: the structure file, relative to the job directory. A file with several structures starts at the first calculation step, with nothing to sample.
+- `charge`, `multiplicity`: read from a `.gjf` or `.inp` when left out.
+- `solvent`: one name for every program, in any case. The names are:
+  - water (h2o);
+  - dichloromethane (dcm, ch2cl2);
+  - methanol (meoh);
+  - acetonitrile (mecn, acn);
+  - chloroform (chcl3);
+  - toluene;
+  - tetrahydrofuran (thf);
+  - dmso.
+
+  Gaussian gets `SCRF=(IEFPCM,Solvent=...)`, ORCA gets SMD, and CREST and xTB get ALPB.
+
+### `[route]`
+
+- `preset`:
+  - `quick`: `sample` only (CREST, keep `wide`). The final energy is `sample.E`.
+  - `standard`: three steps. The final energy is `sp.E + dft.Gcorr`.
+    - `sample`: CREST, keep `wide`.
+    - `dft`: Gaussian optimization and frequencies, keep `standard`.
+    - `sp`: ORCA single point, keep `all`.
+  - `custom`: only the `[[step]]` entries, each with its `kind` and `program`.
+- `advance`:
+  - `review` (the default) stops after every step.
+  - `auto` retries unconverged structures once from their last geometry. It goes on to the next step while at most `max_held` (default 0.1) of a step's structures are held.
+
+  Held structures never go on in either mode. `auto` under a scheduler needs compute nodes that can submit jobs; `site probe` checks this.
+
+### `[[step]]`
+
+- `name`: appears in directory names, in the final energy, and in file names.
+- `kind`: `sample`, `opt`, `freq`, `optfreq`, or `sp`.
+- `program`: `crest`, `xtb`, `gaussian`, or `orca`.
+- `method` takes one of these forms:
+  - Left out, or `default`:
+    - Gaussian takes the uploaded `.gjf`'s route, then the site default, then the built-in `PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine`.
+    - ORCA takes the site default, then the built-in `wB97M-V def2-TZVPP TightSCF`.
+    - CREST and xTB take `gfn2`.
+  - Keywords, such as `"B3LYP/6-31G(d)"` or `"r2SCAN-3c"`. SayukiClus adds the job keywords for the step's kind (Opt, Freq) and the solvent.
+  - `"from-input"`: the uploaded `.gjf`'s route, or the `.inp`'s `!` lines and blocks, as written. `check` compares their job keywords with the step's kind.
+  - `"site:NAME"`: a method from the site's `[methods]`.
+  - A path ending in `.gjf`, `.com`, or `.inp`: a template file with the placeholders `{charge}`, `{multiplicity}`, `{coordinates}`, `{nproc}`, `{mem}`, `{maxcore}`, `{solvent}`, and `{title}`.
+
+  CREST takes `gfn2`, `gfn1`, `gfnff`, or `gfn2//gfnff`. xTB takes `gfn2`, `gfn1`, `gfn0`, or `gfnff`. `check` warns when a template sets its own solvent, or none, and that differs from `[molecule] solvent`.
+- `keep`: the selection after the step. Write a preset name, or a table `{ preset = "...", field = value }`.
+  - The presets:
+    - `wide`: a 6 kcal/mol energy window, with duplicates removed.
+    - `standard` and `final`: a 3 kcal/mol window, with duplicates removed at an RMSD of 0.20 Å.
+    - `all`: every structure that passed the gate.
+  - The table fields:
+    - `energy_window`, in kcal/mol;
+    - `rmsd`, in Å, permutation-invariant;
+    - `energy_threshold`, in kcal/mol, for duplicates;
+    - `population`, a cumulative Boltzmann population;
+    - `max_structures`.
+
+  Duplicates are removed by isostat in CREGEN mode. A threshold the table leaves out takes CREGEN's default.
+- `pilot = N`: runs the N lowest structures first and stops for review, whatever `advance` says. The next `go` runs the rest.
+- `cores`, `memory_gb`, `walltime`: the resources of each calculation of this step. They override `[resources]` and the site.
+
+### `[final]`
+
+- `energy`: `step.quantity` terms joined by `+` or `-`. A quantity is `E`, `G`, `H`, `Gcorr`, `Hcorr`, or `ZPE`. The ranking is by `G` when the sum is a free energy, else by `E`.
+- `keep`: the selection of the final ensemble. The default is `final`.
+
+### `[checks]`
+
+These are the suspicious checks that run after the convergence gate. A structure a check finds something on is suspicious and held.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `topology` | true | A bond changed against the geometry the step started from. |
+| `bond_scale`, `metal_bond_scale` | 1.25, 1.30 | The factor on the sum of covalent radii that defines a bond. |
+| `bonds` | none | Cutoffs in Å for element pairs, such as `{ "Pd-N" = 2.6 }`. |
+| `imaginary` | true | An imaginary frequency at a minimum. |
+| `imaginary_cutoff` | 0 | Imaginary modes smaller than this, in cm⁻¹, are ignored. |
+| `spin`, `spin_tolerance` | true, 0.1 | How far an open shell's `<S**2>` may differ from its ideal value. |
+| `stability` | true | Wavefunction stability, when the program printed a stability analysis. |
+
+### `[thermo]`
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `temperature` | 298.15 | In K. |
+| `model` | `qrrho` | `qrrho` or `rrho`. |
+| `standard_state` | 1 M in solution, 1 atm in the gas phase | `gas` for 1 atm, or a concentration such as `"1M"`. |
+| `freq_scale` | 1.0 | Scale factor for the frequencies. |
+| `qrrho_cutoff` | 100 | In cm⁻¹. |
+
+### `[resources]` and `[results]`
+
+- `[resources]` sets the resources of each calculation:
+  - `cores`, `memory_gb`, and `walltime` apply to each calculation.
+  - `parallel` is how many calculations run at once on this machine.
+
+  The order of precedence is the step's fields, then `[resources]`, then the site's `[scheduler]`. With none of them set, a calculation gets 1 core and 4 GB.
+- `[results] structures`: the formats of the files in `results/structures/`. The default is `["gjf", "xyz"]`, and an empty list writes none. `ensemble.xyz` is always written.
+
+### Changing a job that has run
+
+- The molecule is fixed once the first step has started, because the results were computed with it. The molecule is the structure file, charge, multiplicity, and solvent. For another molecule or solvent, make a new job with `new`.
+- The method, keep rules, and resources may change at any time. Results that exist keep the method they ran with, and `retry` and later batches use the new settings.
+- `pilot` applies only before its step's first batch.
+- `advance` may change at any time. It decides what happens after the next wrap-up.
+
+The menu's settings follow the same rules for the solvent, charge and multiplicity, advance, pilot, and method, and keep the file's comments.
+
+## `site.toml`
+
+Site settings need only user permissions. SayukiClus looks in these places, highest priority first, and combines the files it finds field by field:
+
+1. `~/.sayukiclus/site.toml`, or `$SAYUKICLUS_HOME/site.toml` when that variable is set.
+2. The file `$SAYUKICLUS_SITE` names.
+3. `../share/sayukiclus/site.toml` beside the binary, for a group installation.
+
+```toml
+schema = 1
+
+[scheduler]
+kind = "slurm"             # local, slurm, or pbs
+queue = "cpu"
+account = "grp"            # left out when not needed
+cores = 32                 # for each calculation
+memory_gb = 120
+walltime = "24:00:00"
+max_queued_jobs = 20       # array tasks queued at once
+notify = "mail"            # mail (to the user the scheduler knows), an e-mail address, or none
+
+[programs.gaussian]
+load = "module load gaussian/16"
+[programs.orca]
+load = """
+export PATH=$HOME/apps/orca_6_1_1:$PATH
+export LD_LIBRARY_PATH=$HOME/apps/orca_6_1_1:$LD_LIBRARY_PATH
+"""
+command = "orca"           # only when the program is not called crest, xtb, g16, or orca
+
+[methods]
+"PBE0-D3BJ/6-31G(d,p)" = "methods/pbe0.gjf"                       # a template, relative to this file
+"r2SCAN-3c" = { program = "orca", keywords = "r2SCAN-3c TightSCF" }
+
+[default_methods]
+gaussian = "PBE0-D3BJ/6-31G(d,p)"
+```
+
+`site export` writes the text of each template into the exported file, so the file can be sent on its own. `site import` copies it into `~/.sayukiclus/`.

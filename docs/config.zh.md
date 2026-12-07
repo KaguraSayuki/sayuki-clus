@@ -1,5 +1,7 @@
 # 配置说明
 
+> 本页写于 SayukiClus 0.4。1.0 取消了这里描述的项目文件、stage 和 `plan`、`submit`、`collect`、`final` 等命令；1.0 的用法见 [快速开始](quickstart.zh.md) 和 [任务参考](job-reference.zh.md)。本页关于 `isostat`、`gen`、`thermo` 的内容仍然有效。
+
 SayukiClus TOML 文件是长期任务状态。它回答用户问题：用什么输入、跑什么阶段、
 需要多少资源、如何提交或收集任务、构象集如何筛选。
 

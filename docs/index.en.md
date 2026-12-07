@@ -1,61 +1,40 @@
 # SayukiClus Documentation
 
-Start with the manual. The rest of this directory is reference material,
-appendices, validation notes, and developer-oriented background.
+This directory is for SayukiClus 1.0.0-beta.1. Start with the quick start.
 
 ## Start Here
 
 | Need | Page |
 | --- | --- |
-| First run, production workflow, core concepts | [SayukiClus Manual](manual.en.md) |
-| Guided examples without the full reference tables | [User Guide](user-guide.en.md) |
-| Full TOML reference and compatibility notes | [Configuration](config.en.md) |
-| Complete command and option surface | [CLI Reference](cli-reference.en.md) |
-| External program behavior and limits | [Backend Guide](backends.en.md) |
-| Common failures and recovery commands | [Troubleshooting](troubleshooting.en.md) |
-
-## Recommended Reading Order
-
-1. [Manual: Quick Start](manual.en.md#1-quick-start)
-2. [Manual: Essential Concepts](manual.en.md#2-essential-concepts)
-3. [Manual: Production Workflows](manual.en.md#4-production-workflows)
-4. [Configuration](config.en.md)
-5. [Backend Guide](backends.en.md)
-6. [CLI Reference](cli-reference.en.md) only when you need exact flags.
-
-## Production Command Layer
-
-Normal users should start with:
+| Install, site settings, jobs, held structures, results | [Quick Start](quickstart.en.md) |
+| Every command and every field of `job.toml` and `site.toml` | [Job Reference](job-reference.en.md) |
+| The tools that need no job: `isostat`, `gen`, `thermo` | Their chapters in the [manual](manual.en.md), and each command's `--help` |
 
 ```bash
-sayukiclus new molecule-job
-cd molecule-job
-sayukiclus check
-sayukiclus plan crest
-sayukiclus go crest
-sayukiclus submit gaussian-optfreq
-sayukiclus collect gaussian-optfreq
-sayukiclus final
+sayukiclus site init --from job.sh   # once per cluster
+sayukiclus new molecule.gjf          # one job per molecule
+cd molecule && sayukiclus go         # the next step; it stops for review after each
+sayukiclus status                    # progress, held structures, and what to do next
 ```
 
-Use lower-level commands such as `project`, `stage`, `workflow`, `doctor`,
-`init`, `recipe`, `script`, `run`, `sample`, `isostat`, and `thermo` for
-custom automation, tests, wrappers, and debugging.
+## The 0.4 Documents
+
+The [manual](manual.en.md), [user guide](user-guide.en.md), [configuration](config.en.md), [CLI reference](cli-reference.en.md), [backend guide](backends.en.md), and [troubleshooting](troubleshooting.en.md) were written for 0.4. They describe the following, which 1.0 retired:
+
+- project files and stages;
+- the `plan`, `submit`, `collect`, and `final` commands.
+
+0.4's single-task commands now sit under the hidden `sayukiclus dev`, with no compatibility promise. What these pages say about `isostat`, `gen`, and `thermo` still holds. In M6 the documentation will be rewritten around the six tasks, and these pages will move to `archive/`.
 
 ## Reference And Appendices
 
+- [1.0 overhaul](v1-overhaul.zh.md) (Chinese): the design, its decisions, and the release gates of 1.0.
 - [Molclus Gap](molclus-gap.en.md): current coverage and deferred parity work.
-- [Server Validation](server-validation.en.md): no-Rust binary and real-server
-  validation procedures.
+- [Server Validation](server-validation.en.md): no-Rust binary and real-server validation procedures.
 - [Packaging](packaging.md): release archives for each platform and installation.
 - [MLFF Roadmap](mlff-roadmap.md): ASE/MAPLE adapter direction.
-- [Documentation Redesign Plan](documentation-redesign-plan.md): manual
-  structure and TOML vocabulary plan.
-- [Release Notes](releases/v0.4.0-alpha.8.md): next prerelease notes.
+- [Release Notes](releases/v1.0.0-beta.1.md): 1.0.0-beta.1.
 
 ## GitHub Wiki
 
-The GitHub Wiki is an English-first public front door generated from the canonical repository docs by `../scripts/sync-wiki-docs.sh`. Its Chinese pages are translations generated from the versioned Chinese docs, while this `docs/` directory remains the reviewed source of truth.
-
-Historical or developer-heavy material stays available, but it should not be
-the first path for new users.
+The GitHub Wiki is an English-first public front door generated from the canonical repository docs by `../scripts/sync-wiki-docs.sh`. This `docs/` directory remains the reviewed source of truth.
