@@ -1,34 +1,54 @@
-//! Running a job on this machine: `go`, the wrap-up after each step, and `status`
-//! (docs/v1-overhaul.zh.md, sections 7.2, 7.3, and 7.7).
+//! Running a job on this machine: `go`, batches, the wrap-up after each batch, and
+//! automatic advance (docs/v1-overhaul.zh.md, sections 7.2 to 7.4 and 7.7).
 //!
-//! `go` runs the next step in the foreground and wraps it up, then stops: review is
-//! the only advance mode in M2, so nothing here ever starts a second step. The
-//! wrap-up, in order:
+//! A step runs in batches (see `state.rs`): all its structures, or a pilot of the
+//! lowest N and later the rest, plus retries. `go` finishes the batch that is
+//! running, else runs the rest of a pilot, else starts the next step. It runs the
+//! batch in the foreground and wraps it up:
 //!
 //! 1. reads each calculation's log and decides its state through the gate;
 //! 2. computes thermochemistry for structures that passed a frequency step;
-//! 3. selects among the structures that passed, with the step's keep rules;
-//! 4. after the last step, adds up the final energy and selects the final
-//!    ensemble;
+//! 3. selects again among every structure of the step that passed, with the step's
+//!    keep rules, so a later batch, an `accept`, and a `drop` all change the
+//!    selection the same way;
+//! 4. once the last step is complete, adds up the final energy and selects the
+//!    final ensemble;
 //! 5. writes the state.
 //!
-//! Only structures with state `converged` are offered to the selection, and only
-//! kept ones are the next step's input. An unconverged structure's last geometry is
-//! recorded as a restart and nothing more.
+//! Only structures that passed are offered to the selection: converged ones, and
+//! suspicious ones a person accepted. Only kept ones are the next step's input. An
+//! unconverged structure's last geometry is recorded as a restart and nothing more.
 //!
-//! Resume. Each calculation runs `run.sh` in `.sayuki/<step>/<id>/` and the
-//! executor writes `exit_code` there when it ends. A `go` interrupted before the
-//! wrap-up runs again for the calculations without `exit_code` and collects the
-//! others as they are. A calculation directory without `exit_code` is cleared
-//! before it runs again, so a half-written log never mixes with a new one.
+//! Advance. After each wrap-up `after_batch` decides what comes next. A pilot always
+//! stops. Review, the default, stops after every step. Auto first retries each
+//! unconverged structure once from its last geometry, then starts the next step
+//! only when the step kept something and at most `max_held` of its structures are
+//! held; otherwise it stops as review does. Neither mode passes a held structure
+//! on: that is the gate's decision, not the advance's.
+//!
+//! Schedulers. With `[scheduler] kind = "slurm"` or `"pbs"` in the site settings, a
+//! batch is submitted instead of run here (see `scheduler.rs`), and its wrap-up
+//! happens in a wrap-up job, or in `status` or `go` when no wrap-up job does it.
+//! Every path goes through the same `wrap_up` and `after_batch`.
+//!
+//! Resume. Each calculation runs `run.sh` in `.sayuki/<step>/<id>/`; the executor,
+//! or the scheduler's array job, writes `started` before it and `exit_code` when it
+//! ends. The batch is saved in
+//! the state before its first calculation starts, so a `go` interrupted before the
+//! wrap-up finds the same batch again and runs only the calculations without
+//! `exit_code`. A calculation directory without `exit_code` is cleared before it
+//! runs again, so a half-written log never mixes with a new one.
 
 use super::check::check_job;
 use super::keep::{relative_kcal, select, Candidate};
 use super::method::{resolve_method, Fill, Method};
 use super::program::{crest_conformers, prepare, result_geometry, Calculation, LOG_FILE};
-use super::spec::{preset_name, Quantity, Step, ThermoModel};
+use super::report::{final_lines, next_action, short_summary, step_lines, Activity};
+use super::scheduler;
+use super::site::SchedulerKind;
+use super::spec::{Advance, Quantity, Step, ThermoModel};
 use super::state::{
-    FinalEntry, FinalRecord, JobLock, JobState, StepRecord, StructureRecord, ThermoRecord,
+    Batch, FinalEntry, FinalRecord, JobLock, JobState, StepRecord, StructureRecord, ThermoRecord,
     UnitRecord, INPUT_ID, STATE_DIR,
 };
 use super::Job;
@@ -45,6 +65,7 @@ use std::process::Command;
 use std::sync::Mutex;
 
 pub const EXIT_CODE_FILE: &str = "exit_code";
+pub const STARTED_FILE: &str = "started";
 pub const SCRIPT_FILE: &str = "run.sh";
 pub const RESULTS_DIR: &str = "results";
 pub const ENSEMBLE_FILE: &str = "ensemble.xyz";
@@ -52,13 +73,13 @@ pub const ENSEMBLE_FILE: &str = "ensemble.xyz";
 /// What `go` did.
 #[derive(Debug)]
 pub enum GoOutcome {
-    Ran { step: String, report: String },
+    Ran { report: String },
     Finished,
 }
 
 /// Default resources for a calculation when neither the job nor the site sets them.
-const DEFAULT_CORES: u32 = 1;
-const DEFAULT_MEMORY_GB: u32 = 4;
+pub(super) const DEFAULT_CORES: u32 = 1;
+pub(super) const DEFAULT_MEMORY_GB: u32 = 4;
 
 fn step_cores(job: &Job, step: &Step) -> u32 {
     step.cores
@@ -142,21 +163,117 @@ pub fn load_state(job: &Job) -> Result<JobState> {
     Ok(state)
 }
 
-/// One calculation of the step.
+/// One calculation of a batch.
 struct Unit {
     id: String,
     workdir: PathBuf,
-    atoms: Vec<Atom>,
+    /// The geometry the calculation starts from.
+    start: Vec<Atom>,
+    /// The geometry the step gave the structure, which the topology check compares
+    /// with. It differs from `start` only for a retry from the last geometry.
+    reference: Vec<Atom>,
 }
 
-/// Runs the next step and wraps it up.
+/// Finishes the running batch, runs the rest of a pilot, or starts the next step,
+/// then goes on as far as the advance mode allows.
 pub fn go(job: &Job) -> Result<GoOutcome> {
     let _lock = JobLock::acquire(&job.dir)?;
     let mut state = load_state(job)?;
-    let index = state.steps.len();
-    let Some(step) = job.spec.steps.get(index) else {
+    if let Some(index) = state.steps.len().checked_sub(1) {
+        let record = &state.steps[index];
+        if record.running.is_none() && !record.waiting.is_empty() {
+            preflight(job, index)?;
+            let ids = std::mem::take(&mut state.steps[index].waiting);
+            launch_batch(job, &mut state, index, ids, false, false)?;
+        }
+        if state.steps[index].running.is_some() {
+            let report = drive(job, &mut state, index, Vec::new(), false)?;
+            return Ok(GoOutcome::Ran { report });
+        }
+    }
+    if state.steps.len() == job.spec.steps.len() {
         return Ok(GoOutcome::Finished);
+    }
+    let index = start_step(job, &mut state)?;
+    let report = drive(job, &mut state, index, Vec::new(), false)?;
+    Ok(GoOutcome::Ran { report })
+}
+
+/// The wrap-up job's entry (`sayukiclus job wrapup`): wraps up the batch whose
+/// array job is `array_job` and advances as `go` would. When `status` or `go`
+/// wrapped that batch up first, there is nothing left to do.
+pub fn wrapup(job: &Job, array_job: &str) -> Result<String> {
+    let _lock = JobLock::acquire(&job.dir)?;
+    let mut state = load_state(job)?;
+    let index = state.steps.iter().rposition(|step| {
+        step.running
+            .as_ref()
+            .and_then(|batch| batch.submitted.as_ref())
+            .is_some_and(|submission| submission.array_job == array_job)
+    });
+    let Some(index) = index else {
+        return Ok(format!(
+            "Nothing to wrap up: job {array_job} is not a running batch of {}.",
+            job.name
+        ));
     };
+    let report = drive(job, &mut state, index, Vec::new(), true)?;
+    scheduler::notify(job, &short_summary(job, &state));
+    Ok(report)
+}
+
+/// `status`'s share of the wrap-up (section 7.2). A batch whose calculations have
+/// ended is wrapped up here when no wrap-up job will do it: the scheduler refused
+/// the dependency, or the wrap-up job left the queue without doing it. It never
+/// advances, because starting work is for `go` and the wrap-up job. Returns what it
+/// did, for `status` to say; a job another command is working on is left alone.
+pub fn settle(job: &Job) -> Result<Option<String>> {
+    let waiting = |state: &JobState| {
+        state
+            .steps
+            .last()
+            .and_then(|step| step.running.as_ref())
+            .is_some_and(|batch| batch.submitted.is_some())
+    };
+    if !waiting(&load_state(job)?) {
+        return Ok(None);
+    }
+    let Ok(_lock) = JobLock::acquire(&job.dir) else {
+        return Ok(None);
+    };
+    let mut state = load_state(job)?;
+    if !waiting(&state) {
+        return Ok(None);
+    }
+    let index = state.steps.len() - 1;
+    let batch = state.steps[index].running.clone().expect("checked above");
+    let submission = batch.submitted.clone().expect("checked above");
+    let why = match &submission.wrapup_job {
+        None => "the scheduler took no wrap-up job for it".to_string(),
+        Some(wrapup) => match scheduler::queue_state(submission.scheduler, wrapup) {
+            scheduler::Queue::Gone => format!(
+                "its wrap-up job {wrapup} ended without doing it; see {}/{}",
+                submission.dir,
+                scheduler::WRAPUP_OUTPUT
+            ),
+            _ => return Ok(None),
+        },
+    };
+    let units = batch_units(job, &state, index, &batch)?;
+    let name = state.steps[index].name.clone();
+    let workdirs = units.iter().map(|unit| unit.workdir.as_path());
+    if scheduler::check_ended(&name, workdirs, &submission).is_err() {
+        return Ok(None);
+    }
+    wrap_up(job, index, &units, &batch, &mut state)?;
+    state.save(&job.dir)?;
+    Ok(Some(format!("Wrapped up step {name} here, because {why}.")))
+}
+
+/// The checks of `job check` for one step, run before any of its batches starts,
+/// so a template edited before a retry is checked again.
+pub(super) fn preflight(job: &Job, index: usize) -> Result<()> {
+    let step = &job.spec.steps[index];
     let report = check_job(job, index..index + 1);
     if report.failures() > 0 {
         return Err(SayukiError::new(format!(
@@ -165,6 +282,15 @@ pub fn go(job: &Job) -> Result<GoOutcome> {
             report.text(true)
         )));
     }
+    Ok(())
+}
+
+// Records the step after the last one with its inputs, lowest energy first, and
+// launches its first batch: the pilot when the step has one.
+fn start_step(job: &Job, state: &mut JobState) -> Result<usize> {
+    let index = state.steps.len();
+    let step = &job.spec.steps[index];
+    preflight(job, index)?;
     let inputs = state.next_inputs();
     if inputs.is_empty() {
         let last = state
@@ -176,51 +302,340 @@ pub fn go(job: &Job) -> Result<GoOutcome> {
             step.name
         )));
     }
-    let method = resolve_method(
+    if step.task == Task::Sample && inputs.len() != 1 {
+        return Err(SayukiError::new(format!(
+            "step {} samples one structure, but {} are its input",
+            step.name,
+            inputs.len()
+        )));
+    }
+    let first = step.pilot.unwrap_or(inputs.len()).min(inputs.len());
+    state.steps.push(StepRecord {
+        name: step.name.clone(),
+        inputs: inputs.clone(),
+        waiting: inputs[first..].to_vec(),
+        ..StepRecord::default()
+    });
+    launch_batch(job, state, index, inputs[..first].to_vec(), false, false)?;
+    Ok(index)
+}
+
+/// Records a batch of step `index` as running and saves the state, before any of
+/// its calculations starts. A retry first moves each structure's earlier work
+/// directory aside, so the new attempt starts in an empty one and the old log
+/// stays for a person to compare.
+pub(super) fn launch_batch(
+    job: &Job,
+    state: &mut JobState,
+    index: usize,
+    ids: Vec<String>,
+    retry: bool,
+    from_input: bool,
+) -> Result<()> {
+    if retry {
+        let step_dir = job.dir.join(STATE_DIR).join(&state.steps[index].name);
+        for id in &ids {
+            let attempts = state.steps[index]
+                .units
+                .get(id)
+                .map_or(1, |unit| unit.attempts);
+            archive_attempt(&step_dir, id, attempts)?;
+        }
+        if index + 1 == job.spec.steps.len() {
+            state.final_result = None;
+        }
+    }
+    state.steps[index].running = Some(Batch {
+        ids,
+        retry,
+        from_input,
+        submitted: None,
+    });
+    state.save(&job.dir)
+}
+
+// `<id>` becomes `<id>.attemptN`. A retry interrupted between this move and the
+// save of its batch leaves the name taken, so the next free number is used rather
+// than overwriting anything.
+fn archive_attempt(step_dir: &Path, id: &str, attempts: u32) -> Result<()> {
+    let current = step_dir.join(id);
+    if !current.exists() {
+        return Ok(());
+    }
+    let mut number = attempts.max(1);
+    loop {
+        let target = step_dir.join(format!("{id}.attempt{number}"));
+        if !target.exists() {
+            fs::rename(&current, &target)?;
+            return Ok(());
+        }
+        number += 1;
+    }
+}
+
+/// What comes after a wrap-up.
+enum Next {
+    Stop,
+    /// Auto advance retries these unconverged structures once.
+    Retry(Vec<String>),
+    /// Auto advance starts the next step.
+    Step,
+}
+
+/// Runs the batch that is running in step `index`, wraps it up, and goes on while
+/// the advance mode allows. `lines` already holds what the caller wants said first.
+pub(super) fn drive(
+    job: &Job,
+    state: &mut JobState,
+    mut index: usize,
+    mut lines: Vec<String>,
+    mut ended: bool,
+) -> Result<String> {
+    let queued = job.site.scheduler().kind.unwrap_or_default() != SchedulerKind::Local;
+    let mut automatic = false;
+    loop {
+        match execute(job, state, index, ended, &mut lines) {
+            Ok(true) => {}
+            Ok(false) => return Ok(lines.join("\n")),
+            // A batch the advance launched by itself, on a compute node that may not
+            // submit jobs, stays recorded and unsubmitted for the next `go`; the
+            // wrap-up that launched it is saved, and the reason is said last.
+            Err(error) if automatic && queued => {
+                lines.push(format!(
+                    "Automatic advance stopped: {error}. Run `sayukiclus job go` where the scheduler accepts jobs to submit step {}.",
+                    job.spec.steps[index].name
+                ));
+                return Ok(lines.join("\n"));
+            }
+            Err(error) => return Err(error),
+        }
+        ended = false;
+        lines.extend(step_lines(job, state, index));
+        match after_batch(job, state, index, &mut lines) {
+            Next::Stop => return Ok(lines.join("\n")),
+            Next::Retry(ids) => {
+                lines.push(format!(
+                    "Retrying {} once from {} last geometry: {}",
+                    plural(ids.len(), "unconverged structure"),
+                    if ids.len() == 1 { "its" } else { "their" },
+                    ids.join(", ")
+                ));
+                launch_batch(job, state, index, ids, true, false)?;
+                automatic = true;
+            }
+            // A next step that cannot start stops the advance; the step that just
+            // finished is saved, and the reason is the last thing said.
+            Next::Step => match start_step(job, state) {
+                Ok(next) => {
+                    index = next;
+                    automatic = true;
+                }
+                Err(error) => {
+                    lines.push(format!("Automatic advance stopped: {error}"));
+                    return Ok(lines.join("\n"));
+                }
+            },
+        }
+    }
+}
+
+fn plural(count: usize, noun: &str) -> String {
+    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
+}
+
+fn after_batch(job: &Job, state: &JobState, index: usize, lines: &mut Vec<String>) -> Next {
+    let step = &job.spec.steps[index];
+    let record = &state.steps[index];
+    if !record.waiting.is_empty() {
+        lines.push(format!(
+            "Pilot: {} of the {} structures of step {} ran. Check them, then run `sayukiclus job go` for the other {}.",
+            record.inputs.len() - record.waiting.len(),
+            record.inputs.len(),
+            step.name,
+            record.waiting.len()
+        ));
+        return Next::Stop;
+    }
+    let auto = job.spec.advance == Advance::Auto;
+    // A sampling step is never retried by itself: rerunning CREST costs hours and
+    // replaces every conformer, which is a person's decision.
+    if auto && step.task != Task::Sample {
+        let ids = record
+            .units
+            .iter()
+            .filter(|(_, unit)| {
+                unit.state == StructureState::Unconverged
+                    && unit.attempts < 2
+                    && unit.dropped.is_none()
+            })
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
+        if !ids.is_empty() {
+            return Next::Retry(ids);
+        }
+    }
+    if let Some(final_result) = &state.final_result {
+        lines.extend(final_lines(final_result));
+        lines.push(if final_result.entries.is_empty() {
+            "The route is finished without a final structure.".to_string()
+        } else {
+            format!("Wrote {RESULTS_DIR}/{ENSEMBLE_FILE}. The route is finished.")
+        });
+        return Next::Stop;
+    }
+    if !auto || record.kept.is_empty() {
+        lines.push(next_action(job, state, &Activity::Idle));
+        return Next::Stop;
+    }
+    let held = record
+        .results
+        .values()
+        .filter(|unit| unit.is_held())
+        .count();
+    let total = record.results.len();
+    if held as f64 > job.spec.max_held * total as f64 {
+        lines.push(format!(
+            "Automatic advance stopped: step {} holds {held} of its {total} structures, more than max_held {:.2} allows. Retry, accept, or drop them, then run `sayukiclus job go`.",
+            step.name, job.spec.max_held
+        ));
+        return Next::Stop;
+    }
+    lines.push(format!(
+        "Advancing automatically to step {} ({}).",
+        job.spec.steps[index + 1].name,
+        plural(record.kept.len(), "structure")
+    ));
+    Next::Step
+}
+
+/// Moves the running batch of step `index` on: runs it here, or submits it, or
+/// finds that the scheduler has finished it. Returns true once the batch is
+/// wrapped up and saved; false when it is with the scheduler, after saying so in
+/// `lines`. `ended` says the caller knows the calculations have ended, as the
+/// wrap-up job does: its dependency waited for them.
+fn execute(
+    job: &Job,
+    state: &mut JobState,
+    index: usize,
+    ended: bool,
+    lines: &mut Vec<String>,
+) -> Result<bool> {
+    let step = &job.spec.steps[index];
+    let batch = state.steps[index]
+        .running
+        .clone()
+        .ok_or_else(|| SayukiError::new(format!("step {} has no batch to run", step.name)))?;
+    let units = batch_units(job, state, index, &batch)?;
+    match &batch.submitted {
+        Some(submission) => {
+            if !ended {
+                let workdirs = units.iter().map(|unit| unit.workdir.as_path());
+                if let Err(still) = scheduler::check_ended(&step.name, workdirs, submission) {
+                    lines.push(still);
+                    return Ok(false);
+                }
+            }
+        }
+        None => {
+            let pending = prepare_units(job, step, &step_method(job, step)?, &units)?;
+            match job.site.scheduler().kind.unwrap_or_default() {
+                SchedulerKind::Local => run_local(job, pending)?,
+                _ if pending.is_empty() => {}
+                kind => {
+                    let settings = scheduler::BatchSettings {
+                        kind,
+                        step,
+                        cores: step_cores(job, step),
+                        memory_gb: step_memory(job, step),
+                        walltime: step
+                            .walltime
+                            .clone()
+                            .or_else(|| job.spec.walltime.clone())
+                            .or_else(|| job.site.scheduler().walltime),
+                    };
+                    let (submission, line) = scheduler::submit(job, &settings, &pending)?;
+                    lines.push(line);
+                    if let Some(running) = state.steps[index].running.as_mut() {
+                        running.submitted = Some(submission);
+                    }
+                    state.save(&job.dir)?;
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    wrap_up(job, index, &units, &batch, state)?;
+    state.save(&job.dir)?;
+    Ok(true)
+}
+
+fn step_method(job: &Job, step: &Step) -> Result<Method> {
+    resolve_method(
         step,
         &job.site,
         &job.dir,
         &job.spec.structure,
         Some(&job.structure_text),
         job.spec.solvent,
-    )?;
-    let step_dir = job.dir.join(STATE_DIR).join(&step.name);
-    let units = inputs
+    )
+}
+
+/// Writes the inputs and `run.sh` of the step's recorded batch without running
+/// them, for a person to read first (`job retry --prepare`). The batch stays
+/// recorded, and `go` runs it, writing the inputs again from the method, so a
+/// change belongs in `job.toml` or the template, never in these files.
+pub(super) fn prepare_batch(
+    job: &Job,
+    state: &JobState,
+    index: usize,
+) -> Result<Vec<(String, PathBuf)>> {
+    let step = &job.spec.steps[index];
+    let batch = state.steps[index]
+        .running
+        .clone()
+        .ok_or_else(|| SayukiError::new(format!("step {} has no batch to run", step.name)))?;
+    let units = batch_units(job, state, index, &batch)?;
+    prepare_units(job, step, &step_method(job, step)?, &units)
+}
+
+// The calculations of a batch. Each starts from the geometry the step gave it; a
+// retry starts from the structure's last geometry in this step instead (an
+// unconverged run's restart, a suspicious one's result) unless asked to start over.
+// The old record stays until the wrap-up, so a resumed retry finds the same start.
+fn batch_units(job: &Job, state: &JobState, index: usize, batch: &Batch) -> Result<Vec<Unit>> {
+    let step_dir = job.dir.join(STATE_DIR).join(&job.spec.steps[index].name);
+    batch
+        .ids
         .iter()
         .map(|id| -> Result<Unit> {
-            let atoms = state
-                .latest_atoms(id)
+            let reference = state
+                .atoms_before(index, id)
                 .ok_or_else(|| SayukiError::new(format!("structure {id} has no geometry")))?
                 .to_vec();
+            let start = match state.steps[index].units.get(id) {
+                Some(unit) if batch.retry && !batch.from_input => {
+                    unit.atoms.clone().unwrap_or_else(|| reference.clone())
+                }
+                _ => reference.clone(),
+            };
             Ok(Unit {
                 id: id.clone(),
                 workdir: step_dir.join(id),
-                atoms,
+                start,
+                reference,
             })
         })
-        .collect::<Result<Vec<_>>>()?;
-    if step.task == Task::Sample && units.len() != 1 {
-        return Err(SayukiError::new(format!(
-            "step {} samples one structure, but {} are its input",
-            step.name,
-            units.len()
-        )));
-    }
-    run_units(job, step, &method, &units)?;
-    let record = wrap_up(job, step, &units, &mut state)?;
-    state.steps.push(record);
-    if state.steps.len() == job.spec.steps.len() {
-        state.final_result = Some(final_energy(job, &state)?);
-        write_ensemble(job, &state)?;
-    }
-    state.save(&job.dir)?;
-    Ok(GoOutcome::Ran {
-        step: step.name.clone(),
-        report: step_report(job, &state, index),
-    })
+        .collect()
 }
 
-fn run_units(job: &Job, step: &Step, method: &Method, units: &[Unit]) -> Result<()> {
+/// Writes `run.sh` and the program input for each calculation that has not ended,
+/// and returns those calculations. A directory without `exit_code` is cleared first.
+fn prepare_units(
+    job: &Job,
+    step: &Step,
+    method: &Method,
+    units: &[Unit],
+) -> Result<Vec<(String, PathBuf)>> {
     let cores = step_cores(job, step);
     let memory_gb = step_memory(job, step);
     let command = job.site.command(step.program);
@@ -242,7 +657,7 @@ fn run_units(job: &Job, step: &Step, method: &Method, units: &[Unit]) -> Result<
             fill: Fill {
                 charge: job.charge,
                 multiplicity: job.multiplicity,
-                atoms: &unit.atoms,
+                atoms: &unit.start,
                 solvent: job.spec.solvent,
                 cores,
                 memory_gb,
@@ -253,7 +668,7 @@ fn run_units(job: &Job, step: &Step, method: &Method, units: &[Unit]) -> Result<
         let run = prepare(&calculation, &unit.workdir)
             .map_err(|error| SayukiError::new(format!("step {}: {error}", step.name)))?;
         // The script is the whole calculation, so a person can rerun it by hand,
-        // and M3's scheduler jobs will run the same file.
+        // and a scheduler job runs the same file.
         let script = format!(
             "#!/bin/sh\n# SayukiClus: job {}, step {}, structure {}\ncd \"$(dirname \"$0\")\" || exit 1\n{}{}\n",
             job.name,
@@ -267,8 +682,17 @@ fn run_units(job: &Job, step: &Step, method: &Method, units: &[Unit]) -> Result<
             run
         );
         fs::write(unit.workdir.join(SCRIPT_FILE), script)?;
-        pending.push(unit.workdir.clone());
+        pending.push((unit.id.clone(), unit.workdir.clone()));
     }
+    Ok(pending)
+}
+
+// Runs the prepared calculations on this machine, `parallel` at a time.
+fn run_local(job: &Job, pending: Vec<(String, PathBuf)>) -> Result<()> {
+    let pending = pending
+        .into_iter()
+        .map(|(_, workdir)| workdir)
+        .collect::<Vec<_>>();
     let parallel = (job.spec.parallel as usize).min(pending.len()).max(1);
     let queue = Mutex::new(pending.into_iter());
     let failures = Mutex::new(Vec::new());
@@ -296,8 +720,10 @@ fn run_units(job: &Job, step: &Step, method: &Method, units: &[Unit]) -> Result<
 }
 
 // A program that fails still ends here normally: its exit status is recorded and
-// the log decides. Only a script that cannot be started at all is an error.
+// the log decides. Only a script that cannot be started at all is an error. The
+// times of `started` and `exit_code` are what `status` estimates the rest from.
 fn run_script(workdir: &Path) -> Result<()> {
+    fs::write(workdir.join(STARTED_FILE), "")?;
     let status = Command::new("sh")
         .arg(SCRIPT_FILE)
         .current_dir(workdir)
@@ -359,43 +785,118 @@ fn unit_record(state: StructureState, reasons: Vec<String>, workdir: String) -> 
         imaginary_cm: Vec::new(),
         s2: None,
         atoms: None,
+        attempts: 1,
+        accepted: None,
+        dropped: None,
     }
 }
 
-fn wrap_up(job: &Job, step: &Step, units: &[Unit], state: &mut JobState) -> Result<StepRecord> {
-    let mut record = StepRecord {
-        name: step.name.clone(),
-        units: BTreeMap::new(),
-        results: BTreeMap::new(),
-        kept: Vec::new(),
-        dropped: BTreeMap::new(),
-    };
+// Merges a batch into its step: each structure's new record replaces its old one,
+// with the attempt counted, and the step's selection and the final result are
+// computed again from everything the step holds.
+fn wrap_up(
+    job: &Job,
+    index: usize,
+    units: &[Unit],
+    batch: &Batch,
+    state: &mut JobState,
+) -> Result<()> {
+    let step = &job.spec.steps[index];
+    let mut record = std::mem::take(&mut state.steps[index]);
+    let merged = merge_batch(job, step, units, batch, state, &mut record);
+    state.steps[index] = record;
+    merged?;
+    state.steps[index].running = None;
+    select_step(job, state, index)?;
+    refresh_final(job, state)
+}
+
+fn merge_batch(
+    job: &Job,
+    step: &Step,
+    units: &[Unit],
+    batch: &Batch,
+    state: &mut JobState,
+    record: &mut StepRecord,
+) -> Result<()> {
     for unit in units {
         let workdir = relative(job, &unit.workdir);
+        let attempts = match record.units.get(&unit.id) {
+            Some(previous) if batch.retry => previous.attempts + 1,
+            _ => 1,
+        };
         let log = read_log(&unit.workdir);
         let evidence = Evidence::read(step.program, step.task, &log)?;
-        let verdict = evidence.verdict(step.program, step.task);
+        let mut verdict = evidence.verdict(step.program, step.task);
+        if !unit.workdir.join(EXIT_CODE_FILE).exists() {
+            verdict = unfinished(verdict, &log);
+        }
         if step.task == Task::Sample {
+            forget_conformers(state, record, &unit.id);
             let (unit_state, reasons) = decide(&verdict, &[]);
-            record.units.insert(
-                unit.id.clone(),
-                unit_record(unit_state, reasons, workdir.clone()),
-            );
+            let mut entry = unit_record(unit_state, reasons, workdir.clone());
+            entry.attempts = attempts;
+            record.units.insert(unit.id.clone(), entry);
             if verdict == Verdict::Converged {
-                sampled_conformers(job, step, unit, &workdir, state, &mut record)?;
+                sampled_conformers(job, step, unit, &workdir, state, record)?;
             }
             continue;
         }
         let mut entry = gate_unit(job, step, unit, &log, &evidence, &verdict)?;
         entry.workdir = workdir;
+        entry.attempts = attempts;
         record.units.insert(unit.id.clone(), entry.clone());
         record.results.insert(unit.id.clone(), entry);
     }
+    Ok(())
+}
 
-    let candidates = record
+// A calculation without `exit_code` was stopped by the scheduler before its script
+// ended: a time limit, a cancel, or a failed node. Whatever its log says, it is not
+// a result, though its last geometry can still be a restart. Only a batch that went
+// to a scheduler gets here; one run on this machine is wrapped up after every
+// calculation wrote `exit_code`.
+fn unfinished(verdict: Verdict, log: &str) -> Verdict {
+    if log.trim().is_empty() {
+        return Verdict::Failed(
+            "the calculation never ran or left no log; the scheduler may have cancelled it"
+                .to_string(),
+        );
+    }
+    match verdict {
+        Verdict::Failed(reason) => Verdict::Failed(reason),
+        _ => Verdict::Unconverged(
+            "the calculation was stopped before it ended (time limit, cancel, or node failure)"
+                .to_string(),
+        ),
+    }
+}
+
+// Sampling again replaces the conformers an earlier attempt produced, records and
+// IDs alike.
+fn forget_conformers(state: &mut JobState, record: &mut StepRecord, parent: &str) {
+    let old = state
+        .structures
+        .values()
+        .filter(|structure| {
+            structure.parent.as_deref() == Some(parent)
+                && record.results.contains_key(&structure.id)
+        })
+        .map(|structure| structure.id.clone())
+        .collect::<Vec<_>>();
+    for id in old {
+        record.results.remove(&id);
+        state.structures.remove(&id);
+    }
+}
+
+/// Selects among the structures of step `index` that passed.
+pub(super) fn select_step(job: &Job, state: &mut JobState, index: usize) -> Result<()> {
+    let step = &job.spec.steps[index];
+    let candidates = state.steps[index]
         .results
         .iter()
-        .filter(|(_, unit)| unit.state == StructureState::Converged)
+        .filter(|(_, unit)| unit.passes())
         .filter_map(|(id, unit)| {
             Some(Candidate {
                 id,
@@ -405,9 +906,23 @@ fn wrap_up(job: &Job, step: &Step, units: &[Unit], state: &mut JobState) -> Resu
         })
         .collect::<Vec<_>>();
     let selection = select(&candidates, &step.keep, false, job.spec.thermo.temperature)?;
+    let record = &mut state.steps[index];
     record.kept = selection.kept.into_iter().map(|(id, _)| id).collect();
     record.dropped = selection.dropped;
-    Ok(record)
+    Ok(())
+}
+
+/// The final result exists exactly while the last step is complete.
+pub(super) fn refresh_final(job: &Job, state: &mut JobState) -> Result<()> {
+    let complete = state.steps.len() == job.spec.steps.len()
+        && state.steps.last().is_some_and(StepRecord::is_complete);
+    if complete {
+        state.final_result = Some(final_energy(job, state)?);
+        write_ensemble(job, state)
+    } else {
+        state.final_result = None;
+        Ok(())
+    }
 }
 
 // One structure through the gate, with its thermochemistry when the step computed
@@ -420,7 +935,7 @@ fn gate_unit(
     evidence: &Evidence,
     verdict: &Verdict,
 ) -> Result<UnitRecord> {
-    let geometry = result_geometry(step.program, step.task, &unit.workdir, log, &unit.atoms)?;
+    let geometry = result_geometry(step.program, step.task, &unit.workdir, log, &unit.start)?;
     let mut verdict = verdict.clone();
     if verdict == Verdict::Converged && geometry.is_none() {
         verdict = Verdict::Failed(format!("{} left no result geometry", step.program.label()));
@@ -432,7 +947,7 @@ fn gate_unit(
             &GateInput {
                 task: step.task,
                 multiplicity: job.multiplicity,
-                reference: &unit.atoms,
+                reference: &unit.reference,
                 result: atoms,
                 evidence,
             },
@@ -522,7 +1037,7 @@ fn sampled_conformers(
                 &GateInput {
                     task: Task::Sample,
                     multiplicity: job.multiplicity,
-                    reference: &unit.atoms,
+                    reference: &unit.reference,
                     result: &frame.atoms,
                     evidence: &evidence,
                 },
@@ -562,8 +1077,8 @@ fn quantity(unit: &UnitRecord, quantity: Quantity) -> Option<f64> {
 }
 
 // The final energy of each structure the last step kept: the sum the job declares,
-// from the same structure's records in each named step. A structure missing a term
-// is reported, never given a partial sum.
+// from the same structure's records in each named step, each of which it passed. A
+// structure missing a term is reported, never given a partial sum.
 fn final_energy(job: &Job, state: &JobState) -> Result<FinalRecord> {
     let final_spec = &job.spec.final_energy;
     let free_energy = final_spec
@@ -584,7 +1099,7 @@ fn final_energy(job: &Job, state: &JobState) -> Result<FinalRecord> {
             let value = state
                 .step(&term.step)
                 .and_then(|step| step.results.get(id))
-                .filter(|unit| unit.state == StructureState::Converged)
+                .filter(|unit| unit.passes())
                 .and_then(|unit| quantity(unit, term.quantity));
             match value {
                 Some(value) => total += f64::from(term.sign) * value,
@@ -654,7 +1169,13 @@ fn write_ensemble(job: &Job, state: &JobState) -> Result<()> {
     let Some(final_result) = &state.final_result else {
         return Ok(());
     };
+    let path = job.dir.join(RESULTS_DIR).join(ENSEMBLE_FILE);
     if final_result.entries.is_empty() {
+        // A retry, accept, or drop can empty an ensemble that was written before;
+        // the file must not outlive the selection it came from.
+        if path.exists() {
+            fs::remove_file(&path)?;
+        }
         return Ok(());
     }
     let key = if final_result.free_energy { "G" } else { "E" };
@@ -683,178 +1204,6 @@ fn write_ensemble(job: &Job, state: &JobState) -> Result<()> {
             (frame.clone(), Some(frame.comment))
         })
         .collect::<Vec<_>>();
-    let dir = job.dir.join(RESULTS_DIR);
-    fs::create_dir_all(&dir)?;
-    atomic_write(&dir.join(ENSEMBLE_FILE), xyz_text(&frames)?.as_bytes())
-}
-
-fn count_states(units: &BTreeMap<String, UnitRecord>) -> String {
-    let mut counts = Vec::new();
-    for state in [
-        StructureState::Converged,
-        StructureState::Unconverged,
-        StructureState::Suspicious,
-        StructureState::Failed,
-    ] {
-        let count = units.values().filter(|unit| unit.state == state).count();
-        if count > 0 {
-            counts.push(format!("{count} {}", state.name()));
-        }
-    }
-    if counts.is_empty() {
-        "none".to_string()
-    } else {
-        counts.join(", ")
-    }
-}
-
-fn held(step: &StepRecord) -> Vec<String> {
-    let mut lines = Vec::new();
-    for (id, unit) in step.units.iter().chain(
-        step.results
-            .iter()
-            .filter(|(id, _)| !step.units.contains_key(*id)),
-    ) {
-        if unit.state != StructureState::Converged {
-            lines.push(format!(
-                "  {} {} {:<11} {}",
-                step.name,
-                id,
-                unit.state.name(),
-                unit.reasons.join("; ")
-            ));
-        }
-    }
-    lines
-}
-
-fn step_line(step: &StepRecord, program: Program, task: Task) -> String {
-    let produced = if task == Task::Sample {
-        format!(
-            "{} conformers: {}",
-            step.results.len(),
-            count_states(&step.results)
-        )
-    } else {
-        count_states(&step.results)
-    };
-    format!(
-        "{} ({} {}): {produced}; kept {}",
-        step.name,
-        program.name(),
-        task.name(),
-        step.kept.len()
-    )
-}
-
-fn final_lines(record: &FinalRecord) -> Vec<String> {
-    let key = if record.free_energy { "G" } else { "E" };
-    let mut lines = vec![format!(
-        "Final ({} = {}, {:.2} K): {} structures",
-        key,
-        record.expression,
-        record.temperature,
-        record.entries.len()
-    )];
-    if record.entries.is_empty() {
-        lines[0] = format!(
-            "Final ({key} = {}): no structure reached the end of the route",
-            record.expression
-        );
-    }
-    for entry in record.entries.iter().take(10) {
-        lines.push(format!(
-            "  {:<6} d{key} {:>7.2} kcal/mol  {:>5.1} %",
-            entry.id,
-            entry.relative_kcal,
-            entry.population * 100.0
-        ));
-    }
-    if record.entries.len() > 10 {
-        lines.push(format!("  ... and {} more", record.entries.len() - 10));
-    }
-    for (id, why) in &record.incomplete {
-        lines.push(format!("  {id} left out: {why}"));
-    }
-    lines
-}
-
-fn step_report(job: &Job, state: &JobState, index: usize) -> String {
-    let record = &state.steps[index];
-    let step = &job.spec.steps[index];
-    let mut lines = vec![step_line(record, step.program, step.task)];
-    let held = held(record);
-    if !held.is_empty() {
-        lines.push("Held, not passed to the next step:".to_string());
-        lines.extend(held);
-    }
-    if let Some(final_result) = &state.final_result {
-        lines.extend(final_lines(final_result));
-        if final_result.entries.is_empty() {
-            lines.push("The route is finished without a final structure.".to_string());
-        } else {
-            lines.push(format!(
-                "Wrote {}/{ENSEMBLE_FILE}. The route is finished.",
-                RESULTS_DIR
-            ));
-        }
-    } else if record.kept.is_empty() {
-        lines.push(format!(
-            "No structure passed step {}, so the route stops here; the reasons are above.",
-            record.name
-        ));
-    } else if let Some(next) = job.spec.steps.get(index + 1) {
-        lines.push(format!(
-            "Next: review the results, then run `sayukiclus job go` for step {} ({} structures).",
-            next.name,
-            record.kept.len()
-        ));
-    }
-    lines.join("\n")
-}
-
-/// `status`: every step, held structures, and the next action.
-pub fn status(job: &Job) -> Result<String> {
-    let state = load_state(job)?;
-    let mut lines = vec![format!(
-        "Job {} ({} route, review each step)",
-        job.name,
-        preset_name(job.spec.preset)
-    )];
-    for (index, step) in job.spec.steps.iter().enumerate() {
-        match state.steps.get(index) {
-            Some(record) => lines.push(format!(
-                "  done     {}",
-                step_line(record, step.program, step.task)
-            )),
-            None if index == state.steps.len() => lines.push(format!(
-                "  next     {} ({} {}): {} structures to run",
-                step.name,
-                step.program.name(),
-                step.task.name(),
-                state.next_inputs().len()
-            )),
-            None => lines.push(format!(
-                "  waiting  {} ({} {})",
-                step.name,
-                step.program.name(),
-                step.task.name()
-            )),
-        }
-    }
-    let held = state.steps.iter().flat_map(held).collect::<Vec<_>>();
-    if !held.is_empty() {
-        lines.push("Held structures:".to_string());
-        lines.extend(held);
-    }
-    match &state.final_result {
-        Some(record) => lines.extend(final_lines(record)),
-        None if state.steps.is_empty() => lines.push("Next: sayukiclus job go".to_string()),
-        None if state.next_inputs().is_empty() => lines.push(format!(
-            "No structure passed step {}, so the route stops here.",
-            state.steps.last().map_or("", |step| step.name.as_str())
-        )),
-        None => lines.push("Next: review the results, then sayukiclus job go".to_string()),
-    }
-    Ok(lines.join("\n"))
+    fs::create_dir_all(job.dir.join(RESULTS_DIR))?;
+    atomic_write(&path, xyz_text(&frames)?.as_bytes())
 }

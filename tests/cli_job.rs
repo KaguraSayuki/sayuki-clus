@@ -153,7 +153,8 @@ id=$(basename "$PWD")
 
 // Gaussian 16 for the standard route's `Opt Freq` step: c001 and c004 converge,
 // c002 converges to a saddle point with one imaginary frequency, and c003 runs out
-// of optimization cycles, with the lines Gaussian prints for each.
+// of optimization cycles, with the lines Gaussian prints for each. A retry of c003
+// converges: its first attempt's directory, `c003.attempt1`, is then beside it.
 fn fake_gaussian_optfreq(dir: &Path) -> PathBuf {
     let path = dir.join("fake-g16");
     let script = format!(
@@ -168,7 +169,7 @@ esac
 echo " Berny optimization."
 orientation "$coords"
 echo " SCF Done:  E(RPBE1PBE) =  $e     A.U. after   10 cycles"
-if [ "$id" = c003 ]; then
+if [ "$id" = c003 ] && [ ! -d ../c003.attempt1 ]; then
   echo " Optimization stopped."
   echo "    -- Number of steps exceeded,  NStep=   3"
   echo " Error termination via Lnk1e in /opt/g16/l103.exe at Mon Jan  5 10:00:00 2026."
@@ -244,6 +245,37 @@ fn stdout(output: &Output) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+// A command that must refuse; returns what it said on stderr.
+fn refused(output: &Output) -> String {
+    assert!(
+        !output.status.success(),
+        "stdout:\n{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+// A standard-route butane job with fake CREST, Gaussian, and ORCA. `edit` changes
+// the job.toml that `job new` wrote. Returns the home and the job directory.
+#[cfg(unix)]
+fn standard_job(name: &str, edit: impl FnOnce(String) -> String) -> (PathBuf, PathBuf) {
+    let dir = temp_dir(name);
+    let home = dir.join("home");
+    let crest = fake_crest(&dir);
+    let gaussian = fake_gaussian_optfreq(&dir);
+    let orca = fake_orca(&dir);
+    write_site(
+        &home,
+        &[("crest", &crest), ("gaussian", &gaussian), ("orca", &orca)],
+    );
+    fs::write(dir.join("butane.xyz"), xyz(&butane(), "butane")).unwrap();
+    stdout(&sayukiclus(&dir, &home, &["job", "new", "butane.xyz"]));
+    let job = dir.join("butane");
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(job.join("job.toml"), edit(toml)).unwrap();
+    (home, job)
 }
 
 fn state(job: &Path) -> serde_json::Value {
@@ -460,7 +492,19 @@ exec '{real}'
     assert!(!killed.status.success());
     assert!(job.join(".sayuki/dft/c002/exit_code").exists());
     assert!(!job.join(".sayuki/dft/c003/exit_code").exists());
-    assert_eq!(state(&job)["steps"].as_array().unwrap().len(), 1);
+    // The batch was saved before its first calculation, so the next go finds it.
+    let batch = &state(&job)["steps"][1]["running"]["ids"];
+    assert_eq!(batch.as_array().unwrap().len(), 4, "{batch}");
+    let stopped = stdout(&sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        stopped.contains("stopped  dft (gaussian optfreq): 2 of 4 calculations finished"),
+        "{stopped}"
+    );
+    assert!(
+        stopped
+            .contains("Next: run `sayukiclus job go` to finish step dft, which was interrupted."),
+        "{stopped}"
+    );
 
     let resumed = stdout(&sayukiclus(&job, &home, &["job", "go"]));
     assert!(
@@ -471,6 +515,197 @@ exec '{real}'
         fs::read_to_string(dir.join("gaussian-runs")).unwrap(),
         "c001\nc002\nc003\nc003\nc004\n"
     );
+}
+
+// A person settles the held structures of the dft step. The unconverged c003 cannot
+// be accepted; a retry runs it again from its last geometry and it converges. The
+// saddle point c002 is dropped. Converged structures have nothing to retry, and
+// once the sp step has started, the dft step can no longer change.
+#[cfg(unix)]
+#[test]
+fn held_structures_are_retried_or_dropped_and_the_gate_still_rules() {
+    let (home, job) = standard_job("job-review", |toml| toml);
+    stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    stdout(&sayukiclus(&job, &home, &["job", "go"]));
+
+    let unconverged = refused(&sayukiclus(
+        &job,
+        &home,
+        &["job", "accept", "c003", "--reason", "close enough"],
+    ));
+    assert!(
+        unconverged.contains("c003 is unconverged in step dft")
+            && unconverged.contains("Retry it (`sayukiclus job retry c003`) or drop it."),
+        "{unconverged}"
+    );
+    let converged = refused(&sayukiclus(&job, &home, &["job", "retry", "c001"]));
+    assert!(
+        converged.contains("c001 converged in step dft; there is nothing to retry"),
+        "{converged}"
+    );
+    let earlier = refused(&sayukiclus(&job, &home, &["job", "drop", "c005"]));
+    assert!(
+        earlier.contains("c005 is in step sample, but only the latest step, dft, can change"),
+        "{earlier}"
+    );
+    let no_reason = refused(&sayukiclus(&job, &home, &["job", "accept", "c002"]));
+    assert!(no_reason.contains("accept needs a reason"), "{no_reason}");
+
+    // Prepared first: the inputs are written and nothing runs until go.
+    let prepared = stdout(&sayukiclus(
+        &job,
+        &home,
+        &["job", "retry", "--all-unconverged", "--prepare"],
+    ));
+    assert!(
+        prepared.contains("A retry of c003 in step dft from the last geometry.\nPrepared without running: .sayuki/dft/c003."),
+        "{prepared}"
+    );
+    assert!(job.join(".sayuki/dft/c003/input.gjf").exists());
+    assert!(!job.join(".sayuki/dft/c003/run.log").exists());
+    let ready = stdout(&sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        ready.contains("ready    dft (gaussian optfreq): prepared, not started")
+            && ready.contains("Next: run `sayukiclus job go` to run step dft."),
+        "{ready}"
+    );
+    let retried = stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        retried.contains("3 converged, 1 suspicious; kept 3"),
+        "{retried}"
+    );
+    assert!(retried.contains("for step sp (3 structures)"), "{retried}");
+    let first_attempt = fs::read_to_string(job.join(".sayuki/dft/c003.attempt1/run.log")).unwrap();
+    assert!(first_attempt.contains("NStep"), "{first_attempt}");
+    let dft = &state(&job)["steps"][1]["units"];
+    assert_eq!(dft["c003"]["attempts"], 2);
+    assert_eq!(dft["c003"]["state"], "converged");
+
+    let dropped = stdout(&sayukiclus(
+        &job,
+        &home,
+        &["job", "drop", "c002", "--reason", "saddle point"],
+    ));
+    assert!(
+        dropped.contains("Dropped c002 in step dft: saddle point"),
+        "{dropped}"
+    );
+    assert!(
+        dropped.contains("3 converged, 1 suspicious, 1 dropped; kept 3"),
+        "{dropped}"
+    );
+    assert!(!dropped.contains("Held, not passed"), "{dropped}");
+    let status = stdout(&sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        status.contains("Decided by hand:\n  dft c002 dropped: saddle point"),
+        "{status}"
+    );
+
+    let sp = stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        sp.contains("Final (G = sp.E + dft.Gcorr, 298.15 K): 3 structures"),
+        "{sp}"
+    );
+    let late = refused(&sayukiclus(
+        &job,
+        &home,
+        &["job", "accept", "c002", "--reason", "after all"],
+    ));
+    assert!(
+        late.contains("c002 is in step dft, but only the latest step, sp, can change"),
+        "{late}"
+    );
+}
+
+// `pilot = 2` on the dft step runs the two lowest conformers and stops, whatever
+// the advance mode; the next go runs the other two.
+#[cfg(unix)]
+#[test]
+fn a_pilot_runs_the_lowest_structures_first_and_stops() {
+    let (home, job) = standard_job("job-pilot", |toml| {
+        toml + "\n[[step]]\nname = \"dft\"\npilot = 2\n"
+    });
+    stdout(&sayukiclus(&job, &home, &["job", "go"]));
+
+    let pilot = stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        pilot.contains("1 converged, 1 suspicious; kept 1"),
+        "{pilot}"
+    );
+    assert!(
+        pilot.contains("Pilot: 2 of the 4 structures of step dft ran. Check them, then run `sayukiclus job go` for the other 2."),
+        "{pilot}"
+    );
+    assert!(job.join(".sayuki/dft/c002").exists());
+    assert!(!job.join(".sayuki/dft/c003").exists());
+    let status = stdout(&sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        status.contains(
+            "pilot    dft (gaussian optfreq): 1 converged, 1 suspicious; kept 1; 2 waiting"
+        ),
+        "{status}"
+    );
+    assert!(status.contains("later    sp (orca sp)"), "{status}");
+    let waiting = refused(&sayukiclus(&job, &home, &["job", "retry", "c003"]));
+    assert!(
+        waiting.contains("c003 has not run in step dft yet"),
+        "{waiting}"
+    );
+
+    let rest = stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        rest.contains("2 converged, 1 unconverged, 1 suspicious; kept 2"),
+        "{rest}"
+    );
+    assert!(rest.contains("for step sp (2 structures)"), "{rest}");
+}
+
+// With advance = "auto", one go runs on until a step holds more than max_held of
+// its structures. The sampling step holds 1 of 5 (the broken conformer), which the
+// default 0.1 does not allow; at 0.3 the route goes on, retries the unconverged
+// c003 once by itself, passes 1 of 4 held in dft, and finishes.
+#[cfg(unix)]
+#[test]
+fn automatic_advance_goes_on_only_while_few_structures_are_held() {
+    let (home, job) = standard_job("job-auto", |toml| {
+        toml.replacen("advance = \"review\"", "advance = \"auto\"", 1)
+    });
+    let first = stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        first.contains("Automatic advance stopped: step sample holds 1 of its 5 structures, more than max_held 0.10 allows."),
+        "{first}"
+    );
+    assert!(!job.join(".sayuki/dft").exists());
+
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        toml.replacen(
+            "advance = \"auto\"",
+            "advance = \"auto\"\nmax_held = 0.3",
+            1,
+        ),
+    )
+    .unwrap();
+    let rest = stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        rest.contains("Retrying 1 unconverged structure once from its last geometry: c003"),
+        "{rest}"
+    );
+    assert!(
+        rest.contains("Advancing automatically to step sp (3 structures)."),
+        "{rest}"
+    );
+    assert!(
+        rest.contains("Final (G = sp.E + dft.Gcorr, 298.15 K): 3 structures"),
+        "{rest}"
+    );
+    assert!(rest.contains("The route is finished."), "{rest}");
+    let dft = &state(&job)["steps"][1]["units"];
+    assert_eq!(dft["c003"]["attempts"], 2);
+    assert_eq!(dft["c002"]["state"], "suspicious");
+    let ensemble = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
+    assert!(!ensemble.contains("c002"), "{ensemble}");
 }
 
 // A custom route on a transition-metal core: the optimization converges with the
@@ -527,11 +762,48 @@ echo " Normal termination of Gaussian 16 at Mon Jan  5 10:00:00 2026."
         "{ran}"
     );
     assert!(!job.join("results/ensemble.xyz").exists());
+
+    // A person who knows the apical ammine leaves in this intermediate accepts it,
+    // which finishes the route; a drop takes the ensemble away again, and a second
+    // accept undoes the drop.
+    let accepted = stdout(&sayukiclus(
+        &job,
+        &home,
+        &[
+            "job",
+            "accept",
+            "input",
+            "--reason",
+            "the apical ammine leaves here",
+        ],
+    ));
+    assert!(
+        accepted.contains("Accepted input in step opt: the apical ammine leaves here"),
+        "{accepted}"
+    );
+    assert!(
+        accepted.contains("1 suspicious, 1 accepted; kept 1"),
+        "{accepted}"
+    );
+    assert!(
+        accepted.contains("Final (E = opt.E, 298.15 K): 1 structures"),
+        "{accepted}"
+    );
+    assert!(job.join("results/ensemble.xyz").exists());
+    stdout(&sayukiclus(&job, &home, &["job", "drop", "input"]));
+    assert!(!job.join("results/ensemble.xyz").exists());
+    stdout(&sayukiclus(
+        &job,
+        &home,
+        &["job", "accept", "input", "--reason", "dropped by mistake"],
+    ));
+    assert!(job.join("results/ensemble.xyz").exists());
+
     let input = fs::read_to_string(job.join(".sayuki/opt/input/input.gjf")).unwrap();
     // Link 0 lines of the uploaded file are dropped: cores and memory are the site's.
     assert!(
         input.starts_with(
-            "%NProcShared=1\n%Mem=4GB\n#P PBE1PBE/def2SVP Opt\n\npd opt input\n\n2 1\n"
+            "%NProcShared=1\n%Mem=3072MB\n#P PBE1PBE/def2SVP Opt\n\npd opt input\n\n2 1\n"
         ),
         "{input}"
     );
@@ -737,4 +1009,696 @@ echo "                             ****ORCA TERMINATED NORMALLY****"
     assert!((moved - 0.01).abs() < 1e-9, "{moved}");
     let ensemble = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
     assert!(ensemble.contains("id=c001 E=-158.3000000000"), "{ensemble}");
+}
+
+// A fake Slurm for the scheduler tests. `sbatch` queues a script and prints its job
+// ID as `--parsable` asks, `squeue` prints a queued job's state or Slurm's "Invalid
+// job id" for one that has left, and `scontrol` records what it was asked.
+// `FakeSlurm::run` plays the scheduler for one job, an array once per task; running
+// jobs in ID order keeps every `afterany` dependency. A file `refuse-dependency` in
+// the queue makes `sbatch` refuse `--dependency`, as a site without job
+// dependencies would. `sbatch --test-only` queues nothing and answers as Slurm
+// does, or, with a file `refuse-node-submit`, refuses inside a job as a site whose
+// compute nodes may not submit. `scontrol show config` prints a MailProg.
+#[cfg(unix)]
+struct FakeSlurm {
+    bin: PathBuf,
+    queue: PathBuf,
+}
+
+#[cfg(unix)]
+fn fake_slurm(dir: &Path) -> FakeSlurm {
+    let bin = dir.join("slurm-bin");
+    let queue = dir.join("slurm-queue");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&queue).unwrap();
+    let queue_text = queue.display();
+    write_program(
+        &bin.join("sbatch"),
+        &format!(
+            r#"#!/bin/sh
+queue='{queue_text}'
+dependency=
+script=
+test_only=
+for arg in "$@"; do
+  case "$arg" in
+    --dependency=*) dependency=${{arg#--dependency=}} ;;
+    --test-only) test_only=1 ;;
+    -*) ;;
+    *) script=$arg ;;
+  esac
+done
+if [ -n "$test_only" ]; then
+  if [ -n "$SLURM_JOB_ID" ] && [ -e "$queue/refuse-node-submit" ]; then
+    echo "sbatch: error: Batch job submission failed: Access/permission denied" >&2
+    exit 1
+  fi
+  echo "sbatch: Job 9999 to start at 2026-01-05T10:00:00 using 1 processors on nodes node01 in partition cpu" >&2
+  exit 0
+fi
+if [ -n "$dependency" ] && [ -e "$queue/refuse-dependency" ]; then
+  echo "sbatch: error: dependencies are not accepted here" >&2
+  exit 1
+fi
+id=$(( $(cat "$queue/last" 2>/dev/null || echo 1000) + 1 ))
+echo "$id" > "$queue/last"
+cp "$script" "$queue/$id.sh"
+pwd > "$queue/$id.cwd"
+echo "$dependency" > "$queue/$id.dependency"
+echo PENDING > "$queue/$id.state"
+echo "$id"
+"#
+        ),
+    );
+    write_program(
+        &bin.join("squeue"),
+        &format!(
+            r#"#!/bin/sh
+queue='{queue_text}'
+while [ $# -gt 0 ]; do
+  if [ "$1" = -j ]; then id=$2; fi
+  shift
+done
+state=$(cat "$queue/$id.state" 2>/dev/null)
+if [ -z "$state" ] || [ "$state" = DONE ]; then
+  echo "slurm_load_jobs error: Invalid job id specified" >&2
+  exit 1
+fi
+echo "$state"
+"#
+        ),
+    );
+    write_program(
+        &bin.join("scontrol"),
+        &format!(
+            "#!/bin/sh\nif [ \"$1 $2\" = \"show config\" ]; then\n  echo 'MailProg                = /usr/sbin/sendmail'\n  exit 0\nfi\necho \"$@\" >> '{queue_text}/scontrol'\n"
+        ),
+    );
+    FakeSlurm { bin, queue }
+}
+
+#[cfg(unix)]
+impl FakeSlurm {
+    fn path(&self) -> std::ffi::OsString {
+        let mut path = self.bin.clone().into_os_string();
+        path.push(":");
+        path.push(std::env::var_os("PATH").unwrap_or_default());
+        path
+    }
+
+    fn sayukiclus(&self, dir: &Path, home: &Path, args: &[&str]) -> Output {
+        Command::new(bin())
+            .args(args)
+            .current_dir(dir)
+            .env("SAYUKICLUS_HOME", home)
+            .env_remove("SAYUKICLUS_SITE")
+            .env("PATH", self.path())
+            .output()
+            .unwrap()
+    }
+
+    fn file(&self, name: &str) -> String {
+        fs::read_to_string(self.queue.join(name)).unwrap_or_default()
+    }
+
+    fn pending(&self) -> Vec<u32> {
+        let mut ids = fs::read_dir(&self.queue)
+            .unwrap()
+            .filter_map(|entry| {
+                let name = entry.unwrap().file_name().into_string().unwrap();
+                let id = name.strip_suffix(".state")?.parse().ok()?;
+                (self.file(&name).trim() == "PENDING").then_some(id)
+            })
+            .collect::<Vec<u32>>();
+        ids.sort_unstable();
+        ids
+    }
+
+    // Runs job `id` as Slurm would and leaves it DONE; array tasks in `skip` never
+    // start, as on a node that failed. Returns what the job printed.
+    fn run(&self, id: u32, home: &Path, skip: &[usize]) -> String {
+        let script = self.queue.join(format!("{id}.sh"));
+        let text = fs::read_to_string(&script).unwrap();
+        let tasks = text
+            .lines()
+            .find_map(|line| line.strip_prefix("#SBATCH --array=1-"))
+            .map(|range| range.split('%').next().unwrap().parse::<usize>().unwrap());
+        let mut printed = String::new();
+        for task in 1..=tasks.unwrap_or(1) {
+            if skip.contains(&task) {
+                continue;
+            }
+            let mut command = Command::new("sh");
+            command
+                .arg(&script)
+                .current_dir(self.file(&format!("{id}.cwd")).trim())
+                .env("PATH", self.path())
+                .env("SAYUKICLUS_HOME", home)
+                .env_remove("SAYUKICLUS_SITE")
+                .env("SLURM_JOB_ID", id.to_string());
+            if tasks.is_some() {
+                command.env("SLURM_ARRAY_TASK_ID", task.to_string());
+            }
+            let output = command.output().unwrap();
+            printed.push_str(&String::from_utf8_lossy(&output.stdout));
+            printed.push_str(&String::from_utf8_lossy(&output.stderr));
+        }
+        fs::write(self.queue.join(format!("{id}.state")), "DONE\n").unwrap();
+        printed
+    }
+
+    fn run_all(&self, home: &Path) -> String {
+        let mut printed = String::new();
+        while let Some(&id) = self.pending().first() {
+            printed.push_str(&self.run(id, home, &[]));
+        }
+        printed
+    }
+}
+
+// A standard-route butane job on a site with the fake Slurm.
+#[cfg(unix)]
+fn slurm_job(
+    name: &str,
+    scheduler: &str,
+    edit: impl FnOnce(String) -> String,
+) -> (FakeSlurm, PathBuf, PathBuf) {
+    let (home, job) = standard_job(name, edit);
+    let site = home.join("site.toml");
+    let text = fs::read_to_string(&site).unwrap();
+    fs::write(&site, format!("{text}\n[scheduler]\n{scheduler}")).unwrap();
+    let slurm = fake_slurm(job.parent().unwrap());
+    (slurm, home, job)
+}
+
+// Each step goes to Slurm as an array and a wrap-up job that waits for it. The
+// wrap-up decides the states, stops for review, and names itself with a summary
+// for the end-of-job mail. A calculation whose array task never ran is failed.
+#[cfg(unix)]
+#[test]
+fn slurm_runs_each_step_as_an_array_and_a_wrap_up_job() {
+    let (slurm, home, job) = slurm_job(
+        "job-slurm",
+        "kind = \"slurm\"\nnotify = \"mail\"\nmax_queued_jobs = 2\n",
+        |toml| toml,
+    );
+    let check = stdout(&slurm.sayukiclus(&job, &home, &["job", "check"]));
+    assert!(
+        check.contains("ok    scheduler: Slurm, sbatch found"),
+        "{check}"
+    );
+
+    let submitted = stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        submitted.contains("Submitted step sample: 1 calculation as Slurm job 1001, and wrap-up job 1002 after it."),
+        "{submitted}"
+    );
+    assert_eq!(slurm.file("1002.dependency"), "afterany:1001\n");
+    let wrapup = slurm.file("1002.sh");
+    assert!(
+        wrapup.contains("#SBATCH --mail-type=END,FAIL\n"),
+        "{wrapup}"
+    );
+    assert!(
+        wrapup.contains(" job wrapup '") && wrapup.ends_with(" --batch '1001'\n"),
+        "{wrapup}"
+    );
+    assert!(!slurm.file("1001.sh").contains("--array"));
+
+    let status = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        status.contains(
+            "running  sample (crest sample): Slurm job 1001 PENDING, 0 of 1 calculations finished"
+        ),
+        "{status}"
+    );
+    assert!(
+        status.contains(
+            "Wait: step sample is running as Slurm job 1001; wrap-up job 1002 runs after it."
+        ),
+        "{status}"
+    );
+    let early = stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        early.contains("Step sample is still running: Slurm job 1001 is PENDING; 0 of 1 calculations finished."),
+        "{early}"
+    );
+
+    slurm.run(1001, &home, &[]);
+    let wrapped = slurm.run(1002, &home, &[]);
+    assert!(
+        wrapped.contains("sample (crest sample): 5 conformers: 4 converged, 1 suspicious; kept 4"),
+        "{wrapped}"
+    );
+    assert!(wrapped.contains("for step dft (4 structures)"), "{wrapped}");
+    assert!(
+        slurm.file("scontrol").contains(
+            "update JobId=1002 JobName=butane sample: 4 converged, 1 suspicious, kept 4; review"
+        ),
+        "{}",
+        slurm.file("scontrol")
+    );
+
+    let dft = stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        dft.contains(
+            "Submitted step dft: 4 calculations as Slurm job 1003, and wrap-up job 1004 after it."
+        ),
+        "{dft}"
+    );
+    let array = slurm.file("1003.sh");
+    assert!(
+        array.contains("#SBATCH --array=1-4%2\n") && array.contains("#SBATCH --mem=4G\n"),
+        "{array}"
+    );
+    slurm.run(1003, &home, &[4]);
+    let wrapped = slurm.run(1004, &home, &[]);
+    assert!(
+        wrapped.contains("1 converged, 1 unconverged, 1 suspicious, 1 failed; kept 1"),
+        "{wrapped}"
+    );
+    assert!(
+        wrapped.contains("dft c004 failed      the calculation never ran or left no log"),
+        "{wrapped}"
+    );
+
+    // A prepared retry writes its inputs and submits nothing; the next go does.
+    let prepared = stdout(&slurm.sayukiclus(
+        &job,
+        &home,
+        &[
+            "job",
+            "retry",
+            "--all-unconverged",
+            "--all-failed",
+            "--prepare",
+        ],
+    ));
+    assert!(
+        prepared.contains("A retry of c003, c004 in step dft from the last geometry.\nPrepared without running: .sayuki/dft/c003, .sayuki/dft/c004."),
+        "{prepared}"
+    );
+    assert!(job.join(".sayuki/dft/c003/input.gjf").exists());
+    assert!(job.join(".sayuki/dft/c003.attempt1/run.log").exists());
+    assert_eq!(slurm.file("last").trim(), "1004");
+    let ready = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        ready.contains("not submitted yet")
+            && ready.contains("Next: run `sayukiclus job go` to submit step dft."),
+        "{ready}"
+    );
+    let resubmitted = stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        resubmitted.contains(
+            "Submitted step dft: 2 calculations as Slurm job 1005, and wrap-up job 1006 after it."
+        ),
+        "{resubmitted}"
+    );
+}
+
+// Where Slurm takes no job with a dependency, the array still runs and `status`
+// wraps the step up once it has ended.
+#[cfg(unix)]
+#[test]
+fn without_job_dependencies_status_wraps_the_step_up() {
+    let (slurm, home, job) = slurm_job("job-nodeps", "kind = \"slurm\"\n", |toml| toml);
+    fs::write(slurm.queue.join("refuse-dependency"), "").unwrap();
+    let submitted = stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        submitted.contains("The scheduler took no wrap-up job that waits for it (sbatch said: sbatch: error: dependencies are not accepted here), so `sayukiclus job status` or `go` wraps the step up once the calculations end."),
+        "{submitted}"
+    );
+    let waiting = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        waiting.contains("Wait: step sample is running as Slurm job 1001; `sayukiclus job status` wraps it up once it ends."),
+        "{waiting}"
+    );
+
+    slurm.run(1001, &home, &[]);
+    let status = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        status.contains(
+            "Wrapped up step sample here, because the scheduler took no wrap-up job for it."
+        ),
+        "{status}"
+    );
+    assert!(
+        status.contains(
+            "done     sample (crest sample): 5 conformers: 4 converged, 1 suspicious; kept 4"
+        ),
+        "{status}"
+    );
+    assert!(status.contains("for step dft (4 structures)"), "{status}");
+}
+
+// In auto mode each wrap-up job submits what comes next: the dft step, a retry of
+// its unconverged structure, then the sp step, until the route is finished.
+#[cfg(unix)]
+#[test]
+fn automatic_advance_under_slurm_submits_from_the_wrap_up_job() {
+    let (slurm, home, job) = slurm_job("job-slurm-auto", "kind = \"slurm\"\n", |toml| {
+        toml.replacen(
+            "advance = \"review\"",
+            "advance = \"auto\"\nmax_held = 0.3",
+            1,
+        )
+    });
+    stdout(&slurm.sayukiclus(&job, &home, &["job", "go"]));
+    let printed = slurm.run_all(&home);
+    assert!(
+        printed.contains("Advancing automatically to step dft (4 structures).\nSubmitted step dft: 4 calculations as Slurm job 1003, and wrap-up job 1004 after it."),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("Retrying 1 unconverged structure once from its last geometry: c003\nSubmitted step dft: 1 calculation as Slurm job 1005"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("Wrote results/ensemble.xyz. The route is finished."),
+        "{printed}"
+    );
+    let status = stdout(&slurm.sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        status.contains("Final (G = sp.E + dft.Gcorr, 298.15 K): 3 structures"),
+        "{status}"
+    );
+    assert_eq!(state(&job)["steps"][1]["units"]["c003"]["attempts"], 2);
+    assert_eq!(slurm.file("last").trim(), "1008");
+}
+
+// A CREST that prints only a version line, which is all the probe asks of it.
+#[cfg(unix)]
+fn fake_crest_version(dir: &Path) -> PathBuf {
+    let path = dir.join("fake-crest-version");
+    write_program(
+        &path,
+        "#!/bin/sh\necho ' Version 3.0.2, Mon Jan  5 10:00:00 2026'\n",
+    );
+    path
+}
+
+#[cfg(unix)]
+fn is_root() -> bool {
+    Command::new("id")
+        .arg("-u")
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim() == "0")
+        .unwrap_or(false)
+}
+
+// `site init --from` writes the settings a job script holds, then updates them key
+// by key: what a person added stays. Without a scheduler the probe runs here at
+// once: Gaussian and ORCA each run one single point with the site's cores and
+// memory, CREST prints its version, and a program behind a missing or closed
+// directory is named with the directory and its fix.
+#[cfg(unix)]
+#[test]
+fn site_init_reads_a_job_script_and_probes_the_programs() {
+    let dir = temp_dir("site-init");
+    let home = dir.join("home");
+    fs::write(
+        dir.join("g16.sh"),
+        "#!/bin/bash\n#SBATCH -p cpu\n#SBATCH -A chem\n#SBATCH --ntasks-per-node=32\n#SBATCH --mem=128G\n#SBATCH --mail-user=someone@example.org\nmodule load gaussian/16\nmodule load crest xtb\ng16 < mol.gjf > mol.log\n",
+    )
+    .unwrap();
+    let init = ["site", "init", "--from", "g16.sh", "--no-probe"];
+    let wrote = stdout(&sayukiclus(&dir, &home, &init));
+    assert!(
+        wrote.contains("Read g16.sh: Slurm, queue cpu, account chem, 32 cores, 128 GB, mail to someone@example.org; load lines for Gaussian, CREST. Not in it: time limit; set them under [scheduler] in site.toml."),
+        "{wrote}"
+    );
+    let site = fs::read_to_string(home.join("site.toml")).unwrap();
+    assert!(
+        site.contains("kind = \"slurm\"\nqueue = \"cpu\"\naccount = \"chem\"\ncores = 32\nmemory_gb = 128\nnotify = \"someone@example.org\""),
+        "{site}"
+    );
+    assert!(
+        site.contains("[programs.xtb]\nload = \"module load crest xtb\""),
+        "{site}"
+    );
+    let again = refused(&sayukiclus(&dir, &home, &init));
+    assert!(
+        again.contains("already exists; pass --force to update it"),
+        "{again}"
+    );
+    fs::write(
+        home.join("site.toml"),
+        format!("{site}\n# Our group's method.\n[methods]\nPBE0 = {{ program = \"gaussian\", keywords = \"PBE1PBE/6-31G(d)\" }}\n")
+            .replace("queue = \"cpu\"", "queue = \"old\""),
+    )
+    .unwrap();
+    let updated = stdout(&sayukiclus(
+        &dir,
+        &home,
+        &["site", "init", "--from", "g16.sh", "--no-probe", "--force"],
+    ));
+    assert!(
+        updated.contains("the old file is kept as site.toml.bak"),
+        "{updated}"
+    );
+    let site = fs::read_to_string(home.join("site.toml")).unwrap();
+    assert!(site.contains("queue = \"cpu\""), "{site}");
+    assert!(site.contains("# Our group's method."), "{site}");
+    assert!(site.contains("PBE1PBE/6-31G(d)"), "{site}");
+    assert!(fs::read_to_string(home.join("site.toml.bak"))
+        .unwrap()
+        .contains("queue = \"old\""));
+
+    let probe_home = dir.join("probe-home");
+    let gaussian = fake_gaussian_optfreq(&dir);
+    let orca = fake_orca(&dir);
+    let crest = fake_crest_version(&dir);
+    let closed = dir.join("closed");
+    fs::create_dir_all(&closed).unwrap();
+    write_site(
+        &probe_home,
+        &[("gaussian", &gaussian), ("orca", &orca), ("crest", &crest)],
+    );
+    let site = probe_home.join("site.toml");
+    let text = fs::read_to_string(&site).unwrap();
+    fs::write(
+        &site,
+        format!(
+            "{text}\n[programs.xtb]\nload = \"export PATH='{}/bin':$PATH\"\n\n[scheduler]\ncores = 2\n",
+            closed.display()
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    let probed = sayukiclus(&dir, &probe_home, &["site", "init"]);
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+    let probed = stdout(&probed);
+    assert!(
+        probed.contains("Probing on this machine; each program runs one short calculation.\nProbe 1 (this machine, "),
+        "{probed}"
+    );
+    assert!(
+        probed.contains("): 2 cores, 4 GB, dopamine (22 atoms)."),
+        "{probed}"
+    );
+    assert!(
+        probed.contains(&format!(
+            "ok    Gaussian: {} ran HF/3-21G on dopamine (22 atoms) with 2 cores in ",
+            gaussian.display()
+        )),
+        "{probed}"
+    );
+    assert!(
+        probed.contains(&format!(
+            "ok    ORCA: {} ran HF-3c on dopamine",
+            orca.display()
+        )),
+        "{probed}"
+    );
+    assert!(
+        probed.contains(&format!(
+            "FAIL  xTB: not found here; its load lines put {}/bin on PATH, but ",
+            closed.display()
+        )),
+        "{probed}"
+    );
+    // Root enters every directory, so for root the closed one only lacks bin/.
+    if is_root() {
+        assert!(
+            probed.contains("on PATH, but that directory does not exist here"),
+            "{probed}"
+        );
+    } else {
+        assert!(
+            probed.contains(&format!(
+                "{} is closed to you (d---------",
+                closed.display()
+            )),
+            "{probed}"
+        );
+        assert!(
+            probed.contains(&format!("`chmod o+x {}`", closed.display())),
+            "{probed}"
+        );
+    }
+    assert!(
+        probed.contains(&format!(
+            "ok    CREST: {} runs (Version 3.0.2",
+            crest.display()
+        )),
+        "{probed}"
+    );
+    assert!(
+        probed.contains("ok    scheduler: none; steps run on this machine"),
+        "{probed}"
+    );
+    assert!(probed.contains("1 problem to fix in site.toml"), "{probed}");
+    let probe_dir = probe_home.join("probe/1");
+    let gjf = fs::read_to_string(probe_dir.join("gaussian/input.gjf")).unwrap();
+    assert!(
+        gjf.starts_with("%NProcShared=2\n%Mem=3072MB\n#P HF/3-21G\n"),
+        "{gjf}"
+    );
+    let inp = fs::read_to_string(probe_dir.join("orca/input.inp")).unwrap();
+    assert!(
+        inp.starts_with("! HF-3c\n%pal nprocs 2 end\n%maxcore 1536\n"),
+        "{inp}"
+    );
+    let shown = stdout(&sayukiclus(&dir, &probe_home, &["site", "probe"]));
+    assert!(probed.ends_with(&shown), "{shown}");
+}
+
+// Under Slurm the probe is a job, and a second job shaped like a wrap-up waits for
+// it. The report reads what the probe left: sayukiclus and each program on the
+// node, whether the dependency held, the mail Slurm was asked for, and whether the
+// node could submit, which a job with automatic advance is then warned about.
+#[cfg(unix)]
+#[test]
+fn site_probe_under_slurm_checks_dependencies_mail_and_submission() {
+    let dir = temp_dir("site-probe-slurm");
+    let home = dir.join("home");
+    let crest = fake_crest(&dir);
+    let gaussian = fake_gaussian_optfreq(&dir);
+    let broken_orca = dir.join("broken-orca");
+    write_program(
+        &broken_orca,
+        "#!/bin/sh\necho '               *                SCF CONVERGED AFTER  12 CYCLES     *'\necho 'ORCA finished by error termination in MPI'\nexit 1\n",
+    );
+    write_site(
+        &home,
+        &[
+            ("crest", &crest),
+            ("gaussian", &gaussian),
+            ("orca", &broken_orca),
+        ],
+    );
+    let site = home.join("site.toml");
+    let text = fs::read_to_string(&site).unwrap();
+    fs::write(
+        &site,
+        format!("{text}\n[scheduler]\nkind = \"slurm\"\nqueue = \"cpu\"\ncores = 4\nmemory_gb = 8\nnotify = \"someone@example.org\"\n"),
+    )
+    .unwrap();
+    let slurm = fake_slurm(&dir);
+    fs::write(slurm.queue.join("refuse-node-submit"), "").unwrap();
+
+    let started = stdout(&slurm.sayukiclus(&dir, &home, &["site", "init"]));
+    assert!(
+        started.contains("Submitted probe job 1001 to Slurm: 4 cores, 8 GB, at most 30 minutes, to try Gaussian, ORCA, xTB, CREST on a compute node with dopamine (22 atoms).\nJob 1002 waits for it, as each step's wrap-up job will."),
+        "{started}"
+    );
+    let probe_script = slurm.file("1001.sh");
+    assert!(
+        probe_script.contains("#SBATCH --ntasks=4\n#SBATCH --cpus-per-task=1\n#SBATCH --mem=8G\n#SBATCH --time=00:30:00\n#SBATCH --partition=cpu\n"),
+        "{probe_script}"
+    );
+    assert!(
+        probe_script
+            .contains("#SBATCH --mail-type=END,FAIL\n#SBATCH --mail-user=someone@example.org\n"),
+        "{probe_script}"
+    );
+    assert!(
+        probe_script.contains("sbatch --test-only --wrap=true --partition='cpu'"),
+        "{probe_script}"
+    );
+    assert_eq!(slurm.file("1002.dependency").trim(), "afterany:1001");
+    assert!(
+        slurm
+            .file("1002.sh")
+            .contains("#SBATCH --cpus-per-task=1\n#SBATCH --mem=2G\n#SBATCH --time=01:00:00\n"),
+        "{}",
+        slurm.file("1002.sh")
+    );
+
+    let waiting = stdout(&slurm.sayukiclus(&dir, &home, &["site", "probe"]));
+    assert!(
+        waiting.contains(
+            "Probe 1: Slurm job 1001 is PENDING. Run `sayukiclus site probe` again once it ends."
+        ),
+        "{waiting}"
+    );
+    assert!(
+        waiting.contains("ok    mail: probe job 1001 asked Slurm to mail someone@example.org, which it does with /usr/sbin/sendmail."),
+        "{waiting}"
+    );
+
+    slurm.run_all(&home);
+    let report = stdout(&slurm.sayukiclus(&dir, &home, &["site", "probe"]));
+    assert!(report.contains("Probe 1 (Slurm job 1001 on "), "{report}");
+    assert!(
+        report.contains(&format!(
+            "ok    sayukiclus {} runs on the compute node, so each step's wrap-up can run there as a job",
+            env!("CARGO_PKG_VERSION")
+        )),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!(
+            "ok    Gaussian: {} ran HF/3-21G on dopamine (22 atoms) with 4 cores",
+            gaussian.display()
+        )),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!(
+            "FAIL  ORCA: {} ran HF-3c and failed: ORCA finished by error termination in MPI (",
+            broken_orca.display()
+        )),
+        "{report}"
+    );
+    assert!(
+        report.contains("ok    job dependencies: job 1002 waited for the probe"),
+        "{report}"
+    );
+    assert!(
+        report.contains("warn  submission from compute nodes: sbatch refused (sbatch: error: Batch job submission failed: Access/permission denied), so advance = \"auto\" then waits for `sayukiclus job go`"),
+        "{report}"
+    );
+    assert!(
+        report.ends_with("1 problem to fix in site.toml (`sayukiclus site show` prints it); then `sayukiclus site init` probes again.\n"),
+        "{report}"
+    );
+
+    fs::write(dir.join("butane.xyz"), xyz(&butane(), "butane")).unwrap();
+    stdout(&slurm.sayukiclus(&dir, &home, &["job", "new", "butane.xyz"]));
+    let job = dir.join("butane");
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        toml.replacen("advance = \"review\"", "advance = \"auto\"", 1),
+    )
+    .unwrap();
+    let check = stdout(&slurm.sayukiclus(&job, &home, &["job", "check"]));
+    assert!(
+        check.contains("warn  advance = \"auto\": the last site probe found that compute nodes cannot run sbatch"),
+        "{check}"
+    );
+
+    fs::write(slurm.queue.join("refuse-dependency"), "").unwrap();
+    let again = stdout(&slurm.sayukiclus(&dir, &home, &["site", "init"]));
+    assert!(
+        again.contains("Submitted probe job 1003 to Slurm"),
+        "{again}"
+    );
+    assert!(
+        again.contains("Slurm took no job that waits for another (sbatch said: sbatch: error: dependencies are not accepted here), so `sayukiclus job status` or `go` will wrap each step up instead of a wrap-up job."),
+        "{again}"
+    );
 }

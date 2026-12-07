@@ -39,7 +39,11 @@ wasm. Milestone M1 has landed the workspace, a pure core that CI builds for wasm
 and serde on core's structure model. M2 has landed the job model beside the 0.4
 commands: `job.toml` and `site.toml` through `toml` and `toml_edit`, job state
 with stable structure IDs, the convergence gate, and a local executor, reached
-through the interim `sayukiclus job` and `sayukiclus site` commands. `clap`
+through the interim `sayukiclus job` and `sayukiclus site` commands. M3 has
+landed batches with a wrap-up after each, locally or as a Slurm/PBS array and a
+wrap-up job, `retry`/`accept`/`drop`, pilots, opt-in automatic advance, scheduler
+mail, and `site init` with its compute-node probe; its exit, a real Slurm run of
+the standard route and a transition-metal intermediate, is still open. `clap`
 arrives with the new command set in M4, which also retires the 0.4 project and
 stage files; until then the 0.4 config and command-line parsers stay, because
 replacing them earlier would change their error and help text. The rules and module layout below describe the
@@ -134,7 +138,8 @@ Paths below are relative to the crate that owns them: `core/` stands for
 - `src/cli/menu.rs` and `src/cli/menu/`: the guided menu. `next.rs` turns the
   rows `status` prints into one recommended step, `settings.rs` maps a few
   decisions onto the task files that hold them, `job_script.rs` reads site facts
-  from a user's Slurm/PBS script, `profile.rs` keeps per-user answers, and
+  from a user's Slurm/PBS script (`site init --from` uses it too, until M4 moves
+  it there), `profile.rs` keeps per-user answers, and
   `ui.rs` owns all input, and `generate.rs` asks a few questions and calls
   `generate`. Keep the menu free of execution logic, and keep its files the only
   state: it must read everything back from the task files.
@@ -200,9 +205,17 @@ Paths below are relative to the crate that owns them: `core/` stands for
   and `site import`/`export`; `state.rs` owns `.sayuki/state.json`, structure IDs,
   and the job lock; `method.rs` resolves and fills method templates; `program.rs`
   holds the four program adapters; `keep.rs` selects through isostat; `check.rs`
-  holds the preflight checks; `executor.rs` runs one step locally, wraps it up
-  through the gate, and stops for review. It must not reuse the 0.4 `run`,
-  `stage`, or `project` modules, which M4 retires.
+  holds the preflight checks. `executor.rs` runs a step in batches recorded in
+  the state before anything starts, wraps each batch up through the gate, and
+  decides the advance: review stops, a pilot stops, and auto goes on only while
+  `max_held` allows. `scheduler.rs` writes and submits the Slurm/PBS array and
+  wrap-up jobs, with `afterany` and a fallback to `status`/`go` when dependencies
+  are refused, and looks queues up best effort. `review.rs` holds `retry`,
+  `accept`, and `drop`, which change only the latest step. `report.rs` prints
+  `status` and the summaries. `probe.rs` is `site init`'s compute-node probe: the
+  job only writes plain files, and `site probe` judges them on the login node.
+  The job model must not reuse the 0.4 `run`, `stage`, or `project` modules,
+  which M4 retires.
 - `engine/thermo.rs`: finds each frame's log in a run's frame directories, reads
   the files, and writes the labeled XYZ and the ensemble report.
 - `engine/config.rs`: lightweight `SayukiConfig` entrypoint, config section/key
@@ -680,12 +693,37 @@ or compatibility intent.
   `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time, records each
   structure's state, selects with the step's keep rule, and after the last step
   adds up `[final] energy`, applies the final keep, and writes
-  `results/ensemble.xyz` with `id=` and `E=` or `G=` comments. It then stops:
-  automatic advance is refused. An interrupted `go` reruns only calculations
-  without an `exit_code`. `job status` prints each step, the held structures with
-  their reasons, and the final ensemble. `site show` prints the combined settings,
-  `site export` writes them with templates inline, and `site import` copies such a
-  file into `~/.sayukiclus/` (`SAYUKICLUS_HOME`).
+  `results/ensemble.xyz` with `id=` and `E=` or `G=` comments. Each step runs as
+  batches recorded in `.sayuki/state.json` before any calculation starts; an
+  interrupted `go` reruns only calculations without an `exit_code`. `pilot = N`
+  runs the N lowest structures first and stops. `advance = "review"`, the
+  default, stops after every step; `advance = "auto"` retries unconverged
+  structures once from their last geometry and goes on while at most `max_held`
+  (0.1) of a step's structures are held. Under `[scheduler] kind = "slurm"` or
+  `"pbs"`, `go` submits each batch as an array job, whose task N runs the N-th
+  `run.sh`, and a one-core wrap-up job with `afterany` that runs `job wrapup`;
+  when the scheduler refuses the dependency, `status` or `go` wraps up once the
+  calculations end. Files go to `.sayuki/jobs/<step>-<n>/`. `notify` asks for
+  scheduler mail on the wrap-up job, which `scontrol update` renames with the
+  step's summary. `job retry`, `job accept --reason`, and `job drop` act on held
+  structures of the latest step: unconverged and failed structures can only be
+  retried or dropped, and an earlier attempt stays as `<id>.attemptN`; `retry
+  --prepare` writes the retry's inputs and stops until the next `go`. `job
+  status` prints each step, the held structures with their reasons, decisions made
+  by hand, the queue, and the final ensemble, and wraps up a batch whose wrap-up
+  job is gone. `site show` prints the combined settings, `site export` writes them
+  with templates inline, and `site import` copies such a file into
+  `~/.sayukiclus/` (`SAYUKICLUS_HOME`). `site init --from job.sh` writes the
+  scheduler, resources, load lines, and mail address of a job script into the
+  user's `site.toml`, key by key into an existing one, and `site init` then
+  submits a probe job that loads each program, runs one cheap single point
+  (Gaussian HF/3-21G, ORCA HF-3c, xTB GFN2; CREST `--version`) on dopamine or
+  `--molecule` with the site's cores and memory, names a closed directory with its
+  `chmod` fix, and checks sayukiclus on the node, job dependencies, mail, and
+  submission from compute nodes. `site probe` reads the findings from
+  `~/.sayukiclus/probe/<n>/`; without a scheduler the probe runs here at once.
+  `job check` warns when `advance = "auto"` and the last probe found that compute
+  nodes cannot submit.
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files. It intentionally stays offline and does not
   query Slurm/PBS, even when `scheduler.json` exists beside the manifest.
@@ -933,7 +971,13 @@ by CLI surface:
 - `tests/cli_workflow.rs`: `workflow` source pipelines.
 - `tests/cli_job.rs`: the job model end to end. Each test writes a `site.toml`
   under its own `SAYUKICLUS_HOME` that points at fake programs printing real-log
-  markers, chosen by the structure ID in the work directory's name.
+  markers, chosen by the structure ID in the work directory's name. `FakeSlurm`
+  plays the scheduler: `sbatch` queues scripts into a directory, `squeue` reads
+  their states, and `run` executes a job's script, an array once per task, so
+  running jobs in ID order keeps every `afterany`. Marker files make it refuse
+  dependencies or submission from inside a job. The probe tests check the closed-
+  directory message only when not running as root, because root enters every
+  directory.
 
 Shared integration-test helpers live in `tests/common/`. Generator XYZ fixtures
 live in `tests/common/generate.rs`; keep fixture-only `allow(dead_code)` scoped

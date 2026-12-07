@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 mod generate;
-mod job_script;
+pub(crate) mod job_script;
 mod next;
 mod profile;
 mod settings;

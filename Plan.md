@@ -6,7 +6,7 @@ This file is the current decision source for active development. The 1.0 overhau
 
 ## Current Goal
 
-Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0, M1, and M2 are done; next is M3, the wrap-up through the scheduler and handling held structures.
+Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0, M1, and M2 are done. M3's code has landed: the wrap-up through the scheduler, handling held structures, and `site init`; its exit needs a real Slurm run, then M4.
 
 ## Development Rules
 
@@ -81,11 +81,12 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 
 ### M3: Step wrap-up and advance
 
-- [ ] Wrap-up job after each step through scheduler dependencies, with a fallback to the next `status`/`go` when dependencies are unavailable.
-- [ ] Review mode by default; `retry`, `drop`, `accept`; pilot runs; opt-in automatic advance; scheduler mail.
-- [ ] `site init` probes programs, directory permissions, dependencies, mail, and compute-node submission.
-- [ ] A fake Slurm test harness for queueing, arrays, dependencies, and job ends.
-- [ ] Exit: on real Slurm, the standard route and one transition-metal catalytic intermediate run through in review mode, and no held structure reaches the next step.
+- [x] Wrap-up job after each step through scheduler dependencies, with a fallback to the next `status`/`go` when dependencies are unavailable. A step runs as batches recorded in the state before anything starts; under Slurm or PBS a batch is an array job, whose task N runs the N-th calculation's `run.sh`, and a one-core wrap-up job with `afterany` that runs `job wrapup`. A batch has ended when every calculation wrote `exit_code` or its array job left the queue; a calculation without `exit_code` is never converged. Where the scheduler refuses the dependency, `status` or `go` wraps up.
+- [x] Review mode by default; `retry`, `drop`, `accept`; pilot runs; opt-in automatic advance; scheduler mail. Only the latest step can change. Unconverged and failed structures can only be retried or dropped; `accept` needs a reason and undoes a `drop`. `advance = "auto"` retries unconverged structures once from their last geometry and goes on while at most `max_held` (0.1) of a step's structures are held; under a scheduler the wrap-up job submits the next step, and when it cannot, the next `go` does. `notify` puts scheduler mail on the wrap-up job, which renames itself with the step's summary through `scontrol update`. `retry --prepare` writes the inputs and stops, for the M0 note that models wrote retry inputs by hand.
+- [x] `site init` probes programs, directory permissions, dependencies, mail, and compute-node submission. `--from job.sh` writes the job script's scheduler, resources, load lines, and mail address into `~/.sayukiclus/site.toml`, key by key into an existing file. The probe job runs Gaussian HF/3-21G, ORCA HF-3c, and xTB GFN2 single points on dopamine (22 atoms) or `--molecule`, with the site's cores and memory, which covers the M0 note that a wrong Open MPI build passed a water test; CREST only runs `--version`. A missing program is traced to the first directory the user cannot enter. `site probe` reads the findings, and `job check` warns when `advance = "auto"` and compute nodes cannot submit.
+- [x] A fake Slurm test harness for queueing, arrays, dependencies, and job ends: `FakeSlurm` in `tests/cli_job.rs`, with refused dependencies, tasks that never start, `sbatch --test-only` refused inside a job, and `scontrol show config`.
+- [ ] Exit: on real Slurm, the standard route and one transition-metal catalytic intermediate run through in review mode, and no held structure reaches the next step. Also to confirm there, because the fake Slurm cannot: `scontrol update JobName` on a running wrap-up job, so the end-of-job mail carries the summary; whether mail arrives; `sbatch --test-only` and a nested `sbatch` from the wrap-up job, which inherits `SLURM_*` variables; ORCA's `mpirun` inside the probe's `--ntasks` allocation; the probe's directory walk on a program in another user's directory. PBS has not run on a real server at all.
+- For M4, found while building M3: the job model shows a failed calculation's last log line, but the explanations of `mpirun: not found`, Open MPI's `MPI_Type_match_size`, and a missing `GAUSS_SCRDIR` live in the 0.4 `diagnose.rs`, which the job model must not use, so they should move into the job model with the `Program` adapters; `site init --from` reads job scripts through the 0.4 menu's parser, which should move under `site init`; status words and messages of `job` and `site` are not yet a stable interface.
 
 ### M4: Entry points and results
 

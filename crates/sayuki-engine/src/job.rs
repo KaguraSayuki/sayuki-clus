@@ -13,14 +13,22 @@
 //! - `program`: the adapters for CREST, xTB, Gaussian, and ORCA.
 //! - `keep`: selection after a step, through isostat.
 //! - `check`: the checks `job check` prints and `job go` runs first.
-//! - `executor`: `go` and `status` on this machine, with the wrap-up after each
-//!   step. Slurm and PBS arrive in M3 and reuse the same wrap-up.
+//! - `executor`: `go` on this machine: batches, the wrap-up after each, and the
+//!   advance. Slurm and PBS reuse the same wrap-up.
+//! - `review`: a person's `retry`, `accept`, and `drop` on held structures.
+//! - `report`: `status` and the summaries the other commands print.
+//! - `scheduler`: Slurm and PBS scripts, submission, and queue lookups.
+//! - `probe`: `site init`'s test job, which checks the site on a compute node.
 
 pub mod check;
 pub mod executor;
 pub mod keep;
 pub mod method;
+pub mod probe;
 pub mod program;
+pub mod report;
+pub mod review;
+pub mod scheduler;
 pub mod site;
 pub mod spec;
 pub mod state;
@@ -252,7 +260,7 @@ pub fn create_job(options: &NewJob) -> Result<Job> {
         None => toml.push_str("# solvent = \"water\"  # gas phase while this is not set\n"),
     }
     toml.push_str(&format!(
-        "\n[route]\npreset = {}  # quick: CREST; standard: CREST, Gaussian opt+freq, ORCA single point\nadvance = \"review\"  # stop after every step until the next `sayukiclus job go`\n",
+        "\n[route]\npreset = {}  # quick: CREST; standard: CREST, Gaussian opt+freq, ORCA single point\nadvance = \"review\"  # stop after every step until the next `sayukiclus job go`; \"auto\" goes on while at most max_held (0.1) of a step's structures are held\n",
         toml_string(preset_name(options.preset))
     ));
     atomic_write(&job_file, toml.as_bytes())?;
