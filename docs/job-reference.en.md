@@ -28,7 +28,7 @@ In M6 this page will be replaced by a reference generated from the code.
 | `site show`, `site export [-o FILE]`, `site import FILE` | Shows, exports, or imports the site settings. |
 | `isostat`, `gen`, `thermo` | Tools that need no job. See the [manual](manual.en.md) and their `--help`. |
 
-`retry`, `accept`, and `drop` act on the job in this directory, or on the one `--job DIR` names. Exit codes: 0 done, 1 the command could not do it, 2 the command line is wrong.
+`retry`, `accept`, and `drop` act on the job in this directory, or on the one `--job DIR` names. Exit codes: 0 done, 1 the command could not do it, 2 the command line is wrong. The tools `isostat`, `gen`, and `thermo` exit 2 as well for a wrong option or a `--config` file their options cannot be read from.
 
 ## The job directory
 
@@ -150,6 +150,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
   Duplicates are removed by isostat in CREGEN mode. A threshold the table leaves out takes CREGEN's default.
 - `pilot = N`: runs the N lowest structures first and stops for review, whatever `advance` says. The next `go` runs the rest.
 - `cores`, `memory_gb`, `walltime`: the resources of each calculation of this step. They override `[resources]` and the site.
+- `options`: more command-line options for a CREST or xTB step, such as `options = "-mquick"` for a large molecule whose sampling must fit its time limit. They go after the options the job sets, and `methods.txt` records them. Options the job sets itself are refused with the field to change instead: charge and multiplicity (`--chrg`, `--uhf`), threads (`-T`, `-P`), solvent (`--alpb`, `--gbsa`), level (`--gfn2`, `--gfnff`, ...), and for xTB the kind of run (`--opt`, `--ohess`, ...). Gaussian and ORCA take their keywords in the method.
 
 ### `[final]`
 
@@ -169,6 +170,10 @@ These are the suspicious checks that run after the convergence gate. A structure
 | `imaginary_cutoff` | 0 | Imaginary modes smaller than this, in cm⁻¹, are ignored. |
 | `spin`, `spin_tolerance` | true, 0.1 | How far an open shell's `<S**2>` may differ from its ideal value. |
 | `stability` | true | Wavefunction stability, when the program printed a stability analysis. |
+
+A bond change says when both distances lie within 0.15 Å of the cutoff (`both near the 2.70 A cutoff, so it may only have shifted`). The structure is still held: look at it, and `accept` it with a reason if the bond did not change.
+
+A failed calculation shows the program's own line for the cause and, for causes SayukiClus knows, what to change: a program or library the job could not find, ORCA without `mpirun` or with a mismatched Open MPI, a `GAUSS_SCRDIR` that does not exist, memory, a full disk, a route or `!` line the program cannot read, a charge and multiplicity that do not fit. A program killed with exit status 137, usually by the job's memory limit, is failed with that reason. These are failed, not unconverged, so `advance = "auto"` does not run them again.
 
 ### `[thermo]`
 
@@ -235,5 +240,8 @@ command = "orca"           # only when the program is not called crest, xtb, g16
 [default_methods]
 gaussian = "PBE0-D3BJ/6-31G(d,p)"
 ```
+
+- `kind = "pbs"` writes PBS Pro scripts: arrays with `#PBS -J`, the task number from `PBS_ARRAY_INDEX`, and dependencies with `qsub -W depend=afterany:ID`. It is tested against a fake PBS, not yet a real cluster, so check the first submission's scripts in `.sayuki/jobs/`.
+- `notify = "mail"` asks the scheduler for mail when the wrap-up job ends. The scheduler sends it as its own user, so a mail program set up only for your login user does not deliver it. `site probe` cannot tell whether mail arrives; check your inbox after the probe.
 
 `site export` writes the text of each template into the exported file, so the file can be sent on its own. `site import` copies it into `~/.sayukiclus/`.

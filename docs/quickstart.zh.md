@@ -69,6 +69,8 @@ sayukiclus accept c023 --reason "虚频 -18 cm-1，是甲基转动"
 sayukiclus drop c031 --reason "断了 Pd-N 键"
 ```
 
+对失败的结构，`status` 会引用程序报错的那一行；原因是已知的时候，还会说明该改什么，例如 `site.toml` 里的加载行或 `memory_gb`。先改好再重算，否则同样的输入在同样的环境里会以同样的方式失败。
+
 失败和未收敛的结构只能 `retry` 或 `drop`。只有可疑的结构可以 `accept`，并且必须写原因，原因会记进 `methods.txt`。这些命令都只作用于最新的一步。
 
 ## 6. 结果
@@ -105,6 +107,10 @@ sayukiclus status                      # 一张表，每个任务占一行
 ```toml
 [molecule]
 solvent = "dichloromethane"
+
+[[step]]
+name = "sample"
+options = "-mquick"                                   # 给 CREST 加的参数，这里是为了让大分子在时限内跑完
 
 [[step]]
 name = "dft"

@@ -20,7 +20,7 @@
 | `site show`、`site export [-o 文件]`、`site import 文件` | 显示、导出、导入站点设置。 |
 | `isostat`、`gen`、`thermo` | 不需要任务的工具，用法见 [手册](manual.zh.md) 和各自的 `--help`。 |
 
-`retry`、`accept`、`drop` 用 `--job DIR` 指定任务，默认是当前目录。退出码：0 表示完成，1 表示命令没能完成，2 表示命令行写错了。
+`retry`、`accept`、`drop` 用 `--job DIR` 指定任务，默认是当前目录。退出码：0 表示完成，1 表示命令没能完成，2 表示命令行写错了。工具 `isostat`、`gen`、`thermo` 的选项写错，或者 `--config` 文件读不出选项时，同样退出 2。
 
 ## 任务目录
 
@@ -118,6 +118,7 @@ structures = ["gjf", "xyz"]
   - 去重使用 isostat 的 CREGEN 模式，表中没写的阈值取 CREGEN 的默认值。
 - `pilot = N`：先运行能量最低的 N 个结构，然后停下等你确认。不论 `advance` 怎么设，都会停；下一次 `go` 运行其余结构。
 - `cores`、`memory_gb`、`walltime`：这一步每个计算使用的资源，优先于 `[resources]` 和站点设置。
+- `options`：给 CREST 或 xTB 步骤追加的命令行参数，例如大分子采样要在时限内跑完时写 `options = "-mquick"`。它们加在任务自己设的参数之后，并记进 `methods.txt`。任务自己会设的参数不能写在这里，会提示改哪个字段：电荷和多重度（`--chrg`、`--uhf`）、线程（`-T`、`-P`）、溶剂（`--alpb`、`--gbsa`）、方法级别（`--gfn2`、`--gfnff` 等），以及 xTB 的计算类型（`--opt`、`--ohess` 等）。Gaussian 和 ORCA 的关键词写在 method 里。
 
 ### `[final]`
 
@@ -137,6 +138,10 @@ structures = ["gjf", "xyz"]
 | `imaginary_cutoff` | 0 | 绝对值小于这个数（cm⁻¹）的虚频不计 |
 | `spin`、`spin_tolerance` | true、0.1 | 开壳层 `<S**2>` 允许偏离理想值的上限 |
 | `stability` | true | 波函数稳定性（程序输出了稳定性分析时） |
+
+成键变化前后的两个距离都在阈值上下 0.15 Å 以内时，原因里会写明（`both near the 2.70 A cutoff, so it may only have shifted`）。结构仍然会被拦下：看过之后，如果键其实没变，用 `accept` 写明原因放行。
+
+失败的计算会显示程序自己报错的那一行；已知的原因还会说明该改什么：任务里找不到程序或库、ORCA 找不到 `mpirun` 或 Open MPI 版本不匹配、`GAUSS_SCRDIR` 不存在、内存、磁盘满、程序读不懂 route 或 `!` 行、电荷和多重度与电子数不符。程序以退出码 137 被杀掉（通常是超出了作业的内存限制）时，也判为失败并写明原因。这些都算失败而不是未收敛，所以 `advance = "auto"` 不会自动重算它们。
 
 ### `[thermo]`
 
@@ -193,5 +198,8 @@ command = "orca"           # 程序名不是 crest、xtb、g16、orca 时才需�
 [default_methods]
 gaussian = "PBE0-D3BJ/6-31G(d,p)"
 ```
+
+- `kind = "pbs"` 生成 PBS Pro 的脚本：数组用 `#PBS -J`，任务编号取自 `PBS_ARRAY_INDEX`，依赖用 `qsub -W depend=afterany:ID`。目前只用模拟的 PBS 测过，还没在真集群上跑过，第一次提交后请看一下 `.sayuki/jobs/` 里的脚本。
+- `notify = "mail"` 让调度器在收尾作业结束时发邮件。邮件由调度器自己的用户发出，所以只给你的登录用户配好的邮件程序发不出去。`site probe` 查不出邮件是否送达，探测作业结束后请看一下收件箱。
 
 `site export` 会把模板文件的内容直接写进导出的文件，所以这个文件可以单独发给别人。`site import` 把它复制到 `~/.sayukiclus/`。

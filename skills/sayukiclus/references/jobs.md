@@ -46,6 +46,7 @@ Commands run in the job directory unless they name one. Read `job.toml` before c
 - **Selection.** `keep = "wide"`, `"standard"`, `"final"`, or `"all"`, or a table such as `keep = { preset = "standard", energy_window = 5.0, rmsd = 0.25 }`. Report windows in kcal/mol and RMSD in Å.
 - **Resources.** Set `cores`, `memory_gb`, and `walltime` per step or under `[resources]`; they override the site's `[scheduler]`. Gaussian's `%NProcShared` and `%Mem`, and ORCA's `%pal` and `%maxcore`, are filled from these values. Do not write them into a template.
 - **Pilot.** `pilot = N` on a step runs its N lowest structures first and stops.
+- **Program options.** `options = "-mquick"` on a CREST or xTB step adds command-line options after the job's own. Propose one only for a reason the user accepts, such as a sampling that must fit its time limit; it changes how the step searches, and `methods.txt` records it. Options the job sets (charge, threads, solvent, level) are refused.
 - **Thermochemistry.** `[thermo]` sets the temperature, `qrrho` or `rrho`, the standard state (1 M in solution, 1 atm in the gas phase), the frequency scale, and the qRRHO cutoff. Confirm them separately from CREST's sampling conditions.
 
 Edit only the fields the user approved, and keep their comments. An unknown field is an error, so `check` catches a misspelling.

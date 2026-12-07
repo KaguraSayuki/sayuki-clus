@@ -90,6 +90,8 @@ sayukiclus accept c023 --reason "imaginary mode at -18 cm-1 is a methyl rotation
 sayukiclus drop c031 --reason "Pd-N bond broken"
 ```
 
+For a failed structure, `status` quotes the program's line for the cause and, when SayukiClus knows it, what to change, such as a load line in `site.toml` or `memory_gb`. Change that first; a retry of the same input in the same environment fails the same way.
+
 Failed and unconverged structures can only be retried or dropped. Only a suspicious structure can be accepted, and the reason is required; it is recorded in `methods.txt`. These commands act on the latest step.
 
 ## 6. Results
@@ -130,6 +132,10 @@ Edit `job.toml`; `sayukiclus check` reads it back. Every field is in the [job re
 solvent = "dichloromethane"
 
 [[step]]
+name = "sample"
+options = "-mquick"                                   # more CREST options, here for a large molecule
+
+[[step]]
 name = "dft"
 method = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ"   # the method only; SayukiClus adds Opt Freq and the solvent
 pilot = 3                                             # run the 3 lowest first, the rest after you review
@@ -143,3 +149,7 @@ advance = "auto"   # go on to the next step by itself; held structures still nev
 1.0 does not run 0.4 project files or stage commands. Run `sayukiclus dev migrate` in a 0.4 project, or in the folder that holds several. It writes `job.toml` for the standard and quick projects that `new` or the 0.4 menu made. `--dry-run` prints the proposal and writes nothing. Results computed with 0.4 are not carried over: the converted job starts from its first step.
 
 For any other project, it says what it could not convert and prints a proposed `job.toml` for you to check and save. The 0.4 menu's `~/.sayukiclus/defaults.toml` becomes `site.toml` the first time a 1.0 command runs.
+
+## 11. With an agent
+
+Each release has a `sayukiclus-skill.zip` asset. Extract it into your agent's skills directory; for DeepSeek Harness, the skill should end up at `~/.dsh/skills/sayukiclus/SKILL.md`. With it, the agent first asks which machine, how many resources, which methods, and how far to go. Before each submission, retry, acceptance, or dropped structure, it waits for your approval.

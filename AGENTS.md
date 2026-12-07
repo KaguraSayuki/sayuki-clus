@@ -113,6 +113,8 @@ Paths below are relative to the crate that owns them: `core/` stands for
 - `engine/run/backend/diagnose.rs`: turns a failed frame's log into its reason and
   advice, from tables of real program messages in each backend module. It only
   reads text: whether a frame failed stays with exit status and `log_failure`.
+  The line reading (`message_at`, `readable`) is core's, shared with the job
+  model; the tables keep their 0.4 advice.
 - `engine/run/manifest.rs`: `status.json` and `manifest.json` read/write.
 - `engine/run/inspect.rs`: offline inspection of completed or failed run
   directories.
@@ -212,8 +214,16 @@ Paths below are relative to the crate that owns them: `core/` stands for
   failed. Unknown output is unconverged, never converged. Every marker comes from
   a real log or the program's source; a new wording gets its own line and fixture,
   never a looser match.
+- `core/diagnose.rs`: why a job-model calculation without a normal termination
+  failed, in the program's own line, and what to change in 1.0 settings
+  (`[programs]` load lines, a step's method or `memory_gb`). Its markers are the
+  0.4 tables' lines from real logs; `Evidence::read` records a known cause as
+  `failure`, which makes the verdict failed, not unconverged. A match never passes
+  a structure, and a log with a normal termination is not read.
 - `core/topology.rs`: bond graphs with metal-aware cutoffs, pair overrides such as
-  `Pd-N`, and the bonds and metal coordination a step changed.
+  `Pd-N`, and the bonds and metal coordination a step changed. A change whose two
+  distances both lie within `NEAR_CUTOFF_ANGSTROM` of the cutoff says so in its
+  sentence and still holds the structure.
 - `core/gate.rs`: the suspicious checks on a converged structure (topology,
   imaginary frequencies at minima, `<S**2>`, stability) and `decide`, which turns
   a verdict and its findings into one of the four structure states.
@@ -478,6 +488,13 @@ or compatibility intent.
   them (`imaginary freq`, `bond change`, `spin contaminated`, `unstable
   wavefunction`, from `checks` in the state), or a running batch's progress, and
   the next action, `you: ...` or `wait ...` with the time left.
+- A failed calculation's reason quotes the program's line and, for a cause
+  `core/diagnose.rs` knows, what to change; one whose `run.sh` ended with status
+  137 (SIGKILL, usually the memory limit) is failed with that reason. Neither is
+  retried by `advance = "auto"`. `options` on a CREST or xTB step adds
+  command-line words after the job's own (`spec::program_options` refuses those
+  the job sets and anything the shell would read); `check` and `methods.txt`
+  show them.
 - `sayukiclus retry`, `accept --reason`, and `drop` act on held structures of the
   latest step: unconverged and failed structures can only be retried or dropped,
   and an earlier attempt stays as `<id>.attemptN`; `retry --prepare` writes the
@@ -981,7 +998,10 @@ by CLI surface:
   their states, `scancel` marks a job done, and `run` executes a job's script, an
   array once per task, so running jobs in ID order keeps every `afterany`. Marker
   files make it refuse
-  dependencies or submission from inside a job. The probe tests check the closed-
+  dependencies or submission from inside a job. `fake_pbs` builds the same queue
+  answering as PBS Pro: `qsub` IDs with the server name (and `[]` for arrays),
+  `qstat`'s table or "Job has finished", `qdel`, and `#PBS -J` tasks with
+  `PBS_ARRAY_INDEX`. The probe tests check the closed-
   directory message only when not running as root, because root enters every
   directory.
 

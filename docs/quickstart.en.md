@@ -85,6 +85,8 @@ sayukiclus accept c023 --reason "imaginary mode at -18 cm-1 is a methyl rotation
 sayukiclus drop c031 --reason "Pd-N bond broken"
 ```
 
+For a failed structure, `status` quotes the program's line for the cause and, when SayukiClus knows it, what to change, such as a load line in `site.toml` or `memory_gb`. Change that first; a retry of the same input in the same environment fails the same way.
+
 Failed and unconverged structures can only be retried or dropped. Only a suspicious structure can be accepted, and the reason is required; it is recorded in `methods.txt`. These commands act on the latest step.
 
 ## 6. Results
@@ -123,6 +125,10 @@ Edit `job.toml`; `sayukiclus check` reads it back. Every field is in the [job re
 ```toml
 [molecule]
 solvent = "dichloromethane"
+
+[[step]]
+name = "sample"
+options = "-mquick"                                   # more CREST options, here for a large molecule
 
 [[step]]
 name = "dft"
