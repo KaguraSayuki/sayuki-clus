@@ -36,10 +36,13 @@ replaces the project/stage task-file model with one `job.toml` per job and a
 `sayuki-cli`, and `sayuki-web` workspace; adopts `serde`, `toml`, `toml_edit`,
 and `clap`; and lets offline HTML pages compute only through core compiled to
 wasm. Milestone M1 has landed the workspace, a pure core that CI builds for wasm,
-and serde on core's structure model. `toml` and `toml_edit` arrive with
-`job.toml` and `site.toml` in M2, and `clap` with the new command set in M4,
-because replacing the 0.4 config and command-line parsers earlier would change
-their error and help text. The rules and module layout below describe the
+and serde on core's structure model. M2 has landed the job model beside the 0.4
+commands: `job.toml` and `site.toml` through `toml` and `toml_edit`, job state
+with stable structure IDs, the convergence gate, and a local executor, reached
+through the interim `sayukiclus job` and `sayukiclus site` commands. `clap`
+arrives with the new command set in M4, which also retires the 0.4 project and
+stage files; until then the 0.4 config and command-line parsers stay, because
+replacing them earlier would change their error and help text. The rules and module layout below describe the
 current code and stay in force until the milestone that replaces each part
 lands. Update them as the code changes, not ahead of it.
 
@@ -180,11 +183,32 @@ Paths below are relative to the crate that owns them: `core/` stands for
   `textContent`, and must not load anything from outside the file.
 - `core/thermo.rs`: Gaussian and ORCA frequency-log parsing, RRHO/qRRHO,
   single-point combination, table import, and ensembles, on text and frames.
+- `core/evidence.rs`: what a CREST, xTB, Gaussian, or ORCA log says about
+  convergence, and the verdict for the step that ran: converged, unconverged, or
+  failed. Unknown output is unconverged, never converged. Every marker comes from
+  a real log or the program's source; a new wording gets its own line and fixture,
+  never a looser match.
+- `core/topology.rs`: bond graphs with metal-aware cutoffs, pair overrides such as
+  `Pd-N`, and the bonds and metal coordination a step changed.
+- `core/gate.rs`: the suspicious checks on a converged structure (topology,
+  imaginary frequencies at minima, `<S**2>`, stability) and `decide`, which turns
+  a verdict and its findings into one of the four structure states.
+- `core/solvent.rs`: the solvent table that maps one name onto each program's
+  keyword, shared by the job model and the 0.4 menu.
+- `engine/job.rs` and `engine/job/`: the 1.0 job model. `spec.rs` reads
+  `job.toml` and expands presets; `site.rs` owns `site.toml`, its lookup order,
+  and `site import`/`export`; `state.rs` owns `.sayuki/state.json`, structure IDs,
+  and the job lock; `method.rs` resolves and fills method templates; `program.rs`
+  holds the four program adapters; `keep.rs` selects through isostat; `check.rs`
+  holds the preflight checks; `executor.rs` runs one step locally, wraps it up
+  through the gate, and stops for review. It must not reuse the 0.4 `run`,
+  `stage`, or `project` modules, which M4 retires.
 - `engine/thermo.rs`: finds each frame's log in a run's frame directories, reads
   the files, and writes the labeled XYZ and the ensemble report.
 - `engine/config.rs`: lightweight `SayukiConfig` entrypoint, config section/key
   lookup, typed accessors, and workflow/isostat path getters. It stays on its
-  own parser until `job.toml` replaces it in M2.
+  own parser until M4 retires the 0.4 task files; the job model reads `job.toml`
+  through serde and never through this module.
 - `engine/config/parser.rs`: dependency-free syntax parser for the current
   `sayuki.toml` subset.
 - `engine/config/value.rs`: conversion from parser values into typed accessors and
@@ -646,6 +670,22 @@ or compatibility intent.
   `--pair-centroid-window I-J:A-B` add first discrete multi-region pair
   windows. Stronger symmetry-aware deduplication and assembly controls remain
   deferred.
+- `sayukiclus job` and `sayukiclus site`: the interim entry points of the 1.0
+  job model until M4 moves them to the top level; their text is not a stable
+  interface. `job new <file>` writes a job directory with a copy of the structure
+  and a `job.toml` for the quick or standard route; charge and multiplicity are
+  written only when the file does not carry them. `job check` prints the site,
+  molecule, each step's method and keep rule, and a PATH check of each program.
+  `job go` runs those checks for the next step, runs its calculations as
+  `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time, records each
+  structure's state, selects with the step's keep rule, and after the last step
+  adds up `[final] energy`, applies the final keep, and writes
+  `results/ensemble.xyz` with `id=` and `E=` or `G=` comments. It then stops:
+  automatic advance is refused. An interrupted `go` reruns only calculations
+  without an `exit_code`. `job status` prints each step, the held structures with
+  their reasons, and the final ensemble. `site show` prints the combined settings,
+  `site export` writes them with templates inline, and `site import` copies such a
+  file into `~/.sayukiclus/` (`SAYUKICLUS_HOME`).
 - `sayukiclus inspect`: summarizes a run directory from `manifest.json` or
   per-frame `status.json` files. It intentionally stays offline and does not
   query Slurm/PBS, even when `scheduler.json` exists beside the manifest.
@@ -891,6 +931,9 @@ by CLI surface:
 - `tests/cli_sample.rs`: CREST-style `sample` behavior.
 - `tests/cli_sample_ase.rs`: ASE-MD sampling bridge behavior.
 - `tests/cli_workflow.rs`: `workflow` source pipelines.
+- `tests/cli_job.rs`: the job model end to end. Each test writes a `site.toml`
+  under its own `SAYUKICLUS_HOME` that points at fake programs printing real-log
+  markers, chosen by the structure ID in the work directory's name.
 
 Shared integration-test helpers live in `tests/common/`. Generator XYZ fixtures
 live in `tests/common/generate.rs`; keep fixture-only `allow(dead_code)` scoped

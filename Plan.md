@@ -6,7 +6,7 @@ This file is the current decision source for active development. The 1.0 overhau
 
 ## Current Goal
 
-Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 and M1 are done; next is M2, the `job.toml` job model and the convergence gate.
+Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0, M1, and M2 are done; next is M3, the wrap-up through the scheduler and handling held structures.
 
 ## Development Rules
 
@@ -71,12 +71,13 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 
 ### M2: Job model and convergence gate
 
-- [ ] `job.toml` (schema 1) and `site.toml` with the user-level lookup order, `site import`, and `site export`, read through `serde` with `toml`, and edited with `toml_edit` so comments survive.
-- [ ] Job state, stable structure IDs, and the four structure states: converged, unconverged, suspicious, failed.
-- [ ] `Program` interface for CREST, xTB, Gaussian, and ORCA, each giving positive convergence evidence.
-- [ ] Suspicious checks: topology against the input with metal-aware cutoffs and coordination changes, imaginary frequencies at minima, `<S²>` for open shells, stability results when the template asks for them.
-- [ ] Keep presets, declarative final energy, and a local executor.
-- [ ] Exit: `quick` and `standard` run end to end locally with fake programs and real-log fixtures.
+- [x] `job.toml` (schema 1) and `site.toml` with the user-level lookup order, `site import`, and `site export`, read through `serde` with `toml`, and edited with `toml_edit` so comments survive. Unknown keys are errors; `advance = "auto"` and `pilot` are refused until M3 implements them. `site export` writes templates inline so one file carries a group's methods.
+- [x] Job state, stable structure IDs, and the four structure states: converged, unconverged, suspicious, failed. `input` names a single starting structure, `c001`... the CREST conformers or the frames of a multi-structure file, and an ID never changes between steps.
+- [x] `Program` interface for CREST, xTB, Gaussian, and ORCA, each giving positive convergence evidence. The markers live in `sayuki_core::evidence`, checked against xTB 6.7.1, ORCA 6.1.1, Gaussian 16, and the CREST 3 source; an optimization without the program's converged line is unconverged even with a result file, and never passes its input geometry on.
+- [x] Suspicious checks: topology against the input with metal-aware cutoffs and coordination changes, imaginary frequencies at minima, `<S²>` for open shells, stability results when the template asks for them. The thresholds sit in `[checks]` in `job.toml`.
+- [x] Keep presets, declarative final energy, and a local executor. `wide`, `standard`, `final`, and `all` run through isostat in CREGEN mode; `[final] energy` adds terms such as `sp.E + dft.Gcorr` from the same structure's records, and a structure missing a term is reported, never given a partial sum. `go` runs one step and stops; an interrupted step reruns only the calculations that did not finish.
+- [x] Exit: `quick` and `standard` run end to end locally with fake programs and real-log fixtures: `tests/cli_job.rs`, through the interim `sayukiclus job` and `site` commands, also covers custom xTB, ORCA, and Gaussian steps, a broken Pd–N bond, `<S²>` 0.9594, an imaginary frequency, an optimization out of cycles, and an interrupted step.
+- For M3–M4, found while building M2: held structures can only be read, not retried or accepted, until M3's `retry`, `drop`, and `accept`; `results/` holds only `ensemble.xyz` until M4; a multi-structure file with the quick preset has no steps left once sampling is dropped, and `job new` should say so instead of `job check`; `from-input` drops the uploaded file's Link 0 lines, so its `%NProcShared` gives way to the site's cores, which `job check` should mention.
 
 ### M3: Step wrap-up and advance
 
