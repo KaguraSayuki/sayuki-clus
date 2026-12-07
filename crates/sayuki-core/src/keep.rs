@@ -1,0 +1,326 @@
+//! Selection after a step (docs/v1-overhaul.zh.md, section 6.1, `keep`), shared by
+//! the job model and the pages.
+//!
+//! Only structures that passed the gate reach this module; it never sees an
+//! unconverged, suspicious, or failed one. It removes duplicates and applies the
+//! energy window, population, and count limits with isostat in CREGEN mode, the
+//! same code `sayukiclus isostat` runs, so a job and a hand-run isostat on the same
+//! ensemble agree. Each structure's ID rides along in its frame metadata, which
+//! isostat carries through to cluster representatives and members.
+//!
+//! It lives in core, not with the job model, because `report.html` re-selects in
+//! the browser through this same function compiled to wasm: what the page shows
+//! for a rule is what the next `go` would keep with it. The engine turns
+//! `job.toml`'s `keep` into `KeepRules`; this module only applies them.
+
+use crate::isostat::{cluster_frames, IsostatMode, IsostatOptions};
+use crate::xyz::{Atom, Frame};
+use crate::{Result, SayukiError};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Selection after a step, resolved from a preset and overrides. Duplicates are
+/// removed with isostat in CREGEN mode; `None` thresholds take isostat's CREGEN
+/// defaults.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KeepRules {
+    pub name: String,
+    /// `false` passes every structure that went through the gate.
+    pub dedup: bool,
+    pub energy_window: Option<f64>,
+    pub rmsd: Option<f64>,
+    pub energy_threshold: Option<f64>,
+    pub population: Option<f64>,
+    pub max_structures: Option<usize>,
+}
+
+impl KeepRules {
+    /// The presets (section 6.1). Numbers follow the 0.4 standard project: 6 kcal/mol
+    /// after sampling as CREST uses, then 3 kcal/mol and an RMSD of 0.20 Å after DFT
+    /// and for the final ensemble.
+    pub fn preset(name: &str) -> Result<Self> {
+        let rules = |window: Option<f64>, rmsd: Option<f64>| Self {
+            name: name.to_string(),
+            dedup: true,
+            energy_window: window,
+            rmsd,
+            energy_threshold: None,
+            population: None,
+            max_structures: None,
+        };
+        match name {
+            "wide" => Ok(rules(Some(6.0), None)),
+            "standard" | "final" => Ok(rules(Some(3.0), Some(0.20))),
+            "all" => Ok(Self {
+                dedup: false,
+                ..rules(None, None)
+            }),
+            other => Err(SayukiError::new(format!(
+                "unknown keep preset {other}; expected wide, standard, final, or all"
+            ))),
+        }
+    }
+
+    /// The rules as an inline TOML table for `keep =` in `job.toml`: the preset
+    /// they started from and every number that differs from it, so the line a
+    /// page offers reads like one a person would write. Rules equal to their
+    /// preset are the preset's name alone.
+    pub fn toml_value(&self) -> String {
+        let base = Self::preset(&self.name).ok();
+        let mut fields = Vec::new();
+        let differs = |value: Option<f64>, preset: Option<f64>| match (value, preset) {
+            (Some(value), Some(preset)) => (value - preset).abs() > 1e-12,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        let base_of = |pick: fn(&Self) -> Option<f64>| base.as_ref().and_then(pick);
+        if differs(self.energy_window, base_of(|rules| rules.energy_window)) {
+            fields.push(format!("energy_window = {}", number(self.energy_window)));
+        }
+        if differs(self.rmsd, base_of(|rules| rules.rmsd)) {
+            fields.push(format!("rmsd = {}", number(self.rmsd)));
+        }
+        if differs(
+            self.energy_threshold,
+            base_of(|rules| rules.energy_threshold),
+        ) {
+            fields.push(format!(
+                "energy_threshold = {}",
+                number(self.energy_threshold)
+            ));
+        }
+        if differs(self.population, base_of(|rules| rules.population)) {
+            fields.push(format!("population = {}", number(self.population)));
+        }
+        if let Some(count) = self.max_structures {
+            if base.as_ref().and_then(|rules| rules.max_structures) != Some(count) {
+                fields.push(format!("max_structures = {count}"));
+            }
+        }
+        if fields.is_empty() {
+            return format!("\"{}\"", self.name);
+        }
+        format!("{{ preset = \"{}\", {} }}", self.name, fields.join(", "))
+    }
+}
+
+// TOML needs a decimal point or digits for a float; `{}` of an f64 prints `3` for
+// 3.0, which TOML would read as an integer and the job then refuse.
+fn number(value: Option<f64>) -> String {
+    let value = value.unwrap_or_default();
+    let text = format!("{value}");
+    if text.contains('.') || text.contains('e') {
+        text
+    } else {
+        format!("{text}.0")
+    }
+}
+
+const ID_KEY: &str = "sayuki_id";
+
+/// A structure offered for selection.
+pub struct Candidate<'a> {
+    pub id: &'a str,
+    pub atoms: &'a [Atom],
+    pub energy_hartree: f64,
+}
+
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Selection {
+    /// Kept IDs, lowest energy first, with Boltzmann populations.
+    pub kept: Vec<(String, f64)>,
+    /// Removed IDs and why.
+    pub dropped: BTreeMap<String, String>,
+}
+
+/// Selects from `candidates`. `free_energy` marks the energies as free energies,
+/// which isostat needs for its Boltzmann temperature and duplicate threshold.
+pub fn select(
+    candidates: &[Candidate<'_>],
+    rules: &KeepRules,
+    free_energy: bool,
+    temperature: f64,
+) -> Result<Selection> {
+    if candidates.is_empty() {
+        return Ok(Selection::default());
+    }
+    let frames = candidates
+        .iter()
+        .enumerate()
+        .map(|(index, candidate)| {
+            let mut frame = Frame {
+                atoms: candidate.atoms.to_vec(),
+                comment: String::new(),
+                source_index: index + 1,
+                energy_hartree: Some(candidate.energy_hartree),
+                energy_key: Some(if free_energy { "G" } else { "E" }.to_string()),
+                charge: None,
+                multiplicity: None,
+                metadata: Default::default(),
+            };
+            frame
+                .metadata
+                .insert(ID_KEY.to_string(), candidate.id.to_string());
+            frame
+        })
+        .collect::<Vec<_>>();
+    if !rules.dedup {
+        let mut kept = candidates
+            .iter()
+            .map(|candidate| (candidate.id.to_string(), candidate.energy_hartree))
+            .collect::<Vec<_>>();
+        kept.sort_by(|left, right| left.1.total_cmp(&right.1));
+        let weights = boltzmann(
+            &kept.iter().map(|(_, energy)| *energy).collect::<Vec<_>>(),
+            temperature,
+        );
+        return Ok(Selection {
+            kept: kept
+                .into_iter()
+                .zip(weights)
+                .map(|((id, _), weight)| (id, weight))
+                .collect(),
+            dropped: BTreeMap::new(),
+        });
+    }
+    let options = IsostatOptions {
+        mode: IsostatMode::Cregen,
+        energy_threshold_kcal: rules.energy_threshold,
+        energy_window_kcal: rules.energy_window,
+        rmsd_threshold_angstrom: rules.rmsd,
+        cumulative_population: rules.population,
+        temperature: Some(temperature),
+        top: rules.max_structures,
+        ..IsostatOptions::default()
+    };
+    let result = cluster_frames(&frames, &options)
+        .map_err(|error| SayukiError::new(format!("keep {}: {error}", rules.name)))?;
+    let id_of = |frame: &Frame| frame.metadata.get(ID_KEY).cloned().unwrap_or_default();
+    let mut selection = Selection::default();
+    for (cluster, stats) in result.clusters.iter().zip(&result.stats) {
+        let representative = id_of(&cluster.representative);
+        for member in cluster.members.iter().skip(1) {
+            selection
+                .dropped
+                .insert(id_of(member), format!("duplicate of {representative}"));
+        }
+        selection
+            .kept
+            .push((representative, stats.boltzmann_weight.unwrap_or(0.0)));
+    }
+    for candidate in candidates {
+        let id = candidate.id.to_string();
+        if !selection.dropped.contains_key(&id)
+            && !selection.kept.iter().any(|(kept, _)| *kept == id)
+        {
+            selection
+                .dropped
+                .insert(id, format!("outside keep {}", rules.name));
+        }
+    }
+    Ok(selection)
+}
+
+const BOLTZMANN_KCAL: f64 = 0.001_987_204_258_640_83;
+const HARTREE_TO_KCAL: f64 = 627.509_474_063_1;
+
+fn boltzmann(energies: &[f64], temperature: f64) -> Vec<f64> {
+    let Some(lowest) = energies.iter().copied().reduce(f64::min) else {
+        return Vec::new();
+    };
+    let factors = energies
+        .iter()
+        .map(|energy| (-(energy - lowest) * HARTREE_TO_KCAL / (BOLTZMANN_KCAL * temperature)).exp())
+        .collect::<Vec<_>>();
+    let total: f64 = factors.iter().sum();
+    factors.into_iter().map(|factor| factor / total).collect()
+}
+
+pub fn relative_kcal(energy: f64, lowest: f64) -> f64 {
+    (energy - lowest) * HARTREE_TO_KCAL
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn atom(symbol: &str, x: f64, y: f64) -> Atom {
+        Atom {
+            symbol: symbol.to_string(),
+            x,
+            y,
+            z: 0.0,
+            extra: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn rules_read_back_as_the_line_a_person_would_write() {
+        let mut rules = KeepRules::preset("final").unwrap();
+        assert_eq!(rules.toml_value(), "\"final\"");
+        rules.energy_window = Some(2.0);
+        rules.max_structures = Some(5);
+        assert_eq!(
+            rules.toml_value(),
+            "{ preset = \"final\", energy_window = 2.0, max_structures = 5 }"
+        );
+        let mut wide = KeepRules::preset("wide").unwrap();
+        wide.rmsd = Some(0.125);
+        wide.population = Some(0.99);
+        assert_eq!(
+            wide.toml_value(),
+            "{ preset = \"wide\", rmsd = 0.125, population = 0.99 }"
+        );
+    }
+
+    #[test]
+    fn duplicates_and_high_energies_are_dropped_with_their_reason() {
+        let water = [
+            atom("O", 0.0, 0.0),
+            atom("H", 0.96, 0.0),
+            atom("H", -0.24, 0.93),
+        ];
+        let bent = [
+            atom("O", 0.0, 0.0),
+            atom("H", 0.96, 0.0),
+            atom("H", -0.9, 0.4),
+        ];
+        let candidates = [
+            Candidate {
+                id: "c001",
+                atoms: &water,
+                energy_hartree: -76.0,
+            },
+            Candidate {
+                id: "c002",
+                atoms: &water,
+                energy_hartree: -76.0 + 1e-6,
+            },
+            Candidate {
+                id: "c003",
+                atoms: &bent,
+                energy_hartree: -75.99,
+            },
+        ];
+        let selection = select(
+            &candidates,
+            &KeepRules::preset("final").unwrap(),
+            false,
+            298.15,
+        )
+        .unwrap();
+        assert_eq!(selection.kept.len(), 1);
+        assert_eq!(selection.kept[0].0, "c001");
+        assert_eq!(selection.dropped["c002"], "duplicate of c001");
+        assert_eq!(selection.dropped["c003"], "outside keep final");
+        let all = select(
+            &candidates,
+            &KeepRules::preset("all").unwrap(),
+            false,
+            298.15,
+        )
+        .unwrap();
+        assert_eq!(all.kept.len(), 3);
+        assert!(all.dropped.is_empty());
+    }
+}

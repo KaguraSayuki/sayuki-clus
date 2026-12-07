@@ -27,6 +27,7 @@ pub mod gate;
 pub mod generate;
 pub mod isostat;
 pub mod json;
+pub mod keep;
 pub mod solvent;
 pub mod text_file;
 pub mod thermo;

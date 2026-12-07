@@ -18,6 +18,7 @@
 
 use sayuki_core::evidence::{Program, Task};
 use sayuki_core::gate::CheckSettings;
+pub use sayuki_core::keep::KeepRules;
 use sayuki_core::solvent::{find_solvent, Solvent};
 use sayuki_core::{Result, SayukiError};
 use serde::{Deserialize, Serialize};
@@ -293,92 +294,49 @@ impl MethodChoice {
     }
 }
 
-/// Selection after a step, resolved from a preset and overrides. Duplicates are
-/// removed with isostat in CREGEN mode; `None` thresholds take isostat's CREGEN
-/// defaults.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct KeepRules {
-    pub name: String,
-    /// `false` passes every structure that went through the gate.
-    pub dedup: bool,
-    pub energy_window: Option<f64>,
-    pub rmsd: Option<f64>,
-    pub energy_threshold: Option<f64>,
-    pub population: Option<f64>,
-    pub max_structures: Option<usize>,
-}
-
-impl KeepRules {
-    /// The presets (section 6.1). Numbers follow the 0.4 standard project: 6 kcal/mol
-    /// after sampling as CREST uses, then 3 kcal/mol and an RMSD of 0.20 Å after DFT
-    /// and for the final ensemble.
-    pub fn preset(name: &str) -> Result<Self> {
-        let rules = |window: Option<f64>, rmsd: Option<f64>| Self {
-            name: name.to_string(),
-            dedup: true,
-            energy_window: window,
-            rmsd,
-            energy_threshold: None,
-            population: None,
-            max_structures: None,
-        };
-        match name {
-            "wide" => Ok(rules(Some(6.0), None)),
-            "standard" | "final" => Ok(rules(Some(3.0), Some(0.20))),
-            "all" => Ok(Self {
-                dedup: false,
-                ..rules(None, None)
-            }),
-            other => Err(SayukiError::new(format!(
-                "unknown keep preset {other}; expected wide, standard, final, or all"
-            ))),
-        }
-    }
-
-    fn from_section(section: &KeepSection, context: &str) -> Result<Self> {
-        let in_context = |error: SayukiError| SayukiError::new(format!("{context}: {error}"));
-        match section {
-            KeepSection::Preset(name) => Self::preset(name.trim()).map_err(in_context),
-            KeepSection::Table(table) => {
-                let mut rules = Self::preset(table.preset.as_deref().unwrap_or("standard").trim())
-                    .map_err(in_context)?;
-                let positive = |value: Option<f64>, field: &str| -> Result<Option<f64>> {
-                    match value {
-                        Some(value) if !(value.is_finite() && value > 0.0) => {
-                            Err(SayukiError::new(format!(
-                                "{context}: keep {field} must be a positive number"
-                            )))
-                        }
-                        other => Ok(other),
-                    }
-                };
-                if let Some(window) = positive(table.energy_window, "energy_window")? {
-                    rules.energy_window = Some(window);
+/// `keep` of a step or of `[final]` as `KeepRules`: a preset name, or a table that
+/// starts from a preset and changes its numbers. Every number must be positive.
+fn keep_rules(section: &KeepSection, context: &str) -> Result<KeepRules> {
+    let in_context = |error: SayukiError| SayukiError::new(format!("{context}: {error}"));
+    match section {
+        KeepSection::Preset(name) => KeepRules::preset(name.trim()).map_err(in_context),
+        KeepSection::Table(table) => {
+            let mut rules = KeepRules::preset(table.preset.as_deref().unwrap_or("standard").trim())
+                .map_err(in_context)?;
+            let positive = |value: Option<f64>, field: &str| -> Result<Option<f64>> {
+                match value {
+                    Some(value) if !(value.is_finite() && value > 0.0) => Err(SayukiError::new(
+                        format!("{context}: keep {field} must be a positive number"),
+                    )),
+                    other => Ok(other),
                 }
-                if let Some(rmsd) = positive(table.rmsd, "rmsd")? {
-                    rules.rmsd = Some(rmsd);
-                }
-                if let Some(threshold) = positive(table.energy_threshold, "energy_threshold")? {
-                    rules.energy_threshold = Some(threshold);
-                }
-                if let Some(population) = positive(table.population, "population")? {
-                    if population > 1.0 {
-                        return Err(SayukiError::new(format!(
-                            "{context}: keep population is a fraction, at most 1"
-                        )));
-                    }
-                    rules.population = Some(population);
-                }
-                if let Some(count) = table.max_structures {
-                    if count == 0 {
-                        return Err(SayukiError::new(format!(
-                            "{context}: keep max_structures must be at least 1"
-                        )));
-                    }
-                    rules.max_structures = Some(count);
-                }
-                Ok(rules)
+            };
+            if let Some(window) = positive(table.energy_window, "energy_window")? {
+                rules.energy_window = Some(window);
             }
+            if let Some(rmsd) = positive(table.rmsd, "rmsd")? {
+                rules.rmsd = Some(rmsd);
+            }
+            if let Some(threshold) = positive(table.energy_threshold, "energy_threshold")? {
+                rules.energy_threshold = Some(threshold);
+            }
+            if let Some(population) = positive(table.population, "population")? {
+                if population > 1.0 {
+                    return Err(SayukiError::new(format!(
+                        "{context}: keep population is a fraction, at most 1"
+                    )));
+                }
+                rules.population = Some(population);
+            }
+            if let Some(count) = table.max_structures {
+                if count == 0 {
+                    return Err(SayukiError::new(format!(
+                        "{context}: keep max_structures must be at least 1"
+                    )));
+                }
+                rules.max_structures = Some(count);
+            }
+            Ok(rules)
         }
     }
 }
@@ -914,7 +872,7 @@ impl JobFile {
                 )));
             }
             let keep = match &section.keep {
-                Some(keep) => KeepRules::from_section(keep, &context)?,
+                Some(keep) => keep_rules(keep, &context)?,
                 None => KeepRules::preset("all")?,
             };
             let options = match &section.options {
@@ -967,7 +925,7 @@ impl JobFile {
             }
         }
         let keep = match final_section.and_then(|section| section.keep.as_ref()) {
-            Some(keep) => KeepRules::from_section(keep, "job.toml: [final]")?,
+            Some(keep) => keep_rules(keep, "job.toml: [final]")?,
             None => KeepRules::preset("final")?,
         };
 

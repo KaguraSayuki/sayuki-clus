@@ -354,6 +354,11 @@ pub(super) fn next_action(job: &Job, state: &JobState, activity: &Activity) -> S
             record.waiting.len()
         );
     }
+    if let Some(what) = changed_keep(job, state) {
+        return format!(
+            "Next: {what} changed in job.toml; run `sayukiclus go` to select again with it."
+        );
+    }
     if let Some(final_result) = &state.final_result {
         return if final_result.entries.is_empty() {
             format!(
@@ -380,6 +385,31 @@ pub(super) fn next_action(job: &Job, state: &JobState, activity: &Activity) -> S
         ),
         None => "Next: run `sayukiclus go`.".to_string(),
     }
+}
+
+// A keep rule changed in job.toml since its selection, which the next `go` applies
+// (`executor::reselect`). Only rules the state recorded count, so a state written
+// before they were recorded is not flagged.
+fn changed_keep(job: &Job, state: &JobState) -> Option<String> {
+    let index = state.steps.len().checked_sub(1)?;
+    let record = &state.steps[index];
+    let step = &job.spec.steps[index];
+    if record.is_complete()
+        && record
+            .kept_with
+            .as_ref()
+            .is_some_and(|rules| *rules != step.keep)
+    {
+        return Some(format!("keep of step {}", step.name));
+    }
+    let final_keep = &job.spec.final_energy.keep;
+    state
+        .final_result
+        .as_ref()?
+        .keep
+        .as_ref()
+        .filter(|rules| *rules != final_keep)
+        .map(|_| "[final] keep".to_string())
 }
 
 /// How far a running batch has got.
@@ -674,7 +704,9 @@ pub fn status_row(job: &Job, shown: &str) -> Result<StatusRow> {
     }
     let held = records(record).any(|(_, unit)| unit.is_held());
     let held_dir = format!("{here}{RESULTS_DIR}/held/");
-    let (word, next) = if let Some(final_result) = &state.final_result {
+    let (word, next) = if changed_keep(job, &state).is_some() {
+        ("done", format!("you: keep changed, {go}"))
+    } else if let Some(final_result) = &state.final_result {
         if final_result.entries.is_empty() {
             (
                 "done",

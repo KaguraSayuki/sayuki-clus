@@ -28,6 +28,7 @@
 //! (section 11), so its layout may change with a migration.
 
 use super::site::SchedulerKind;
+use super::spec::KeepRules;
 use crate::safe_write::atomic_write;
 use sayuki_core::evidence::StructureState;
 use sayuki_core::gate::Check;
@@ -91,6 +92,12 @@ pub struct StepRecord {
     /// IDs that passed the gate but were removed by the selection, with the reason.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dropped: BTreeMap<String, String>,
+    /// The keep rules `kept` was selected with. While this is the latest step,
+    /// `go` selects again when the step's `keep` in job.toml differs; once the next
+    /// step has started, `kept` is that step's input and stays. `None` in a state
+    /// written before 1.0.0-beta.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_with: Option<KeepRules>,
 }
 
 /// Calculations launched together, and how they were started.
@@ -211,6 +218,10 @@ pub struct FinalRecord {
     /// Structures that reached the end of the route without every term, with why.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub incomplete: BTreeMap<String, String>,
+    /// The keep rules of `[final]` the entries were selected with; `go` selects
+    /// again when job.toml's differ. `None` in a state written before 1.0.0-beta.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<KeepRules>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

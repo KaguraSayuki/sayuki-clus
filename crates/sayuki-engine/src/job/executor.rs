@@ -189,11 +189,26 @@ pub fn go(job: &Job) -> Result<GoOutcome> {
             return Ok(GoOutcome::Ran { report });
         }
     }
+    // Nothing is running here: a keep rule changed since the last selection is
+    // applied before the route goes on, so the next step starts from it.
+    let mut lines = reselect(job, &mut state)?;
     if state.steps.len() == job.spec.steps.len() {
-        return Ok(GoOutcome::Finished);
+        if lines.is_empty() {
+            return Ok(GoOutcome::Finished);
+        }
+        if let Some(record) = &state.final_result {
+            lines.extend(final_lines(record));
+        }
+        lines.extend(save_and_export(job, &state)?);
+        return Ok(GoOutcome::Ran {
+            report: lines.join("\n"),
+        });
+    }
+    if !lines.is_empty() {
+        state.save(&job.dir)?;
     }
     let index = start_step(job, &mut state)?;
-    let report = drive(job, &mut state, index, Vec::new(), false)?;
+    let report = drive(job, &mut state, index, lines, false)?;
     Ok(GoOutcome::Ran { report })
 }
 
@@ -979,7 +994,66 @@ pub(super) fn select_step(job: &Job, state: &mut JobState, index: usize) -> Resu
     let record = &mut state.steps[index];
     record.kept = selection.kept.into_iter().map(|(id, _)| id).collect();
     record.dropped = selection.dropped;
+    record.kept_with = Some(step.keep.clone());
     Ok(())
+}
+
+/// Selects again where `keep` in job.toml changed since the selection was made,
+/// which is how a rule tried in `report.html` takes effect: the latest step, while
+/// no later step has taken its structures, and the final ensemble. Says what
+/// changed; a state from before the rules were recorded is selected again and
+/// says nothing unless the result differs.
+pub(super) fn reselect(job: &Job, state: &mut JobState) -> Result<Vec<String>> {
+    let mut lines = Vec::new();
+    let Some(index) = state.steps.len().checked_sub(1) else {
+        return Ok(lines);
+    };
+    let step = &job.spec.steps[index];
+    let record = &state.steps[index];
+    let mut refresh = false;
+    if record.is_complete() && record.kept_with.as_ref() != Some(&step.keep) {
+        let before = record.kept.len();
+        let known = record.kept_with.is_some();
+        let old = record.kept.clone();
+        select_step(job, state, index)?;
+        let kept = &state.steps[index].kept;
+        if known || *kept != old {
+            lines.push(format!(
+                "Step {} selected again with keep {}: {} kept, {before} before.",
+                step.name,
+                step.keep.toml_value(),
+                kept.len()
+            ));
+        }
+        refresh = true;
+    }
+    let final_keep = &job.spec.final_energy.keep;
+    let old_final = state.final_result.as_ref().map(|record| {
+        (
+            record.keep.is_some(),
+            record.keep.as_ref() != Some(final_keep),
+            record
+                .entries
+                .iter()
+                .map(|entry| entry.id.clone())
+                .collect::<Vec<_>>(),
+        )
+    });
+    if refresh || old_final.as_ref().is_some_and(|(_, changed, _)| *changed) {
+        refresh_final(job, state)?;
+        if let (Some((known, changed, ids)), Some(record)) = (old_final, &state.final_result) {
+            let now = record.entries.iter().map(|entry| entry.id.as_str());
+            if (known && changed) || !now.eq(ids.iter().map(String::as_str)) {
+                lines.push(format!(
+                    "The final ensemble was selected again with keep {}: {} structures, {} before.",
+                    final_keep.toml_value(),
+                    record.entries.len(),
+                    ids.len()
+                ));
+            }
+        }
+    }
+    Ok(lines)
 }
 
 /// The final result exists exactly while the last step is complete.
@@ -1241,5 +1315,6 @@ fn final_energy(job: &Job, state: &JobState) -> Result<FinalRecord> {
             .collect(),
         dropped: selection.dropped,
         incomplete,
+        keep: Some(final_spec.keep.clone()),
     })
 }

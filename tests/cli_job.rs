@@ -98,6 +98,52 @@ fn quick_route_holds_a_broken_conformer_and_ranks_the_rest() {
         "{status}"
     );
     assert!(status.contains("Held structures:"), "{status}");
+
+    // A keep rule tried in the report takes effect at the next `go`, here a wider
+    // final window that keeps c004 too.
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        format!("{toml}\n[final]\nenergy = \"sample.E\"\nkeep = {{ preset = \"final\", energy_window = 4.0 }}\n"),
+    )
+    .unwrap();
+    let status = stdout(&sayukiclus(&job, &home, &["status"]));
+    assert!(
+        status.contains("[final] keep changed in job.toml; run `sayukiclus go` to select again"),
+        "{status}"
+    );
+    let reselected = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(
+        reselected.contains("The final ensemble was selected again with keep { preset = \"final\", energy_window = 4.0 }: 4 structures, 3 before."),
+        "{reselected}"
+    );
+    assert!(
+        reselected.contains("Final (E = sample.E, 298.15 K): 4 structures"),
+        "{reselected}"
+    );
+    let ensemble = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
+    assert!(ensemble.contains("id=c004"), "{ensemble}");
+    // The latest step is selected again too, and the final ensemble follows it.
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        toml.replace(
+            "options = \"-mquick\"",
+            "options = \"-mquick\"\nkeep = { preset = \"wide\", energy_window = 3.0 }",
+        ),
+    )
+    .unwrap();
+    let reselected = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(
+        reselected.contains("Step sample selected again with keep { preset = \"wide\", energy_window = 3.0 }: 3 kept, 4 before."),
+        "{reselected}"
+    );
+    assert!(
+        reselected.contains("The final ensemble was selected again with keep { preset = \"final\", energy_window = 4.0 }: 3 structures, 4 before."),
+        "{reselected}"
+    );
+    let again = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(again.contains("Every step of butane has run"), "{again}");
 }
 
 #[cfg(unix)]

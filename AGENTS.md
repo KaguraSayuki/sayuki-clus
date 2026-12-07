@@ -227,6 +227,12 @@ Paths below are relative to the crate that owns them: `core/` stands for
 - `core/gate.rs`: the suspicious checks on a converged structure (topology,
   imaginary frequencies at minima, `<S**2>`, stability) and `decide`, which turns
   a verdict and its findings into one of the four structure states.
+- `core/keep.rs`: `KeepRules` and `select`, the selection after a step through
+  isostat in CREGEN mode, shared by the job model and, through wasm, the pages,
+  so a rule tried in `report.html` keeps what the next `go` would. The state
+  records the rules each selection used (`kept_with`, `FinalRecord::keep`), and
+  `go` selects again where `job.toml`'s differ: the latest step while no later
+  step has started, and the final ensemble.
 - `core/solvent.rs`: the solvent table that maps one name onto each program's
   keyword, shared by the job model and the 0.4 menu.
 - `engine/job.rs` and `engine/job/`: the 1.0 job model. `spec.rs` reads
@@ -236,7 +242,7 @@ Paths below are relative to the crate that owns them: `core/` stands for
   molecule changes once a step has run; `site.rs` owns `site.toml`, its lookup order,
   and `site import`/`export`; `state.rs` owns `.sayuki/state.json`, structure IDs,
   and the job lock; `method.rs` resolves and fills method templates; `program.rs`
-  holds the four program adapters; `keep.rs` selects through isostat; `check.rs`
+  holds the four program adapters; `keep.rs` re-exports core's selection; `check.rs`
   holds the preflight checks. `results.rs` rebuilds `results/` from the state
   alone and decides nothing. `executor.rs` runs a step in batches recorded in
   the state before anything starts, wraps each batch up through the gate, and
