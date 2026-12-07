@@ -7,13 +7,16 @@
 //! Every action calls `sayuki_engine::job`; this module only parses and prints.
 //!
 //! The job directory is a positional argument and defaults to the current
-//! directory, as it will in 1.0.
+//! directory, as it will in 1.0. `retry`, `accept`, and `drop` take structure IDs
+//! as their positional arguments instead, so their job directory is `--dir`.
 
 use crate::cli::help::{print_job_help, print_site_help};
 use crate::cli::parse::{parse_i32, parse_value};
 use sayuki_core::{Result, SayukiError};
 use sayuki_engine::job::check::check_job;
-use sayuki_engine::job::executor::{go, status, GoOutcome};
+use sayuki_engine::job::executor::{go, GoOutcome};
+use sayuki_engine::job::report::status;
+use sayuki_engine::job::review::{accept, drop_structures, retry, RetryRequest};
 use sayuki_engine::job::site::{export_site, import_site, site_text, Site, SITE_FILE};
 use sayuki_engine::job::spec::Preset;
 use sayuki_engine::job::{create_job, Job, NewJob};
@@ -47,7 +50,7 @@ pub(crate) fn cmd_job(args: &[String]) -> Result<()> {
         "go" => {
             let job = Job::load(&job_dir(rest, "go")?)?;
             match go(&job)? {
-                GoOutcome::Ran { report, .. } => println!("{report}"),
+                GoOutcome::Ran { report } => println!("{report}"),
                 GoOutcome::Finished => println!(
                     "Every step of {} has run; see `sayukiclus job status`.",
                     job.name
@@ -60,8 +63,37 @@ pub(crate) fn cmd_job(args: &[String]) -> Result<()> {
             println!("{}", status(&job)?);
             Ok(())
         }
+        "retry" => {
+            let args = Decision::parse(rest, "retry")?;
+            let request = RetryRequest {
+                ids: args.ids,
+                all_unconverged: args.all_unconverged,
+                all_failed: args.all_failed,
+                from_input: args.from_input,
+            };
+            println!("{}", retry(&Job::load(&args.dir)?, &request)?);
+            Ok(())
+        }
+        "accept" => {
+            let args = Decision::parse(rest, "accept")?;
+            let reason = args.reason.ok_or_else(|| {
+                SayukiError::new(
+                    "accept needs a reason, which is kept with the structure: sayukiclus job accept c017 --reason \"...\"",
+                )
+            })?;
+            println!("{}", accept(&Job::load(&args.dir)?, &args.ids, &reason)?);
+            Ok(())
+        }
+        "drop" => {
+            let args = Decision::parse(rest, "drop")?;
+            println!(
+                "{}",
+                drop_structures(&Job::load(&args.dir)?, &args.ids, args.reason.as_deref())?
+            );
+            Ok(())
+        }
         other => Err(SayukiError::new(format!(
-            "unknown job action: {other}; use new, check, go, or status"
+            "unknown job action: {other}; use new, check, go, status, retry, accept, or drop"
         ))),
     }
 }
@@ -88,6 +120,53 @@ fn job_dir(args: &[String], action: &str) -> Result<PathBuf> {
         }
     }
     Ok(dir.unwrap_or_else(|| PathBuf::from(".")))
+}
+
+/// The arguments of `retry`, `accept`, and `drop`. Each action accepts only its
+/// own options: `--reason` for accept and drop, the `--all-*` and `--from-input`
+/// switches for retry.
+#[derive(Default)]
+struct Decision {
+    ids: Vec<String>,
+    dir: PathBuf,
+    reason: Option<String>,
+    all_unconverged: bool,
+    all_failed: bool,
+    from_input: bool,
+}
+
+impl Decision {
+    fn parse(args: &[String], action: &str) -> Result<Self> {
+        let mut parsed = Self {
+            dir: PathBuf::from("."),
+            ..Self::default()
+        };
+        let retry = action == "retry";
+        let mut index = 0usize;
+        while index < args.len() {
+            match args[index].as_str() {
+                "-h" | "--help" => {
+                    print_job_help();
+                    std::process::exit(0);
+                }
+                "--dir" => parsed.dir = PathBuf::from(parse_value(args, &mut index, "--dir")?),
+                "--reason" if !retry => {
+                    parsed.reason = Some(parse_value(args, &mut index, "--reason")?)
+                }
+                "--all-unconverged" if retry => parsed.all_unconverged = true,
+                "--all-failed" if retry => parsed.all_failed = true,
+                "--from-input" if retry => parsed.from_input = true,
+                other if other.starts_with('-') => {
+                    return Err(SayukiError::new(format!(
+                        "unknown job {action} option: {other}"
+                    )))
+                }
+                other => parsed.ids.push(other.to_string()),
+            }
+            index += 1;
+        }
+        Ok(parsed)
+    }
 }
 
 fn job_new(args: &[String]) -> Result<()> {

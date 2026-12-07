@@ -153,7 +153,8 @@ id=$(basename "$PWD")
 
 // Gaussian 16 for the standard route's `Opt Freq` step: c001 and c004 converge,
 // c002 converges to a saddle point with one imaginary frequency, and c003 runs out
-// of optimization cycles, with the lines Gaussian prints for each.
+// of optimization cycles, with the lines Gaussian prints for each. A retry of c003
+// converges: its first attempt's directory, `c003.attempt1`, is then beside it.
 fn fake_gaussian_optfreq(dir: &Path) -> PathBuf {
     let path = dir.join("fake-g16");
     let script = format!(
@@ -168,7 +169,7 @@ esac
 echo " Berny optimization."
 orientation "$coords"
 echo " SCF Done:  E(RPBE1PBE) =  $e     A.U. after   10 cycles"
-if [ "$id" = c003 ]; then
+if [ "$id" = c003 ] && [ ! -d ../c003.attempt1 ]; then
   echo " Optimization stopped."
   echo "    -- Number of steps exceeded,  NStep=   3"
   echo " Error termination via Lnk1e in /opt/g16/l103.exe at Mon Jan  5 10:00:00 2026."
@@ -244,6 +245,37 @@ fn stdout(output: &Output) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+// A command that must refuse; returns what it said on stderr.
+fn refused(output: &Output) -> String {
+    assert!(
+        !output.status.success(),
+        "stdout:\n{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+// A standard-route butane job with fake CREST, Gaussian, and ORCA. `edit` changes
+// the job.toml that `job new` wrote. Returns the home and the job directory.
+#[cfg(unix)]
+fn standard_job(name: &str, edit: impl FnOnce(String) -> String) -> (PathBuf, PathBuf) {
+    let dir = temp_dir(name);
+    let home = dir.join("home");
+    let crest = fake_crest(&dir);
+    let gaussian = fake_gaussian_optfreq(&dir);
+    let orca = fake_orca(&dir);
+    write_site(
+        &home,
+        &[("crest", &crest), ("gaussian", &gaussian), ("orca", &orca)],
+    );
+    fs::write(dir.join("butane.xyz"), xyz(&butane(), "butane")).unwrap();
+    stdout(&sayukiclus(&dir, &home, &["job", "new", "butane.xyz"]));
+    let job = dir.join("butane");
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(job.join("job.toml"), edit(toml)).unwrap();
+    (home, job)
 }
 
 fn state(job: &Path) -> serde_json::Value {
@@ -460,7 +492,19 @@ exec '{real}'
     assert!(!killed.status.success());
     assert!(job.join(".sayuki/dft/c002/exit_code").exists());
     assert!(!job.join(".sayuki/dft/c003/exit_code").exists());
-    assert_eq!(state(&job)["steps"].as_array().unwrap().len(), 1);
+    // The batch was saved before its first calculation, so the next go finds it.
+    let batch = &state(&job)["steps"][1]["running"]["ids"];
+    assert_eq!(batch.as_array().unwrap().len(), 4, "{batch}");
+    let stopped = stdout(&sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        stopped.contains("stopped  dft (gaussian optfreq): 2 of 4 calculations finished"),
+        "{stopped}"
+    );
+    assert!(
+        stopped
+            .contains("Next: run `sayukiclus job go` to finish step dft, which was interrupted."),
+        "{stopped}"
+    );
 
     let resumed = stdout(&sayukiclus(&job, &home, &["job", "go"]));
     assert!(
@@ -471,6 +515,187 @@ exec '{real}'
         fs::read_to_string(dir.join("gaussian-runs")).unwrap(),
         "c001\nc002\nc003\nc003\nc004\n"
     );
+}
+
+// A person settles the held structures of the dft step. The unconverged c003 cannot
+// be accepted; a retry runs it again from its last geometry and it converges. The
+// saddle point c002 is dropped. Converged structures have nothing to retry, and
+// once the sp step has started, the dft step can no longer change.
+#[cfg(unix)]
+#[test]
+fn held_structures_are_retried_or_dropped_and_the_gate_still_rules() {
+    let (home, job) = standard_job("job-review", |toml| toml);
+    stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    stdout(&sayukiclus(&job, &home, &["job", "go"]));
+
+    let unconverged = refused(&sayukiclus(
+        &job,
+        &home,
+        &["job", "accept", "c003", "--reason", "close enough"],
+    ));
+    assert!(
+        unconverged.contains("c003 is unconverged in step dft")
+            && unconverged.contains("Retry it (`sayukiclus job retry c003`) or drop it."),
+        "{unconverged}"
+    );
+    let converged = refused(&sayukiclus(&job, &home, &["job", "retry", "c001"]));
+    assert!(
+        converged.contains("c001 converged in step dft; there is nothing to retry"),
+        "{converged}"
+    );
+    let earlier = refused(&sayukiclus(&job, &home, &["job", "drop", "c005"]));
+    assert!(
+        earlier.contains("c005 is in step sample, but only the latest step, dft, can change"),
+        "{earlier}"
+    );
+    let no_reason = refused(&sayukiclus(&job, &home, &["job", "accept", "c002"]));
+    assert!(no_reason.contains("accept needs a reason"), "{no_reason}");
+
+    let retried = stdout(&sayukiclus(
+        &job,
+        &home,
+        &["job", "retry", "--all-unconverged"],
+    ));
+    assert!(
+        retried.contains("Retrying c003 in step dft from the last geometry."),
+        "{retried}"
+    );
+    assert!(
+        retried.contains("3 converged, 1 suspicious; kept 3"),
+        "{retried}"
+    );
+    assert!(retried.contains("for step sp (3 structures)"), "{retried}");
+    let first_attempt = fs::read_to_string(job.join(".sayuki/dft/c003.attempt1/run.log")).unwrap();
+    assert!(first_attempt.contains("NStep"), "{first_attempt}");
+    let dft = &state(&job)["steps"][1]["units"];
+    assert_eq!(dft["c003"]["attempts"], 2);
+    assert_eq!(dft["c003"]["state"], "converged");
+
+    let dropped = stdout(&sayukiclus(
+        &job,
+        &home,
+        &["job", "drop", "c002", "--reason", "saddle point"],
+    ));
+    assert!(
+        dropped.contains("Dropped c002 in step dft: saddle point"),
+        "{dropped}"
+    );
+    assert!(
+        dropped.contains("3 converged, 1 suspicious, 1 dropped; kept 3"),
+        "{dropped}"
+    );
+    assert!(!dropped.contains("Held, not passed"), "{dropped}");
+    let status = stdout(&sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        status.contains("Decided by hand:\n  dft c002 dropped: saddle point"),
+        "{status}"
+    );
+
+    let sp = stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        sp.contains("Final (G = sp.E + dft.Gcorr, 298.15 K): 3 structures"),
+        "{sp}"
+    );
+    let late = refused(&sayukiclus(
+        &job,
+        &home,
+        &["job", "accept", "c002", "--reason", "after all"],
+    ));
+    assert!(
+        late.contains("c002 is in step dft, but only the latest step, sp, can change"),
+        "{late}"
+    );
+}
+
+// `pilot = 2` on the dft step runs the two lowest conformers and stops, whatever
+// the advance mode; the next go runs the other two.
+#[cfg(unix)]
+#[test]
+fn a_pilot_runs_the_lowest_structures_first_and_stops() {
+    let (home, job) = standard_job("job-pilot", |toml| {
+        toml + "\n[[step]]\nname = \"dft\"\npilot = 2\n"
+    });
+    stdout(&sayukiclus(&job, &home, &["job", "go"]));
+
+    let pilot = stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        pilot.contains("1 converged, 1 suspicious; kept 1"),
+        "{pilot}"
+    );
+    assert!(
+        pilot.contains("Pilot: 2 of the 4 structures of step dft ran. Check them, then run `sayukiclus job go` for the other 2."),
+        "{pilot}"
+    );
+    assert!(job.join(".sayuki/dft/c002").exists());
+    assert!(!job.join(".sayuki/dft/c003").exists());
+    let status = stdout(&sayukiclus(&job, &home, &["job", "status"]));
+    assert!(
+        status.contains(
+            "pilot    dft (gaussian optfreq): 1 converged, 1 suspicious; kept 1; 2 waiting"
+        ),
+        "{status}"
+    );
+    assert!(status.contains("later    sp (orca sp)"), "{status}");
+    let waiting = refused(&sayukiclus(&job, &home, &["job", "retry", "c003"]));
+    assert!(
+        waiting.contains("c003 has not run in step dft yet"),
+        "{waiting}"
+    );
+
+    let rest = stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        rest.contains("2 converged, 1 unconverged, 1 suspicious; kept 2"),
+        "{rest}"
+    );
+    assert!(rest.contains("for step sp (2 structures)"), "{rest}");
+}
+
+// With advance = "auto", one go runs on until a step holds more than max_held of
+// its structures. The sampling step holds 1 of 5 (the broken conformer), which the
+// default 0.1 does not allow; at 0.3 the route goes on, retries the unconverged
+// c003 once by itself, passes 1 of 4 held in dft, and finishes.
+#[cfg(unix)]
+#[test]
+fn automatic_advance_goes_on_only_while_few_structures_are_held() {
+    let (home, job) = standard_job("job-auto", |toml| {
+        toml.replacen("advance = \"review\"", "advance = \"auto\"", 1)
+    });
+    let first = stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        first.contains("Automatic advance stopped: step sample holds 1 of its 5 structures, more than max_held 0.10 allows."),
+        "{first}"
+    );
+    assert!(!job.join(".sayuki/dft").exists());
+
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        toml.replacen(
+            "advance = \"auto\"",
+            "advance = \"auto\"\nmax_held = 0.3",
+            1,
+        ),
+    )
+    .unwrap();
+    let rest = stdout(&sayukiclus(&job, &home, &["job", "go"]));
+    assert!(
+        rest.contains("Retrying 1 unconverged structure once from its last geometry: c003"),
+        "{rest}"
+    );
+    assert!(
+        rest.contains("Advancing automatically to step sp (3 structures)."),
+        "{rest}"
+    );
+    assert!(
+        rest.contains("Final (G = sp.E + dft.Gcorr, 298.15 K): 3 structures"),
+        "{rest}"
+    );
+    assert!(rest.contains("The route is finished."), "{rest}");
+    let dft = &state(&job)["steps"][1]["units"];
+    assert_eq!(dft["c003"]["attempts"], 2);
+    assert_eq!(dft["c002"]["state"], "suspicious");
+    let ensemble = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
+    assert!(!ensemble.contains("c002"), "{ensemble}");
 }
 
 // A custom route on a transition-metal core: the optimization converges with the
@@ -527,6 +752,43 @@ echo " Normal termination of Gaussian 16 at Mon Jan  5 10:00:00 2026."
         "{ran}"
     );
     assert!(!job.join("results/ensemble.xyz").exists());
+
+    // A person who knows the apical ammine leaves in this intermediate accepts it,
+    // which finishes the route; a drop takes the ensemble away again, and a second
+    // accept undoes the drop.
+    let accepted = stdout(&sayukiclus(
+        &job,
+        &home,
+        &[
+            "job",
+            "accept",
+            "input",
+            "--reason",
+            "the apical ammine leaves here",
+        ],
+    ));
+    assert!(
+        accepted.contains("Accepted input in step opt: the apical ammine leaves here"),
+        "{accepted}"
+    );
+    assert!(
+        accepted.contains("1 suspicious, 1 accepted; kept 1"),
+        "{accepted}"
+    );
+    assert!(
+        accepted.contains("Final (E = opt.E, 298.15 K): 1 structures"),
+        "{accepted}"
+    );
+    assert!(job.join("results/ensemble.xyz").exists());
+    stdout(&sayukiclus(&job, &home, &["job", "drop", "input"]));
+    assert!(!job.join("results/ensemble.xyz").exists());
+    stdout(&sayukiclus(
+        &job,
+        &home,
+        &["job", "accept", "input", "--reason", "dropped by mistake"],
+    ));
+    assert!(job.join("results/ensemble.xyz").exists());
+
     let input = fs::read_to_string(job.join(".sayuki/opt/input/input.gjf")).unwrap();
     // Link 0 lines of the uploaded file are dropped: cores and memory are the site's.
     assert!(

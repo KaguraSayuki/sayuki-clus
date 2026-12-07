@@ -72,7 +72,9 @@ pub enum Preset {
 }
 
 /// Review is the default for every preset (decision D11): a step's wrap-up never
-/// starts the next step. `auto` arrives in M3 and is refused until then.
+/// starts the next step. `auto` must be written in `job.toml`; it advances only
+/// when few enough structures are held (`max_held`), retries unconverged ones once
+/// from their last geometry, and still never passes a held structure on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Advance {
@@ -88,6 +90,10 @@ pub struct RouteSection {
     pub preset: Preset,
     #[serde(default)]
     pub advance: Advance,
+    /// With `advance = "auto"`, the largest share of a step's structures that may
+    /// be held for the route to go on by itself [default: 0.1].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_held: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -103,7 +109,8 @@ pub struct StepSection {
     pub method: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep: Option<KeepSection>,
-    /// Pilot runs arrive in M3 and are refused until then.
+    /// Run only the N lowest-energy inputs first and stop for review, whatever the
+    /// advance mode; the next `go` runs the rest (section 7.4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pilot: Option<u32>,
     /// Cores and memory for each calculation of this step, over `[resources]` and
@@ -112,6 +119,9 @@ pub struct StepSection {
     pub cores: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_gb: Option<u32>,
+    /// Scheduler time limit for each calculation, such as `24:00:00`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub walltime: Option<String>,
 }
 
 /// `keep = "standard"`, or a table that starts from a preset and overrides numbers:
@@ -214,6 +224,9 @@ pub struct ResourcesSection {
     /// Calculations run at once by the local executor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parallel: Option<u32>,
+    /// Scheduler time limit for each calculation, over the site's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub walltime: Option<String>,
 }
 
 /// How a step's method is chosen, from its `method` field.
@@ -470,6 +483,9 @@ pub struct Step {
     pub keep: KeepRules,
     pub cores: Option<u32>,
     pub memory_gb: Option<u32>,
+    pub walltime: Option<String>,
+    /// Inputs run before the first stop, lowest energy first.
+    pub pilot: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -499,12 +515,14 @@ pub struct JobSpec {
     pub solvent: Option<&'static Solvent>,
     pub preset: Preset,
     pub advance: Advance,
+    pub max_held: f64,
     pub steps: Vec<Step>,
     pub final_energy: FinalEnergy,
     pub checks: CheckSettings,
     pub thermo: ThermoSettings,
     pub cores: Option<u32>,
     pub memory_gb: Option<u32>,
+    pub walltime: Option<String>,
     pub parallel: u32,
 }
 
@@ -563,6 +581,32 @@ fn merge_step(base: &mut StepSection, over: &StepSection) {
     if over.memory_gb.is_some() {
         base.memory_gb = over.memory_gb;
     }
+    if over.walltime.is_some() {
+        base.walltime.clone_from(&over.walltime);
+    }
+}
+
+pub const DEFAULT_MAX_HELD: f64 = 0.1;
+
+// Slurm and PBS both read `[D-]HH:MM:SS`; Slurm also takes minutes alone. The check
+// keeps a typo from reaching `sbatch`, which would refuse the whole step.
+fn check_walltime(raw: &str, context: &str) -> Result<()> {
+    let (days, clock) = match raw.trim().split_once('-') {
+        Some((days, clock)) => (Some(days), clock),
+        None => (None, raw.trim()),
+    };
+    let fields = clock.split(':').collect::<Vec<_>>();
+    let digits = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
+    if days.is_none_or(digits)
+        && (1..=3).contains(&fields.len())
+        && fields.iter().all(|field| digits(field))
+    {
+        Ok(())
+    } else {
+        Err(SayukiError::new(format!(
+            "{context}: walltime {raw:?} is not HH:MM:SS or D-HH:MM:SS"
+        )))
+    }
 }
 
 // Step names appear in the final energy (`sp.E + dft.Gcorr`), in directory names,
@@ -614,9 +658,10 @@ impl JobFile {
                 .map_err(|error| SayukiError::new(format!("job.toml: [molecule] {error}")))?,
             None => None,
         };
-        if self.route.advance == Advance::Auto {
+        let max_held = self.route.max_held.unwrap_or(DEFAULT_MAX_HELD);
+        if !(0.0..=1.0).contains(&max_held) {
             return Err(SayukiError::new(
-                "job.toml: advance = \"auto\" is not available in this version; remove it to review each step",
+                "job.toml: [route] max_held is a share of the structures, from 0 to 1",
             ));
         }
 
@@ -709,10 +754,22 @@ impl JobFile {
                 }
                 _ => {}
             }
-            if section.pilot.is_some() {
-                return Err(SayukiError::new(format!(
-                    "{context}: pilot runs are not available in this version; remove pilot"
-                )));
+            let pilot = match section.pilot {
+                Some(0) => {
+                    return Err(SayukiError::new(format!(
+                        "{context}: pilot is the number of structures to run first, at least 1"
+                    )))
+                }
+                Some(_) if task == Task::Sample => {
+                    return Err(SayukiError::new(format!(
+                        "{context}: a sampling step runs one structure, so it has no pilot"
+                    )))
+                }
+                Some(count) => Some(count as usize),
+                None => None,
+            };
+            if let Some(walltime) = &section.walltime {
+                check_walltime(walltime, &context)?;
             }
             let method = MethodChoice::parse(section.method.as_deref());
             if matches!(program, Program::Crest | Program::Xtb)
@@ -735,6 +792,8 @@ impl JobFile {
                 keep,
                 cores: section.cores,
                 memory_gb: section.memory_gb,
+                walltime: section.walltime.clone(),
+                pilot,
             });
         }
 
@@ -781,6 +840,7 @@ impl JobFile {
             solvent,
             preset: self.route.preset,
             advance: self.route.advance,
+            max_held,
             steps,
             final_energy: FinalEnergy {
                 terms,
@@ -794,6 +854,17 @@ impl JobFile {
                 .resources
                 .as_ref()
                 .and_then(|section| section.memory_gb),
+            walltime: match self
+                .resources
+                .as_ref()
+                .and_then(|section| section.walltime.clone())
+            {
+                Some(walltime) => {
+                    check_walltime(&walltime, "job.toml: [resources]")?;
+                    Some(walltime)
+                }
+                None => None,
+            },
             parallel: self
                 .resources
                 .as_ref()
@@ -999,8 +1070,10 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("preset standard has no step opt; its steps are sample, dft, sp"));
-        let auto = job(&format!("{MINIMAL}[route]\nadvance = \"auto\"\n"));
-        assert!(auto.unwrap_err().to_string().contains("not available"));
+        let auto = job(&format!(
+            "{MINIMAL}[route]\nadvance = \"auto\"\nmax_held = 2.0\n"
+        ));
+        assert!(auto.unwrap_err().to_string().contains("max_held"));
         let schema = job("schema = 2\n[molecule]\nstructure = \"m.xyz\"\n");
         assert!(schema.unwrap_err().to_string().contains("schema 2"));
         let solvent = job(&format!("{MINIMAL}solvent = \"ethanol\"\n"));

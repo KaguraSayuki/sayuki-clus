@@ -15,9 +15,19 @@
 //! `c017`, which is what lets the final energy add `sp.E` and `dft.Gcorr` of the
 //! same structure. The parent of a conformer is the structure it was sampled from.
 //!
+//! Batches. A step runs its structures in one or more batches: all of them, or a
+//! pilot and then the rest, plus any retries a person or automatic advance asks
+//! for. A batch is recorded in `running` before its first calculation starts and
+//! cleared by the wrap-up that reads it back, so an interrupted `go`, a scheduler
+//! job, and a later `status` all find the same unfinished batch. Only the latest
+//! step can change: once the next step has started from its kept structures, a
+//! person's `retry`, `accept`, or `drop` on an earlier step would leave the later
+//! steps computed from a different selection.
+//!
 //! The file is internal and carries a version; it is not part of the 1.x contract
 //! (section 11), so its layout may change with a migration.
 
+use super::site::SchedulerKind;
 use crate::safe_write::atomic_write;
 use sayuki_core::evidence::StructureState;
 use sayuki_core::xyz::Atom;
@@ -56,9 +66,18 @@ pub struct StructureRecord {
     pub atoms: Vec<Atom>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct StepRecord {
     pub name: String,
+    /// The structures the step was given, lowest energy first.
+    #[serde(default)]
+    pub inputs: Vec<String>,
+    /// Inputs a pilot held back until a person runs the rest with `go`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<String>,
+    /// The batch launched and not yet wrapped up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running: Option<Batch>,
     /// One record per structure that ran in the step. A sampling step has one,
     /// for the structure it sampled from.
     pub units: BTreeMap<String, UnitRecord>,
@@ -71,6 +90,37 @@ pub struct StepRecord {
     /// IDs that passed the gate but were removed by the selection, with the reason.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dropped: BTreeMap<String, String>,
+}
+
+/// Calculations launched together, and how they were started.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Batch {
+    /// The calculations, by structure ID (for a sampling step, the structure
+    /// sampled from).
+    pub ids: Vec<String>,
+    /// A retry of structures the step already ran: each starts from its last
+    /// geometry unless `from_input`, and its earlier attempt is kept beside it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retry: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_input: bool,
+    /// Set when the batch went to a scheduler; `None` runs on this machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submitted: Option<Submission>,
+}
+
+/// The scheduler jobs of a batch.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Submission {
+    pub scheduler: SchedulerKind,
+    /// The array job that runs the calculations.
+    pub array_job: String,
+    /// The job that wraps the batch up after the array ends; `None` when the
+    /// scheduler refused the dependency, so `status` or `go` wraps up instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrapup_job: Option<String>,
+    /// Where the job scripts and their output are, relative to the job directory.
+    pub dir: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,6 +142,42 @@ pub struct UnitRecord {
     /// geometry, kept only as a restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub atoms: Option<Vec<Atom>>,
+    /// How many times the step has run this structure.
+    #[serde(default = "first_attempt")]
+    pub attempts: u32,
+    /// A person accepted this suspicious structure, with their reason; it is
+    /// offered to the selection like a converged one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted: Option<String>,
+    /// A person dropped this structure, with their reason; it is never offered to
+    /// the selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped: Option<String>,
+}
+
+fn first_attempt() -> u32 {
+    1
+}
+
+impl UnitRecord {
+    /// Whether the selection may consider this structure.
+    pub fn passes(&self) -> bool {
+        self.dropped.is_none()
+            && (self.state == StructureState::Converged
+                || (self.state == StructureState::Suspicious && self.accepted.is_some()))
+    }
+
+    /// Held by the gate and not yet settled by a person.
+    pub fn is_held(&self) -> bool {
+        self.dropped.is_none() && self.state != StructureState::Converged && self.accepted.is_none()
+    }
+}
+
+impl StepRecord {
+    /// Every input has run and nothing is running.
+    pub fn is_complete(&self) -> bool {
+        self.running.is_none() && self.waiting.is_empty()
+    }
 }
 
 /// Thermochemistry of one structure from its frequency step, in Hartree.
@@ -175,8 +261,8 @@ impl JobState {
         self.steps.iter().find(|step| step.name == name)
     }
 
-    /// The structures a step after `done_steps` starts from: the kept results of
-    /// the last finished step, or every starting structure.
+    /// The structures the step after the recorded ones starts from: the kept
+    /// results of the last step, or every starting structure.
     pub fn next_inputs(&self) -> Vec<String> {
         match self.steps.last() {
             Some(step) => step.kept.clone(),
@@ -192,7 +278,13 @@ impl JobState {
     /// The latest geometry of a structure: its result in the last step that
     /// produced one, else the geometry it started with.
     pub fn latest_atoms(&self, id: &str) -> Option<&[Atom]> {
-        self.steps
+        self.atoms_before(self.steps.len(), id)
+    }
+
+    /// The geometry a structure had when step `index` started: its result in the
+    /// last earlier step that produced one, else the geometry it started with.
+    pub fn atoms_before(&self, index: usize, id: &str) -> Option<&[Atom]> {
+        self.steps[..index.min(self.steps.len())]
             .iter()
             .rev()
             .find_map(|step| step.results.get(id).and_then(|unit| unit.atoms.as_deref()))
@@ -202,6 +294,18 @@ impl JobState {
                     .map(|record| record.atoms.as_slice())
             })
     }
+}
+
+/// Whether another process holds the job's lock now. `status` uses it to tell a
+/// `go` that is running from one that was interrupted; it never creates files.
+pub fn lock_is_held(job_dir: &Path) -> bool {
+    let Ok(file) = OpenOptions::new()
+        .write(true)
+        .open(job_dir.join(STATE_DIR).join(LOCK_FILE))
+    else {
+        return false;
+    };
+    matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock))
 }
 
 /// The job's lock, held while a command changes the job. Dropping it releases it.
