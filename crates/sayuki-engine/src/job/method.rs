@@ -468,7 +468,12 @@ pub fn render(program: Program, template: &str, fill: &Fill<'_>) -> Result<Strin
     // itself, and Gaussian's %Mem sizes only its work arrays. Each gets three
     // quarters.
     let program_mb = u64::from(fill.memory_gb) * 1024 * 3 / 4;
-    let maxcore = (program_mb / u64::from(fill.cores.max(1))).max(500);
+    let maxcore = program_mb / u64::from(fill.cores.max(1));
+    if program == Program::Orca && maxcore == 0 {
+        return Err(SayukiError::new(
+            "ORCA needs at least 1 MB per rank for %maxcore; increase memory or reduce cores",
+        ));
+    }
     let mut text = template.to_string();
     let lower = text.to_ascii_lowercase();
     match program {
@@ -600,6 +605,19 @@ mod tests {
         check_job_keywords(Program::Orca, Task::Sp, &orca).unwrap();
         let input = render(Program::Orca, &orca, &fill(&atoms)).unwrap();
         assert!(input.contains("! wB97M-V def2-TZVPP TightSCF\n%pal nprocs 8 end\n%maxcore 1536\n%cpcm\n  smd true\n  SMDsolvent \"CH2Cl2\"\nend\n* xyz 0 1\nO "));
+    }
+
+    #[test]
+    fn orca_shares_the_memory_budget_across_all_ranks() {
+        let atoms = atoms();
+        let resources = Fill {
+            cores: 24,
+            memory_gb: 4,
+            ..fill(&atoms)
+        };
+        let template = keywords_template(Program::Orca, Task::Sp, "HF-3c", None);
+        let input = render(Program::Orca, &template, &resources).unwrap();
+        assert!(input.contains("%pal nprocs 24 end\n%maxcore 128\n"));
     }
 
     #[test]
