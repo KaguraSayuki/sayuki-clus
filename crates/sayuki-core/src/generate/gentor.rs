@@ -727,6 +727,66 @@ pub fn detect_rotatable_torsions_with_mode(
     detect_rotatable_torsions_from_bonds(frame, &bonds, rotor_mode)
 }
 
+/// Every heavy-atom bond the automatic rotor search inspects, with its decision
+/// under `rotor_mode`: the bonds a page offers to click, the accepted ones as
+/// suggestions. Same labels as the gentor report's `auto_rotor_decisions`.
+pub fn rotor_decisions(
+    frame: &Frame,
+    rotor_mode: RotorMode,
+) -> Result<Vec<GentorAutoRotorDecision>> {
+    let bonds = infer_bonds(frame);
+    auto_rotor_decisions_from_bonds(frame, &bonds, rotor_mode, None)
+}
+
+/// The torsion that turns about the bond between 0-based atoms `left` and `right`,
+/// as a person picked it by clicking the bond rather than typing four atom
+/// numbers. The end atoms are chosen as the automatic search chooses them,
+/// heavy neighbours first. Any bond may be picked, including one the chemical
+/// filters would not suggest, except a bond the generator cannot turn: one that
+/// is not a bond in its graph, one in a ring, and one with nothing beyond it.
+pub fn torsion_for_bond(frame: &Frame, left: usize, right: usize) -> Result<Torsion> {
+    // Lower atom first, as the automatic search orders a bond, so a bond gives
+    // the same torsion whichever end was clicked first.
+    let (left, right) = (left.min(right), left.max(right));
+    let count = frame.atoms.len();
+    if left >= count || right >= count || left == right {
+        return Err(SayukiError::new(format!(
+            "atoms {} and {} are not two atoms of this {count}-atom structure",
+            left + 1,
+            right + 1
+        )));
+    }
+    let label = format!(
+        "{}{}-{}{}",
+        frame.atoms[left].symbol.trim(),
+        left + 1,
+        frame.atoms[right].symbol.trim(),
+        right + 1
+    );
+    let bonds = infer_bonds(frame);
+    if !bonds[left].contains(&right) {
+        return Err(SayukiError::new(format!(
+            "{label} is not a bond the generator sees in this geometry"
+        )));
+    }
+    if connected_without_edge(&bonds, left, right, (left, right)) {
+        return Err(SayukiError::new(format!(
+            "{label} is in a ring, so turning it would break the ring"
+        )));
+    }
+    let (Some(a), Some(d)) = (
+        preferred_torsion_endpoint(frame, &bonds, left, right),
+        preferred_torsion_endpoint(frame, &bonds, right, left),
+    ) else {
+        return Err(SayukiError::new(format!(
+            "{label} has nothing beyond one of its atoms, so turning it changes nothing"
+        )));
+    };
+    Ok(Torsion {
+        atoms: [a, left, right, d],
+    })
+}
+
 fn detect_rotatable_torsions_from_bonds(
     frame: &Frame,
     bonds: &[HashSet<usize>],

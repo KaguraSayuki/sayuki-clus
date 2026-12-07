@@ -14,11 +14,20 @@ trap 'rm -rf "$tmp"' EXIT
 "$bin" --version
 "$bin" --help >/dev/null
 
-# Released binaries carry the pages' wasm module (scripts/build-wasm.sh); the
-# release workflow sets SAYUKICLUS_REQUIRE_WASM=1 so one built without it fails.
+# Released binaries carry the pages' two wasm modules (scripts/build-wasm.sh);
+# the release workflow sets SAYUKICLUS_REQUIRE_WASM=1 so one built without them
+# fails, and checks that the binary writes the workbench page it publishes.
 if [ "${SAYUKICLUS_REQUIRE_WASM:-0}" = 1 ]; then
-  "$bin" dev build-info | grep -q '^wasm module: [0-9]' || {
-    echo "this build has no wasm module" >&2
+  "$bin" dev build-info >"$tmp/build-info.txt"
+  for module in report workbench; do
+    grep -q "^$module module: [0-9]" "$tmp/build-info.txt" || {
+      echo "this build has no $module module" >&2
+      exit 1
+    }
+  done
+  "$bin" dev workbench -o "$tmp/workbench.html" >/dev/null
+  grep -q 'sayukiWasm' "$tmp/workbench.html" || {
+    echo "workbench.html has no module loader" >&2
     exit 1
   }
 fi

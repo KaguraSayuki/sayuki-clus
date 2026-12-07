@@ -20,7 +20,13 @@
 //!   as the page stores them, integers in units of `1/scale` Å, so the page sends
 //!   what it has; the result is what `go` keeps with that line, up to that
 //!   rounding, which only matters within 0.001 Å of an RMSD threshold.
+//! - `read`, `frames`, `rotors`, `torsions`, `assemble`, `dedup`: the workbench's
+//!   calls (`crate::workbench`). Each takes a file's name and text as the page
+//!   holds them, so it reads the file exactly as the command line would. Only
+//!   `call` answers them; `report_call`, which the report's smaller module is
+//!   built over, does not.
 
+use crate::workbench;
 use sayuki_core::keep::{relative_kcal, select, Candidate, KeepTable};
 use sayuki_core::xyz::Atom;
 use sayuki_core::{Result, SayukiError};
@@ -28,18 +34,52 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-/// Runs one call and answers in JSON. A malformed request is an error answer,
-/// never a panic: a panic in wasm traps, and the page would lose its module.
+/// Runs one of the workbench's calls, or the report's, and answers in JSON. A
+/// malformed request is an error answer, never a panic: a panic in wasm traps, and
+/// the page would lose its module.
 pub fn call(op: &str, input: &str) -> String {
-    let result = match op {
+    answer(op, report_op(op, input).or_else(|| workbench_op(op, input)))
+}
+
+/// Runs one of `report.html`'s calls, `version` and `select`, and answers every
+/// other name as unknown. The report's module is built over this function alone
+/// (`crates/sayuki-wasm` without its `workbench` feature), so it carries no file
+/// readers and none of the regular expressions behind them, and every
+/// `report.html` stays a fifth of the workbench's size.
+pub fn report_call(op: &str, input: &str) -> String {
+    answer(op, report_op(op, input))
+}
+
+fn report_op(op: &str, input: &str) -> Option<Result<Value>> {
+    Some(match op {
         "version" => Ok(json!(env!("CARGO_PKG_VERSION"))),
         "select" => parse(input).and_then(|request| select_call(&request)),
-        other => Err(SayukiError::new(format!("unknown call {other}"))),
-    };
+        _ => return None,
+    })
+}
+
+fn workbench_op(op: &str, input: &str) -> Option<Result<Value>> {
+    Some(match op {
+        "read" => parse(input).and_then(|request| value(workbench::read(&request)?)),
+        "frames" => parse(input).and_then(|request| value(workbench::frames_text(&request)?)),
+        "rotors" => parse(input).and_then(|request| value(workbench::rotors(&request)?)),
+        "torsions" => parse(input).and_then(|request| value(workbench::torsions(&request)?)),
+        "assemble" => parse(input).and_then(|request| value(workbench::assemble(&request)?)),
+        "dedup" => parse(input).and_then(|request| value(workbench::dedup(&request)?)),
+        _ => return None,
+    })
+}
+
+fn answer(op: &str, result: Option<Result<Value>>) -> String {
     match result {
-        Ok(value) => json!({ "ok": value }).to_string(),
-        Err(error) => json!({ "error": error.to_string() }).to_string(),
+        Some(Ok(value)) => json!({ "ok": value }).to_string(),
+        Some(Err(error)) => json!({ "error": error.to_string() }).to_string(),
+        None => json!({ "error": format!("unknown call {op}") }).to_string(),
     }
+}
+
+fn value<T: Serialize>(answer: T) -> Result<Value> {
+    serde_json::to_value(answer).map_err(|error| SayukiError::new(error.to_string()))
 }
 
 fn parse<T: for<'de> Deserialize<'de>>(input: &str) -> Result<T> {
@@ -226,5 +266,26 @@ mod tests {
         assert_eq!(value["error"], "c003 has 3 coordinates for 3 atoms");
         assert_eq!(answer("nothing", "")["error"], "unknown call nothing");
         assert_eq!(answer("version", "")["ok"], env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn the_report_answers_only_its_own_calls() {
+        let report = |op: &str, input: &str| -> Value {
+            serde_json::from_str(&report_call(op, input)).unwrap()
+        };
+        assert_eq!(report("version", "")["ok"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(
+            report("select", &request(r#"{"preset":"final"}"#))["ok"]["kept"][0]["id"],
+            "c001"
+        );
+        let read = r#"{"name":"w.xyz","text":"1\n\nO 0 0 0\n"}"#;
+        assert_eq!(report("read", read)["error"], "unknown call read");
+        assert_eq!(
+            answer("read", read)["ok"]["frames"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
     }
 }

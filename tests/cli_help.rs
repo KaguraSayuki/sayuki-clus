@@ -1,3 +1,6 @@
+mod common;
+
+use std::fs;
 use std::process::Command;
 
 fn bin() -> &'static str {
@@ -187,4 +190,43 @@ fn cli_isostat_help_lists_result_file_options() {
     ] {
         assert!(stdout.contains(option), "help is missing {option}");
     }
+}
+
+// `dev build-info` says whether this build carries each of the pages' two wasm
+// modules, and `dev workbench` writes workbench.html only with its module. CI and
+// the release build the modules first; a plain `cargo test` may not, so this
+// checks whichever build it is given.
+#[test]
+fn cli_dev_workbench_writes_the_page_its_build_can_run() {
+    let info = Command::new(bin())
+        .args(["dev", "build-info"])
+        .output()
+        .unwrap();
+    assert!(info.status.success());
+    let info = String::from_utf8_lossy(&info.stdout).into_owned();
+    assert!(info.starts_with("sayukiclus "), "{info}");
+    assert!(info.contains("\nreport module: "), "{info}");
+    let has_workbench =
+        info.contains("\nworkbench module: ") && !info.contains("\nworkbench module: none");
+
+    let dir = common::temp_dir("workbench");
+    let page = dir.join("workbench.html");
+    let output = Command::new(bin())
+        .args(["dev", "workbench", "-o"])
+        .arg(&page)
+        .output()
+        .unwrap();
+    if has_workbench {
+        assert!(output.status.success(), "{output:?}");
+        let html = fs::read_to_string(&page).unwrap();
+        assert!(html.contains("function sayukiWasm("));
+        assert!(html.contains(env!("CARGO_PKG_VERSION")));
+        assert!(!html.contains("__SAYUKI_WASM__"));
+    } else {
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("scripts/build-wasm.sh"), "{stderr}");
+        assert!(!page.exists());
+    }
+    fs::remove_dir_all(&dir).unwrap();
 }

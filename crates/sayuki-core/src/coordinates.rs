@@ -1,3 +1,4 @@
+use crate::evidence::{gaussian_path, orca_path};
 use crate::xyz::{parse_float, parse_xyz, Atom, Frame};
 use crate::{Result, SayukiError};
 use std::collections::HashMap;
@@ -61,6 +62,97 @@ pub fn parse_coordinate_text(
         CoordinateFormat::GaussianInput => parse_gaussian_input(text, path),
         CoordinateFormat::OrcaInput => parse_orca_input(text, path),
     }
+}
+
+/// What a page may open: the coordinate formats, and the geometries a Gaussian log
+/// or an ORCA output printed, so an optimization can be played back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StructureFile {
+    Coordinates(CoordinateFormat),
+    GaussianLog,
+    OrcaOutput,
+}
+
+impl StructureFile {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Coordinates(format) => format.label(),
+            Self::GaussianLog => "Gaussian log",
+            Self::OrcaOutput => "ORCA output",
+        }
+    }
+}
+
+/// The frames of a file a person opened in a page, by its name and text. `.log`
+/// and `.out` are told apart by their content, since both programs write both:
+/// a Gaussian orientation table or ORCA's coordinate header. Each geometry of an
+/// output carries the energy printed after it as `E`, in Hartree, and a comment
+/// that says which geometry it is, so the frames write out as an ordinary XYZ
+/// trajectory that `isostat` reads.
+pub fn parse_structure_text(name: &str, text: &str) -> Result<(StructureFile, Vec<Frame>)> {
+    const SUPPORTED: &str = "supported: .xyz, .gjf, .inp, and Gaussian or ORCA .log and .out";
+    let path = Path::new(name);
+    let kind = match extension(path).as_deref() {
+        Some("xyz") => StructureFile::Coordinates(CoordinateFormat::Xyz),
+        Some("gjf") => StructureFile::Coordinates(CoordinateFormat::GaussianInput),
+        Some("inp") => StructureFile::Coordinates(CoordinateFormat::OrcaInput),
+        Some("log" | "out") => {
+            if text.contains("Input orientation:") || text.contains("Standard orientation:") {
+                StructureFile::GaussianLog
+            } else if text.contains("CARTESIAN COORDINATES (ANGSTROEM)") {
+                StructureFile::OrcaOutput
+            } else {
+                return Err(SayukiError::new(format!(
+                    "{name} holds no geometry a Gaussian log or an ORCA output prints"
+                )));
+            }
+        }
+        Some(other) => {
+            return Err(SayukiError::new(format!(
+                "{name}: .{other} files cannot be opened here; {SUPPORTED}"
+            )))
+        }
+        None => {
+            return Err(SayukiError::new(format!(
+                "{name} has no extension; {SUPPORTED}"
+            )))
+        }
+    };
+    let path_frames = match kind {
+        StructureFile::Coordinates(format) => {
+            return Ok((kind, parse_coordinate_text(format, text, path)?))
+        }
+        StructureFile::GaussianLog => gaussian_path(text),
+        StructureFile::OrcaOutput => orca_path(text),
+    };
+    let count = path_frames.len();
+    let frames = path_frames
+        .into_iter()
+        .enumerate()
+        .map(|(index, (atoms, energy))| {
+            let mut comment = format!("{name} geometry {}/{count}", index + 1);
+            if let Some(energy) = energy {
+                comment.push_str(&format!(" E={energy:.10}"));
+            }
+            Frame {
+                atoms,
+                comment,
+                source_index: index + 1,
+                energy_hartree: energy,
+                energy_key: energy.map(|_| "E".to_string()),
+                charge: None,
+                multiplicity: None,
+                metadata: HashMap::new(),
+            }
+        })
+        .collect::<Vec<_>>();
+    if frames.is_empty() {
+        return Err(SayukiError::new(format!(
+            "{name} is a {} whose geometries could not be read",
+            kind.label()
+        )));
+    }
+    Ok((kind, frames))
 }
 
 fn extension(path: &Path) -> Option<String> {
@@ -345,6 +437,41 @@ mod tests {
     fn parse(name: &str, text: &str) -> Result<Vec<Frame>> {
         let path = Path::new(name);
         parse_coordinate_text(CoordinateFormat::from_path(path)?, text, path)
+    }
+
+    // A page opens outputs by content, and their frames write out as a trajectory
+    // isostat reads: the energy in the comment, in Hartree.
+    #[test]
+    fn a_page_opens_outputs_as_trajectories() {
+        let out = "CARTESIAN COORDINATES (ANGSTROEM)\n---------------------------------\n  C      0.000000    0.000000    0.100000\n  O      0.000000    0.000000    1.200000\n\nFINAL SINGLE POINT ENERGY      -113.5\nCARTESIAN COORDINATES (ANGSTROEM)\n---------------------------------\n  C      0.000000    0.000000    0.200000\n  O      0.000000    0.000000    1.200000\n\n";
+        let (kind, frames) = parse_structure_text("co.log", out).unwrap();
+        assert_eq!(kind, StructureFile::OrcaOutput);
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].comment, "co.log geometry 1/2 E=-113.5000000000");
+        assert_eq!(frames[0].energy_hartree, Some(-113.5));
+        assert_eq!(frames[1].comment, "co.log geometry 2/2");
+        let reread = crate::xyz::parse_xyz(
+            &crate::xyz::xyz_frame_text(&frames[0], None),
+            "co.xyz",
+            None,
+        )
+        .unwrap();
+        assert_eq!(reread[0].energy_hartree, Some(-113.5));
+
+        let (kind, frames) = parse_structure_text(
+            "water.xyz",
+            "3\nwater\nO 0 0 0\nH 0 0 0.96\nH 0.93 0 -0.24\n",
+        )
+        .unwrap();
+        assert_eq!(kind.label(), "XYZ");
+        assert_eq!(frames.len(), 1);
+        let error = parse_structure_text("notes.log", "nothing here").unwrap_err();
+        assert!(error.to_string().contains("holds no geometry"), "{error}");
+        let error = parse_structure_text("water.mol2", "").unwrap_err();
+        assert!(
+            error.to_string().contains(".mol2 files cannot be opened"),
+            "{error}"
+        );
     }
 
     #[test]

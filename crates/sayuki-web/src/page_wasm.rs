@@ -1,26 +1,45 @@
-//! The wasm module the pages embed, and the script that loads it.
+//! The wasm modules the pages embed, and the script that loads them.
 //!
-//! `build.rs` puts `crates/sayuki-wasm`'s module here when the build has one; a
-//! build without it has an empty module, and the pages say so where they would
-//! compute. A page carries the module as base64 in an inert script element
+//! `build.rs` puts `crates/sayuki-wasm`'s two modules here when the build has
+//! them: report.html's, which answers only `select`, and workbench.html's, which
+//! also reads files and generates seeds and is five times larger. A build without
+//! them has empty modules, and the pages say so where they would compute. A page carries the module as base64 in an inert script element
 //! (`<script type="application/octet-stream">`), which the loader decodes and
 //! instantiates. Instantiating needs `'wasm-unsafe-eval'` in the page's
 //! Content-Security-Policy, and nothing more: the module has no imports.
 
-/// The module's bytes; empty when this build has none.
-pub const PAGE_WASM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sayuki.wasm"));
-
 /// The loader every page that computes includes: `sayukiWasm(base64, version)`.
 pub const WASM_LOADER: &str = include_str!("wasm_loader.js");
 
-/// Whether this build carries the module.
-pub fn has_wasm() -> bool {
-    !PAGE_WASM.is_empty()
+/// One of the two modules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageWasm {
+    /// report.html's, over `api::report_call`.
+    Report,
+    /// workbench.html's, over `api::call`.
+    Workbench,
 }
 
-/// The module as base64 for the page, empty when this build has none.
-pub fn wasm_base64() -> String {
-    base64(PAGE_WASM)
+impl PageWasm {
+    /// The module's bytes; empty when this build has none.
+    pub fn bytes(self) -> &'static [u8] {
+        match self {
+            PageWasm::Report => include_bytes!(concat!(env!("OUT_DIR"), "/sayuki_report.wasm")),
+            PageWasm::Workbench => {
+                include_bytes!(concat!(env!("OUT_DIR"), "/sayuki_workbench.wasm"))
+            }
+        }
+    }
+
+    /// Whether this build carries the module.
+    pub fn available(self) -> bool {
+        !self.bytes().is_empty()
+    }
+
+    /// The module as base64 for the page, empty when this build has none.
+    pub fn base64(self) -> String {
+        base64(self.bytes())
+    }
 }
 
 // Standard base64 with padding, which the browser's `atob` reads. A few lines

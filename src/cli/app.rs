@@ -276,6 +276,12 @@ pub(crate) enum DevCommand {
     RunPool(PassThrough),
     /// Say what this build carries: the version and the pages' wasm module
     BuildInfo,
+    /// Write workbench.html, the offline page releases publish
+    Workbench {
+        /// Where to write it
+        #[arg(short, long, default_value = "workbench.html")]
+        output: PathBuf,
+    },
 }
 
 /// Commands 1.0 retired, with what replaced them. clap would only say "unrecognized

@@ -1,0 +1,1091 @@
+<!doctype html>
+<!--
+  Template for workbench.html, which `sayukiclus dev workbench` writes and each
+  release publishes. crates/sayuki-web/src/workbench.rs fills in the wasm module,
+  its loader, and the version.
+
+  Display only. A person opens files here; the page keeps each file's text and
+  sends it to the embedded module (SayukiClus's own Rust, the calls of
+  crates/sayuki-web/src/workbench.rs), which reads it, perceives bonds, suggests
+  rotors, generates seeds, and removes duplicates exactly as the command line
+  does. This script rotates the view, plays frames, picks the bond nearest a
+  click among those the module offered, and offers the module's text as
+  downloads. It must not read a file format, perceive bonds, compare structures,
+  or write coordinates itself.
+
+  File names and comments are text from elsewhere, so the DOM is built with
+  textContent only. The policy below blocks every connection; files come only
+  from the file picker or a drop, and downloads are made from blobs here.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; base-uri 'none'; form-action 'none'">
+<title>SayukiClus workbench</title>
+<style>
+/* An element with the hidden attribute stays hidden even where a class gives it a display. */
+[hidden] { display: none !important; }
+:root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface: #fcfcfb;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #76746e;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --ring: rgba(11, 11, 11, 0.10);
+  --wash: rgba(11, 11, 11, 0.05);
+  --series: #2a78d6;
+  --accent: #eb6834;
+  --warn: #b4540f;
+  --atom-edge: rgba(11, 11, 11, 0.45);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --muted: #9b9a93;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --ring: rgba(255, 255, 255, 0.10);
+    --wash: rgba(255, 255, 255, 0.06);
+    --series: #3987e5;
+    --accent: #d95926;
+    --warn: #f0a15e;
+    --atom-edge: rgba(255, 255, 255, 0.35);
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1280px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 24px; font-weight: 600; margin: 0 0 4px; overflow-wrap: anywhere; }
+h2 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+h3 { font-size: 14px; font-weight: 600; margin: 12px 0 4px; }
+p { margin: 0 0 8px; }
+a { color: var(--series); }
+.sub { color: var(--ink-2); overflow-wrap: anywhere; }
+.note { color: var(--ink-2); font-size: 13px; }
+.next { font-weight: 600; margin-top: 12px; }
+.card {
+  background: var(--surface);
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--ring);
+  padding: 16px;
+  margin-top: 16px;
+  min-width: 0;
+}
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 16px; }
+.tile { background: var(--surface); border-radius: 8px; box-shadow: 0 0 0 1px var(--ring); padding: 12px; }
+.tile .label { color: var(--ink-2); font-size: 13px; }
+.tile .value { font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.chart { display: block; width: 100%; height: 180px; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 1040px) { .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.split > .card { margin-top: 0; }
+.stack { margin-top: 16px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th { text-align: right; font-weight: 600; color: var(--ink-2); font-size: 13px; padding: 4px 8px; border-bottom: 1px solid var(--axis); white-space: nowrap; }
+td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; vertical-align: top; }
+th.text, td.text { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+th.left, td.left { text-align: left; }
+th:first-child, td:first-child { text-align: left; }
+tr.selected td { background: var(--wash); }
+tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+td button.row {
+  all: unset; cursor: pointer; font-weight: 600; display: inline-block; padding: 2px 4px; border-radius: 4px;
+}
+td button.row:hover { background: var(--wash); }
+button.row:focus-visible, button.plain:focus-visible, input:focus-visible, canvas:focus-visible {
+  outline: 2px solid var(--series); outline-offset: 2px;
+}
+button.plain {
+  font: inherit; color: var(--ink); background: var(--surface); border: 0; border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--axis); padding: 4px 10px; cursor: pointer;
+}
+button.plain:hover:not(:disabled) { background: var(--wash); }
+button.plain:disabled { color: var(--muted); cursor: default; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
+.bar label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.pager { color: var(--ink-2); }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--ink-2); font-size: 13px; margin: 4px 0; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 18px; height: 3px; display: inline-block; }
+.swatch.dashed { background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 7px); }
+.state { color: var(--warn); font-weight: 600; }
+#view3d { display: block; width: 100%; height: 420px; background: var(--surface); border-radius: 6px; box-shadow: 0 0 0 1px var(--grid); touch-action: none; cursor: grab; }
+#view3d:active { cursor: grabbing; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; margin: 0; }
+ul.files { columns: 2 260px; margin: 0; padding-left: 18px; }
+ul.plain { margin: 0; padding-left: 18px; }
+footer { color: var(--muted); font-size: 13px; margin-top: 24px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 16px; margin: 8px 0; }
+.fields label { display: flex; flex-direction: column; gap: 2px; color: var(--ink-2); font-size: 13px; }
+.fields input, .fields select, input.line {
+  font: inherit; color: var(--ink); background: var(--page); border: 0; border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--axis); padding: 4px 8px; min-width: 0;
+}
+input.line { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+.fields select:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+.verdict { font-weight: 600; margin: 8px 0 4px; }
+.added { color: var(--series); font-weight: 600; }
+.removed { color: var(--warn); }
+.overlay-swatch { background: var(--muted); }
+.drop {
+  border-radius: 8px; box-shadow: inset 0 0 0 2px var(--grid); padding: 16px; text-align: center; color: var(--ink-2);
+}
+.drop.over { box-shadow: inset 0 0 0 2px var(--series); background: var(--wash); }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+.tabs button { font: inherit; color: var(--ink-2); background: none; border: 0; border-bottom: 2px solid transparent; padding: 4px 8px; cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.tabs button:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+.error { color: var(--warn); font-weight: 600; }
+.frame-bar input[type="range"] { flex: 1 1 160px; min-width: 120px; }
+.rotor-swatch { background: var(--series); }
+.picked-swatch { background: var(--accent); height: 5px; }
+details { margin-top: 8px; }
+summary { cursor: pointer; color: var(--ink-2); }
+td input[type="number"] { width: 64px; font: inherit; color: var(--ink); background: var(--page); border: 0; border-radius: 6px; box-shadow: 0 0 0 1px var(--axis); padding: 2px 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SayukiClus workbench</h1>
+    <p class="sub">Open structure files, play an optimization, make torsion and cluster seeds, and remove duplicates from an ensemble. Everything runs in this page with SayukiClus's own code: no file leaves this computer.</p>
+    <p class="error" id="module-error" role="alert" hidden></p>
+  </header>
+
+  <section class="card" aria-labelledby="files-title">
+    <h2 id="files-title">Files</h2>
+    <div class="drop" id="drop">
+      <p>Drop files here, or <button class="plain" id="open" type="button">Open files…</button></p>
+      <p class="note">.xyz with one or many frames, .gjf, .inp, and Gaussian or ORCA .log and .out, whose geometries play as a trajectory.</p>
+      <input type="file" id="picker" multiple hidden accept=".xyz,.gjf,.inp,.log,.out">
+    </div>
+    <p class="error" id="files-error" role="alert"></p>
+    <div class="scroll"><table id="files"></table></div>
+  </section>
+
+  <div class="split stack">
+    <section class="card" aria-labelledby="view-title" id="view-card">
+      <h2 id="view-title">Structure</h2>
+      <p class="note" id="view-note">Open a file to see it here.</p>
+      <canvas id="view3d" tabindex="0" role="img" aria-label="3D view of the shown structure. Drag or use arrow keys to rotate, scroll or use plus and minus to zoom. With torsion seeds open, click a bond to pick it."></canvas>
+      <div class="legend" id="rotor-legend" hidden>
+        <span><i class="swatch rotor-swatch"></i>suggested bond to turn</span>
+        <span><i class="swatch picked-swatch"></i>picked</span>
+      </div>
+      <div class="bar frame-bar">
+        <button class="plain" id="previous" type="button" aria-label="Previous frame">&lsaquo;</button>
+        <button class="plain" id="play" type="button">Play</button>
+        <button class="plain" id="next" type="button" aria-label="Next frame">&rsaquo;</button>
+        <input type="range" id="frame" min="1" max="1" value="1" aria-label="Frame">
+        <span id="frame-label" class="note"></span>
+      </div>
+      <div class="bar">
+        <button class="plain" id="reset" type="button">Reset view</button>
+        <button class="plain" id="zoom-out" type="button" aria-label="Zoom out">&minus;</button>
+        <button class="plain" id="zoom-in" type="button" aria-label="Zoom in">+</button>
+        <label><input type="checkbox" id="hide-h"> Hide hydrogens</label>
+        <label><input type="checkbox" id="labels"> Atom numbers</label>
+      </div>
+      <div class="bar">
+        <button class="plain" id="save-frame" type="button" disabled>Download this frame</button>
+        <button class="plain" id="save-all" type="button" disabled>Download all frames</button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="tools-title">
+      <h2 id="tools-title" class="sr-only">Tools</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" id="tab-torsions" aria-controls="panel-torsions" aria-selected="true">Torsion seeds</button>
+        <button type="button" role="tab" id="tab-cluster" aria-controls="panel-cluster" aria-selected="false">Cluster seeds</button>
+        <button type="button" role="tab" id="tab-dedup" aria-controls="panel-dedup" aria-selected="false">Remove duplicates</button>
+      </div>
+
+      <div role="tabpanel" id="panel-torsions" aria-labelledby="tab-torsions">
+        <p class="note">Turn the bonds you pick in the shown structure, as <code>sayukiclus gen torsion</code> does. Click a bond in the picture, or tick it below. Blue bonds are the ones its automatic search suggests; any bond that is not in a ring may be picked.</p>
+        <p class="note" id="rotor-note"></p>
+        <div class="scroll"><table id="rotors"></table></div>
+        <div class="fields">
+          <label>Structures (--count) <input id="tor-count" type="number" min="1" step="1" value="24"></label>
+          <label>Angle step, degrees (--angle-step) <input id="tor-step" type="number" min="1" step="1" value="60"></label>
+          <label>Closest contact, Å (--collision-min-distance) <input id="tor-contact" type="number" min="0" step="0.05" value="0.75"></label>
+          <label>Duplicate threshold (--dedup-thresh) <input id="tor-dedup" type="number" min="0" step="0.01" placeholder="none"></label>
+          <label>Seed (--seed) <input id="tor-seed" type="number" min="0" step="1" value="1"></label>
+        </div>
+        <div class="bar">
+          <label><input type="checkbox" id="tor-partial"> Keep what was made if fewer fit (--allow-partial)</label>
+        </div>
+        <div class="bar"><button class="plain" id="tor-run" type="button" disabled>Make torsion seeds</button></div>
+        <p class="error" id="tor-error" role="alert"></p>
+        <p class="verdict" id="tor-result" aria-live="polite"></p>
+        <details id="tor-details" hidden><summary>The generator's report</summary><pre id="tor-report"></pre></details>
+      </div>
+
+      <div role="tabpanel" id="panel-cluster" aria-labelledby="tab-cluster" hidden>
+        <p class="note">Place copies of fragments in a box or a shell, as <code>sayukiclus gen assemble</code> does. Show a structure, then add it as a fragment. A fragment kept in place stays where its file has it, and the others are placed around it.</p>
+        <div class="bar"><button class="plain" id="add-fragment" type="button" disabled>Add the shown structure as a fragment</button></div>
+        <div class="scroll"><table id="fragments"></table></div>
+        <div class="fields">
+          <label>Structures (--count) <input id="gen-count" type="number" min="1" step="1" value="24"></label>
+          <label>Box edge, Å (--box-size) <input id="gen-box" type="number" min="0" step="0.5" value="8"></label>
+          <label>Closest contact, Å (--min-distance) <input id="gen-contact" type="number" min="0" step="0.1" value="1.2"></label>
+          <label>Shell from, Å (--min-radius) <input id="gen-min-radius" type="number" min="0" step="0.5" placeholder="none"></label>
+          <label>Shell to, Å (--max-radius) <input id="gen-max-radius" type="number" min="0" step="0.5" placeholder="none"></label>
+          <label>Duplicate threshold (--dedup-thresh) <input id="gen-dedup" type="number" min="0" step="0.01" placeholder="none"></label>
+          <label>Seed (--seed) <input id="gen-seed" type="number" min="0" step="1" value="1"></label>
+        </div>
+        <div class="bar">
+          <label><input type="checkbox" id="gen-partial"> Keep what was made if fewer fit (--allow-partial)</label>
+        </div>
+        <div class="bar"><button class="plain" id="gen-run" type="button" disabled>Make cluster seeds</button></div>
+        <p class="error" id="gen-error" role="alert"></p>
+        <p class="verdict" id="gen-result" aria-live="polite"></p>
+        <details id="gen-details" hidden><summary>The generator's report</summary><pre id="gen-report"></pre></details>
+      </div>
+
+      <div role="tabpanel" id="panel-dedup" aria-labelledby="tab-dedup" hidden>
+        <p class="note">Remove duplicates from the shown file's frames, as <code>sayukiclus isostat</code> does, with energies from the comments or the output. An empty field keeps isostat's default.</p>
+        <div class="fields">
+          <label>Mode (--mode) <select id="dup-mode"><option value="cregen">cregen</option><option value="fast">fast</option></select></label>
+          <label>Energy threshold, kcal/mol (--energy-thresh) <input id="dup-energy" type="number" min="0" step="0.01" placeholder="default"></label>
+          <label>Duplicate RMSD, Å (--rmsd-thresh) <input id="dup-rmsd" type="number" min="0" step="0.01" placeholder="default"></label>
+          <label>Energy window, kcal/mol (--energy-window) <input id="dup-window" type="number" min="0" step="0.5" placeholder="none"></label>
+          <label>Energies that state no unit (--energy-unit) <select id="dup-unit"><option value="">Hartree</option><option value="kcal/mol">kcal/mol</option><option value="kj/mol">kJ/mol</option><option value="ev">eV</option></select></label>
+        </div>
+        <div class="bar"><button class="plain" id="dup-run" type="button" disabled>Remove duplicates</button></div>
+        <p class="error" id="dup-error" role="alert"></p>
+        <p class="verdict" id="dup-result" aria-live="polite"></p>
+        <div class="scroll"><table id="dup-table"></table></div>
+        <div class="bar"><button class="plain" id="dup-save" type="button" hidden>Download cluster.xyz</button></div>
+        <details id="dup-details" hidden><summary>isostat's table</summary><pre id="dup-summary"></pre></details>
+      </div>
+    </section>
+  </div>
+
+  <footer id="footer"></footer>
+  <noscript><p>The workbench needs JavaScript and WebAssembly, which are turned off.</p></noscript>
+</main>
+
+<script type="application/octet-stream" id="sayuki-wasm">__SAYUKI_WASM__</script>
+<script>
+__SAYUKI_WASM_LOADER__
+</script>
+<script>
+(function () {
+  'use strict';
+
+  var VERSION = '__SAYUKI_VERSION__';
+  var sayuki = sayukiWasm(document.getElementById('sayuki-wasm').textContent.trim(), VERSION);
+  var PAGE = 25;
+
+  var ELEMENT_COLOURS = {
+    H: '#e6e4dc', B: '#f0b4b4', C: '#70747c', N: '#3f62e0', O: '#e5484d', F: '#7fcf4e', Na: '#a56cd6',
+    Mg: '#6fbf3a', Al: '#b3a6a6', Si: '#d9b48f', P: '#ef8a2b', S: '#dfbb2c', Cl: '#3cb878', K: '#8b5fc9',
+    Ca: '#57b84a', Ti: '#9aa0a8', Fe: '#d7702e', Co: '#d98ca0', Ni: '#57b86a', Cu: '#c9823f', Zn: '#7d80b0',
+    Br: '#a33a2a', Ru: '#3a8f8f', Rh: '#2f7f9a', Pd: '#5f8fa8', Ag: '#b0b0b8', I: '#8a2f9e', Pt: '#a8a8b8', Au: '#d4af37',
+    Ir: '#3d6fa0', Mn: '#9c6ad0', Cr: '#8a99c7', Sn: '#7f8f8f', Se: '#d68a1e', Li: '#c98ff0', Os: '#3f7f8f'
+  };
+  var DEFAULT_ROTATION = [0.866, 0, 0.5, 0.171, 0.94, -0.296, -0.47, 0.342, 0.814];
+
+  // Every file the page holds: its name and text, which each call sends back to
+  // Rust, and the frames Rust read from it, as drawn. `made` marks files made here.
+  var docs = [];
+  var current = -1;
+  var frameIndex = 0;
+  var state = { rotation: DEFAULT_ROTATION.slice(), zoom: 1, hideH: false, labels: false, tab: 'torsions' };
+  // The bonds offered for turning in the shown frame, and those picked.
+  var rotors = { key: null, list: [], picked: [] };
+  var fragments = [];
+  var dedup = { doc: null, answer: null, page: 0 };
+  var playing = null;
+  var projection = null;
+  var drawQueued = false;
+  var view = document.getElementById('view3d');
+
+  function byId(id) { return document.getElementById(id); }
+  function el(tag, text, className) {
+    var node = document.createElement(tag);
+    if (text !== undefined && text !== null) { node.textContent = String(text); }
+    if (className) { node.className = className; }
+    return node;
+  }
+  function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
+  function token(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function fixed(value, digits) { return value === null || value === undefined ? '–' : Number(value).toFixed(digits); }
+  function percent(value) { return value === null || value === undefined ? '–' : (value * 100).toFixed(1) + '%'; }
+  function plural(count, word) { return count + ' ' + word + (count === 1 ? '' : 's'); }
+  function stem(name) { return name.replace(/\.[^.]*$/, '') || 'structure'; }
+  function doc() { return current >= 0 ? docs[current] : null; }
+  function frame() { var shown = doc(); return shown ? shown.frames[frameIndex] : null; }
+
+  // A number typed in a field, or null when it is empty, which leaves the
+  // command's default in place.
+  function number(id) {
+    var raw = byId(id).value.trim();
+    return raw === '' ? null : Number(raw);
+  }
+
+  // Runs a call after the page has painted "Working…", since the module computes
+  // on this thread.
+  function run(button, resultId, errorId, work) {
+    button.disabled = true;
+    byId(errorId).textContent = '';
+    byId(resultId).textContent = 'Working…';
+    window.setTimeout(function () {
+      work().then(function () { button.disabled = false; refreshButtons(); });
+    }, 30);
+  }
+
+  function download(name, text) {
+    var url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    var anchor = el('a');
+    anchor.href = url;
+    anchor.download = name;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  }
+
+  // A name no other file here has, keeping the extension, which gives the format.
+  function uniqueName(name) {
+    var taken = function (candidate) { return docs.some(function (item) { return item.name === candidate; }); };
+    if (!taken(name)) { return name; }
+    var dot = name.lastIndexOf('.');
+    var base = dot > 0 ? name.slice(0, dot) : name;
+    var extension = dot > 0 ? name.slice(dot) : '';
+    for (var number = 2; ; number += 1) {
+      if (!taken(base + '-' + number + extension)) { return base + '-' + number + extension; }
+    }
+  }
+
+  // ---- Files.
+
+  function readText(file) {
+    // FileReader decodes by the byte-order mark, so a file Notepad saved as
+    // UTF-16 opens too; Blob.text() would read it as UTF-8.
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = function () { reject(reader.error); };
+      reader.readAsText(file);
+    });
+  }
+
+  function openFiles(list) {
+    var errors = [];
+    var files = Array.prototype.slice.call(list);
+    byId('files-error').textContent = '';
+    files.reduce(function (previous, file) {
+      return previous.then(function () {
+        return readText(file).then(function (text) {
+          return sayuki.call('read', { name: file.name, text: text }).then(function (answer) {
+            if (answer.error) {
+              errors.push(answer.error);
+            } else {
+              addDoc(file.name, text, answer.ok, false);
+            }
+          });
+        }, function () { errors.push(file.name + ' could not be read'); });
+      });
+    }, Promise.resolve()).then(function () {
+      byId('files-error').textContent = errors.join(' ');
+    });
+  }
+
+  function addDoc(name, text, read, made) {
+    docs.push({ name: uniqueName(name), text: text, kind: made ? 'made here' : read.kind, frames: read.frames, scale: read.scale });
+    renderFiles();
+    show(docs.length - 1, 0);
+  }
+
+  function renderFiles() {
+    var table = byId('files');
+    clear(table);
+    if (docs.length === 0) { return; }
+    var head = el('tr');
+    ['File', 'Kind', 'Frames', 'Atoms', ''].forEach(function (title, index) {
+      head.appendChild(el('th', title, index === 0 || index === 1 || index === 4 ? 'left' : ''));
+    });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    docs.forEach(function (item, index) {
+      var row = el('tr', null, index === current ? 'selected' : '');
+      var cell = el('td', null, 'text');
+      var button = el('button', item.name, 'row');
+      button.type = 'button';
+      button.addEventListener('click', function () { show(index, 0); });
+      cell.appendChild(button);
+      row.appendChild(cell);
+      row.appendChild(el('td', item.kind, 'left'));
+      row.appendChild(el('td', item.frames.length));
+      row.appendChild(el('td', item.frames[0].symbols.length));
+      var actions = el('td', null, 'left');
+      var remove = el('button', 'Remove', 'plain');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Remove ' + item.name);
+      remove.addEventListener('click', function () { removeDoc(index); });
+      actions.appendChild(remove);
+      row.appendChild(actions);
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+  }
+
+  function removeDoc(index) {
+    var gone = docs[index];
+    docs.splice(index, 1);
+    fragments = fragments.filter(function (fragment) { return fragment.doc !== gone; });
+    if (dedup.doc === gone) { dedup = { doc: null, answer: null, page: 0 }; renderDedup(); }
+    renderFragments();
+    renderFiles();
+    if (docs.length === 0) {
+      current = -1;
+      stop();
+      projection = null;
+      byId('view-note').textContent = 'Open a file to see it here.';
+      byId('frame-label').textContent = '';
+      rotors = { key: null, list: [], picked: [] };
+      renderRotors();
+      refreshButtons();
+      queueDraw();
+    } else {
+      show(Math.min(index, docs.length - 1), 0);
+    }
+  }
+
+  // ---- The shown frame.
+
+  function show(index, at) {
+    if (index !== current) { stop(); }
+    current = index;
+    frameIndex = Math.max(0, Math.min(at, docs[index].frames.length - 1));
+    var shown = doc();
+    var slider = byId('frame');
+    slider.max = String(shown.frames.length);
+    slider.value = String(frameIndex + 1);
+    slider.disabled = shown.frames.length < 2;
+    ['previous', 'play', 'next'].forEach(function (id) { byId(id).disabled = shown.frames.length < 2; });
+    var item = frame();
+    byId('frame-label').textContent = 'Frame ' + (frameIndex + 1) + ' of ' + shown.frames.length
+      + (item.relative_kcal === null ? '' : ', ' + (item.energy_key || 'E') + ' +' + fixed(item.relative_kcal, 2) + ' kcal/mol above the lowest');
+    byId('view-title').textContent = shown.name;
+    byId('view-note').textContent = item.comment ? item.comment : plural(item.symbols.length, 'atom') + '.';
+    renderFiles();
+    // Each rotors call reads the whole file again, which a long log makes slow,
+    // so playback asks only once it pauses.
+    if (state.tab === 'torsions' && playing === null) { loadRotors(); }
+    refreshButtons();
+    queueDraw();
+  }
+
+  function step(by) {
+    var shown = doc();
+    if (!shown) { return; }
+    var count = shown.frames.length;
+    show(current, (frameIndex + by + count) % count);
+  }
+
+  function stop() {
+    if (playing !== null) { window.clearInterval(playing); playing = null; }
+    byId('play').textContent = 'Play';
+  }
+
+  function togglePlay() {
+    if (playing !== null) {
+      stop();
+      if (state.tab === 'torsions') { loadRotors(); }
+      return;
+    }
+    byId('play').textContent = 'Pause';
+    playing = window.setInterval(function () { step(1); }, 160);
+  }
+
+  function refreshButtons() {
+    var shown = doc();
+    byId('save-frame').disabled = !shown;
+    byId('save-all').disabled = !shown;
+    byId('add-fragment').disabled = !shown;
+    byId('tor-run').disabled = !shown || rotors.key !== rotorKey() || rotors.picked.length === 0;
+    byId('gen-run').disabled = fragments.length === 0;
+    byId('dup-run').disabled = !shown;
+    byId('rotor-legend').hidden = !(state.tab === 'torsions' && rotors.list.length > 0);
+  }
+
+  // ---- Torsion seeds.
+
+  function rotorKey() { return current < 0 ? null : docs[current].name + '#' + frameIndex; }
+  function pairKey(pair) { return pair[0] + '-' + pair[1]; }
+  function isPicked(rotor) {
+    return rotors.picked.some(function (pair) { return pairKey(pair) === pairKey(rotor.atoms); });
+  }
+
+  function loadRotors() {
+    var key = rotorKey();
+    if (key === null || key === rotors.key) { return; }
+    var shown = doc();
+    rotors = { key: key, list: [], picked: [] };
+    renderRotors();
+    sayuki.call('rotors', { name: shown.name, text: shown.text, frame: frameIndex }).then(function (answer) {
+      if (rotors.key !== key) { return; }
+      if (answer.error) {
+        byId('rotor-note').textContent = answer.error;
+        return;
+      }
+      rotors.list = answer.ok;
+      rotors.picked = answer.ok.filter(function (rotor) { return rotor.suggested; })
+        .map(function (rotor) { return rotor.atoms.slice(); });
+      renderRotors();
+      refreshButtons();
+      queueDraw();
+    });
+  }
+
+  function togglePick(rotor) {
+    if (!rotor.turnable) {
+      byId('rotor-note').textContent = rotor.label + ' cannot turn: ' + rotor.reason + '.';
+      return;
+    }
+    if (isPicked(rotor)) {
+      rotors.picked = rotors.picked.filter(function (pair) { return pairKey(pair) !== pairKey(rotor.atoms); });
+    } else {
+      rotors.picked.push(rotor.atoms.slice());
+    }
+    renderRotors();
+    refreshButtons();
+    queueDraw();
+  }
+
+  function renderRotors() {
+    var table = byId('rotors');
+    clear(table);
+    var turnable = rotors.list.filter(function (rotor) { return rotor.turnable; }).length;
+    byId('rotor-note').textContent = rotors.key === null ? 'Open a structure to pick bonds in it.'
+      : rotors.list.length === 0 ? ''
+      : plural(rotors.picked.length, 'bond') + ' picked of ' + turnable + ' that can turn.';
+    if (rotors.list.length === 0) { return; }
+    var head = el('tr');
+    ['Turn', 'Bond', 'Automatic search'].forEach(function (title) { head.appendChild(el('th', title, 'left')); });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    rotors.list.forEach(function (rotor) {
+      var row = el('tr', null, isPicked(rotor) ? 'selected' : '');
+      var cell = el('td', null, 'left');
+      var box = el('input');
+      box.type = 'checkbox';
+      box.checked = isPicked(rotor);
+      box.disabled = !rotor.turnable;
+      box.setAttribute('aria-label', 'Turn ' + rotor.label);
+      box.addEventListener('change', function () { togglePick(rotor); });
+      cell.appendChild(box);
+      row.appendChild(cell);
+      row.appendChild(el('td', rotor.label, 'left'));
+      row.appendChild(el('td', rotor.reason, 'text'));
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+  }
+
+  function makeTorsions() {
+    var shown = doc();
+    var at = frameIndex;
+    var request = {
+      name: shown.name, text: shown.text, frame: at, bonds: rotors.picked,
+      count: number('tor-count'), seed: number('tor-seed'), angle_step: number('tor-step'),
+      collision_min_distance: number('tor-contact'), dedup_threshold: number('tor-dedup'),
+      allow_partial: byId('tor-partial').checked
+    };
+    run(byId('tor-run'), 'tor-result', 'tor-error', function () {
+      return sayuki.call('torsions', request).then(function (answer) {
+        generated(answer, stem(shown.name) + '-torsions.xyz', 'tor');
+      });
+    });
+  }
+
+  // A generator's answer becomes a file here, shown at once, with its report.
+  function generated(answer, name, prefix) {
+    byId(prefix + '-details').hidden = true;
+    if (answer.error) {
+      byId(prefix + '-result').textContent = '';
+      byId(prefix + '-error').textContent = answer.error;
+      return;
+    }
+    addDoc(name, answer.ok.text, answer.ok, true);
+    byId(prefix + '-result').textContent = 'Made ' + plural(answer.ok.frames.length, 'structure')
+      + ' as ' + doc().name + ', shown and listed under Files; download it with "Download all frames".';
+    byId(prefix + '-report').textContent = answer.ok.report;
+    byId(prefix + '-details').hidden = false;
+  }
+
+  // ---- Cluster seeds.
+
+  function addFragment() {
+    fragments.push({ doc: doc(), frame: frameIndex, copies: 1, fixed: false });
+    renderFragments();
+    refreshButtons();
+  }
+
+  function renderFragments() {
+    var table = byId('fragments');
+    clear(table);
+    if (fragments.length === 0) { return; }
+    var head = el('tr');
+    ['#', 'Fragment', 'Atoms', 'Copies', 'Keep in place', ''].forEach(function (title, index) {
+      head.appendChild(el('th', title, index === 1 || index >= 4 ? 'left' : ''));
+    });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    fragments.forEach(function (fragment, index) {
+      var row = el('tr');
+      row.appendChild(el('td', index + 1));
+      row.appendChild(el('td', fragment.doc.name + (fragment.doc.frames.length > 1 ? ', frame ' + (fragment.frame + 1) : ''), 'text'));
+      row.appendChild(el('td', fragment.doc.frames[fragment.frame].symbols.length));
+      var copies = el('input');
+      copies.type = 'number';
+      copies.min = '1';
+      copies.step = '1';
+      copies.value = String(fragment.copies);
+      copies.setAttribute('aria-label', 'Copies of fragment ' + (index + 1));
+      copies.addEventListener('input', function () { fragment.copies = Number(copies.value); });
+      var copiesCell = el('td');
+      copiesCell.appendChild(copies);
+      row.appendChild(copiesCell);
+      var keep = el('input');
+      keep.type = 'checkbox';
+      keep.checked = fragment.fixed;
+      keep.setAttribute('aria-label', 'Keep fragment ' + (index + 1) + ' in place');
+      keep.addEventListener('change', function () { fragment.fixed = keep.checked; });
+      var keepCell = el('td', null, 'left');
+      keepCell.appendChild(keep);
+      row.appendChild(keepCell);
+      var remove = el('button', 'Remove', 'plain');
+      remove.type = 'button';
+      remove.addEventListener('click', function () {
+        fragments.splice(index, 1);
+        renderFragments();
+        refreshButtons();
+      });
+      var removeCell = el('td', null, 'left');
+      removeCell.appendChild(remove);
+      row.appendChild(removeCell);
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+  }
+
+  function makeCluster() {
+    var request = {
+      fragments: fragments.map(function (fragment) {
+        return { name: fragment.doc.name, text: fragment.doc.text, frame: fragment.frame, copies: fragment.copies, fixed: fragment.fixed };
+      }),
+      count: number('gen-count'), seed: number('gen-seed'), box_size: number('gen-box'),
+      min_distance: number('gen-contact'), min_radius: number('gen-min-radius'), max_radius: number('gen-max-radius'),
+      dedup_threshold: number('gen-dedup'), allow_partial: byId('gen-partial').checked
+    };
+    var name = fragments.map(function (fragment) { return stem(fragment.doc.name); }).join('-') + '-cluster.xyz';
+    run(byId('gen-run'), 'gen-result', 'gen-error', function () {
+      return sayuki.call('assemble', request).then(function (answer) { generated(answer, name, 'gen'); });
+    });
+  }
+
+  // ---- Remove duplicates.
+
+  function removeDuplicates() {
+    var shown = doc();
+    var unit = byId('dup-unit').value;
+    var request = {
+      name: shown.name, text: shown.text, mode: byId('dup-mode').value,
+      energy_threshold: number('dup-energy'), energy_window: number('dup-window'), rmsd: number('dup-rmsd'),
+      energy_unit: unit === '' ? null : unit
+    };
+    run(byId('dup-run'), 'dup-result', 'dup-error', function () {
+      return sayuki.call('dedup', request).then(function (answer) {
+        if (answer.error) {
+          dedup = { doc: null, answer: null, page: 0 };
+          byId('dup-result').textContent = '';
+          byId('dup-error').textContent = answer.error;
+        } else {
+          dedup = { doc: shown, answer: answer.ok, page: 0 };
+        }
+        renderDedup();
+      });
+    });
+  }
+
+  function renderDedup() {
+    var table = byId('dup-table');
+    clear(table);
+    var answer = dedup.answer;
+    byId('dup-save').hidden = !answer;
+    byId('dup-details').hidden = !answer;
+    if (!answer) { return; }
+    byId('dup-result').textContent = 'Kept ' + plural(answer.clusters.length, 'structure') + ' of '
+      + answer.input_count + ' in ' + dedup.doc.name + '. Click a rank to show it.';
+    byId('dup-summary').textContent = answer.summary;
+    var head = el('tr');
+    ['Rank', 'Frame', 'Duplicates', 'ΔE (kcal/mol)', 'Population'].forEach(function (title) { head.appendChild(el('th', title)); });
+    var thead = el('thead');
+    thead.appendChild(head);
+    table.appendChild(thead);
+    var body = el('tbody');
+    var start = dedup.page * PAGE;
+    var end = Math.min(start + PAGE, answer.clusters.length);
+    for (var index = start; index < end; index += 1) {
+      (function (cluster) {
+        var row = el('tr');
+        var cell = el('td');
+        var button = el('button', cluster.rank, 'row');
+        button.type = 'button';
+        button.addEventListener('click', function () {
+          var at = docs.indexOf(dedup.doc);
+          if (at >= 0) { show(at, cluster.frame); }
+        });
+        cell.appendChild(button);
+        row.appendChild(cell);
+        row.appendChild(el('td', cluster.frame + 1));
+        row.appendChild(el('td', cluster.members.length - 1));
+        row.appendChild(el('td', fixed(cluster.relative_kcal, 2)));
+        row.appendChild(el('td', percent(cluster.population)));
+        body.appendChild(row);
+      })(answer.clusters[index]);
+    }
+    table.appendChild(body);
+    if (answer.clusters.length > PAGE) {
+      var row = el('tr');
+      var cell = el('td', null, 'left');
+      cell.colSpan = 5;
+      var previous = el('button', 'Previous', 'plain');
+      previous.type = 'button';
+      previous.disabled = dedup.page === 0;
+      previous.addEventListener('click', function () { dedup.page -= 1; renderDedup(); });
+      var next = el('button', 'Next', 'plain');
+      next.type = 'button';
+      next.disabled = end >= answer.clusters.length;
+      next.addEventListener('click', function () { dedup.page += 1; renderDedup(); });
+      cell.appendChild(previous);
+      cell.appendChild(el('span', ' ' + (start + 1) + '–' + end + ' of ' + answer.clusters.length + ' ', 'note'));
+      cell.appendChild(next);
+      row.appendChild(cell);
+      body.appendChild(row);
+    }
+  }
+
+  // ---- Tabs.
+
+  function selectTab(name) {
+    state.tab = name;
+    ['torsions', 'cluster', 'dedup'].forEach(function (tab) {
+      byId('tab-' + tab).setAttribute('aria-selected', String(tab === name));
+      byId('panel-' + tab).hidden = tab !== name;
+    });
+    if (name === 'torsions') { loadRotors(); }
+    refreshButtons();
+    queueDraw();
+  }
+
+  // ---- 3D: rotated and projected here, bonds and atoms as Rust gave them.
+
+  function multiply(a, b) {
+    var out = new Array(9);
+    for (var row = 0; row < 3; row += 1) {
+      for (var column = 0; column < 3; column += 1) {
+        out[row * 3 + column] = a[row * 3] * b[column] + a[row * 3 + 1] * b[column + 3] + a[row * 3 + 2] * b[column + 6];
+      }
+    }
+    return out;
+  }
+
+  function spin(dx, dy) {
+    var cy = Math.cos(dx), sy = Math.sin(dx), cx = Math.cos(dy), sx = Math.sin(dy);
+    var aroundY = [cy, 0, sy, 0, 1, 0, -sy, 0, cy];
+    var aroundX = [1, 0, 0, 0, cx, -sx, 0, sx, cx];
+    state.rotation = multiply(multiply(aroundX, aroundY), state.rotation);
+    queueDraw();
+  }
+
+  function zoomBy(factor) {
+    state.zoom = Math.max(0.3, Math.min(8, state.zoom * factor));
+    queueDraw();
+  }
+
+  function queueDraw() {
+    if (drawQueued) { return; }
+    drawQueued = true;
+    window.requestAnimationFrame(function () {
+      drawQueued = false;
+      draw();
+    });
+  }
+
+  function draw() {
+    var width = view.clientWidth || 400;
+    var height = view.clientHeight || 400;
+    var ratio = window.devicePixelRatio || 1;
+    if (view.width !== Math.round(width * ratio) || view.height !== Math.round(height * ratio)) {
+      view.width = Math.round(width * ratio);
+      view.height = Math.round(height * ratio);
+    }
+    var ctx = view.getContext('2d');
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    var item = frame();
+    if (!item) {
+      projection = null;
+      ctx.fillStyle = token('--muted');
+      ctx.textAlign = 'center';
+      ctx.font = '14px system-ui, sans-serif';
+      ctx.fillText('Open or drop a structure file.', width / 2, height / 2);
+      return;
+    }
+    var symbols = item.symbols;
+    var count = symbols.length;
+    var scaleBack = doc().scale;
+    var xyz = new Float64Array(item.xyz.length);
+    var furthest = 1;
+    for (var k = 0; k < item.xyz.length; k += 1) { xyz[k] = item.xyz[k] / scaleBack; }
+    for (k = 0; k < xyz.length; k += 3) {
+      furthest = Math.max(furthest, Math.sqrt(xyz[k] * xyz[k] + xyz[k + 1] * xyz[k + 1] + xyz[k + 2] * xyz[k + 2]));
+    }
+    var r = state.rotation;
+    var scale = (Math.min(width, height) / 2 - 8) / (furthest + 0.6) * state.zoom;
+    var cx = width / 2;
+    var cy = height / 2;
+    var p = new Float64Array(xyz.length);
+    for (var i = 0; i < xyz.length; i += 3) {
+      var x = xyz[i], y = xyz[i + 1], z = xyz[i + 2];
+      p[i] = cx + scale * (r[0] * x + r[1] * y + r[2] * z);
+      p[i + 1] = cy - scale * (r[3] * x + r[4] * y + r[5] * z);
+      p[i + 2] = r[6] * x + r[7] * y + r[8] * z;
+    }
+    function hidden(atom) { return state.hideH && symbols[atom] === 'H'; }
+    projection = { p: p, hidden: hidden };
+
+    // Painter's algorithm over atoms and half bonds, far to near, so each half of
+    // a bond takes its atom's colour.
+    var items = [];
+    var index;
+    for (index = 0; index < count; index += 1) {
+      if (!hidden(index)) { items.push({ z: p[index * 3 + 2], atom: index }); }
+    }
+    var bonds = item.bonds;
+    for (index = 0; index < bonds.length; index += 2) {
+      var a = bonds[index], b = bonds[index + 1];
+      if (hidden(a) || hidden(b)) { continue; }
+      var midX = (p[a * 3] + p[b * 3]) / 2;
+      var midY = (p[a * 3 + 1] + p[b * 3 + 1]) / 2;
+      items.push({ z: p[a * 3 + 2] - 0.01, bond: a, x: midX, y: midY });
+      items.push({ z: p[b * 3 + 2] - 0.01, bond: b, x: midX, y: midY });
+    }
+    items.sort(function (left, right) { return left.z - right.z; });
+    var depthSpan = 1;
+    items.forEach(function (entry) { depthSpan = Math.max(depthSpan, Math.abs(entry.z)); });
+    var edge = token('--atom-edge');
+    var bondWidth = Math.max(2, Math.min(7, 0.16 * scale));
+    ctx.lineCap = 'round';
+    items.forEach(function (entry) {
+      ctx.globalAlpha = 0.72 + 0.28 * (entry.z / depthSpan + 1) / 2;
+      if (entry.atom !== undefined) {
+        var atom = entry.atom;
+        var radius = Math.max(2.5, (symbols[atom] === 'H' ? 0.2 : 0.34) * scale);
+        ctx.beginPath();
+        ctx.arc(p[atom * 3], p[atom * 3 + 1], radius, 0, Math.PI * 2);
+        ctx.fillStyle = ELEMENT_COLOURS[symbols[atom]] || '#9a8fc0';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = edge;
+        ctx.stroke();
+      } else {
+        ctx.lineWidth = bondWidth;
+        ctx.strokeStyle = ELEMENT_COLOURS[symbols[entry.bond]] || '#9a8fc0';
+        ctx.beginPath();
+        ctx.moveTo(p[entry.bond * 3], p[entry.bond * 3 + 1]);
+        ctx.lineTo(entry.x, entry.y);
+        ctx.stroke();
+      }
+    });
+    ctx.globalAlpha = 1;
+    // With torsion seeds open, the bonds offered for turning are drawn on top:
+    // suggested ones thin in blue, picked ones thick in the accent colour.
+    if (state.tab === 'torsions' && rotors.key === rotorKey()) {
+      rotors.list.forEach(function (rotor) {
+        var picked = isPicked(rotor);
+        if (!picked && !rotor.suggested) { return; }
+        var left = rotor.atoms[0], right = rotor.atoms[1];
+        ctx.strokeStyle = picked ? token('--accent') : token('--series');
+        ctx.lineWidth = picked ? Math.max(3, bondWidth * 0.9) : Math.max(2, bondWidth * 0.45);
+        ctx.beginPath();
+        ctx.moveTo(p[left * 3], p[left * 3 + 1]);
+        ctx.lineTo(p[right * 3], p[right * 3 + 1]);
+        ctx.stroke();
+      });
+    }
+    if (state.labels) {
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = token('--ink');
+      for (index = 0; index < count; index += 1) {
+        if (!hidden(index)) { ctx.fillText(symbols[index] + (index + 1), p[index * 3] + 4, p[index * 3 + 1] - 2); }
+      }
+    }
+  }
+
+  // The offered bond whose drawn line passes nearest a click, within 10 pixels.
+  // This only maps a click to one of the bonds Rust offered; it decides nothing.
+  function bondAt(x, y) {
+    if (!projection || state.tab !== 'torsions' || rotors.key !== rotorKey()) { return null; }
+    var p = projection.p;
+    var best = null;
+    var bestDistance = 10;
+    rotors.list.forEach(function (rotor) {
+      var a = rotor.atoms[0], b = rotor.atoms[1];
+      if (projection.hidden(a) || projection.hidden(b)) { return; }
+      var ax = p[a * 3], ay = p[a * 3 + 1], bx = p[b * 3], by = p[b * 3 + 1];
+      var dx = bx - ax, dy = by - ay;
+      var length = dx * dx + dy * dy;
+      var t = length === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length));
+      var distance = Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+      if (distance < bestDistance) { bestDistance = distance; best = rotor; }
+    });
+    return best;
+  }
+
+  function bindViewer() {
+    var last = null;
+    var start = null;
+    view.addEventListener('pointerdown', function (event) {
+      last = [event.clientX, event.clientY];
+      start = last;
+      view.setPointerCapture(event.pointerId);
+    });
+    view.addEventListener('pointermove', function (event) {
+      if (!last) { return; }
+      spin((event.clientX - last[0]) * 0.01, (event.clientY - last[1]) * 0.01);
+      last = [event.clientX, event.clientY];
+    });
+    view.addEventListener('pointerup', function (event) {
+      if (start && Math.hypot(event.clientX - start[0], event.clientY - start[1]) < 4) {
+        var box = view.getBoundingClientRect();
+        var rotor = bondAt(event.clientX - box.left, event.clientY - box.top);
+        if (rotor) { togglePick(rotor); }
+      }
+      last = null;
+      start = null;
+    });
+    view.addEventListener('pointercancel', function () { last = null; start = null; });
+    view.addEventListener('wheel', function (event) {
+      event.preventDefault();
+      zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1);
+    }, { passive: false });
+    view.addEventListener('keydown', function (event) {
+      var turn = 0.15;
+      var moves = { ArrowLeft: [-turn, 0], ArrowRight: [turn, 0], ArrowUp: [0, -turn], ArrowDown: [0, turn] };
+      if (moves[event.key]) {
+        event.preventDefault();
+        spin(moves[event.key][0], moves[event.key][1]);
+      } else if (event.key === '+' || event.key === '=') {
+        zoomBy(1.1);
+      } else if (event.key === '-') {
+        zoomBy(1 / 1.1);
+      }
+    });
+    byId('reset').addEventListener('click', function () {
+      state.rotation = DEFAULT_ROTATION.slice();
+      state.zoom = 1;
+      queueDraw();
+    });
+    byId('zoom-in').addEventListener('click', function () { zoomBy(1.2); });
+    byId('zoom-out').addEventListener('click', function () { zoomBy(1 / 1.2); });
+    byId('hide-h').addEventListener('change', function (event) { state.hideH = event.target.checked; queueDraw(); });
+    byId('labels').addEventListener('change', function (event) { state.labels = event.target.checked; queueDraw(); });
+    byId('previous').addEventListener('click', function () { stop(); step(-1); });
+    byId('next').addEventListener('click', function () { stop(); step(1); });
+    byId('play').addEventListener('click', togglePlay);
+    byId('frame').addEventListener('input', function (event) { stop(); show(current, Number(event.target.value) - 1); });
+    window.addEventListener('resize', queueDraw);
+  }
+
+  function bindControls() {
+    var picker = byId('picker');
+    byId('open').addEventListener('click', function () { picker.click(); });
+    picker.addEventListener('change', function () {
+      openFiles(picker.files);
+      picker.value = '';
+    });
+    var drop = byId('drop');
+    ['dragenter', 'dragover'].forEach(function (name) {
+      drop.addEventListener(name, function (event) { event.preventDefault(); drop.classList.add('over'); });
+    });
+    ['dragleave', 'drop'].forEach(function (name) {
+      drop.addEventListener(name, function () { drop.classList.remove('over'); });
+    });
+    drop.addEventListener('drop', function (event) {
+      event.preventDefault();
+      if (event.dataTransfer && event.dataTransfer.files.length) { openFiles(event.dataTransfer.files); }
+    });
+    // A file dropped anywhere else would make the browser leave this page.
+    window.addEventListener('dragover', function (event) { event.preventDefault(); });
+    window.addEventListener('drop', function (event) { event.preventDefault(); });
+    byId('save-frame').addEventListener('click', function () {
+      var shown = doc();
+      var at = frameIndex;
+      sayuki.call('frames', { name: shown.name, text: shown.text, frames: [at] }).then(function (answer) {
+        if (answer.error) { byId('files-error').textContent = answer.error; return; }
+        download(stem(shown.name) + (shown.frames.length > 1 ? '-' + (at + 1) : '') + '.xyz', answer.ok);
+      });
+    });
+    byId('save-all').addEventListener('click', function () {
+      var shown = doc();
+      sayuki.call('frames', { name: shown.name, text: shown.text, frames: null }).then(function (answer) {
+        if (answer.error) { byId('files-error').textContent = answer.error; return; }
+        download(/\.xyz$/i.test(shown.name) ? shown.name : stem(shown.name) + '.xyz', answer.ok);
+      });
+    });
+    ['torsions', 'cluster', 'dedup'].forEach(function (tab) {
+      byId('tab-' + tab).addEventListener('click', function () { selectTab(tab); });
+    });
+    byId('tor-run').addEventListener('click', makeTorsions);
+    byId('add-fragment').addEventListener('click', addFragment);
+    byId('gen-run').addEventListener('click', makeCluster);
+    byId('dup-run').addEventListener('click', removeDuplicates);
+    byId('dup-save').addEventListener('click', function () {
+      if (dedup.answer) { download(stem(dedup.doc.name) + '-cluster.xyz', dedup.answer.text); }
+    });
+  }
+
+  byId('footer').textContent = 'SayukiClus ' + VERSION + ' workbench. The same code as `sayukiclus gen torsion`, `gen assemble`, and `isostat`, compiled to WebAssembly; it runs offline.';
+  bindViewer();
+  bindControls();
+  renderRotors();
+  refreshButtons();
+  queueDraw();
+  if (!sayuki.available) {
+    byId('module-error').hidden = false;
+    byId('module-error').textContent = 'This page was written by a SayukiClus build without its wasm module, so it cannot open files. Download workbench.html from a release.';
+    byId('open').disabled = true;
+  }
+})();
+</script>
+</body>
+</html>

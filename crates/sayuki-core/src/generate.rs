@@ -33,7 +33,7 @@ use genmer::{
 pub use genmer::{generate_genmer, genmer_report_text};
 pub use gentor::{
     detect_rotatable_torsions, detect_rotatable_torsions_with_mode, generate_gentor,
-    gentor_report_text,
+    gentor_report_text, rotor_decisions, torsion_for_bond,
 };
 #[cfg(test)]
 use geometry::point;
@@ -142,6 +142,11 @@ impl BondSpec {
             )));
         }
         Ok(Self::new_zero_based(left - 1, right - 1))
+    }
+
+    /// The two atoms, 0-based, lower first.
+    pub fn atoms(&self) -> [usize; 2] {
+        self.atoms
     }
 
     pub fn one_based_label(&self) -> String {
@@ -1582,6 +1587,33 @@ mod tests {
         let _ = fs::remove_file(styrene);
         let _ = fs::remove_file(biphenyl);
         let _ = fs::remove_file(phenethyl);
+    }
+
+    // A bond a person clicks becomes the torsion the automatic search would have
+    // chosen for it, and the bonds the generator cannot turn say why.
+    #[test]
+    fn a_clicked_bond_becomes_a_torsion() {
+        let chain = &crate::xyz::parse_xyz(five_atom_chain_xyz(), "chain.xyz", None).unwrap()[0];
+        assert_eq!(torsion_for_bond(chain, 2, 1).unwrap().atoms(), [0, 1, 2, 3]);
+        let error = torsion_for_bond(chain, 0, 1).unwrap_err().to_string();
+        assert!(error.contains("C1-C2 has nothing beyond"), "{error}");
+        let error = torsion_for_bond(chain, 0, 3).unwrap_err().to_string();
+        assert!(error.contains("not a bond"), "{error}");
+        let ring = &crate::xyz::parse_xyz(
+            "4\nring\nC 0.0 0.0 0.0\nC 1.5 0.0 0.0\nC 0.75 1.3 0.0\nC -1.5 0.0 0.0\n",
+            "ring.xyz",
+            None,
+        )
+        .unwrap()[0];
+        let error = torsion_for_bond(ring, 0, 1).unwrap_err().to_string();
+        assert!(error.contains("in a ring"), "{error}");
+        let decisions = rotor_decisions(chain, RotorMode::Chemical).unwrap();
+        let accepted = decisions
+            .iter()
+            .filter(|decision| decision.accepted)
+            .map(|decision| decision.central_bond.atoms())
+            .collect::<Vec<_>>();
+        assert_eq!(accepted, [[1, 2], [2, 3]]);
     }
 
     #[test]

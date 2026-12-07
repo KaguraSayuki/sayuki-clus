@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "The wasm module that SayukiClus pages embed: sayuki-web's calls behind three exports."
+description = "The wasm modules that SayukiClus pages embed: sayuki-web's calls behind three exports."
 
 # Built only for wasm32-unknown-unknown, by scripts/build-wasm.sh, and left out of
 # the workspace's default members, so a native build never makes a library of it.
@@ -14,3 +14,10 @@ path = "src/lib.rs"
 
 [dependencies]
 sayuki-web.workspace = true
+
+# Without features this is report.html's module, over `sayuki_web::api::report_call`;
+# with `workbench` it is workbench.html's, over `api::call`, which also reads files
+# and generates seeds. scripts/build-wasm.sh builds both. They are separate so that
+# every report.html, which a job rewrites after each step, carries only `select`.
+[features]
+workbench = []

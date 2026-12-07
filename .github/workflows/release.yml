@@ -124,6 +124,25 @@ jobs:
           esac
           SAYUKICLUS_BIN="$bin" SAYUKICLUS_REQUIRE_WASM=1 sh "$dir/scripts/smoke-release.sh"
 
+      # workbench.html is the same page whichever binary writes it, since every
+      # binary carries the same modules, so one build writes it: Linux x86_64's,
+      # with the packaged binary the step above has just checked.
+      - name: Write workbench.html
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          tar -xzf "dist/sayukiclus-$TARGET.tar.gz" -C "$dir"
+          "$dir/sayukiclus" dev workbench -o dist/workbench.html
+
+      - name: Upload workbench.html
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: workbench
+          path: dist/workbench.html
+          if-no-files-found: error
+
       - name: Upload artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
@@ -150,12 +169,13 @@ jobs:
       - name: Package the Agent Skill
         run: git archive --format=zip --prefix=sayukiclus/ --output=artifacts/sayukiclus-skill.zip HEAD:skills/sayukiclus
 
-      # The installer checks the archive it downloads against this file.
+      # The installer checks the archive it downloads against this file, and a
+      # person can check workbench.html against it.
       - name: Write checksums
         run: |
           set -euo pipefail
           cd artifacts
-          sha256sum sayukiclus-*.tar.gz sayukiclus-*.zip > SHA256SUMS
+          sha256sum sayukiclus-*.tar.gz sayukiclus-*.zip workbench.html > SHA256SUMS
           cat SHA256SUMS
 
       - name: Create or update GitHub release
@@ -176,4 +196,4 @@ jobs:
               gh release create "$TAG" --title "$TAG" "${release_flags[@]}" --notes "SayukiClus $TAG"
             fi
           fi
-          gh release upload "$TAG" artifacts/sayukiclus-*.tar.gz artifacts/sayukiclus-*.zip artifacts/SHA256SUMS --clobber
+          gh release upload "$TAG" artifacts/sayukiclus-*.tar.gz artifacts/sayukiclus-*.zip artifacts/workbench.html artifacts/SHA256SUMS --clobber

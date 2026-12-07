@@ -35,7 +35,7 @@
 //! document changes with it. Field names are serde's, so the template and this
 //! file must change together.
 
-use crate::page_wasm::{wasm_base64, WASM_LOADER};
+use crate::page_wasm::{PageWasm, WASM_LOADER};
 use sayuki_core::isostat::{normalized_symbol, superposed_by_index};
 use sayuki_core::keep::{KeepRules, KeepTable};
 use sayuki_core::topology::{bonds, compare, BondRules};
@@ -327,7 +327,7 @@ fn embeddable_json(json: &str) -> String {
 pub fn job_report_html(report: &JobReport) -> String {
     let data = serde_json::to_string(report).unwrap_or_else(|_| "{}".to_string());
     TEMPLATE
-        .replacen(WASM_SLOT, &wasm_base64(), 1)
+        .replacen(WASM_SLOT, &PageWasm::Report.base64(), 1)
         .replacen(LOADER_SLOT, WASM_LOADER, 1)
         .replacen(DATA_SLOT, &embeddable_json(&data), 1)
 }

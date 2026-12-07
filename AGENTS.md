@@ -19,12 +19,16 @@ The maintained implementation is the Rust workspace at the repository root:
   the file readers and writers for core's computations.
 - `crates/sayuki-web` (`sayuki_web`): the offline HTML pages, built from core
   results; it also builds for wasm.
-- `crates/sayuki-wasm` (`sayuki_wasm`): the wasm module the pages embed, a
-  `cdylib` over `sayuki_web::api`. It is not a default member: only
-  `scripts/build-wasm.sh` builds it, for `wasm32-unknown-unknown` with the `wasm`
-  profile, and `sayuki-web`'s `build.rs` embeds the result in the binary, or an
-  empty module when there is none (`dev build-info` says which). CI and the
-  release build it first, and their smoke tests refuse a binary without it.
+- `crates/sayuki-wasm` (`sayuki_wasm`): the two wasm modules the pages embed, a
+  `cdylib` over `sayuki_web::api`: report.html's over `report_call` (`select`
+  only, about 0.3 MB) and, with its `workbench` feature, workbench.html's over
+  `call` (the file readers and generators too, about 1.5 MB, most of it the
+  regular expressions of XYZ comments). It is not a default member: only
+  `scripts/build-wasm.sh` builds it, both ways, for `wasm32-unknown-unknown` with
+  the `wasm` profile, and `sayuki-web`'s `build.rs` embeds both in the binary, or
+  an empty module for each one that is not there (`dev build-info` says which).
+  CI and the release build them first, and their smoke tests refuse a binary
+  without them.
 
 The old Python prototype has been removed. Keep the maintained implementation
 in this workspace. Python files may exist only as external bridge examples,
@@ -147,7 +151,8 @@ Paths below are relative to the crate that owns them: `core/` stands for
   The hidden `job` command keeps `job wrapup` for wrap-up jobs submitted by an
   M2 or M3 binary.
 - `src/cli/commands/job.rs`, `site.rs`, and `dev.rs`: the job commands, `site`,
-  and `dev`. `job.rs` finds the job directories: a many-job command (`go`,
+  and `dev`; `dev workbench` writes workbench.html, and refuses in a build
+  without its module. `job.rs` finds the job directories: a many-job command (`go`,
   `status`) takes this directory when it is a job, else every subdirectory with a
   `job.toml`, heads each report with its directory, and carries on past a job
   that fails; `status` of several jobs is one table (`StatusTable`). A directory
@@ -183,7 +188,9 @@ Paths below are relative to the crate that owns them: `core/` stands for
   `run_gentor`, `run_genmer`, and the path checks that refuse an output that is
   also an input, two outputs naming one file, or an output behind a symlink.
 - `core/generate/gentor.rs`: torsion-based generation, auto-rotor perception,
-  collision/dedup rejection, and gentor reports.
+  collision/dedup rejection, and gentor reports; `rotor_decisions`, every bond
+  the automatic search inspects with its decision, and `torsion_for_bond`, the
+  torsion a clicked bond turns, for the workbench.
 - `core/generate/genmer.rs`: fragment assembly, host/guest regions,
   pair-distance constraints, quotas, dedup modes, diagnostics, and genmer
   reports.
@@ -219,19 +226,35 @@ Paths below are relative to the crate that owns them: `core/` stands for
   offers the final ensemble, or before that the latest complete step, among the
   candidates `go` would select from again (`results::report_selection`), and
   selects nothing itself.
-- `web/api.rs`: the calls a page makes into Rust, one JSON string in and one out
-  (`version`, `select`), as plain Rust so native tests run what the page runs. A
-  bad request is an error answer, never a panic, which would trap the module.
+- `web/workbench.rs` and `web/workbench_template.html`: `workbench.html`, the
+  offline page each release publishes beside the archives, under the same rules.
+  It opens XYZ, `.gjf`, `.inp`, and Gaussian and ORCA logs (an optimization plays
+  as a trajectory, `coordinates::parse_structure_text`), turns clicked bonds into
+  `gen torsion` seeds, assembles `gen assemble` clusters from fragments, and runs
+  `isostat` on an ensemble, through `MemoryFiles`, a `GeneratorFiles` over the
+  text the page holds. The page keeps each file's text and sends it with every
+  call, so a call reads the file as the command would; it maps a click to one of
+  the bonds Rust offered and decides nothing. Bonds are suggested by chemical
+  mode, less those with only hydrogens beyond one end; any turnable bond may be
+  picked. One generation stops at `MAX_GENERATED`, because the page computes on
+  its only thread.
+- `web/api.rs`: the calls a page makes into Rust, one JSON string in and one out,
+  as plain Rust so native tests run what the page runs: `report_call` answers
+  `version` and `select`, and `call` also the workbench's `read`, `frames`,
+  `rotors`, `torsions`, `assemble`, and `dedup`. A bad request is an error
+  answer, never a panic, which would trap the module.
 - `web/page_wasm.rs`, `web/wasm_loader.js`, and `crates/sayuki-web/build.rs`: the
-  embedded module as base64 and the page's loader, which instantiates it
-  asynchronously, checks its version against the page's, and instantiates it
-  again after a trap. Pages need `'wasm-unsafe-eval'` in their CSP.
-  `scripts/check-wasm.mjs` runs the built module through this loader in Node.
+  two embedded modules (`PageWasm`) as base64 and the pages' loader, which
+  instantiates a module asynchronously, checks its version against the page's,
+  and instantiates it again after a trap. Pages need `'wasm-unsafe-eval'` in
+  their CSP. `scripts/check-wasm.mjs` runs both built modules through this loader
+  in Node.
 - `core/thermo.rs`: Gaussian and ORCA frequency-log parsing, RRHO/qRRHO,
   single-point combination, table import, and ensembles, on text and frames.
 - `core/evidence.rs`: what a CREST, xTB, Gaussian, or ORCA log says about
   convergence, and the verdict for the step that ran: converged, unconverged, or
-  failed. Unknown output is unconverged, never converged. Every marker comes from
+  failed, and the geometries of an optimization with their energies
+  (`gaussian_path`, `orca_path`). Unknown output is unconverged, never converged. Every marker comes from
   a real log or the program's source; a new wording gets its own line and fixture,
   never a looser match.
 - `core/diagnose.rs`: why a job-model calculation without a normal termination
@@ -506,7 +529,11 @@ or compatibility intent.
   `steps/N-name.xyz`, `held/` with each held calculation's log and optimization
   path, `logs/` for the five lowest, `methods.txt`, and `report.html`, one offline
   page with the route, the ranked table and its ΔE/ΔG and population charts, a 3D
-  view, and the held structures with their reasons, changed bonds, and files.
+  view, and the held structures with their reasons, changed bonds, and files,
+  each over the geometry the gate compared it with. Its "Try another selection"
+  selects the final ensemble, or before that the latest complete step, again in
+  the browser with other keep numbers, through the embedded module, and gives the
+  `keep =` line that makes `go` do the same.
   `sayukiclus results` rebuilds it by hand. Every multi-frame file is checked for the job's atom order.
 - `sayukiclus status [jobs...]` prints each step, the held structures with their
   reasons, decisions made by hand, the queue, and the final ensemble, and wraps up
@@ -558,6 +585,13 @@ or compatibility intent.
   instead, and exits 1. The 0.4 menu's `~/.sayukiclus/defaults.toml` becomes
   `site.toml` the first time a 1.0 command reads the site while there is none,
   with a note on stderr; the old file stays for a 0.4 binary.
+- `workbench.html`, a release asset that `sayukiclus dev workbench` writes: one
+  offline page that opens `.xyz`, `.gjf`, `.inp`, and Gaussian and ORCA `.log` and
+  `.out` files, plays an optimization's geometries with their energies, makes
+  torsion seeds from bonds clicked in the 3D view, assembles cluster seeds from
+  fragments with copies, a box or shell, and fixed fragments, removes duplicates
+  from an ensemble as `isostat` does, and downloads each result as XYZ. Every
+  computation is the command line's own code in the embedded module.
 - `sayukiclus isostat`: reads multi-frame `isomers.xyz`, clusters structures
   using energy plus element-resolved sorted distance fingerprints, computes
   Boltzmann weights with mirror degeneracy, and writes `cluster.xyz`. Frames are
@@ -1002,8 +1036,9 @@ Integration tests in the root `tests/` run the `sayukiclus` binary and are split
 by CLI surface:
 
 - `tests/cli_help.rs`: the version, the top-level help, the answers for retired
-  0.4 commands and their exit codes, and the compact and full help of the tools
-  and `dev` commands.
+  0.4 commands and their exit codes, the compact and full help of the tools
+  and `dev` commands, and `dev build-info` and `dev workbench`, in a build with
+  or without the wasm modules.
 - `tests/cli_menu.rs`: the menu, driven through stdin with `sayukiclus menu`.
 - `tests/cli_text_files.rs`: reading files saved by Notepad, through `new`.
 - `tests/cli_doctor.rs`: `dev doctor` backend checks.
@@ -1050,8 +1085,9 @@ Before committing Rust changes, run:
 
 Plain `cargo test` and `cargo clippy` cover every crate in the workspace. The
 last command needs `rustup target add wasm32-unknown-unknown` once; CI runs it in
-its `wasm` job, with `-p sayuki-wasm`. For changes to a page, `api.rs`, or the
-wasm crate, also build and check the module, then open a page in Chromium:
+its `wasm` job, with `-p sayuki-wasm --all-features`. For changes to a page,
+`api.rs`, or the wasm crate, also build and check both modules, rebuild the
+binary, which embeds them, and open the page in Chromium:
 
 ```bash
 scripts/build-wasm.sh

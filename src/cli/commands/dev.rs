@@ -2,9 +2,10 @@
 //! section 8.1), kept out of the help and the user documentation.
 //!
 //! `wrapup` is what a step's wrap-up job runs, `migrate` turns a standard 0.4
-//! project into a job once (`commands::migrate`), and `build-info` says whether
-//! this build carries the pages' wasm module, which the release smoke test
-//! requires. The others are the 0.4 single-task
+//! project into a job once (`commands::migrate`), `build-info` says whether
+//! this build carries the pages' two wasm modules, which the release smoke test
+//! requires, and `workbench` writes the `workbench.html` each release publishes.
+//! The others are the 0.4 single-task
 //! commands, each still on its hand-written parser and the 0.4 `run`, `sample`,
 //! and `config` modules: per-frame runs of any backend, CREST or ASE sampling,
 //! `workflow` pipelines from a `sayuki.toml`, offline `inspect`, backend `doctor`
@@ -21,8 +22,11 @@ use crate::cli::commands::run::cmd_run;
 use crate::cli::commands::sample::cmd_sample;
 use crate::cli::commands::utility::{cmd_inspect, cmd_run_pool, cmd_run_worker};
 use crate::cli::commands::workflow::cmd_workflow;
-use sayuki_core::Result;
-use sayuki_web::page_wasm;
+use sayuki_core::{Result, SayukiError};
+use sayuki_engine::safe_write::atomic_write;
+use sayuki_web::page_wasm::PageWasm;
+use sayuki_web::workbench_html;
+use std::path::Path;
 
 pub(crate) fn cmd_dev(command: DevCommand) -> Result<()> {
     match command {
@@ -43,19 +47,48 @@ pub(crate) fn cmd_dev(command: DevCommand) -> Result<()> {
             cmd_build_info();
             Ok(())
         }
+        DevCommand::Workbench { output } => cmd_workbench(&output),
     }
 }
 
-// The first line matches `--version`; the second is what
-// `scripts/smoke-release.sh` looks for when SAYUKICLUS_REQUIRE_WASM=1.
+// The release workflow writes the page with the binary it built, so the page and
+// its module are always that release's. A build without the module would write
+// a page that opens nothing, so it refuses instead.
+fn cmd_workbench(output: &Path) -> Result<()> {
+    if !PageWasm::Workbench.available() {
+        return Err(SayukiError::new(
+            "this build carries no workbench module, so workbench.html could open nothing; build it with scripts/build-wasm.sh before cargo build",
+        ));
+    }
+    atomic_write(output, workbench_html().as_bytes())?;
+    println!(
+        "Wrote {}; open it in a browser, where it works offline.",
+        output.display()
+    );
+    Ok(())
+}
+
+// The first line matches `--version`; the next two are what
+// `scripts/smoke-release.sh` looks for when SAYUKICLUS_REQUIRE_WASM=1: a byte
+// count after each module's name, or `none`.
 fn cmd_build_info() {
     println!("sayukiclus {}", env!("CARGO_PKG_VERSION"));
-    if page_wasm::has_wasm() {
-        println!(
-            "wasm module: {} bytes; report.html selects again in the browser",
-            page_wasm::PAGE_WASM.len()
-        );
-    } else {
-        println!("wasm module: none; build it with scripts/build-wasm.sh before cargo build");
+    for (module, name, use_) in [
+        (
+            PageWasm::Report,
+            "report module",
+            "report.html selects again in the browser",
+        ),
+        (
+            PageWasm::Workbench,
+            "workbench module",
+            "dev workbench writes workbench.html",
+        ),
+    ] {
+        if module.available() {
+            println!("{name}: {} bytes; {use_}", module.bytes().len());
+        } else {
+            println!("{name}: none; build it with scripts/build-wasm.sh before cargo build");
+        }
     }
 }

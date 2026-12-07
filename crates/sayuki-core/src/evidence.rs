@@ -479,14 +479,83 @@ fn orca_last_termination_is_normal(log: &str) -> bool {
     }
 }
 
+const ORCA_GEOMETRY: &str = "CARTESIAN COORDINATES (ANGSTROEM)";
+
 /// The last geometry ORCA printed, under `CARTESIAN COORDINATES (ANGSTROEM)`.
 pub fn orca_last_geometry(log: &str) -> Option<Vec<Atom>> {
     let lines = log.lines().collect::<Vec<_>>();
     let header = lines
         .iter()
-        .rposition(|line| line.contains("CARTESIAN COORDINATES (ANGSTROEM)"))?;
+        .rposition(|line| line.contains(ORCA_GEOMETRY))?;
+    orca_geometry_block(&lines[header + 1..])
+}
+
+/// Every geometry ORCA printed, each with the `FINAL SINGLE POINT ENERGY` printed
+/// after it and before the next geometry, in Hartree: an optimization's path, for
+/// a page to play. A geometry with no energy after it, such as the last of a
+/// crashed run, has none.
+pub fn orca_path(log: &str) -> Vec<(Vec<Atom>, Option<f64>)> {
+    let lines = log.lines().collect::<Vec<_>>();
+    path_with_energies(&lines, ORCA_GEOMETRY, orca_geometry_block, |line| {
+        line.split(ORCA_ENERGY)
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .and_then(|word| parse_float(word).ok())
+    })
+}
+
+/// Every geometry a Gaussian log printed, under the same header
+/// `gaussian_geometries` reads, each with the `SCF Done` energy printed after it
+/// and before the next geometry, in Hartree. For a post-HF method that is the
+/// reference energy, which is still what an optimization's path shows best.
+pub fn gaussian_path(log: &str) -> Vec<(Vec<Atom>, Option<f64>)> {
+    let lines = log.lines().collect::<Vec<_>>();
+    let header = if log.contains("Input orientation:") {
+        "Input orientation:"
+    } else {
+        "Standard orientation:"
+    };
+    // ` SCF Done:  E(RB3LYP) =  -79.8300000000     A.U. after   10 cycles`
+    path_with_energies(&lines, header, gaussian_orientation_block, |line| {
+        line.contains("SCF Done:")
+            .then(|| line.split('=').nth(1))
+            .flatten()
+            .and_then(|rest| rest.split_whitespace().next())
+            .and_then(|word| parse_float(word).ok())
+    })
+}
+
+// The geometries under every `header`, each paired with the first energy
+// `energy` reads from the lines between it and the next header.
+fn path_with_energies(
+    lines: &[&str],
+    header: &str,
+    block: fn(&[&str]) -> Option<Vec<Atom>>,
+    energy: impl Fn(&str) -> Option<f64>,
+) -> Vec<(Vec<Atom>, Option<f64>)> {
+    let starts = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.contains(header))
+        .map(|(index, _)| index)
+        .collect::<Vec<_>>();
+    starts
+        .iter()
+        .enumerate()
+        .filter_map(|(position, &start)| {
+            let end = starts.get(position + 1).copied().unwrap_or(lines.len());
+            let atoms = block(&lines[start + 1..end])?;
+            let value = lines[start + 1..end].iter().find_map(|line| energy(line));
+            Some((atoms, value))
+        })
+        .collect()
+}
+
+//   ---------------------------------
+//   C      0.000000    0.000000    0.765000
+fn orca_geometry_block(lines: &[&str]) -> Option<Vec<Atom>> {
     let mut atoms = Vec::new();
-    for line in lines.iter().skip(header + 1) {
+    for line in lines {
         let trimmed = line.trim();
         if trimmed.starts_with("---") {
             continue;
@@ -899,5 +968,48 @@ mod tests {
             table("Standard orientation:", "0.400000")
         );
         assert_eq!(gaussian_geometries(&standard).len(), 2);
+    }
+
+    // Each geometry of an optimization takes the energy printed after it; the
+    // standard orientation between them belongs to the same step, and a last
+    // geometry with no energy after it has none.
+    #[test]
+    fn paths_pair_each_geometry_with_its_energy() {
+        let table = |header: &str, z: &str| {
+            format!("                          {header}\n ---------------------------------------------------------------------\n Center     Atomic      Atomic             Coordinates (Angstroms)\n Number     Number       Type             X           Y           Z\n ---------------------------------------------------------------------\n      1          6           0        0.000000    0.000000    {z}\n      2          8           0        0.000000    0.000000    1.200000\n ---------------------------------------------------------------------\n")
+        };
+        let scf = |energy: &str| {
+            format!(" SCF Done:  E(RB3LYP) =  {energy}     A.U. after   10 cycles\n")
+        };
+        let log = format!(
+            "{}{}{}{}{}{}",
+            table("Input orientation:", "0.100000"),
+            table("Standard orientation:", "-0.600000"),
+            scf("-113.2000000000"),
+            table("Input orientation:", "0.200000"),
+            scf("-113.3000000000"),
+            table("Input orientation:", "0.300000"),
+        );
+        let path = gaussian_path(&log);
+        assert_eq!(path.len(), 3);
+        assert_eq!(path[0].0[0].z, 0.1);
+        assert_eq!(path[0].1, Some(-113.2));
+        assert_eq!(path[1].1, Some(-113.3));
+        assert_eq!(path[2].1, None);
+
+        let geometry = |z: &str| {
+            format!("---------------------------------\nCARTESIAN COORDINATES (ANGSTROEM)\n---------------------------------\n  C      0.000000    0.000000    {z}\n  O      0.000000    0.000000    1.200000\n\n")
+        };
+        let log = format!(
+            "{}FINAL SINGLE POINT ENERGY      -113.876169309302\n{}FINAL SINGLE POINT ENERGY      -113.9\n",
+            geometry("0.100000"),
+            geometry("0.200000")
+        );
+        let path = orca_path(&log);
+        assert_eq!(path.len(), 2);
+        assert_eq!(path[1].0[0].z, 0.2);
+        assert_eq!(path[0].1, Some(-113.876169309302));
+        assert_eq!(path[1].1, Some(-113.9));
+        assert_eq!(orca_last_geometry(&log).unwrap()[0].z, 0.2);
     }
 }

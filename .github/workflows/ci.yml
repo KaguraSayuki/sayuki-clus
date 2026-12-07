@@ -20,9 +20,9 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown
 
-      # The tests and the release binary below carry the pages' wasm module, as
-      # released binaries do.
-      - name: Build the pages' wasm module
+      # The tests and the release binary below carry the pages' two wasm modules,
+      # as released binaries do.
+      - name: Build the pages' wasm modules
         run: CARGO="cargo +stable" scripts/build-wasm.sh
 
       - name: Check formatting
@@ -61,12 +61,15 @@ jobs:
       - name: Build core and web for wasm
         run: cargo +stable build -p sayuki-core -p sayuki-web --target wasm32-unknown-unknown --locked
 
+      # --all-features takes sayuki-wasm's `workbench`, the larger of its two
+      # builds; the other differs from it by one `use` line.
       - name: Run Clippy on the wasm build
-        run: cargo +stable clippy -p sayuki-core -p sayuki-web -p sayuki-wasm --target wasm32-unknown-unknown --locked -- -D warnings
+        run: cargo +stable clippy -p sayuki-core -p sayuki-web -p sayuki-wasm --target wasm32-unknown-unknown --all-features --locked -- -D warnings
 
-      # The module the pages embed, checked through the pages' own loader in
-      # Node: it loads with no imports, matches this version, and computes.
-      - name: Build and check the pages' wasm module
+      # The two modules the pages embed, checked through the pages' own loader
+      # in Node: each loads with no imports, matches this version, and computes,
+      # and report.html's answers only its own calls.
+      - name: Build and check the pages' wasm modules
         run: |
           CARGO="cargo +stable" scripts/build-wasm.sh
           node scripts/check-wasm.mjs

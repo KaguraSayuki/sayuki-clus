@@ -1,6 +1,9 @@
-//! The wasm module that SayukiClus pages embed (docs/v1-overhaul.zh.md, section
-//! 9.2): `sayuki_web::api::call` behind three exports, with no bindings generator
-//! and no imports, so a page instantiates it from bytes with an empty import object.
+//! The wasm modules that SayukiClus pages embed (docs/v1-overhaul.zh.md, section
+//! 9.2): `sayuki_web::api::report_call`, or with the `workbench` feature
+//! `sayuki_web::api::call`, behind three exports, with no bindings generator and no
+//! imports, so a page instantiates it from bytes with an empty import object. The
+//! two builds differ only in which function `sayuki_call` reaches, and the linker
+//! leaves out everything the report's does not, the file readers above all.
 //!
 //! The protocol, which `crates/sayuki-web/src/wasm_loader.js` follows:
 //! 1. `sayuki_alloc(n)` returns a buffer of `n` bytes; the page copies the UTF-8 of
@@ -19,6 +22,11 @@
 //! Nothing here decides anything: this crate only moves bytes. It builds only for
 //! `wasm32-unknown-unknown`, through `scripts/build-wasm.sh`, and is not a default
 //! member of the workspace.
+
+#[cfg(feature = "workbench")]
+use sayuki_web::api::call as answer;
+#[cfg(not(feature = "workbench"))]
+use sayuki_web::api::report_call as answer;
 
 /// A buffer of `len` bytes for the page to fill.
 #[no_mangle]
@@ -55,7 +63,7 @@ pub unsafe extern "C" fn sayuki_call(
     let name = Box::from_raw(std::ptr::slice_from_raw_parts_mut(name, name_len));
     let request = Box::from_raw(std::ptr::slice_from_raw_parts_mut(request, request_len));
     let answer = match (std::str::from_utf8(&name), std::str::from_utf8(&request)) {
-        (Ok(name), Ok(request)) => sayuki_web::api::call(name, request),
+        (Ok(name), Ok(request)) => answer(name, request),
         _ => r#"{"error":"the request is not UTF-8"}"#.to_string(),
     };
     let mut bytes = Vec::with_capacity(4 + answer.len());
