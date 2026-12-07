@@ -17,6 +17,7 @@ use crate::cli::input_resolver::coordinate_inputs_in;
 use sayuki_core::{Result, SayukiError};
 use sayuki_engine::job::check::check_job;
 use sayuki_engine::job::executor::{go, stop, wrapup, GoOutcome};
+use sayuki_engine::job::migrate::PROJECT_FILE as PROJECT_FILE_04;
 use sayuki_engine::job::report::{status, status_row};
 use sayuki_engine::job::results::rebuild;
 use sayuki_engine::job::review::{accept, drop_structures, retry, RetryRequest};
@@ -24,10 +25,6 @@ use sayuki_engine::job::spec::Preset;
 use sayuki_engine::job::{create_job, Job, NewJob, JOB_FILE};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-/// The project file of SayukiClus 0.4, named only to tell a person that the
-/// directory is a 0.4 project rather than a job.
-const PROJECT_FILE_04: &str = "sayuki.project.toml";
 
 pub(crate) fn cmd_new(args: NewArgs) -> Result<()> {
     let preset = if args.quick {
@@ -351,9 +348,31 @@ fn require_job(dir: &Path) -> Result<()> {
     } else {
         dir.display().to_string()
     };
+    // A 0.4 project, or a folder of them, is named as such, with the way over.
     if dir.join(PROJECT_FILE_04).is_file() {
         return Err(SayukiError::new(format!(
-            "{shown} is a SayukiClus 0.4 project, not a job; finish it with SayukiClus 0.4, or start a job from its structure with `sayukiclus new <structure>`"
+            "{shown} is a SayukiClus 0.4 project, not a job; `sayukiclus dev migrate` turns a project that `new` or the 0.4 menu made into one, or finish it with SayukiClus 0.4"
+        )));
+    }
+    let mut projects = fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                .filter(|path| path.join(PROJECT_FILE_04).is_file())
+                .filter_map(|path| {
+                    path.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    if !projects.is_empty() {
+        projects.sort();
+        return Err(SayukiError::new(format!(
+            "{shown} has no job, but {} {} SayukiClus 0.4 {}; `sayukiclus dev migrate` here turns the ones `new` or the 0.4 menu made into jobs",
+            projects.join(", "),
+            if projects.len() == 1 { "is a" } else { "are" },
+            if projects.len() == 1 { "project" } else { "projects" }
         )));
     }
     Err(SayukiError::new(format!(

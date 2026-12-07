@@ -140,7 +140,12 @@ Paths below are relative to the crate that owns them: `core/` stands for
   `status`) takes this directory when it is a job, else every subdirectory with a
   `job.toml`, heads each report with its directory, and carries on past a job
   that fails; `status` of several jobs is one table (`StatusTable`). A directory
-  with `sayuki.project.toml` is named a 0.4 project.
+  with `sayuki.project.toml`, or a folder of them, is named a 0.4 project with
+  `dev migrate` as the way over.
+- `src/cli/commands/migrate.rs`: `dev migrate`, which takes this directory when
+  it is a 0.4 project, else each subdirectory that is one, and carries on past a
+  project that needs a person; and `adopt_menu_defaults`, which `main.rs` runs
+  before every command that reads the site, except `site import`.
 - `src/cli/menu.rs` and `src/cli/menu/ui.rs`: the numbered menu. It makes jobs
   (one or a batch), shows the status table and runs `go`, handles held
   structures, changes a few settings through `job::edit`, and sets up the site on
@@ -224,6 +229,13 @@ Paths below are relative to the crate that owns them: `core/` stands for
   `status`, its row in the table of several jobs (`status_row`), and the
   summaries. `probe.rs` is `site init`'s compute-node probe: the
   job only writes plain files, and `site probe` judges them on the login node.
+  `migrate.rs` is `dev migrate`: it reads a 0.4 project's files as plain TOML
+  tables under the 0.4 key aliases, proposes a `job.toml`, and writes it only
+  when nothing needs a person and the proposal loads as a job. A number equal to
+  the 0.4 template's (`TEMPLATE_*`) gives way to the preset or the site; those
+  numbers come from `examples/lab-production` and `examples/lab-quick`, which
+  stay unchanged as the record of the two templates. It also turns the 0.4
+  menu's `defaults.toml` into `site.toml`, once.
   The job model must not reuse the 0.4 `run`, `stage`, or `project` modules,
   which M4 retires.
 - `engine/thermo.rs`: finds each frame's log in a run's frame directories, reads
@@ -460,6 +472,21 @@ or compatibility intent.
   `chmod` fix, and checks sayukiclus on the node, job dependencies, mail, and
   submission from compute nodes. `site probe` reads the findings from
   `~/.sayukiclus/probe/<n>/`; without a scheduler the probe runs here at once.
+- `sayukiclus dev migrate [dir] [--dry-run] [--force]`: writes `job.toml` into a
+  lab-gaussian-orca or lab-quick project that `new` or the 0.4 menu made, or into
+  each such project in a folder. It carries over the molecule file, charge and
+  multiplicity (which must agree between the stage files, the CREST input, and a
+  `.gjf`/`.inp` molecule), one solvent for every program, the Gaussian route and
+  ORCA `!` line as method keywords without the job keywords and solvent, and
+  selection, cores, memory, time limits, and thermochemistry settings a person
+  changed from the template. Notes say what is left to the site or to CREST's
+  defaults, and that runs are not carried over. A project of another template,
+  another program, files that disagree, Link 0 lines other than cores, memory,
+  and checkpoint, input after the Gaussian coordinates, or an ORCA block other
+  than `%pal`, `%maxcore`, and SMD gets a report and a proposed `job.toml`
+  instead, and exits 1. The 0.4 menu's `~/.sayukiclus/defaults.toml` becomes
+  `site.toml` the first time a 1.0 command reads the site while there is none,
+  with a note on stderr; the old file stays for a 0.4 binary.
 - `sayukiclus isostat`: reads multi-frame `isomers.xyz`, clusters structures
   using energy plus element-resolved sorted distance fingerprints, computes
   Boltzmann weights with mirror degeneracy, and writes `cluster.xyz`. Frames are
@@ -917,6 +944,9 @@ by CLI surface:
 - `tests/cli_sample_ase.rs`: ASE-MD sampling bridge behavior.
 - `tests/cli_thermo.rs`: `thermo` parsing, combination, import, and ensembles.
 - `tests/cli_workflow.rs`: `dev workflow` source pipelines.
+- `tests/cli_migrate.rs`: `dev migrate` on 0.4 projects built from the
+  `examples/lab-*` templates and the project files the 0.4 `new` wrote, and the
+  move of the menu's `defaults.toml`.
 - `tests/cli_job.rs`: the job model end to end, with the fake programs and
   structures of `tests/common/job.rs`, which `cli_menu.rs` shares. Each test
   writes a `site.toml`

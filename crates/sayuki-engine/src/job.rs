@@ -15,6 +15,8 @@
 //! - `keep`: selection after a step, through isostat.
 //! - `check`: the checks `check` prints and `go` runs first.
 //! - `edit`: the few settings the menu changes in `job.toml`, comments kept.
+//! - `migrate`: `dev migrate`, which turns a 0.4 project's definition into a
+//!   `job.toml`, and the 0.4 menu's `defaults.toml` into `site.toml`.
 //! - `executor`: `go` on this machine: batches, the wrap-up after each, and the
 //!   advance. Slurm and PBS reuse the same wrap-up.
 //! - `review`: a person's `retry`, `accept`, and `drop` on held structures.
@@ -28,6 +30,7 @@ pub mod edit;
 pub mod executor;
 pub mod keep;
 pub mod method;
+pub mod migrate;
 pub mod probe;
 pub mod program;
 pub mod report;

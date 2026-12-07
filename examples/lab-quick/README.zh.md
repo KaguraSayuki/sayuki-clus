@@ -1,5 +1,7 @@
 # CREST/xTB 快速粗筛模板
 
+> **这是 SayukiClus 0.4 的项目示例。** 1.0 不再用项目和阶段文件：`sayukiclus new molecule.xyz` 生成一个 `job.toml`，`sayukiclus go` 逐步运行。这里的文件保留为 0.4 标准项目模板的原样记录：`sayukiclus dev migrate` 按它们的取值把 `new` 或 0.4 菜单生成的项目转成 `job.toml`，测试也用它们构造 0.4 项目。下面的用法属于 0.4，要用 SayukiClus 0.4 运行。
+
 这个目录只做 CREST/GFN2-xTB 采样和初筛，不进入 Gaussian 或 ORCA。
 
 不想记命令时，在这个文件夹里输入 `sayukiclus`，按菜单提示操作，下面的文件和命令都不用手动处理。

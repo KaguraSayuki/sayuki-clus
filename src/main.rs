@@ -4,7 +4,7 @@
 
 mod cli;
 
-use crate::cli::app::{retired, Cli, Command};
+use crate::cli::app::{retired, Cli, Command, SiteCommand};
 use crate::cli::commands::dev::cmd_dev;
 use crate::cli::commands::generate::cmd_generate;
 use crate::cli::commands::isostat::cmd_isostat;
@@ -12,6 +12,7 @@ use crate::cli::commands::job::{
     cmd_accept, cmd_check, cmd_drop, cmd_go, cmd_interim_job, cmd_new, cmd_results, cmd_retry,
     cmd_status, cmd_stop,
 };
+use crate::cli::commands::migrate::adopt_menu_defaults;
 use crate::cli::commands::site::cmd_site;
 use crate::cli::commands::thermo::cmd_thermo;
 use crate::cli::menu::run_menu;
@@ -23,7 +24,29 @@ use std::io::IsTerminal;
 /// 2 for a command line it cannot parse; both are part of the 1.x contract.
 const EXIT_FAILED: i32 = 1;
 
+// Commands that read the site settings, before which the 0.4 menu's saved
+// settings become `site.toml` (`adopt_menu_defaults`). Not the tools, which need
+// no site; not `dev`, whose wrap-up runs on compute nodes; and not `site import`,
+// which brings a site.toml of its own and would otherwise find one in the way.
+fn reads_site(command: Option<&Command>) -> bool {
+    match command {
+        None | Some(Command::Menu) => true,
+        Some(Command::Site(SiteCommand::Import { .. })) => false,
+        Some(
+            Command::Isostat(_)
+            | Command::Gen(_)
+            | Command::Thermo(_)
+            | Command::Dev(_)
+            | Command::Job(_),
+        ) => false,
+        Some(_) => true,
+    }
+}
+
 fn run(cli: Cli) -> Result<()> {
+    if reads_site(cli.command.as_ref()) {
+        adopt_menu_defaults();
+    }
     let Some(command) = cli.command else {
         // Bare `sayukiclus` is the menu at a terminal. Piped or captured, as in a
         // script or an agent's shell, nobody can answer it, so it prints the help.

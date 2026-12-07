@@ -242,6 +242,17 @@ pub(crate) enum DevCommand {
         #[arg(long, value_name = "ID")]
         batch: String,
     },
+    /// Turn a standard 0.4 project into a job.toml; other projects get a report
+    Migrate {
+        /// A 0.4 project, or a folder of them [default: this directory]
+        dir: Option<PathBuf>,
+        /// Print the job.toml without writing it
+        #[arg(long)]
+        dry_run: bool,
+        /// Replace an existing job.toml
+        #[arg(long)]
+        force: bool,
+    },
     /// 0.4 per-frame runs of one program over a multi-frame file
     #[command(disable_help_flag = true)]
     Run(PassThrough),

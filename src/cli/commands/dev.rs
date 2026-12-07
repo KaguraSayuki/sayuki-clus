@@ -1,7 +1,8 @@
 //! `sayukiclus dev`: commands that jobs do not need (docs/v1-overhaul.zh.md,
 //! section 8.1), kept out of the help and the user documentation.
 //!
-//! `wrapup` is what a step's wrap-up job runs. The others are the 0.4 single-task
+//! `wrapup` is what a step's wrap-up job runs, and `migrate` turns a standard 0.4
+//! project into a job once (`commands::migrate`). The others are the 0.4 single-task
 //! commands, each still on its hand-written parser and the 0.4 `run`, `sample`,
 //! and `config` modules: per-frame runs of any backend, CREST or ASE sampling,
 //! `workflow` pipelines from a `sayuki.toml`, offline `inspect`, backend `doctor`
@@ -13,6 +14,7 @@
 use crate::cli::app::DevCommand;
 use crate::cli::commands::doctor::cmd_doctor;
 use crate::cli::commands::job::cmd_wrapup;
+use crate::cli::commands::migrate::cmd_migrate;
 use crate::cli::commands::run::cmd_run;
 use crate::cli::commands::sample::cmd_sample;
 use crate::cli::commands::utility::{cmd_inspect, cmd_run_pool, cmd_run_worker};
@@ -22,6 +24,11 @@ use sayuki_core::Result;
 pub(crate) fn cmd_dev(command: DevCommand) -> Result<()> {
     match command {
         DevCommand::Wrapup { job, batch } => cmd_wrapup(job, &batch),
+        DevCommand::Migrate {
+            dir,
+            dry_run,
+            force,
+        } => cmd_migrate(dir, dry_run, force),
         DevCommand::Run(rest) => cmd_run(&rest.args),
         DevCommand::Sample(rest) => cmd_sample(&rest.args),
         DevCommand::Workflow(rest) => cmd_workflow(&rest.args),
