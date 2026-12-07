@@ -1638,7 +1638,7 @@ fn site_probe_under_slurm_checks_dependencies_mail_and_submission() {
         "{waiting}"
     );
     assert!(
-        waiting.contains("ok    mail: probe job 1001 asked Slurm to mail someone@example.org, which it does with /usr/sbin/sendmail."),
+        waiting.contains("warn  mail: probe job 1001 requested mail to someone@example.org; Slurm lists /usr/sbin/sendmail as MailProg."),
         "{waiting}"
     );
 

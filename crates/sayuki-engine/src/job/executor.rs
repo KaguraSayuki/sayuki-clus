@@ -829,7 +829,7 @@ fn merge_batch(
         let evidence = Evidence::read(step.program, step.task, &log)?;
         let mut verdict = evidence.verdict(step.program, step.task);
         if !unit.workdir.join(EXIT_CODE_FILE).exists() {
-            verdict = unfinished(verdict, &log);
+            verdict = unfinished(&log);
         }
         if step.task == Task::Sample {
             forget_conformers(state, record, &unit.id);
@@ -856,20 +856,18 @@ fn merge_batch(
 // a result, though its last geometry can still be a restart. Only a batch that went
 // to a scheduler gets here; one run on this machine is wrapped up after every
 // calculation wrote `exit_code`.
-fn unfinished(verdict: Verdict, log: &str) -> Verdict {
+fn unfinished(log: &str) -> Verdict {
     if log.trim().is_empty() {
         return Verdict::Failed(
             "the calculation never ran or left no log; the scheduler may have cancelled it"
                 .to_string(),
         );
     }
-    match verdict {
-        Verdict::Failed(reason) => Verdict::Failed(reason),
-        _ => Verdict::Failed(
-            "the calculation was stopped before it ended (time limit, cancel, or node failure)"
-                .to_string(),
-        ),
-    }
+    // The partial log can lack a frequency table or a termination marker even
+    // when the input is correct. Report the scheduler interruption first.
+    Verdict::Failed(
+        "the calculation was stopped before it ended (time limit, cancel, or node failure); retry or drop it".to_string(),
+    )
 }
 
 // Sampling again replaces the conformers an earlier attempt produced, records and

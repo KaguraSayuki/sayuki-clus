@@ -676,7 +676,7 @@ fn report_for(dir: &Path, record: &ProbeRecord) -> String {
             plural(failures, "problem")
         )
     } else if warnings > 0 {
-        "Nothing a job needs is broken; the warnings say what is missing.".to_string()
+        "Review the warnings above before relying on these site settings.".to_string()
     } else {
         "Everything a job needs works here.".to_string()
     });
@@ -895,7 +895,7 @@ fn login_findings(record: &ProbeRecord, report: &mut CheckReport) {
         mail.clone()
     };
     let unsure = format!(
-        "If no mail about job {probe_job} arrives, mail does not work here: set notify = \"none\""
+        "Confirm receipt after job {probe_job} ends. If it never arrives, check the recipient and ask the scheduler administrator for the mail program exit status."
     );
     match (record.scheduler, record.mail_program.as_deref()) {
         (SchedulerKind::Slurm, Some(program))
@@ -907,11 +907,11 @@ fn login_findings(record: &ProbeRecord, report: &mut CheckReport) {
             ))
         }
         (SchedulerKind::Slurm, Some(program)) => report.lines.push((
-            CheckStatus::Ok,
-            format!("mail: probe job {probe_job} asked Slurm to mail {to}, which it does with {program}. {unsure}"),
+            CheckStatus::Warn,
+            format!("mail: probe job {probe_job} requested mail to {to}; Slurm lists {program} as MailProg. {unsure}"),
         )),
         _ => report.lines.push((
-            CheckStatus::Ok,
+            CheckStatus::Warn,
             format!("mail: probe job {probe_job} asked {label} to mail {to}. {unsure}"),
         )),
     }
