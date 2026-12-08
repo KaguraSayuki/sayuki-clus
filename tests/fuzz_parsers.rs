@@ -185,6 +185,7 @@ VIBRATIONAL FREQUENCIES
 NORMAL MODES
 Expectation value of <S**2>     :     0.752000
 Ideal value S*(S+1) for S=0.5   :     0.750000
+Stability Analysis indicates a stable HF/KS wave function.
 Point Group:  C2v, Symmetry Number:   2
 |  sn= 2 | S(rot)= 0.005 Eh|
                              ****ORCA TERMINATED NORMALLY****
@@ -353,6 +354,7 @@ const TOKENS: &[&str] = &[
     "cm**-1",
     "***imaginary mode***",
     "Expectation value of <S**2>     :",
+    "Stability Analysis indicates an UNSTABLE HF/KS wave function",
     "Symmetry Number:",
     "ORCA TERMINATED NORMALLY",
     "ORCA finished by error termination",

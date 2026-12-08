@@ -402,6 +402,14 @@ fn xtb_error_cause(log: &str) -> Option<String> {
 // An open shell prints `Expectation value of <S**2>     :     0.952920`. Every
 // geometry is printed under `CARTESIAN COORDINATES (ANGSTROEM)`; the last block is
 // the final structure, also after a frequency calculation.
+//
+// A stability analysis (`%scf STABPerform true end`) ends with a verdict line,
+// `Stability Analysis indicates a stable HF/KS wave function.` or `... an
+// UNSTABLE HF/KS wave function ...` (issue #33, which quotes the unstable one).
+// When ORCA follows an instability it converges the SCF again and analyses that,
+// so the last verdict decides. The wording comes from the report, not yet from a
+// log of ours: a verdict line this reader misses leaves the stability unknown,
+// as before, and one it reads can only hold a structure, never pass one.
 const ORCA_NORMAL: &str = "ORCA TERMINATED NORMALLY";
 const ORCA_ERROR: &str = "ORCA finished by error termination";
 const ORCA_OPT_CONVERGED: &str = "THE OPTIMIZATION HAS CONVERGED";
@@ -414,6 +422,7 @@ const ORCA_CC_NOT_CONVERGED: &str = "iterations have NOT";
 const ORCA_WAVEFUNCTION_ABORT: &str = "IS NOT FULLY CONVERGED";
 const ORCA_ENERGY: &str = "FINAL SINGLE POINT ENERGY";
 const ORCA_ENERGY_NOT_CONVERGED: &str = "not fully converged";
+const ORCA_STABILITY: &str = "Stability Analysis indicates";
 
 fn orca_evidence(log: &str) -> Result<Evidence> {
     let mut evidence = Evidence {
@@ -468,6 +477,20 @@ fn orca_evidence(log: &str) -> Result<Evidence> {
         log,
         &format!(r"Expectation value of <S\*\*2>\s*:\s*({FLOAT_PATTERN})"),
     )?;
+    evidence.stability = log
+        .lines()
+        .rev()
+        .find_map(|line| line.split_once(ORCA_STABILITY).map(|(_, rest)| rest))
+        .and_then(|verdict| {
+            let verdict = verdict.to_ascii_lowercase();
+            if verdict.contains("unstable") {
+                Some(Stability::Unstable)
+            } else if verdict.contains("stable") {
+                Some(Stability::Stable)
+            } else {
+                None
+            }
+        });
     Ok(evidence)
 }
 
@@ -1011,5 +1034,30 @@ mod tests {
         assert_eq!(path[0].1, Some(-113.876169309302));
         assert_eq!(path[1].1, Some(-113.9));
         assert_eq!(orca_last_geometry(&log).unwrap()[0].z, 0.2);
+    }
+
+    // ORCA's stability verdict holds an unstable wavefunction; the last verdict
+    // decides, so an instability ORCA followed to a stable solution passes (issue
+    // #33).
+    #[test]
+    fn orca_reads_its_stability_verdict() {
+        let unstable = "SCF CONVERGED AFTER  10 CYCLES\nSCF STABILITY ANALYSIS RESULT\nStability Analysis indicates an UNSTABLE HF/KS wave function with SEVERAL negative eigenvalues.\nFINAL SINGLE POINT ENERGY -1.0\n****ORCA TERMINATED NORMALLY****\n";
+        let evidence = read(Program::Orca, Task::Sp, unstable);
+        assert_eq!(evidence.stability, Some(Stability::Unstable));
+        assert_eq!(
+            evidence.verdict(Program::Orca, Task::Sp),
+            Verdict::Converged
+        );
+
+        let followed = unstable.replace(
+            "FINAL SINGLE POINT ENERGY",
+            "SCF CONVERGED AFTER   8 CYCLES\nStability Analysis indicates a stable HF/KS wave function.\nFINAL SINGLE POINT ENERGY",
+        );
+        assert_eq!(
+            read(Program::Orca, Task::Sp, &followed).stability,
+            Some(Stability::Stable)
+        );
+        let none = "SCF CONVERGED AFTER  10 CYCLES\nFINAL SINGLE POINT ENERGY -1.0\n****ORCA TERMINATED NORMALLY****\n";
+        assert_eq!(read(Program::Orca, Task::Sp, none).stability, None);
     }
 }
