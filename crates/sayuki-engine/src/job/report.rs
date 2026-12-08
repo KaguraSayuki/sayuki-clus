@@ -19,7 +19,10 @@
 //! estimate assumes the rest take as long as the finished ones did on average,
 //! which is rough for conformers of different shapes and says so by rounding.
 
-use super::executor::{load_state, settle, thermo_basis, EXIT_CODE_FILE, STARTED_FILE};
+use super::executor::{
+    load_state, ranked_methods, settle, stale_method_ids, thermo_basis, EXIT_CODE_FILE,
+    STARTED_FILE,
+};
 use super::results::{ENSEMBLE_FILE, RESULTS_DIR};
 use super::scheduler::{label as scheduler_label, queue_state, Queue};
 use super::site::SchedulerKind;
@@ -135,6 +138,28 @@ pub(super) fn step_lines(job: &Job, state: &JobState, index: usize) -> Vec<Strin
     if !settled.is_empty() {
         lines.push("Decided by hand:".to_string());
         lines.extend(settled);
+    }
+    // Energies of more than one method in one ranking: a constant shift between
+    // methods can reverse it (issue #35). Only a person knows whether the methods
+    // differ in convergence settings alone, so this is said, not refused.
+    let methods = ranked_methods(record);
+    if methods.len() > 1 {
+        lines.push(format!(
+            "Step {} ranks energies of {} methods together:",
+            step.name,
+            methods.len()
+        ));
+        for (method, ids) in &methods {
+            lines.push(format!("  {method}: {}", ids.join(", ")));
+        }
+        if let Ok((_, stale)) = stale_method_ids(job, state, index) {
+            if !stale.is_empty() {
+                lines.push(format!(
+                    "  They compare only if the methods differ in convergence settings alone; otherwise `sayukiclus retry {}` runs the others with job.toml's method.",
+                    stale.join(" ")
+                ));
+            }
+        }
     }
     lines
 }
@@ -348,6 +373,16 @@ pub(super) fn next_action(job: &Job, state: &JobState, activity: &Activity) -> S
     };
     let record = &state.steps[index];
     if !record.waiting.is_empty() {
+        if let Ok((_, stale)) = stale_method_ids(job, state, index) {
+            if !stale.is_empty() {
+                return format!(
+                    "Next: the method of step {} changed after its pilot; run `sayukiclus retry {}` to run the pilot with it, then `sayukiclus go` for the other {}.",
+                    record.name,
+                    stale.join(" "),
+                    record.waiting.len()
+                );
+            }
+        }
         return format!(
             "Next: check the pilot structures of step {}, then run `sayukiclus go` for the other {}.",
             record.name,

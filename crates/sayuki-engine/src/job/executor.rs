@@ -234,6 +234,18 @@ pub fn go(job: &Job) -> Result<GoOutcome> {
         let record = &state.steps[index];
         if record.running.is_none() && !record.waiting.is_empty() {
             preflight(job, index)?;
+            // The rest of a pilot runs with job.toml's method; structures the pilot
+            // ran with another would be ranked with them, and a constant shift
+            // between two methods can reverse the ranking (issue #35).
+            let (current, stale) = stale_method_ids(job, &state, index)?;
+            if !stale.is_empty() {
+                return Err(SayukiError::new(format!(
+                    "the method of step {} changed after {} ran: job.toml now gives it {current}. Energies of two methods cannot be ranked together, so run `sayukiclus retry {}` to run them with the new method first, or put the method back",
+                    job.spec.steps[index].name,
+                    stale.join(", "),
+                    stale.join(" ")
+                )));
+            }
             let ids = std::mem::take(&mut state.steps[index].waiting);
             launch_batch(job, &mut state, index, ids, false, false)?;
         }
@@ -609,6 +621,13 @@ fn after_batch(job: &Job, state: &JobState, index: usize, lines: &mut Vec<String
         lines.push(next_action(job, state, &Activity::Idle));
         return Next::Stop;
     }
+    if ranked_methods(record).len() > 1 {
+        lines.push(format!(
+            "Automatic advance stopped: step {} ranks energies of more than one method. Retry the structures of the old method, or run `sayukiclus go` if the methods differ only in convergence settings.",
+            step.name
+        ));
+        return Next::Stop;
+    }
     let held = record
         .results
         .values()
@@ -724,6 +743,57 @@ pub(super) fn step_method(job: &Job, step: &Step) -> Result<Method> {
         Some(&job.structure_text),
         job.spec.solvent,
     )
+}
+
+/// The methods the structures of step `index` that a selection can use ran with,
+/// each with its IDs, in the order first met. More than one means the step's
+/// energies come from different methods: a pilot followed by a change of method,
+/// or a retry after one (issue #35). Structures from before methods were recorded
+/// are left out. A sampling step's conformers share their CREST run's method.
+pub(super) fn ranked_methods(record: &StepRecord) -> Vec<(String, Vec<String>)> {
+    let mut methods: Vec<(String, Vec<String>)> = Vec::new();
+    for (id, unit) in &record.results {
+        if !unit.passes() {
+            continue;
+        }
+        let Some(method) = record
+            .units
+            .get(id)
+            .and_then(|own| own.method.clone())
+            .or_else(|| unit.method.clone())
+        else {
+            continue;
+        };
+        match methods.iter_mut().find(|(known, _)| *known == method) {
+            Some((_, ids)) => ids.push(id.clone()),
+            None => methods.push((method, vec![id.clone()])),
+        }
+    }
+    methods
+}
+
+/// The structures of step `index` a selection can use whose recorded method is
+/// not the one job.toml gives the step now, with that method's words. `retry`
+/// may run these again although they converged.
+pub(super) fn stale_method_ids(
+    job: &Job,
+    state: &JobState,
+    index: usize,
+) -> Result<(String, Vec<String>)> {
+    let step = &job.spec.steps[index];
+    let current = method_words(job, step, &step_method(job, step)?);
+    let Some(record) = state.steps.get(index) else {
+        return Ok((current, Vec::new()));
+    };
+    if step.task == Task::Sample {
+        return Ok((current, Vec::new()));
+    }
+    let ids = ranked_methods(record)
+        .into_iter()
+        .filter(|(method, _)| *method != current)
+        .flat_map(|(_, ids)| ids)
+        .collect();
+    Ok((current, ids))
 }
 
 /// Writes the inputs and `run.sh` of the step's recorded batch without running

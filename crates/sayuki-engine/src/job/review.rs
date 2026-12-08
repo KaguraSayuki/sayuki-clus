@@ -14,7 +14,8 @@
 //!   bond broken in one attempt cannot pass by being the start of the next. The
 //!   method is resolved again, so a template edited before the retry applies. The
 //!   earlier attempt's work directory stays as `<id>.attemptN`. A converged
-//!   structure has nothing to retry; retrying a sampling step reruns the sampling
+//!   structure has nothing to retry unless it ran with another method than the
+//!   step's in job.toml (`stale_method_ids`); retrying a sampling step reruns the sampling
 //!   and replaces its conformers. With `prepare_only` the retry is recorded and its
 //!   inputs written, and nothing runs until the next `go`, so a person or an agent
 //!   asked to prepare but not run can show the inputs without writing them by hand.
@@ -26,7 +27,7 @@
 
 use super::executor::{
     drive, launch_batch, load_state, preflight, prepare_batch, refresh_final, save_and_export,
-    select_step,
+    select_step, stale_method_ids,
 };
 use super::report::{final_lines, next_action, records, step_lines, Activity};
 use super::state::{JobLock, JobState, UnitRecord};
@@ -127,6 +128,7 @@ pub fn retry(job: &Job, request: &RetryRequest) -> Result<String> {
     let _lock = JobLock::acquire(&job.dir)?;
     let mut state = load_state(job)?;
     let index = latest_step(&state, "retry")?;
+    let (_, stale) = stale_method_ids(job, &state, index)?;
     let record = &state.steps[index];
     let mut ids: Vec<String> = Vec::new();
     for id in &request.ids {
@@ -139,9 +141,12 @@ pub fn retry(job: &Job, request: &RetryRequest) -> Result<String> {
             }
             return Err(not_here(&state, index, id));
         };
-        if unit.state == StructureState::Converged {
+        // A converged structure has nothing to retry, unless it ran with another
+        // method than the step's in job.toml: running it again is how a step whose
+        // method changed after a pilot gets one method for all its energies.
+        if unit.state == StructureState::Converged && !stale.contains(id) {
             return Err(SayukiError::new(format!(
-                "{id} converged in step {}; there is nothing to retry",
+                "{id} converged in step {} with the method job.toml gives the step; there is nothing to retry",
                 record.name
             )));
         }

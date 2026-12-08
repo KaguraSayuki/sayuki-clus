@@ -528,7 +528,9 @@ fn held_structures_are_retried_or_dropped_and_the_gate_still_rules() {
     );
     let converged = refused(&sayukiclus(&job, &home, &["retry", "c001"]));
     assert!(
-        converged.contains("c001 converged in step dft; there is nothing to retry"),
+        converged.contains(
+            "c001 converged in step dft with the method job.toml gives the step; there is nothing to retry"
+        ),
         "{converged}"
     );
     let earlier = refused(&sayukiclus(&job, &home, &["drop", "c005"]));
@@ -2834,4 +2836,56 @@ fn a_finished_job_follows_changes_to_thermo_and_the_final_energy() {
         ),
         "{toml}"
     );
+}
+
+// A step's method changed after its pilot ran. Energies of two methods are never
+// ranked together, so `go` refuses to run the rest of the step until the pilot
+// runs again with the new method, which `retry` allows although it converged
+// (issue #35).
+#[cfg(unix)]
+#[test]
+fn a_method_changed_after_a_pilot_runs_the_pilot_again_first() {
+    let (home, job) = standard_job("job-pilot-method", |toml| {
+        toml + "\n[[step]]\nname = \"dft\"\npilot = 2\n"
+    });
+    stdout(&sayukiclus(&job, &home, &["go"]));
+    stdout(&sayukiclus(&job, &home, &["go"]));
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        toml.replace(
+            "pilot = 2\n",
+            "pilot = 2\nmethod = \"B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ\"\n",
+        ),
+    )
+    .unwrap();
+
+    let refusal = refused(&sayukiclus(&job, &home, &["go"]));
+    assert!(
+        refusal.contains("the method of step dft changed after c001 ran")
+            && refusal.contains("sayukiclus retry c001"),
+        "{refusal}"
+    );
+    let status = stdout(&sayukiclus(&job, &home, &["status"]));
+    assert!(
+        status.contains("run `sayukiclus retry c001` to run the pilot with it"),
+        "{status}"
+    );
+    // The retry runs the pilot's converged structure with the new method, and
+    // stops for the pilot to be checked again; once it has, it is not stale.
+    let retried = stdout(&sayukiclus(&job, &home, &["retry", "c001"]));
+    assert!(
+        retried.contains("Pilot: 2 of the 4 structures of step dft ran."),
+        "{retried}"
+    );
+    let input = fs::read_to_string(job.join(".sayuki/dft/c001/input.gjf")).unwrap();
+    assert!(input.contains("B3LYP/6-31G(d)"), "{input}");
+    assert!(job.join(".sayuki/dft/c001.attempt1").exists());
+    let again = refused(&sayukiclus(&job, &home, &["retry", "c001"]));
+    assert!(again.contains("there is nothing to retry"), "{again}");
+
+    let rest = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(rest.contains("for step sp (2 structures)"), "{rest}");
+    let input = fs::read_to_string(job.join(".sayuki/dft/c004/input.gjf")).unwrap();
+    assert!(input.contains("B3LYP/6-31G(d)"), "{input}");
 }
