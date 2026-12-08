@@ -180,7 +180,10 @@ fn parse_gaussian_input(text: &str, path: &Path) -> Result<Vec<Frame>> {
         {
             continue;
         }
-        let atoms = parse_coordinate_block_until_blank(path, &lines, idx + 1)?;
+        let mut atoms = parse_coordinate_block_until_blank(path, &lines, idx + 1)?;
+        if gaussian_route_in_bohr(&lines[..idx]) {
+            to_angstrom(&mut atoms);
+        }
         return Ok(vec![coordinate_frame(
             atoms,
             charge,
@@ -246,7 +249,10 @@ fn parse_orca_input(text: &str, path: &Path) -> Result<Vec<Frame>> {
                 idx + 1
             )));
         }
-        let atoms = parse_orca_coordinate_block(path, &lines, idx + 1)?;
+        let mut atoms = parse_orca_coordinate_block(path, &lines, idx + 1)?;
+        if orca_input_in_bohr(&lines[..idx]) {
+            to_angstrom(&mut atoms);
+        }
         return Ok(vec![coordinate_frame(
             atoms,
             charge,
@@ -266,6 +272,67 @@ fn parse_orca_input(text: &str, path: &Path) -> Result<Vec<Frame>> {
         "{} does not contain a supported ORCA inline '* xyz' coordinate block",
         path.display()
     )))
+}
+
+/// Bohr in Ångström (CODATA 2018), for inputs that give their coordinates in
+/// bohr. Every frame this module returns is in Ångström (issue #20).
+pub const BOHR_ANGSTROM: f64 = 0.529_177_210_903;
+
+fn to_angstrom(atoms: &mut [Atom]) {
+    for atom in atoms {
+        atom.x *= BOHR_ANGSTROM;
+        atom.y *= BOHR_ANGSTROM;
+        atom.z *= BOHR_ANGSTROM;
+    }
+}
+
+// Gaussian reads Cartesian coordinates in bohr under `Units=AU` or `Units=Bohr`,
+// also written `Units(AU)` or `Units=(AU,Rad)`, in the route section: the lines
+// from the first `#` to the blank line after it.
+fn gaussian_route_in_bohr(lines: &[&str]) -> bool {
+    let Some(start) = lines
+        .iter()
+        .position(|line| line.trim_start().starts_with('#'))
+    else {
+        return false;
+    };
+    let route = lines[start..]
+        .iter()
+        .take_while(|line| !line.trim().is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    let Some(at) = route.find("units") else {
+        return false;
+    };
+    route[at + "units".len()..]
+        .trim_start_matches([' ', '=', '(', ','])
+        .split(|ch: char| ch == ')' || ch.is_whitespace())
+        .next()
+        .unwrap_or("")
+        .split(',')
+        .any(|option| matches!(option.trim(), "au" | "bohr"))
+}
+
+// ORCA reads coordinates in bohr under the simple keyword `Bohrs` on a `!` line
+// before the coordinate block; `Angs`, the default, after it on a later line
+// wins as the last word does.
+fn orca_input_in_bohr(lines: &[&str]) -> bool {
+    let mut bohr = false;
+    for line in lines {
+        let Some(keywords) = line.trim_start().strip_prefix('!') else {
+            continue;
+        };
+        for word in keywords.split_whitespace() {
+            if word.eq_ignore_ascii_case("bohrs") {
+                bohr = true;
+            } else if word.eq_ignore_ascii_case("angs") {
+                bohr = false;
+            }
+        }
+    }
+    bohr
 }
 
 fn next_non_empty_line(lines: &[&str], start: usize) -> Option<usize> {
@@ -520,6 +587,43 @@ mod tests {
                 "{text}"
             );
             assert_eq!(atoms[1].extra, vec!["L".to_string()], "{text}");
+        }
+    }
+
+    // Issue #20: an input in bohr gives the same geometry in Ångström as one in
+    // Ångström.
+    #[test]
+    fn inputs_in_bohr_are_read_in_angstrom() {
+        let expected = 1.4 * BOHR_ANGSTROM;
+        for (name, text) in [
+            (
+                "bohr.gjf",
+                "# HF/STO-3G Units=AU\n\nH2\n\n0 1\nH 0 0 0\nH 0 0 1.4\n\n",
+            ),
+            (
+                "bohr.gjf",
+                "#p hf/sto-3g\n# units=(bohr,rad)\n\nH2\n\n0 1\nH 0 0 0\nH 0 0 1.4\n\n",
+            ),
+            (
+                "bohr.gjf",
+                "# HF/STO-3G Units(AU)\n\nH2\n\n0 1\nH 0 0 0\nH 0 0 1.4\n\n",
+            ),
+            (
+                "bohr.inp",
+                "! HF STO-3G Bohrs\n* xyz 0 1\nH 0 0 0\nH 0 0 1.4\n*\n",
+            ),
+        ] {
+            let frames = parse(name, text).unwrap();
+            assert!((frames[0].atoms[1].z - expected).abs() < 1e-12, "{text}");
+        }
+        for (name, text) in [
+            ("ang.gjf", "# HF/STO-3G Units=Ang\n\nH2\n\n0 1\nH 0 0 0\nH 0 0 1.4\n\n"),
+            ("ang.gjf", "# HF/STO-3G\n\nunits in bohr are not asked for here\n\n0 1\nH 0 0 0\nH 0 0 1.4\n\n"),
+            ("ang.inp", "! HF STO-3G Angs\n* xyz 0 1\nH 0 0 0\nH 0 0 1.4\n*\n"),
+            ("ang.inp", "! HF STO-3G Bohrs\n! Angs\n* xyz 0 1\nH 0 0 0\nH 0 0 1.4\n*\n"),
+        ] {
+            let frames = parse(name, text).unwrap();
+            assert_eq!(frames[0].atoms[1].z, 1.4, "{text}");
         }
     }
 

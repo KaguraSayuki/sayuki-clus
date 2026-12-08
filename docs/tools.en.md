@@ -34,7 +34,10 @@ molecules whose conformer diversity is mostly
 torsional. It starts from one supported coordinate frame and builds candidate
 conformers by rotating around selected central bonds. The input can be XYZ, a
 Gaussian/GaussView `.gjf`, or an ORCA `.inp` file with inline `* xyz charge
-multiplicity` coordinates.
+multiplicity` coordinates. Coordinates in bohr (`Units=AU` or `Units=Bohr` in a
+Gaussian route, `! Bohrs` in ORCA) are converted to Ångström, and a Gaussian
+freeze code (`H 0 x y z` or `H -1 x y z`) is read as its own column. The same
+reading serves every command and page that opens these files.
 
 The central idea is a controlled torsion grid rather than a full conformer
 search. User-facing torsions use 1-based atom labels because users read and

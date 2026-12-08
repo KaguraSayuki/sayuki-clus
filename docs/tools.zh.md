@@ -26,7 +26,7 @@
 扭转种子命令 `gen torsion`（也可写作 `generate gentor`）适合构象
 差异主要来自扭转角的分子。它从一个受支持的坐标帧出发，围绕选择的中心键旋转
 生成候选构象。输入可以是 XYZ 文件、Gaussian/GaussView 输入文件（`.gjf`），或
-含内联 `* xyz charge multiplicity` 坐标块的 ORCA 输入文件（`.inp`）。
+含内联 `* xyz charge multiplicity` 坐标块的 ORCA 输入文件（`.inp`）。以 bohr 为单位的坐标（Gaussian 路由行里的 `Units=AU` 或 `Units=Bohr`，ORCA 的 `! Bohrs`）会换算成 Å；Gaussian 的冻结码（`H 0 x y z` 或 `H -1 x y z`）作为单独一列读取。所有打开这些文件的命令和页面都用同一套读取规则。
 
 核心思想是可控扭转角网格，而不是完整构象搜索。用户看到的扭转角使用一基原子
 编号，因为用户读写 XYZ 时也是这样；实现内部会在入口转换成零基索引，并在生成
