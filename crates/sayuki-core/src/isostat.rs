@@ -2582,8 +2582,22 @@ fn resolve_temperature(
     options: &IsostatOptions,
     kind: EnergyKind,
 ) -> Result<f64> {
+    boltzmann_temperature(frames, options.temperature, kind)
+}
+
+/// The temperature of a Boltzmann population over `frames`, shared by `isostat`
+/// and `thermo ensemble` (issue #23). Free energies carry the temperature they
+/// were computed at as `T=`; they must agree with each other and with a
+/// `requested` temperature, because a Boltzmann factor at one temperature cannot
+/// turn G(400 K) into G(298.15 K). With none requested, theirs is used. Other
+/// energies take `requested`, else 298.15 K.
+pub fn boltzmann_temperature(
+    frames: &[Frame],
+    requested: Option<f64>,
+    kind: EnergyKind,
+) -> Result<f64> {
     if kind != EnergyKind::Free {
-        return Ok(options.temperature.unwrap_or(DEFAULT_TEMPERATURE_K));
+        return Ok(requested.unwrap_or(DEFAULT_TEMPERATURE_K));
     }
     let mut recorded: Option<f64> = None;
     for frame in frames {
@@ -2605,7 +2619,7 @@ fn resolve_temperature(
             None => recorded = Some(value),
         }
     }
-    match (options.temperature, recorded) {
+    match (requested, recorded) {
         (Some(requested), Some(thermo))
             if (requested - thermo).abs() > TEMPERATURE_MATCH_TOLERANCE_K =>
         {

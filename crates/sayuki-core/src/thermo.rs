@@ -382,7 +382,9 @@ pub struct ThermoEnsembleOptions {
     pub input_path: PathBuf,
     pub report_path: Option<PathBuf>,
     pub energy_key: String,
-    pub temperature: f64,
+    /// The Boltzmann temperature, `-T`. `None` takes the `T=` the free energies
+    /// were computed at, else 298.15 K; see `isostat::boltzmann_temperature`.
+    pub temperature: Option<f64>,
     pub dry_run: bool,
 }
 
@@ -392,7 +394,7 @@ impl Default for ThermoEnsembleOptions {
             input_path: PathBuf::from("isomers.xyz"),
             report_path: None,
             energy_key: "G".to_string(),
-            temperature: 298.15,
+            temperature: None,
             dry_run: false,
         }
     }
@@ -665,8 +667,13 @@ pub fn thermo_ensemble(
             .unwrap_or(Ordering::Equal)
             .then_with(|| left.index.cmp(&right.index))
     });
+    let temperature = crate::isostat::boltzmann_temperature(
+        frames,
+        options.temperature,
+        energy_kind(&options.energy_key),
+    )?;
     let min_energy = ensemble_frames[0].energy_hartree;
-    let rt_j_mol = GAS_CONSTANT * options.temperature;
+    let rt_j_mol = GAS_CONSTANT * temperature;
     let mut partition_sum = 0.0;
     for frame in &mut ensemble_frames {
         frame.relative_kcal_mol = hartree_to_kcal_mol(frame.energy_hartree - min_energy);
@@ -688,7 +695,7 @@ pub fn thermo_ensemble(
         input_path: options.input_path.clone(),
         report_path: options.report_path.clone(),
         energy_key: options.energy_key.clone(),
-        temperature: options.temperature,
+        temperature,
         frame_count: ensemble_frames.len(),
         min_frame_index: ensemble_frames.first().map(|frame| frame.index),
         min_energy_hartree: Some(min_energy),
@@ -822,7 +829,10 @@ pub fn validate_combine_options(options: &ThermoCombineOptions) -> Result<()> {
 
 pub fn validate_ensemble_options(options: &ThermoEnsembleOptions) -> Result<()> {
     validate_comment_key("thermo ensemble --energy-key", &options.energy_key)?;
-    if !options.temperature.is_finite() || options.temperature <= 0.0 {
+    if options
+        .temperature
+        .is_some_and(|value| !value.is_finite() || value <= 0.0)
+    {
         return Err(SayukiError::new(
             "thermo ensemble temperature must be positive",
         ));
@@ -2721,5 +2731,51 @@ NORMAL MODES
             .unwrap_err()
             .to_string();
         assert!(error.contains("a free energy G= is not one"), "{error}");
+    }
+
+    // Issue #23: free energies computed at different temperatures make no
+    // ensemble, and an explicit -T must match theirs; with none given, theirs
+    // is the Boltzmann temperature.
+    #[test]
+    fn an_ensemble_of_free_energies_uses_their_temperature() {
+        let keys = ["G".to_string()];
+        let read = |second_t: &str| {
+            let text = format!(
+                "2\nG=0 T=298.15\nH 0 0 0\nH 0 0 0.74\n2\nG=0.000654459079 T={second_t}\nH 0 0 0\nH 0 0 0.74\n"
+            );
+            crate::xyz::parse_xyz(&text, "mixed.xyz", Some(&keys)).unwrap()
+        };
+        let error = thermo_ensemble(&read("400"), &ThermoEnsembleOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("different temperatures"), "{error}");
+
+        let frames = read("298.15");
+        let result = thermo_ensemble(&frames, &ThermoEnsembleOptions::default()).unwrap();
+        assert_eq!(result.temperature, 298.15);
+        assert_close("weight", result.frames[1].weight, 1.0 / 3.0, 1e-6);
+        let options = ThermoEnsembleOptions {
+            temperature: Some(400.0),
+            ..ThermoEnsembleOptions::default()
+        };
+        let error = thermo_ensemble(&frames, &options).unwrap_err().to_string();
+        assert!(error.contains("computed at 298.15 K"), "{error}");
+
+        // An energy that is not a free energy carries no temperature of its own.
+        let electronic = crate::xyz::parse_xyz(
+            "2\nE=0\nH 0 0 0\nH 0 0 0.74\n2\nE=0.001\nH 0 0 0\nH 0 0 0.74\n",
+            "e.xyz",
+            Some(&["E".to_string()]),
+        )
+        .unwrap();
+        let options = ThermoEnsembleOptions {
+            energy_key: "E".to_string(),
+            temperature: Some(400.0),
+            ..ThermoEnsembleOptions::default()
+        };
+        assert_eq!(
+            thermo_ensemble(&electronic, &options).unwrap().temperature,
+            400.0
+        );
     }
 }

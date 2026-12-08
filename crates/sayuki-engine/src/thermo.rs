@@ -134,7 +134,9 @@ pub fn run_thermo_ensemble(options: &ThermoEnsembleOptions) -> Result<ThermoEnse
             input_path: options.input_path.clone(),
             report_path: options.report_path.clone(),
             energy_key: options.energy_key.clone(),
-            temperature: options.temperature,
+            temperature: options
+                .temperature
+                .unwrap_or(sayuki_core::isostat::DEFAULT_TEMPERATURE_K),
             frame_count: 0,
             min_frame_index: None,
             min_energy_hartree: None,

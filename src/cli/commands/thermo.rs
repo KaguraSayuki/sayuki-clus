@@ -154,8 +154,10 @@ fn parse_thermo_ensemble_args(args: &[String]) -> Result<(ThermoEnsembleOptions,
                 options.energy_key = parse_value(args, &mut index, "--energy-key")?
             }
             "-T" | "--temperature" => {
-                options.temperature =
-                    parse_f64(&parse_value(args, &mut index, "-T")?, "--temperature")?
+                options.temperature = Some(parse_f64(
+                    &parse_value(args, &mut index, "-T")?,
+                    "--temperature",
+                )?)
             }
             "--report" | "--report-output" => {
                 options.report_path =

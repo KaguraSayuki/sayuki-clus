@@ -546,4 +546,6 @@ sayukiclus thermo gaussian -i conformers.xyz --log-pattern "freq/conf{index}.log
 
 `thermo combine` 和 `thermo ensemble` 按注释里写在能量旁边的单位读取每个能量，例如 `E=-27.2 eV` 或 `G=0.41 kcal/mol`，没写单位时按 Hartree。只有电子能（`E` 或 `Energy`）会回退到帧里没有标签的数字；自由能绝不会被当成电子能。
 
+`thermo ensemble` 对自由能使用它们计算时的温度，即注释里的 `T=`，与 `isostat` 相同。不同温度下的自由能会被拒绝，与它们不同的 `-T` 也会被拒绝，因为 Boltzmann 因子无法把一个温度下的 G 换算到另一个温度。
+
 这不是完整 Shermo 对齐，而是支持范围内 ORCA/Gaussian 路线的实用写回路径。

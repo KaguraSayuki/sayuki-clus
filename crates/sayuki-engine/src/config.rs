@@ -504,7 +504,7 @@ mod tests {
         assert_eq!(ensemble.input_path, PathBuf::from("freq.xyz"));
         assert_eq!(ensemble.report_path, Some(PathBuf::from("ensemble.txt")));
         assert_eq!(ensemble.energy_key, "G");
-        assert_eq!(ensemble.temperature, 310.0);
+        assert_eq!(ensemble.temperature, Some(310.0));
         assert!(ensemble.dry_run);
 
         let mut sample = SampleOptions::default();

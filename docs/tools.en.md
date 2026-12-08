@@ -683,5 +683,10 @@ beside it in the comment, such as `E=-27.2 eV` or `G=0.41 kcal/mol`, and in
 Hartree when none is written. Only an electronic energy (`E` or `Energy`) falls
 back to the frame's unlabelled number; a free energy is never taken for one.
 
+`thermo ensemble` on free energies uses the temperature they were computed at,
+their `T=`, as `isostat` does. Free energies of different temperatures are
+refused, and so is a `-T` that differs from theirs, because a Boltzmann factor
+cannot move G from one temperature to another.
+
 This is not full Shermo parity. It is a practical write-back path for the
 supported ORCA/Gaussian route.

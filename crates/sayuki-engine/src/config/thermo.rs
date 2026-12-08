@@ -182,7 +182,7 @@ impl SayukiConfig {
             options.energy_key = value;
         }
         if let Some(value) = self.f64("thermo", &["temperature", "t"])? {
-            options.temperature = value;
+            options.temperature = Some(value);
         }
         if let Some(value) = self.bool("thermo", &["dry_run", "dry-run"])? {
             options.dry_run = value;
