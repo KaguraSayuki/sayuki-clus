@@ -809,6 +809,26 @@ threshold or add RMSD; if too few merge, loosen geometry first, then inspect
 whether the energy threshold is splitting frames that are structurally the
 same.
 
+Each representative in `cluster.xyz`, the report, `--json`, and `--html` carries
+its distance to the nearest other cluster within the energy threshold: `DGmin`
+by fingerprint, `RMSDmin` when an RMSD threshold applies, and `DRmin` when a
+rotational threshold does. These are the clusters the duplicate test compared it
+with, so the numbers are the margins by which the two stayed apart. A cluster
+with no other cluster within the energy threshold has none of them, because no
+geometry threshold could have merged it. `RMSDmin` is given only below twice the
+RMSD threshold; above that, the two structures are clearly different, and
+finding the exact value would need a rotation search for nearly every pair. The
+threshold sweep is the better tool for choosing a threshold.
+
+Run time grows with the number of frames times the frames within one energy
+threshold. Ten thousand conformers of a 98-atom alkane, spread over 6 kcal/mol,
+take about 8 seconds in either mode on one core, and about 14 seconds in `fast`
+mode with RMSD and rotational thresholds. Clusters of many identical fragments,
+such as (H2O)33, are the slow case, because each class of equivalent atoms is
+assigned as a whole: one comparison is capped at about 20 ms, after which the
+best fit found so far is used. The cap can only miss a duplicate, never merge
+two different structures.
+
 Energies are read as Hartree by default. A unit stated in the comment takes
 precedence, as in `E = -734.2 kcal/mol` or `E=-31.8 eV`. Files that state none take
 `--energy-unit` (`[isostat].energy_unit`). Extended XYZ, whose comment contains
