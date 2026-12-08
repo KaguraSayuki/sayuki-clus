@@ -83,7 +83,7 @@ structures = ["gjf", "xyz"]
 ### `[molecule]`
 
 - `structure`：结构文件，路径相对于任务目录。文件里有多个结构时，直接从第一步计算开始，不再采样。
-- `charge`、`multiplicity`：省略时从 `.gjf` 或 `.inp` 读取，或者从以电荷和多重度开头的 XYZ 注释行读取（`results/` 里的文件就是这样写的）。一个任务的所有结构用同一个电荷和多重度计算，所以各帧写的电荷或多重度不一致的文件会被拒绝。
+- `charge`、`multiplicity`：省略时从 `.gjf` 或 `.inp` 读取，或者从以电荷和多重度开头的 XYZ 注释行读取（`results/` 里的文件就是这样写的），或从写有 `charge=` 和 `multiplicity=` 的注释读取（`gen assemble` 可能这样写）。一个任务的所有结构用同一个电荷和多重度计算，所以各帧写的电荷或多重度不一致的文件会被拒绝。
 - `solvent`：所有程序共用的一个溶剂名。可用的有 water（h2o）、dichloromethane（dcm、ch2cl2）、methanol（meoh）、acetonitrile（mecn、acn）、chloroform（chcl3）、toluene、tetrahydrofuran（thf）、dmso，不区分大小写。Gaussian 用 `SCRF=(IEFPCM,Solvent=...)`，ORCA 用 SMD，CREST 和 xTB 用 ALPB。
 
 ### `[route]`

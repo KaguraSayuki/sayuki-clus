@@ -3027,12 +3027,26 @@ fn genmer_charge(fragments: &[LoadedGenmerFragment]) -> Option<i32> {
     Some(total)
 }
 
+// The assembly's multiplicity when the fragments' fix it (issue #31). Spins couple:
+// singlets with at most one open-shell copy keep that copy's multiplicity, as S =
+// 1/2 with S = 0 gives only S = 1/2. Two open-shell copies allow several total
+// spins, which is a person's choice, and a fragment that does not state its
+// multiplicity leaves it unknown too. The charge is known on its own, as a sum.
 fn genmer_multiplicity(fragments: &[LoadedGenmerFragment]) -> Option<i32> {
-    let all_closed_shell = fragments.iter().all(|fragment| {
-        fragment.frame.multiplicity == Some(1)
-            || (fragment.frame.multiplicity.is_none() && fragment.frame.charge.is_none())
-    });
-    all_closed_shell.then_some(1)
+    let mut open_shell = None;
+    let mut open_copies = 0usize;
+    for fragment in fragments {
+        let multiplicity = fragment.frame.multiplicity?;
+        if multiplicity > 1 {
+            open_shell = Some(multiplicity);
+            open_copies += fragment.copies;
+        }
+    }
+    match open_copies {
+        0 => Some(1),
+        1 => open_shell,
+        _ => None,
+    }
 }
 
 fn genmer_comment(
@@ -3048,11 +3062,15 @@ fn genmer_comment(
         .map(|(idx, fragment)| format!("{}:{}x", idx + 1, fragment.copies))
         .collect::<Vec<_>>()
         .join(",");
-    let spin_prefix = frame
-        .charge
-        .zip(frame.multiplicity)
-        .map(|(charge, multiplicity)| format!("{} {} ", charge, multiplicity))
-        .unwrap_or_default();
+    // Both known: the leading `charge multiplicity` every reader takes. One known:
+    // `charge=` or `multiplicity=`, which the XYZ reader also takes, so `new` keeps
+    // the charge of an assembly whose spin coupling is left to a person.
+    let spin_prefix = match (frame.charge, frame.multiplicity) {
+        (Some(charge), Some(multiplicity)) => format!("{charge} {multiplicity} "),
+        (Some(charge), None) => format!("charge={charge} "),
+        (None, Some(multiplicity)) => format!("multiplicity={multiplicity} "),
+        (None, None) => String::new(),
+    };
     let dedup_comment = options
         .dedup_threshold
         .map(|threshold| format!(" genmer_dedup_thresh={:.6}", threshold))

@@ -284,6 +284,8 @@ report = "outputs/genmer-pocket-report.txt"
 `traj.xyz` 一样从 1 开始；非空部分输出或零接受帧的诊断失败也会写出同样表头。
 同一个接受尝试编号也会写入每帧 XYZ 注释（`genmer_attempt=<N>`），因此即使只
 从 `traj.xyz` 里复制出单个结构，也能保留生成它的尝试来源。
+
+每个片段都写明电荷时，每帧会写出组装体的电荷（各片段之和）；自旋只有一种耦合方式时，还会写出多重度：单重态加上至多一个开壳层副本时，取该副本的多重度。两者都已知时，注释以 `电荷 多重度` 开头；有两个开壳层副本时总自旋需要人来选，注释只写 `charge=`。`new` 两种写法都能读。
 如果需要完整的逐尝试拒绝轨迹，可加入拒绝审计文件
 （`rejection_audit = "outputs/genmer-rejections.tsv"`），或在命令行使用拒绝审计
 选项（`--rejection-audit outputs/genmer-rejections.tsv`）。该表包含尝试编号、

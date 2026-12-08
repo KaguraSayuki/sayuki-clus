@@ -547,9 +547,19 @@ impl CommentReader {
             .first()
             .and_then(|token| parse_int_token(token))
             .zip(tokens.get(1).and_then(|token| parse_int_token(token)));
-        let charge = charge_multiplicity.map(|(charge, _)| charge);
+        // The leading pair, else `charge=` and `multiplicity=`, which a file can
+        // give apart, as `gen assemble` does when only the charge is known.
+        let stated = |key: &str| {
+            metadata
+                .get(key)
+                .and_then(|value| value.trim().parse::<i32>().ok())
+        };
+        let charge = charge_multiplicity
+            .map(|(charge, _)| charge)
+            .or_else(|| stated("charge"));
         let multiplicity = charge_multiplicity
             .map(|(_, multiplicity)| multiplicity)
+            .or_else(|| stated("multiplicity"))
             .filter(|value| *value >= 1);
 
         let mut energy = None;

@@ -347,6 +347,13 @@ is also written for non-empty partial outputs or diagnostic failures with zero
 accepted frames. The same accepted-attempt number is also written into each
 generated XYZ comment as `genmer_attempt=<N>`, so a single frame copied out of
 `traj.xyz` still carries the attempt provenance that produced it.
+
+Each frame states the assembly's charge, the sum of the fragments', when every
+fragment states its own, and its multiplicity when the spins can couple only one
+way: singlets with at most one open-shell copy keep that copy's multiplicity.
+Both known, the comment starts with `charge multiplicity`; with two open-shell
+copies, whose total spin is a person's choice, it gives `charge=` alone. `new`
+reads either form.
 Add `rejection_audit = "outputs/genmer-rejections.tsv"` or
 `--rejection-audit outputs/genmer-rejections.tsv` when you need the complete
 attempt-level rejection trail. The TSV has `attempt`, `category`, `reason`, and

@@ -1102,3 +1102,45 @@ fn genmer_refuses_an_assembly_larger_than_a_frame() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+// Issue #31: an assembly's charge is the sum of its fragments', and its
+// multiplicity is written when the spins can couple only one way; `new` then
+// reads both. Two doublets leave the multiplicity to a person, but not the charge.
+#[test]
+fn cli_generate_genmer_keeps_the_state_the_fragments_fix() {
+    let dir = temp_dir("cli-generate-genmer-state");
+    fs::write(dir.join("ion.xyz"), "2\n1 2\nH 0 0 0\nH 0 0 0.74\n").unwrap();
+    fs::write(dir.join("he.xyz"), "1\n0 1\nHe 0 0 0\n").unwrap();
+    fs::write(dir.join("radical.xyz"), "1\n0 2\nH 0 0 0\n").unwrap();
+    let assemble = |fragments: &[&str], output: &str| {
+        let mut args = vec!["gen", "assemble", "--count", "1", "--seed", "3"];
+        for fragment in fragments {
+            args.extend(["--fragment", fragment]);
+        }
+        args.extend(["--box-size", "8", "-o", output]);
+        let run = Command::new(bin())
+            .current_dir(&dir)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        fs::read_to_string(dir.join(output)).unwrap()
+    };
+
+    let seed = assemble(&["ion.xyz", "he.xyz"], "seed.xyz");
+    assert!(seed.lines().nth(1).unwrap().starts_with("1 2 "), "{seed}");
+    let new = Command::new(bin())
+        .current_dir(&dir)
+        .args(["new", "seed.xyz", "-o", "next-job"])
+        .output()
+        .unwrap();
+    assert!(new.status.success(), "{}", String::from_utf8_lossy(&new.stderr));
+    let job = fs::read_to_string(dir.join("next-job/job.toml")).unwrap();
+    assert!(job.contains("# charge is read from seed.xyz"), "{job}");
+    assert!(job.contains("# multiplicity is read from seed.xyz"), "{job}");
+
+    let pair = assemble(&["radical.xyz", "radical.xyz", "ion.xyz"], "pair.xyz");
+    let comment = pair.lines().nth(1).unwrap();
+    assert!(comment.starts_with("charge=1 "), "{comment}");
+    let _ = fs::remove_dir_all(dir);
+}
