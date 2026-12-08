@@ -126,7 +126,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
   - Keywords, such as `"B3LYP/6-31G(d)"` or `"r2SCAN-3c"`. SayukiClus adds the job keywords for the step's kind (Opt, Freq) and the solvent.
   - `"from-input"`: the uploaded `.gjf`'s route, or the `.inp`'s `!` lines and blocks, as written. `check` compares their job keywords with the step's kind.
   - `"site:NAME"`: a method from the site's `[methods]`.
-  - A path ending in `.gjf`, `.com`, or `.inp`: a template file with the placeholders `{charge}`, `{multiplicity}`, `{coordinates}`, `{nproc}`, `{mem}`, `{maxcore}`, `{solvent}`, and `{title}`.
+  - A path ending in `.gjf`, `.com`, or `.inp`: a template file with the placeholders `{charge}`, `{multiplicity}`, `{coordinates}`, `{nproc}`, `{mem}`, `{maxcore}`, `{solvent}`, and `{title}`. A template that writes another charge or multiplicity than the job's in their place is refused by `check` and `go`.
 
   CREST takes `gfn2`, `gfn1`, `gfnff`, or `gfn2//gfnff`. xTB takes `gfn2`, `gfn1`, `gfn0`, or `gfnff`. `check` warns when a template sets its own solvent, or none, and that differs from `[molecule] solvent`.
 - `keep`: the selection after the step. Write a preset name, or a table `{ preset = "...", field = value }`.

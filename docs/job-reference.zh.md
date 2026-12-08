@@ -106,7 +106,7 @@ structures = ["gjf", "xyz"]
   - 关键词，例如 `"B3LYP/6-31G(d)"` 或 `"r2SCAN-3c"`：SayukiClus 会加上这一步需要的任务关键词（Opt、Freq）和溶剂。
   - `"from-input"`：用上传的 `.gjf` 的路由，或 `.inp` 的 `!` 行和块，内容按原样使用，`check` 会核对其中的任务关键词。
   - `"site:名字"`：站点 `[methods]` 中的方法。
-  - 以 `.gjf`、`.com`、`.inp` 结尾的路径：模板文件，可用占位符 `{charge}`、`{multiplicity}`、`{coordinates}`、`{nproc}`、`{mem}`、`{maxcore}`、`{solvent}`、`{title}`。
+  - 以 `.gjf`、`.com`、`.inp` 结尾的路径：模板文件，可用占位符 `{charge}`、`{multiplicity}`、`{coordinates}`、`{nproc}`、`{mem}`、`{maxcore}`、`{solvent}`、`{title}`。模板在电荷和多重度的位置写了与任务不同的数字时，`check` 和 `go` 会拒绝。
   - CREST 可选 `gfn2`、`gfn1`、`gfnff`、`gfn2//gfnff`；xTB 可选 `gfn2`、`gfn1`、`gfn0`、`gfnff`。
   - 模板自己写了溶剂、或者完全没有溶剂，而与 `[molecule] solvent` 不一致时，`check` 会给出警告。
 - `keep`：这一步之后的筛选规则，可以写预设名，也可以写表 `{ preset = "...", 字段 = 值 }`。

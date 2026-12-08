@@ -445,6 +445,74 @@ pub fn check_job_keywords(program: Program, task: Task, text: &str) -> Result<()
 
 /// Fills a template. Gaussian and ORCA templates without core or memory lines get
 /// them here.
+/// The charge and multiplicity a rendered input asks the program for, where it
+/// writes them: ORCA's `* xyz C M` line (or `xyzfile`, `int`, `gzmt`, `pdbfile`) or
+/// `Charge` and `Mult` in a `%coords` block, and Gaussian's first line after the
+/// route and title sections. `None` when the input does not say in a form read
+/// here. `check` compares it with the job's, because a template that writes
+/// numbers where `{charge} {multiplicity}` belong would compute another species
+/// than the job records (issue #28).
+pub fn rendered_state(program: Program, input: &str) -> Option<(i32, i32)> {
+    let pair = |words: &mut dyn Iterator<Item = &str>| -> Option<(i32, i32)> {
+        let charge = words.next()?.parse().ok()?;
+        let multiplicity = words.next()?.parse().ok()?;
+        Some((charge, multiplicity))
+    };
+    match program {
+        Program::Orca => {
+            let mut coords = (None, None);
+            let mut in_coords = false;
+            for line in input.lines() {
+                let line = line.trim();
+                let lower = line.to_ascii_lowercase();
+                if let Some(rest) = lower.strip_prefix('*') {
+                    let mut words = rest.split_whitespace();
+                    if let Some(kind) = words.next() {
+                        if ["xyz", "xyzfile", "int", "internal", "gzmt", "pdbfile"].contains(&kind)
+                        {
+                            return pair(&mut words);
+                        }
+                    }
+                } else if lower.starts_with("%coords") {
+                    in_coords = true;
+                } else if in_coords {
+                    let mut words = lower.split_whitespace();
+                    match words.next() {
+                        Some("charge") => coords.0 = words.next().and_then(|w| w.parse().ok()),
+                        Some("mult") => coords.1 = words.next().and_then(|w| w.parse().ok()),
+                        Some("end") if coords.0.is_some() || coords.1.is_some() => break,
+                        _ => {}
+                    }
+                }
+            }
+            coords.0.zip(coords.1)
+        }
+        Program::Gaussian => {
+            // Link 0 lines, the route (from its `#` line to a blank line), the
+            // title (to a blank line), then the charge and multiplicity.
+            let mut lines = input
+                .lines()
+                .map(str::trim)
+                .skip_while(|line| !line.starts_with('#'));
+            lines
+                .by_ref()
+                .take_while(|line| !line.is_empty())
+                .for_each(drop);
+            lines
+                .by_ref()
+                .take_while(|line| !line.is_empty())
+                .for_each(drop);
+            let line = lines.next()?;
+            pair(
+                &mut line
+                    .split(|c: char| c.is_whitespace() || c == ',')
+                    .filter(|w| !w.is_empty()),
+            )
+        }
+        _ => None,
+    }
+}
+
 pub fn render(program: Program, template: &str, fill: &Fill<'_>) -> Result<String> {
     let coordinates = fill
         .atoms
@@ -672,5 +740,25 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("no {coordinates}"));
+    }
+
+    // The charge and multiplicity an input asks for, where `check` compares them
+    // with the job's (issue #28).
+    #[test]
+    fn rendered_state_reads_the_charge_line() {
+        let orca = "! HF-3c\n%pal nprocs 4 end\n* xyz -1 2\nC 0 0 0\n*\n";
+        assert_eq!(rendered_state(Program::Orca, orca), Some((-1, 2)));
+        let file = "! HF-3c\n*xyzfile 0 3 input.xyz\n";
+        assert_eq!(rendered_state(Program::Orca, file), Some((0, 3)));
+        let coords =
+            "! HF-3c\n%coords\n  CTyp xyz\n  Charge 1\n  Mult 1\n  coords\n  C 0 0 0\n  end\nend\n";
+        assert_eq!(rendered_state(Program::Orca, coords), Some((1, 1)));
+        assert_eq!(rendered_state(Program::Orca, "! HF-3c\n"), None);
+        let gaussian = "%NProcShared=4\n#P HF/3-21G\n Opt\n\ntitle\nline two\n\n2,1\nC 0 0 0\n\n";
+        assert_eq!(rendered_state(Program::Gaussian, gaussian), Some((2, 1)));
+        assert_eq!(
+            rendered_state(Program::Gaussian, "#P HF/3-21G\n\ntitle\n\n"),
+            None
+        );
     }
 }

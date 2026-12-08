@@ -14,7 +14,9 @@
 //! says another, is warned: the other steps follow `[molecule]`, so one step would
 //! run in another medium than the rest without anything saying so.
 
-use super::method::{check_job_keywords, gaussian_route, render, resolve_method, Fill, Method};
+use super::method::{
+    check_job_keywords, gaussian_route, render, rendered_state, resolve_method, Fill, Method,
+};
 use super::probe::node_can_submit;
 use super::scheduler::{label, mail_setting, submit_program};
 use super::site::SchedulerKind;
@@ -217,9 +219,20 @@ fn check_method(job: &Job, step: &Step) -> Result<(String, Option<String>), Stri
             memory_gb: 1,
             title: "check",
         };
-        check_job_keywords(step.program, step.task, text)
+        let input = check_job_keywords(step.program, step.task, text)
             .and_then(|()| render(step.program, text, &fill))
             .map_err(|error| format!("step {}: method {origin}: {error}", step.name))?;
+        if let Some((charge, multiplicity)) = rendered_state(step.program, &input) {
+            if (charge, multiplicity) != (job.charge, job.multiplicity) {
+                return Err(format!(
+                    "step {}: method {origin} asks {} for charge {charge} and multiplicity {multiplicity}, but the job is charge {} and multiplicity {}; write {{charge}} {{multiplicity}} there",
+                    step.name,
+                    step.program.label(),
+                    job.charge,
+                    job.multiplicity
+                ));
+            }
+        }
         let warning = solvent_mismatch(step, text, job.spec.solvent)
             .map(|problem| format!("step {}: method {origin}: {problem}", step.name));
         return Ok((method.origin(), warning));

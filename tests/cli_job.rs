@@ -2689,3 +2689,36 @@ fn frames_that_state_different_charges_are_refused() {
         "{refusal}"
     );
 }
+
+// A template that writes numbers where `{charge} {multiplicity}` belong would
+// compute another species than the job records, so `check` and `go` refuse it
+// (issue #28).
+#[cfg(unix)]
+#[test]
+fn a_template_with_another_charge_is_refused() {
+    let (home, job) = standard_job("job-template-charge", |toml| {
+        toml + "\n[[step]]\nname = \"sp\"\nmethod = \"sp.inp\"\n"
+    });
+    fs::write(job.join("sp.inp"), "! HF-3c\n* xyz 1 2\n{coordinates}\n*\n").unwrap();
+    let check = sayukiclus(&job, &home, &["check"]);
+    assert!(!check.status.success());
+    let printed = String::from_utf8_lossy(&check.stdout);
+    assert!(
+        printed.contains("step sp: method sp.inp asks ORCA for charge 1 and multiplicity 2, but the job is charge 0 and multiplicity 1; write {charge} {multiplicity} there"),
+        "{printed}"
+    );
+    // `go` runs the steps before it, then refuses to start ORCA.
+    stdout(&sayukiclus(&job, &home, &["go"]));
+    stdout(&sayukiclus(&job, &home, &["go"]));
+    let refusal = refused(&sayukiclus(&job, &home, &["go"]));
+    assert!(refusal.contains("asks ORCA for charge 1"), "{refusal}");
+    assert!(!job.join(".sayuki/sp").exists());
+
+    fs::write(
+        job.join("sp.inp"),
+        "! HF-3c\n* xyz {charge} {multiplicity}\n{coordinates}\n*\n",
+    )
+    .unwrap();
+    stdout(&sayukiclus(&job, &home, &["check"]));
+    stdout(&sayukiclus(&job, &home, &["go"]));
+}
