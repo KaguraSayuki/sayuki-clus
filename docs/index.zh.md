@@ -1,36 +1,31 @@
 # SayukiClus 文档
 
-本目录对应 SayukiClus 1.0.0-beta.2。先读快速开始。
-
-## 从这里开始
+先读快速开始，其余的需要时再看。
 
 | 需求 | 页面 |
 | --- | --- |
-| 安装、站点设置、建任务、处理被拦下的结构、拿结果 | [快速开始](quickstart.zh.md) |
-| 命令、`job.toml` 和 `site.toml` 的全部字段 | [任务参考](job-reference.zh.md) |
-| 不建任务的工具：`isostat`、`gen`、`thermo` | [手册](manual.zh.md) 中的相应章节，以及各命令的 `--help` |
-| 在浏览器里看结构、生成初猜、去重 | release 页面上的 `workbench.html`，见[快速开始第 12 节](quickstart.zh.md#12-工作台) |
+| 安装、站点设置、一个任务、被拦下的结构、结果 | [快速开始](quickstart.zh.md) |
+| 六个任务：自己的方法、溶剂团簇、别人的构象集、失败、成批、难收敛 | [手册](manual.zh.md) |
+| `gen`、`isostat` 和 `thermo` 怎样做决定 | [工具](tools.zh.md) |
+| 全组安装、站点设置、方法、帮组员排查、0.4 项目 | [维护人指南](maintainer-guide.zh.md) |
+| `job.toml` 和 `site.toml` 的每个字段，以及 1.x 契约 | [任务参考](job-reference.zh.md) |
+| 每个命令和选项，由 `--help` 生成（英文） | [命令参考](command-reference.md) |
 
 ```bash
-sayukiclus site init --from job.sh   # 每台集群做一次
-sayukiclus new molecule.gjf          # 每个分子建一个任务
-cd molecule && sayukiclus go         # 运行下一步；每一步结束后都会停下等你确认
-sayukiclus status                    # 进度、被拦下的结构和下一步
+sayukiclus site init --from job.sh   # 每台集群一次
+sayukiclus new molecule.gjf          # 每个分子一个任务
+cd molecule && sayukiclus go         # 下一步；每一步结束后停下来等你确认
+sayukiclus status                    # 进度、被拦下的结构，以及下一步做什么
 ```
 
-## 0.4 的文档
+每个发布还带有 `workbench.html`，一个离线页面，用来看结构、生成初始结构和去重（[手册](manual.zh.md#工作台)），以及给智能体用的 `sayukiclus-skill.zip`。
 
-[手册](manual.zh.md)、[用户指南](user-guide.zh.md)、[配置说明](config.zh.md)、[CLI 参考](cli-reference.zh.md)、[后端说明](backends.zh.md) 和 [故障排查](troubleshooting.zh.md) 写于 0.4。它们描述的项目文件、stage 和 `plan`、`submit`、`collect`、`final` 这些命令在 1.0 中已经取消，0.4 的单步命令现在放在隐藏的 `sayukiclus dev` 下，不保证兼容。这些页面中关于 `isostat`、`gen`、`thermo` 的内容仍然有效。M6 会按六个任务重写文档，并把这些页面移到 `archive/`。
+## 开发者
 
-## 参考资料和附录
+- [1.0 重构方案](v1-overhaul.zh.md)：设计、决定和发布门槛。
+- [打包](packaging.md)（英文）：发布压缩包、发布流程和本地打包。
+- [可用性测试](usability-test.zh.md)：测试方案和每轮报告。
+- [发布说明](releases/)。
+- [归档](archive/)：`archive/0.4/` 里是 0.4 的文档，其余是早期路线图、调研笔记和验证记录。它们描述的是 1.0 已经取消的 0.4 项目文件和阶段命令。
 
-- [1.0 大修方案](v1-overhaul.zh.md)：1.0 的设计、取舍和发布门槛。
-- [Molclus 差距对照](molclus-gap.zh.md)：当前覆盖和延期 parity 工作。
-- [服务器验证](server-validation.zh.md)：无 Rust binary 和真实服务器验证流程。
-- [打包与服务器安装](packaging.md)：各平台的发布包和安装方法。
-- [MLFF Roadmap](mlff-roadmap.md)：ASE/MAPLE adapter 方向。
-- [Release Notes](releases/v1.0.0-beta.2.md)：1.0.0-beta.2 说明；[1.0.0-beta.1](releases/v1.0.0-beta.1.md)。
-
-## GitHub Wiki
-
-GitHub Wiki 以英文为主，并由 `../scripts/sync-wiki-docs.sh` 从仓库内正式文档生成。这个 `docs/` 目录仍然是唯一的正式维护源。
+`wiki/` 下的 GitHub Wiki 由 `../scripts/sync-wiki-docs.sh` 从这些页面生成；以本目录为准。

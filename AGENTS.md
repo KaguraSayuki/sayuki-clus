@@ -64,7 +64,11 @@ other keep rules through core compiled to wasm and draws a held structure over
 the geometry it was compared with, and `workbench.html`, a release asset, views
 structures, makes torsion and cluster seeds, and removes duplicates. Its exit,
 1.0.0-beta.2, has the version, the docs, and release notes; the tag is the
-maintainer's. The 0.4 single-task commands (`run`, `sample`, `workflow`,
+maintainer's. M6 has landed the offline release gates: contract tests for
+section 11, a parser fuzzer, isostat's time bounds, `dev bundle`, and the
+documentation of gate 6 (a two-page quick start, a manual of the six tasks, the
+tools page, a maintainer guide, a generated command reference, and the 0.4 pages
+under `docs/archive/`). The 0.4 single-task commands (`run`, `sample`, `workflow`,
 `inspect`, `doctor`) and the scheduler entry points stay under the hidden
 `sayukiclus dev`, on their hand-written parsers and `sayuki.toml`; `isostat`,
 `gen`, and `thermo` keep their 0.4 options too. The rules and module layout below
@@ -157,7 +161,9 @@ Paths below are relative to the crate that owns them: `core/` stands for
   M2 or M3 binary.
 - `src/cli/commands/job.rs`, `site.rs`, and `dev.rs`: the job commands, `site`,
   and `dev`; `dev workbench` writes workbench.html, and refuses in a build
-  without its module; `dev bundle` writes a job's troubleshooting zip. `job.rs` finds the job directories: a many-job command (`go`,
+  without its module; `dev bundle` writes a job's troubleshooting zip;
+  `dev reference` writes `docs/command-reference.md` through `src/cli/reference.rs`,
+  from clap's help of the visible commands and the tools' help in `help.rs`. `job.rs` finds the job directories: a many-job command (`go`,
   `status`) takes this directory when it is a job, else every subdirectory with a
   `job.toml`, heads each report with its directory, and carries on past a job
   that fails; `status` of several jobs is one table (`StatusTable`). A directory
@@ -351,43 +357,47 @@ Paths below are relative to the crate that owns them: `core/` stands for
   intentional and documented.
 - Keep new backend-specific logic out of `engine/run.rs` unless it is part of the
   generic scheduler.
-- `docs/backend-research.md`: notes from official xTB/CREST docs and the
-  current backend roadmap.
-- `docs/quickstart.en.md` and `docs/quickstart.zh.md`: the 1.0 user path, from
-  installation and site settings through one job, held structures, results,
-  batches, the menu, migration, and the agent skill. Keep it short and task
-  ordered; every field belongs in the job reference instead.
+- The user documentation is four pages in English and Chinese, two references,
+  and the index. Write it around the six tasks of section 4 of the overhaul, in
+  the 1.0 commands only; no page may teach a `dev` command except `dev bundle`
+  and, for maintainers, `dev migrate`.
+- `docs/quickstart.en.md` and `docs/quickstart.zh.md`: installation, site
+  settings, one job, held structures, and results, within two printed pages
+  (gate 6). Anything else belongs in the manual, the maintainer guide, or the job
+  reference.
+- `docs/manual.en.md` and `docs/manual.zh.md`: one section per task, T1 to T6,
+  after a short "how a job runs" with the menu and the agent skill. Its commands
+  and file names must be ones the binary takes and writes; prefer linking to the
+  job reference over repeating a field's details.
+- `docs/tools.en.md` and `docs/tools.zh.md`: how `gen torsion`, `gen assemble`,
+  `isostat`, and `thermo` decide, carried over from the 0.4 manual's tool
+  chapters. Fix the tools' behavior notes here; their options live in the
+  command reference.
+- `docs/maintainer-guide.en.md` and `docs/maintainer-guide.zh.md`: installing
+  without root for a person or a group, program load lines, `site init` and the
+  probe, sharing the site file, `[methods]` and templates, `dev bundle`, and
+  `dev migrate`. PBS is marked experimental here and in the job reference until
+  a real cluster has run it.
+- `docs/command-reference.md`: every visible command's help, written by `sayukiclus
+  dev reference -o docs/command-reference.md` (`src/cli/reference.rs`). Never edit
+  it by hand: `tests/cli_help.rs` fails when it differs from the binary's help.
 - `docs/job-reference.en.md` and `docs/job-reference.zh.md`: the 1.0 commands,
   the job directory, every `job.toml` and `site.toml` field with its default,
   what may change after a step has run, and "The 1.x contract", which
   `tests/contract.rs` checks. Keep these in step with `spec.rs`, `site.rs`,
   `edit.rs`, `results.rs`, and the presets whenever a key, default, column, or
   comment key changes.
-- `docs/manual.en.md` and `docs/manual.zh.md`: the 0.4 manual. Its banner says
-  so; its `isostat`, `gen`, and `thermo` chapters still hold and are what the
-  1.0 docs link to for the tools. M6 rewrites the docs around the six tasks and
-  moves the 0.4 pages to `docs/archive/`; until then, fix the tool chapters here
-  and leave the project and stage chapters as they are. The same banner and rule
-  apply to the user guide, configuration, CLI reference, backend guide, and
-  troubleshooting pages below.
 - `docs/index.en.md` and `docs/index.zh.md`: documentation front doors. Keep
   these short and point first to the quick start.
-- `docs/user-guide.en.md` and `docs/user-guide.zh.md`: scenario-driven workflow
-  guide. Keep practical recommendations here, but avoid duplicating the full
-  reference tables.
-- `docs/cli-reference.en.md` and `docs/cli-reference.zh.md`: complete
-  user-facing option reference. Keep these aligned with `sayukiclus --help`
-  whenever CLI flags change.
-- `docs/config.en.md` and `docs/config.zh.md`: primary TOML reference. Keep
-  user-facing vocabulary first and compatibility/internal key notes later.
-- `docs/backends.en.md` and `docs/backends.zh.md`: primary backend behavior
-  guides for xTB, ORCA, Gaussian, MOPAC, Open Babel, CREST sampling, ASE, and
-  deferred MLFF backends.
-- `docs/usage.md` and `docs/backends.md`: older supplemental English examples.
-  Keep them consistent enough to avoid contradiction, but prefer the manual and
-  bilingual docs for new content.
-- `docs/packaging.md`: release artifact and private-repository installation
-  notes.
+- `docs/packaging.md`: release archives, the release workflow, installer
+  options, and local packaging, for developers.
+- `docs/archive/`: the 0.4 documentation under `archive/0.4/` (manual, user
+  guide, configuration, CLI reference, backends, troubleshooting) and retired
+  development records: roadmaps, backend research, the MLFF roadmap, the Molclus
+  gap, server validation logs, generator and thermochemistry design notes, and
+  the Shermo comparison. They are history: do not update them, and do not link
+  the user pages to them except as the 0.4 record. Release archives leave the
+  folder out.
 - `skills/sayukiclus/`: the agent skill. `SKILL.md` holds the questions and
   approval rules, `references/jobs.md` the job, settings, and migration notes,
   and `references/recovery.md` status, held structures, and results. Keep its
@@ -397,20 +407,10 @@ Paths below are relative to the crate that owns them: `core/` stands for
 - `docs/usability-test.zh.md` and `docs/usability/`: the usability protocol, its
   public materials, and one report per round. Agent sessions and snapshots hold
   real logs and server details and stay out of the repository.
-- `docs/wiki/`: generated GitHub Wiki source. The long Wiki pages are a
-  synchronized navigation mirror, not a second documentation source. Update
-  `docs/quickstart.*.md`, `docs/job-reference.*.md`, `docs/manual.*.md`,
-  `docs/backends.*.md`, or `docs/troubleshooting.*.md` first, then run `scripts/sync-wiki-docs.sh`; do not manually edit generated
-  Wiki pages except when changing the sync script itself.
-- `docs/mlff-roadmap.md`: ASE/MAPLE MLFF integration plan.
-- `docs/molclus-gap.en.md` and `docs/molclus-gap.zh.md`: current SayukiClus vs
-  Molclus parity notes and next gaps.
-- `docs/server-validation.en.md` and `docs/server-validation.zh.md`: no-Rust
-  server validation checklist for release binaries and real backends.
-- `docs/generator-design.zh.md`: `gentor`/`genmer`-style generator design and
-  current implementation boundaries.
-- `docs/thermochemistry-interop.zh.md`: current ORCA/Gaussian RRHO/qRRHO write-back
-  path and remaining Shermo/free-energy boundaries.
+- `docs/wiki/`: generated GitHub Wiki source, one wiki page per user page with
+  links rewritten to wiki names (`scripts/sync-wiki-docs.sh`). Update the page in
+  `docs/` first, then run the script; do not edit generated Wiki pages except
+  when changing the sync script itself.
 
 ## Commenting Expectations
 
@@ -621,7 +621,8 @@ or compatibility intent.
   output, `results/methods.txt` and `summary.csv`, the combined site settings, and
   the last probe. A broken `job.toml`, state, or site becomes a line in its
   README.txt; it says the archive holds paths, user names, and site settings.
-  The quick start and the skill name it, though `dev` is otherwise undocumented.
+  The manual, the maintainer guide, and the skill name it, though `dev` is
+  otherwise undocumented.
 - `workbench.html`, a release asset that `sayukiclus dev workbench` writes: one
   offline page that opens `.xyz`, `.gjf`, `.inp`, and Gaussian and ORCA `.log` and
   `.out` files, plays an optimization's geometries with their energies, makes
@@ -1074,8 +1075,9 @@ by CLI surface:
 
 - `tests/cli_help.rs`: the version, the top-level help, the answers for retired
   0.4 commands and their exit codes, the compact and full help of the tools
-  and `dev` commands, and `dev build-info` and `dev workbench`, in a build with
-  or without the wasm modules.
+  and `dev` commands, `dev build-info` and `dev workbench`, in a build with
+  or without the wasm modules, and that `docs/command-reference.md` is what
+  `dev reference` writes.
 - `tests/cli_menu.rs`: the menu, driven through stdin with `sayukiclus menu`.
 - `tests/cli_text_files.rs`: reading files saved by Notepad, through `new`.
 - `tests/cli_doctor.rs`: `dev doctor` backend checks.

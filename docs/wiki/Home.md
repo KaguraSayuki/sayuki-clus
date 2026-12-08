@@ -11,25 +11,20 @@ The English pages are primary. Chinese pages are translations generated from the
 | Need | Page |
 | --- | --- |
 | Install, set up the site, run a job, handle held structures | [Quick Start](Quick-Start) |
-| Every command and every field of `job.toml` and `site.toml` | [Job Reference](Job-Reference) |
-| Generate initial structures with `gen torsion` or `gen assemble` | [Candidate Generation](Candidate-Generation) |
-| Filter and rank an ensemble with `isostat` | [Isostat](Isostat) |
+| The six tasks: your own methods, solvent clusters, someone's ensemble, failures, batches, hard cases | [User Manual](User-Manual) |
+| How `gen`, `isostat`, and `thermo` decide | [Tools](Tools) |
+| Installing for a group, site settings, methods, helping members | [Maintainer Guide](Maintainer-Guide) |
+| Every field of `job.toml` and `site.toml` | [Job Reference](Job-Reference) |
+| Every command and option | [Command Reference](Command-Reference) |
 
 Chinese translation:
 
 | 需求 | 页面 |
 | --- | --- |
 | 安装、站点设置、跑任务、处理被拦下的结构 | [快速开始](Quick-Start-zh) |
-| 命令、`job.toml` 和 `site.toml` 的全部字段 | [任务参考](Job-Reference-zh) |
-| 用 `gen torsion` 或 `gen assemble` 生成初始结构 | [候选结构生成](Candidate-Generation-zh) |
-| 用 `isostat` 过滤和排序构象集 | [Isostat 构象集清理](Isostat-zh) |
+| 六个任务 | [用户手册](User-Manual-zh) |
+| `gen`、`isostat` 和 `thermo` 怎样做决定 | [工具](Tools-zh) |
+| 全组安装、站点设置、方法、帮组员排查 | [维护人指南](Maintainer-Guide-zh) |
+| `job.toml` 和 `site.toml` 的全部字段 | [任务参考](Job-Reference-zh) |
 
-## Pages From 0.4
-
-These describe 0.4's project files and stage commands, which 1.0 retired: [Core Concepts](Core-Concepts), [Production Workflows](Production-Workflows), [Backends](Backends), [Failure Recovery](Failure-Recovery), [User Manual](User-Manual). 中文：[核心概念](Core-Concepts-zh)、[生产工作流](Production-Workflows-zh)、[后端](Backends-zh)、[失败恢复](Failure-Recovery-zh)、[用户手册](User-Manual-zh)。
-
-## Full Versioned References
-
-- [Quick Start](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/quickstart.en.md) · [快速开始](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/quickstart.zh.md)
-- [Job Reference](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.en.md) · [任务参考](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.zh.md)
-- [Release Notes](https://github.com/KaguraSayuki/sayuki-clus/blob/main/docs/releases/v1.0.0-beta.2.md)
+The 0.4 documentation is archived in the repository under [docs/archive/0.4](https://github.com/KaguraSayuki/sayuki-clus/tree/dev/docs/archive/0.4).

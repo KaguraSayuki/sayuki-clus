@@ -74,12 +74,15 @@ sayukiclus thermo gaussian ...                                          # RRHO/q
 | English | 中文 |
 | --- | --- |
 | [Quick Start](docs/quickstart.en.md) | [快速开始](docs/quickstart.zh.md) |
+| [Manual](docs/manual.en.md): the six tasks | [手册](docs/manual.zh.md)：六个任务 |
+| [Tools](docs/tools.en.md): `gen`, `isostat`, `thermo` | [工具](docs/tools.zh.md) |
+| [Maintainer Guide](docs/maintainer-guide.en.md) | [维护人指南](docs/maintainer-guide.zh.md) |
 | [Job Reference](docs/job-reference.en.md) | [任务参考](docs/job-reference.zh.md) |
-| [Documentation index](docs/index.en.md) | [文档首页](docs/index.zh.md) |
+| [Command Reference](docs/command-reference.md) | |
 
-The manual, user guide, configuration, CLI reference, backend guide, and troubleshooting pages in `docs/` were written for 0.4. Their project and stage commands are retired in 1.0. Their chapters on `isostat`, `gen`, and `thermo` still hold. The GitHub Wiki under `docs/wiki/` is generated from these files by `scripts/sync-wiki-docs.sh`.
+The 0.4 documentation is in `docs/archive/0.4/`. The GitHub Wiki under `docs/wiki/` is generated from these pages by `scripts/sync-wiki-docs.sh`.
 
-Design and development: [1.0 overhaul](docs/v1-overhaul.zh.md), [Plan](Plan.md), [Agent Notes](AGENTS.md), [Packaging](docs/packaging.md), [Generator Design](docs/generator-design.zh.md), [Thermochemistry Interop](docs/thermochemistry-interop.zh.md), [Shermo Comparison](docs/shermo-comparison.zh.md), [Molclus Gap](docs/molclus-gap.en.md).
+Design and development: [1.0 overhaul](docs/v1-overhaul.zh.md), [Plan](Plan.md), [Agent Notes](AGENTS.md), [Packaging](docs/packaging.md), and the [archive](docs/archive/) of earlier design notes and validation records.
 
 ## Agent Skill
 
@@ -92,6 +95,4 @@ Each release has a `sayukiclus-skill.zip` asset: the `skills/sayukiclus` folder,
 - The convergence gate, and checks for suspicious structures: bond changes with metal-aware cutoffs, imaginary frequencies at minima, spin contamination, and wavefunction stability.
 - isostat: CREGEN-like deduplication with energy windows, permutation-invariant RMSD, rotational constants, topology, and Boltzmann weights. It writes text, JSON, TSV, and offline HTML reports.
 - Thermochemistry: RRHO and qRRHO from Gaussian and ORCA frequency logs, with standard-state corrections. Full Shermo parity is not claimed.
-- Planned for 1.0 (see [Plan](Plan.md)):
-  - validation against CREGEN and Shermo;
-  - rewritten documentation.
+- Planned for 1.0 (see [Plan](Plan.md)): validation against CREGEN and Shermo.

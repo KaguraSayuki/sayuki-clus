@@ -3,10 +3,10 @@
 //!
 //! `wrapup` is what a step's wrap-up job runs, `migrate` turns a standard 0.4
 //! project into a job once (`commands::migrate`), `bundle` packs a job for the
-//! group's maintainer (`job::bundle`; the quick start and the skill name it,
-//! because a member is told to send one), `build-info` says whether
-//! this build carries the pages' two wasm modules, which the release smoke test
-//! requires, `workbench` writes the `workbench.html` each release publishes, and
+//! group's maintainer (`job::bundle`; the manual, the maintainer guide, and the
+//! skill name it, because a member is told to send one), `build-info` says
+//! whether this build carries the pages' two wasm modules, which the release
+//! smoke test requires, `workbench` writes the `workbench.html` each release publishes, and
 //! `reference` writes `docs/command-reference.md` from the help (`cli::reference`).
 //! The others are the 0.4 single-task
 //! commands, each still on its hand-written parser and the 0.4 `run`, `sample`,

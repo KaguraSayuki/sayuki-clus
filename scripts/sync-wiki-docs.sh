@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Keep the GitHub Wiki source as a mirror of the versioned repository docs.
-# The wiki is useful as a public navigation surface, but long-form content
-# should not drift away from docs/manual.*, docs/backends.*, or troubleshooting.
+# Each wiki page is one whole page of docs/, with its links between pages
+# rewritten to wiki page names, so the wiki never says anything docs/ does not.
+# Pages of earlier layouts are removed here as well.
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 wiki_dir="$repo_root/docs/wiki"
@@ -31,20 +32,28 @@ $source_label$source_separator$source_padding[$source]($canonical)
 EOF
 }
 
-emit_section() {
-  local source_file="$1"
-  local start_regex="$2"
-  local end_regex="$3"
-  awk -v start="$start_regex" -v end="$end_regex" '
-    $0 ~ start { printing = 1; next }
-    printing && $0 ~ end { exit }
-    printing { print }
-  ' "$source_file"
+# Links between the mirrored pages become wiki page names; any other relative
+# link to a page of docs/ points at the file on GitHub, because the wiki holds
+# only these pages.
+rewrite_links() {
+  sed -E \
+    -e 's#\]\(quickstart\.en\.md#](Quick-Start#g' \
+    -e 's#\]\(quickstart\.zh\.md#](Quick-Start-zh#g' \
+    -e 's#\]\(manual\.en\.md#](User-Manual#g' \
+    -e 's#\]\(manual\.zh\.md#](User-Manual-zh#g' \
+    -e 's#\]\(tools\.en\.md#](Tools#g' \
+    -e 's#\]\(tools\.zh\.md#](Tools-zh#g' \
+    -e 's#\]\(maintainer-guide\.en\.md#](Maintainer-Guide#g' \
+    -e 's#\]\(maintainer-guide\.zh\.md#](Maintainer-Guide-zh#g' \
+    -e 's#\]\(job-reference\.en\.md#](Job-Reference#g' \
+    -e 's#\]\(job-reference\.zh\.md#](Job-Reference-zh#g' \
+    -e 's#\]\(command-reference\.md#](Command-Reference#g' \
+    -e 's#\]\(([a-z0-9][^):]*\.md[^)]*)\)#](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/\1)#g'
 }
 
 emit_without_h1() {
   local source_file="$1"
-  awk 'NR == 1 && /^# / { next } { print }' "$source_file"
+  awk 'NR == 1 && /^# / { next } { print }' "$source_file" | rewrite_links
 }
 
 trim_trailing_blank_lines() {
@@ -63,40 +72,6 @@ trim_trailing_blank_lines() {
     }
   ' "$file" >"$tmp"
   mv "$tmp" "$file"
-}
-
-# Sections of the 0.4 manual keep their source's banner only when the whole file is
-# mirrored, so a section page that describes retired 0.4 commands gets the same
-# note here (sixth argument "legacy"). Tool chapters (isostat, generators) still
-# hold for 1.0 and get none.
-legacy_note() {
-  local source_rel="$1"
-  if [[ "$source_rel" == *.zh.md ]]; then
-    printf '%s\n\n' '> 本页写于 SayukiClus 0.4。1.0 取消了这里描述的项目文件、stage 和 `plan`、`submit`、`collect`、`final` 等命令；1.0 的用法见 [快速开始](Quick-Start-zh) 和 [任务参考](Job-Reference-zh)。'
-  else
-    printf '%s\n\n' '> This page was written for SayukiClus 0.4. 1.0 retired the project files, stages, and commands such as `plan`, `submit`, `collect`, and `final` that it describes; for 1.0, read the [Quick Start](Quick-Start) and the [Job Reference](Job-Reference).'
-  fi
-}
-
-write_page_from_section() {
-  local output="$1"
-  local title="$2"
-  local source_rel="$3"
-  local source_file="$repo_root/$source_rel"
-  local start_regex="$4"
-  local end_regex="$5"
-  local note="${6:-}"
-  local source_label="Canonical source"
-  if [[ "$source_rel" == *.zh.md ]]; then
-    source_label="正式来源"
-  fi
-  {
-    write_generated_header "$title" "$source_rel" "https://github.com/KaguraSayuki/sayuki-clus/blob/dev/$source_rel" "$source_label"
-    if [[ "$note" == "legacy" ]]; then
-      legacy_note "$source_rel"
-    fi
-    emit_section "$source_file" "$start_regex" "$end_regex"
-  } >"$wiki_dir/$output"
 }
 
 write_page_from_file() {
@@ -129,28 +104,23 @@ The English pages are primary. Chinese pages are translations generated from the
 | Need | Page |
 | --- | --- |
 | Install, set up the site, run a job, handle held structures | [Quick Start](Quick-Start) |
-| Every command and every field of `job.toml` and `site.toml` | [Job Reference](Job-Reference) |
-| Generate initial structures with `gen torsion` or `gen assemble` | [Candidate Generation](Candidate-Generation) |
-| Filter and rank an ensemble with `isostat` | [Isostat](Isostat) |
+| The six tasks: your own methods, solvent clusters, someone's ensemble, failures, batches, hard cases | [User Manual](User-Manual) |
+| How `gen`, `isostat`, and `thermo` decide | [Tools](Tools) |
+| Installing for a group, site settings, methods, helping members | [Maintainer Guide](Maintainer-Guide) |
+| Every field of `job.toml` and `site.toml` | [Job Reference](Job-Reference) |
+| Every command and option | [Command Reference](Command-Reference) |
 
 Chinese translation:
 
 | 需求 | 页面 |
 | --- | --- |
 | 安装、站点设置、跑任务、处理被拦下的结构 | [快速开始](Quick-Start-zh) |
-| 命令、`job.toml` 和 `site.toml` 的全部字段 | [任务参考](Job-Reference-zh) |
-| 用 `gen torsion` 或 `gen assemble` 生成初始结构 | [候选结构生成](Candidate-Generation-zh) |
-| 用 `isostat` 过滤和排序构象集 | [Isostat 构象集清理](Isostat-zh) |
+| 六个任务 | [用户手册](User-Manual-zh) |
+| `gen`、`isostat` 和 `thermo` 怎样做决定 | [工具](Tools-zh) |
+| 全组安装、站点设置、方法、帮组员排查 | [维护人指南](Maintainer-Guide-zh) |
+| `job.toml` 和 `site.toml` 的全部字段 | [任务参考](Job-Reference-zh) |
 
-## Pages From 0.4
-
-These describe 0.4's project files and stage commands, which 1.0 retired: [Core Concepts](Core-Concepts), [Production Workflows](Production-Workflows), [Backends](Backends), [Failure Recovery](Failure-Recovery), [User Manual](User-Manual). 中文：[核心概念](Core-Concepts-zh)、[生产工作流](Production-Workflows-zh)、[后端](Backends-zh)、[失败恢复](Failure-Recovery-zh)、[用户手册](User-Manual-zh)。
-
-## Full Versioned References
-
-- [Quick Start](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/quickstart.en.md) · [快速开始](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/quickstart.zh.md)
-- [Job Reference](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.en.md) · [任务参考](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.zh.md)
-- [Release Notes](https://github.com/KaguraSayuki/sayuki-clus/blob/main/docs/releases/v1.0.0-beta.2.md)
+The 0.4 documentation is archived in the repository under [docs/archive/0.4](https://github.com/KaguraSayuki/sayuki-clus/tree/dev/docs/archive/0.4).
 EOF
 }
 
@@ -160,59 +130,47 @@ write_sidebar() {
 
 - [Home](Home)
 - [Quick Start](Quick-Start)
-- [Job Reference](Job-Reference)
-- [Core Concepts](Core-Concepts)
-- [Production Workflows](Production-Workflows)
-- [Candidate Generation](Candidate-Generation)
-- [Isostat](Isostat)
-- [Backends](Backends)
-- [Failure Recovery](Failure-Recovery)
 - [User Manual](User-Manual)
+- [Tools](Tools)
+- [Maintainer Guide](Maintainer-Guide)
+- [Job Reference](Job-Reference)
+- [Command Reference](Command-Reference)
 
 ---
 
 - [首页](Home)
 - [快速开始](Quick-Start-zh)
-- [任务参考](Job-Reference-zh)
-- [核心概念](Core-Concepts-zh)
-- [生产工作流](Production-Workflows-zh)
-- [候选结构生成](Candidate-Generation-zh)
-- [Isostat 构象集清理](Isostat-zh)
-- [后端](Backends-zh)
-- [失败恢复](Failure-Recovery-zh)
 - [用户手册](User-Manual-zh)
+- [工具](Tools-zh)
+- [维护人指南](Maintainer-Guide-zh)
+- [任务参考](Job-Reference-zh)
 EOF
 }
 
 write_home
 write_sidebar
 
-write_page_from_file "User-Manual.md" "SayukiClus User Manual" "docs/manual.en.md"
-write_page_from_file "User-Manual-zh.md" "SayukiClus 用户手册" "docs/manual.zh.md"
+# Pages of earlier layouts, removed so the wiki holds only what docs/ says.
+for retired in Core-Concepts Production-Workflows Candidate-Generation Isostat Backends Failure-Recovery; do
+  rm -f "${wiki_dir:?}/${retired:?}.md" "${wiki_dir:?}/${retired:?}-zh.md"
+done
 
 write_page_from_file "Quick-Start.md" "Quick Start" "docs/quickstart.en.md"
 write_page_from_file "Quick-Start-zh.md" "快速开始" "docs/quickstart.zh.md"
 
+write_page_from_file "User-Manual.md" "SayukiClus User Manual" "docs/manual.en.md"
+write_page_from_file "User-Manual-zh.md" "SayukiClus 用户手册" "docs/manual.zh.md"
+
+write_page_from_file "Tools.md" "Tools" "docs/tools.en.md"
+write_page_from_file "Tools-zh.md" "工具" "docs/tools.zh.md"
+
+write_page_from_file "Maintainer-Guide.md" "Maintainer Guide" "docs/maintainer-guide.en.md"
+write_page_from_file "Maintainer-Guide-zh.md" "维护人指南" "docs/maintainer-guide.zh.md"
+
 write_page_from_file "Job-Reference.md" "Job Reference" "docs/job-reference.en.md"
 write_page_from_file "Job-Reference-zh.md" "任务参考" "docs/job-reference.zh.md"
 
-write_page_from_section "Core-Concepts.md" "Core Concepts" "docs/manual.en.md" '^## 2\. ' '^## 4\. ' legacy
-write_page_from_section "Core-Concepts-zh.md" "核心概念" "docs/manual.zh.md" '^## 2\. ' '^## 4\. ' legacy
-
-write_page_from_section "Candidate-Generation.md" "Candidate Generation" "docs/manual.en.md" '^### 4\.1\. ' '^### 4\.2\. '
-write_page_from_section "Candidate-Generation-zh.md" "候选结构生成" "docs/manual.zh.md" '^### 4\.1\. ' '^### 4\.2\. '
-
-write_page_from_section "Isostat.md" "Isostat" "docs/manual.en.md" '^### 4\.4\. ' '^### 4\.5\. '
-write_page_from_section "Isostat-zh.md" "Isostat 构象集清理" "docs/manual.zh.md" '^### 4\.4\. ' '^### 4\.5\. '
-
-write_page_from_section "Production-Workflows.md" "Production Workflows" "docs/manual.en.md" '^## 6\. ' '^## 7\. ' legacy
-write_page_from_section "Production-Workflows-zh.md" "生产工作流" "docs/manual.zh.md" '^## 6\. ' '^## 7\. ' legacy
-
-write_page_from_file "Backends.md" "Backends" "docs/backends.en.md"
-write_page_from_file "Backends-zh.md" "后端" "docs/backends.zh.md"
-
-write_page_from_file "Failure-Recovery.md" "Failure Recovery" "docs/troubleshooting.en.md"
-write_page_from_file "Failure-Recovery-zh.md" "失败恢复" "docs/troubleshooting.zh.md"
+write_page_from_file "Command-Reference.md" "Command Reference" "docs/command-reference.md"
 
 for wiki_page in "$wiki_dir"/*.md; do
   trim_trailing_blank_lines "$wiki_page"

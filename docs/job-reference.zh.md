@@ -1,6 +1,6 @@
 # SayukiClus 1.0 任务参考
 
-本页是 1.0.0-beta.2 的命令、`job.toml` 和 `site.toml` 参考。入门请先读 [快速开始](quickstart.zh.md)。1.x 承诺保留的内容见本页末尾的 [1.x 契约](#1x-契约)。
+本页是 1.0.0-beta.2 的命令、`job.toml` 和 `site.toml` 参考。入门请先读[快速开始](quickstart.zh.md)；[手册](manual.zh.md)按任务演示这些字段的用法。1.x 承诺保留的内容见本页末尾的 [1.x 契约](#1x-契约)。
 
 ## 命令
 
@@ -18,7 +18,7 @@
 | `site init [--from 脚本] [--molecule 文件] [--no-probe] [--force]` | 写入站点设置，再提交探测作业。 |
 | `site probe` | 读取最近一次探测的结果。 |
 | `site show`、`site export [-o 文件]`、`site import 文件` | 显示、导出、导入站点设置。 |
-| `isostat`、`gen`、`thermo` | 不需要任务的工具，用法见 [手册](manual.zh.md) 和各自的 `--help`。 |
+| `isostat`、`gen`、`thermo` | 不需要任务的工具，见[工具](tools.zh.md)和[命令参考](command-reference.md)。 |
 
 `retry`、`accept`、`drop` 用 `--job DIR` 指定任务，默认是当前目录。退出码：0 表示完成，1 表示命令没能完成，2 表示命令行写错了。工具 `isostat`、`gen`、`thermo` 的选项写错，或者 `--config` 文件读不出选项时，同样退出 2。
 
@@ -246,4 +246,4 @@ gaussian = "PBE0-D3BJ/6-31G(d,p)"
 
   读 XYZ 的地方（包括 `isostat`）也认 1.0 之前文件的能量键：`G`、`FreeEnergy`、`free_energy`、`Gibbs`、`E`、`Energy`、`energy`，xTB 的 `energy:`，ORCA `.xyz` 中的 `E`，以及 CREST 的纯数字。
 
-不在契约内的：`.sayuki/`（只给 SayukiClus 自己读，带有自己的版本号）、隐藏的 `dev` 命令、提示信息和 `status` 的措辞，以及 `isostat`、`gen`、`thermo` 的选项：它们尽量保留，以各自的 `--help` 和[手册](manual.zh.md)为准。
+不在契约内的：`.sayuki/`（只给 SayukiClus 自己读，带有自己的版本号）、隐藏的 `dev` 命令、提示信息和 `status` 的措辞，以及 `isostat`、`gen`、`thermo` 的选项：它们尽量保留，以各自的 `--help`、[命令参考](command-reference.md)和[工具](tools.zh.md)为准。

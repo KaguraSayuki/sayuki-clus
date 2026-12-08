@@ -1,6 +1,6 @@
 # CLI Reference
 
-> This page was written for SayukiClus 0.4. 1.0 retired the project files, stages, and commands such as `plan`, `submit`, `collect`, and `final` that it describes; for 1.0, read the [quick start](quickstart.en.md) and the [job reference](job-reference.en.md). What it says about `isostat`, `gen`, and `thermo` still holds.
+> This page was written for SayukiClus 0.4. 1.0 retired the project files, stages, and commands such as `plan`, `submit`, `collect`, and `final` that it describes; for 1.0, read the [quick start](../../quickstart.en.md) and the [job reference](../../job-reference.en.md). What it says about `isostat`, `gen`, and `thermo` still holds.
 
 This page documents the current SayukiClus command line surface. It is meant
 to complement `sayukiclus <command> --help`: help output is compact, while this

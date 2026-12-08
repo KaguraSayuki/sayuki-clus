@@ -83,6 +83,9 @@ cp -R docs "$stage/docs"
 # program, so the test protocol, its materials, and its reports stay out of the
 # archive: they name the expected answers. They remain in the repository.
 rm -rf "$stage/docs/usability" "$stage/docs/usability-test.zh.md"
+# The archive holds the 0.4 pages and old development records, and the wiki
+# mirrors the pages that ship; neither helps someone running this release.
+rm -rf "$stage/docs/archive" "$stage/docs/wiki"
 cp examples/sayuki.toml "$stage/sayuki.toml"
 mkdir -p "$stage/scripts"
 cp scripts/smoke-release.sh "$stage/scripts/"

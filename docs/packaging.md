@@ -18,8 +18,8 @@ Each release carries one archive per platform group members use, and a
 | `sayukiclus-aarch64-pc-windows-msvc.zip` | Windows on Arm PCs, such as Snapdragon laptops |
 
 The Linux binaries are static and run on any distribution without system
-libraries. Each platform archive contains the binary, `README.md`, `LICENSE`, `docs/`,
-`sayuki.toml`, `scripts/smoke-release.sh`, and
+libraries. Each platform archive contains the binary, `README.md`, `LICENSE`, `docs/`
+without its archive and wiki mirror, `sayuki.toml`, `scripts/smoke-release.sh`, and
 `scripts/server-validation-smoke.sh`.
 
 The Windows builds are for working with files on a PC: `isostat` and its HTML
@@ -30,11 +30,10 @@ through `cmd` and are not tested.
 The release workflow also packages the agent instructions once as
 `sayukiclus-skill.zip`, from the tagged `skills/sayukiclus` tree. This ZIP
 contains `sayukiclus/SKILL.md` and its references and is covered by
-`SHA256SUMS`. [Skill installation](quickstart.en.md#11-with-an-agent)
+`SHA256SUMS`. [Skill installation](manual.en.md#how-a-job-runs)
 
 `workbench.html` is the offline page for viewing structures, making torsion and
-cluster seeds, and removing duplicates ([quick start, section
-12](quickstart.en.md#12-the-workbench)). The x86_64 Linux build writes it with
+cluster seeds, and removing duplicates ([manual](manual.en.md#the-workbench)). The x86_64 Linux build writes it with
 `sayukiclus dev workbench`, from the packaged binary after its smoke test, and
 the publish job attaches it beside the archives and lists it in `SHA256SUMS`.
 Every binary embeds the same two wasm modules (`scripts/build-wasm.sh`):
@@ -138,14 +137,10 @@ the current machine's own release target; otherwise it prints a skip message.
 
 ## Server Smoke Test
 
-After installation:
+The installer runs `scripts/smoke-release.sh` against the installed binary. To check a cluster's programs and scheduler after that, set up the site and read the probe ([maintainer guide](maintainer-guide.en.md#3-site-settings)):
 
 ```bash
 sayukiclus --version
-sayukiclus --help
-sayukiclus doctor --config sayuki.toml --crest
-sayukiclus workflow --config sayuki.toml --dry-run
+sayukiclus site init --from job.sh
+sayukiclus site probe
 ```
-
-Then run a real xTB or CREST task only after the dry run shows the expected
-commands.

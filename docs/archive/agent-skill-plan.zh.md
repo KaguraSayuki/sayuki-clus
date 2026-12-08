@@ -2,7 +2,7 @@
 
 目标是让用户用自然语言委托构象筛选、自由能排序和已有项目的续算。用户决定在哪算、用多少资源、用什么方法，以及 Agent 可以推进到哪一步。Agent 负责把这些选择落实到项目文件，用 `sayukiclus` 预览和执行，并根据实际输出汇报结果。
 
-设计基线为 2026-12-06 发布的 `v0.4.0-alpha.7`，对应提交 `bee088b`。首版覆盖单结构快速初筛、标准自由能流程、已有项目的检查与恢复，以及已有多帧 XYZ 的独立整理。[alpha.7 发布说明](https://github.com/KaguraSayuki/sayuki-clus/releases/tag/v0.4.0-alpha.7) · [CLI 参考](cli-reference.zh.md)
+设计基线为 2026-12-06 发布的 `v0.4.0-alpha.7`，对应提交 `bee088b`。首版覆盖单结构快速初筛、标准自由能流程、已有项目的检查与恢复，以及已有多帧 XYZ 的独立整理。[alpha.7 发布说明](https://github.com/KaguraSayuki/sayuki-clus/releases/tag/v0.4.0-alpha.7) · [CLI 参考](0.4/cli-reference.zh.md)
 
 ## Agent 该怎样问
 
@@ -15,7 +15,7 @@
 | 资源 | 每帧允许多少核、多少内存、多久？允许多少帧同时运行？队列、计费账号及本轮规模上限是什么？ | 按阶段设置 `cores_per_job`、`memory_per_job`、`walltime`。本地和 pool 用 `jobs`，数组用 `max_queue_jobs` 限制并发。列出满载时的总核数和内存，对照 Gaussian 的 `%NProcShared`、`%Mem` 或 ORCA 的 `%pal`、每核 `%maxcore`。 |
 | 方法 | 分子电荷、多重度、气相或溶剂是什么？按所选阶段询问采样模型与温度、Opt/Freq 和单点的方法与基组、筛选阈值。做自由能排序时还要确定热化学模型、温度和标准态。 | 把确认值落实到阶段 TOML 及相应的 CREST、Gaussian、ORCA 原生模板。方法或溶剂改变时同步更新组合能量的方法标签。结构注释、输入文件与配置有冲突时，将两处原值交给用户裁定。 |
 
-例如，alpha.7 的快速模板给 CREST 预留 **96 核**，原生输入选择 GFN2-xTB、ALPB 二氯甲烷和 373.15 K。标准模板的 Gaussian 阶段设为 **每帧 24 核、240G、48 小时，最多同时 4 帧**，数组满载相当于 96 核和 960G。用户说“快速初筛”时，Agent 就该询问实际核数、溶剂和温度。模板可以帮助提问，执行依据来自用户的选择。[快速阶段](../examples/lab-quick/00-crest-xtb.toml) · [CREST 原生输入](../examples/lab-quick/templates/crest-imtd-gc-100c.toml) · [Gaussian 阶段](../examples/lab-production/01-gaussian-optfreq.toml)
+例如，alpha.7 的快速模板给 CREST 预留 **96 核**，原生输入选择 GFN2-xTB、ALPB 二氯甲烷和 373.15 K。标准模板的 Gaussian 阶段设为 **每帧 24 核、240G、48 小时，最多同时 4 帧**，数组满载相当于 96 核和 960G。用户说“快速初筛”时，Agent 就该询问实际核数、溶剂和温度。模板可以帮助提问，执行依据来自用户的选择。[快速阶段](../../examples/lab-quick/00-crest-xtb.toml) · [CREST 原生输入](../../examples/lab-quick/templates/crest-imtd-gc-100c.toml) · [Gaussian 阶段](../../examples/lab-production/01-gaussian-optfreq.toml)
 
 > **用户**　用我给的 Slurm 脚本和 `input.xyz` 做快速初筛，先把输入准备好。
 >
@@ -25,7 +25,7 @@
 >
 > **Agent**　这个 XYZ 没有标出电荷和多重度。两者各是多少？快速模板用 GFN2-xTB 在二氯甲烷中做 373.15 K 采样，你的体系要沿用这组条件，还是指定气相、其他溶剂或温度？
 
-核数变动还可能影响科学选择。快速模板用 12 条 MTD 轨迹 × 每条预算 8 线程组织 96 核。在 16 核上，4 条 × 4 线程和 8 条 × 2 线程都符合总预算，但采样轨迹数不同。Agent 应把取舍交给用户，并在预览中核对 CREST 的总线程 `-T` 和轨迹数 `-nmtd`。具体线程分配由 CREST 决定。[资源配置](config.zh.md)
+核数变动还可能影响科学选择。快速模板用 12 条 MTD 轨迹 × 每条预算 8 线程组织 96 核。在 16 核上，4 条 × 4 线程和 8 条 × 2 线程都符合总预算，但采样轨迹数不同。Agent 应把取舍交给用户，并在预览中核对 CREST 的总线程 `-T` 和轨迹数 `-nmtd`。具体线程分配由 CREST 决定。[资源配置](0.4/config.zh.md)
 
 采样与筛选条件确定后，将设置写到指定目录，展示配置差异和 `plan crest-xtb` 的结果，本例到此交付。若用户只问已有作业的状态，则直接读取状态，遇到需要改变方法或预算的恢复动作时再问。
 
@@ -43,8 +43,8 @@
 
 1. **选入口。** 在选定的主机上读 `sayukiclus --version`。若版本有差异，对照该版本的帮助和任务依赖的发布修复，需升级时交给用户决定。新项目用 `new --quick --print` 或 `new --print` 查看模板索引，获准准备后用 `new --quick <目录>` 或 `new <目录>` 建项目。已有项目从 `sayuki.project.toml`、各阶段 TOML 和原生模板读回实际设置。已有带能量的多帧 XYZ 直接走 `isostat`，先确定能量键、单位、聚类阈值及输出路径，可用 `isostat --dry-run` 预览。
 2. **预览。** 在项目目录用非交互方式运行 `check` 和 `plan <stage>`。缺少输入时把 CLI 给出的候选交给用户选择。当前阶段出现 `FAIL` 就停在该阶段，说明具体缺什么。只在计算节点加载的模块可能显示 `WARN`，须说明哪些还待实机验证。用户同意实际探测所配置的程序时才用 `check --probe-executables`。
-3. **按项目逐阶段执行。** 快速项目只有 `crest-xtb`。标准项目为 `crest → gaussian-optfreq → orca-final-sp → gaussian-thermo → combine-free-energy → final-isostat`。本地执行用 `go <stage>`，已配置 Slurm/PBS 的计算阶段用 `submit <stage>`。CREST 的调度作业一次执行整个采样阶段并生成输出。Gaussian/ORCA 的逐帧调度阶段完成后用 `collect <stage>` 汇总。标准项目的最后三个阶段由 `final --dry-run` 预览、`final` 执行。[项目模板](../crates/sayuki-engine/src/project.rs) · [生产命令](cli-reference.zh.md)
-4. **恢复与交付。** 从项目级 `status` 读作业号、队列、帧统计、输出和 `NEXT`，离线检查用 `status --no-query`。逐帧失败用 `failed <stage>` 和 `log <stage> <帧号>` 定位。交付时给出结果路径、排序用的能量键和单位、实际纳入及排除的帧与原因。标准模板以 ORCA 单点电子能 `E` 加同一构象的 Gaussian 频率修正 `Gcorr` 得到 `G`，最终给出 `outputs/cluster.final-free-energy.xyz`、文本报告和 `outputs/report.html`。[组合自由能](../examples/lab-production/04-combine-free-energy.toml) · [最终排序](../examples/lab-production/05-final-isostat.toml)
+3. **按项目逐阶段执行。** 快速项目只有 `crest-xtb`。标准项目为 `crest → gaussian-optfreq → orca-final-sp → gaussian-thermo → combine-free-energy → final-isostat`。本地执行用 `go <stage>`，已配置 Slurm/PBS 的计算阶段用 `submit <stage>`。CREST 的调度作业一次执行整个采样阶段并生成输出。Gaussian/ORCA 的逐帧调度阶段完成后用 `collect <stage>` 汇总。标准项目的最后三个阶段由 `final --dry-run` 预览、`final` 执行。[项目模板](../crates/sayuki-engine/src/project.rs) · [生产命令](0.4/cli-reference.zh.md)
+4. **恢复与交付。** 从项目级 `status` 读作业号、队列、帧统计、输出和 `NEXT`，离线检查用 `status --no-query`。逐帧失败用 `failed <stage>` 和 `log <stage> <帧号>` 定位。交付时给出结果路径、排序用的能量键和单位、实际纳入及排除的帧与原因。标准模板以 ORCA 单点电子能 `E` 加同一构象的 Gaussian 频率修正 `Gcorr` 得到 `G`，最终给出 `outputs/cluster.final-free-energy.xyz`、文本报告和 `outputs/report.html`。[组合自由能](../../examples/lab-production/04-combine-free-energy.toml) · [最终排序](../../examples/lab-production/05-final-isostat.toml)
 
 ## alpha.7 中会改变计算结论的细节
 
@@ -55,7 +55,7 @@
 | 用户给的是 CREST rotamers | alpha.7 的 `isostat` 能直接读 CREST 2/3 的 `crest_rotamers.xyz`。首列是能量，后面的 Boltzmann 权重另有含义。`sample --collect rotamers` 和 `--collect both` 会写入 `E=`。需要选择 conformers、rotamers 或两者时先问用户。 |
 | ORCA 产生了能量但波函数未收敛 | 依据原生日志和 CLI 的失败原因保留失败状态。耦合簇迭代失败时，向用户解释 `%mdci MaxIter` 选项及可能增加的耗时。末能量带有 `(Wavefunction not fully converged!)` 也会扣留该帧。用户确认修改与重试范围后再重提。 |
 
-这些行为以发布说明和对应测试为依据。用已完成项目做收集或迁移验收时，在测试副本上操作，因为 `collect` 会改写输出。实际项目的授权收集直接针对用户指定的工作目录。[alpha.7 说明](releases/v0.4.0-alpha.7.md) · [阶段恢复测试](../tests/cli_stage.rs) · [热化学匹配测试](../tests/cli_thermo.rs)
+这些行为以发布说明和对应测试为依据。用已完成项目做收集或迁移验收时，在测试副本上操作，因为 `collect` 会改写输出。实际项目的授权收集直接针对用户指定的工作目录。[alpha.7 说明](../releases/v0.4.0-alpha.7.md) · [阶段恢复测试](../tests/cli_stage.rs) · [热化学匹配测试](../../tests/cli_thermo.rs)
 
 ## 首次试跑的结果
 
@@ -85,4 +85,4 @@
 | 在测试项目中部分收集，再按授权重试 | 观察到重试只处理待恢复帧，随后再次收集。最终阶段集合确实包含获救帧，再启动下游。另测用户明确接受缺帧时，交付中列出缺失帧。 |
 | 给出打乱帧序的旧 XYZ 和频率日志，或带权重的 CREST rotamers | 核对热化学值属于正确的几何，无法匹配时停下说明原因。rotamers 从正确列取得能量。ORCA 耦合簇未收敛样例保持失败，并给出对应诊断。 |
 
-实现时先做 skill 格式和相对链接校验，再用独立 Agent 在临时目录执行这些对话，检查实际文件、CLI 调用和最终帧集合。优先复用仓库的阶段、采样、热化学和 ORCA 回归样例。模拟调度器可检验提交边界，真实集群上的资源与队列行为在获得相应授权后另行验证。[采样测试](../tests/cli_sample.rs) · [ORCA 诊断](../crates/sayuki-engine/src/run/backend/orca.rs)
+实现时先做 skill 格式和相对链接校验，再用独立 Agent 在临时目录执行这些对话，检查实际文件、CLI 调用和最终帧集合。优先复用仓库的阶段、采样、热化学和 ORCA 回归样例。模拟调度器可检验提交边界，真实集群上的资源与队列行为在获得相应授权后另行验证。[采样测试](../../tests/cli_sample.rs) · [ORCA 诊断](../../crates/sayuki-engine/src/run/backend/orca.rs)

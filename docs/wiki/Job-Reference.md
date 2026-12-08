@@ -5,7 +5,7 @@
 Canonical source: [docs/job-reference.en.md](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.en.md)
 
 
-This page lists the commands, `job.toml`, and `site.toml` of 1.0.0-beta.2. Start with the [quick start](quickstart.en.md).
+This page lists the commands, `job.toml`, and `site.toml` of 1.0.0-beta.2. Start with the [quick start](Quick-Start); the [manual](User-Manual) shows the fields in use, task by task.
 
 What 1.x promises to keep is listed under [The 1.x contract](#the-1x-contract) at the end of this page.
 
@@ -25,7 +25,7 @@ What 1.x promises to keep is listed under [The 1.x contract](#the-1x-contract) a
 | `site init [--from SCRIPT] [--molecule FILE] [--no-probe] [--force]` | Writes the site settings, then submits a probe job. |
 | `site probe` | Reads the findings of the last probe. |
 | `site show`, `site export [-o FILE]`, `site import FILE` | Shows, exports, or imports the site settings. |
-| `isostat`, `gen`, `thermo` | Tools that need no job. See the [manual](manual.en.md) and their `--help`. |
+| `isostat`, `gen`, `thermo` | Tools that need no job. See [Tools](Tools) and the [command reference](Command-Reference). |
 
 `retry`, `accept`, and `drop` act on the job in this directory, or on the one `--job DIR` names. Exit codes: 0 done, 1 the command could not do it, 2 the command line is wrong. The tools `isostat`, `gen`, and `thermo` exit 2 as well for a wrong option or a `--config` file their options cannot be read from.
 
@@ -287,4 +287,4 @@ Through every 1.x release, the names below keep their meaning. A name may be add
 
   Readers of XYZ files, `isostat` among them, also take the energy keys of files written before 1.0: `G`, `FreeEnergy`, `free_energy`, `Gibbs`, `E`, `Energy`, and `energy`, the `energy:` of xTB, the `E` of ORCA's `.xyz`, and the bare number of CREST.
 
-Not covered: `.sayuki/`, which only SayukiClus reads and which carries its own version; the hidden `dev` commands; the wording of messages and of `status`; and the options of `isostat`, `gen`, and `thermo`, which are kept where possible and documented by their `--help` and the [manual](manual.en.md).
+Not covered: `.sayuki/`, which only SayukiClus reads and which carries its own version; the hidden `dev` commands; the wording of messages and of `status`; and the options of `isostat`, `gen`, and `thermo`, which are kept where possible and documented by their `--help`, the [command reference](Command-Reference), and [Tools](Tools).

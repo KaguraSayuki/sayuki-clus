@@ -1,15 +1,15 @@
 # SayukiClus Documentation
 
-This directory is for SayukiClus 1.0.0-beta.2. Start with the quick start.
-
-## Start Here
+Start with the quick start; the rest is for when you need it.
 
 | Need | Page |
 | --- | --- |
-| Install, site settings, jobs, held structures, results | [Quick Start](quickstart.en.md) |
-| Every command and every field of `job.toml` and `site.toml` | [Job Reference](job-reference.en.md) |
-| The tools that need no job: `isostat`, `gen`, `thermo` | Their chapters in the [manual](manual.en.md), and each command's `--help` |
-| Viewing structures, making seeds, and removing duplicates in a browser | `workbench.html` from the release page, [quick start section 12](quickstart.en.md#12-the-workbench) |
+| Install, site settings, one job, held structures, results | [Quick Start](quickstart.en.md) |
+| The six tasks: your own methods, solvent clusters, someone's ensemble, failures, batches, hard cases | [Manual](manual.en.md) |
+| `gen`, `isostat`, and `thermo`: how they decide | [Tools](tools.en.md) |
+| Installing for a group, site settings, methods, helping members, 0.4 projects | [Maintainer Guide](maintainer-guide.en.md) |
+| Every field of `job.toml` and `site.toml`, and the 1.x contract | [Job Reference](job-reference.en.md) |
+| Every command and option, generated from `--help` | [Command Reference](command-reference.md) |
 
 ```bash
 sayukiclus site init --from job.sh   # once per cluster
@@ -18,24 +18,14 @@ cd molecule && sayukiclus go         # the next step; it stops for review after 
 sayukiclus status                    # progress, held structures, and what to do next
 ```
 
-## The 0.4 Documents
+Each release also carries `workbench.html`, an offline page for viewing structures, making seeds, and removing duplicates ([manual](manual.en.md#the-workbench)), and `sayukiclus-skill.zip`, the instructions for an agent.
 
-The [manual](manual.en.md), [user guide](user-guide.en.md), [configuration](config.en.md), [CLI reference](cli-reference.en.md), [backend guide](backends.en.md), and [troubleshooting](troubleshooting.en.md) were written for 0.4. They describe the following, which 1.0 retired:
+## For developers
 
-- project files and stages;
-- the `plan`, `submit`, `collect`, and `final` commands.
+- [1.0 overhaul](v1-overhaul.zh.md) (Chinese): the design, its decisions, and the release gates.
+- [Packaging](packaging.md): release archives, the release workflow, and local packaging.
+- [Usability tests](usability-test.zh.md) (Chinese): the protocol and its reports.
+- [Release notes](releases/).
+- [Archive](archive/): the 0.4 documentation in `archive/0.4/`, and earlier roadmaps, research notes, and validation records. They describe 0.4's project files and stage commands, which 1.0 retired.
 
-0.4's single-task commands now sit under the hidden `sayukiclus dev`, with no compatibility promise. What these pages say about `isostat`, `gen`, and `thermo` still holds. In M6 the documentation will be rewritten around the six tasks, and these pages will move to `archive/`.
-
-## Reference And Appendices
-
-- [1.0 overhaul](v1-overhaul.zh.md) (Chinese): the design, its decisions, and the release gates of 1.0.
-- [Molclus Gap](molclus-gap.en.md): current coverage and deferred parity work.
-- [Server Validation](server-validation.en.md): no-Rust binary and real-server validation procedures.
-- [Packaging](packaging.md): release archives for each platform and installation.
-- [MLFF Roadmap](mlff-roadmap.md): ASE/MAPLE adapter direction.
-- [Release Notes](releases/v1.0.0-beta.2.md): 1.0.0-beta.2; [1.0.0-beta.1](releases/v1.0.0-beta.1.md).
-
-## GitHub Wiki
-
-The GitHub Wiki is an English-first public front door generated from the canonical repository docs by `../scripts/sync-wiki-docs.sh`. This `docs/` directory remains the reviewed source of truth.
+The GitHub Wiki under `wiki/` is generated from these pages by `../scripts/sync-wiki-docs.sh`; this directory is the source.
