@@ -2347,8 +2347,25 @@ fn leader_clusters(
 }
 
 pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<IsostatResult> {
+    cluster_or_weigh(frames, options, true)
+}
+
+/// `cluster_frames` with every frame a cluster of its own: the same filters,
+/// energy window, mirror degeneracy, weights, population limits, and `top`, and
+/// no duplicate test. The job model's `keep = "all"` selects through it, so a
+/// structure shows the population under `all` that the deduplicating rules would
+/// give it when nothing merges, mirror degeneracy included.
+pub fn weigh_frames(frames: &[Frame], options: &IsostatOptions) -> Result<IsostatResult> {
+    cluster_or_weigh(frames, options, false)
+}
+
+fn cluster_or_weigh(
+    frames: &[Frame],
+    options: &IsostatOptions,
+    merge_duplicates: bool,
+) -> Result<IsostatResult> {
     let ensemble = prepare_ensemble(frames, options)?;
-    let groups = {
+    let groups = if merge_duplicates {
         let comparison = ensemble.comparison(options.topology_scale);
         let thresholds = DuplicateThresholds {
             geometry: options.geom_threshold,
@@ -2362,6 +2379,11 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
             ensemble.energy_threshold,
             &thresholds,
         )
+    } else {
+        // The prepared frames are in energy order, as leader_clusters' groups are.
+        (0..ensemble.frames.len())
+            .map(|index| vec![index])
+            .collect()
     };
     let PreparedEnsemble {
         frames: selected,

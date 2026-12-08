@@ -13,7 +13,7 @@
 //! for a rule is what the next `go` would keep with it. The engine turns
 //! `job.toml`'s `keep` into `KeepRules`; this module only applies them.
 
-use crate::isostat::{cluster_frames, IsostatMode, IsostatOptions};
+use crate::isostat::{cluster_frames, weigh_frames, IsostatMode, IsostatOptions};
 use crate::xyz::{Atom, Frame};
 use crate::{Result, SayukiError};
 use serde::{Deserialize, Serialize};
@@ -235,9 +235,6 @@ pub fn select(
             frame
         })
         .collect::<Vec<_>>();
-    if !rules.dedup {
-        return Ok(select_without_dedup(candidates, rules, temperature));
-    }
     let options = IsostatOptions {
         mode: IsostatMode::Cregen,
         energy_threshold_kcal: rules.energy_threshold,
@@ -250,7 +247,19 @@ pub fn select(
         nearest_clusters: false,
         ..IsostatOptions::default()
     };
-    let result = cluster_frames(&frames, &options)
+    // `all` removes no duplicates, but a table that gives it an energy window, a
+    // population, or a count still means them, and they apply as isostat applies
+    // them to clusters: the window first, then the weights over what is inside it,
+    // computed once and never renormalized, then the population and the count, so
+    // a structure keeps the population it shows under plain `all`. The weights
+    // count mirror degeneracy as the deduplicating rules do, so a structure
+    // nothing merges has the same population under `all` and under `final`.
+    let weigh = if rules.dedup {
+        cluster_frames
+    } else {
+        weigh_frames
+    };
+    let result = weigh(&frames, &options)
         .map_err(|error| SayukiError::new(format!("keep {}: {error}", rules.name)))?;
     let id_of = |frame: &Frame| frame.metadata.get(ID_KEY).cloned().unwrap_or_default();
     let mut selection = Selection::default();
@@ -281,57 +290,6 @@ pub fn select(
     Ok(selection)
 }
 
-// `all` removes no duplicates, but a table that gives it an energy window, a
-// population, or a count still means them. They apply in isostat's order: the
-// window first, then the weights over what is inside it, computed once and never
-// renormalized, then the population and the count, so a structure keeps the
-// population it shows under plain `all`. `rmsd` and `energy_threshold` only decide
-// duplicates and do nothing here.
-fn select_without_dedup(
-    candidates: &[Candidate<'_>],
-    rules: &KeepRules,
-    temperature: f64,
-) -> Selection {
-    let mut ordered = candidates.iter().collect::<Vec<_>>();
-    ordered.sort_by(|left, right| left.energy_hartree.total_cmp(&right.energy_hartree));
-    let lowest = ordered[0].energy_hartree;
-    let above = |candidate: &Candidate<'_>| relative_kcal(candidate.energy_hartree, lowest);
-    let (inside, outside): (Vec<_>, Vec<_>) = ordered.into_iter().partition(|candidate| {
-        rules
-            .energy_window
-            .is_none_or(|window| above(candidate) <= window)
-    });
-    let weights = boltzmann(
-        &inside
-            .iter()
-            .map(|candidate| candidate.energy_hartree)
-            .collect::<Vec<_>>(),
-        temperature,
-    );
-    let mut selection = Selection::default();
-    let mut covered = 0.0;
-    for (candidate, weight) in inside.into_iter().zip(weights) {
-        let complete = rules.population.is_some_and(|target| covered >= target);
-        let full = rules
-            .max_structures
-            .is_some_and(|count| selection.kept.len() >= count);
-        if complete || full {
-            selection
-                .dropped
-                .insert(candidate.id.to_string(), left_out(rules, above(candidate)));
-        } else {
-            covered += weight;
-            selection.kept.push((candidate.id.to_string(), weight));
-        }
-    }
-    for candidate in outside {
-        selection
-            .dropped
-            .insert(candidate.id.to_string(), left_out(rules, above(candidate)));
-    }
-    selection
-}
-
 // Why a structure that is no duplicate was left out. Isostat reports counts, not
 // a reason per frame, so this names the rule that can have left it out: the energy
 // window when the structure lies above it (isostat measures it from the lowest
@@ -358,20 +316,7 @@ fn left_out(rules: &KeepRules, above_lowest_kcal: f64) -> String {
     }
 }
 
-const BOLTZMANN_KCAL: f64 = 0.001_987_204_258_640_83;
 const HARTREE_TO_KCAL: f64 = 627.509_474_063_1;
-
-fn boltzmann(energies: &[f64], temperature: f64) -> Vec<f64> {
-    let Some(lowest) = energies.iter().copied().reduce(f64::min) else {
-        return Vec::new();
-    };
-    let factors = energies
-        .iter()
-        .map(|energy| (-(energy - lowest) * HARTREE_TO_KCAL / (BOLTZMANN_KCAL * temperature)).exp())
-        .collect::<Vec<_>>();
-    let total: f64 = factors.iter().sum();
-    factors.into_iter().map(|factor| factor / total).collect()
-}
 
 pub fn relative_kcal(energy: f64, lowest: f64) -> f64 {
     (energy - lowest) * HARTREE_TO_KCAL
@@ -495,5 +440,73 @@ mod tests {
         let half = select(&candidates, &population, false, 298.15).unwrap();
         assert_eq!(half.kept.len(), 1);
         assert_eq!(half.dropped["c002"], "beyond 40% of the population");
+    }
+
+    // A chiral conformer is two wells, its mirror image a structure of its own
+    // only when sampling found it. `final` counts that through isostat's mirror
+    // degeneracy; `all` must count it too, or one structure shows two populations.
+    #[test]
+    fn all_counts_mirror_degeneracy_as_the_deduplicating_rules_do() {
+        let at = |symbol: &str, direction: [f64; 3], length: f64| {
+            let norm = direction
+                .iter()
+                .map(|value| value * value)
+                .sum::<f64>()
+                .sqrt();
+            Atom {
+                symbol: symbol.to_string(),
+                x: direction[0] / norm * length,
+                y: direction[1] / norm * length,
+                z: direction[2] / norm * length,
+                extra: Vec::new(),
+            }
+        };
+        // CHFClBr: tetrahedral, so chiral; flattened, so its own mirror image.
+        let tetrahedral = [
+            at("C", [1.0, 0.0, 0.0], 0.0),
+            at("H", [1.0, 1.0, 1.0], 1.09),
+            at("F", [1.0, -1.0, -1.0], 1.35),
+            at("Cl", [-1.0, 1.0, -1.0], 1.77),
+            at("Br", [-1.0, -1.0, 1.0], 1.94),
+        ];
+        let flat = [
+            at("C", [1.0, 0.0, 0.0], 0.0),
+            at("H", [1.0, 0.0, 0.0], 1.09),
+            at("F", [0.0, 1.0, 0.0], 1.35),
+            at("Cl", [-1.0, 0.0, 0.0], 1.77),
+            at("Br", [0.0, -1.0, 0.0], 1.94),
+        ];
+        let candidates = [
+            Candidate {
+                id: "c001",
+                atoms: &tetrahedral,
+                energy_hartree: -100.0,
+            },
+            Candidate {
+                id: "c002",
+                atoms: &flat,
+                energy_hartree: -100.0 + 0.5 / HARTREE_TO_KCAL,
+            },
+        ];
+        let population = |preset: &str| {
+            let selection = select(
+                &candidates,
+                &KeepRules::preset(preset).unwrap(),
+                false,
+                298.15,
+            )
+            .unwrap();
+            assert_eq!(selection.kept.len(), 2, "{preset}");
+            selection.kept
+        };
+        let all = population("all");
+        let deduplicated = population("final");
+        for ((id, under_all), (same, under_final)) in all.iter().zip(&deduplicated) {
+            assert_eq!(id, same);
+            assert!((under_all - under_final).abs() < 1e-12, "{id}");
+        }
+        // Two wells against one, 0.5 kcal/mol higher.
+        let higher = (-0.5_f64 / (0.001_987_204_258_640_83 * 298.15)).exp();
+        assert!((all[0].1 - 2.0 / (2.0 + higher)).abs() < 1e-6, "{all:?}");
     }
 }

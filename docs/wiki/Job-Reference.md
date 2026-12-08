@@ -146,7 +146,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
     - `population`, a cumulative Boltzmann population;
     - `max_structures`.
 
-  Duplicates are removed by isostat in CREGEN mode. A threshold the table leaves out takes CREGEN's default.
+  Duplicates are removed by isostat in CREGEN mode. A threshold the table leaves out takes CREGEN's default. Populations count a chiral structure whose mirror image is not among the structures as two, as isostat does, under every preset, `all` included.
 - `pilot = N`: runs the N lowest structures first and stops for review, whatever `advance` says. The next `go` runs the rest. In the first step of a multi-structure file, "lowest" is by the energies in the file's comment lines; frames without one follow in file order.
 - `cores`, `memory_gb`, `walltime`: the resources of each calculation of this step. They override `[resources]` and the site.
 - `options`: more command-line options for a CREST or xTB step, such as `options = "-mquick"` for a large molecule whose sampling must fit its time limit. They go after the options the job sets, and `methods.txt` records them. Options the job sets itself are refused with the field to change instead: charge and multiplicity (`--chrg`, `--uhf`), threads (`-T`, `-P`), solvent (`--alpb`, `--gbsa`), level (`--gfn2`, `--gfnff`, ...), and for xTB the kind of run (`--opt`, `--ohess`, ...). Gaussian and ORCA take their keywords in the method.

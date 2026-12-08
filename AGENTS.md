@@ -279,7 +279,9 @@ Paths below are relative to the crate that owns them: `core/` stands for
   a verdict and its findings into one of the four structure states.
 - `core/keep.rs`: `KeepTable` (a preset and the numbers that differ, as
   `job.toml` and the pages write it), `KeepRules`, and `select`, the selection
-  after a step through isostat in CREGEN mode, shared by the job model and,
+  after a step through isostat in CREGEN mode (`all` through `weigh_frames`,
+  isostat with every frame its own cluster, so populations count mirror
+  degeneracy under every rule), shared by the job model and,
   through wasm, the pages, so a rule tried in `report.html` keeps what the next
   `go` would. A structure left out says why in that rule's numbers: a duplicate,
   above the energy window, or beyond the population or count limit. The state
