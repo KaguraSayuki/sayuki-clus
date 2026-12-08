@@ -577,6 +577,12 @@ pub fn combine_thermo_frames(
         } else {
             (&correction_frames[offset], None)
         };
+        same_species(
+            &sp_frame,
+            correction_frame,
+            alignment_id.as_deref(),
+            options,
+        )?;
         let sp_energy =
             frame_value_for_key(&sp_frame, &options.sp_energy_key).ok_or_else(|| {
                 SayukiError::new(format!(
@@ -627,6 +633,69 @@ pub fn combine_thermo_frames(
     }
 
     Ok((outputs, results))
+}
+
+// A correction belongs to the species whose frequencies gave it, so a pair whose
+// formulas differ, or whose stated charge or multiplicity differ, is refused
+// rather than summed (issue #39): an alignment ID names a row, not a molecule.
+// Atom order and coordinates may differ, since the two calculations optimized
+// separately; a charge or multiplicity only one side states is not compared.
+fn same_species(
+    sp_frame: &Frame,
+    correction_frame: &Frame,
+    alignment_id: Option<&str>,
+    options: &ThermoCombineOptions,
+) -> Result<()> {
+    let formula = |frame: &Frame| {
+        let mut counts = BTreeMap::<String, usize>::new();
+        for atom in &frame.atoms {
+            *counts.entry(normalize_symbol(&atom.symbol)).or_default() += 1;
+        }
+        counts
+            .iter()
+            .map(|(symbol, count)| match count {
+                1 => symbol.clone(),
+                _ => format!("{symbol}{count}"),
+            })
+            .collect::<String>()
+    };
+    let pair = match alignment_id {
+        Some(id) => format!(
+            "the frames with {}='{id}'",
+            options.align_by.as_deref().unwrap_or("")
+        ),
+        None => format!(
+            "input frame {} and correction frame {}",
+            sp_frame.source_index, correction_frame.source_index
+        ),
+    };
+    let (sp_formula, correction_formula) = (formula(sp_frame), formula(correction_frame));
+    if sp_formula != correction_formula {
+        return Err(SayukiError::new(format!(
+            "thermo combine: {pair} are different molecules ({sp_formula} in {}, {correction_formula} in {}); a correction belongs to the structure whose frequencies gave it",
+            options.input_path.display(),
+            options.correction_path.display()
+        )));
+    }
+    for (name, sp_value, correction_value) in [
+        ("charge", sp_frame.charge, correction_frame.charge),
+        (
+            "multiplicity",
+            sp_frame.multiplicity,
+            correction_frame.multiplicity,
+        ),
+    ] {
+        if let (Some(sp_value), Some(correction_value)) = (sp_value, correction_value) {
+            if sp_value != correction_value {
+                return Err(SayukiError::new(format!(
+                    "thermo combine: {pair} state {name} {sp_value} in {} and {correction_value} in {}; a correction belongs to one electronic state",
+                    options.input_path.display(),
+                    options.correction_path.display()
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Boltzmann weights, ensemble average, and conformational free energy of the
@@ -2777,5 +2846,53 @@ NORMAL MODES
             thermo_ensemble(&electronic, &options).unwrap().temperature,
             400.0
         );
+    }
+
+    // Issue #39: a matching ID does not make a correction belong to a molecule.
+    #[test]
+    fn combine_refuses_a_correction_of_another_species() {
+        let sp = crate::xyz::parse_xyz(
+            "2\n0 1 E=-1.1 id=one\nH 0 0 0\nH 0 0 0.74\n",
+            "sp.xyz",
+            Some(&["E".to_string()]),
+        )
+        .unwrap();
+        let water = crate::xyz::parse_xyz(
+            "3\n0 1 Gcorr=0.02 id=one\nO 0 0 0\nH 0.76 0.59 0\nH -0.76 0.59 0\n",
+            "corr.xyz",
+            None,
+        )
+        .unwrap();
+        let options = ThermoCombineOptions {
+            align_by: Some("id".to_string()),
+            ..ThermoCombineOptions::default()
+        };
+        let error = combine_thermo_frames(sp.clone(), &water, &options)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("id='one'"), "{error}");
+        assert!(error.contains("H2 in"), "{error}");
+        assert!(error.contains("H2O in"), "{error}");
+
+        let triplet = crate::xyz::parse_xyz(
+            "2\n0 3 Gcorr=0.02 id=one\nH 0 0 0.74\nH 0 0 0\n",
+            "corr.xyz",
+            None,
+        )
+        .unwrap();
+        let error = combine_thermo_frames(sp.clone(), &triplet, &options)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("multiplicity 1"), "{error}");
+
+        // Atom order and a state stated on one side only are fine.
+        let unstated = crate::xyz::parse_xyz(
+            "2\nGcorr=0.02 id=one\nH 0 0 0.74\nH 0 0 0\n",
+            "corr.xyz",
+            None,
+        )
+        .unwrap();
+        let (_, results) = combine_thermo_frames(sp, &unstated, &options).unwrap();
+        assert_close("G", results[0].value_hartree, -1.08, 1e-12);
     }
 }

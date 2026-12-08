@@ -688,5 +688,10 @@ their `T=`, as `isostat` does. Free energies of different temperatures are
 refused, and so is a `-T` that differs from theirs, because a Boltzmann factor
 cannot move G from one temperature to another.
 
+`thermo combine` adds a correction only to the same molecule: each pair, by
+order or by `--align-by`, must have the same formula, and the same charge and
+multiplicity where both frames state them. Atom order and coordinates may
+differ.
+
 This is not full Shermo parity. It is a practical write-back path for the
 supported ORCA/Gaussian route.

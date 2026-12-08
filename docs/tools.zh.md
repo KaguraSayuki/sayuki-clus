@@ -548,4 +548,6 @@ sayukiclus thermo gaussian -i conformers.xyz --log-pattern "freq/conf{index}.log
 
 `thermo ensemble` 对自由能使用它们计算时的温度，即注释里的 `T=`，与 `isostat` 相同。不同温度下的自由能会被拒绝，与它们不同的 `-T` 也会被拒绝，因为 Boltzmann 因子无法把一个温度下的 G 换算到另一个温度。
 
+`thermo combine` 只把校正加到同一个分子上：按顺序或 `--align-by` 配对的每一对帧必须分子式相同；两边都写了电荷和多重度时，它们也必须相同。原子顺序和坐标可以不同。
+
 这不是完整 Shermo 对齐，而是支持范围内 ORCA/Gaussian 路线的实用写回路径。
