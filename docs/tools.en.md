@@ -670,5 +670,10 @@ sayukiclus thermo gaussian -i conformers.xyz --log-pattern "freq/conf{index}.log
   -o conformers.G.xyz --thermo-model qrrho --standard-state molar
 ```
 
+Each log is read for its last frequency analysis. The energy, the
+frequencies, and the symmetry number all come from the last Gaussian job step
+with a frequency table, or from ORCA's last `VIBRATIONAL FREQUENCIES` block and
+the energy before it, so a log that holds several analyses is never mixed.
+
 This is not full Shermo parity. It is a practical write-back path for the
 supported ORCA/Gaussian route.

@@ -542,4 +542,6 @@ sayukiclus thermo gaussian -i conformers.xyz --log-pattern "freq/conf{index}.log
   -o conformers.G.xyz --thermo-model qrrho --standard-state molar
 ```
 
+每个日志只读最后一次频率分析：能量、频率和对称数都取自 Gaussian 最后一个带频率表的作业步，或者 ORCA 最后一个 `VIBRATIONAL FREQUENCIES` 块和它之前的能量，所以含有多次分析的日志不会被混在一起。
+
 这不是完整 Shermo 对齐，而是支持范围内 ORCA/Gaussian 路线的实用写回路径。

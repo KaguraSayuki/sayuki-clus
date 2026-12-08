@@ -839,16 +839,27 @@ pub fn parse_thermo_log(engine: ThermoEngine, text: &str) -> Result<ThermoLogDat
     }
 }
 
+/// Reads the last frequency analysis of an ORCA log. A log can hold several, as a
+/// compound job or `$new_job` writes them, and the energy, the frequencies, and
+/// the symmetry number must all belong to the same one (issue #22): the
+/// frequencies come from the last `VIBRATIONAL FREQUENCIES` block, the symmetry
+/// number from the thermochemistry after it, and the energy is the last `FINAL
+/// SINGLE POINT ENERGY` before it, the SCF the frequencies were computed on, or
+/// the log's last when none comes before it.
 pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
     let energy_re = Regex::new(&format!(
         r"FINAL\s+SINGLE\s+POINT\s+ENERGY\s+({})",
         crate::xyz::FLOAT_PATTERN
     ))?;
-    let electronic_energy_hartree = energy_re
-        .captures_iter(text)
-        .filter_map(|caps| caps.get(1))
-        .filter_map(|matched| parse_float(matched.as_str()).ok())
-        .last();
+    let last_energy = |text: &str| {
+        energy_re
+            .captures_iter(text)
+            .filter_map(|caps| caps.get(1))
+            .filter_map(|matched| parse_float(matched.as_str()).ok())
+            .last()
+    };
+    let analysis = text.rfind(ORCA_FREQUENCY_HEADER).unwrap_or(0);
+    let electronic_energy_hartree = last_energy(&text[..analysis]).or_else(|| last_energy(text));
 
     let freq_re = Regex::new(&format!(
         r"^\s*\d+\s*:\s*({})\s*cm\*\*-1",
@@ -856,8 +867,8 @@ pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
     ))?;
     let mut frequencies_cm = Vec::new();
     let mut in_vibrational_block = false;
-    for line in text.lines() {
-        if line.contains("VIBRATIONAL FREQUENCIES") {
+    for line in text[analysis..].lines() {
+        if line.contains(ORCA_FREQUENCY_HEADER) {
             in_vibrational_block = true;
             continue;
         }
@@ -891,9 +902,15 @@ pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
     Ok(ThermoLogData {
         electronic_energy_hartree,
         frequencies_cm,
-        rotational_symmetry_number: last_symmetry_number(text, r"Symmetry\s+Number:\s*(\d+)")?,
+        rotational_symmetry_number: last_symmetry_number(
+            &text[analysis..],
+            r"Symmetry\s+Number:\s*(\d+)",
+        )?,
     })
 }
+
+const ORCA_FREQUENCY_HEADER: &str = "VIBRATIONAL FREQUENCIES";
+const GAUSSIAN_NORMAL_TERMINATION: &str = "Normal termination of Gaussian";
 
 // Both programs perceive the point group of the geometry they ran and print the
 // number they used, on the optimized geometry in an Opt Freq job, so the last value
@@ -922,13 +939,24 @@ pub fn gaussian_electronic_energy(text: &str) -> Result<Option<f64>> {
         .last())
 }
 
+/// Reads the last frequency analysis of a Gaussian log: the job step, from one
+/// `Normal termination` line to the next, with the last frequency table. An `Opt
+/// Freq` job prints its frequencies in the second step, after `Link1`; a log of
+/// several frequency jobs, or one run again into the same file, must not add the
+/// modes of two analyses together (issue #22). The energy is the last one up to
+/// the end of that step and the symmetry number the one in it, so all three
+/// belong to the same calculation. `Freq=HPModes` prints its high-precision table
+/// with `Frequencies ---`, which the pattern below does not match, so the modes
+/// are not counted twice.
 pub fn parse_gaussian_thermo_log(text: &str) -> Result<ThermoLogData> {
-    let electronic_energy_hartree = gaussian_electronic_energy(text)?;
-
     let frequency_line_re = Regex::new(r"(?i)^\s*Frequencies\s+--\s+(.+)$")?;
+    let (start, end) = gaussian_last_analysis(text, &frequency_line_re);
+    let section = &text[start..end];
+    let electronic_energy_hartree = gaussian_electronic_energy(&text[..end])?;
+
     let value_re = Regex::new(crate::xyz::FLOAT_PATTERN)?;
     let mut frequencies_cm = Vec::new();
-    for line in text.lines() {
+    for line in section.lines() {
         let Some(caps) = frequency_line_re.captures(line) else {
             continue;
         };
@@ -948,10 +976,36 @@ pub fn parse_gaussian_thermo_log(text: &str) -> Result<ThermoLogData> {
         electronic_energy_hartree,
         frequencies_cm,
         rotational_symmetry_number: last_symmetry_number(
-            text,
+            section,
             r"(?i)Rotational\s+symmetry\s+number\s+(\d+)",
         )?,
     })
+}
+
+// The byte range of the last job step of a Gaussian log that prints a frequency
+// table, or the whole log when none does.
+fn gaussian_last_analysis(text: &str, frequency_line_re: &Regex) -> (usize, usize) {
+    let mut found = (0, text.len());
+    let mut step_start = 0;
+    let mut has_frequencies = false;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        offset += line.len();
+        if frequency_line_re.is_match(line.trim_end_matches(['\r', '\n'])) {
+            has_frequencies = true;
+        }
+        if line.contains(GAUSSIAN_NORMAL_TERMINATION) {
+            if has_frequencies {
+                found = (step_start, offset);
+            }
+            step_start = offset;
+            has_frequencies = false;
+        }
+    }
+    if has_frequencies {
+        found = (step_start, text.len());
+    }
+    found
 }
 
 pub fn calculate_rrho(
@@ -2466,4 +2520,33 @@ NORMAL MODES
             ],
         },
     ];
+
+    // A log of two frequency analyses gives the energy, the modes, and the
+    // symmetry number of the last one, never a mix of both (issue #22).
+    #[test]
+    fn a_log_of_two_analyses_reads_the_last() {
+        let gaussian = " SCF Done:  E(UHF) =  -149.0 A.U. after 10 cycles\n Harmonic frequencies (cm**-1)\n Frequencies -- 1000.00\n Rotational symmetry number  1.\n Normal termination of Gaussian 16\n SCF Done:  E(UHF) =  -150.0 A.U. after 10 cycles\n Harmonic frequencies (cm**-1)\n Frequencies -- 2000.00\n Rotational symmetry number  2.\n Normal termination of Gaussian 16\n";
+        let log = parse_gaussian_thermo_log(gaussian).unwrap();
+        assert_eq!(log.frequencies_cm, vec![2000.0]);
+        assert_eq!(log.electronic_energy_hartree, Some(-150.0));
+        assert_eq!(log.rotational_symmetry_number, Some(2));
+        // A later step without frequencies does not lend its energy.
+        let later = format!("{gaussian} SCF Done:  E(UHF) =  -151.0 A.U. after 10 cycles\n Normal termination of Gaussian 16\n");
+        let log = parse_gaussian_thermo_log(&later).unwrap();
+        assert_eq!(log.electronic_energy_hartree, Some(-150.0));
+        assert_eq!(log.frequencies_cm, vec![2000.0]);
+
+        let section = |energy: &str, frequency: &str, symmetry: usize| {
+            format!("FINAL SINGLE POINT ENERGY {energy}\nVIBRATIONAL FREQUENCIES\n-----------\n  0: {frequency} cm**-1\nNORMAL MODES\nSymmetry Number: {symmetry}\n****ORCA TERMINATED NORMALLY****\n")
+        };
+        let orca = format!(
+            "{}{}",
+            section("-149.0", "1000.00", 1),
+            section("-150.0", "2000.00", 2)
+        );
+        let log = parse_orca_thermo_log(&orca).unwrap();
+        assert_eq!(log.frequencies_cm, vec![2000.0]);
+        assert_eq!(log.electronic_energy_hartree, Some(-150.0));
+        assert_eq!(log.rotational_symmetry_number, Some(2));
+    }
 }
