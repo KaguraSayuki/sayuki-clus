@@ -483,8 +483,14 @@ frame came from: an input's `source_frame` and `run_frame` pass through
 unchanged, so `thermo` still finds the frame's own frequency log, and
 `input_frame` gives its position in the file `isostat` read. A frame without
 `source_frame` gets that position as its `source_frame`. A free energy keeps
-its `T`, so the file read back into `isostat` is weighed at the temperature the
-energies were computed at.
+its `T` and standard state, so the file read back into `isostat` is weighed at
+the temperature the energies were computed at.
+
+Free energies that state different standard states, as `thermo` writes them
+(`standard_state=gas` at some `standard_pressure_atm`, or `molar` at some
+`standard_concentration_m`), are refused by `isostat` and `thermo ensemble`: 1 atm
+and 1 M differ by 1.89 kcal/mol at 298.15 K, which is not a difference between
+conformers.
 
 Run time grows with the number of frames times the frames within one energy
 threshold. Ten thousand conformers of a 98-atom alkane, spread over 6 kcal/mol,

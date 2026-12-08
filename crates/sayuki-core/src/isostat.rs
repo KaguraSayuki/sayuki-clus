@@ -2176,6 +2176,7 @@ fn prepare_ensemble(frames: &[Frame], options: &IsostatOptions) -> Result<Prepar
     require_energies(frames, options)?;
     let energy_kind = ensemble_energy_kind(frames)?;
     let temperature = resolve_temperature(frames, options, energy_kind)?;
+    same_standard_state(frames, energy_kind)?;
     let energy_threshold = options
         .energy_threshold_kcal
         .unwrap_or_else(|| default_energy_threshold(options.mode, energy_kind));
@@ -2634,6 +2635,55 @@ pub fn boltzmann_temperature(
     }
 }
 
+/// Free energies of one ensemble must share one standard state (issue #44): 1 atm
+/// and 1 M differ by RT ln(c°RT/p°), 1.89 kcal/mol at 298.15 K, which would be
+/// read as a difference between conformers. A frame states its standard state as
+/// `thermo` writes it, `standard_state=gas` or `molar` with
+/// `standard_pressure_atm=` or `standard_concentration_m=`; frames that state none
+/// are not compared, as frames without `T` are not.
+pub fn same_standard_state(frames: &[Frame], kind: EnergyKind) -> Result<()> {
+    if kind != EnergyKind::Free {
+        return Ok(());
+    }
+    let number = |frame: &Frame, keys: &[&str]| {
+        keys.iter()
+            .find_map(|key| frame.metadata.get(*key))
+            .and_then(|value| parse_float(value).ok())
+    };
+    let mut first: Option<(usize, String, Option<f64>)> = None;
+    for frame in frames {
+        let Some(state) = frame.metadata.get("standard_state") else {
+            continue;
+        };
+        let state = state.trim().to_ascii_lowercase();
+        let reference = match state.as_str() {
+            "molar" => number(frame, &["standard_concentration_m", "concentration_m"]),
+            _ => number(frame, &["standard_pressure_atm", "P"]),
+        };
+        let describe = |state: &str, reference: Option<f64>| match (state, reference) {
+            ("molar", Some(value)) => format!("{value} M"),
+            ("gas", Some(value)) => format!("gas at {value} atm"),
+            (state, _) => state.to_string(),
+        };
+        match &first {
+            None => first = Some((frame.source_index, state, reference)),
+            Some((index, earlier, earlier_reference)) => {
+                let differs = *earlier != state
+                    || matches!((earlier_reference, reference), (Some(a), Some(b)) if (a - b).abs() > 1e-6 * a.abs().max(b.abs()));
+                if differs {
+                    return Err(SayukiError::new(format!(
+                        "free energies in one ensemble use different standard states (frame {index}: {}, frame {}: {}); compute them with one standard state",
+                        describe(earlier, *earlier_reference),
+                        frame.source_index,
+                        describe(&state, reference)
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 struct DuplicateThresholds {
     geometry: f64,
     rmsd: Option<f64>,
@@ -3038,9 +3088,10 @@ pub(crate) fn provenance_pieces(frame: &Frame) -> Vec<String> {
 }
 
 /// The conditions a free energy was computed at, kept top-level so that reading
-/// the output back weighs it at the same temperature (issue #41): `T`, which
-/// `boltzmann_temperature` reads. Inside `original_comment` it would be quoted
-/// text, which no reader looks at.
+/// the output back weighs it at the same temperature (issue #41) and compares the
+/// same standard state (#44): `T`, which `boltzmann_temperature` reads, and the
+/// keys `same_standard_state` reads. Inside `original_comment` they would be
+/// quoted text, which no reader looks at.
 pub(crate) fn basis_pieces(frame: &Frame) -> Vec<String> {
     let free = frame
         .energy_key
@@ -3054,6 +3105,22 @@ pub(crate) fn basis_pieces(frame: &Frame) -> Vec<String> {
             .filter(|value| parse_float(value).is_ok_and(f64::is_finite))
         {
             pieces.push(format!("T = {}", value.trim()));
+        }
+        if let Some(state) = frame
+            .metadata
+            .get("standard_state")
+            .filter(|state| matches!(state.trim().to_ascii_lowercase().as_str(), "gas" | "molar"))
+        {
+            pieces.push(format!("standard_state = {}", state.trim()));
+        }
+        for key in ["standard_pressure_atm", "standard_concentration_m"] {
+            if let Some(value) = frame
+                .metadata
+                .get(key)
+                .filter(|value| parse_float(value).is_ok_and(f64::is_finite))
+            {
+                pieces.push(format!("{key} = {}", value.trim()));
+            }
         }
     }
     pieces
@@ -5017,6 +5084,50 @@ mod tests {
             assert!((a - b).abs() < 1e-9, "{a} {b}");
         }
         assert!((first.stats[0].boltzmann_weight.unwrap() - 2.0 / 3.0).abs() < 1e-6);
+    }
+
+    // Issue #44: 1 atm and 1 M are two references, and a gap between them is
+    // not a gap between conformers.
+    #[test]
+    fn free_energies_of_different_standard_states_are_refused() {
+        let keys = ["G".to_string()];
+        let read = |second: &str| {
+            let text = format!(
+                "2\nG=0 T=298.15 standard_state=gas standard_pressure_atm=1.0\nH 0 0 0\nH 0 0 0.74\n2\nG=0.003018804534 T=298.15 {second}\nH 0 0 0\nH 0 0 0.74\n"
+            );
+            crate::xyz::parse_xyz(&text, "std.xyz", Some(&keys)).unwrap()
+        };
+        let error = cluster_frames(
+            &read("standard_state=molar standard_concentration_m=1.0"),
+            &IsostatOptions::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("frame 1: gas at 1 atm, frame 2: 1 M"),
+            "{error}"
+        );
+        let error = cluster_frames(
+            &read("standard_state=gas standard_pressure_atm=0.986923"),
+            &IsostatOptions::default(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("different standard states"), "{error}");
+        assert!(cluster_frames(
+            &read("standard_state=gas standard_pressure_atm=1.0"),
+            &IsostatOptions::default()
+        )
+        .is_ok());
+
+        // The output keeps the standard state for the next reader.
+        let result = cluster_frames(&read(""), &IsostatOptions::default()).unwrap();
+        let comment = cluster_comment(1, &result.clusters[0], &result.stats[0]);
+        let parsed = crate::xyz::parse_comment(&comment, Some(&keys)).unwrap();
+        assert_eq!(
+            parsed.metadata.get("standard_state").map(String::as_str),
+            Some("gas")
+        );
     }
 
     // Issue #42: the calculation a representative came from stays named, so

@@ -747,11 +747,9 @@ pub fn thermo_ensemble(
             .unwrap_or(Ordering::Equal)
             .then_with(|| left.index.cmp(&right.index))
     });
-    let temperature = crate::isostat::boltzmann_temperature(
-        frames,
-        options.temperature,
-        energy_kind(&options.energy_key),
-    )?;
+    let kind = energy_kind(&options.energy_key);
+    let temperature = crate::isostat::boltzmann_temperature(frames, options.temperature, kind)?;
+    crate::isostat::same_standard_state(frames, kind)?;
     let min_energy = ensemble_frames[0].energy_hartree;
     let rt_j_mol = GAS_CONSTANT * temperature;
     let mut partition_sum = 0.0;
