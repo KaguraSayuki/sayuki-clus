@@ -100,7 +100,7 @@ sayukiclus go
 - **Cluster seeds**：把当前结构当作片段，设置份数，再加其他片段，选盒子或球壳（`gen assemble`）。
 - **Remove duplicates**：对当前文件运行 `isostat`，可选 `cregen` 或 `fast` 模式。
 
-每个结果都能下载成 XYZ，每个输入框都标明它对应的命令行选项。
+每个结果都能下载成 XYZ，每个输入框都标明它对应的命令行选项。**Remove duplicates** 里选的能量单位（`--energy-unit`）也用于轨迹显示的能量；扩展 XYZ 文件的能量通常是不写单位的 eV，选定单位之前不显示能量。
 
 ## 3. 别人给的构象集
 

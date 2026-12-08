@@ -20,7 +20,7 @@
 
 use crate::job_report::{ReportStructure, COORDINATE_SCALE, MAX_EMBEDDED_ATOMS};
 use crate::page_wasm::{PageWasm, WASM_LOADER};
-use sayuki_core::coordinates::parse_structure_text;
+use sayuki_core::coordinates::{parse_structure_text, CoordinateFormat, StructureFile};
 use sayuki_core::generate::{
     generate_genmer, generate_gentor, genmer_report_text, gentor_report_text, rotor_decisions,
     torsion_for_bond, GeneratorFiles, GeneratorPath, GenmerFragment, GenmerOptions, GentorOptions,
@@ -57,11 +57,28 @@ pub fn workbench_html() -> String {
         .replace(VERSION_SLOT, env!("CARGO_PKG_VERSION"))
 }
 
-/// A file the page holds: its name, which gives the format, and its text.
+/// A file the page holds: its name, which gives the format, and its text, with
+/// the unit of energies its comments state none for, as `--energy-unit`. The page
+/// sends one unit with every call, so the trajectory and the duplicate table read
+/// the same energies (issue #25).
 #[derive(Debug, Deserialize)]
 pub struct FileRequest {
     pub name: String,
     pub text: String,
+    #[serde(default)]
+    pub energy_unit: Option<EnergyUnit>,
+}
+
+// A file's frames, as the command line reads them: an XYZ file's comments in the
+// unit given, as `isostat --energy-unit` reads them, and everything else as is.
+fn file_frames(request: &FileRequest) -> Result<(StructureFile, Vec<Frame>)> {
+    match request.energy_unit {
+        Some(unit) if is_xyz(&request.name) => Ok((
+            StructureFile::Coordinates(CoordinateFormat::Xyz),
+            parse_xyz_in_unit(&request.text, &request.name, None, unit)?,
+        )),
+        _ => parse_structure_text(&request.name, &request.text),
+    }
 }
 
 /// One frame as the page draws it: coordinates centred on their mean in units of
@@ -84,19 +101,28 @@ pub struct ReadAnswer {
     pub kind: String,
     pub frames: Vec<FrameView>,
     pub scale: f64,
+    /// The file is extended XYZ with energies that state no unit and none was
+    /// given, so no relative energy is shown: ASE writes eV, and `isostat` refuses
+    /// such a file without `--energy-unit` rather than guess.
+    pub unit_needed: bool,
 }
 
 /// `read`: the frames of a file, for the page to draw and play.
 pub fn read(request: &FileRequest) -> Result<ReadAnswer> {
-    let (kind, frames) = parse_structure_text(&request.name, &request.text)?;
+    let (kind, frames) = file_frames(request)?;
+    let unit_needed = request.energy_unit.is_none()
+        && frames.iter().any(|frame| {
+            frame.energy_hartree.is_some() && frame.metadata.contains_key("Properties")
+        });
     Ok(ReadAnswer {
         kind: kind.label().to_string(),
-        frames: views(&request.name, &frames)?,
+        frames: views(&request.name, &frames, !unit_needed)?,
         scale: COORDINATE_SCALE,
+        unit_needed,
     })
 }
 
-fn views(name: &str, frames: &[Frame]) -> Result<Vec<FrameView>> {
+fn views(name: &str, frames: &[Frame], with_energies: bool) -> Result<Vec<FrameView>> {
     let atoms = frames.iter().map(|frame| frame.atoms.len()).sum::<usize>();
     if atoms > MAX_EMBEDDED_ATOMS {
         return Err(SayukiError::new(format!(
@@ -126,6 +152,7 @@ fn views(name: &str, frames: &[Frame]) -> Result<Vec<FrameView>> {
                 relative_kcal: frame
                     .energy_hartree
                     .zip(lowest)
+                    .filter(|_| with_energies)
                     .map(|(energy, lowest)| relative_kcal(energy, lowest)),
             }
         })
@@ -142,7 +169,7 @@ pub struct FramesRequest {
 
 /// `frames`: chosen frames of a file as XYZ, for the page to offer as a download.
 pub fn frames_text(request: &FramesRequest) -> Result<String> {
-    let (_, frames) = parse_structure_text(&request.file.name, &request.file.text)?;
+    let (_, frames) = file_frames(&request.file)?;
     let chosen = match &request.frames {
         Some(indices) => indices
             .iter()
@@ -171,7 +198,7 @@ fn pick(name: &str, frames: &[Frame], index: usize) -> Result<Frame> {
 }
 
 fn frame_of(request: &FileRequest, index: usize) -> Result<Frame> {
-    let (_, frames) = parse_structure_text(&request.name, &request.text)?;
+    let (_, frames) = file_frames(request)?;
     pick(&request.name, &frames, index)
 }
 
@@ -451,8 +478,6 @@ pub struct DedupRequest {
     pub energy_threshold: Option<f64>,
     pub energy_window: Option<f64>,
     pub rmsd: Option<f64>,
-    /// For comments that state no unit, as `--energy-unit`.
-    pub energy_unit: Option<EnergyUnit>,
 }
 
 #[derive(Debug, Serialize)]
@@ -479,13 +504,8 @@ pub struct DedupAnswer {
 /// `dedup`: `isostat` on a file's frames, the T3 step: duplicates removed with
 /// the thresholds given, everything else at `isostat`'s defaults.
 pub fn dedup(request: &DedupRequest) -> Result<DedupAnswer> {
-    let name = &request.file.name;
-    let frames = match request.energy_unit {
-        // An XYZ file's comments are read in the unit given, as `isostat` reads
-        // them; outputs print Hartree.
-        Some(unit) if is_xyz(name) => parse_xyz_in_unit(&request.file.text, name, None, unit)?,
-        _ => parse_structure_text(name, &request.file.text)?.1,
-    };
+    // Outputs print Hartree, whatever unit the comments were read in.
+    let (_, frames) = file_frames(&request.file)?;
     let options = IsostatOptions {
         mode: match request.mode.as_str() {
             "fast" => IsostatMode::Fast,
@@ -499,7 +519,7 @@ pub fn dedup(request: &DedupRequest) -> Result<DedupAnswer> {
         energy_threshold_kcal: request.energy_threshold,
         energy_window_kcal: request.energy_window,
         rmsd_threshold_angstrom: request.rmsd,
-        energy_unit: request.energy_unit,
+        energy_unit: request.file.energy_unit,
         ..IsostatOptions::default()
     };
     let analysis = analyze_frames(frames, &options, |path| {
@@ -573,7 +593,7 @@ impl MemoryFiles {
                     .map(|frame| (frame, None))
                     .collect::<Vec<_>>(),
             )?,
-            frames: views(OUTPUT, &frames)?,
+            frames: views(OUTPUT, &frames, true)?,
             scale: COORDINATE_SCALE,
             report,
         })
@@ -777,6 +797,38 @@ mod tests {
                 .starts_with("5000 structures of 1200000 atoms"),
             "{error}"
         );
+    }
+
+    // Issue #25: the frame label and the duplicate table read one file's energies
+    // in one unit; an extended XYZ file read with none shows no relative energy.
+    #[test]
+    fn the_trajectory_and_dedup_read_energies_in_one_unit() {
+        let text = "2\nProperties=species:S:1:pos:R:3 energy=-5.00 pbc=\"F F F\"\nH 0 0 0\nH 0 0 0.7\n2\nProperties=species:S:1:pos:R:3 energy=-4.99 pbc=\"F F F\"\nH 0 0 0\nH 0 0 1.1\n";
+        let unread = ask("read", json!({ "name": "two.xyz", "text": text }));
+        assert_eq!(unread["ok"]["unit_needed"], true, "{unread}");
+        assert!(
+            unread["ok"]["frames"][1]["relative_kcal"].is_null(),
+            "{unread}"
+        );
+
+        let read = ask(
+            "read",
+            json!({ "name": "two.xyz", "text": text, "energy_unit": "ev" }),
+        );
+        assert_eq!(read["ok"]["unit_needed"], false, "{read}");
+        let shown = read["ok"]["frames"][1]["relative_kcal"].as_f64().unwrap();
+        let dedup = ask(
+            "dedup",
+            json!({
+                "name": "two.xyz", "text": text, "mode": "fast", "energy_threshold": 0.001,
+                "energy_window": null, "rmsd": null, "energy_unit": "ev"
+            }),
+        );
+        let ranked = dedup["ok"]["clusters"][1]["relative_kcal"]
+            .as_f64()
+            .unwrap();
+        assert!((shown - 0.230605).abs() < 1e-5, "{shown}");
+        assert!((shown - ranked).abs() < 1e-5, "{shown} {ranked}");
     }
 
     #[test]

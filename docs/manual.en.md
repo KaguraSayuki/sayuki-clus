@@ -100,7 +100,7 @@ Each release has a `workbench.html` asset. Download it once and open it in a bro
 - **Cluster seeds**: the shown structure is a fragment; set its copies, add others, choose a box or a shell (`gen assemble`).
 - **Remove duplicates**: `isostat` on the shown file, in `cregen` or `fast` mode.
 
-Every result downloads as XYZ, and each field names the option it sets.
+Every result downloads as XYZ, and each field names the option it sets. The energy unit chosen under **Remove duplicates** (`--energy-unit`) applies to the trajectory's energies too; an extended XYZ file, whose energies are usually eV without saying so, shows none until you choose one.
 
 ## 3. An ensemble someone gave you
 

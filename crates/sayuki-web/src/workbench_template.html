@@ -265,7 +265,7 @@ td input[type="number"] { width: 64px; font: inherit; color: var(--ink); backgro
           <label>Energy threshold, kcal/mol (--energy-thresh) <input id="dup-energy" type="number" min="0" step="0.01" placeholder="default"></label>
           <label>Duplicate RMSD, Å (--rmsd-thresh) <input id="dup-rmsd" type="number" min="0" step="0.01" placeholder="default"></label>
           <label>Energy window, kcal/mol (--energy-window) <input id="dup-window" type="number" min="0" step="0.5" placeholder="none"></label>
-          <label>Energies that state no unit (--energy-unit) <select id="dup-unit"><option value="">Hartree</option><option value="kcal/mol">kcal/mol</option><option value="kj/mol">kJ/mol</option><option value="ev">eV</option></select></label>
+          <label>Energies that state no unit (--energy-unit) <select id="dup-unit"><option value="">not set (Hartree)</option><option value="hartree">Hartree</option><option value="kcal/mol">kcal/mol</option><option value="kj/mol">kJ/mol</option><option value="ev">eV</option></select></label>
         </div>
         <div class="bar"><button class="plain" id="dup-run" type="button" disabled>Remove duplicates</button></div>
         <p class="error" id="dup-error" role="alert"></p>
@@ -331,6 +331,30 @@ __SAYUKI_WASM_LOADER__
   function plural(count, word) { return count + ' ' + word + (count === 1 ? '' : 's'); }
   function stem(name) { return name.replace(/\.[^.]*$/, '') || 'structure'; }
   function doc() { return current >= 0 ? docs[current] : null; }
+
+  // The unit of energies a file's comments state none for, as --energy-unit. One
+  // unit for the page, sent with every read and with Remove duplicates, so the
+  // frame label and the duplicate table show the same energies.
+  function energyUnit() {
+    var unit = byId('dup-unit').value;
+    return unit === '' ? null : unit;
+  }
+
+  // A new unit changes the energies Rust read, so every open file is read again.
+  function rereadAll() {
+    docs.reduce(function (previous, held) {
+      return previous.then(function () {
+        return sayuki.call('read', { name: held.name, text: held.text, energy_unit: energyUnit() }).then(function (answer) {
+          if (answer.ok) {
+            held.frames = answer.ok.frames;
+            held.unitNeeded = answer.ok.unit_needed === true;
+          }
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      if (current >= 0) { show(current, frameIndex); }
+    });
+  }
   function frame() { var shown = doc(); return shown ? shown.frames[frameIndex] : null; }
 
   // A number typed in a field, or null when it is empty, which leaves the
@@ -394,7 +418,7 @@ __SAYUKI_WASM_LOADER__
     files.reduce(function (previous, file) {
       return previous.then(function () {
         return readText(file).then(function (text) {
-          return sayuki.call('read', { name: file.name, text: text }).then(function (answer) {
+          return sayuki.call('read', { name: file.name, text: text, energy_unit: energyUnit() }).then(function (answer) {
             if (answer.error) {
               errors.push(answer.error);
             } else {
@@ -409,7 +433,7 @@ __SAYUKI_WASM_LOADER__
   }
 
   function addDoc(name, text, read, made) {
-    docs.push({ name: uniqueName(name), text: text, kind: made ? 'made here' : read.kind, frames: read.frames, scale: read.scale });
+    docs.push({ name: uniqueName(name), text: text, kind: made ? 'made here' : read.kind, frames: read.frames, scale: read.scale, unitNeeded: read.unit_needed === true });
     renderFiles();
     show(docs.length - 1, 0);
   }
@@ -485,7 +509,8 @@ __SAYUKI_WASM_LOADER__
     ['previous', 'play', 'next'].forEach(function (id) { byId(id).disabled = shown.frames.length < 2; });
     var item = frame();
     byId('frame-label').textContent = 'Frame ' + (frameIndex + 1) + ' of ' + shown.frames.length
-      + (item.relative_kcal === null ? '' : ', ' + (item.energy_key || 'E') + ' +' + fixed(item.relative_kcal, 2) + ' kcal/mol above the lowest');
+      + (item.relative_kcal === null ? '' : ', ' + (item.energy_key || 'E') + ' +' + fixed(item.relative_kcal, 2) + ' kcal/mol above the lowest')
+      + (shown.unitNeeded ? ', energies state no unit: choose one under Remove duplicates (--energy-unit)' : '');
     byId('view-title').textContent = shown.name;
     byId('view-note').textContent = item.comment ? item.comment : plural(item.symbols.length, 'atom') + '.';
     renderFiles();
@@ -713,11 +738,11 @@ __SAYUKI_WASM_LOADER__
 
   function removeDuplicates() {
     var shown = doc();
-    var unit = byId('dup-unit').value;
+    var unit = energyUnit();
     var request = {
       name: shown.name, text: shown.text, mode: byId('dup-mode').value,
       energy_threshold: number('dup-energy'), energy_window: number('dup-window'), rmsd: number('dup-rmsd'),
-      energy_unit: unit === '' ? null : unit
+      energy_unit: unit
     };
     run(byId('dup-run'), 'dup-result', 'dup-error', function () {
       return sayuki.call('dedup', request).then(function (answer) {
@@ -1069,6 +1094,7 @@ __SAYUKI_WASM_LOADER__
     byId('add-fragment').addEventListener('click', addFragment);
     byId('gen-run').addEventListener('click', makeCluster);
     byId('dup-run').addEventListener('click', removeDuplicates);
+    byId('dup-unit').addEventListener('change', rereadAll);
     byId('dup-save').addEventListener('click', function () {
       if (dedup.answer) { download(stem(dedup.doc.name) + '-cluster.xyz', dedup.answer.text); }
     });
