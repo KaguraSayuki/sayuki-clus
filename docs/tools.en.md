@@ -208,7 +208,9 @@ The algorithm is:
 4. Choose a placement center from the origin, explicit `--placement-center`, or
    the combined centroid of fixed hosts.
 5. Place non-fixed fragments inside a box or shell using deterministic random
-   rigid-body rotations and translations.
+   rigid-body rotations and translations. Rotations are uniform over all
+   orientations (a random unit quaternion), so no orientation is favoured by the
+   axis the fragment was drawn along.
 6. Reject global inter-fragment collisions using `--min-distance`.
 7. Apply optional host/guest rules: nearest atom distance windows, centroid
    shells, explicit region centers, axis filters, and plane-side filters.

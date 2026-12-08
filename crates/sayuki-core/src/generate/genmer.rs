@@ -2301,17 +2301,13 @@ fn assemble_genmer_frame(
                 }
                 continue;
             }
-            let angles = [
-                rng.next_f64() * 360.0,
-                rng.next_f64() * 360.0,
-                rng.next_f64() * 360.0,
-            ];
+            let rotation = uniform_rotation(rng);
             let translation = genmer_fragment_translation(placement_origin, half_box, options, rng);
             for atom in &fragment.frame.atoms {
                 atoms.push(transform_fragment_atom(
                     atom,
                     fragment.centroid,
-                    angles,
+                    &rotation,
                     translation,
                 ));
                 fragment_ids.push(fragment_instance);
@@ -2359,7 +2355,7 @@ fn genmer_fixed_fragments_centroid(
 fn transform_fragment_atom(
     atom: &Atom,
     centroid: [f64; 3],
-    angles_deg: [f64; 3],
+    rotation: &[[f64; 3]; 3],
     translation: [f64; 3],
 ) -> Atom {
     let point = [
@@ -2367,7 +2363,7 @@ fn transform_fragment_atom(
         atom.y - centroid[1],
         atom.z - centroid[2],
     ];
-    let rotated = rotate_euler(point, angles_deg);
+    let rotated = rotation.map(|row| row[0] * point[0] + row[1] * point[1] + row[2] * point[2]);
     Atom {
         symbol: atom.symbol.clone(),
         x: rotated[0] + translation[0],
@@ -2419,26 +2415,33 @@ fn random_shell_point(
     ]
 }
 
-fn rotate_euler(point: [f64; 3], angles_deg: [f64; 3]) -> [f64; 3] {
-    let [ax, ay, az] = angles_deg.map(f64::to_radians);
-    let (sin_x, cos_x) = ax.sin_cos();
-    let (sin_y, cos_y) = ay.sin_cos();
-    let (sin_z, cos_z) = az.sin_cos();
-
-    let after_x = [
-        point[0],
-        point[1] * cos_x - point[2] * sin_x,
-        point[1] * sin_x + point[2] * cos_x,
-    ];
-    let after_y = [
-        after_x[0] * cos_y + after_x[2] * sin_y,
-        after_x[1],
-        -after_x[0] * sin_y + after_x[2] * cos_y,
-    ];
+// A rotation drawn uniformly from SO(3) (issue #30). Three angles drawn uniformly
+// are not uniform over orientations: they favour some axes, and which ones depends
+// on how the fragment was drawn. A unit quaternion from three uniform numbers by
+// Shoemake's method ("Uniform random rotations", Graphics Gems III, 1992) is. It
+// takes three draws, as the angles did, so the draws after it are unchanged.
+fn uniform_rotation(rng: &mut DeterministicRng) -> [[f64; 3]; 3] {
+    let (u1, u2, u3) = (rng.next_f64(), rng.next_f64(), rng.next_f64());
+    let (a, b) = ((1.0 - u1).sqrt(), u1.sqrt());
+    let (sin2, cos2) = (std::f64::consts::TAU * u2).sin_cos();
+    let (sin3, cos3) = (std::f64::consts::TAU * u3).sin_cos();
+    let (x, y, z, w) = (a * sin2, a * cos2, b * sin3, b * cos3);
     [
-        after_y[0] * cos_z - after_y[1] * sin_z,
-        after_y[0] * sin_z + after_y[1] * cos_z,
-        after_y[2],
+        [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y - z * w),
+            2.0 * (x * z + y * w),
+        ],
+        [
+            2.0 * (x * y + z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z - x * w),
+        ],
+        [
+            2.0 * (x * z - y * w),
+            2.0 * (y * z + x * w),
+            1.0 - 2.0 * (x * x + y * y),
+        ],
     ]
 }
 
@@ -4057,7 +4060,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::quantize_genmer_fingerprint;
+    use super::{quantize_genmer_fingerprint, uniform_rotation, DeterministicRng};
 
     #[test]
     fn genmer_dedup_quantization_rounds_final_fingerprint_distances() {
@@ -4071,5 +4074,32 @@ mod tests {
             quantize_genmer_fingerprint(vec![1.02, 1.06], None),
             vec![1.02, 1.06]
         );
+    }
+
+    // Issue #30: a rod's orientation is uniform on the sphere whichever axis it
+    // was drawn along, so the mean squared z component of its direction is 1/3.
+    #[test]
+    fn fragment_orientations_are_uniform_whatever_the_input_axis() {
+        for axis in [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]] {
+            let mut rng = DeterministicRng::new(7123);
+            let samples = 4096;
+            let mean = (0..samples)
+                .map(|_| {
+                    let rotation = uniform_rotation(&mut rng);
+                    let z = rotation[2][0] * axis[0]
+                        + rotation[2][1] * axis[1]
+                        + rotation[2][2] * axis[2];
+                    z * z
+                })
+                .sum::<f64>()
+                / samples as f64;
+            // Four standard errors of 4096 samples (0.0047 each).
+            assert!((mean - 1.0 / 3.0).abs() < 0.019, "{axis:?}: {mean}");
+        }
+        // A rotation keeps lengths.
+        let rotation = uniform_rotation(&mut DeterministicRng::new(1));
+        let image = rotation.map(|row| row[0] * 0.3 + row[1] * -1.2 + row[2] * 2.0);
+        let length = image.iter().map(|value| value * value).sum::<f64>().sqrt();
+        assert!((length - (0.09f64 + 1.44 + 4.0).sqrt()).abs() < 1e-12);
     }
 }
