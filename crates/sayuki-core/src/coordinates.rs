@@ -290,7 +290,7 @@ fn to_angstrom(atoms: &mut [Atom]) {
 // Gaussian reads Cartesian coordinates in bohr under `Units=AU` or `Units=Bohr`,
 // also written `Units(AU)` or `Units=(AU,Rad)`, in the route section: the lines
 // from the first `#` to the blank line after it.
-fn gaussian_route_in_bohr(lines: &[&str]) -> bool {
+pub fn gaussian_route_in_bohr(lines: &[&str]) -> bool {
     let Some(start) = lines
         .iter()
         .position(|line| line.trim_start().starts_with('#'))
@@ -319,7 +319,7 @@ fn gaussian_route_in_bohr(lines: &[&str]) -> bool {
 // ORCA reads coordinates in bohr under the simple keyword `Bohrs` on a `!` line
 // before the coordinate block; `Angs`, the default, after it on a later line
 // wins as the last word does.
-fn orca_input_in_bohr(lines: &[&str]) -> bool {
+pub fn orca_input_in_bohr(lines: &[&str]) -> bool {
     let mut bohr = false;
     for line in lines {
         let Some(keywords) = line.trim_start().strip_prefix('!') else {

@@ -44,7 +44,10 @@ use super::keep::{relative_kcal, select, Candidate};
 use super::method::{resolve_method, Fill, Method};
 use super::program::{crest_conformers, prepare, result_geometry, Calculation, LOG_FILE};
 use super::report::{final_lines, next_action, short_summary, step_lines, Activity};
-use super::results::{method_words, write_results, ENSEMBLE_FILE, RESULTS_DIR, SUMMARY_FILE};
+use super::results::{
+    method_description, method_parts, recorded_words, retained_details, write_results,
+    ENSEMBLE_FILE, RESULTS_DIR, SUMMARY_FILE,
+};
 use super::scheduler;
 use super::site::SchedulerKind;
 use super::spec::{Advance, Quantity, Step, ThermoModel};
@@ -230,6 +233,7 @@ struct Unit {
 pub fn go(job: &Job) -> Result<GoOutcome> {
     let _lock = JobLock::acquire(&job.dir)?;
     let mut state = load_state(job)?;
+    check_molecule(job, &state)?;
     if let Some(index) = state.steps.len().checked_sub(1) {
         let record = &state.steps[index];
         if record.running.is_none() && !record.waiting.is_empty() {
@@ -621,7 +625,7 @@ fn after_batch(job: &Job, state: &JobState, index: usize, lines: &mut Vec<String
         lines.push(next_action(job, state, &Activity::Idle));
         return Next::Stop;
     }
-    if ranked_methods(record).len() > 1 {
+    if ranked_methods(job, step.program, record).len() > 1 {
         lines.push(format!(
             "Automatic advance stopped: step {} ranks energies of more than one method. Retry the structures of the old method, or run `sayukiclus go` if the methods differ only in convergence settings.",
             step.name
@@ -748,22 +752,24 @@ pub(super) fn step_method(job: &Job, step: &Step) -> Result<Method> {
 /// The methods the structures of step `index` that a selection can use ran with,
 /// each with its IDs, in the order first met. More than one means the step's
 /// energies come from different methods: a pilot followed by a change of method,
-/// or a retry after one (issue #35). Structures from before methods were recorded
-/// are left out. A sampling step's conformers share their CREST run's method.
-pub(super) fn ranked_methods(record: &StepRecord) -> Vec<(String, Vec<String>)> {
+/// or a retry after one (issue #35). Older attempts can use the retained input;
+/// an unidentifiable attempt cannot establish that a pilot is safe to continue.
+pub(super) fn ranked_methods(
+    job: &Job,
+    program: Program,
+    record: &StepRecord,
+) -> Vec<(String, Vec<String>)> {
     let mut methods: Vec<(String, Vec<String>)> = Vec::new();
     for (id, unit) in &record.results {
         if !unit.passes() {
             continue;
         }
-        let Some(method) = record
+        let method = record
             .units
             .get(id)
-            .and_then(|own| own.method.clone())
-            .or_else(|| unit.method.clone())
-        else {
-            continue;
-        };
+            .and_then(|own| recorded_words(job, program, own))
+            .or_else(|| recorded_words(job, program, unit))
+            .unwrap_or_else(|| "method unavailable for this attempt".to_string());
         match methods.iter_mut().find(|(known, _)| *known == method) {
             Some((_, ids)) => ids.push(id.clone()),
             None => methods.push((method, vec![id.clone()])),
@@ -781,14 +787,14 @@ pub(super) fn stale_method_ids(
     index: usize,
 ) -> Result<(String, Vec<String>)> {
     let step = &job.spec.steps[index];
-    let current = method_words(job, step, &step_method(job, step)?);
+    let current = method_description(job, step, &step_method(job, step)?);
     let Some(record) = state.steps.get(index) else {
         return Ok((current, Vec::new()));
     };
     if step.task == Task::Sample {
         return Ok((current, Vec::new()));
     }
-    let ids = ranked_methods(record)
+    let ids = ranked_methods(job, step.program, record)
         .into_iter()
         .filter(|(method, _)| *method != current)
         .flat_map(|(_, ids)| ids)
@@ -857,7 +863,7 @@ fn prepare_units(
     let memory_gb = step_memory(job, step);
     let command = job.site.command(step.program);
     let load = job.site.program(step.program).load.unwrap_or_default();
-    let words = method_words(job, step, method);
+    let (words, _) = method_parts(job, step, method);
     let mut pending = Vec::new();
     for unit in units {
         if unit.workdir.join(EXIT_CODE_FILE).exists() {
@@ -1090,7 +1096,7 @@ fn thermo_record(
 /// temperature under the new one. A record that cannot be computed again keeps
 /// its numbers and its basis, and `final_sums` leaves the structure out with why,
 /// so restoring the settings restores it. A record from before the basis was kept
-/// is computed again once, and only a changed number is reported.
+/// is computed again once. An unreadable legacy log cannot establish a basis.
 pub(super) fn refresh_thermo(job: &Job, state: &mut JobState) -> Vec<String> {
     let basis = thermo_basis(job);
     let mut lines = Vec::new();
@@ -1112,7 +1118,6 @@ pub(super) fn refresh_thermo(job: &Job, state: &mut JobState) -> Vec<String> {
             if old.basis.as_ref() == Some(&basis) {
                 continue;
             }
-            let legacy = old.basis.is_none();
             let workdir = job.dir.join(&unit.workdir);
             let computed = fs::read(workdir.join(LOG_FILE))
                 .map_err(|error| SayukiError::new(format!("cannot read its {LOG_FILE}: {error}")))
@@ -1131,17 +1136,15 @@ pub(super) fn refresh_thermo(job: &Job, state: &mut JobState) -> Vec<String> {
                 });
             match computed {
                 Ok(new) => {
-                    if !legacy || (new.g - old.g).abs() > 1e-9 || (new.h - old.h).abs() > 1e-9 {
-                        changed += 1;
-                    }
+                    // Persist a migrated basis even when the numeric values agree.
+                    changed += 1;
                     for map in [&mut record.results, &mut record.units] {
                         if let Some(unit) = map.get_mut(&id) {
                             unit.thermo = Some(new.clone());
                         }
                     }
                 }
-                Err(error) if !legacy => failed.push(format!("{id} ({error})")),
-                Err(_) => {}
+                Err(error) => failed.push(format!("{id} ({error})")),
             }
         }
         if changed > 0 {
@@ -1177,6 +1180,7 @@ fn unit_record(state: StructureState, reasons: Vec<String>, workdir: String) -> 
         atoms: None,
         attempts: 1,
         method: None,
+        input_details: None,
         accepted: None,
         dropped: None,
     }
@@ -1274,6 +1278,7 @@ fn merge_batch(
             continue;
         }
         let mut entry = gate_unit(job, step, unit, &log, &evidence, &verdict)?;
+        entry.input_details = retained_details(&unit.workdir, step.program);
         entry.workdir = workdir;
         entry.attempts = attempts;
         entry.method = recorded_method(&unit.workdir);
@@ -1361,6 +1366,7 @@ pub(super) fn select_step(job: &Job, state: &mut JobState, index: usize) -> Resu
     record.kept = selection.kept.into_iter().map(|(id, _)| id).collect();
     record.dropped = selection.dropped;
     record.kept_with = Some(step.keep.clone());
+    record.kept_at = Some(job.spec.thermo.temperature);
     Ok(())
 }
 
@@ -1380,7 +1386,10 @@ pub(super) fn reselect(job: &Job, state: &mut JobState) -> Result<Vec<String>> {
     let mut refresh = !lines.is_empty();
     let step = &job.spec.steps[index];
     let record = &state.steps[index];
-    if record.is_complete() && record.kept_with.as_ref() != Some(&step.keep) {
+    if record.is_complete()
+        && (record.kept_with.as_ref() != Some(&step.keep)
+            || record.kept_at != Some(job.spec.thermo.temperature))
+    {
         let before = record.kept.len();
         let known = record.kept_with.is_some();
         let old = record.kept.clone();
@@ -1410,12 +1419,25 @@ pub(super) fn reselect(job: &Job, state: &mut JobState) -> Result<Vec<String>> {
                 .collect::<Vec<_>>(),
         )
     });
+    // Electronic-only routes have no frequency records to invalidate.
+    if let Some(record) = &state.final_result {
+        if record.temperature != job.spec.thermo.temperature {
+            lines.push(format!(
+                "Final populations selected again at {} K (previously {} K).",
+                job.spec.thermo.temperature, record.temperature
+            ));
+            refresh = true;
+        } else if record.free_energy && record.thermo_basis.is_none() {
+            lines.push("Updated the final free energy's standard-state record.".to_string());
+            refresh = true;
+        }
+    }
     if refresh
         || old_final
             .as_ref()
             .is_some_and(|(_, changed, summed, _)| *changed || *summed)
     {
-        refresh_final(job, state)?;
+        update_final(job, state)?;
         if let (Some((known, changed, summed, ids)), Some(record)) =
             (old_final, &state.final_result)
         {
@@ -1442,12 +1464,16 @@ pub(super) fn reselect(job: &Job, state: &mut JobState) -> Result<Vec<String>> {
 
 /// The final result exists exactly while the last step is complete.
 pub(super) fn refresh_final(job: &Job, state: &mut JobState) -> Result<()> {
-    let complete = state.steps.len() == job.spec.steps.len()
-        && state.steps.last().is_some_and(StepRecord::is_complete);
-    if complete {
+    if state.steps.len() == job.spec.steps.len() {
         refresh_thermo(job, state);
     }
-    state.final_result = if complete {
+    update_final(job, state)
+}
+
+fn update_final(job: &Job, state: &mut JobState) -> Result<()> {
+    state.final_result = if state.steps.len() == job.spec.steps.len()
+        && state.steps.last().is_some_and(StepRecord::is_complete)
+    {
         Some(final_energy(job, state)?)
     } else {
         None
@@ -1519,7 +1545,10 @@ fn gate_unit(
     entry.imaginary_cm = evidence.imaginary_frequencies();
     entry.s2 = evidence.s2;
     entry.atoms = geometry;
+    // The electronic result of an intentional partial Hessian can be accepted.
+    // No thermochemistry is stored, so a final expression requiring G stays incomplete.
     if step.task.has_frequencies()
+        && !entry.checks.contains(&sayuki_core::gate::Check::Modes)
         && matches!(
             structure_state,
             StructureState::Converged | StructureState::Suspicious
@@ -1642,9 +1671,7 @@ pub(super) fn final_sums(
             // A correction computed with other `[thermo]` settings than job.toml's
             // is never added; `refresh_thermo` computes it again when it can.
             if let Some(thermo) = unit.and_then(|unit| unit.thermo.as_ref()) {
-                if term.quantity.needs_frequencies()
-                    && thermo.basis.as_ref().is_some_and(|old| *old != basis)
-                {
+                if term.quantity.needs_frequencies() && thermo.basis.as_ref() != Some(&basis) {
                     incomplete.insert(
                         id.clone(),
                         format!(
@@ -1712,6 +1739,7 @@ fn final_energy(job: &Job, state: &JobState) -> Result<FinalRecord> {
         expression: final_spec.expression.clone(),
         free_energy,
         temperature,
+        thermo_basis: free_energy.then(|| thermo_basis(job)),
         entries: selection
             .kept
             .iter()

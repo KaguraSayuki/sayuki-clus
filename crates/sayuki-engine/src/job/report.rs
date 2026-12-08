@@ -142,7 +142,7 @@ pub(super) fn step_lines(job: &Job, state: &JobState, index: usize) -> Vec<Strin
     // Energies of more than one method in one ranking: a constant shift between
     // methods can reverse it (issue #35). Only a person knows whether the methods
     // differ in convergence settings alone, so this is said, not refused.
-    let methods = ranked_methods(record);
+    let methods = ranked_methods(job, step.program, record);
     if methods.len() > 1 {
         lines.push(format!(
             "Step {} ranks energies of {} methods together:",
@@ -437,6 +437,13 @@ fn changed_keep(job: &Job, state: &JobState) -> Option<String> {
     {
         return Some(format!("keep of step {}", step.name));
     }
+    if record.is_complete()
+        && record
+            .kept_at
+            .is_some_and(|t| t != job.spec.thermo.temperature)
+    {
+        return Some("[thermo]".to_string());
+    }
     let final_keep = &job.spec.final_energy.keep;
     let final_result = state.final_result.as_ref()?;
     if final_result.expression != job.spec.final_energy.expression {
@@ -449,11 +456,10 @@ fn changed_keep(job: &Job, state: &JobState) -> Option<String> {
         step.results.values().any(|unit| {
             unit.thermo
                 .as_ref()
-                .and_then(|thermo| thermo.basis.as_ref())
-                .is_some_and(|basis| *basis != current)
+                .is_some_and(|thermo| thermo.basis.as_ref() != Some(&current))
         })
     });
-    if stale {
+    if stale || final_result.temperature != job.spec.thermo.temperature {
         return Some("[thermo]".to_string());
     }
     final_result

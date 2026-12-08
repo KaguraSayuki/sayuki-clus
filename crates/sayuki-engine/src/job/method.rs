@@ -323,6 +323,78 @@ fn gaussian_template_from_input(text: &str) -> Result<String> {
     Ok(template)
 }
 
+/// Method settings outside the route line(s). Both the rendered template and
+/// the retained input of an older pilot go through this reader. Leave geometry,
+/// title and per-job resources out so different conformers remain comparable.
+pub(super) fn input_details(program: Program, input: &str) -> String {
+    let mut details = Vec::new();
+    let mut lines = input.lines().map(str::trim);
+    match program {
+        Program::Gaussian => {
+            // Link 0 may supply scientific inputs, e.g. an old checkpoint.
+            for line in lines.by_ref() {
+                if line.starts_with('#') {
+                    break;
+                }
+                let lower = line.to_ascii_lowercase();
+                if line.starts_with('%')
+                    && !["%nproc", "%mem", "%cpu"]
+                        .iter()
+                        .any(|key| lower.starts_with(key))
+                {
+                    details.push(line);
+                }
+            }
+            // End of route, title, and molecule. Preserve the remaining sections,
+            // including Gen/GenECP basis definitions and solvent parameters.
+            for _ in 0..3 {
+                lines
+                    .by_ref()
+                    .take_while(|line| !line.is_empty())
+                    .for_each(drop);
+            }
+            details.extend(lines);
+        }
+        Program::Orca => {
+            while let Some(line) = lines.next() {
+                let lower = line.to_ascii_lowercase();
+                if line.starts_with('!') || lower.starts_with("%maxcore") {
+                    continue;
+                }
+                if lower.starts_with("%pal") {
+                    if !lower.split_whitespace().any(|word| word == "end") {
+                        lines
+                            .by_ref()
+                            .take_while(|line| !line.eq_ignore_ascii_case("end"))
+                            .for_each(drop);
+                    }
+                    continue;
+                }
+                if line.starts_with('*') && !lower.contains("file") {
+                    lines
+                        .by_ref()
+                        .take_while(|line| *line != "*")
+                        .for_each(drop);
+                    continue;
+                }
+                // A %coords block can embed Cartesian rows instead of * xyz.
+                if lower == "coords" {
+                    details.push(line);
+                    lines
+                        .by_ref()
+                        .take_while(|line| !line.eq_ignore_ascii_case("end"))
+                        .for_each(drop);
+                    details.push("end");
+                    continue;
+                }
+                details.push(line);
+            }
+        }
+        _ => {}
+    }
+    details.join("\n").trim().to_string()
+}
+
 // An `.inp` becomes a template by keeping its ! lines and % blocks, except the
 // %pal and %maxcore that belong to the site, and replacing its coordinates with
 // placeholders.
@@ -514,13 +586,31 @@ pub fn rendered_state(program: Program, input: &str) -> Option<(i32, i32)> {
 }
 
 pub fn render(program: Program, template: &str, fill: &Fill<'_>) -> Result<String> {
+    // Core frames are always in angstroms. Preserve the template's unit directive
+    // and emit the numbers the backend will interpret in that unit.
+    use sayuki_core::coordinates::{gaussian_route_in_bohr, orca_input_in_bohr, BOHR_ANGSTROM};
+    let header = template
+        .split("{coordinates}")
+        .next()
+        .unwrap_or(template)
+        .lines()
+        .collect::<Vec<_>>();
+    let bohr = match program {
+        Program::Gaussian => gaussian_route_in_bohr(&header),
+        Program::Orca => orca_input_in_bohr(&header),
+        _ => false,
+    };
+    let unit = if bohr { BOHR_ANGSTROM } else { 1.0 };
     let coordinates = fill
         .atoms
         .iter()
         .map(|atom| {
             format!(
                 "{:<2} {:>14.8} {:>14.8} {:>14.8}",
-                atom.symbol, atom.x, atom.y, atom.z
+                atom.symbol,
+                atom.x / unit,
+                atom.y / unit,
+                atom.z / unit
             )
         })
         .collect::<Vec<_>>()
@@ -760,5 +850,35 @@ mod tests {
             rendered_state(Program::Gaussian, "#P HF/3-21G\n\ntitle\n\n"),
             None
         );
+    }
+
+    #[test]
+    fn from_input_round_trips_coordinates_in_bohr() {
+        use sayuki_core::coordinates::parse_structure_text;
+        for (program, name, input) in [
+            (
+                Program::Gaussian,
+                "h2.gjf",
+                "# HF/STO-3G Units=AU\n\nH2\n\n0 1\nH 0 0 0\nH 0 0 1.4\n\n",
+            ),
+            (
+                Program::Orca,
+                "h2.inp",
+                "! HF STO-3G Bohrs\n* xyz 0 1\nH 0 0 0\nH 0 0 1.4\n*\n",
+            ),
+        ] {
+            let (_, source) = parse_structure_text(name, input).unwrap();
+            let template = match program {
+                Program::Gaussian => gaussian_template_from_input(input),
+                _ => orca_template_from_input(input),
+            }
+            .unwrap();
+            let generated = render(program, &template, &fill(&source[0].atoms)).unwrap();
+            let (_, actual) = parse_structure_text(name, &generated).unwrap();
+            assert!(
+                (actual[0].atoms[1].z - 0.7408480953).abs() < 1e-9,
+                "{generated}"
+            );
+        }
     }
 }

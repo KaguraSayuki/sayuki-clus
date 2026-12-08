@@ -55,6 +55,7 @@ use std::path::{Path, PathBuf};
 pub const JOB_FILE: &str = "job.toml";
 
 /// A job read from its directory, with the site settings it runs under.
+#[derive(Clone)]
 pub struct Job {
     pub dir: PathBuf,
     pub name: String,
@@ -69,6 +70,33 @@ pub struct Job {
 }
 
 impl Job {
+    /// Exports and manual decisions on an existing calculation use its recorded
+    /// electronic state. Normally this borrows the loaded job. If the user
+    /// changed the molecule since it ran, restore the recorded settings for this
+    /// operation, including the solvent-dependent standard-state default.
+    fn for_recorded_molecule(&self, state: &state::JobState) -> Result<std::borrow::Cow<'_, Self>> {
+        use std::borrow::Cow;
+        let Some(molecule) = &state.molecule else {
+            return Ok(Cow::Borrowed(self));
+        };
+        let solvent = self.spec.solvent.map(|solvent| solvent.name);
+        if self.charge == molecule.charge
+            && self.multiplicity == molecule.multiplicity
+            && solvent == molecule.solvent.as_deref()
+        {
+            return Ok(Cow::Borrowed(self));
+        }
+        let mut recorded = self.clone();
+        recorded.charge = molecule.charge;
+        recorded.multiplicity = molecule.multiplicity;
+        if solvent != molecule.solvent.as_deref() {
+            recorded.spec.solvent = find_solvent(molecule.solvent.as_deref().unwrap_or("gas"))?;
+            let file = JobFile::parse(&read_job_text(&self.dir)?)?;
+            recorded.spec.thermo = file.thermo_settings(recorded.spec.solvent.is_some())?;
+        }
+        Ok(Cow::Owned(recorded))
+    }
+
     pub fn load(dir: &Path) -> Result<Self> {
         Self::load_with_site(dir, Site::load()?)
     }

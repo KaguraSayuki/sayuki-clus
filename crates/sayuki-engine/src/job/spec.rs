@@ -1019,7 +1019,7 @@ impl JobFile {
         Ok(settings)
     }
 
-    fn thermo_settings(&self, solution: bool) -> Result<ThermoSettings> {
+    pub(super) fn thermo_settings(&self, solution: bool) -> Result<ThermoSettings> {
         let section = self.thermo.clone().unwrap_or_default();
         let temperature = section.temperature.unwrap_or(298.15);
         if !(temperature.is_finite() && temperature > 0.0) {

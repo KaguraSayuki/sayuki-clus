@@ -296,6 +296,7 @@ fn decide_by_hand(
     }
     let _lock = JobLock::acquire(&job.dir)?;
     let mut state = load_state(job)?;
+    let job = &*job.for_recorded_molecule(&state)?;
     let index = latest_step(&state, action)?;
     for id in ids {
         check(&state, index, id)?;

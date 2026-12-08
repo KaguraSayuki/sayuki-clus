@@ -2603,13 +2603,12 @@ pub fn boltzmann_temperature(
     }
     let mut recorded: Option<f64> = None;
     for frame in frames {
-        let Some(value) = frame
-            .metadata
-            .get("T")
-            .and_then(|value| parse_float(value).ok())
-        else {
+        let Some(raw) = frame.metadata.get("T") else {
             continue;
         };
+        let value = parse_float(raw).ok().filter(|t| *t > 0.0).ok_or_else(|| {
+            SayukiError::new(format!("frame {} has invalid T={raw}; the Boltzmann temperature must be positive and finite", frame.source_index))
+        })?;
         match recorded {
             Some(first) if (first - value).abs() > TEMPERATURE_MATCH_TOLERANCE_K => {
                 return Err(SayukiError::new(format!(
@@ -2696,6 +2695,10 @@ pub fn same_standard_state(frames: &[Frame], kind: EnergyKind) -> Result<()> {
                         frame.source_index,
                         describe(&state, reference)
                     )));
+                }
+                // The first stated pressure/concentration may follow an unqualified state.
+                if earlier_reference.is_none() && reference.is_some() {
+                    first = Some((frame.source_index, state, reference));
                 }
             }
         }
@@ -3103,6 +3106,14 @@ pub(crate) fn provenance_pieces(frame: &Frame) -> Vec<String> {
         pieces.push(format!("run_frame = {run_frame}"));
     }
     pieces.push(format!("input_frame = {}", frame.source_index));
+    // The quoted original comment is opaque on re-import. These independent
+    // labels also preserve frames for which only one electronic-state field is known.
+    if let Some(charge) = frame.charge {
+        pieces.push(format!("charge={charge}"));
+    }
+    if let Some(multiplicity) = frame.multiplicity {
+        pieces.push(format!("multiplicity={multiplicity}"));
+    }
     pieces
 }
 
@@ -5289,5 +5300,30 @@ mod tests {
             })
             .collect::<BTreeSet<_>>();
         assert_eq!(labels.len(), 8, "{labels:?}");
+    }
+
+    #[test]
+    fn free_energy_metadata_is_validated_independently_of_frame_order() {
+        let frame = |fields: &str| {
+            crate::xyz::parse_xyz(
+                &format!("2\nG=-1 standard_state=gas {fields}\nH 0 0 0\nH 0 0 0.74\n"),
+                "h2.xyz",
+                None,
+            )
+            .unwrap()
+            .remove(0)
+        };
+        for t in ["0", "-1", "NaN", "bad"] {
+            let frames = [frame(&format!("T={t}"))];
+            assert!(boltzmann_temperature(&frames, None, EnergyKind::Free).is_err());
+        }
+        for (a, b) in [(1, 2), (2, 1)] {
+            let frames = [
+                frame(""),
+                frame(&format!("standard_pressure_atm={a}")),
+                frame(&format!("standard_pressure_atm={b}")),
+            ];
+            assert!(same_standard_state(&frames, EnergyKind::Free).is_err());
+        }
     }
 }

@@ -120,6 +120,9 @@ pub struct StepRecord {
     /// written before 1.0.0-beta.2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_with: Option<KeepRules>,
+    /// A population cutoff also depends on the Boltzmann temperature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_at: Option<f64>,
 }
 
 /// Calculations launched together, and how they were started.
@@ -184,6 +187,11 @@ pub struct UnitRecord {
     /// its inputs were written. `None` in a state written before 1.0.0-beta.2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub method: Option<String>,
+    /// Settings outside the route, read from the actual input during collection.
+    /// Some("") records an input with no additional settings. Older jobs fall
+    /// back to their retained input when continuing a pilot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_details: Option<String>,
     /// A person accepted this suspicious structure, with their reason; it is
     /// offered to the selection like a converged one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -255,6 +263,9 @@ pub struct FinalRecord {
     pub expression: String,
     pub free_energy: bool,
     pub temperature: f64,
+    /// Basis of the final G at selection time, independent of later job.toml edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermo_basis: Option<ThermoBasis>,
     /// Kept structures, lowest first.
     pub entries: Vec<FinalEntry>,
     /// Structures that had every term but were removed by the final selection.

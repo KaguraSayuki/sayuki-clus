@@ -144,7 +144,7 @@ structures = ["gjf", "xyz"]
 | `spin`、`spin_tolerance` | true、0.1 | 开壳层 `<S**2>` 允许偏离理想值的上限 |
 | `stability` | true | 波函数稳定性（程序输出了稳定性分析时） |
 
-频率步骤的频率表里振动模式少于分子应有的数目（3N-6，双原子分子为 1）时，结构以 `missing modes` 被拦下，因为部分 Hessian 或者被截断的日志会让这些模式的零点能从 G 里漏掉。这一项没有开关：如果是有意只算部分 Hessian，就用 `accept` 写明原因放行。每个频率步骤只读日志里最后一次频率分析，所以能量和频率来自同一次计算。
+频率步骤的频率表里振动模式少于分子应有的数目（3N-6，双原子分子为 1）时，结构以 `missing modes` 被拦下，因为部分 Hessian 或者被截断的日志会让这些模式的零点能从 G 里漏掉。这一项没有开关：如果是有意只算部分 Hessian，就用 `accept` 写明原因放行。放行后可使用其几何和电子能，缺少完整校正的结构仍无法参与自由能求和。每个频率步骤只读日志里最后一次频率分析，所以能量和频率来自同一次计算。
 
 成键变化前后的两个距离都在阈值上下 0.15 Å 以内时，原因里会写明（`both near the 2.70 A cutoff, so it may only have shifted`）。结构仍然会被拦下：看过之后，如果键其实没变，用 `accept` 写明原因放行。
 
@@ -156,7 +156,7 @@ structures = ["gjf", "xyz"]
 
 自由能包含任务多重度 M 的电子熵 R ln M，开壳层任务的每个结构都因此移动同样的 -RT ln M。
 
-每个结构的热化学都记下了计算时用的设置。频率步骤运行之后再改 `[thermo]`，下一次 `go` 会从这一步的日志重新计算，所以求和时不会混用两种温度或模型；有待生效的改动时，`status` 会提示。
+每个结构的热化学都记下了计算时用的设置。频率步骤运行之后再改 `[thermo]`，下一次 `go` 会从这一步的日志重新计算，所以求和时不会混用两种温度或模型；有待生效的改动时，`status` 会提示。旧校正无法核实时，对应结构列为不完整；恢复其频率日志后再次执行 `go` 即可恢复。
 
 ### `[resources]` 和 `[results]`
 
@@ -165,7 +165,7 @@ structures = ["gjf", "xyz"]
 
 ### 修改已经运行的任务
 
-- 分子（结构文件、电荷、多重度、溶剂）在第一步开始后就固定了，因为已有的结果都是用原来的设置算的；要换分子或溶剂，请用 `new` 建一个新任务。之后如果手动改了 `job.toml` 里的电荷、多重度或溶剂，`go`、`retry` 和收尾都会拒绝运行，直到改回原值；`status`、`results`、`accept`、`drop` 仍然可用。
+- 分子（结构文件、电荷、多重度、溶剂）在第一步开始后就固定了，因为已有的结果都是用原来的设置算的；要换分子或溶剂，请用 `new` 建一个新任务。之后如果手动改了 `job.toml` 里的电荷、多重度或溶剂，`go`、`retry` 和收尾都会拒绝运行，直到改回原值；`status`、`results`、`accept`、`drop` 仍然可用。重建结果时沿用计算记录中的电荷和多重度。
 - 方法、筛选规则和资源可以随时修改：已经算完的结果保持原来的方法，之后的 `retry` 和新批次使用新的设置。每个计算在写输入文件时记下自己的方法，`methods.txt` 按这份记录写出每个结构用的方法；一步里用过不止一种方法时，会分别列出各方法对应的结构。两种方法的能量不会在没人确认的情况下放在一起排序：试跑（pilot）之后改了方法，`go` 会拒绝运行其余结构，直到用 `retry` 以新方法重算试跑过的结构（方法与这一步当前方法不同的已收敛结构也可以 `retry`）；一步里参与排序的结构用了不止一种方法时，`status` 会列出来，`advance = "auto"` 也会在这里停下。
 - 改过的 `keep` 在下一次 `go` 时生效：`go` 重新筛选并说明结果。适用于最新一步（只要下一步还没开始）和 `[final] keep`。改过的 `[final] energy` 或 `[thermo]` 也一样：最终系综会重新求和、重新筛选。有待生效的改动时，`status` 会提示。结构已经交给下一步的步骤，保持原来的筛选。写进文件之前，可以先在 `results/report.html` 的 **Try another selection** 里试：它用同一套代码筛选，并给出要写的那一行。
 - `pilot` 只在这一步的第一个批次之前起作用。
@@ -250,8 +250,8 @@ gaussian = "PBE0-D3BJ/6-31G(d,p)"
 
 - `summary.csv` 的列，依次为：`rank`、`id`、`dG_kcal`（最终能量不是自由能时为 `dE_kcal`）、`population_pct`、`G_hartree`（或 `E_hartree`），然后按路线顺序为每一步加 `步骤名_E_hartree`，有频率的步骤再加 `步骤名_G_hartree`，最后是 `imaginary`、`frame`（从 1 数）和 `vmd_frame`（从 0 数）。
 - XYZ 注释行中 `key=value` 形式的键。`results/` 里每个注释行和 `structures/*.xyz` 的标题行都以任务的电荷和多重度开头，键在其后：
-  - `ensemble.xyz`：`id=`、`G=` 或 `E=`、`dG_kcal=` 或 `dE_kcal=`、`population=`、`rank=`，有 `G=` 时还有计算布居所用的温度 `T=`（K）；
-  - `steps/`：`id=`、`step=`，以及该步的 `E=`、`dE_kcal=`、`G=` 和它的 `T=`；
+  - `ensemble.xyz`：`id=`、`G=` 或 `E=`、`dG_kcal=` 或 `dE_kcal=`、`population=`、`rank=`，有 `G=` 时还写出温度 `T=`（K）、标准态 `standard_state=` 及其参考压力 `standard_pressure_atm=` 或浓度 `standard_concentration_m=`；
+  - `steps/`：`id=`、`step=`，以及该步的 `E=`、`dE_kcal=`、经核实的 `G=` 及其温度和标准态；
   - `held/held.xyz`：`id=`、`step=`、`state=`、`geometry=`（`last`，该步没有留下几何时为 `step-input`）、`reason=`；
   - `held/*_trj.xyz`：`id=`、`step=`、`geometry=N/总数`。
 

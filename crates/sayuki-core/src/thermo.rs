@@ -931,7 +931,7 @@ pub fn parse_thermo_log(engine: ThermoEngine, text: &str) -> Result<ThermoLogDat
 /// frequencies come from the last `VIBRATIONAL FREQUENCIES` block, the symmetry
 /// number from the thermochemistry after it, and the energy is the last `FINAL
 /// SINGLE POINT ENERGY` before it, the SCF the frequencies were computed on, or
-/// the log's last when none comes before it.
+/// the energy after the table in that calculation when none precedes it.
 pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
     let energy_re = Regex::new(&format!(
         r"FINAL\s+SINGLE\s+POINT\s+ENERGY\s+({})",
@@ -945,7 +945,31 @@ pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
             .last()
     };
     let analysis = text.rfind(ORCA_FREQUENCY_HEADER).unwrap_or(0);
-    let electronic_energy_hartree = last_energy(&text[..analysis]).or_else(|| last_energy(text));
+    // An appended run may print its single-point energy after its frequency
+    // table. Bound both searches by the termination lines of this calculation.
+    let boundary = |line: &str| {
+        line.contains("ORCA TERMINATED NORMALLY")
+            || line.contains("ORCA finished by error termination")
+            || line
+                .trim_start_matches(|c: char| c.is_whitespace() || c == '*')
+                .starts_with("JOB NUMBER ")
+    };
+    let mut start = 0;
+    let mut end = text.len();
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        if boundary(line) {
+            if offset >= analysis {
+                end = offset;
+                break;
+            }
+            start = offset + line.len();
+        }
+        offset += line.len();
+    }
+    let before = &text[start.min(analysis)..analysis];
+    let after = &text[analysis..end];
+    let electronic_energy_hartree = last_energy(before).or_else(|| last_energy(after));
 
     let freq_re = Regex::new(&format!(
         r"^\s*\d+\s*:\s*({})\s*cm\*\*-1",
@@ -953,7 +977,7 @@ pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
     ))?;
     let mut frequencies_cm = Vec::new();
     let mut in_vibrational_block = false;
-    for line in text[analysis..].lines() {
+    for line in after.lines() {
         if line.contains(ORCA_FREQUENCY_HEADER) {
             in_vibrational_block = true;
             continue;
@@ -974,7 +998,7 @@ pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
     }
 
     if frequencies_cm.is_empty() {
-        for caps in freq_re.captures_iter(text) {
+        for caps in freq_re.captures_iter(after) {
             frequencies_cm.push(parse_float(caps.get(1).unwrap().as_str())?);
         }
     }
@@ -988,10 +1012,7 @@ pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
     Ok(ThermoLogData {
         electronic_energy_hartree,
         frequencies_cm,
-        rotational_symmetry_number: last_symmetry_number(
-            &text[analysis..],
-            r"Symmetry\s+Number:\s*(\d+)",
-        )?,
+        rotational_symmetry_number: last_symmetry_number(after, r"Symmetry\s+Number:\s*(\d+)")?,
         multiplicity: None,
         atom_masses: None,
     })
@@ -3110,5 +3131,17 @@ NORMAL MODES
             .unwrap_err()
             .to_string();
         assert!(error.contains("masses for 1 atoms"), "{error}");
+    }
+
+    #[test]
+    fn appended_orca_job_can_print_its_energy_after_the_modes() {
+        let section = |freq, energy| {
+            format!("VIBRATIONAL FREQUENCIES\n  5: {freq} cm**-1\nNORMAL MODES\nFINAL SINGLE POINT ENERGY {energy}\n****ORCA TERMINATED NORMALLY****\n")
+        };
+        let last = section(2000, -1.1);
+        let expected = parse_orca_thermo_log(&last).unwrap();
+        let actual = parse_orca_thermo_log(&(section(1000, -1.0) + &last)).unwrap();
+        assert_eq!(actual.electronic_energy_hartree, Some(-1.1));
+        assert_eq!(actual.frequencies_cm, expected.frequencies_cm);
     }
 }

@@ -582,11 +582,19 @@ fn results_keep_their_layout_columns_and_keys() {
 
     assert_comment_keys(
         &results.join("ensemble.xyz"),
-        &["id", "G", "dG_kcal", "population", "rank", "T"],
+        &[
+            "id",
+            "G",
+            "dG_kcal",
+            "population",
+            "rank",
+            "T",
+            "standard_state",
+        ],
     );
     assert_comment_keys(
         &results.join("steps/2-dft.xyz"),
-        &["id", "step", "E", "G", "T"],
+        &["id", "step", "E", "G", "T", "standard_state"],
     );
     // Every comment starts with the job's charge and multiplicity, which XYZ
     // readers take from there, so a file of results/ keeps its electrons.

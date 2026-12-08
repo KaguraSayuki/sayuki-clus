@@ -35,13 +35,13 @@
 //! (`sayuki_web::job_report`).
 
 use super::executor::{final_sums, load_state, step_method, thermo_basis};
-use super::method::{gaussian_route, render, Fill, Method};
+use super::method::{gaussian_route, input_details, render, Fill, Method};
 use super::program::LOG_FILE;
 use super::report::{
     check_word, next_action, records, result_counts, settled, step_line, Activity,
 };
 use super::spec::{preset_name, Advance, KeepRules, Step};
-use super::state::{JobLock, JobState, StepRecord, STATE_DIR};
+use super::state::{JobLock, JobState, StepRecord, ThermoBasis, UnitRecord, STATE_DIR};
 use super::Job;
 use sayuki_core::evidence::{gaussian_geometries, Program, Task};
 use sayuki_core::topology::BondRules;
@@ -78,6 +78,7 @@ const XTB_TRAJECTORY: &str = "xtbopt.log";
 /// Rebuilds `results/` from the state. Returns the files it wrote, relative to the
 /// job directory, for a person to be told.
 pub fn write_results(job: &Job, state: &JobState) -> Result<Vec<String>> {
+    let job = &*job.for_recorded_molecule(state)?;
     let staging = job.dir.join(STATE_DIR).join(STAGING_DIR);
     if staging.exists() {
         fs::remove_dir_all(&staging)?;
@@ -342,6 +343,49 @@ fn optional(value: Option<f64>, decimals: usize) -> String {
         .unwrap_or_default()
 }
 
+fn standard_state_label(basis: &ThermoBasis) -> String {
+    match basis.concentration_molar {
+        Some(c) => format!("standard_state=molar standard_concentration_m={c}"),
+        None => "standard_state=gas standard_pressure_atm=1".to_string(),
+    }
+}
+
+// Older RCs recorded the basis on individual frequency results only. Rebuild
+// from the terms of the recorded expression, even after job.toml changed.
+fn ensemble_basis<'a>(
+    state: &'a JobState,
+    record: &'a super::state::FinalRecord,
+) -> Result<&'a ThermoBasis> {
+    if let Some(basis) = &record.thermo_basis {
+        return Ok(basis);
+    }
+    let unavailable = || {
+        SayukiError::new("the final free energy has no verifiable common standard state; restore the frequency logs and run `sayukiclus go` to recompute it")
+    };
+    let terms = super::spec::parse_energy_expression(&record.expression)?;
+    let mut common = None;
+    for term in terms
+        .iter()
+        .filter(|term| term.quantity.needs_frequencies())
+    {
+        let step = state.step(&term.step).ok_or_else(unavailable)?;
+        for entry in &record.entries {
+            let basis = step
+                .results
+                .get(&entry.id)
+                .and_then(|unit| unit.thermo.as_ref())
+                .and_then(|thermo| thermo.basis.as_ref())
+                .ok_or_else(unavailable)?;
+            if basis.temperature != record.temperature || common.is_some_and(|prior| prior != basis)
+            {
+                return Err(unavailable());
+            }
+            common = Some(basis);
+        }
+    }
+    common.ok_or_else(unavailable)
+}
+
 // The comment keys `id=`, `E=`/`G=`, `dE_kcal=`/`dG_kcal=`, `population=`, and
 // `rank=` are part of the 1.x contract: `isostat --energy-key G` reads this file
 // back, and scripts read the IDs. A free energy carries the temperature it and the
@@ -355,6 +399,14 @@ fn write_ensemble(
     key: &str,
     out: &mut Output<'_>,
 ) -> Result<()> {
+    let conditions = match state.final_result.as_ref().filter(|r| r.free_energy) {
+        Some(record) => format!(
+            " {} T={:.2}",
+            standard_state_label(ensemble_basis(state, record)?),
+            record.temperature
+        ),
+        None => String::new(),
+    };
     let frames = rows
         .iter()
         .enumerate()
@@ -367,13 +419,7 @@ fn write_ensemble(
                 row.population.unwrap_or(f64::NAN),
                 rank + 1
             );
-            if let Some(record) = state
-                .final_result
-                .as_ref()
-                .filter(|record| record.free_energy)
-            {
-                comment.push_str(&format!(" T={:.2}", record.temperature));
-            }
+            comment.push_str(&conditions);
             frame(
                 job,
                 state.latest_atoms(&row.id).unwrap_or_default().to_vec(),
@@ -477,8 +523,17 @@ fn write_steps(job: &Job, state: &JobState, out: &mut Output<'_>) -> Result<()> 
                         ));
                     }
                 }
-                if let Some(thermo) = &unit.thermo {
-                    comment.push_str(&format!(" G={:.10} T={:.2}", thermo.g, thermo.temperature));
+                if let Some((thermo, basis)) = unit
+                    .thermo
+                    .as_ref()
+                    .and_then(|thermo| Some((thermo, thermo.basis.as_ref()?)))
+                {
+                    comment.push_str(&format!(
+                        " G={:.10} {} T={:.2}",
+                        thermo.g,
+                        standard_state_label(basis),
+                        thermo.temperature
+                    ));
                 }
                 Some(frame(
                     job,
@@ -672,10 +727,16 @@ fn methods_text(job: &Job, state: &JobState) -> String {
             record.expression.as_str()
         });
     let thermo = state
-        .steps
-        .iter()
-        .flat_map(|step| step.results.values())
-        .find_map(|unit| unit.thermo.as_ref()?.basis.clone())
+        .final_result
+        .as_ref()
+        .and_then(|r| r.thermo_basis.clone())
+        .or_else(|| {
+            state
+                .steps
+                .iter()
+                .flat_map(|step| step.results.values())
+                .find_map(|unit| unit.thermo.as_ref()?.basis.clone())
+        })
         .unwrap_or_else(|| thermo_basis(job));
     lines.push(String::new());
     lines.push(format!(
@@ -1115,7 +1176,7 @@ fn task_words(task: Task) -> &'static str {
 // structure its attempt. A step that has not run yet shows job.toml's method.
 fn step_methods(job: &Job, state: &JobState, index: usize, step: &Step) -> String {
     let current = || match step_method(job, step) {
-        Ok(method) => method_words(job, step, &method),
+        Ok(method) => method_description(job, step, &method),
         Err(error) => format!("method not readable: {error}"),
     };
     let Some(record) = state
@@ -1127,10 +1188,7 @@ fn step_methods(job: &Job, state: &JobState, index: usize, step: &Step) -> Strin
     };
     let mut methods: Vec<(String, Vec<String>)> = Vec::new();
     for (id, unit) in &record.units {
-        let words = unit
-            .method
-            .clone()
-            .or_else(|| retained_method(&job.dir.join(&unit.workdir), step.program))
+        let words = recorded_words(job, step.program, unit)
             .unwrap_or_else(|| format!("{} (as job.toml says now; not recorded)", current()));
         let label = if unit.attempts > 1 {
             format!("{id} (attempt {})", unit.attempts)
@@ -1152,6 +1210,44 @@ fn step_methods(job: &Job, state: &JobState, index: usize, step: &Step) -> Strin
         .join("; ")
 }
 
+pub(super) fn retained_details(workdir: &Path, program: Program) -> Option<String> {
+    let name = match program {
+        Program::Gaussian => "input.gjf",
+        Program::Orca => "input.inp",
+        _ => return None,
+    };
+    fs::read_to_string(workdir.join(name))
+        .ok()
+        .map(|input| input_details(program, &input))
+}
+
+fn with_details(words: String, details: &str) -> String {
+    if details.is_empty() {
+        words
+    } else {
+        format!("{words} [{}]", details.replace('\n', " | "))
+    }
+}
+
+pub(super) fn recorded_words(job: &Job, program: Program, unit: &UnitRecord) -> Option<String> {
+    let workdir = job.dir.join(&unit.workdir);
+    let words = unit
+        .method
+        .clone()
+        .or_else(|| retained_method(&workdir, program))?;
+    if !matches!(program, Program::Gaussian | Program::Orca) {
+        return Some(words);
+    }
+    let details = unit
+        .input_details
+        .clone()
+        .or_else(|| retained_details(&workdir, program));
+    Some(with_details(
+        words,
+        details.as_deref().unwrap_or("original input unavailable"),
+    ))
+}
+
 // The method of a calculation from before methods were recorded (1.0.0-beta.1),
 // read from the input it kept: a Gaussian route or ORCA's `!` lines. xTB and CREST
 // keep theirs only in a command line full of job settings, so they have none here.
@@ -1171,15 +1267,24 @@ fn retained_method(workdir: &Path, program: Program) -> Option<String> {
 }
 
 /// The method as the program was given it: the route of a Gaussian input, the `!`
-/// lines of an ORCA input, or the level of xTB and CREST. A template is filled as
-/// a calculation fills it, so the solvent keywords appear as they ran; only those
-/// lines are kept, which do not depend on the structure, cores, or memory. The
-/// executor records it beside each calculation it prepares.
-pub(super) fn method_words(job: &Job, step: &Step, method: &Method) -> String {
+/// lines of an ORCA input, or the level of xTB and CREST, together with any
+/// additional method blocks. The pilot compares this description against the
+/// headline saved at preparation and the settings collected from the input.
+pub(super) fn method_description(job: &Job, step: &Step, method: &Method) -> String {
+    let (words, details) = method_parts(job, step, method);
+    with_details(words, &details)
+}
+
+pub(super) fn method_parts(job: &Job, step: &Step, method: &Method) -> (String, String) {
     let (text, origin) = match method.clone() {
-        Method::Level(level) if step.options.is_empty() => return format!("level {level}"),
+        Method::Level(level) if step.options.is_empty() => {
+            return (format!("level {level}"), String::new())
+        }
         Method::Level(level) => {
-            return format!("level {level}, options {}", step.options.join(" "))
+            return (
+                format!("level {level}, options {}", step.options.join(" ")),
+                String::new(),
+            )
         }
         Method::Template { text, origin } => (text, origin),
     };
@@ -1217,11 +1322,12 @@ pub(super) fn method_words(job: &Job, step: &Step, method: &Method) -> String {
     } else {
         Some(format!("from {origin}"))
     };
-    match (keywords.is_empty(), source) {
+    let description = match (keywords.is_empty(), source) {
         (true, _) => format!("method {origin}"),
         (false, Some(source)) => format!("{keywords} ({source})"),
         (false, None) => keywords,
-    }
+    };
+    (description, input_details(step.program, &filled))
 }
 
 fn keep_words(rules: &KeepRules) -> String {

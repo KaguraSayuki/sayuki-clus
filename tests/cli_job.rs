@@ -305,6 +305,10 @@ fn standard_route_holds_saddle_points_and_unconverged_structures() {
         kept.contains("id=c001 step=dft E=-158.1234560000 dE_kcal=0.000 G=-158.01"),
         "{kept}"
     );
+    assert!(
+        kept.contains("standard_state=molar standard_concentration_m=1"),
+        "{kept}"
+    );
     assert!(kept.contains("id=c004 step=dft"), "{kept}");
     assert!(!kept.contains("c002") && !kept.contains("c003"), "{kept}");
     assert!(job.join("results/steps/1-sample.xyz").exists());
@@ -340,7 +344,7 @@ fn standard_route_holds_saddle_points_and_unconverged_structures() {
     for line in [
         "Structure: butane.xyz, 14 atoms, charge 0, multiplicity 1",
         "2. dft: Gaussian, optimization and frequencies, #P PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine Opt Freq SCRF=(IEFPCM,Solvent=Water) (built-in). Keep \"standard\": energy window 3 kcal/mol, duplicates removed at RMSD 0.2 Å.",
-        "3. sp: ORCA, single point, ! wB97M-V def2-TZVPP TightSCF (built-in).",
+        "3. sp: ORCA, single point, ! wB97M-V def2-TZVPP TightSCF (built-in) [%cpcm | smd true | SMDsolvent \"water\" | end].",
         "Final energy: G = sp.E + dft.Gcorr, kept with \"final\"",
         "2. dft (gaussian optfreq): 2 converged, 1 unconverged, 1 suspicious; kept 2",
     ] {
@@ -2749,7 +2753,10 @@ fn a_finished_job_follows_changes_to_thermo_and_the_final_energy() {
     );
     let ensemble = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
     assert!(ensemble.contains("\n0 1 id=c001 G="), "{ensemble}");
-    assert!(ensemble.contains(" T=298.15\n"), "{ensemble}");
+    assert!(
+        ensemble.contains(" standard_state=gas standard_pressure_atm=1 T=298.15\n"),
+        "{ensemble}"
+    );
     let steps = fs::read_to_string(job.join("results/steps/2-dft.xyz")).unwrap();
     assert!(steps.contains(" T=298.15\n"), "{steps}");
     let structure = fs::read_to_string(job.join("results/structures/01_c001_dG0.00.xyz")).unwrap();
@@ -2888,4 +2895,172 @@ fn a_method_changed_after_a_pilot_runs_the_pilot_again_first() {
     assert!(rest.contains("for step sp (2 structures)"), "{rest}");
     let input = fs::read_to_string(job.join(".sayuki/dft/c004/input.gjf")).unwrap();
     assert!(input.contains("B3LYP/6-31G(d)"), "{input}");
+}
+
+#[test]
+fn a_new_job_from_an_isostat_cluster_keeps_the_electronic_state() {
+    let dir = temp_dir("cluster-charge-spin");
+    let home = dir.join("home");
+    write_site(&home, &[]);
+    fs::write(dir.join("ion.xyz"), "2\n1 2 E=-1\nH 0 0 0\nH 0 0 0.9\n").unwrap();
+    stdout(&sayukiclus(
+        &dir,
+        &home,
+        &["isostat", "-i", "ion.xyz", "-o", "cluster.xyz"],
+    ));
+    stdout(&sayukiclus(&dir, &home, &["new", "--quick", "cluster.xyz"]));
+    let toml = fs::read_to_string(dir.join("cluster/job.toml")).unwrap();
+    assert!(toml.contains("# charge is read from cluster.xyz"), "{toml}");
+    assert!(
+        toml.contains("# multiplicity is read from cluster.xyz"),
+        "{toml}"
+    );
+    let frames = sayuki_engine::xyz::read_xyz(dir.join("cluster.xyz"), None).unwrap();
+    assert_eq!(
+        (frames[0].charge, frames[0].multiplicity),
+        (Some(1), Some(2))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pilot_uses_the_orca_basis_block_and_final_populations_use_the_current_temperature() {
+    let dir = temp_dir("pilot-basis");
+    let home = dir.join("home");
+    write_site(&home, &[("orca", &fake_orca(&dir))]);
+    fs::write(
+        dir.join("frames.xyz"),
+        xyz(&butane(), "first") + &xyz(&butane(), "second"),
+    )
+    .unwrap();
+    let toml = "schema=1\n[molecule]\nstructure='frames.xyz'\ncharge=0\nmultiplicity=1\n[route]\npreset='custom'\n[[step]]\nname='sp'\nprogram='orca'\nkind='sp'\nmethod='basis.inp'\npilot=1\nkeep='all'\n[final]\nenergy='sp.E'\nkeep='all'\n";
+    fs::write(dir.join("job.toml"), toml).unwrap();
+    let template = "! PBE\n%basis\n Basis \"def2-SVP\"\nend\n* xyz {charge} {multiplicity}\n{coordinates}\n*\n";
+    fs::write(dir.join("basis.inp"), template).unwrap();
+    stdout(&sayukiclus(&dir, &home, &["go"]));
+    fs::write(dir.join("basis.inp"), template.replace("SVP", "TZVP")).unwrap();
+    let error = refused(&sayukiclus(&dir, &home, &["go"]));
+    assert!(error.contains("retry c001"), "{error}");
+    assert!(!dir.join(".sayuki/sp/c002").exists());
+    // A pilot created by rc.1 has only the short method name in state, but
+    // still has the real input from before the method was changed.
+    let mut old = state(&dir);
+    for map in ["units", "results"] {
+        old["steps"][0][map]["c001"]
+            .as_object_mut()
+            .unwrap()
+            .remove("input_details");
+    }
+    fs::write(
+        dir.join(".sayuki/state.json"),
+        serde_json::to_vec(&old).unwrap(),
+    )
+    .unwrap();
+    assert!(refused(&sayukiclus(&dir, &home, &["go"])).contains("retry c001"));
+    stdout(&sayukiclus(&dir, &home, &["retry", "c001"]));
+    stdout(&sayukiclus(&dir, &home, &["go"]));
+    let population = || {
+        state(&dir)["final_result"]["entries"][0]["population"]
+            .as_f64()
+            .unwrap()
+    };
+    let cold = population();
+    fs::write(
+        dir.join("job.toml"),
+        format!("{toml}\n[thermo]\ntemperature=600\n"),
+    )
+    .unwrap();
+    stdout(&sayukiclus(&dir, &home, &["go"]));
+    assert!(population() < cold);
+    assert_eq!(state(&dir)["final_result"]["temperature"], 600.0);
+    // Rebuilding is allowed after an edit; the exported electronic state is
+    // that of the calculations, even when the input file has no charge labels.
+    fs::write(
+        dir.join("job.toml"),
+        toml.replace("charge=0", "charge=1")
+            .replace("multiplicity=1", "multiplicity=2"),
+    )
+    .unwrap();
+    stdout(&sayukiclus(&dir, &home, &["results"]));
+    assert!(fs::read_to_string(dir.join("results/ensemble.xyz"))
+        .unwrap()
+        .contains("\n0 1 id=c001"));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_legacy_log_cannot_lend_g_to_a_new_temperature() {
+    let (home, job) = standard_job("legacy-thermo-basis", |toml| toml);
+    for _ in 0..3 {
+        stdout(&sayukiclus(&job, &home, &["go"]));
+    }
+    let mut old = state(&job);
+    for map in ["units", "results"] {
+        for unit in old["steps"][1][map].as_object_mut().unwrap().values_mut() {
+            if let Some(thermo) = unit["thermo"].as_object_mut() {
+                thermo.remove("basis");
+            }
+        }
+    }
+    fs::write(
+        job.join(".sayuki/state.json"),
+        serde_json::to_vec(&old).unwrap(),
+    )
+    .unwrap();
+    let log = job.join(".sayuki/dft/c004/run.log");
+    fs::rename(&log, log.with_extension("saved")).unwrap();
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        format!("{toml}\n[thermo]\ntemperature=600\n"),
+    )
+    .unwrap();
+    let ran = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(ran.contains("could not be computed again"), "{ran}");
+    let state = state(&job);
+    assert!(state["final_result"]["incomplete"]["c004"].is_string());
+    let output = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
+    assert!(
+        output.contains("T=600.00") && !output.contains("id=c004"),
+        "{output}"
+    );
+    fs::rename(log.with_extension("saved"), &log).unwrap();
+    stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(fs::read_to_string(job.join("results/ensemble.xyz"))
+        .unwrap()
+        .contains("id=c004"));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_accepted_partial_hessian_has_an_electronic_result_only() {
+    let dir = temp_dir("partial-hessian");
+    let home = dir.join("home");
+    let gaussian = dir.join("fake-frequencies");
+    write_program(&gaussian, "#!/bin/sh\ncat >/dev/null\necho ' SCF Done: E(RHF) = -76.0 A.U.'\necho ' Frequencies -- 1000 2500'\necho ' Normal termination of Gaussian 16'\n");
+    write_site(&home, &[("gaussian", &gaussian)]);
+    fs::write(
+        dir.join("water.xyz"),
+        "3\n0 1\nO 0 0 0\nH 0.958 0 0\nH -0.24 0.927 0\n",
+    )
+    .unwrap();
+    let toml = "schema=1\n[molecule]\nstructure='water.xyz'\n[route]\npreset='custom'\n[[step]]\nname='vib'\nprogram='gaussian'\nkind='freq'\n[final]\nenergy='vib.G'\n";
+    fs::write(dir.join("job.toml"), toml).unwrap();
+    stdout(&sayukiclus(&dir, &home, &["go"]));
+    assert_eq!(
+        state(&dir)["steps"][0]["results"]["input"]["state"],
+        "suspicious"
+    );
+    stdout(&sayukiclus(
+        &dir,
+        &home,
+        &["accept", "input", "--reason", "intentional partial Hessian"],
+    ));
+    assert!(state(&dir)["final_result"]["incomplete"]["input"].is_string());
+    fs::write(dir.join("job.toml"), toml.replace("vib.G", "vib.E")).unwrap();
+    stdout(&sayukiclus(&dir, &home, &["go"]));
+    assert_eq!(
+        state(&dir)["final_result"]["entries"][0]["energy_hartree"],
+        -76.0
+    );
 }
