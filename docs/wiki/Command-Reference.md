@@ -604,7 +604,7 @@ ENSEMBLE OPTIONS:
   -i, --input <PATH>          Input multi-frame XYZ with energy labels [default: isomers.xyz]
       --energy-key <KEY>      Comment key used for Boltzmann weights [default: G]
       --report <PATH>         Write ensemble report instead of printing it
-  -T, --temperature <K>       Boltzmann temperature [default: 298.15]
+  -T, --temperature <K>       Boltzmann temperature [default: T of free energies, else 298.15]
 
 SCALE OPTIONS:
       --freq-scale <VALUE>    Set ZPE, heat, entropy, and CV scales together
@@ -665,7 +665,7 @@ OPTIONS:
       --config <PATH>         Load [thermo] config before CLI overrides
   -i, --input <PATH>          Input multi-frame XYZ with energy labels [default: isomers.xyz]
       --energy-key <KEY>      Comment key used for Boltzmann weights [default: G]
-  -T, --temperature <K>       Boltzmann temperature in K [default: 298.15]
+  -T, --temperature <K>       Boltzmann temperature in K [default: T of free energies, else 298.15]
       --report <PATH>         Write ensemble report to a file instead of stdout
       --dry-run               Print planned ensemble analysis without reading input or writing report
   -q, --quiet                 Suppress stdout; useful with --report

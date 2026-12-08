@@ -31,7 +31,7 @@
 扭转种子命令 `gen torsion`（也可写作 `generate gentor`）适合构象
 差异主要来自扭转角的分子。它从一个受支持的坐标帧出发，围绕选择的中心键旋转
 生成候选构象。输入可以是 XYZ 文件、Gaussian/GaussView 输入文件（`.gjf`），或
-含内联 `* xyz charge multiplicity` 坐标块的 ORCA 输入文件（`.inp`）。
+含内联 `* xyz charge multiplicity` 坐标块的 ORCA 输入文件（`.inp`）。以 bohr 为单位的坐标（Gaussian 路由行里的 `Units=AU` 或 `Units=Bohr`，ORCA 的 `! Bohrs`）会换算成 Å；Gaussian 的冻结码（`H 0 x y z` 或 `H -1 x y z`）作为单独一列读取。所有打开这些文件的命令和页面都用同一套读取规则。
 
 核心思想是可控扭转角网格，而不是完整构象搜索。用户看到的扭转角使用一基原子
 编号，因为用户读写 XYZ 时也是这样；实现内部会在入口转换成零基索引，并在生成
@@ -168,7 +168,7 @@ sayukiclus doctor --no-plan --rdkit --rdkit-python /path/to/python --probe-execu
 3. 用固定片段选项（`--fixed-fragment` 或 `--fixed-fragments`）固定主体、表面
    或骨架。
 4. 从原点、显式放置中心（`--placement-center`）或固定主体的合并质心选择放置中心。
-5. 用确定性随机刚体旋转和平移，把非固定片段放入盒子或球壳。
+5. 用确定性随机刚体旋转和平移，把非固定片段放入盒子或球壳。旋转在所有取向上均匀分布（随机单位四元数），不会因为片段画在哪个轴上而偏向某些取向。
 6. 用 `--min-distance` 拒绝全局片段间碰撞。
 7. 应用可选主客体规则：最近原子距离窗口、质心壳层、显式区域中心、轴向过滤和
    平面侧过滤。
@@ -289,6 +289,8 @@ report = "outputs/genmer-pocket-report.txt"
 `traj.xyz` 一样从 1 开始；非空部分输出或零接受帧的诊断失败也会写出同样表头。
 同一个接受尝试编号也会写入每帧 XYZ 注释（`genmer_attempt=<N>`），因此即使只
 从 `traj.xyz` 里复制出单个结构，也能保留生成它的尝试来源。
+
+每个片段都写明电荷时，每帧会写出组装体的电荷（各片段之和）；自旋只有一种耦合方式时，还会写出多重度：单重态加上至多一个开壳层副本时，取该副本的多重度。两者都已知时，注释以 `电荷 多重度` 开头；有两个开壳层副本时总自旋需要人来选，注释只写 `charge=`。`new` 两种写法都能读。
 如果需要完整的逐尝试拒绝轨迹，可加入拒绝审计文件
 （`rejection_audit = "outputs/genmer-rejections.tsv"`），或在命令行使用拒绝审计
 选项（`--rejection-audit outputs/genmer-rejections.tsv`）。该表包含尝试编号、
@@ -389,6 +391,12 @@ RMSD 是置换不变的：除最佳叠合外，还会在化学等价原子之间
 它合并。`RMSDmin` 只在小于两倍 RMSD 阈值时给出：超过这个范围，两个结构显然不同，
 而要求出准确值几乎得对每一对都做一次旋转搜索。选阈值更适合用阈值扫描。
 
+`cluster.xyz` 和提取出的成员的 comment 会保留每一帧来自哪个计算：输入里的 `source_frame` 和 `run_frame` 原样传下去，所以 `thermo` 仍能找到这一帧自己的频率日志；`input_frame` 是它在 `isostat` 读入的文件里的位置。没有 `source_frame` 的帧以这个位置作为 `source_frame`。自由能会保留它的 `T` 和标准态，所以文件再交给 `isostat` 时，仍按计算这些能量时的温度加权。
+
+标准态不同的自由能（按 `thermo` 的写法，`standard_state=gas` 加某个 `standard_pressure_atm`，或 `molar` 加某个 `standard_concentration_m`）会被 `isostat` 和 `thermo ensemble` 拒绝：298.15 K 下 1 atm 和 1 M 相差 1.89 kcal/mol，这不是构象之间的差别。
+
+同一个 `isostat` 输入里的帧必须是同一个分子式（原子顺序可以不同）：布居只能在同一个分子的构象之间比较，不能说明另一种分子有多少。每种分子请放在单独的文件里。
+
 运行时间随帧数乘以一个能量阈值以内的帧数增长。98 个原子的烷烃，一万个构象分布在
 6 kcal/mol 以内，两种模式在单核上都约 8 秒；`fast` 模式加上 RMSD 和转动常数阈值
 约 14 秒。由许多相同碎片组成的团簇（例如 (H2O)33）最慢，因为每一类等价原子要整体
@@ -398,7 +406,7 @@ RMSD 是置换不变的：除最佳叠合外，还会在化学等价原子之间
 能量默认按 Hartree 读取。注释写明单位时以注释为准，例如 `E = -734.2 kcal/mol`
 或 `E=-31.8 eV`。没有写单位的文件用 `--energy-unit`（`[isostat].energy_unit`）
 指定。扩展 XYZ（注释含 `Properties=`）必须指定：ASE 写的是 eV，但文件本身不说
-明，当成 Hartree 读会把能量差放大约 27 倍，能量窗口会直接删掉这些结构。
+明，当成 Hartree 读会把能量差放大约 27 倍，能量窗口会直接删掉这些结构。扩展 XYZ 的原子按 `Properties=` 声明的列读取，所以写在 `pos` 前面的 `forces` 仍是力；写回的文件把元素和 `pos` 放在最前，并在 `Properties=` 里如实写明。
 
 可识别的注释包括 `KEY=value`、`Energy = value a.u.`、xTB 的 `energy: value`、
 CREST 的纯数字、CREST rotamer 文件的 `能量 权重 !来源`，以及 ORCA 的
@@ -546,5 +554,17 @@ isostat --energy-key G
 sayukiclus thermo gaussian -i conformers.xyz --log-pattern "freq/conf{index}.log" \
   -o conformers.G.xyz --thermo-model qrrho --standard-state molar
 ```
+
+每个日志只读最后一次频率分析：能量、频率和对称数都取自 Gaussian 最后一个带频率表的作业步，或者 ORCA 最后一个 `VIBRATIONAL FREQUENCIES` 块和它之前的能量，所以含有多次分析的日志不会被混在一起。频率表里的振动模式少于分子应有的数目（3N-6，双原子分子为 1）时会被拒绝：部分 Hessian 或者被截断的日志会让缺少的模式的零点能从 `G` 里漏掉。
+
+熵里包含自旋多重度 M 的电子熵 R ln M，所以其他条件相同时，三重态的 `G` 比单重态低 RT ln 3；`U` 和 `H` 不变。M 取 XYZ 注释写的多重度（`0 3`），没有时取 Gaussian 日志里的，再没有时为 1，并写成 `spin_multiplicity=`。注释和日志不一致时会被拒绝。
+
+Gaussian 日志会写出频率计算所用的每个原子的质量（`Atom 1 has atomic number 1 and mass 2.01410`），默认是丰度最高的同位素，除非任务另选了同位素；平动和转动项使用同样的质量。ORCA 日志和没有这些行的日志使用标准原子量。
+
+`thermo combine` 和 `thermo ensemble` 按注释里写在能量旁边的单位读取每个能量，例如 `E=-27.2 eV` 或 `G=0.41 kcal/mol`，没写单位时按 Hartree。只有电子能（`E` 或 `Energy`）会回退到帧里没有标签的数字；自由能绝不会被当成电子能。
+
+`thermo ensemble` 对自由能使用它们计算时的温度，即注释里的 `T=`，与 `isostat` 相同。不同温度下的自由能会被拒绝，与它们不同的 `-T` 也会被拒绝，因为 Boltzmann 因子无法把一个温度下的 G 换算到另一个温度。
+
+`thermo combine` 只把校正加到同一个分子上：按顺序或 `--align-by` 配对的每一对帧必须分子式相同；两边都写了电荷和多重度时，它们也必须相同。原子顺序和坐标可以不同。
 
 这不是完整 Shermo 对齐，而是支持范围内 ORCA/Gaussian 路线的实用写回路径。

@@ -39,7 +39,10 @@ molecules whose conformer diversity is mostly
 torsional. It starts from one supported coordinate frame and builds candidate
 conformers by rotating around selected central bonds. The input can be XYZ, a
 Gaussian/GaussView `.gjf`, or an ORCA `.inp` file with inline `* xyz charge
-multiplicity` coordinates.
+multiplicity` coordinates. Coordinates in bohr (`Units=AU` or `Units=Bohr` in a
+Gaussian route, `! Bohrs` in ORCA) are converted to Ångström, and a Gaussian
+freeze code (`H 0 x y z` or `H -1 x y z`) is read as its own column. The same
+reading serves every command and page that opens these files.
 
 The central idea is a controlled torsion grid rather than a full conformer
 search. User-facing torsions use 1-based atom labels because users read and
@@ -210,7 +213,9 @@ The algorithm is:
 4. Choose a placement center from the origin, explicit `--placement-center`, or
    the combined centroid of fixed hosts.
 5. Place non-fixed fragments inside a box or shell using deterministic random
-   rigid-body rotations and translations.
+   rigid-body rotations and translations. Rotations are uniform over all
+   orientations (a random unit quaternion), so no orientation is favoured by the
+   axis the fragment was drawn along.
 6. Reject global inter-fragment collisions using `--min-distance`.
 7. Apply optional host/guest rules: nearest atom distance windows, centroid
    shells, explicit region centers, axis filters, and plane-side filters.
@@ -347,6 +352,13 @@ is also written for non-empty partial outputs or diagnostic failures with zero
 accepted frames. The same accepted-attempt number is also written into each
 generated XYZ comment as `genmer_attempt=<N>`, so a single frame copied out of
 `traj.xyz` still carries the attempt provenance that produced it.
+
+Each frame states the assembly's charge, the sum of the fragments', when every
+fragment states its own, and its multiplicity when the spins can couple only one
+way: singlets with at most one open-shell copy keep that copy's multiplicity.
+Both known, the comment starts with `charge multiplicity`; with two open-shell
+copies, whose total spin is a person's choice, it gives `charge=` alone. `new`
+reads either form.
 Add `rejection_audit = "outputs/genmer-rejections.tsv"` or
 `--rejection-audit outputs/genmer-rejections.tsv` when you need the complete
 attempt-level rejection trail. The TSV has `attempt`, `category`, `reason`, and
@@ -483,6 +495,24 @@ RMSD threshold; above that, the two structures are clearly different, and
 finding the exact value would need a rotation search for nearly every pair. The
 threshold sweep is the better tool for choosing a threshold.
 
+The comments of `cluster.xyz` and of extracted members keep the calculation each
+frame came from: an input's `source_frame` and `run_frame` pass through
+unchanged, so `thermo` still finds the frame's own frequency log, and
+`input_frame` gives its position in the file `isostat` read. A frame without
+`source_frame` gets that position as its `source_frame`. A free energy keeps
+its `T` and standard state, so the file read back into `isostat` is weighed at
+the temperature the energies were computed at.
+
+Free energies that state different standard states, as `thermo` writes them
+(`standard_state=gas` at some `standard_pressure_atm`, or `molar` at some
+`standard_concentration_m`), are refused by `isostat` and `thermo ensemble`: 1 atm
+and 1 M differ by 1.89 kcal/mol at 298.15 K, which is not a difference between
+conformers.
+
+The frames of one `isostat` input must have one formula, whatever their atom
+order: a population ranks the conformers of one molecule, and says nothing about
+how much of another molecule there is. Give each molecule its own file.
+
 Run time grows with the number of frames times the frames within one energy
 threshold. Ten thousand conformers of a 98-atom alkane, spread over 6 kcal/mol,
 take about 8 seconds in either mode on one core, and about 14 seconds in `fast`
@@ -497,7 +527,9 @@ precedence, as in `E = -734.2 kcal/mol` or `E=-31.8 eV`. Files that state none t
 `--energy-unit` (`[isostat].energy_unit`). Extended XYZ, whose comment contains
 `Properties=`, must set it: ASE writes eV without saying so, and reading that as
 Hartree inflates energy gaps about 27 times, so an energy window deletes the
-structures.
+structures. Its atoms are read from the columns `Properties=` declares, so
+`forces` written before `pos` stay forces; a file written back lists species and
+`pos` first and says so in its `Properties=`.
 
 Recognised comments include `KEY=value`, `Energy = value a.u.`, xTB's
 `energy: value`, CREST's bare number, CREST's rotamer line `value weight !origin`,
@@ -674,6 +706,40 @@ pattern that names each frame's frequency log, counted from 1:
 sayukiclus thermo gaussian -i conformers.xyz --log-pattern "freq/conf{index}.log" \
   -o conformers.G.xyz --thermo-model qrrho --standard-state molar
 ```
+
+Each log is read for its last frequency analysis. The energy, the
+frequencies, and the symmetry number all come from the last Gaussian job step
+with a frequency table, or from ORCA's last `VIBRATIONAL FREQUENCIES` block and
+the energy before it, so a log that holds several analyses is never mixed. A
+table with fewer vibrational modes than the molecule has (3N-6, or one for a
+diatomic) is refused: a partial Hessian or a log cut short would leave the
+zero-point energy of the missing modes out of `G`.
+
+The entropy includes the electronic term R ln M of the spin multiplicity M, so a
+triplet's `G` lies RT ln 3 below a singlet's with everything else equal; `U` and
+`H` do not change. M is the multiplicity the XYZ comment states (`0 3`), else the
+one in a Gaussian log, else 1, and is written as `spin_multiplicity=`. A comment
+and a log that disagree are refused.
+
+A Gaussian log states the mass of each atom its frequencies used (`Atom 1 has
+atomic number 1 and mass 2.01410`), the most abundant isotope unless the job
+chose another; the translational and rotational terms use the same masses. ORCA
+logs and logs without them use standard atomic weights.
+
+`thermo combine` and `thermo ensemble` read each energy in the unit written
+beside it in the comment, such as `E=-27.2 eV` or `G=0.41 kcal/mol`, and in
+Hartree when none is written. Only an electronic energy (`E` or `Energy`) falls
+back to the frame's unlabelled number; a free energy is never taken for one.
+
+`thermo ensemble` on free energies uses the temperature they were computed at,
+their `T=`, as `isostat` does. Free energies of different temperatures are
+refused, and so is a `-T` that differs from theirs, because a Boltzmann factor
+cannot move G from one temperature to another.
+
+`thermo combine` adds a correction only to the same molecule: each pair, by
+order or by `--align-by`, must have the same formula, and the same charge and
+multiplicity where both frames state them. Atom order and coordinates may
+differ.
 
 This is not full Shermo parity. It is a practical write-back path for the
 supported ORCA/Gaussian route.

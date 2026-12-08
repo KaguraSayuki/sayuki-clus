@@ -90,7 +90,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
 ### `[molecule]`
 
 - `structure`: the structure file, relative to the job directory. A file with several structures starts at the first calculation step, with nothing to sample.
-- `charge`, `multiplicity`: read from a `.gjf` or `.inp` when left out.
+- `charge`, `multiplicity`: read from a `.gjf` or `.inp`, or from XYZ comments that start with them (as the files of `results/` do) or give `charge=` and `multiplicity=` (as `gen assemble` may), when left out. A job computes every structure with one charge and multiplicity, so a file whose frames state different ones is refused.
 - `solvent`: one name for every program, in any case. The names are:
   - water (h2o);
   - dichloromethane (dcm, ch2cl2);
@@ -131,7 +131,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
   - Keywords, such as `"B3LYP/6-31G(d)"` or `"r2SCAN-3c"`. SayukiClus adds the job keywords for the step's kind (Opt, Freq) and the solvent.
   - `"from-input"`: the uploaded `.gjf`'s route, or the `.inp`'s `!` lines and blocks, as written. `check` compares their job keywords with the step's kind.
   - `"site:NAME"`: a method from the site's `[methods]`.
-  - A path ending in `.gjf`, `.com`, or `.inp`: a template file with the placeholders `{charge}`, `{multiplicity}`, `{coordinates}`, `{nproc}`, `{mem}`, `{maxcore}`, `{solvent}`, and `{title}`.
+  - A path ending in `.gjf`, `.com`, or `.inp`: a template file with the placeholders `{charge}`, `{multiplicity}`, `{coordinates}`, `{nproc}`, `{mem}`, `{maxcore}`, `{solvent}`, and `{title}`. A template that writes another charge or multiplicity than the job's in their place is refused by `check` and `go`.
 
   CREST takes `gfn2`, `gfn1`, `gfnff`, or `gfn2//gfnff`. xTB takes `gfn2`, `gfn1`, `gfn0`, or `gfnff`. `check` warns when a template sets its own solvent, or none, and that differs from `[molecule] solvent`.
 - `keep`: the selection after the step. Write a preset name, or a table `{ preset = "...", field = value }`.
@@ -153,7 +153,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
 
 ### `[final]`
 
-- `energy`: `step.quantity` terms joined by `+` or `-`. A quantity is `E`, `G`, `H`, `Gcorr`, `Hcorr`, or `ZPE`. The ranking is by `G` when the sum is a free energy, else by `E`.
+- `energy`: `step.quantity` terms joined by `+` or `-`. A quantity is `E`, `G`, `H`, `Gcorr`, `Hcorr`, or `ZPE`. The ranking is by `G` when the sum is a free energy, else by `E`. A sum is a free energy while some step's `Gcorr` remains after the signs, counting `G` as `E + Gcorr`: `dft.G - dft.Gcorr` is dft's electronic energy.
 - `keep`: the selection of the final ensemble. The default is `final`.
 
 ### `[checks]`
@@ -170,6 +170,8 @@ These are the suspicious checks that run after the convergence gate. A structure
 | `spin`, `spin_tolerance` | true, 0.1 | How far an open shell's `<S**2>` may differ from its ideal value. |
 | `stability` | true | Wavefunction stability, when the program printed a stability analysis. |
 
+A frequency step whose table has fewer vibrational modes than the molecule (3N-6, or one for a diatomic) is held as `missing modes`, because a partial Hessian or a log cut short would leave their zero-point energy out of G. It has no setting: if the Hessian was partial on purpose, `accept` the structure with that reason. Each frequency step reads its log's last frequency analysis, so the energy and the frequencies belong to the same calculation.
+
 A bond change says when both distances lie within 0.15 Å of the cutoff (`both near the 2.70 A cutoff, so it may only have shifted`). The structure is still held: look at it, and `accept` it with a reason if the bond did not change.
 
 A failed calculation shows the program's own line for the cause and, for causes SayukiClus knows, what to change: a program or library the job could not find, ORCA without `mpirun` or with a mismatched Open MPI, a `GAUSS_SCRDIR` that does not exist, memory, a full disk, a route or `!` line the program cannot read, a charge and multiplicity that do not fit. A program killed with exit status 137, usually by the job's memory limit, is failed with that reason. These are failed, not unconverged, so `advance = "auto"` does not run them again.
@@ -184,6 +186,10 @@ A failed calculation shows the program's own line for the cause and, for causes 
 | `freq_scale` | 1.0 | Scale factor for the frequencies. |
 | `qrrho_cutoff` | 100 | In cm⁻¹. |
 
+The free energy includes the electronic entropy R ln M of the job's multiplicity M, which shifts every structure of an open-shell job by the same -RT ln M.
+
+The thermochemistry of each structure records the settings it was computed with. When `[thermo]` changes after a frequency step has run, the next `go` computes it again from the step's logs, so a sum never mixes two temperatures or models, and `status` says when this is waiting.
+
 ### `[resources]` and `[results]`
 
 - `[resources]` sets the resources of each calculation:
@@ -196,8 +202,8 @@ A failed calculation shows the program's own line for the cause and, for causes 
 ### Changing a job that has run
 
 - The molecule is fixed once the first step has started, because the results were computed with it. The molecule is the structure file, charge, multiplicity, and solvent. For another molecule or solvent, make a new job with `new`. When `job.toml` is edited by hand to change the charge, multiplicity, or solvent after that, `go`, `retry`, and the wrap-up refuse to run anything until it is changed back; `status`, `results`, `accept`, and `drop` still work.
-- The method, keep rules, and resources may change at any time. Results that exist keep the method they ran with, and `retry` and later batches use the new settings. Each calculation records its method when its inputs are written, and `methods.txt` reports the method of each structure from that record, naming the structures of each method when a step ran with more than one.
-- A changed `keep` applies at the next `go`, which selects again and says so: the latest step's, while no later step has started, and `[final] keep`. `status` says when one is waiting. A step whose structures went on to the next step keeps its selection. To try a rule before writing it, use **Try another selection** in `results/report.html`: it selects with the same code and gives the line to write.
+- The method, keep rules, and resources may change at any time. Results that exist keep the method they ran with, and `retry` and later batches use the new settings. Each calculation records its method when its inputs are written, and `methods.txt` reports the method of each structure from that record, naming the structures of each method when a step ran with more than one. Energies of two methods are not ranked together without a person: `go` refuses to run the rest of a pilot whose method changed until `retry` has run the pilot's structures with the new method (`retry` takes a converged structure whose method is not the step's), `status` lists a step that ranks more than one method, and `advance = "auto"` stops there.
+- A changed `keep` applies at the next `go`, which selects again and says so: the latest step's, while no later step has started, and `[final] keep`. A changed `[final] energy` or `[thermo]` applies the same way: the final ensemble is summed and selected again. `status` says when one is waiting. A step whose structures went on to the next step keeps its selection. To try a rule before writing it, use **Try another selection** in `results/report.html`: it selects with the same code and gives the line to write.
 - `pilot` applies only before its step's first batch.
 - `advance` may change at any time. It decides what happens after the next wrap-up.
 
@@ -279,9 +285,9 @@ Through every 1.x release, the names below keep their meaning. A name may be add
   | `report.html` | The offline report. What the page shows may change; its file name does not. |
 
 - The columns of `summary.csv`, in this order: `rank`, `id`, `dG_kcal` (`dE_kcal` when the final energy is not a free energy), `population_pct`, `G_hartree` (or `E_hartree`), then `STEP_E_hartree` for every step and `STEP_G_hartree` for every step with frequencies, in route order, then `imaginary`, `frame` (counted from 1), and `vmd_frame` (counted from 0).
-- The keys of XYZ comment lines, as `key=value` words:
-  - `ensemble.xyz`: `id=`, `G=` or `E=`, `dG_kcal=` or `dE_kcal=`, `population=`, and `rank=`;
-  - `steps/`: `id=`, `step=`, and the step's `E=`, `dE_kcal=`, and `G=`;
+- The keys of XYZ comment lines, as `key=value` words, after the job's charge and multiplicity, which start every comment line of `results/` and every title line of `structures/*.xyz`:
+  - `ensemble.xyz`: `id=`, `G=` or `E=`, `dG_kcal=` or `dE_kcal=`, `population=`, `rank=`, and with `G=` the temperature `T=` in K that the populations were computed at;
+  - `steps/`: `id=`, `step=`, and the step's `E=`, `dE_kcal=`, and `G=` with its `T=`;
   - `held/held.xyz`: `id=`, `step=`, `state=`, `geometry=` (`last`, or `step-input` when the step left none), and `reason=`;
   - `held/*_trj.xyz`: `id=`, `step=`, and `geometry=N/TOTAL`.
 
