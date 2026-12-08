@@ -44,13 +44,13 @@ use super::keep::{relative_kcal, select, Candidate};
 use super::method::{resolve_method, Fill, Method};
 use super::program::{crest_conformers, prepare, result_geometry, Calculation, LOG_FILE};
 use super::report::{final_lines, next_action, short_summary, step_lines, Activity};
-use super::results::{write_results, ENSEMBLE_FILE, RESULTS_DIR, SUMMARY_FILE};
+use super::results::{method_words, write_results, ENSEMBLE_FILE, RESULTS_DIR, SUMMARY_FILE};
 use super::scheduler;
 use super::site::SchedulerKind;
 use super::spec::{Advance, Quantity, Step, ThermoModel};
 use super::state::{
-    Batch, FinalEntry, FinalRecord, JobLock, JobState, StepRecord, StructureRecord, ThermoRecord,
-    UnitRecord, INPUT_ID, STATE_DIR,
+    Batch, FinalEntry, FinalRecord, JobLock, JobState, MoleculeRecord, StepRecord, StructureRecord,
+    ThermoRecord, UnitRecord, INPUT_ID, STATE_DIR,
 };
 use super::Job;
 use sayuki_core::evidence::{Evidence, Program, StructureState, Task, Verdict};
@@ -67,6 +67,9 @@ use std::sync::Mutex;
 pub const EXIT_CODE_FILE: &str = "exit_code";
 pub const STARTED_FILE: &str = "started";
 pub const SCRIPT_FILE: &str = "run.sh";
+/// The method a calculation was prepared with, in the words of `methods.txt`, so
+/// the wrap-up records what ran even when job.toml has changed since.
+pub const METHOD_FILE: &str = "method.txt";
 
 /// What `go` did.
 #[derive(Debug)]
@@ -107,6 +110,7 @@ fn initial_state(job: &Job) -> JobState {
                 parent: None,
                 origin: "input".to_string(),
                 atoms: job.structures[0].atoms.clone(),
+                energy_hartree: job.structures[0].energy_hartree,
             },
         );
     } else {
@@ -119,6 +123,7 @@ fn initial_state(job: &Job) -> JobState {
                     parent: None,
                     origin: format!("input frame {}", index + 1),
                     atoms: frame.atoms.clone(),
+                    energy_hartree: frame.energy_hartree,
                 },
             );
         }
@@ -150,6 +155,54 @@ fn check_route_matches(job: &Job, state: &JobState) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn molecule_of(job: &Job) -> MoleculeRecord {
+    MoleculeRecord {
+        charge: job.charge,
+        multiplicity: job.multiplicity,
+        solvent: job.spec.solvent.map(|solvent| solvent.name.to_string()),
+    }
+}
+
+// The molecule is fixed once the first batch is recorded (edit.rs refuses the
+// menu's changes then). A hand-edited job.toml is caught here, before anything
+// writes an input or judges a log with the new settings: a resumed pilot or retry
+// would otherwise rank gas-phase and solvated energies, or two charges, together.
+// Restoring the old settings lets the job go on; anything else is a new job.
+// Reading commands (`status`, `results`, `accept`, `drop`) still work, so a person
+// can see what ran.
+fn check_molecule(job: &Job, state: &JobState) -> Result<()> {
+    let Some(recorded) = &state.molecule else {
+        return Ok(());
+    };
+    let now = molecule_of(job);
+    if *recorded == now {
+        return Ok(());
+    }
+    let mut changes = Vec::new();
+    if recorded.charge != now.charge {
+        changes.push(format!("charge {}, was {}", now.charge, recorded.charge));
+    }
+    if recorded.multiplicity != now.multiplicity {
+        changes.push(format!(
+            "multiplicity {}, was {}",
+            now.multiplicity, recorded.multiplicity
+        ));
+    }
+    if recorded.solvent != now.solvent {
+        let name =
+            |solvent: &Option<String>| solvent.clone().unwrap_or_else(|| "gas phase".to_string());
+        changes.push(format!(
+            "solvent {}, was {}",
+            name(&now.solvent),
+            name(&recorded.solvent)
+        ));
+    }
+    Err(SayukiError::new(format!(
+        "the molecule in job.toml changed after its calculations started ({}); results with the old settings cannot be ranked with new ones. Restore it to go on, or make a new job with `sayukiclus new`",
+        changes.join("; ")
+    )))
 }
 
 pub fn load_state(job: &Job) -> Result<JobState> {
@@ -319,6 +372,11 @@ pub fn settle(job: &Job) -> Result<Option<String>> {
     if scheduler::check_ended(&name, workdirs, &submission).is_err() {
         return Ok(None);
     }
+    if let Err(error) = check_molecule(job, &state) {
+        return Ok(Some(format!(
+            "Step {name} has ended but is not wrapped up: {error}."
+        )));
+    }
     wrap_up(job, index, &units, &batch, &mut state)?;
     let mut message = format!("Wrapped up step {name} here, because {why}.");
     if let Some(warning) = save_and_export(job, &state)? {
@@ -390,6 +448,10 @@ pub(super) fn launch_batch(
     retry: bool,
     from_input: bool,
 ) -> Result<()> {
+    check_molecule(job, state)?;
+    if state.molecule.is_none() {
+        state.molecule = Some(molecule_of(job));
+    }
     if retry {
         let step_dir = job.dir.join(STATE_DIR).join(&state.steps[index].name);
         for id in &ids {
@@ -581,6 +643,7 @@ fn execute(
     lines: &mut Vec<String>,
 ) -> Result<bool> {
     let step = &job.spec.steps[index];
+    check_molecule(job, state)?;
     let batch = state.steps[index]
         .running
         .clone()
@@ -613,11 +676,34 @@ fn execute(
                             .or_else(|| job.spec.walltime.clone())
                             .or_else(|| job.site.scheduler().walltime),
                     };
-                    let (submission, line) = scheduler::submit(job, &settings, &pending)?;
-                    lines.push(line);
-                    if let Some(running) = state.steps[index].running.as_mut() {
-                        running.submitted = Some(submission);
-                    }
+                    // The array is recorded the moment the scheduler has it, before
+                    // the wrap-up job is asked for, so no later failure can leave a
+                    // queued array that the next `go` would submit again.
+                    let submission = scheduler::submit_array(job, &settings, &pending)?;
+                    let array_job = submission.array_job.clone();
+                    let running = state.steps[index]
+                        .running
+                        .as_mut()
+                        .expect("the batch is running");
+                    running.submitted = Some(submission);
+                    state.save(&job.dir).map_err(|error| {
+                        SayukiError::new(format!(
+                            "submitted step {} as {} job {array_job}, but could not record it: {error}. Cancel job {array_job} before the next `sayukiclus go`, which would submit the step again",
+                            step.name,
+                            scheduler::label(kind)
+                        ))
+                    })?;
+                    let submission = state.steps[index]
+                        .running
+                        .as_mut()
+                        .and_then(|batch| batch.submitted.as_mut())
+                        .expect("recorded above");
+                    lines.push(scheduler::submit_wrapup(
+                        job,
+                        &settings,
+                        submission,
+                        pending.len(),
+                    ));
                     state.save(&job.dir)?;
                     return Ok(false);
                 }
@@ -650,6 +736,7 @@ pub(super) fn prepare_batch(
     index: usize,
 ) -> Result<Vec<(String, PathBuf)>> {
     let step = &job.spec.steps[index];
+    check_molecule(job, state)?;
     let batch = state.steps[index]
         .running
         .clone()
@@ -700,16 +787,14 @@ fn prepare_units(
     let memory_gb = step_memory(job, step);
     let command = job.site.command(step.program);
     let load = job.site.program(step.program).load.unwrap_or_default();
+    let words = method_words(job, step, method);
     let mut pending = Vec::new();
     for unit in units {
         if unit.workdir.join(EXIT_CODE_FILE).exists() {
             continue;
         }
-        if unit.workdir.exists() {
-            fs::remove_dir_all(&unit.workdir)?;
-        }
-        fs::create_dir_all(&unit.workdir)?;
-        let title = format!("{} {} {}", job.name, step.name, unit.id);
+        clear_workdir(&unit.workdir)?;
+        let title = one_line(&format!("{} {} {}", job.name, step.name, unit.id));
         let calculation = Calculation {
             program: step.program,
             task: step.task,
@@ -728,24 +813,68 @@ fn prepare_units(
         };
         let run = prepare(&calculation, &unit.workdir)
             .map_err(|error| SayukiError::new(format!("step {}: {error}", step.name)))?;
-        // The script is the whole calculation, so a person can rerun it by hand,
-        // and a scheduler job runs the same file.
-        let script = format!(
-            "#!/bin/sh\n# SayukiClus: job {}, step {}, structure {}\ncd \"$(dirname \"$0\")\" || exit 1\n{}{}\n",
-            job.name,
-            step.name,
-            unit.id,
-            if load.trim().is_empty() {
-                String::new()
-            } else {
-                format!("{}\n", load.trim_end())
-            },
-            run
-        );
+        let script = script_text(&job.name, &step.name, &unit.id, &load, &run);
         fs::write(unit.workdir.join(SCRIPT_FILE), script)?;
+        fs::write(unit.workdir.join(METHOD_FILE), format!("{words}\n"))?;
         pending.push((unit.id.clone(), unit.workdir.clone()));
     }
     Ok(pending)
+}
+
+// Clears a calculation directory before it runs again. Its path is
+// `.sayuki/<step>/<id>`, from names `JobState::load` checked; a directory there
+// that is a link, or a step directory that is one, was not made by SayukiClus,
+// and nothing is removed through it.
+fn clear_workdir(workdir: &Path) -> Result<()> {
+    for path in [workdir.parent(), Some(workdir)].into_iter().flatten() {
+        if fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            return Err(SayukiError::new(format!(
+                "{} is a link, not a directory SayukiClus made; move it away, then run the command again",
+                path.display()
+            )));
+        }
+    }
+    if fs::symlink_metadata(workdir).is_ok() {
+        fs::remove_dir_all(workdir)?;
+    }
+    fs::create_dir_all(workdir)?;
+    Ok(())
+}
+
+/// A calculation's `run.sh`. The script is the whole calculation, so a person can
+/// rerun it by hand, and a scheduler job runs the same file. The site's load lines
+/// and the program's command are shell by design; the names in the header comment
+/// are not, and the job's comes from its directory, which may hold any character,
+/// so they are put on one line (`one_line`) and can never start a line of shell.
+fn script_text(job: &str, step: &str, id: &str, load: &str, run: &str) -> String {
+    format!(
+        "#!/bin/sh\n# SayukiClus: job {}, step {}, structure {}\ncd \"$(dirname \"$0\")\" || exit 1\n{}{}\n",
+        one_line(job),
+        one_line(step),
+        one_line(id),
+        if load.trim().is_empty() {
+            String::new()
+        } else {
+            format!("{}\n", load.trim_end())
+        },
+        run
+    )
+}
+
+/// Text for a comment or a title line: every control character and every Unicode
+/// line or paragraph separator becomes `?`, so the text stays on its line in a
+/// script, and a program's title line, wherever it came from. Spaces and other
+/// Unicode stay as they are.
+pub(super) fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|ch| {
+            if ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}') {
+                '?'
+            } else {
+                ch
+            }
+        })
+        .collect()
 }
 
 // Runs the prepared calculations on this machine, `parallel` at a time.
@@ -848,9 +977,16 @@ fn unit_record(state: StructureState, reasons: Vec<String>, workdir: String) -> 
         s2: None,
         atoms: None,
         attempts: 1,
+        method: None,
         accepted: None,
         dropped: None,
     }
+}
+
+fn recorded_method(workdir: &Path) -> Option<String> {
+    let text = fs::read_to_string(workdir.join(METHOD_FILE)).ok()?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
 }
 
 // Merges a batch into its step: each structure's new record replaces its old one,
@@ -888,7 +1024,28 @@ fn merge_batch(
             _ => 1,
         };
         let log = read_log(&unit.workdir);
-        let evidence = Evidence::read(step.program, step.task, &log)?;
+        // A log or result file that cannot be read fails its own structure and
+        // nothing more: an error here would leave the whole batch running, and
+        // every later wrap-up would stop at the same file.
+        let evidence = match Evidence::read(step.program, step.task, &log) {
+            Ok(evidence) => evidence,
+            Err(error) => {
+                let mut entry = unit_record(
+                    StructureState::Failed,
+                    vec![format!("could not read {LOG_FILE}: {error}")],
+                    workdir,
+                );
+                entry.attempts = attempts;
+                entry.method = recorded_method(&unit.workdir);
+                if step.task == Task::Sample {
+                    forget_conformers(state, record, &unit.id);
+                } else {
+                    record.results.insert(unit.id.clone(), entry.clone());
+                }
+                record.units.insert(unit.id.clone(), entry);
+                continue;
+            }
+        };
         let mut verdict = evidence.verdict(step.program, step.task);
         if !unit.workdir.join(EXIT_CODE_FILE).exists() {
             verdict = unfinished(&log);
@@ -902,15 +1059,25 @@ fn merge_batch(
             let (unit_state, reasons) = decide(&verdict, &[]);
             let mut entry = unit_record(unit_state, reasons, workdir.clone());
             entry.attempts = attempts;
+            entry.method = recorded_method(&unit.workdir);
             record.units.insert(unit.id.clone(), entry);
             if verdict == Verdict::Converged {
-                sampled_conformers(job, step, unit, &workdir, state, record)?;
+                if let Err(error) = sampled_conformers(job, step, unit, &workdir, state, record) {
+                    forget_conformers(state, record, &unit.id);
+                    let entry = record.units.get_mut(&unit.id).expect("inserted above");
+                    entry.state = StructureState::Failed;
+                    entry.reasons = vec![format!(
+                        "could not read {}: {error}",
+                        super::program::CREST_ENSEMBLE
+                    )];
+                }
             }
             continue;
         }
         let mut entry = gate_unit(job, step, unit, &log, &evidence, &verdict)?;
         entry.workdir = workdir;
         entry.attempts = attempts;
+        entry.method = recorded_method(&unit.workdir);
         record.units.insert(unit.id.clone(), entry.clone());
         record.results.insert(unit.id.clone(), entry);
     }
@@ -1089,8 +1256,22 @@ fn gate_unit(
     evidence: &Evidence,
     verdict: &Verdict,
 ) -> Result<UnitRecord> {
-    let geometry = result_geometry(step.program, step.task, &unit.workdir, log, &unit.start)?;
     let mut verdict = verdict.clone();
+    // A result file the program left damaged, as a killed xTB leaves a cut
+    // `xtbopt.xyz`, fails a converged structure and only costs any other its
+    // restart geometry.
+    let geometry = match result_geometry(step.program, step.task, &unit.workdir, log, &unit.start) {
+        Ok(geometry) => geometry,
+        Err(error) => {
+            if verdict == Verdict::Converged {
+                verdict = Verdict::Failed(format!(
+                    "{} left a result geometry that cannot be read: {error}",
+                    step.program.label()
+                ));
+            }
+            None
+        }
+    };
     if verdict == Verdict::Converged && geometry.is_none() {
         verdict = Verdict::Failed(format!("{} left no result geometry", step.program.label()));
     }
@@ -1214,6 +1395,7 @@ fn sampled_conformers(
                 parent: Some(unit.id.clone()),
                 origin: format!("step {}, conformer {}", step.name, index + 1),
                 atoms: frame.atoms.clone(),
+                energy_hartree: None,
             },
         );
         record.results.insert(id, entry);
@@ -1328,4 +1510,39 @@ fn final_energy(job: &Job, state: &JobState) -> Result<FinalRecord> {
         incomplete,
         keep: Some(final_spec.keep.clone()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A job directory may be named anything; its name stays in the comment line of
+    // run.sh, whatever it holds (issue #9).
+    #[test]
+    fn names_stay_on_the_comment_line_of_run_sh() {
+        for name in [
+            "butane opt",
+            "丁烷-构象",
+            "x\ntouch pwned",
+            "x\r\ntouch pwned",
+            "x\u{2028}touch pwned",
+            "x\u{0085}touch pwned",
+        ] {
+            let script = script_text(name, "dft", "c001", "module load g16", "g16 < input.gjf");
+            let lines = script.lines().collect::<Vec<_>>();
+            assert_eq!(lines.len(), 5, "{script:?}");
+            assert!(lines[1].starts_with("# SayukiClus: job "), "{script:?}");
+            assert!(
+                lines[1].ends_with(", step dft, structure c001"),
+                "{script:?}"
+            );
+            assert_eq!(lines[3], "module load g16");
+            assert_eq!(lines[4], "g16 < input.gjf");
+            assert!(!script.contains('\u{2028}') && !script.contains('\r'));
+        }
+        assert!(script_text("butane opt", "dft", "c001", "", "run")
+            .contains("# SayukiClus: job butane opt, step dft"));
+        assert!(script_text("丁烷", "dft", "c001", "", "run").contains("job 丁烷,"));
+        assert_eq!(one_line("a\tb\nc"), "a?b?c");
+    }
 }

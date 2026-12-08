@@ -623,10 +623,12 @@ pub const DEFAULT_MAX_HELD: f64 = 0.1;
 
 // Slurm and PBS both read `[D-]HH:MM:SS`; Slurm also takes minutes alone. The check
 // keeps a typo from reaching `sbatch`, which would refuse the whole step.
-fn check_walltime(raw: &str, context: &str) -> Result<()> {
-    let (days, clock) = match raw.trim().split_once('-') {
+// The value goes into the directive as written, so surrounding spaces and line
+// breaks are refused rather than trimmed.
+pub(super) fn check_walltime(raw: &str, context: &str) -> Result<()> {
+    let (days, clock) = match raw.split_once('-') {
         Some((days, clock)) => (Some(days), clock),
-        None => (None, raw.trim()),
+        None => (None, raw),
     };
     let fields = clock.split(':').collect::<Vec<_>>();
     let digits = |text: &str| !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit());
@@ -645,7 +647,7 @@ fn check_walltime(raw: &str, context: &str) -> Result<()> {
 // Step names appear in the final energy (`sp.E + dft.Gcorr`), in directory names,
 // and in commands, so they are plain identifiers: no `-`, which would read as a
 // minus sign, and no `.`.
-fn valid_step_name(name: &str) -> bool {
+pub(super) fn valid_step_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 32
         && name

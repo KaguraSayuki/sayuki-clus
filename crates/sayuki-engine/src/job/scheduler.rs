@@ -272,21 +272,87 @@ fn array_script(script: &ArrayScript<'_>) -> String {
         SchedulerKind::Pbs => "TASK_ID=${PBS_ARRAY_INDEX:-${PBS_ARRAYID:-1}}\n",
         _ => "TASK_ID=${SLURM_ARRAY_TASK_ID:-1}\n",
     });
-    out.push_str(&format!(
-        "ID=$(sed -n \"${{TASK_ID}}p\" {})\n",
-        quote(&script.dir.join(IDS_FILE).to_string_lossy())
-    ));
+    // The task runs on a compute node, perhaps hours after `go`, from files on
+    // shared storage. It reads the list of IDs and runs `run.sh` only while each
+    // file and directory it uses is the submitting user's and no other user may
+    // change it, which `hand_over` made true at submission; anything else stops
+    // the task before it runs a line, and the wrap-up fails that calculation.
+    // `find -prune -user -perm` is POSIX, so this needs nothing on the node.
     out.push_str(
-        "if [ -z \"$ID\" ]; then echo \"no calculation for task $TASK_ID\" >&2; exit 2; fi\n",
+        "me=$(id -u)\nmine() { [ -n \"$(find \"$1\" -prune -user \"$me\" ! -perm -020 ! -perm -002 2>/dev/null)\" ]; }\n",
+    );
+    let ids = quote(&script.dir.join(IDS_FILE).to_string_lossy());
+    out.push_str(&format!(
+        "mine {ids} || {{ echo \"refusing {IDS_FILE}: it is not yours, or other users may change it\" >&2; exit 2; }}\n"
+    ));
+    out.push_str(&format!("ID=$(sed -n \"${{TASK_ID}}p\" {ids})\n"));
+    out.push_str(
+        "case \"$ID\" in \"\"|*[!a-z0-9]*) echo \"no calculation for task $TASK_ID\" >&2; exit 2 ;; esac\n",
     );
     out.push_str(&format!(
         "cd {}/\"$ID\" || exit 1\n",
         quote(&script.step_dir.to_string_lossy())
     ));
     out.push_str(&format!(
+        "for f in .. . {SCRIPT_FILE}; do mine \"$f\" || {{ echo \"refusing $PWD/$f: it is not yours, or other users may change it\" >&2; exit 2; }}; done\n"
+    ));
+    out.push_str(&format!(
         ": > {STARTED_FILE}\nsh {SCRIPT_FILE}\necho $? > {EXIT_CODE_FILE}\n"
     ));
     out
+}
+
+// What a scheduler job reads or runs must stay as `go` wrote it until the job
+// runs, on storage other users may share. Each such file and directory must be
+// the submitting user's, not a link, and writable by no one else; SayukiClus
+// takes group and other write permission away from its own files here, and
+// refuses anything another user owns. The array task checks the same again before
+// it reads or runs anything (`array_script`). The job directory itself is the
+// user's to share: the checks hold at the files themselves.
+#[cfg(unix)]
+fn hand_over(path: &Path, owner: u32) -> Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let meta = fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        return Err(SayukiError::new(format!(
+            "{} is a link; SayukiClus hands the scheduler only files it made",
+            path.display()
+        )));
+    }
+    if meta.uid() != owner {
+        return Err(SayukiError::new(format!(
+            "{} belongs to another user; a scheduler job runs only files of the user who submits it",
+            path.display()
+        )));
+    }
+    if meta.mode() & 0o022 != 0 {
+        fs::set_permissions(path, fs::Permissions::from_mode(meta.mode() & 0o7755))?;
+        let mode = fs::symlink_metadata(path)?.mode();
+        if mode & 0o022 != 0 {
+            return Err(SayukiError::new(format!(
+                "{} stays writable by other users (mode {:04o}) on this file system, so a scheduler job could run what someone else wrote there; run the job from a directory on storage with Unix permissions",
+                path.display(),
+                mode & 0o7777
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn owner_of(path: &Path) -> Result<u32> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(fs::symlink_metadata(path)?.uid())
+}
+
+#[cfg(not(unix))]
+fn hand_over(_path: &Path, _owner: u32) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn owner_of(_path: &Path) -> Result<u32> {
+    Ok(0)
 }
 
 /// The wrap-up job's script.
@@ -421,19 +487,23 @@ fn next_dir(jobs: &Path, step: &str) -> PathBuf {
         .expect("a free directory name")
 }
 
-/// Submits the prepared calculations of a batch and its wrap-up job. Returns the
-/// record for the state and the line that tells a person what happened.
-pub(super) fn submit(
+/// Submits the array job of a batch's prepared calculations, and returns its
+/// record, without a wrap-up job yet. The caller saves it in the state before it
+/// asks for the wrap-up job (`submit_wrapup`): once the array is in the queue, a
+/// `go` that finds the batch unsubmitted would clear the directories its tasks run
+/// in and submit it again, so nothing that can fail comes between the two.
+pub(super) fn submit_array(
     job: &Job,
     settings: &BatchSettings<'_>,
     pending: &[(String, PathBuf)],
-) -> Result<(Submission, String)> {
+) -> Result<Submission> {
     let kind = settings.kind;
     let step = &settings.step.name;
     let site = job.site.scheduler();
-    let mail = mail_setting(site.notify.as_deref()).map_err(SayukiError::new)?;
     let job_dir = fs::canonicalize(&job.dir)?;
-    let dir = next_dir(&job_dir.join(STATE_DIR).join(JOBS_DIR), step);
+    let state_dir = job_dir.join(STATE_DIR);
+    let jobs_dir = state_dir.join(JOBS_DIR);
+    let dir = next_dir(&jobs_dir, step);
     fs::create_dir_all(&dir)?;
     let ids = pending
         .iter()
@@ -441,6 +511,7 @@ pub(super) fn submit(
         .collect::<Vec<_>>();
     fs::write(dir.join(IDS_FILE), format!("{}\n", ids.join("\n")))?;
     let name = job_name(kind, &format!("{}-{step}", job.name));
+    let step_dir = state_dir.join(step);
     fs::write(
         dir.join(ARRAY_SCRIPT),
         array_script(&ArrayScript {
@@ -455,21 +526,91 @@ pub(super) fn submit(
             queue: site.queue.as_deref(),
             account: site.account.as_deref(),
             dir: &dir,
-            step_dir: &job_dir.join(STATE_DIR).join(step),
+            step_dir: &step_dir,
         }),
     )?;
+    let owner = owner_of(&dir.join(IDS_FILE))?;
+    let mut handed = vec![
+        state_dir.clone(),
+        jobs_dir,
+        dir.clone(),
+        dir.join(IDS_FILE),
+        dir.join(ARRAY_SCRIPT),
+        step_dir,
+    ];
+    for (_, workdir) in pending {
+        handed.push(workdir.clone());
+        handed.push(workdir.join(SCRIPT_FILE));
+    }
+    for path in &handed {
+        hand_over(path, owner)
+            .map_err(|error| SayukiError::new(format!("step {step} was not submitted: {error}")))?;
+    }
     let array_job = submit_script(kind, &dir, ARRAY_SCRIPT, None)
         .map_err(|error| SayukiError::new(format!("could not submit step {step}: {error}")))?;
+    Ok(Submission {
+        scheduler: kind,
+        array_job,
+        wrapup_job: None,
+        dir: dir
+            .strip_prefix(&job_dir)
+            .unwrap_or(&dir)
+            .to_string_lossy()
+            .into_owned(),
+    })
+}
 
+/// Submits the wrap-up job of a batch whose array `submission` names, records it
+/// there, and returns the line that tells a person what happened. A wrap-up job
+/// that cannot be written or submitted leaves the wrap-up to `status` or `go`,
+/// which is said, not an error: the array is in the queue either way.
+pub(super) fn submit_wrapup(
+    job: &Job,
+    settings: &BatchSettings<'_>,
+    submission: &mut Submission,
+    count: usize,
+) -> String {
+    let kind = settings.kind;
+    let step = &settings.step.name;
+    let wrapup = write_wrapup(job, settings, submission)
+        .and_then(|dir| submit_script(kind, &dir, WRAPUP_SCRIPT, Some(&submission.array_job)));
+    let label = label(kind);
+    let array_job = &submission.array_job;
+    let count = format!("{count} calculation{}", if count == 1 { "" } else { "s" });
+    let line = match &wrapup {
+        Ok(wrapup_job) => format!(
+            "Submitted step {step}: {count} as {label} job {array_job}, and wrap-up job {wrapup_job} after it. `sayukiclus status` follows them."
+        ),
+        Err(error) => format!(
+            "Submitted step {step}: {count} as {label} job {array_job}. The scheduler took no wrap-up job that waits for it ({error}), so `sayukiclus status` or `go` wraps the step up once the calculations end."
+        ),
+    };
+    submission.wrapup_job = wrapup.ok();
+    line
+}
+
+// Writes the wrap-up job's script beside the array's and returns their directory.
+fn write_wrapup(
+    job: &Job,
+    settings: &BatchSettings<'_>,
+    submission: &Submission,
+) -> std::result::Result<PathBuf, String> {
+    let kind = settings.kind;
+    let step = &settings.step.name;
+    let site = job.site.scheduler();
+    let mail = mail_setting(site.notify.as_deref())?;
+    let job_dir = fs::canonicalize(&job.dir).map_err(|error| error.to_string())?;
+    let dir = job_dir.join(&submission.dir);
     let bin = std::env::current_exe()
         .and_then(fs::canonicalize)
-        .map_err(|error| SayukiError::new(format!("cannot find this sayukiclus: {error}")))?;
+        .map_err(|error| format!("cannot find this sayukiclus: {error}"))?;
     let env = ["SAYUKICLUS_HOME", "SAYUKICLUS_SITE"]
         .into_iter()
         .filter_map(|name| Some((name, std::env::var(name).ok()?)))
         .collect::<Vec<_>>();
+    let path = dir.join(WRAPUP_SCRIPT);
     fs::write(
-        dir.join(WRAPUP_SCRIPT),
+        &path,
         wrapup_script(&WrapupScript {
             kind,
             name: &job_name(kind, &format!("{}-{step}-wrapup", job.name)),
@@ -479,36 +620,14 @@ pub(super) fn submit(
             dir: &dir,
             job_dir: &job_dir,
             bin: &bin,
-            array_job: &array_job,
+            array_job: &submission.array_job,
             env: &env,
         }),
-    )?;
-    let wrapup = submit_script(kind, &dir, WRAPUP_SCRIPT, Some(&array_job));
-    let label = label(kind);
-    let count = format!(
-        "{} calculation{}",
-        ids.len(),
-        if ids.len() == 1 { "" } else { "s" }
-    );
-    let line = match &wrapup {
-        Ok(wrapup_job) => format!(
-            "Submitted step {step}: {count} as {label} job {array_job}, and wrap-up job {wrapup_job} after it. `sayukiclus status` follows them."
-        ),
-        Err(error) => format!(
-            "Submitted step {step}: {count} as {label} job {array_job}. The scheduler took no wrap-up job that waits for it ({error}), so `sayukiclus status` or `go` wraps the step up once the calculations end."
-        ),
-    };
-    let submission = Submission {
-        scheduler: kind,
-        array_job,
-        wrapup_job: wrapup.ok(),
-        dir: dir
-            .strip_prefix(&job_dir)
-            .unwrap_or(&dir)
-            .to_string_lossy()
-            .into_owned(),
-    };
-    Ok((submission, line))
+    )
+    .map_err(|error| error.to_string())?;
+    let owner = owner_of(&dir.join(IDS_FILE)).map_err(|error| error.to_string())?;
+    hand_over(&path, owner).map_err(|error| error.to_string())?;
+    Ok(dir)
 }
 
 /// Where a scheduler job is.
@@ -707,7 +826,7 @@ mod tests {
     fn slurm_arrays_run_each_calculation_and_record_its_end() {
         let script = array(SchedulerKind::Slurm, 40, false);
         assert!(script.starts_with("#!/bin/sh\n#SBATCH --job-name=tm-int-dft\n#SBATCH --array=1-40%8\n#SBATCH --nodes=1\n#SBATCH --ntasks=1\n#SBATCH --cpus-per-task=16\n#SBATCH --mem=32G\n#SBATCH --time=24:00:00\n#SBATCH --partition=chem\n#SBATCH --output=/work/tm-int/.sayuki/jobs/dft-1/array-%A_%a.out\n"), "{script}");
-        assert!(script.ends_with("TASK_ID=${SLURM_ARRAY_TASK_ID:-1}\nID=$(sed -n \"${TASK_ID}p\" '/work/tm-int/.sayuki/jobs/dft-1/ids')\nif [ -z \"$ID\" ]; then echo \"no calculation for task $TASK_ID\" >&2; exit 2; fi\ncd '/work/tm-int/.sayuki/dft'/\"$ID\" || exit 1\n: > started\nsh run.sh\necho $? > exit_code\n"), "{script}");
+        assert!(script.ends_with("TASK_ID=${SLURM_ARRAY_TASK_ID:-1}\nme=$(id -u)\nmine() { [ -n \"$(find \"$1\" -prune -user \"$me\" ! -perm -020 ! -perm -002 2>/dev/null)\" ]; }\nmine '/work/tm-int/.sayuki/jobs/dft-1/ids' || { echo \"refusing ids: it is not yours, or other users may change it\" >&2; exit 2; }\nID=$(sed -n \"${TASK_ID}p\" '/work/tm-int/.sayuki/jobs/dft-1/ids')\ncase \"$ID\" in \"\"|*[!a-z0-9]*) echo \"no calculation for task $TASK_ID\" >&2; exit 2 ;; esac\ncd '/work/tm-int/.sayuki/dft'/\"$ID\" || exit 1\nfor f in .. . run.sh; do mine \"$f\" || { echo \"refusing $PWD/$f: it is not yours, or other users may change it\" >&2; exit 2; }; done\n: > started\nsh run.sh\necho $? > exit_code\n"), "{script}");
         let orca = array(SchedulerKind::Slurm, 1, true);
         assert!(orca.contains("#SBATCH --ntasks=16\n#SBATCH --cpus-per-task=1\n"));
         assert!(!orca.contains("--array"));

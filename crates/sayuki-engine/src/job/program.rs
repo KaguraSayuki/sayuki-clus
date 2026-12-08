@@ -151,8 +151,10 @@ pub fn result_geometry(
             if !path.exists() {
                 return Ok(None);
             }
-            let text = fs::read_to_string(&path)?;
-            parse_xyz(&text, &path.display().to_string(), None)?
+            // Named by file alone, because the message becomes the structure's
+            // held reason.
+            let text = fs::read(&path)?;
+            parse_xyz(&String::from_utf8_lossy(&text), XTB_RESULT, None)?
                 .pop()
                 .map(|frame| frame.atoms)
         }
@@ -179,8 +181,8 @@ pub fn crest_conformers(workdir: &Path) -> Result<Vec<Frame>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let text = fs::read_to_string(&path)?;
-    parse_xyz(&text, &path.display().to_string(), None)
+    let text = fs::read(&path)?;
+    parse_xyz(&String::from_utf8_lossy(&text), CREST_ENSEMBLE, None)
 }
 
 /// Reads a job's structure file.

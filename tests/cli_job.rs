@@ -539,6 +539,15 @@ fn held_structures_are_retried_or_dropped_and_the_gate_still_rules() {
     let no_reason = refused(&sayukiclus(&job, &home, &["accept", "c002"]));
     assert!(no_reason.contains("accept needs a reason"), "{no_reason}");
 
+    // The retry runs with a method changed in job.toml first; the structures that
+    // already ran keep theirs in methods.txt (issue #5).
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        toml + "\n[[step]]\nname = \"dft\"\nmethod = \"B3LYP/6-31G(d)\"\n",
+    )
+    .unwrap();
+
     // Prepared first: the inputs are written and nothing runs until go.
     let prepared = stdout(&sayukiclus(
         &job,
@@ -568,6 +577,11 @@ fn held_structures_are_retried_or_dropped_and_the_gate_still_rules() {
     let dft = &state(&job)["steps"][1]["units"];
     assert_eq!(dft["c003"]["attempts"], 2);
     assert_eq!(dft["c003"]["state"], "converged");
+    let methods = fs::read_to_string(job.join("results/methods.txt")).unwrap();
+    assert!(
+        methods.contains("2. dft: Gaussian, optimization and frequencies, #P PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine Opt Freq (built-in) for c001, c002, c004; #P B3LYP/6-31G(d) Opt Freq for c003 (attempt 2). Keep"),
+        "{methods}"
+    );
 
     let dropped = stdout(&sayukiclus(
         &job,
@@ -646,6 +660,80 @@ fn a_pilot_runs_the_lowest_structures_first_and_stops() {
         "{rest}"
     );
     assert!(rest.contains("for step sp (2 structures)"), "{rest}");
+}
+
+// The first step's pilot runs the lowest structures by the energies the input file
+// gives them, whatever their order there; the IDs stay in file order (issue #7).
+#[cfg(unix)]
+#[test]
+fn a_first_step_pilot_runs_the_lowest_input_frames() {
+    let dir = temp_dir("job-pilot-input-energies");
+    let home = dir.join("home");
+    let xtb = dir.join("fake-xtb");
+    write_program(
+        &xtb,
+        r#"#!/bin/sh
+cp "$1" xtbopt.xyz
+echo "   *** GEOMETRY OPTIMIZATION CONVERGED AFTER 12 ITERATIONS ***"
+echo "          | TOTAL ENERGY              -13.100000000000 Eh   |"
+echo " normal termination of xtb"
+"#,
+    );
+    write_site(&home, &[("xtb", &xtb)]);
+    let job = dir.join("frames");
+    fs::create_dir_all(&job).unwrap();
+    let frames = [
+        xyz(&butane(), "  -13.09000000"),
+        xyz(&rotate_c3_end(&butane(), -120.0), "  -13.10500000"),
+        xyz(&rotate_c3_end(&butane(), -80.0), "  -13.09500000"),
+    ]
+    .concat();
+    fs::write(job.join("frames.xyz"), frames).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        "schema = 1\n\n[molecule]\nstructure = \"frames.xyz\"\ncharge = 0\nmultiplicity = 1\n\n[route]\npreset = \"custom\"\n\n[[step]]\nname = \"pre\"\nkind = \"opt\"\nprogram = \"xtb\"\nkeep = \"all\"\npilot = 1\n\n[final]\nenergy = \"pre.E\"\n",
+    )
+    .unwrap();
+
+    let pilot = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(
+        pilot.contains("Pilot: 1 of the 3 structures of step pre ran."),
+        "{pilot}"
+    );
+    assert!(job.join(".sayuki/pre/c002").exists());
+    assert!(!job.join(".sayuki/pre/c001").exists());
+    let state = state(&job);
+    assert_eq!(
+        state["steps"][0]["inputs"],
+        serde_json::json!(["c002", "c003", "c001"])
+    );
+    assert_eq!(state["structures"]["c002"]["origin"], "input frame 2");
+    assert_eq!(
+        state["molecule"],
+        serde_json::json!({"charge": 0, "multiplicity": 1})
+    );
+
+    // A solvent written into job.toml by hand after the pilot would rank the rest,
+    // solvated, with the gas-phase pilot; go refuses until it is taken out again
+    // (issue #3).
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        toml.replace(
+            "multiplicity = 1\n",
+            "multiplicity = 1\nsolvent = \"water\"\n",
+        ),
+    )
+    .unwrap();
+    let changed = refused(&sayukiclus(&job, &home, &["go"]));
+    assert!(
+        changed.contains("the molecule in job.toml changed after its calculations started (solvent Water, was gas phase)"),
+        "{changed}"
+    );
+    assert!(!job.join(".sayuki/pre/c003").exists());
+    fs::write(job.join("job.toml"), toml).unwrap();
+    let rest = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(rest.contains("pre (xtb opt): 3 converged"), "{rest}");
 }
 
 // With advance = "auto", one go runs on until a step holds more than max_held of
@@ -994,6 +1082,151 @@ echo "                             ****ORCA TERMINATED NORMALLY****"
     assert!(ensemble.contains("id=c001 E=-158.3000000000"), "{ensemble}");
 }
 
+// A killed xTB leaves `xtbopt.xyz` cut off mid-line. c002 is killed with SIGKILL
+// after writing part of it, and c003 prints its converged line but leaves the same
+// cut file. Each fails on its own, and the batch is wrapped up rather than left
+// running for every later wrap-up to stop at the same file (issue #4).
+#[cfg(unix)]
+#[test]
+fn a_damaged_xtb_result_fails_its_structure_and_not_the_batch() {
+    let dir = temp_dir("job-xtb-damaged");
+    let home = dir.join("home");
+    let xtb = dir.join("fake-xtb");
+    write_program(
+        &xtb,
+        r#"#!/bin/sh
+id=$(basename "$PWD")
+if [ "$id" = c001 ]; then
+  cp "$1" xtbopt.xyz
+else
+  head -c 60 "$1" > xtbopt.xyz
+fi
+[ "$id" = c002 ] && kill -9 $$
+echo "   *** GEOMETRY OPTIMIZATION CONVERGED AFTER 12 ITERATIONS ***"
+echo "          | TOTAL ENERGY              -13.100000000000 Eh   |"
+echo " normal termination of xtb"
+"#,
+    );
+    write_site(&home, &[("xtb", &xtb)]);
+    let job = dir.join("frames");
+    fs::create_dir_all(&job).unwrap();
+    let ensemble = crest_ensemble();
+    let three = ensemble.lines().take(3 * 16).collect::<Vec<_>>().join("\n") + "\n";
+    fs::write(job.join("frames.xyz"), three).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        "schema = 1\n\n[molecule]\nstructure = \"frames.xyz\"\ncharge = 0\nmultiplicity = 1\n\n[route]\npreset = \"custom\"\n\n[[step]]\nname = \"pre\"\nkind = \"opt\"\nprogram = \"xtb\"\nkeep = \"all\"\n\n[final]\nenergy = \"pre.E\"\n",
+    )
+    .unwrap();
+
+    let ran = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(
+        ran.contains("pre (xtb opt): 1 converged, 2 failed; kept 1"),
+        "{ran}"
+    );
+    assert!(ran.contains("exit status 137"), "{ran}");
+    assert!(
+        ran.contains("xTB left a result geometry that cannot be read: xtbopt.xyz"),
+        "{ran}"
+    );
+    let state = state(&job);
+    assert!(state["steps"][0].get("running").is_none(), "{state}");
+    assert_eq!(state["steps"][0]["results"]["c002"]["state"], "failed");
+    assert_eq!(state["steps"][0]["results"]["c003"]["state"], "failed");
+
+    stdout(&sayukiclus(
+        &job,
+        &home,
+        &["retry", "--all-failed", "--prepare"],
+    ));
+    let state = common::job::state(&job);
+    assert_eq!(
+        state["steps"][0]["running"]["ids"],
+        serde_json::json!(["c002", "c003"])
+    );
+}
+
+// The state names directories that commands clear and copy from. A damaged or
+// hand-edited state.json that names one outside its step is refused before
+// anything changes, and a calculation directory that is a link is never cleared
+// through (issues #8 and #11).
+#[cfg(unix)]
+#[test]
+fn a_state_that_points_outside_its_step_is_refused() {
+    let dir = temp_dir("job-state-paths");
+    let home = dir.join("home");
+    let xtb = dir.join("fake-xtb");
+    write_program(
+        &xtb,
+        r#"#!/bin/sh
+cp "$1" xtbopt.xyz
+echo "   *** GEOMETRY OPTIMIZATION CONVERGED AFTER 12 ITERATIONS ***"
+echo "          | TOTAL ENERGY              -13.100000000000 Eh   |"
+echo " normal termination of xtb"
+"#,
+    );
+    write_site(&home, &[("xtb", &xtb)]);
+    let job = dir.join("frames");
+    fs::create_dir_all(&job).unwrap();
+    let frames = [
+        xyz(&butane(), "  -13.10000000"),
+        xyz(&rotate_c3_end(&butane(), -120.0), "  -13.09000000"),
+    ]
+    .concat();
+    fs::write(job.join("frames.xyz"), frames).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        "schema = 1\n\n[molecule]\nstructure = \"frames.xyz\"\ncharge = 0\nmultiplicity = 1\n\n[route]\npreset = \"custom\"\n\n[[step]]\nname = \"pre\"\nkind = \"opt\"\nprogram = \"xtb\"\nkeep = \"all\"\npilot = 1\n\n[final]\nenergy = \"pre.E\"\n",
+    )
+    .unwrap();
+    stdout(&sayukiclus(&job, &home, &["go"]));
+    let state_path = job.join(".sayuki/state.json");
+    let good = fs::read_to_string(&state_path).unwrap();
+    let victim = dir.join("victim");
+    fs::create_dir_all(&victim).unwrap();
+    fs::write(victim.join("keep.txt"), "mine").unwrap();
+    fs::write(victim.join("run.log"), "not a log of this job").unwrap();
+
+    // A batch that names a directory above the step.
+    let mut state: serde_json::Value = serde_json::from_str(&good).unwrap();
+    state["steps"][0]["waiting"] = serde_json::json!(["../../../victim"]);
+    fs::write(&state_path, state.to_string()).unwrap();
+    let damaged = refused(&sayukiclus(&job, &home, &["go"]));
+    assert!(
+        damaged.contains("is damaged: \"../../../victim\" is not a structure ID"),
+        "{damaged}"
+    );
+    assert!(victim.join("keep.txt").exists());
+
+    // A result whose work directory lies outside the job.
+    let mut state: serde_json::Value = serde_json::from_str(&good).unwrap();
+    state["steps"][0]["results"]["c001"]["workdir"] = serde_json::json!("../victim");
+    fs::write(&state_path, state.to_string()).unwrap();
+    let damaged = refused(&sayukiclus(&job, &home, &["results"]));
+    assert!(
+        damaged.contains("has work directory \"../victim\", which is not one of the step's"),
+        "{damaged}"
+    );
+
+    // A calculation directory replaced by a link is not cleared through.
+    fs::write(&state_path, &good).unwrap();
+    let workdir = job.join(".sayuki/pre/c002");
+    if workdir.exists() {
+        fs::remove_dir_all(&workdir).unwrap();
+    }
+    std::os::unix::fs::symlink(&victim, &workdir).unwrap();
+    let mut state: serde_json::Value = serde_json::from_str(&good).unwrap();
+    state["steps"][0]["waiting"] = serde_json::json!([]);
+    state["steps"][0]["running"] = serde_json::json!({"ids": ["c002"]});
+    fs::write(&state_path, state.to_string()).unwrap();
+    let linked = refused(&sayukiclus(&job, &home, &["go"]));
+    assert!(
+        linked.contains("is a link, not a directory SayukiClus made"),
+        "{linked}"
+    );
+    assert!(victim.join("keep.txt").exists());
+}
+
 // Calculations that fail for a reason outside the molecule: c002's ORCA cannot
 // find mpirun, with the lines of a real ORCA 6.1.1 log under Slurm (paths
 // replaced), and c003 is killed with SIGKILL, as a job's memory limit kills it,
@@ -1063,7 +1296,8 @@ echo "                             ****ORCA TERMINATED NORMALLY****"
 // `FakeSlurm::run` plays the scheduler for one job, an array once per task; running
 // jobs in ID order keeps every `afterany` dependency. A file `refuse-dependency` in
 // the queue makes `sbatch` refuse `--dependency`, as a site without job
-// dependencies would. `sbatch --test-only` queues nothing and answers as Slurm
+// dependencies would, and `kill-submitter` makes it kill the command that asked
+// for a wrap-up job, as a lost login session would. `sbatch --test-only` queues nothing and answers as Slurm
 // does, or, with a file `refuse-node-submit`, refuses inside a job as a site whose
 // compute nodes may not submit. `scontrol show config` prints a MailProg.
 //
@@ -1111,6 +1345,10 @@ if [ -n "$test_only" ]; then
 fi
 if [ -n "$dependency" ] && [ -e "$queue/refuse-dependency" ]; then
   echo "sbatch: error: dependencies are not accepted here" >&2
+  exit 1
+fi
+if [ -n "$dependency" ] && [ -e "$queue/kill-submitter" ]; then
+  kill -9 $PPID
   exit 1
 fi
 id=$(( $(cat "$queue/last" 2>/dev/null || echo 1000) + 1 ))
@@ -1510,6 +1748,79 @@ fn without_job_dependencies_status_wraps_the_step_up() {
         "{status}"
     );
     assert!(status.contains("for step dft (4 structures)"), "{status}");
+}
+
+// A `go` that dies after the scheduler took the array, before the wrap-up job,
+// has already recorded the array: the next `go` waits for it instead of clearing
+// its directories and submitting it again, and `status` wraps it up (issue #15).
+#[cfg(unix)]
+#[test]
+fn an_array_in_the_queue_is_recorded_before_its_wrap_up_job() {
+    let (slurm, home, job) = slurm_job("job-slurm-killed", "kind = \"slurm\"\n", |toml| toml);
+    fs::write(slurm.queue.join("kill-submitter"), "").unwrap();
+    let killed = slurm.sayukiclus(&job, &home, &["go"]);
+    assert!(!killed.status.success());
+    let recorded = state(&job);
+    assert_eq!(
+        recorded["steps"][0]["running"]["submitted"]["array_job"],
+        "1001"
+    );
+    assert!(recorded["steps"][0]["running"]["submitted"]
+        .get("wrapup_job")
+        .is_none());
+    fs::remove_file(slurm.queue.join("kill-submitter")).unwrap();
+
+    let again = stdout(&slurm.sayukiclus(&job, &home, &["go"]));
+    assert!(again.contains("1001"), "{again}");
+    assert_eq!(slurm.file("last").trim(), "1001");
+    slurm.run(1001, &home, &[]);
+    let status = stdout(&slurm.sayukiclus(&job, &home, &["status"]));
+    assert!(
+        status.contains(
+            "Wrapped up step sample here, because the scheduler took no wrap-up job for it."
+        ),
+        "{status}"
+    );
+    assert_eq!(slurm.file("last").trim(), "1001");
+}
+
+// What an array task reads and runs is the submitting user's and writable by no
+// one else: `go` takes group and other write permission from its own files when it
+// submits, and a task finds a `run.sh` someone could change afterwards and runs
+// nothing; the wrap-up then fails that calculation (issue #10).
+#[cfg(unix)]
+#[test]
+fn an_array_task_runs_nothing_others_may_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let (slurm, home, job) = slurm_job("job-slurm-modes", "kind = \"slurm\"\n", |toml| toml);
+    fs::create_dir_all(job.join(".sayuki")).unwrap();
+    fs::set_permissions(job.join(".sayuki"), fs::Permissions::from_mode(0o777)).unwrap();
+    stdout(&slurm.sayukiclus(&job, &home, &["go"]));
+    for path in [
+        ".sayuki",
+        ".sayuki/jobs/sample-1",
+        ".sayuki/jobs/sample-1/ids",
+        ".sayuki/jobs/sample-1/array.sh",
+        ".sayuki/jobs/sample-1/wrapup.sh",
+        ".sayuki/sample",
+        ".sayuki/sample/input",
+        ".sayuki/sample/input/run.sh",
+    ] {
+        let mode = fs::metadata(job.join(path)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o022, 0, "{path} {mode:o}");
+    }
+
+    let script = job.join(".sayuki/sample/input/run.sh");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o666)).unwrap();
+    let printed = slurm.run(1001, &home, &[]);
+    assert!(
+        printed.contains("run.sh: it is not yours, or other users may change it"),
+        "{printed}"
+    );
+    assert!(!job.join(".sayuki/sample/input/started").exists());
+    slurm.run(1002, &home, &[]);
+    let wrapped = state(&job);
+    assert_eq!(wrapped["steps"][0]["units"]["input"]["state"], "failed");
 }
 
 // In auto mode each wrap-up job submits what comes next: the dft step, a retry of

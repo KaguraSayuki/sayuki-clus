@@ -236,23 +236,7 @@ pub fn select(
         })
         .collect::<Vec<_>>();
     if !rules.dedup {
-        let mut kept = candidates
-            .iter()
-            .map(|candidate| (candidate.id.to_string(), candidate.energy_hartree))
-            .collect::<Vec<_>>();
-        kept.sort_by(|left, right| left.1.total_cmp(&right.1));
-        let weights = boltzmann(
-            &kept.iter().map(|(_, energy)| *energy).collect::<Vec<_>>(),
-            temperature,
-        );
-        return Ok(Selection {
-            kept: kept
-                .into_iter()
-                .zip(weights)
-                .map(|((id, _), weight)| (id, weight))
-                .collect(),
-            dropped: BTreeMap::new(),
-        });
+        return Ok(select_without_dedup(candidates, rules, temperature));
     }
     let options = IsostatOptions {
         mode: IsostatMode::Cregen,
@@ -293,6 +277,57 @@ pub fn select(
         }
     }
     Ok(selection)
+}
+
+// `all` removes no duplicates, but a table that gives it an energy window, a
+// population, or a count still means them. They apply in isostat's order: the
+// window first, then the weights over what is inside it, computed once and never
+// renormalized, then the population and the count, so a structure keeps the
+// population it shows under plain `all`. `rmsd` and `energy_threshold` only decide
+// duplicates and do nothing here.
+fn select_without_dedup(
+    candidates: &[Candidate<'_>],
+    rules: &KeepRules,
+    temperature: f64,
+) -> Selection {
+    let mut ordered = candidates.iter().collect::<Vec<_>>();
+    ordered.sort_by(|left, right| left.energy_hartree.total_cmp(&right.energy_hartree));
+    let lowest = ordered[0].energy_hartree;
+    let above = |candidate: &Candidate<'_>| relative_kcal(candidate.energy_hartree, lowest);
+    let (inside, outside): (Vec<_>, Vec<_>) = ordered.into_iter().partition(|candidate| {
+        rules
+            .energy_window
+            .is_none_or(|window| above(candidate) <= window)
+    });
+    let weights = boltzmann(
+        &inside
+            .iter()
+            .map(|candidate| candidate.energy_hartree)
+            .collect::<Vec<_>>(),
+        temperature,
+    );
+    let mut selection = Selection::default();
+    let mut covered = 0.0;
+    for (candidate, weight) in inside.into_iter().zip(weights) {
+        let complete = rules.population.is_some_and(|target| covered >= target);
+        let full = rules
+            .max_structures
+            .is_some_and(|count| selection.kept.len() >= count);
+        if complete || full {
+            selection
+                .dropped
+                .insert(candidate.id.to_string(), left_out(rules, above(candidate)));
+        } else {
+            covered += weight;
+            selection.kept.push((candidate.id.to_string(), weight));
+        }
+    }
+    for candidate in outside {
+        selection
+            .dropped
+            .insert(candidate.id.to_string(), left_out(rules, above(candidate)));
+    }
+    selection
 }
 
 // Why a structure that is no duplicate was left out. Isostat reports counts, not
@@ -437,5 +472,26 @@ mod tests {
         .unwrap();
         assert_eq!(all.kept.len(), 3);
         assert!(all.dropped.is_empty());
+        // `all` with a count keeps the lowest and the populations plain `all` gives.
+        let mut counted = KeepRules::preset("all").unwrap();
+        counted.max_structures = Some(1);
+        let one = select(&candidates, &counted, false, 298.15).unwrap();
+        assert_eq!(one.kept, all.kept[..1]);
+        assert_eq!(one.dropped["c002"], "beyond the 1 lowest");
+        assert_eq!(one.dropped["c003"], "beyond the 1 lowest");
+        let mut window = KeepRules::preset("all").unwrap();
+        window.energy_window = Some(3.0);
+        let inside = select(&candidates, &window, false, 298.15).unwrap();
+        assert_eq!(inside.kept.len(), 2);
+        assert_eq!(
+            inside.dropped["c003"],
+            "more than 3 kcal/mol above the lowest"
+        );
+        // c001 and c002 each hold about half; 0.4 is covered by c001 alone.
+        let mut population = KeepRules::preset("all").unwrap();
+        population.population = Some(0.4);
+        let half = select(&candidates, &population, false, 298.15).unwrap();
+        assert_eq!(half.kept.len(), 1);
+        assert_eq!(half.dropped["c002"], "beyond 40% of the population");
     }
 }

@@ -28,7 +28,7 @@
 //! (section 11), so its layout may change with a migration.
 
 use super::site::SchedulerKind;
-use super::spec::KeepRules;
+use super::spec::{valid_step_name, KeepRules};
 use crate::safe_write::atomic_write;
 use sayuki_core::evidence::StructureState;
 use sayuki_core::gate::Check;
@@ -54,6 +54,23 @@ pub struct JobState {
     pub steps: Vec<StepRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub final_result: Option<FinalRecord>,
+    /// The molecule the job's calculations were written for, recorded at its first
+    /// batch. `None` before that, and in a state written before 1.0.0-beta.2, which
+    /// records it at its next batch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub molecule: Option<MoleculeRecord>,
+}
+
+/// Charge, multiplicity, and solvent as the calculations used them. A job's results
+/// are only comparable while these stay the same, so a `job.toml` that changes them
+/// after the first batch is refused until it is restored (see `executor.rs`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MoleculeRecord {
+    pub charge: i32,
+    pub multiplicity: i32,
+    /// The solvent's name, `None` in gas phase.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solvent: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -66,6 +83,11 @@ pub struct StructureRecord {
     pub origin: String,
     /// The geometry it started with: the input structure, or as sampled.
     pub atoms: Vec<Atom>,
+    /// The energy the input file gave a starting structure, in Hartree, which
+    /// orders the first step's inputs, so its pilot runs the lowest. A sampled
+    /// conformer's energy is its step's result, not this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy_hartree: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -158,6 +180,10 @@ pub struct UnitRecord {
     /// How many times the step has run this structure.
     #[serde(default = "first_attempt")]
     pub attempts: u32,
+    /// The method this attempt ran with, as `methods.txt` writes it, recorded when
+    /// its inputs were written. `None` in a state written before 1.0.0-beta.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
     /// A person accepted this suspicious structure, with their reason; it is
     /// offered to the selection like a converged one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -260,7 +286,64 @@ impl JobState {
                 state.version
             )));
         }
+        state.check_names().map_err(|problem| {
+            SayukiError::new(format!(
+                "{} is damaged: {problem}; restore it from a copy, or start the job again in a new directory",
+                path.display()
+            ))
+        })?;
         Ok(state)
+    }
+
+    // Step names and structure IDs become directory names, and work directories
+    // are cleared, archived, and copied from, so the state is read only when every
+    // name in it is one SayukiClus makes: a step name of the job's form, an ID of
+    // `is_structure_id`'s, and a work directory `.sayuki/<step>/<id>` of its own
+    // step. A damaged or hand-edited state can then never point a command at a
+    // path outside its step's directory.
+    fn check_names(&self) -> std::result::Result<(), String> {
+        let id = |id: &str| -> std::result::Result<(), String> {
+            if is_structure_id(id) {
+                Ok(())
+            } else {
+                Err(format!("{id:?} is not a structure ID"))
+            }
+        };
+        for (key, record) in &self.structures {
+            id(key)?;
+            if record.id != *key {
+                return Err(format!("structure {key} is recorded as {:?}", record.id));
+            }
+            if let Some(parent) = &record.parent {
+                id(parent)?;
+            }
+        }
+        for step in &self.steps {
+            if !valid_step_name(&step.name) {
+                return Err(format!("{:?} is not a step name", step.name));
+            }
+            let batch = step.running.iter().flat_map(|batch| &batch.ids);
+            for key in step
+                .inputs
+                .iter()
+                .chain(&step.waiting)
+                .chain(batch)
+                .chain(&step.kept)
+                .chain(step.dropped.keys())
+            {
+                id(key)?;
+            }
+            for (key, unit) in step.units.iter().chain(&step.results) {
+                id(key)?;
+                if !managed_workdir(&step.name, &unit.workdir) {
+                    return Err(format!(
+                        "structure {key} of step {} has work directory {:?}, which is not one of the step's",
+                        step.name, unit.workdir
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn save(&self, job_dir: &Path) -> Result<()> {
@@ -278,17 +361,27 @@ impl JobState {
         self.steps.iter().find(|step| step.name == name)
     }
 
-    /// The structures the step after the recorded ones starts from: the kept
-    /// results of the last step, or every starting structure.
+    /// The structures the step after the recorded ones starts from, lowest energy
+    /// first: the kept results of the last step, or every starting structure, by
+    /// the energy its input frame gave it. Starting structures without one come
+    /// after those with one, in file order, which is the order of their IDs.
     pub fn next_inputs(&self) -> Vec<String> {
         match self.steps.last() {
             Some(step) => step.kept.clone(),
-            None => self
-                .structures
-                .values()
-                .filter(|record| record.parent.is_none())
-                .map(|record| record.id.clone())
-                .collect(),
+            None => {
+                let mut roots = self
+                    .structures
+                    .values()
+                    .filter(|record| record.parent.is_none())
+                    .collect::<Vec<_>>();
+                // A stable sort, so ties and missing energies keep file order.
+                roots.sort_by(|left, right| {
+                    let energy =
+                        |record: &StructureRecord| record.energy_hartree.unwrap_or(f64::INFINITY);
+                    energy(left).total_cmp(&energy(right))
+                });
+                roots.into_iter().map(|record| record.id.clone()).collect()
+            }
         }
     }
 
@@ -311,6 +404,28 @@ impl JobState {
                     .map(|record| record.atoms.as_slice())
             })
     }
+}
+
+/// Whether `id` is a structure ID SayukiClus gives: `input`, or `c` and three or
+/// more digits.
+pub fn is_structure_id(id: &str) -> bool {
+    id == INPUT_ID
+        || id
+            .strip_prefix('c')
+            .is_some_and(|digits| digits.len() >= 3 && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+// A work directory as the state records it, relative to the job directory:
+// `.sayuki/<step>/<id>`, `/`-separated as the executor writes it. A sampled
+// conformer's is the directory of the structure it was sampled from, so the last
+// part is any structure ID, not necessarily its own. An empty one is a record that
+// never had a directory.
+fn managed_workdir(step: &str, workdir: &str) -> bool {
+    if workdir.is_empty() {
+        return true;
+    }
+    let parts = workdir.split(['/', '\\']).collect::<Vec<_>>();
+    matches!(parts.as_slice(), [dir, name, id] if *dir == STATE_DIR && *name == step && is_structure_id(id))
 }
 
 /// Whether another process holds the job's lock now. `status` uses it to tell a
@@ -404,6 +519,7 @@ mod tests {
                 parent: None,
                 origin: "input".to_string(),
                 atoms: Vec::new(),
+                energy_hartree: None,
             },
         );
         state.save(&dir).unwrap();

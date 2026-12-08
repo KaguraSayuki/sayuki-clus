@@ -54,7 +54,7 @@ use sayuki_web::job_report::{
 };
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 pub const RESULTS_DIR: &str = "results";
 pub const ENSEMBLE_FILE: &str = "ensemble.xyz";
@@ -155,24 +155,40 @@ struct Output<'a> {
 }
 
 impl Output<'_> {
-    fn write(&mut self, name: &str, bytes: &[u8]) -> Result<()> {
+    // Names are built from step names and structure IDs, which `JobState::load`
+    // checked; this keeps every file inside the staging folder all the same, so
+    // the export fails before `results/` is swapped rather than write elsewhere.
+    fn target(&self, name: &str) -> Result<PathBuf> {
+        let inside = Path::new(name)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)));
+        if name.is_empty() || !inside {
+            return Err(SayukiError::new(format!(
+                "results: {name:?} is not a file name inside {RESULTS_DIR}/"
+            )));
+        }
         let path = self.root.join(name);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
+        Ok(path)
+    }
+
+    fn write(&mut self, name: &str, bytes: &[u8]) -> Result<()> {
+        let path = self.target(name)?;
         fs::write(&path, bytes)?;
         self.files.push(name.to_string());
         Ok(())
     }
 
+    // Copies a program's file from a calculation directory. Only a plain file is
+    // copied: a link could name any file the user can read, and `results/` is the
+    // folder people send to others.
     fn copy(&mut self, from: &Path, name: &str) -> Result<()> {
-        if !from.is_file() {
+        if !fs::symlink_metadata(from).is_ok_and(|meta| meta.file_type().is_file()) {
             return Ok(());
         }
-        let path = self.root.join(name);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
+        let path = self.target(name)?;
         fs::copy(from, &path)?;
         self.files.push(name.to_string());
         Ok(())
@@ -629,7 +645,7 @@ fn methods_text(job: &Job, state: &JobState) -> String {
             step.name,
             step.program.label(),
             task_words(step.task),
-            method_words(job, step),
+            step_methods(job, state, index, step),
             step.keep.name,
             keep_words(&step.keep)
         ));
@@ -831,7 +847,7 @@ fn write_report(
             name: step.name.clone(),
             program: step.program.label().to_string(),
             task: task_words(step.task).to_string(),
-            method: method_words(job, step),
+            method: step_methods(job, state, index, step),
             keep: keep_words(&step.keep),
             outcome: state.steps.get(index).map(|record| {
                 let mut outcome = format!(
@@ -1065,16 +1081,75 @@ fn task_words(task: Task) -> &'static str {
     }
 }
 
-// The method as the program was given it: the route of a Gaussian input, the `!`
-// lines of an ORCA input, or the level of xTB and CREST. A template is filled as
-// a calculation fills it, so the solvent keywords appear as they ran; only those
-// lines are kept, which do not depend on the structure, cores, or memory.
-fn method_words(job: &Job, step: &Step) -> String {
-    let method = match step_method(job, step) {
-        Ok(method) => method,
-        Err(error) => return format!("method not readable: {error}"),
+// The methods a step's calculations ran with, from what each recorded when its
+// inputs were written, so a method changed in job.toml later, for a retry or the
+// rest of a pilot, never rewrites what earlier results were computed with. One
+// method reads as it is; several name the structures each one made, and a retried
+// structure its attempt. A step that has not run yet shows job.toml's method.
+fn step_methods(job: &Job, state: &JobState, index: usize, step: &Step) -> String {
+    let current = || match step_method(job, step) {
+        Ok(method) => method_words(job, step, &method),
+        Err(error) => format!("method not readable: {error}"),
     };
-    let (text, origin) = match method {
+    let Some(record) = state
+        .steps
+        .get(index)
+        .filter(|record| !record.units.is_empty())
+    else {
+        return current();
+    };
+    let mut methods: Vec<(String, Vec<String>)> = Vec::new();
+    for (id, unit) in &record.units {
+        let words = unit
+            .method
+            .clone()
+            .or_else(|| retained_method(&job.dir.join(&unit.workdir), step.program))
+            .unwrap_or_else(|| format!("{} (as job.toml says now; not recorded)", current()));
+        let label = if unit.attempts > 1 {
+            format!("{id} (attempt {})", unit.attempts)
+        } else {
+            id.clone()
+        };
+        match methods.iter_mut().find(|(known, _)| *known == words) {
+            Some((_, ids)) => ids.push(label),
+            None => methods.push((words, vec![label])),
+        }
+    }
+    if methods.len() == 1 {
+        return methods.remove(0).0;
+    }
+    methods
+        .into_iter()
+        .map(|(words, ids)| format!("{words} for {}", ids.join(", ")))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+// The method of a calculation from before methods were recorded (1.0.0-beta.1),
+// read from the input it kept: a Gaussian route or ORCA's `!` lines. xTB and CREST
+// keep theirs only in a command line full of job settings, so they have none here.
+fn retained_method(workdir: &Path, program: Program) -> Option<String> {
+    let keywords = match program {
+        Program::Gaussian => gaussian_route(&fs::read_to_string(workdir.join("input.gjf")).ok()?)?,
+        Program::Orca => fs::read_to_string(workdir.join("input.inp"))
+            .ok()?
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with('!'))
+            .collect::<Vec<_>>()
+            .join(" "),
+        Program::Xtb | Program::Crest => return None,
+    };
+    (!keywords.trim().is_empty()).then_some(keywords)
+}
+
+/// The method as the program was given it: the route of a Gaussian input, the `!`
+/// lines of an ORCA input, or the level of xTB and CREST. A template is filled as
+/// a calculation fills it, so the solvent keywords appear as they ran; only those
+/// lines are kept, which do not depend on the structure, cores, or memory. The
+/// executor records it beside each calculation it prepares.
+pub(super) fn method_words(job: &Job, step: &Step, method: &Method) -> String {
+    let (text, origin) = match method.clone() {
         Method::Level(level) if step.options.is_empty() => return format!("level {level}"),
         Method::Level(level) => {
             return format!("level {level}, options {}", step.options.join(" "))
@@ -1141,7 +1216,10 @@ fn keep_words(rules: &KeepRules) -> String {
         words.push(format!("cumulative population {population}"));
     }
     if let Some(count) = rules.max_structures {
-        words.push(format!("at most {count} structures"));
+        words.push(format!(
+            "at most {count} structure{}",
+            if count == 1 { "" } else { "s" }
+        ));
     }
     if words.is_empty() {
         "every structure that passed".to_string()

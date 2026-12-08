@@ -22,6 +22,7 @@
 //! the file that names them, and `site import` and `site export` copy their text
 //! inline, so a file sent over Xftp or a chat works without its directory.
 
+use super::spec::check_walltime;
 use crate::safe_write::atomic_write;
 use crate::text_file::read_user_text;
 use sayuki_core::evidence::Program;
@@ -158,6 +159,25 @@ impl SiteFile {
                 source.display(),
                 file.schema
             )));
+        }
+        // These reach `#SBATCH`/`#PBS` lines as they are, where a line break would
+        // end the directive and start a shell line of the job script, and a space
+        // would split it; directive lines cannot be quoted. Queue and account names
+        // are single words on every scheduler, and walltime has its own form.
+        if let Some(scheduler) = &file.scheduler {
+            for (field, value) in [("queue", &scheduler.queue), ("account", &scheduler.account)] {
+                if let Some(value) = value {
+                    if !directive_word(value) {
+                        return Err(SayukiError::new(format!(
+                            "{}: [scheduler] {field} = {value:?} must be one word, without spaces or line breaks",
+                            source.display()
+                        )));
+                    }
+                }
+            }
+            if let Some(walltime) = &scheduler.walltime {
+                check_walltime(walltime, &format!("{}: [scheduler]", source.display()))?;
+            }
         }
         for (name, entry) in &file.methods {
             let table = match entry {
@@ -657,6 +677,15 @@ fn merge_site(document: &mut toml_edit::DocumentMut, changes: &SiteFile) {
     }
 }
 
+/// Whether a value may stand in a scheduler directive line as it is: one word of
+/// printable characters.
+pub(super) fn directive_word(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .chars()
+            .all(|ch| !ch.is_whitespace() && !ch.is_control())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -756,5 +785,30 @@ mod tests {
             .contains("not in [methods]"));
         let no_schema = SiteFile::parse("[scheduler]\nqueue = \"cpu\"\n", path);
         assert!(no_schema.unwrap_err().to_string().contains("schema"));
+        // A value with a line break would end its directive and start a line of
+        // shell in every job script (issue #12).
+        for (field, value) in [
+            ("queue", "cpu\\nrm -rf work"),
+            ("account", "grp\\r"),
+            ("queue", "two words"),
+            ("walltime", "24:00:00\\nexit"),
+        ] {
+            let error = SiteFile::parse(
+                &format!("schema = 1\n[scheduler]\n{field} = \"{value}\"\n"),
+                path,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(
+                error.contains(&format!("[scheduler] {field}"))
+                    || error.contains("[scheduler]: walltime"),
+                "{error}"
+            );
+        }
+        assert!(SiteFile::parse(
+            "schema = 1\n[scheduler]\nqueue = \"cpu-long\"\naccount = \"grp_1\"\nwalltime = \"1-00:00:00\"\n",
+            path
+        )
+        .is_ok());
     }
 }
