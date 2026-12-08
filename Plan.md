@@ -127,7 +127,7 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
   - [x] 9, performance: `tests/isostat_scale.rs` bounds ten thousand 98-atom conformers and clusters of 33 identical waters, and the permutation search stops at a work limit.
 - [x] Rewrite the docs around the six tasks; move development records and validation logs to `docs/archive/` (gate 6 above).
 - [x] `sayukiclus dev bundle`, the troubleshooting zip of section 12: `status` and `check` as they stand, the job's files and state, the held structures' work directories, the scheduler output, the site settings, and the last probe, for the group's maintainer. It changes nothing, survives a broken `job.toml` or state, follows no link, skips binaries, cuts large logs to head and tail, and caps its size. The manual, the maintainer guide, and the skill name it.
-- [ ] Validate PBS, or mark it experimental.
+- [x] Validate PBS, or mark it experimental: marked experimental for 1.0. `check` says so on its scheduler line, and the job reference, maintainer guide, and skill say to pilot and look over the first step's scripts. The scripts run against the simulated PBS Pro of `tests/cli_job.rs`; validating on a real PBS cluster waits for a group that has one.
 - [ ] Exit: 1.0.0-rc.1, then 1.0.0.
 
 ## Completed Phase R1: Alpha5 Release

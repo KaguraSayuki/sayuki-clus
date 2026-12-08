@@ -17,6 +17,7 @@
 use super::method::{check_job_keywords, gaussian_route, render, resolve_method, Fill, Method};
 use super::probe::node_can_submit;
 use super::scheduler::{label, mail_setting, submit_program};
+use super::site::SchedulerKind;
 use super::spec::{Advance, Step};
 use super::Job;
 use crate::doctor::{check_stage_program, stage_program_ready, CheckStatus};
@@ -137,9 +138,18 @@ fn check_scheduler(job: &Job, report: &mut CheckReport) {
         return;
     };
     if stage_program_ready(submit) {
+        // PBS is experimental in 1.0 (docs/maintainer-guide.en.md, section 3): its
+        // scripts have run only against the simulated PBS Pro of tests/cli_job.rs.
+        // `check` says so on the line that names it, and `go`, which shows only the
+        // lines that need work, stays quiet.
+        let experimental = if kind == SchedulerKind::Pbs {
+            "; PBS is experimental in 1.0, so look over the first step's scripts in .sayuki/jobs/"
+        } else {
+            ""
+        };
         report.push(
             CheckStatus::Ok,
-            format!("scheduler: {}, {submit} found", label(kind)),
+            format!("scheduler: {}, {submit} found{experimental}", label(kind)),
         );
     } else {
         report.push(

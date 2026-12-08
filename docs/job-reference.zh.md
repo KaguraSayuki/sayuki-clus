@@ -200,7 +200,7 @@ command = "orca"           # 程序名不是 crest、xtb、g16、orca 时才需�
 gaussian = "PBE0-D3BJ/6-31G(d,p)"
 ```
 
-- `kind = "pbs"` 生成 PBS Pro 的脚本：数组用 `#PBS -J`，任务编号取自 `PBS_ARRAY_INDEX`，依赖用 `qsub -W depend=afterany:ID`。目前只用模拟的 PBS 测过，还没在真集群上跑过，第一次提交后请看一下 `.sayuki/jobs/` 里的脚本。
+- `kind = "pbs"` 生成 PBS Pro 的脚本：数组用 `#PBS -J`，任务编号取自 `PBS_ARRAY_INDEX`，依赖用 `qsub -W depend=afterany:ID`。PBS 在 1.0 里是实验性的：目前只用模拟的 PBS Pro 测过，还没在真集群上跑过，第一次提交后请看一下 `.sayuki/jobs/` 里的脚本；`check` 也会提示这一点。
 - `notify = "mail"` 让调度器在收尾作业结束时发邮件。邮件由调度器自己的用户发出，所以只给你的登录用户配好的邮件程序发不出去。`site probe` 查不出邮件是否送达，探测作业结束后请看一下收件箱。
 
 `site export` 会把模板文件的内容直接写进导出的文件，所以这个文件可以单独发给别人。`site import` 把它复制到 `~/.sayukiclus/`。

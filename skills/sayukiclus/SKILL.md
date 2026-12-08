@@ -56,7 +56,7 @@ For example, if a user says "用这个 gjf 帮我算构象", ask what ranking th
    - the resources of each calculation;
    - the expected output.
 
-   On a new site, method, or template, propose a pilot of one to three structures first (`pilot = N` on the step). `go` then stops after them, whatever the advance mode. A wrong template line fails every calculation, and some problems show only on a real-sized molecule.
+   On a new site, method, or template, propose a pilot of one to three structures first (`pilot = N` on the step). `go` then stops after them, whatever the advance mode. A wrong template line fails every calculation, and some problems show only on a real-sized molecule. PBS is experimental in 1.0, as `check` says on its scheduler line: on a PBS site, always propose the pilot, and tell the user that the scripts are untested on a real PBS cluster.
 
    After a submission, read the scripts in `.sayuki/jobs/<step>-<n>/` (`array.sh`, `wrapup.sh`). Each approved queue, core, memory, and time value must appear there. A missing or different one is a change of resources: stop with `sayukiclus stop` or ask.
 

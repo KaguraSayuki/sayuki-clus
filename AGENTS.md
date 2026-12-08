@@ -376,7 +376,8 @@ Paths below are relative to the crate that owns them: `core/` stands for
 - `docs/maintainer-guide.en.md` and `docs/maintainer-guide.zh.md`: installing
   without root for a person or a group, program load lines, `site init` and the
   probe, sharing the site file, `[methods]` and templates, `dev bundle`, and
-  `dev migrate`. PBS is marked experimental here and in the job reference until
+  `dev migrate`. PBS is marked experimental here, in the job reference, and on
+  `check`'s scheduler line (`job/check.rs`) until
   a real cluster has run it.
 - `docs/command-reference.md`: every visible command's help, written by `sayukiclus
   dev reference -o docs/command-reference.md` (`src/cli/reference.rs`). Never edit

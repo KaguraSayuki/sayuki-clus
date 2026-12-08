@@ -1953,7 +1953,7 @@ fn pbs_runs_each_step_as_an_array_and_a_wrap_up_job() {
 
     let check = stdout(&pbs.sayukiclus(&job, &home, &["check"]));
     assert!(
-        check.contains("ok    scheduler: PBS, qsub found"),
+        check.contains("ok    scheduler: PBS, qsub found; PBS is experimental in 1.0"),
         "{check}"
     );
 

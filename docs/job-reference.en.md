@@ -236,7 +236,7 @@ command = "orca"           # only when the program is not called crest, xtb, g16
 gaussian = "PBE0-D3BJ/6-31G(d,p)"
 ```
 
-- `kind = "pbs"` writes PBS Pro scripts: arrays with `#PBS -J`, the task number from `PBS_ARRAY_INDEX`, and dependencies with `qsub -W depend=afterany:ID`. It is tested against a fake PBS, not yet a real cluster, so check the first submission's scripts in `.sayuki/jobs/`.
+- `kind = "pbs"` writes PBS Pro scripts: arrays with `#PBS -J`, the task number from `PBS_ARRAY_INDEX`, and dependencies with `qsub -W depend=afterany:ID`. PBS is experimental in 1.0: it is tested against a simulated PBS Pro, not yet a real cluster, so look over the first submission's scripts in `.sayuki/jobs/`; `check` says so too.
 - `notify = "mail"` asks the scheduler for mail when the wrap-up job ends. The scheduler sends it as its own user, so a mail program set up only for your login user does not deliver it. `site probe` cannot tell whether mail arrives; check your inbox after the probe.
 
 `site export` writes the text of each template into the exported file, so the file can be sent on its own. `site import` copies it into `~/.sayukiclus/`.
