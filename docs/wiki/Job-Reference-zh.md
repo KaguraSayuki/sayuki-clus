@@ -5,7 +5,7 @@
 正式来源：[docs/job-reference.zh.md](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.zh.md)
 
 
-本页是 1.0.0-beta.2 的命令、`job.toml` 和 `site.toml` 参考。入门请先读[快速开始](Quick-Start-zh)；[手册](User-Manual-zh)按任务演示这些字段的用法。1.x 承诺保留的内容见本页末尾的 [1.x 契约](#1x-契约)。
+本页是 1.0.0-rc.1 的命令、`job.toml` 和 `site.toml` 参考。入门请先读[快速开始](Quick-Start-zh)；[手册](User-Manual-zh)按任务演示这些字段的用法。1.x 承诺保留的内容见本页末尾的 [1.x 契约](#1x-契约)。
 
 ## 命令
 

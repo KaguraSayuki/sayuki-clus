@@ -6,7 +6,7 @@ This file is the current decision source for active development. The 1.0 overhau
 
 ## Current Goal
 
-Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M5 are complete, and 1.0.0-beta.1 and 1.0.0-beta.2 are released. M6, the release gates and the docs, is under way.
+Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M5 are complete, and 1.0.0-beta.1 and 1.0.0-beta.2 are released. M6 has passed the release gates that need no server or people, and 1.0.0-rc.1 is prepared; the four gates left wait on the candidate.
 
 ## Development Rules
 
@@ -128,7 +128,7 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 - [x] Rewrite the docs around the six tasks; move development records and validation logs to `docs/archive/` (gate 6 above).
 - [x] `sayukiclus dev bundle`, the troubleshooting zip of section 12: `status` and `check` as they stand, the job's files and state, the held structures' work directories, the scheduler output, the site settings, and the last probe, for the group's maintainer. It changes nothing, survives a broken `job.toml` or state, follows no link, skips binaries, cuts large logs to head and tail, and caps its size. The manual, the maintainer guide, and the skill name it.
 - [x] Validate PBS, or mark it experimental: marked experimental for 1.0. `check` says so on its scheduler line, and the job reference, maintainer guide, and skill say to pilot and look over the first step's scripts. The scripts run against the simulated PBS Pro of `tests/cli_job.rs`; validating on a real PBS cluster waits for a group that has one.
-- [ ] Exit: 1.0.0-rc.1, then 1.0.0.
+- [ ] Exit: 1.0.0-rc.1, then 1.0.0. rc.1 is prepared: the version is bumped, the README, job references, packaging notes, installer help, and skill name it, and `docs/releases/v1.0.0-rc.1.md` holds the notes; the tag is the maintainer's. 1.0.0 follows once gates 1–4 have run on the candidate, or the maintainer decides which of them 1.0.0 waits for.
 
 ## Completed Phase R1: Alpha5 Release
 

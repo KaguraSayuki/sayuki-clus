@@ -6,7 +6,7 @@ Each molecule is a **job**: a directory with its structure file and `job.toml`. 
 
 ## Status
 
-Latest prerelease: `v1.0.0-beta.2`, for group members to try. 1.0 replaces the 0.4 project and stage files with one `job.toml` per job and a `site.toml` that needs only user permissions. A job runs the same way locally and on Slurm or PBS, and its results land in `results/`, which includes a single-file report page that can try other selection rules in the browser. Each release also carries `workbench.html`, an offline page for viewing structures, making torsion and cluster seeds, and removing duplicates. `sayukiclus dev migrate` converts the standard 0.4 projects into jobs. See the release notes of [beta.2](docs/releases/v1.0.0-beta.2.md) and [beta.1](docs/releases/v1.0.0-beta.1.md).
+Latest prerelease: `v1.0.0-rc.1`, the release candidate for 1.0, for group members to try before 1.0.0. 1.0 replaces the 0.4 project and stage files with one `job.toml` per job and a `site.toml` that needs only user permissions. A job runs the same way locally and on Slurm or PBS, and its results land in `results/`, which includes a single-file report page that can try other selection rules in the browser. Each release also carries `workbench.html`, an offline page for viewing structures, making torsion and cluster seeds, and removing duplicates. `sayukiclus dev migrate` converts the standard 0.4 projects into jobs. See the release notes of [rc.1](docs/releases/v1.0.0-rc.1.md), [beta.2](docs/releases/v1.0.0-beta.2.md), and [beta.1](docs/releases/v1.0.0-beta.1.md).
 
 ## Install
 

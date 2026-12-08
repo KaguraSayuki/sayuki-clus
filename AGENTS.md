@@ -63,12 +63,13 @@ notes, and was released. M5 has landed the browser side: `report.html` tries
 other keep rules through core compiled to wasm and draws a held structure over
 the geometry it was compared with, and `workbench.html`, a release asset, views
 structures, makes torsion and cluster seeds, and removes duplicates. Its exit,
-1.0.0-beta.2, has the version, the docs, and release notes; the tag is the
-maintainer's. M6 has landed the offline release gates: contract tests for
+1.0.0-beta.2, has the version, the docs, and release notes, and was released.
+M6 has landed the offline release gates: contract tests for
 section 11, a parser fuzzer, isostat's time bounds, `dev bundle`, and the
 documentation of gate 6 (a two-page quick start, a manual of the six tasks, the
 tools page, a maintainer guide, a generated command reference, and the 0.4 pages
-under `docs/archive/`). The 0.4 single-task commands (`run`, `sample`, `workflow`,
+under `docs/archive/`), marked PBS experimental, and prepared 1.0.0-rc.1 with its
+version and release notes; the tag is the maintainer's. The 0.4 single-task commands (`run`, `sample`, `workflow`,
 `inspect`, `doctor`) and the scheduler entry points stay under the hidden
 `sayukiclus dev`, on their hand-written parsers and `sayuki.toml`; `isostat`,
 `gen`, and `thermo` keep their 0.4 options too. The rules and module layout below
