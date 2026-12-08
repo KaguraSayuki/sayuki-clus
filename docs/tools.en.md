@@ -513,7 +513,9 @@ precedence, as in `E = -734.2 kcal/mol` or `E=-31.8 eV`. Files that state none t
 `--energy-unit` (`[isostat].energy_unit`). Extended XYZ, whose comment contains
 `Properties=`, must set it: ASE writes eV without saying so, and reading that as
 Hartree inflates energy gaps about 27 times, so an energy window deletes the
-structures.
+structures. Its atoms are read from the columns `Properties=` declares, so
+`forces` written before `pos` stay forces; a file written back lists species and
+`pos` first and says so in its `Properties=`.
 
 Recognised comments include `KEY=value`, `Energy = value a.u.`, xTB's
 `energy: value`, CREST's bare number, CREST's rotamer line `value weight !origin`,

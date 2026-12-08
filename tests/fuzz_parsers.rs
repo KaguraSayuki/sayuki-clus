@@ -340,6 +340,8 @@ const TOKENS: &[&str] = &[
     "The wavefunction has an RHF -> UHF instability.",
     "Rotational symmetry number",
     " Charge =  0 Multiplicity = ",
+    "Properties=species:S:1:forces:R:3:pos:R:3",
+    "Properties=Z:I:1:pos:R:3",
     " has atomic number  1 and mass ",
     "CARTESIAN COORDINATES (ANGSTROEM)",
     "---------------------------------",

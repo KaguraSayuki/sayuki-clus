@@ -697,7 +697,13 @@ pub fn parse_xyz_in_unit(
                 line_no + 1
             )));
         }
-        let comment = lines[comment_line_no].to_string();
+        let mut comment = lines[comment_line_no].to_string();
+        let layout = extended_layout(&comment).map_err(|message| {
+            SayukiError::new(format!("{}:{}: {message}", source, comment_line_no + 1))
+        })?;
+        if let Some(layout) = &layout {
+            comment = comment.replacen(&layout.declared, &layout.rewritten, 1);
+        }
 
         let first_atom_line = line_no + 2;
         if atom_count > MAX_XYZ_ATOMS_PER_FRAME {
@@ -730,6 +736,12 @@ pub fn parse_xyz_in_unit(
                 )));
             }
             let parts: Vec<&str> = lines[atom_line_no].split_whitespace().collect();
+            if let Some(layout) = &layout {
+                atoms.push(layout.atom(&parts).map_err(|message| {
+                    SayukiError::new(format!("{}:{}: {message}", source, atom_line_no + 1))
+                })?);
+                continue;
+            }
             if parts.len() < 4 {
                 return Err(SayukiError::new(format!(
                     "{}:{}: atom line needs symbol x y z",
@@ -787,6 +799,129 @@ pub fn parse_xyz_in_unit(
         )));
     }
     Ok(frames)
+}
+
+/// Where the species and positions of an extended XYZ frame are, when its
+/// `Properties=` puts them anywhere but in the first four columns (issue #29),
+/// as ASE does for `forces` written before `pos`. The columns are read where the
+/// header says, the others keep their order in `extra`, and the comment's
+/// `Properties=` is rewritten to the order a writer gives them back: species,
+/// pos, then the rest. A frame in the usual order has no layout and is read as
+/// plain XYZ.
+struct ExtendedLayout {
+    species: usize,
+    // Atomic numbers (`Z:I:1`) rather than symbols.
+    numbers: bool,
+    pos: usize,
+    width: usize,
+    declared: String,
+    rewritten: String,
+}
+
+impl ExtendedLayout {
+    fn atom(&self, parts: &[&str]) -> std::result::Result<Atom, String> {
+        if parts.len() < self.width {
+            return Err(format!(
+                "atom line has {} columns, but Properties= declares {}",
+                parts.len(),
+                self.width
+            ));
+        }
+        let symbol = if self.numbers {
+            parts[self.species]
+                .parse::<usize>()
+                .ok()
+                .and_then(crate::coordinates::atomic_number_symbol)
+                .ok_or_else(|| format!("'{}' is not an atomic number", parts[self.species]))?
+                .to_string()
+        } else {
+            parts[self.species].to_string()
+        };
+        let coordinate = |offset: usize| {
+            parse_float(parts[self.pos + offset]).map_err(|_| "invalid atom coordinate".to_string())
+        };
+        Ok(Atom {
+            symbol,
+            x: coordinate(0)?,
+            y: coordinate(1)?,
+            z: coordinate(2)?,
+            extra: parts
+                .iter()
+                .enumerate()
+                .filter(|(column, _)| {
+                    *column != self.species && !(self.pos..self.pos + 3).contains(column)
+                })
+                .map(|(_, item)| item.to_string())
+                .collect(),
+        })
+    }
+}
+
+// The layout of a comment's `Properties=name:type:count:...`, `None` for a comment
+// without one, one that is not such triples, or one already in the usual order.
+// A well-formed header without `pos:R:3`, or without `species:S:1` or `Z:I:1`,
+// is an error: its positions cannot be found.
+fn extended_layout(comment: &str) -> std::result::Result<Option<ExtendedLayout>, String> {
+    let Some(declared) = comment
+        .split_whitespace()
+        .find(|token| {
+            token
+                .get(..11)
+                .is_some_and(|key| key.eq_ignore_ascii_case("Properties="))
+        })
+        .map(str::to_string)
+    else {
+        return Ok(None);
+    };
+    let fields = declared[11..]
+        .trim_matches('"')
+        .split(':')
+        .collect::<Vec<_>>();
+    if fields.len() % 3 != 0 {
+        return Ok(None);
+    }
+    let mut columns = Vec::new();
+    let mut offset = 0usize;
+    for triple in fields.chunks(3) {
+        let Ok(count) = triple[2].parse::<usize>() else {
+            return Ok(None);
+        };
+        if !matches!(triple[1], "S" | "R" | "I" | "L") || count == 0 {
+            return Ok(None);
+        }
+        columns.push((triple, offset));
+        offset += count;
+    }
+    let find = |name: &str, kind: &str, count: &str| {
+        columns.iter().position(|(triple, _)| {
+            triple[0].eq_ignore_ascii_case(name) && triple[1] == kind && triple[2] == count
+        })
+    };
+    let pos = find("pos", "R", "3").ok_or("Properties= has no pos:R:3 column")?;
+    let (species, numbers) = match (find("species", "S", "1"), find("Z", "I", "1")) {
+        (Some(index), _) => (index, false),
+        (None, Some(index)) => (index, true),
+        (None, None) => return Err("Properties= has no species:S:1 or Z:I:1 column".to_string()),
+    };
+    if columns[species].1 == 0 && columns[pos].1 == 1 && !numbers {
+        return Ok(None);
+    }
+    let mut order = vec!["species:S:1".to_string(), "pos:R:3".to_string()];
+    order.extend(
+        columns
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != species && *index != pos)
+            .map(|(_, (triple, _))| triple.join(":")),
+    );
+    Ok(Some(ExtendedLayout {
+        species: columns[species].1,
+        numbers,
+        pos: columns[pos].1,
+        width: offset,
+        rewritten: format!("{}{}", &declared[..11], order.join(":")),
+        declared,
+    }))
 }
 
 pub fn format_atom(atom: &Atom) -> String {
@@ -1094,6 +1229,59 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&EnergyKind::Free).unwrap(),
             r#""free""#
+        );
+    }
+
+    // Issue #29: extended XYZ columns are where Properties= says they are.
+    #[test]
+    fn extended_xyz_positions_come_from_the_declared_columns() {
+        let text = "2\nProperties=species:S:1:forces:R:3:pos:R:3 energy=-0.5\nH 0.1 0.2 0.3 0 0 0\nH 0 0 0 0 0 0.74\n";
+        let frames = parse_xyz(text, "pair.xyz", None).unwrap();
+        let atom = &frames[0].atoms[1];
+        assert_eq!(
+            (atom.symbol.as_str(), atom.x, atom.y, atom.z),
+            ("H", 0.0, 0.0, 0.74)
+        );
+        assert_eq!(frames[0].atoms[0].extra, vec!["0.1", "0.2", "0.3"]);
+        assert!(frames[0]
+            .comment
+            .contains("Properties=species:S:1:pos:R:3:forces:R:3"));
+        // Written back and read again, the frame is the same.
+        let again = parse_xyz(&xyz_frame_text(&frames[0], None), "again.xyz", None).unwrap();
+        assert_eq!(again[0].atoms[1].z, 0.74);
+        assert_eq!(again[0].atoms[0].extra, vec!["0.1", "0.2", "0.3"]);
+
+        let numbers = "1\nProperties=Z:I:1:pos:R:3\n8 0 0 1\n";
+        let frames = parse_xyz(numbers, "o.xyz", None).unwrap();
+        assert_eq!(frames[0].atoms[0].symbol, "O");
+
+        let error = parse_xyz(
+            "1\nProperties=species:S:1:forces:R:3\nH 0 0 0\n",
+            "x.xyz",
+            None,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("no pos:R:3"), "{error}");
+        let error = parse_xyz(
+            "1\nProperties=species:S:1:forces:R:3:pos:R:3\nH 0 0 0\n",
+            "x.xyz",
+            None,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("declares 7"), "{error}");
+        // The usual order reads as before.
+        let usual = parse_xyz(
+            "1\nProperties=species:S:1:pos:R:3:forces:R:3\nH 0 0 1 9 9 9\n",
+            "u.xyz",
+            None,
+        )
+        .unwrap();
+        assert_eq!(usual[0].atoms[0].z, 1.0);
+        assert_eq!(
+            usual[0].comment,
+            "Properties=species:S:1:pos:R:3:forces:R:3"
         );
     }
 }

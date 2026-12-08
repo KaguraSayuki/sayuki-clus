@@ -399,7 +399,7 @@ RMSD 是置换不变的：除最佳叠合外，还会在化学等价原子之间
 能量默认按 Hartree 读取。注释写明单位时以注释为准，例如 `E = -734.2 kcal/mol`
 或 `E=-31.8 eV`。没有写单位的文件用 `--energy-unit`（`[isostat].energy_unit`）
 指定。扩展 XYZ（注释含 `Properties=`）必须指定：ASE 写的是 eV，但文件本身不说
-明，当成 Hartree 读会把能量差放大约 27 倍，能量窗口会直接删掉这些结构。
+明，当成 Hartree 读会把能量差放大约 27 倍，能量窗口会直接删掉这些结构。扩展 XYZ 的原子按 `Properties=` 声明的列读取，所以写在 `pos` 前面的 `forces` 仍是力；写回的文件把元素和 `pos` 放在最前，并在 `Properties=` 里如实写明。
 
 可识别的注释包括 `KEY=value`、`Energy = value a.u.`、xTB 的 `energy: value`、
 CREST 的纯数字、CREST rotamer 文件的 `能量 权重 !来源`，以及 ORCA 的
