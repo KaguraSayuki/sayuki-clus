@@ -245,6 +245,11 @@ pub struct ThermoLogData {
     /// prints it as `Charge = 0 Multiplicity = 3`; ORCA's is not read, so an ORCA
     /// frame takes the one its XYZ comment or the job states.
     pub multiplicity: Option<u32>,
+    /// The atomic number and mass in amu of each atom, in order, when the log
+    /// states the masses its frequencies were computed with: Gaussian prints
+    /// `Atom 1 has atomic number 1 and mass 2.01410` before its thermochemistry,
+    /// with the isotopes of the job. `None` takes standard atomic weights.
+    pub atom_masses: Option<Vec<(usize, f64)>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1002,6 +1007,7 @@ pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
             r"Symmetry\s+Number:\s*(\d+)",
         )?,
         multiplicity: None,
+        atom_masses: None,
     })
 }
 
@@ -1076,7 +1082,33 @@ pub fn parse_gaussian_thermo_log(text: &str) -> Result<ThermoLogData> {
             r"(?i)Rotational\s+symmetry\s+number\s+(\d+)",
         )?,
         multiplicity: gaussian_multiplicity(&text[..end])?,
+        atom_masses: gaussian_atom_masses(section)?,
     })
+}
+
+// The masses Gaussian's thermochemistry used, one line per atom, numbered from 1
+// (issue #38). They are the isotopes the frequencies were computed with, the most
+// abundant by default and others under `Iso=`, so the translational and rotational
+// terms use the same masses as the vibrations. A set without every atom from 1 up
+// is not used.
+fn gaussian_atom_masses(section: &str) -> Result<Option<Vec<(usize, f64)>>> {
+    let re = Regex::new(&format!(
+        r"(?m)^\s*Atom\s+(\d+)\s+has\s+atomic\s+number\s+(\d+)\s+and\s+mass\s+({})",
+        crate::xyz::FLOAT_PATTERN
+    ))?;
+    let mut masses = BTreeMap::new();
+    for caps in re.captures_iter(section) {
+        let (Ok(index), Ok(number), Ok(mass)) = (
+            caps[1].parse::<usize>(),
+            caps[2].parse::<usize>(),
+            parse_float(&caps[3]),
+        ) else {
+            continue;
+        };
+        masses.insert(index, (number, mass));
+    }
+    let complete = masses.keys().copied().eq(1..=masses.len());
+    Ok((complete && !masses.is_empty()).then(|| masses.into_values().collect()))
 }
 
 // The multiplicity of the last `Charge = C Multiplicity = M` line up to the end of
@@ -1181,8 +1213,9 @@ pub fn calculate_rrho(
             "thermo vibrational frequencies must be finite numbers",
         ));
     }
-    let mass_amu = molecular_mass_amu(frame)?;
-    let moments = principal_moments_amu_a2(frame)?;
+    let masses = atom_masses_amu(frame, log)?;
+    let mass_amu = masses.iter().sum::<f64>();
+    let moments = principal_moments_amu_a2(frame, &masses)?;
     let t = options.temperature;
     let pressure_pa = options.pressure_atm * ATM_TO_PA;
 
@@ -1990,26 +2023,55 @@ fn ln_one_minus_exp_neg(x: f64) -> f64 {
     }
 }
 
-fn molecular_mass_amu(frame: &Frame) -> Result<f64> {
+// Each atom's mass: the log's, when it states them for exactly these atoms, else
+// the standard atomic weight. A log's masses for another number of atoms, or for
+// another element at some position, belong to another structure and are refused.
+fn atom_masses_amu(frame: &Frame, log: &ThermoLogData) -> Result<Vec<f64>> {
+    let Some(stated) = &log.atom_masses else {
+        return frame
+            .atoms
+            .iter()
+            .map(|atom| atomic_mass_amu(&atom.symbol))
+            .collect();
+    };
+    if stated.len() != frame.atoms.len() {
+        return Err(SayukiError::new(format!(
+            "thermo: the frequency log gives masses for {} atoms, but the structure has {}",
+            stated.len(),
+            frame.atoms.len()
+        )));
+    }
     frame
         .atoms
         .iter()
-        .map(|atom| atomic_mass_amu(&atom.symbol))
-        .try_fold(0.0, |acc, mass| Ok(acc + mass?))
+        .zip(stated)
+        .enumerate()
+        .map(|(index, (atom, &(number, mass)))| {
+            let symbol = normalize_symbol(&atom.symbol);
+            if crate::coordinates::atomic_number(&symbol) != Some(number) {
+                return Err(SayukiError::new(format!(
+                    "thermo: atom {} is {symbol} in the structure, but atomic number {number} in the frequency log",
+                    index + 1
+                )));
+            }
+            if !mass.is_finite() || mass <= 0.0 {
+                return Err(SayukiError::new(format!(
+                    "thermo: the frequency log gives atom {} the mass {mass}",
+                    index + 1
+                )));
+            }
+            Ok(mass)
+        })
+        .collect()
 }
 
-fn principal_moments_amu_a2(frame: &Frame) -> Result<[f64; 3]> {
-    let masses = frame
-        .atoms
-        .iter()
-        .map(|atom| atomic_mass_amu(&atom.symbol))
-        .collect::<Result<Vec<_>>>()?;
+fn principal_moments_amu_a2(frame: &Frame, masses: &[f64]) -> Result<[f64; 3]> {
     let total_mass = masses.iter().sum::<f64>();
     if total_mass <= 0.0 {
         return Err(SayukiError::new("thermo frame has zero mass"));
     }
     let mut center = [0.0; 3];
-    for (atom, mass) in frame.atoms.iter().zip(&masses) {
+    for (atom, mass) in frame.atoms.iter().zip(masses) {
         center[0] += mass * atom.x;
         center[1] += mass * atom.y;
         center[2] += mass * atom.z;
@@ -2019,7 +2081,7 @@ fn principal_moments_amu_a2(frame: &Frame) -> Result<[f64; 3]> {
     center[2] /= total_mass;
 
     let mut tensor = [[0.0; 3]; 3];
-    for (atom, mass) in frame.atoms.iter().zip(&masses) {
+    for (atom, mass) in frame.atoms.iter().zip(masses) {
         let x = atom.x - center[0];
         let y = atom.y - center[1];
         let z = atom.z - center[2];
@@ -2272,6 +2334,7 @@ NORMAL MODES
             frequencies_cm: vec![0.0, 1595.0, 3657.0, 3756.0],
             rotational_symmetry_number: None,
             multiplicity: None,
+            atom_masses: None,
         };
         let options = ThermoOptions::default();
         let props = calculate_rrho(&frame, &log, &options).unwrap();
@@ -2297,6 +2360,7 @@ NORMAL MODES
             frequencies_cm: vec![1595.0, f64::NAN],
             rotational_symmetry_number: None,
             multiplicity: None,
+            atom_masses: None,
         };
         let error = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap_err();
         assert!(error.to_string().contains("frequencies must be finite"));
@@ -2312,6 +2376,7 @@ NORMAL MODES
                 frequencies_cm: vec![1595.0],
                 rotational_symmetry_number: None,
                 multiplicity: None,
+                atom_masses: None,
             },
             &options,
         )
@@ -2345,6 +2410,7 @@ NORMAL MODES
             frequencies_cm: vec![4400.0],
             rotational_symmetry_number: number,
             multiplicity: None,
+            atom_masses: None,
         };
         let run = |log: ThermoLogData, setting| {
             let options = ThermoOptions {
@@ -2388,6 +2454,7 @@ NORMAL MODES
             frequencies_cm: vec![1595.0, 3657.0, 3756.0],
             rotational_symmetry_number: None,
             multiplicity: None,
+            atom_masses: None,
         };
         let base = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         let zpe_scaled = calculate_rrho(
@@ -2431,6 +2498,7 @@ NORMAL MODES
             frequencies_cm: vec![20.0, 35.0, 1595.0],
             rotational_symmetry_number: None,
             multiplicity: None,
+            atom_masses: None,
         };
         let rrho = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         let qrrho_options = ThermoOptions {
@@ -2453,6 +2521,7 @@ NORMAL MODES
             frequencies_cm: vec![-12.0, 0.0, 1595.0, 3657.0],
             rotational_symmetry_number: None,
             multiplicity: None,
+            atom_masses: None,
         };
         let props = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         assert_eq!(props.total_frequency_count, 4);
@@ -2469,6 +2538,7 @@ NORMAL MODES
             frequencies_cm: vec![1595.0, 3657.0, 3756.0],
             rotational_symmetry_number: None,
             multiplicity: None,
+            atom_masses: None,
         };
         let gas = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         let molar_options = ThermoOptions {
@@ -2509,6 +2579,7 @@ NORMAL MODES
                 frequencies_cm: case.frequencies.to_vec(),
                 rotational_symmetry_number: None,
                 multiplicity: None,
+                atom_masses: None,
             };
             let props = calculate_rrho(&frame, &log, &options).unwrap();
             assert_close(
@@ -2844,6 +2915,7 @@ NORMAL MODES
             frequencies_cm: vec![1595.0, 3657.0, 3756.0],
             rotational_symmetry_number: Some(2),
             multiplicity: None,
+            atom_masses: None,
         };
         let options = ThermoOptions::default();
         let properties = calculate_rrho(frame, &log, &options).unwrap();
@@ -3003,5 +3075,45 @@ NORMAL MODES
             .unwrap()[0];
         let (_, properties) = thermo_frame(unstated, log, &options).unwrap();
         assert_eq!(properties.spin_multiplicity, 3);
+    }
+
+    // Issue #38: the masses a Gaussian log states are the ones its frequencies
+    // used, and the translational and rotational terms take them too.
+    #[test]
+    fn gaussian_isotope_masses_reach_translation_and_rotation() {
+        let options = ThermoOptions {
+            engine: ThermoEngine::Gaussian,
+            ..ThermoOptions::default()
+        };
+        let frame =
+            &crate::xyz::parse_xyz("2\n0 1\nH 0 0 0\nH 0 0 0.74\n", "h2.xyz", None).unwrap()[0];
+        let log = |masses: &str| {
+            format!(
+                " SCF Done:  E(RHF) =  -76.0 A.U. after 10 cycles\n Frequencies -- 2000.00\n Rotational symmetry number  2.\n{masses} Normal termination of Gaussian 16\n"
+            )
+        };
+        let (_, light) = thermo_frame(frame, &log(""), &options).unwrap();
+        let heavy_lines = " Atom     1 has atomic number  1 and mass   2.01410\n Atom     2 has atomic number  1 and mass   2.01410\n";
+        let (_, heavy) = thermo_frame(frame, &log(heavy_lines), &options).unwrap();
+        let ratio = 2.01410_f64 / 1.00784;
+        let expected = -2.5 * GAS_CONSTANT * 298.15 * ratio.ln() / HARTREE_J_MOL;
+        assert_close(
+            "G(D2) - G(H2)",
+            hartree_to_kcal_mol(heavy.g_hartree - light.g_hartree),
+            hartree_to_kcal_mol(expected),
+            1e-6,
+        );
+
+        // Masses for another molecule are refused.
+        let oxygen = " Atom     1 has atomic number  8 and mass  15.99491\n Atom     2 has atomic number  1 and mass   1.00783\n";
+        let error = thermo_frame(frame, &log(oxygen), &options)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("atomic number 8"), "{error}");
+        let one = " Atom     1 has atomic number  1 and mass   2.01410\n";
+        let error = thermo_frame(frame, &log(one), &options)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("masses for 1 atoms"), "{error}");
     }
 }

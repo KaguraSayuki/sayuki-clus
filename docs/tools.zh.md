@@ -546,6 +546,8 @@ sayukiclus thermo gaussian -i conformers.xyz --log-pattern "freq/conf{index}.log
 
 熵里包含自旋多重度 M 的电子熵 R ln M，所以其他条件相同时，三重态的 `G` 比单重态低 RT ln 3；`U` 和 `H` 不变。M 取 XYZ 注释写的多重度（`0 3`），没有时取 Gaussian 日志里的，再没有时为 1，并写成 `spin_multiplicity=`。注释和日志不一致时会被拒绝。
 
+Gaussian 日志会写出频率计算所用的每个原子的质量（`Atom 1 has atomic number 1 and mass 2.01410`），默认是丰度最高的同位素，除非任务另选了同位素；平动和转动项使用同样的质量。ORCA 日志和没有这些行的日志使用标准原子量。
+
 `thermo combine` 和 `thermo ensemble` 按注释里写在能量旁边的单位读取每个能量，例如 `E=-27.2 eV` 或 `G=0.41 kcal/mol`，没写单位时按 Hartree。只有电子能（`E` 或 `Energy`）会回退到帧里没有标签的数字；自由能绝不会被当成电子能。
 
 `thermo ensemble` 对自由能使用它们计算时的温度，即注释里的 `T=`，与 `isostat` 相同。不同温度下的自由能会被拒绝，与它们不同的 `-T` 也会被拒绝，因为 Boltzmann 因子无法把一个温度下的 G 换算到另一个温度。

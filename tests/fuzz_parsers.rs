@@ -139,6 +139,9 @@ const GAUSSIAN_LOG: &str = " Charge =  0 Multiplicity = 1
       3          1           0        0.000000   -0.759200   -0.471200
  ---------------------------------------------------------------------
  SCF Done:  E(UB3LYP) =  -76.4089700     A.U. after    1 cycles
+ Atom     1 has atomic number  8 and mass  15.99491
+ Atom     2 has atomic number  1 and mass   1.00783
+ Atom     3 has atomic number  1 and mass   1.00783
  Rotational symmetry number  2.
  ******    1 imaginary frequencies (negative Signs) ******
  Harmonic frequencies (cm**-1), IR intensities (KM/Mole), Raman scattering
@@ -337,6 +340,7 @@ const TOKENS: &[&str] = &[
     "The wavefunction has an RHF -> UHF instability.",
     "Rotational symmetry number",
     " Charge =  0 Multiplicity = ",
+    " has atomic number  1 and mass ",
     "CARTESIAN COORDINATES (ANGSTROEM)",
     "---------------------------------",
     "FINAL SINGLE POINT ENERGY",

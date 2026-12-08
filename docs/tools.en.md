@@ -684,6 +684,11 @@ triplet's `G` lies RT ln 3 below a singlet's with everything else equal; `U` and
 one in a Gaussian log, else 1, and is written as `spin_multiplicity=`. A comment
 and a log that disagree are refused.
 
+A Gaussian log states the mass of each atom its frequencies used (`Atom 1 has
+atomic number 1 and mass 2.01410`), the most abundant isotope unless the job
+chose another; the translational and rotational terms use the same masses. ORCA
+logs and logs without them use standard atomic weights.
+
 `thermo combine` and `thermo ensemble` read each energy in the unit written
 beside it in the comment, such as `E=-27.2 eV` or `G=0.41 kcal/mol`, and in
 Hartree when none is written. Only an electronic energy (`E` or `Energy`) falls
