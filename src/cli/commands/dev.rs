@@ -6,7 +6,8 @@
 //! group's maintainer (`job::bundle`; the quick start and the skill name it,
 //! because a member is told to send one), `build-info` says whether
 //! this build carries the pages' two wasm modules, which the release smoke test
-//! requires, and `workbench` writes the `workbench.html` each release publishes.
+//! requires, `workbench` writes the `workbench.html` each release publishes, and
+//! `reference` writes `docs/command-reference.md` from the help (`cli::reference`).
 //! The others are the 0.4 single-task
 //! commands, each still on its hand-written parser and the 0.4 `run`, `sample`,
 //! and `config` modules: per-frame runs of any backend, CREST or ASE sampling,
@@ -24,6 +25,7 @@ use crate::cli::commands::run::cmd_run;
 use crate::cli::commands::sample::cmd_sample;
 use crate::cli::commands::utility::{cmd_inspect, cmd_run_pool, cmd_run_worker};
 use crate::cli::commands::workflow::cmd_workflow;
+use crate::cli::reference::command_reference;
 use sayuki_core::{Result, SayukiError};
 use sayuki_engine::job::bundle::bundle;
 use sayuki_engine::safe_write::atomic_write;
@@ -52,6 +54,7 @@ pub(crate) fn cmd_dev(command: DevCommand) -> Result<()> {
             Ok(())
         }
         DevCommand::Workbench { output } => cmd_workbench(&output),
+        DevCommand::Reference { output } => cmd_reference(output.as_deref()),
     }
 }
 
@@ -97,6 +100,19 @@ fn cmd_workbench(output: &Path) -> Result<()> {
         "Wrote {}; open it in a browser, where it works offline.",
         output.display()
     );
+    Ok(())
+}
+
+// `docs/command-reference.md` is this output; tests/cli_help.rs compares the two.
+fn cmd_reference(output: Option<&Path>) -> Result<()> {
+    let page = command_reference();
+    match output {
+        Some(output) => {
+            atomic_write(output, page.as_bytes())?;
+            println!("Wrote {}.", output.display());
+        }
+        None => print!("{page}"),
+    }
     Ok(())
 }
 

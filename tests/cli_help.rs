@@ -230,3 +230,30 @@ fn cli_dev_workbench_writes_the_page_its_build_can_run() {
     }
     fs::remove_dir_all(&dir).unwrap();
 }
+
+// docs/command-reference.md is the help of every visible command, written by the
+// binary. A changed option or help line changes the page: regenerate it with
+// `cargo run -- dev reference -o docs/command-reference.md` rather than edit it.
+#[test]
+fn cli_command_reference_matches_the_help() {
+    let output = Command::new(bin())
+        .args(["dev", "reference"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let written = String::from_utf8(output.stdout).unwrap();
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/command-reference.md");
+    let committed = fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    assert!(
+        written == committed,
+        "docs/command-reference.md is stale; run `cargo run -- dev reference -o docs/command-reference.md`"
+    );
+    // The page's own help agrees with what the commands print.
+    let help = Command::new(bin())
+        .args(["isostat", "--help"])
+        .output()
+        .unwrap();
+    let help = String::from_utf8_lossy(&help.stdout);
+    let first_option = help.lines().find(|line| line.contains("--config")).unwrap();
+    assert!(written.contains(first_option.trim_end()));
+}

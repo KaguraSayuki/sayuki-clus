@@ -108,7 +108,8 @@ pub(crate) struct NewArgs {
     /// Job directory, for one structure [default: the file's name]
     #[arg(short, long, value_name = "DIR")]
     pub(crate) output: Option<PathBuf>,
-    /// Route: quick (CREST) or standard (CREST, Gaussian opt+freq, ORCA SP)
+    /// Route: quick (CREST; xTB opt for a file of several structures) or standard (CREST,
+    /// Gaussian opt+freq, ORCA SP)
     #[arg(long, value_name = "NAME", default_value = "standard")]
     pub(crate) preset: String,
     /// Same as --preset quick
@@ -285,6 +286,12 @@ pub(crate) enum DevCommand {
     },
     /// Say what this build carries: the version and the pages' wasm module
     BuildInfo,
+    /// Write the command reference, every visible command's help, as Markdown
+    Reference {
+        /// Where to write it [default: print it]
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+    },
     /// Write workbench.html, the offline page releases publish
     Workbench {
         /// Where to write it

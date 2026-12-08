@@ -6,3 +6,4 @@ pub(crate) mod job_script;
 pub(crate) mod menu;
 pub(crate) mod output;
 pub(crate) mod parse;
+pub(crate) mod reference;
