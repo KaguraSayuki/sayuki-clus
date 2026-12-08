@@ -514,9 +514,19 @@ fn human(duration: Duration) -> String {
 }
 
 /// `status`: every step, held structures, decisions made by hand, and the next
-/// action.
+/// action. A batch whose wrap-up job is gone is wrapped up first (`settle`).
 pub fn status(job: &Job) -> Result<String> {
     let settled_here = settle(job)?;
+    describe(job, settled_here)
+}
+
+/// `status` without wrapping anything up, for `dev bundle`, which records a job
+/// as it is and changes nothing.
+pub fn status_as_is(job: &Job) -> Result<String> {
+    describe(job, None)
+}
+
+fn describe(job: &Job, settled_here: Option<String>) -> Result<String> {
     let state = load_state(job)?;
     let activity = activity(job, &state);
     let advance = match job.spec.advance {

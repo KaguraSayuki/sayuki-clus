@@ -534,7 +534,7 @@ fn save(dir: &Path, record: &ProbeRecord) -> Result<()> {
 }
 
 // The newest probe directory, by number.
-fn latest_dir() -> Option<PathBuf> {
+pub(super) fn latest_dir() -> Option<PathBuf> {
     let root = probe_root().ok()?;
     fs::read_dir(&root)
         .ok()?

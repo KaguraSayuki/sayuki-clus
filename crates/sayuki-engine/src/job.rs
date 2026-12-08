@@ -25,6 +25,7 @@
 //! - `scheduler`: Slurm and PBS scripts, submission, and queue lookups.
 //! - `probe`: `site init`'s test job, which checks the site on a compute node.
 
+pub mod bundle;
 pub mod check;
 pub mod edit;
 pub mod executor;

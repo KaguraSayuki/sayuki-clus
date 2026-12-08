@@ -2479,3 +2479,123 @@ fn report_data(page: &str) -> serde_json::Value {
     let end = start + page[start..].find("</script>").expect("end of report data");
     serde_json::from_str(&page[start..end]).expect("report data is JSON")
 }
+
+// `dev bundle` after a step that held two structures: the files a maintainer asks
+// for first, the held calculations' work directories, nothing binary and no link
+// followed, the job left as it was, and a broken job.toml still bundled.
+#[cfg(unix)]
+#[test]
+fn bundle_packs_what_a_maintainer_needs_and_changes_nothing() {
+    use sayuki_engine::job::bundle::zip::entries;
+
+    let (home, job) = standard_job("bundle", |toml| toml);
+    stdout(&sayukiclus(&job, &home, &["go"]));
+    stdout(&sayukiclus(&job, &home, &["go"]));
+    let held = job.join(".sayuki/dft/c002");
+    fs::write(held.join("gaussian.chk"), [0u8, 1, 2, 3]).unwrap();
+    let outside = job.parent().unwrap().join("private.txt");
+    fs::write(&outside, "not the job's").unwrap();
+    std::os::unix::fs::symlink(&outside, held.join("linked.txt")).unwrap();
+    let mut large = String::from(" Entering Gaussian System\n");
+    while large.len() < 3 * 1024 * 1024 {
+        large.push_str(" Step number   1 out of a maximum of  100\n");
+    }
+    large.push_str(" Error termination via Lnk1e\n");
+    fs::write(held.join("big.log"), &large).unwrap();
+    let before = fs::read(job.join(".sayuki/state.json")).unwrap();
+
+    let printed = stdout(&sayukiclus(&job, &home, &["dev", "bundle"]));
+    assert!(printed.contains("Wrote butane-bundle.zip"), "{printed}");
+    assert!(
+        printed.contains("send it to your group's maintainer"),
+        "{printed}"
+    );
+    assert_eq!(fs::read(job.join(".sayuki/state.json")).unwrap(), before);
+
+    let archive = fs::read(job.join("butane-bundle.zip")).unwrap();
+    let files = entries(&archive).unwrap();
+    let names = files
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect::<Vec<_>>();
+    let text = |name: &str| {
+        let (_, bytes) = files
+            .iter()
+            .find(|(found, _)| found == &format!("butane-bundle/{name}"))
+            .unwrap_or_else(|| panic!("{name} is missing: {names:?}"));
+        String::from_utf8_lossy(bytes).into_owned()
+    };
+    assert!(text("README.txt").contains(env!("CARGO_PKG_VERSION")));
+    assert!(text("status.txt").contains("Held structures:"));
+    assert!(text("check.txt").contains("gaussian"));
+    assert!(text("job.toml").contains("[molecule]"));
+    assert!(text("butane.xyz").contains("butane"));
+    assert_eq!(text("sayuki/state.json").as_bytes(), before.as_slice());
+    assert!(text("site/site.toml").contains("[programs.gaussian]"));
+    assert!(text("site/sources.txt").contains("site.toml"));
+    for id in ["c002", "c003"] {
+        assert!(
+            names
+                .iter()
+                .any(|name| name.starts_with(&format!("butane-bundle/sayuki/dft/{id}/"))),
+            "{id}: {names:?}"
+        );
+    }
+    assert!(
+        !names.iter().any(|name| name.contains("/dft/c001/")),
+        "a converged calculation is not held: {names:?}"
+    );
+    assert!(!names.iter().any(|name| name.ends_with("gaussian.chk")));
+    assert!(!names.iter().any(|name| name.ends_with("linked.txt")));
+    let cut = text("sayuki/dft/c002/big.log");
+    assert!(cut.len() < 1024 * 1024, "{}", cut.len());
+    assert!(cut.starts_with(" Entering Gaussian System"));
+    assert!(cut.contains("bytes left out by sayukiclus dev bundle"));
+    assert!(cut.ends_with(" Error termination via Lnk1e\n"));
+    let readme = text("README.txt");
+    assert!(
+        readme.contains("sayuki/dft/c002/gaussian.chk: left out, not a text file"),
+        "{readme}"
+    );
+    assert!(
+        readme.contains("sayuki/dft/c002/big.log: cut to"),
+        "{readme}"
+    );
+    if Command::new("unzip").arg("-v").output().is_ok() {
+        let tested = Command::new("unzip")
+            .args(["-tq", "butane-bundle.zip"])
+            .current_dir(&job)
+            .output()
+            .unwrap();
+        assert!(
+            tested.status.success(),
+            "{}",
+            String::from_utf8_lossy(&tested.stdout)
+        );
+    }
+
+    // A job.toml that no longer reads is when a bundle is wanted most.
+    fs::write(job.join("job.toml"), "schema = 1\n[molecule\n").unwrap();
+    let out = job.parent().unwrap().join("broken.zip");
+    stdout(&sayukiclus(
+        &job,
+        &home,
+        &["dev", "bundle", "-o", out.to_str().unwrap()],
+    ));
+    let files = entries(&fs::read(&out).unwrap()).unwrap();
+    let readme = String::from_utf8_lossy(&files[0].1).into_owned();
+    assert!(readme.contains("the job could not be read"), "{readme}");
+    assert!(files
+        .iter()
+        .any(|(name, bytes)| name == "butane-bundle/job.toml"
+            && bytes.starts_with(b"schema = 1\n[molecule")));
+    assert!(!files.iter().any(|(name, _)| name.ends_with("status.txt")));
+    assert!(files
+        .iter()
+        .any(|(name, _)| name.ends_with("sayuki/state.json")));
+
+    // Only a directory without a job is refused.
+    let empty = temp_dir("bundle-nothing");
+    let said = refused(&sayukiclus(&empty, &home, &["dev", "bundle"]));
+    assert!(said.contains("has no job.toml"), "{said}");
+}

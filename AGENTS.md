@@ -157,7 +157,7 @@ Paths below are relative to the crate that owns them: `core/` stands for
   M2 or M3 binary.
 - `src/cli/commands/job.rs`, `site.rs`, and `dev.rs`: the job commands, `site`,
   and `dev`; `dev workbench` writes workbench.html, and refuses in a build
-  without its module. `job.rs` finds the job directories: a many-job command (`go`,
+  without its module; `dev bundle` writes a job's troubleshooting zip. `job.rs` finds the job directories: a many-job command (`go`,
   `status`) takes this directory when it is a job, else every subdirectory with a
   `job.toml`, heads each report with its directory, and carries on past a job
   that fails; `status` of several jobs is one table (`StatusTable`). A directory
@@ -315,7 +315,14 @@ Paths below are relative to the crate that owns them: `core/` stands for
   again in the task. `review.rs` holds `retry`,
   `accept`, and `drop`, which change only the latest step. `report.rs` prints
   `status`, its row in the table of several jobs (`status_row`), and the
-  summaries. `probe.rs` is `site init`'s compute-node probe: the
+  summaries; `status_as_is` is `status` without wrapping anything up.
+  `bundle.rs` is `dev bundle`: one zip for the group's maintainer with `status`,
+  `check`, the job's small files, the state, the work directories of held
+  structures and of a running batch, the scheduler output, the site settings, and
+  the last probe. It changes nothing, reads what it can and notes the rest, follows
+  no link, takes no binary file, cuts large logs to their head and tail, and stops
+  at `MAX_TOTAL`; `bundle/zip.rs` writes stored entries by hand, so no compression
+  crate is needed. `probe.rs` is `site init`'s compute-node probe: the
   job only writes plain files, and `site probe` judges them on the login node.
   `migrate.rs` is `dev migrate`: it reads a 0.4 project's files as plain TOML
   tables under the 0.4 key aliases, proposes a `job.toml`, and writes it only
@@ -607,6 +614,14 @@ or compatibility intent.
   instead, and exits 1. The 0.4 menu's `~/.sayukiclus/defaults.toml` becomes
   `site.toml` the first time a 1.0 command reads the site while there is none,
   with a note on stderr; the old file stays for a 0.4 binary.
+- `sayukiclus dev bundle [job] [-o FILE]`: writes `<job>-bundle.zip` for the
+  group's maintainer, with `status` and `check` as they stand, `job.toml` and the
+  job directory's small text files, `.sayuki/state.json` (as `sayuki/`), the work
+  directories of held structures and their attempts, the scheduler scripts and
+  output, `results/methods.txt` and `summary.csv`, the combined site settings, and
+  the last probe. A broken `job.toml`, state, or site becomes a line in its
+  README.txt; it says the archive holds paths, user names, and site settings.
+  The quick start and the skill name it, though `dev` is otherwise undocumented.
 - `workbench.html`, a release asset that `sayukiclus dev workbench` writes: one
   offline page that opens `.xyz`, `.gjf`, `.inp`, and Gaussian and ORCA `.log` and
   `.out` files, plays an optimization's geometries with their energies, makes

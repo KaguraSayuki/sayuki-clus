@@ -73,6 +73,8 @@ sayukiclus drop c031 --reason "断了 Pd-N 键"
 
 失败和未收敛的结构只能 `retry` 或 `drop`。只有可疑的结构可以 `accept`，并且必须写原因，原因会记进 `methods.txt`。这些命令都只作用于最新的一步。
 
+需要找组内维护人时，在任务目录里运行 `sayukiclus dev bundle`，把它写出的 `<任务名>-bundle.zip` 发给维护人。里面有 `status`、`check`、`job.toml`、状态文件、被拦下的结构的日志、调度器输出和站点设置，生成它不会改动任务。包里也有你的路径、用户名和站点设置，所以只发给维护人，不要贴到公开的地方。
+
 ## 6. 结果
 
 `results/` 在每次收尾以及每次 `retry`、`accept`、`drop` 之后都会重新生成，可以用 Xftp 整个下载：

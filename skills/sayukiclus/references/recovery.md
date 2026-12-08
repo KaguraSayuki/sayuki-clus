@@ -47,6 +47,8 @@ A held structure never goes on to the next step.
 
 **Bond changes.** A reason such as `bond Pd1-N6 broken (2.20 -> 3.05 A)` names the atoms (1-based) and both distances. When both lie within 0.15 Å of the cutoff, the reason adds `both near the ... cutoff, so it may only have shifted`: say so, and mention `[checks] bonds = { "Pd-N" = 2.6 }` as a per-pair cutoff the user may choose for later steps.
 
+**When it needs the maintainer.** A cause neither the log nor the site settings explain, such as a program the load lines do not start on compute nodes, goes to the group's maintainer: `sayukiclus dev bundle` in the job directory writes `<job>-bundle.zip` with `status`, `check`, the state, the held structures' work directories, the scheduler output, and the site settings, and changes nothing. It holds the user's paths, user name, and site settings: tell the user, and offer it for the maintainer only, never for a public issue.
+
 **Automatic advance.** `advance = "auto"` retries unconverged structures once from their last geometry, and goes on only while at most `max_held` of a step's structures are held. It never passes a held structure on, and never reruns one the scheduler stopped. If the user turned it on, report each step it took.
 
 ## Results

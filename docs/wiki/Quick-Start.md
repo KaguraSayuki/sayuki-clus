@@ -94,6 +94,8 @@ For a failed structure, `status` quotes the program's line for the cause and, wh
 
 Failed and unconverged structures can only be retried or dropped. Only a suspicious structure can be accepted, and the reason is required; it is recorded in `methods.txt`. These commands act on the latest step.
 
+When you need your group's maintainer, run `sayukiclus dev bundle` in the job directory and send them the `<job>-bundle.zip` it writes. It holds `status`, `check`, `job.toml`, the state, the logs of the held structures, the scheduler output, and the site settings, and changes nothing in the job. It also holds your paths, user name, and site settings, so it is for the maintainer, not for a public page.
+
 ## 6. Results
 
 `results/` is rebuilt after every wrap-up and every `retry`, `accept`, or `drop`, so you can download it whole with Xftp at any time:

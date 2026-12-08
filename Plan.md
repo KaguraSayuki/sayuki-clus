@@ -125,6 +125,7 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
   - [x] 8, fuzzing: `tests/fuzz_parsers.rs` mutates synthetic files of every kind SayukiClus reads and sends each to every reader and to the pages' calls; CI runs 300 cases a file on the release build with a new seed each run. It found a frame number that overflowed in the workbench; `copies` without a ceiling, which ran `gen assemble` and the workbench out of memory (an assembly is now refused past one XYZ frame's million atoms, and the page refuses work it could not draw before starting it); and xTB and CREST comments that compiled their regular expressions on every frame, which made isostat on ten thousand such frames take 5 s instead of 0.06 s.
   - [x] 9, performance: `tests/isostat_scale.rs` bounds ten thousand 98-atom conformers and clusters of 33 identical waters, and the permutation search stops at a work limit.
 - [ ] Rewrite the docs around the six tasks; move development records and validation logs to `docs/archive/`.
+- [x] `sayukiclus dev bundle`, the troubleshooting zip of section 12: `status` and `check` as they stand, the job's files and state, the held structures' work directories, the scheduler output, the site settings, and the last probe, for the group's maintainer. It changes nothing, survives a broken `job.toml` or state, follows no link, skips binaries, cuts large logs to head and tail, and caps its size. The quick start and the skill name it.
 - [ ] Validate PBS, or mark it experimental.
 - [ ] Exit: 1.0.0-rc.1, then 1.0.0.
 

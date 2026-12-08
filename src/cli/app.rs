@@ -274,6 +274,15 @@ pub(crate) enum DevCommand {
     /// Run a 0.4 frame pool; scheduler scripts call this
     #[command(disable_help_flag = true)]
     RunPool(PassThrough),
+    /// Pack a job's settings, state, and held structures' logs into one zip for
+    /// the group's maintainer
+    Bundle {
+        /// Job directory [default: this one]
+        job: Option<PathBuf>,
+        /// Where to write it [default: <job>-bundle.zip here]
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+    },
     /// Say what this build carries: the version and the pages' wasm module
     BuildInfo,
     /// Write workbench.html, the offline page releases publish

@@ -2,7 +2,9 @@
 //! section 8.1), kept out of the help and the user documentation.
 //!
 //! `wrapup` is what a step's wrap-up job runs, `migrate` turns a standard 0.4
-//! project into a job once (`commands::migrate`), `build-info` says whether
+//! project into a job once (`commands::migrate`), `bundle` packs a job for the
+//! group's maintainer (`job::bundle`; the quick start and the skill name it,
+//! because a member is told to send one), `build-info` says whether
 //! this build carries the pages' two wasm modules, which the release smoke test
 //! requires, and `workbench` writes the `workbench.html` each release publishes.
 //! The others are the 0.4 single-task
@@ -23,10 +25,11 @@ use crate::cli::commands::sample::cmd_sample;
 use crate::cli::commands::utility::{cmd_inspect, cmd_run_pool, cmd_run_worker};
 use crate::cli::commands::workflow::cmd_workflow;
 use sayuki_core::{Result, SayukiError};
+use sayuki_engine::job::bundle::bundle;
 use sayuki_engine::safe_write::atomic_write;
 use sayuki_web::page_wasm::PageWasm;
 use sayuki_web::workbench_html;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(crate) fn cmd_dev(command: DevCommand) -> Result<()> {
     match command {
@@ -43,12 +46,41 @@ pub(crate) fn cmd_dev(command: DevCommand) -> Result<()> {
         DevCommand::Doctor(rest) => cmd_doctor(&rest.args),
         DevCommand::RunWorker(rest) => cmd_run_worker(&rest.args),
         DevCommand::RunPool(rest) => cmd_run_pool(&rest.args),
+        DevCommand::Bundle { job, output } => cmd_bundle(job, output.as_deref()),
         DevCommand::BuildInfo => {
             cmd_build_info();
             Ok(())
         }
         DevCommand::Workbench { output } => cmd_workbench(&output),
     }
+}
+
+// The size is shown in MB with one decimal, which is what a person checks
+// against a mail or chat program's limit.
+fn cmd_bundle(job: Option<PathBuf>, output: Option<&Path>) -> Result<()> {
+    let dir = job.unwrap_or_else(|| PathBuf::from("."));
+    let bundled = bundle(&dir, output)?;
+    println!(
+        "Wrote {} ({} files, {:.1} MB).",
+        bundled.path.display(),
+        bundled.files,
+        bundled.bytes as f64 / 1_048_576.0
+    );
+    if !bundled.notes.is_empty() {
+        println!(
+            "{} part{} left out or cut; README.txt in it lists them.",
+            bundled.notes.len(),
+            if bundled.notes.len() == 1 {
+                " was"
+            } else {
+                "s were"
+            }
+        );
+    }
+    println!(
+        "It holds this job's settings, state, and the logs of its held structures, with your paths, user name, and site settings: send it to your group's maintainer, not to a public page."
+    );
+    Ok(())
 }
 
 // The release workflow writes the page with the binary it built, so the page and
