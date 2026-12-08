@@ -478,6 +478,12 @@ RMSD threshold; above that, the two structures are clearly different, and
 finding the exact value would need a rotation search for nearly every pair. The
 threshold sweep is the better tool for choosing a threshold.
 
+The comments of `cluster.xyz` and of extracted members keep the calculation each
+frame came from: an input's `source_frame` and `run_frame` pass through
+unchanged, so `thermo` still finds the frame's own frequency log, and
+`input_frame` gives its position in the file `isostat` read. A frame without
+`source_frame` gets that position as its `source_frame`.
+
 Run time grows with the number of frames times the frames within one energy
 threshold. Ten thousand conformers of a 98-atom alkane, spread over 6 kcal/mol,
 take about 8 seconds in either mode on one core, and about 14 seconds in `fast`

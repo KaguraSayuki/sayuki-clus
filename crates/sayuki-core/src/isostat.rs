@@ -3013,6 +3013,30 @@ fn energy_comment_label(frame: &Frame) -> &str {
     }
 }
 
+/// The provenance a frame keeps through `cluster.xyz` and extracted members, as
+/// top-level fields a later reader finds (issue #42). `source_frame` and
+/// `run_frame` name the calculation a frame came from, and `thermo` finds its
+/// frequency log by them, so an input's own values pass through unchanged; a
+/// frame without `source_frame` gets its position in this input, as before.
+/// `input_frame` is always its position in this input.
+pub(crate) fn provenance_pieces(frame: &Frame) -> Vec<String> {
+    let carried = |key: &str| {
+        frame
+            .metadata
+            .get(key)
+            .and_then(|value| value.trim().parse::<usize>().ok())
+    };
+    let mut pieces = vec![format!(
+        "source_frame = {}",
+        carried("source_frame").unwrap_or(frame.source_index)
+    )];
+    if let Some(run_frame) = carried("run_frame") {
+        pieces.push(format!("run_frame = {run_frame}"));
+    }
+    pieces.push(format!("input_frame = {}", frame.source_index));
+    pieces
+}
+
 pub fn cluster_comment(index: usize, cluster: &Cluster, stats: &ClusterStats) -> String {
     let energy = cluster.representative.energy_hartree.unwrap();
     let mut pieces = vec![
@@ -3024,8 +3048,8 @@ pub fn cluster_comment(index: usize, cluster: &Cluster, stats: &ClusterStats) ->
         format!("DE = {:.6} kcal/mol", stats.delta_e_kcal),
         format!("cluster = {}", index),
         format!("count = {}", cluster.count()),
-        format!("source_frame = {}", cluster.representative.source_index),
     ];
+    pieces.extend(provenance_pieces(&cluster.representative));
     if let Some(gap) = stats.struct_min_angstrom {
         pieces.push(format!("DGmin = {:.6} Angstrom", gap));
     }
@@ -4944,6 +4968,43 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.temperature, 350.0);
+    }
+
+    // Issue #42: the calculation a representative came from stays named, so
+    // `thermo` finds its log; its place in this input gets its own key.
+    #[test]
+    fn cluster_comment_keeps_the_run_and_source_frame() {
+        let mut frames = crate::xyz::parse_xyz(
+            "2\nE=-76.0\nH 0 0 0\nH 0 0 0.74\n2\nE=-75.0 run_frame=2 source_frame=12\nH 0 0 0\nH 0 0 0.95\n",
+            "in.xyz",
+            None,
+        )
+        .unwrap();
+        let second = frames.remove(1);
+        let result = cluster_frames(&[second], &IsostatOptions::default()).unwrap();
+        let comment = cluster_comment(1, &result.clusters[0], &result.stats[0]);
+        let parsed = crate::xyz::parse_comment(&comment, None).unwrap();
+        assert_eq!(
+            parsed.metadata.get("source_frame").map(String::as_str),
+            Some("12")
+        );
+        assert_eq!(
+            parsed.metadata.get("run_frame").map(String::as_str),
+            Some("2")
+        );
+        assert_eq!(
+            parsed.metadata.get("input_frame").map(String::as_str),
+            Some("2")
+        );
+
+        let result = cluster_frames(&frames, &IsostatOptions::default()).unwrap();
+        let comment = cluster_comment(1, &result.clusters[0], &result.stats[0]);
+        let parsed = crate::xyz::parse_comment(&comment, None).unwrap();
+        assert_eq!(
+            parsed.metadata.get("source_frame").map(String::as_str),
+            Some("1")
+        );
+        assert!(!parsed.metadata.contains_key("run_frame"));
     }
 
     #[test]

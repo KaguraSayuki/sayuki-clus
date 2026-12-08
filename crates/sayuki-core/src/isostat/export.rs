@@ -719,8 +719,8 @@ fn member_comment(
         format!("DE = {:.6} kcal/mol", delta_e),
         format!("cluster = {}", cluster),
         format!("role = {}", member_role(position)),
-        format!("source_frame = {}", member.source_index),
     ];
+    pieces.extend(crate::isostat::provenance_pieces(member));
     if let Some(rmsd) = alignment.rmsd_angstrom {
         pieces.push(format!("RMSD_rep = {:.6} Angstrom", rmsd));
     }
