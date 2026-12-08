@@ -396,6 +396,18 @@ fn declared_energy_unit(comment: &str, key: Option<&str>, value: &str) -> Option
     None
 }
 
+/// The energy a frame's comment gives under `key`, in Hartree. A unit written
+/// beside the value (`G=0.0178 eV`) wins over `default_unit`, as it does for the
+/// frame's own energy, so a key other than the one the frame was read by keeps
+/// its unit too (issue #21). `None` when the comment has no number under `key`.
+pub fn labelled_energy_hartree(frame: &Frame, key: &str, default_unit: EnergyUnit) -> Option<f64> {
+    let text = frame.metadata.get(key)?;
+    let value = parse_float(text).ok()?;
+    let unit = declared_energy_unit(&mask_quoted_segments(&frame.comment), Some(key), text)
+        .unwrap_or(default_unit);
+    Some(value * unit.to_hartree_factor())
+}
+
 pub fn parse_comment(comment: &str, energy_keys: Option<&[String]>) -> Result<CommentData> {
     parse_comment_in_unit(comment, energy_keys, EnergyUnit::Hartree)
 }

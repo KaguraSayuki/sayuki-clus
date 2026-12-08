@@ -678,5 +678,10 @@ table with fewer vibrational modes than the molecule has (3N-6, or one for a
 diatomic) is refused: a partial Hessian or a log cut short would leave the
 zero-point energy of the missing modes out of `G`.
 
+`thermo combine` and `thermo ensemble` read each energy in the unit written
+beside it in the comment, such as `E=-27.2 eV` or `G=0.41 kcal/mol`, and in
+Hartree when none is written. Only an electronic energy (`E` or `Energy`) falls
+back to the frame's unlabelled number; a free energy is never taken for one.
+
 This is not full Shermo parity. It is a practical write-back path for the
 supported ORCA/Gaussian route.

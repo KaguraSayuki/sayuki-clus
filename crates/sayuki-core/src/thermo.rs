@@ -7,7 +7,10 @@
 //! results; parsing logs here is what lets a report page read a log in the
 //! browser later (docs/v1-overhaul.zh.md, 10.1).
 
-use crate::xyz::{is_valid_metadata_key, parse_float, validate_finite_coordinates, Frame};
+use crate::xyz::{
+    energy_kind, is_valid_metadata_key, labelled_energy_hartree, parse_float,
+    validate_finite_coordinates, EnergyKind, EnergyUnit, Frame,
+};
 use crate::{Result, SayukiError};
 use regex::Regex;
 use std::cmp::Ordering;
@@ -1601,19 +1604,20 @@ fn thermo_import_comment(comment: &str, energy_key: &str, value_hartree: f64) ->
     tokens.join(" ")
 }
 
+// The energy of `key` in a frame's comment, in Hartree, with the unit written
+// beside it (issue #21). An electronic key the comment does not carry as
+// `key=value` falls back to the frame's own energy only when that energy is
+// electronic too, as the bare number of CREST or ORCA's `E` is: a frame read by
+// its `G` must not lend a free energy where an electronic energy is asked for.
 fn frame_value_for_key(frame: &Frame, key: &str) -> Option<f64> {
-    frame
-        .metadata
-        .get(key)
-        .and_then(|value| parse_float(value).ok())
-        .or_else(|| {
-            let lower = key.to_ascii_lowercase();
-            if lower == "e" || lower == "energy" {
-                frame.energy_hartree
-            } else {
-                None
-            }
-        })
+    labelled_energy_hartree(frame, key, EnergyUnit::Hartree).or_else(|| {
+        let electronic = |key: &str| energy_kind(key) == EnergyKind::Electronic;
+        if electronic(key) && frame.energy_key.as_deref().is_none_or(electronic) {
+            frame.energy_hartree
+        } else {
+            None
+        }
+    })
 }
 
 fn hartree_to_kcal_mol(value: f64) -> f64 {
@@ -2616,5 +2620,58 @@ NORMAL MODES
         );
         let full = short.replace("1595.00", "1595.00   3657.00   3756.00");
         assert!(thermo_frame(&water_frame(), &full, &options).is_ok());
+    }
+
+    // Issue #21: a unit written beside a labelled energy is the unit of that
+    // number, for the ensemble's key and for each term `combine` adds.
+    #[test]
+    fn labelled_energies_keep_the_unit_written_beside_them() {
+        let keys = ["G".to_string()];
+        for gap in [
+            "0.000654459079",
+            "0.017808738779 eV",
+            "0.410679272418 kcal/mol",
+        ] {
+            let unit = gap.split_once(' ').map_or("", |(_, unit)| unit);
+            let text = format!(
+                "2\nG=0 {unit} T=298.15\nH 0 0 0\nH 0 0 0.74\n2\nG={gap} T=298.15\nH 0 0 0\nH 0 0 0.74\n"
+            );
+            let frames = crate::xyz::parse_xyz(&text, "two.xyz", Some(&keys)).unwrap();
+            let result = thermo_ensemble(&frames, &ThermoEnsembleOptions::default()).unwrap();
+            assert_close(gap, result.frames[1].relative_kcal_mol, 0.410679, 1e-5);
+            assert_close(gap, result.frames[1].weight, 1.0 / 3.0, 1e-6);
+        }
+
+        let sp = crate::xyz::parse_xyz(
+            "2\nE=-27.211386245988 eV\nH 0 0 0\nH 0 0 0.74\n",
+            "sp.xyz",
+            Some(&["E".to_string()]),
+        )
+        .unwrap();
+        let correction =
+            crate::xyz::parse_xyz("2\nGcorr=0.010000\nH 0 0 0\nH 0 0 0.74\n", "corr.xyz", None)
+                .unwrap();
+        let (_, results) =
+            combine_thermo_frames(sp, &correction, &ThermoCombineOptions::default()).unwrap();
+        assert_close("combined G", results[0].value_hartree, -0.99, 1e-9);
+    }
+
+    // A frame read by its free energy lends no electronic energy: `combine` asks
+    // for `E`, and a frame that has only `G` must say so rather than add to it.
+    #[test]
+    fn a_free_energy_is_not_taken_for_an_electronic_one() {
+        let sp = crate::xyz::parse_xyz(
+            "2\nG=-1.0\nH 0 0 0\nH 0 0 0.74\n",
+            "sp.xyz",
+            Some(&["G".to_string()]),
+        )
+        .unwrap();
+        let correction =
+            crate::xyz::parse_xyz("2\nGcorr=0.010000\nH 0 0 0\nH 0 0 0.74\n", "corr.xyz", None)
+                .unwrap();
+        let error = combine_thermo_frames(sp, &correction, &ThermoCombineOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("no numeric 'E'"), "{error}");
     }
 }

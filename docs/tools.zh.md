@@ -544,4 +544,6 @@ sayukiclus thermo gaussian -i conformers.xyz --log-pattern "freq/conf{index}.log
 
 每个日志只读最后一次频率分析：能量、频率和对称数都取自 Gaussian 最后一个带频率表的作业步，或者 ORCA 最后一个 `VIBRATIONAL FREQUENCIES` 块和它之前的能量，所以含有多次分析的日志不会被混在一起。频率表里的振动模式少于分子应有的数目（3N-6，双原子分子为 1）时会被拒绝：部分 Hessian 或者被截断的日志会让缺少的模式的零点能从 `G` 里漏掉。
 
+`thermo combine` 和 `thermo ensemble` 按注释里写在能量旁边的单位读取每个能量，例如 `E=-27.2 eV` 或 `G=0.41 kcal/mol`，没写单位时按 Hartree。只有电子能（`E` 或 `Energy`）会回退到帧里没有标签的数字；自由能绝不会被当成电子能。
+
 这不是完整 Shermo 对齐，而是支持范围内 ORCA/Gaussian 路线的实用写回路径。
