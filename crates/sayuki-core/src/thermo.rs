@@ -657,19 +657,7 @@ fn same_species(
     alignment_id: Option<&str>,
     options: &ThermoCombineOptions,
 ) -> Result<()> {
-    let formula = |frame: &Frame| {
-        let mut counts = BTreeMap::<String, usize>::new();
-        for atom in &frame.atoms {
-            *counts.entry(normalize_symbol(&atom.symbol)).or_default() += 1;
-        }
-        counts
-            .iter()
-            .map(|(symbol, count)| match count {
-                1 => symbol.clone(),
-                _ => format!("{symbol}{count}"),
-            })
-            .collect::<String>()
-    };
+    let formula = |frame: &Frame| crate::xyz::formula(&frame.atoms);
     let pair = match alignment_id {
         Some(id) => format!(
             "the frames with {}='{id}'",

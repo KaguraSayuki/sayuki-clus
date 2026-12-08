@@ -396,6 +396,42 @@ fn declared_energy_unit(comment: &str, key: Option<&str>, value: &str) -> Option
     None
 }
 
+/// A frame's formula in Hill order: C, then H, then the other elements
+/// alphabetically, or every element alphabetically without carbon. Symbols are
+/// compared as `isostat::normalized_symbol` writes them, so `cl` and `Cl` agree.
+/// Two frames of one molecule have one formula whatever their atom order.
+pub fn formula(atoms: &[Atom]) -> String {
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    for atom in atoms {
+        *counts
+            .entry(crate::isostat::normalized_symbol(&atom.symbol))
+            .or_default() += 1;
+    }
+    let first: &[&str] = if counts.contains_key("C") {
+        &["C", "H"]
+    } else {
+        &[]
+    };
+    let order = first
+        .iter()
+        .copied()
+        .filter(|symbol| counts.contains_key(*symbol))
+        .chain(
+            counts
+                .keys()
+                .map(String::as_str)
+                .filter(|symbol| !first.contains(symbol)),
+        )
+        .collect::<Vec<_>>();
+    order
+        .iter()
+        .map(|symbol| match counts[*symbol] {
+            1 => symbol.to_string(),
+            count => format!("{symbol}{count}"),
+        })
+        .collect()
+}
+
 /// The energy a frame's comment gives under `key`, in Hartree. A unit written
 /// beside the value (`G=0.0178 eV`) wins over `default_unit`, as it does for the
 /// frame's own energy, so a key other than the one the frame was read by keeps

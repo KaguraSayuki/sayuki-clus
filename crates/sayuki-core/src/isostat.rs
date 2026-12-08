@@ -2174,6 +2174,7 @@ fn prepare_ensemble(frames: &[Frame], options: &IsostatOptions) -> Result<Prepar
         return Err(SayukiError::new("isostat input has no frames"));
     }
     require_energies(frames, options)?;
+    one_formula(frames)?;
     let energy_kind = ensemble_energy_kind(frames)?;
     let temperature = resolve_temperature(frames, options, energy_kind)?;
     same_standard_state(frames, energy_kind)?;
@@ -2633,6 +2634,24 @@ pub fn boltzmann_temperature(
         (None, Some(thermo)) => Ok(thermo),
         (None, None) => Ok(DEFAULT_TEMPERATURE_K),
     }
+}
+
+/// The frames of one ensemble must be one molecule (issue #45): a Boltzmann
+/// population over conformers says nothing about the abundance of molecules of
+/// different composition, which would need a balanced reaction, so a file that
+/// mixes them is refused before anything is filtered or weighed.
+fn one_formula(frames: &[Frame]) -> Result<()> {
+    let first = crate::xyz::formula(&frames[0].atoms);
+    for frame in &frames[1..] {
+        let formula = crate::xyz::formula(&frame.atoms);
+        if formula != first {
+            return Err(SayukiError::new(format!(
+                "isostat ranks the conformers of one molecule, but frame {} is {first} and frame {} is {formula}; give each molecule its own file",
+                frames[0].source_index, frame.source_index
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Free energies of one ensemble must share one standard state (issue #44): 1 atm
@@ -5084,6 +5103,36 @@ mod tests {
             assert!((a - b).abs() < 1e-9, "{a} {b}");
         }
         assert!((first.stats[0].boltzmann_weight.unwrap() - 2.0 / 3.0).abs() < 1e-6);
+    }
+
+    // Issue #45: conformers share a formula; H2 and H2O make no population.
+    #[test]
+    fn frames_of_different_molecules_are_refused() {
+        let frames = crate::xyz::parse_xyz(
+            "2\nG=0 T=298.15\nH 0 0 0\nH 0 0 0.74\n3\nG=0 T=298.15\nO 0 0 0\nH 0.76 0.59 0\nH -0.76 0.59 0\n",
+            "mixed.xyz",
+            Some(&["G".to_string()]),
+        )
+        .unwrap();
+        let error = cluster_frames(&frames, &IsostatOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("frame 1 is H2 and frame 2 is H2O"),
+            "{error}"
+        );
+        assert_eq!(
+            crate::xyz::formula(
+                &crate::xyz::parse_xyz(
+                    "5\n\nH 0 0 0\ncl 0 0 1\nC 0 0 2\nO 0 0 3\nH 0 0 4\n",
+                    "x.xyz",
+                    None
+                )
+                .unwrap()[0]
+                    .atoms
+            ),
+            "CH2ClO"
+        );
     }
 
     // Issue #44: 1 atm and 1 M are two references, and a gap between them is

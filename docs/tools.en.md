@@ -492,6 +492,10 @@ Free energies that state different standard states, as `thermo` writes them
 and 1 M differ by 1.89 kcal/mol at 298.15 K, which is not a difference between
 conformers.
 
+The frames of one `isostat` input must have one formula, whatever their atom
+order: a population ranks the conformers of one molecule, and says nothing about
+how much of another molecule there is. Give each molecule its own file.
+
 Run time grows with the number of frames times the frames within one energy
 threshold. Ten thousand conformers of a 98-atom alkane, spread over 6 kcal/mol,
 take about 8 seconds in either mode on one core, and about 14 seconds in `fast`
