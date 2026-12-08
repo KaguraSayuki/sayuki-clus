@@ -2652,3 +2652,40 @@ echo " normal termination of xtb"
     assert_eq!(state["steps"][0]["name"], "opt");
     assert_eq!(state["final_result"]["expression"], "opt.E");
 }
+
+// A job computes every structure with one charge and multiplicity, so a file whose
+// frames state different ones is refused, by `new` and by a job that names it,
+// rather than the first frame's being applied to all of them (issue #27).
+#[test]
+fn frames_that_state_different_charges_are_refused() {
+    let dir = temp_dir("job-mixed-states");
+    let home = dir.join("home");
+    write_site(&home, &[]);
+    let mixed = format!(
+        "{}{}",
+        xyz(&butane(), "1 2 cation"),
+        xyz(&butane(), "0 1 neutral")
+    );
+    fs::write(dir.join("states.xyz"), &mixed).unwrap();
+    let refusal = refused(&sayukiclus(&dir, &home, &["new", "states.xyz"]));
+    assert!(
+        refusal.contains("states.xyz gives frame 1 charge 1 and frame 2 charge 0; a job computes all its structures with one charge and multiplicity"),
+        "{refusal}"
+    );
+    assert!(!dir.join("states").exists());
+
+    // A job whose structure file was changed to such a file refuses to load.
+    let same = format!(
+        "{}{}",
+        xyz(&butane(), "0 1 first"),
+        xyz(&butane(), "0 1 second")
+    );
+    fs::write(dir.join("pair.xyz"), same).unwrap();
+    stdout(&sayukiclus(&dir, &home, &["new", "--quick", "pair.xyz"]));
+    fs::write(dir.join("pair/pair.xyz"), &mixed).unwrap();
+    let refusal = refused(&sayukiclus(&dir.join("pair"), &home, &["check"]));
+    assert!(
+        refusal.contains("pair.xyz gives frame 1 charge 1 and frame 2 charge 0"),
+        "{refusal}"
+    );
+}

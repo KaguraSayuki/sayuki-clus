@@ -85,7 +85,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
 ### `[molecule]`
 
 - `structure`: the structure file, relative to the job directory. A file with several structures starts at the first calculation step, with nothing to sample.
-- `charge`, `multiplicity`: read from a `.gjf` or `.inp` when left out.
+- `charge`, `multiplicity`: read from a `.gjf` or `.inp` when left out. A job computes every structure with one charge and multiplicity, so a file whose frames state different ones is refused.
 - `solvent`: one name for every program, in any case. The names are:
   - water (h2o);
   - dichloromethane (dcm, ch2cl2);

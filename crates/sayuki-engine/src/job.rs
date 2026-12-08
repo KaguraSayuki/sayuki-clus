@@ -98,7 +98,7 @@ impl Job {
             )));
         }
         let spec = file.resolve(structures.len() > 1)?;
-        let first = &structures[0];
+        let first = stated_state(&spec.structure, &structures)?;
         let resolve = |name: &str, from_toml: Option<i32>, from_file: Option<i32>| match (
             from_toml, from_file,
         ) {
@@ -206,9 +206,13 @@ pub fn create_job(options: &NewJob) -> Result<Job> {
         })?
         .text;
     let frames = program::read_structures(structure, &text)?;
-    let first = frames
-        .first()
-        .ok_or_else(|| SayukiError::new(format!("{} holds no structure", structure.display())))?;
+    if frames.is_empty() {
+        return Err(SayukiError::new(format!(
+            "{} holds no structure",
+            structure.display()
+        )));
+    }
+    let first = stated_state(&file_name, &frames)?;
     if let Some(solvent) = &options.solvent {
         find_solvent(solvent)?;
     }
@@ -284,4 +288,54 @@ pub fn create_job(options: &NewJob) -> Result<Job> {
     ));
     atomic_write(&job_file, toml.as_bytes())?;
     Job::load(&dir)
+}
+
+/// The charge and multiplicity a structure file states, from every frame that
+/// states them. A job computes all its structures with one charge and
+/// multiplicity, so frames that state different ones are refused, rather than
+/// the first frame's being applied to all of them (issue #27).
+struct StatedState {
+    charge: Option<i32>,
+    multiplicity: Option<i32>,
+}
+
+fn stated_state(file_name: &str, frames: &[sayuki_core::xyz::Frame]) -> Result<StatedState> {
+    let mut stated = StatedState {
+        charge: None,
+        multiplicity: None,
+    };
+    let mut first_frame = [0usize; 2];
+    for (index, frame) in frames.iter().enumerate() {
+        for (slot, (name, value)) in [
+            ("charge", frame.charge),
+            ("multiplicity", frame.multiplicity),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let Some(value) = value else {
+                continue;
+            };
+            let known = if slot == 0 {
+                &mut stated.charge
+            } else {
+                &mut stated.multiplicity
+            };
+            match *known {
+                None => {
+                    *known = Some(value);
+                    first_frame[slot] = index + 1;
+                }
+                Some(earlier) if earlier != value => {
+                    return Err(SayukiError::new(format!(
+                        "{file_name} gives frame {} {name} {earlier} and frame {} {name} {value}; a job computes all its structures with one charge and multiplicity, so give each state its own file",
+                        first_frame[slot],
+                        index + 1
+                    )))
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    Ok(stated)
 }
