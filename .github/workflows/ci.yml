@@ -45,6 +45,11 @@ jobs:
       - name: Run release smoke test
         run: SAYUKICLUS_BIN=target/release/sayukiclus SAYUKICLUS_REQUIRE_WASM=1 scripts/smoke-release.sh
 
+      # The installer against local fixture releases: a release that should carry
+      # SHA256SUMS and does not, or whose sum differs, installs nothing.
+      - name: Check the installer
+        run: scripts/test-install-release.sh
+
   # sayuki-core and sayuki-web also run inside offline report pages, so they
   # must build for the browser. On this target, file, process, environment, and
   # clock calls compile and then fail at run time; the clippy.toml in each crate
@@ -93,10 +98,12 @@ jobs:
 
       - name: Install Rust
         run: |
+          # Every runner image this workflow uses ships rustup. A bootstrap
+          # downloaded and run unverified (`curl | sh`) is not a fallback here: an
+          # image without rustup stops the job instead.
           if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "::error::this runner image has no rustup" >&2
+            exit 1
           fi
           rustup toolchain install stable --profile minimal --component clippy
           rustup default stable

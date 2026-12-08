@@ -29,11 +29,12 @@ jobs:
 
       - name: Install Rust
         run: |
-          # Not every runner image ships rustup; the arm64 ones may not.
+          # Every runner image this workflow uses ships rustup. A bootstrap
+          # downloaded and run unverified (`curl | sh`) is not a fallback here: an
+          # image without rustup stops the job instead.
           if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "::error::this runner image has no rustup" >&2
+            exit 1
           fi
           rustup toolchain install stable --profile minimal
           rustup default stable
@@ -75,10 +76,12 @@ jobs:
 
       - name: Install Rust
         run: |
+          # Every runner image this workflow uses ships rustup. A bootstrap
+          # downloaded and run unverified (`curl | sh`) is not a fallback here: an
+          # image without rustup stops the job instead.
           if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "::error::this runner image has no rustup" >&2
+            exit 1
           fi
           rustup toolchain install stable --profile minimal
           rustup default stable

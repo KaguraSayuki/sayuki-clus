@@ -213,8 +213,18 @@ if [ ! -f "$archive" ]; then
   fi
 fi
 
-# Releases from v0.4.0-alpha.6 on carry SHA256SUMS; older ones do not, and are
-# installed without the check. A mismatch always stops the install.
+# Releases from v0.4.0-alpha.6 on carry SHA256SUMS, and installing one of them
+# needs it: a manifest that cannot be downloaded, or that is empty, stops the
+# install as a mismatch does, because a failed download must not quietly turn the
+# check off. Only the releases before v0.4.0-alpha.6, which never had one, are
+# installed without it.
+checksums_optional() {
+  case "$1" in
+    v0.[0-3].*|v0.4.0-alpha.[1-5]) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 if download SHA256SUMS 2>/dev/null && [ -s "$tmp/SHA256SUMS" ]; then
   expected="$(awk -v name="$(basename "$archive")" '$2 == name || $2 == "*" name { print $1 }' "$tmp/SHA256SUMS")"
   if command -v sha256sum >/dev/null 2>&1; then
@@ -227,8 +237,11 @@ if download SHA256SUMS 2>/dev/null && [ -s "$tmp/SHA256SUMS" ]; then
     exit 1
   fi
   echo "Checksum verified: $(basename "$archive")"
+elif checksums_optional "$version"; then
+  echo "Release $version predates SHA256SUMS; installing without a checksum check."
 else
-  echo "This release has no SHA256SUMS; installing without a checksum check."
+  echo "could not download SHA256SUMS of release $version, or it is empty; not installing without a checksum check" >&2
+  exit 1
 fi
 
 tar -xzf "$archive" -C "$tmp"
