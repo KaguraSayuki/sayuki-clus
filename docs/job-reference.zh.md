@@ -122,7 +122,7 @@ structures = ["gjf", "xyz"]
 
 ### `[final]`
 
-- `energy`：用 `+` 或 `-` 连接若干 `步骤.量`。量可以是 `E`、`G`、`H`、`Gcorr`、`Hcorr`、`ZPE`；有自由能时按 `G` 排序，否则按 `E`。
+- `energy`：用 `+` 或 `-` 连接若干 `步骤.量`。量可以是 `E`、`G`、`H`、`Gcorr`、`Hcorr`、`ZPE`；有自由能时按 `G` 排序，否则按 `E`。把 `G` 看作 `E + Gcorr`，正负号相抵之后还剩某一步的 `Gcorr` 时，这个和才是自由能：`dft.G - dft.Gcorr` 是 dft 的电子能量。
 - `keep`：最终系综的筛选规则，默认是 `final`。
 
 ### `[checks]`
@@ -147,6 +147,8 @@ structures = ["gjf", "xyz"]
 
 `temperature`（298.15 K）；`model`：`qrrho`（默认）或 `rrho`；`standard_state`：`gas` 表示 1 atm，`"1M"` 这样的写法表示浓度，溶液中默认 1 M，气相默认 1 atm；`freq_scale`（1.0）；`qrrho_cutoff`（100 cm⁻¹）。
 
+每个结构的热化学都记下了计算时用的设置。频率步骤运行之后再改 `[thermo]`，下一次 `go` 会从这一步的日志重新计算，所以求和时不会混用两种温度或模型；有待生效的改动时，`status` 会提示。
+
 ### `[resources]` 和 `[results]`
 
 - `[resources]` 的 `cores`、`memory_gb`、`walltime` 是每个计算的资源，`parallel` 是本机同时运行的计算数。优先级从高到低：步骤字段、`[resources]`、站点的 `[scheduler]`；都没写时用 1 核、4 GB。
@@ -156,7 +158,7 @@ structures = ["gjf", "xyz"]
 
 - 分子（结构文件、电荷、多重度、溶剂）在第一步开始后就固定了，因为已有的结果都是用原来的设置算的；要换分子或溶剂，请用 `new` 建一个新任务。之后如果手动改了 `job.toml` 里的电荷、多重度或溶剂，`go`、`retry` 和收尾都会拒绝运行，直到改回原值；`status`、`results`、`accept`、`drop` 仍然可用。
 - 方法、筛选规则和资源可以随时修改：已经算完的结果保持原来的方法，之后的 `retry` 和新批次使用新的设置。每个计算在写输入文件时记下自己的方法，`methods.txt` 按这份记录写出每个结构用的方法；一步里用过不止一种方法时，会分别列出各方法对应的结构。
-- 改过的 `keep` 在下一次 `go` 时生效：`go` 重新筛选并说明结果。适用于最新一步（只要下一步还没开始）和 `[final] keep`。有待生效的改动时，`status` 会提示。结构已经交给下一步的步骤，保持原来的筛选。写进文件之前，可以先在 `results/report.html` 的 **Try another selection** 里试：它用同一套代码筛选，并给出要写的那一行。
+- 改过的 `keep` 在下一次 `go` 时生效：`go` 重新筛选并说明结果。适用于最新一步（只要下一步还没开始）和 `[final] keep`。改过的 `[final] energy` 或 `[thermo]` 也一样：最终系综会重新求和、重新筛选。有待生效的改动时，`status` 会提示。结构已经交给下一步的步骤，保持原来的筛选。写进文件之前，可以先在 `results/report.html` 的 **Try another selection** 里试：它用同一套代码筛选，并给出要写的那一行。
 - `pilot` 只在这一步的第一个批次之前起作用。
 - `advance` 可以随时修改，它只影响下一次收尾之后的做法。
 

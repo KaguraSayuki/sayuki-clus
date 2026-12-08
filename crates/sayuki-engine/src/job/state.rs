@@ -229,6 +229,25 @@ pub struct ThermoRecord {
     pub g: f64,
     pub temperature: f64,
     pub model: String,
+    /// Every `[thermo]` setting the numbers were computed with. A record whose
+    /// basis differs from job.toml's is computed again from its log before any
+    /// sum uses it (`executor::refresh_thermo`), so a final G never adds a
+    /// correction from another temperature. `None` in a state written before
+    /// 1.0.0-rc.1, which is computed again once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<ThermoBasis>,
+}
+
+/// The `[thermo]` settings of a `ThermoRecord`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ThermoBasis {
+    pub temperature: f64,
+    pub model: String,
+    pub freq_scale: f64,
+    pub qrrho_cutoff: f64,
+    /// `None` is the 1 atm gas-phase standard state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concentration_molar: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

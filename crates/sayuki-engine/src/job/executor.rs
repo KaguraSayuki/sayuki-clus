@@ -50,7 +50,7 @@ use super::site::SchedulerKind;
 use super::spec::{Advance, Quantity, Step, ThermoModel};
 use super::state::{
     Batch, FinalEntry, FinalRecord, JobLock, JobState, MoleculeRecord, StepRecord, StructureRecord,
-    ThermoRecord, UnitRecord, INPUT_ID, STATE_DIR,
+    ThermoBasis, ThermoRecord, UnitRecord, INPUT_ID, STATE_DIR,
 };
 use super::Job;
 use sayuki_core::evidence::{Evidence, Program, StructureState, Task, Verdict};
@@ -965,6 +965,135 @@ fn thermo_options(job: &Job, program: Program) -> ThermoOptions {
     options
 }
 
+/// job.toml's `[thermo]`, as a `ThermoRecord` records what it was computed with.
+pub(super) fn thermo_basis(job: &Job) -> ThermoBasis {
+    let settings = &job.spec.thermo;
+    ThermoBasis {
+        temperature: settings.temperature,
+        model: thermo_options(job, Program::Gaussian)
+            .model
+            .as_str()
+            .to_string(),
+        freq_scale: settings.freq_scale,
+        qrrho_cutoff: settings.qrrho_cutoff,
+        concentration_molar: settings.concentration_molar,
+    }
+}
+
+/// The thermochemistry of one structure from its frequency log, with job.toml's
+/// `[thermo]` settings, which the record keeps as its basis.
+fn thermo_record(
+    job: &Job,
+    program: Program,
+    atoms: Vec<Atom>,
+    energy_hartree: Option<f64>,
+    log: &str,
+) -> Result<ThermoRecord> {
+    let frame = Frame {
+        atoms,
+        comment: String::new(),
+        source_index: 1,
+        energy_hartree,
+        energy_key: Some("E".to_string()),
+        charge: Some(job.charge),
+        multiplicity: Some(job.multiplicity),
+        metadata: Default::default(),
+    };
+    let options = thermo_options(job, program);
+    let (_, properties) = thermo_frame(&frame, log, &options)?;
+    Ok(ThermoRecord {
+        zpe: properties.zpe_hartree,
+        hcorr: properties.h_correction_hartree,
+        gcorr: properties.g_correction_hartree,
+        h: properties.h_hartree,
+        g: properties.g_hartree,
+        temperature: options.temperature,
+        model: options.model.as_str().to_string(),
+        basis: Some(thermo_basis(job)),
+    })
+}
+
+/// Computes the thermochemistry of a frequency step again for each structure whose
+/// record was computed with `[thermo]` settings other than job.toml's, from the log
+/// its calculation kept (issue #17). Without this, a temperature changed after the
+/// frequency step would rank a single point plus a correction from the old
+/// temperature under the new one. A record that cannot be computed again keeps
+/// its numbers and its basis, and `final_sums` leaves the structure out with why,
+/// so restoring the settings restores it. A record from before the basis was kept
+/// is computed again once, and only a changed number is reported.
+pub(super) fn refresh_thermo(job: &Job, state: &mut JobState) -> Vec<String> {
+    let basis = thermo_basis(job);
+    let mut lines = Vec::new();
+    for (index, step) in job.spec.steps.iter().enumerate() {
+        if !step.task.has_frequencies() {
+            continue;
+        }
+        let Some(record) = state.steps.get_mut(index) else {
+            break;
+        };
+        let mut changed = 0;
+        let mut failed = Vec::new();
+        let ids = record.results.keys().cloned().collect::<Vec<_>>();
+        for id in ids {
+            let unit = &record.results[&id];
+            let Some(old) = &unit.thermo else {
+                continue;
+            };
+            if old.basis.as_ref() == Some(&basis) {
+                continue;
+            }
+            let legacy = old.basis.is_none();
+            let workdir = job.dir.join(&unit.workdir);
+            let computed = fs::read(workdir.join(LOG_FILE))
+                .map_err(|error| SayukiError::new(format!("cannot read its {LOG_FILE}: {error}")))
+                .and_then(|bytes| {
+                    let atoms = unit
+                        .atoms
+                        .clone()
+                        .ok_or_else(|| SayukiError::new("the state holds no geometry for it"))?;
+                    thermo_record(
+                        job,
+                        step.program,
+                        atoms,
+                        unit.energy_hartree,
+                        &String::from_utf8_lossy(&bytes),
+                    )
+                });
+            match computed {
+                Ok(new) => {
+                    if !legacy || (new.g - old.g).abs() > 1e-9 || (new.h - old.h).abs() > 1e-9 {
+                        changed += 1;
+                    }
+                    for map in [&mut record.results, &mut record.units] {
+                        if let Some(unit) = map.get_mut(&id) {
+                            unit.thermo = Some(new.clone());
+                        }
+                    }
+                }
+                Err(error) if !legacy => failed.push(format!("{id} ({error})")),
+                Err(_) => {}
+            }
+        }
+        if changed > 0 {
+            lines.push(format!(
+                "Thermochemistry of step {} computed again for {} with job.toml's [thermo] ({:.2} K).",
+                step.name,
+                plural(changed, "structure"),
+                basis.temperature
+            ));
+        }
+        if !failed.is_empty() {
+            lines.push(format!(
+                "Thermochemistry of step {} could not be computed again with job.toml's [thermo] for {}; these structures have no {}.G until it can, or until [thermo] is restored.",
+                step.name,
+                failed.join(", "),
+                step.name
+            ));
+        }
+    }
+    lines
+}
+
 fn unit_record(state: StructureState, reasons: Vec<String>, workdir: String) -> UnitRecord {
     UnitRecord {
         state,
@@ -1169,15 +1298,18 @@ pub(super) fn select_step(job: &Job, state: &mut JobState, index: usize) -> Resu
 /// which is how a rule tried in `report.html` takes effect: the latest step, while
 /// no later step has taken its structures, and the final ensemble. Says what
 /// changed; a state from before the rules were recorded is selected again and
-/// says nothing unless the result differs.
+/// says nothing unless the result differs. A changed `[thermo]` computes the
+/// frequency steps' thermochemistry again (`refresh_thermo`), and a changed
+/// `[final] energy` sums and ranks the final ensemble again (issue #18), so the
+/// state, `summary.csv`, and `methods.txt` always describe one final energy.
 pub(super) fn reselect(job: &Job, state: &mut JobState) -> Result<Vec<String>> {
-    let mut lines = Vec::new();
     let Some(index) = state.steps.len().checked_sub(1) else {
-        return Ok(lines);
+        return Ok(Vec::new());
     };
+    let mut lines = refresh_thermo(job, state);
+    let mut refresh = !lines.is_empty();
     let step = &job.spec.steps[index];
     let record = &state.steps[index];
-    let mut refresh = false;
     if record.is_complete() && record.kept_with.as_ref() != Some(&step.keep) {
         let before = record.kept.len();
         let known = record.kept_with.is_some();
@@ -1195,10 +1327,12 @@ pub(super) fn reselect(job: &Job, state: &mut JobState) -> Result<Vec<String>> {
         refresh = true;
     }
     let final_keep = &job.spec.final_energy.keep;
+    let expression = &job.spec.final_energy.expression;
     let old_final = state.final_result.as_ref().map(|record| {
         (
             record.keep.is_some(),
             record.keep.as_ref() != Some(final_keep),
+            record.expression != *expression,
             record
                 .entries
                 .iter()
@@ -1206,11 +1340,24 @@ pub(super) fn reselect(job: &Job, state: &mut JobState) -> Result<Vec<String>> {
                 .collect::<Vec<_>>(),
         )
     });
-    if refresh || old_final.as_ref().is_some_and(|(_, changed, _)| *changed) {
+    if refresh
+        || old_final
+            .as_ref()
+            .is_some_and(|(_, changed, summed, _)| *changed || *summed)
+    {
         refresh_final(job, state)?;
-        if let (Some((known, changed, ids)), Some(record)) = (old_final, &state.final_result) {
+        if let (Some((known, changed, summed, ids)), Some(record)) =
+            (old_final, &state.final_result)
+        {
             let now = record.entries.iter().map(|entry| entry.id.as_str());
-            if (known && changed) || !now.eq(ids.iter().map(String::as_str)) {
+            if summed {
+                lines.push(format!(
+                    "The final energy is now {expression}: the final ensemble was summed and selected again with keep {}: {} structures, {} before.",
+                    final_keep.toml_value(),
+                    record.entries.len(),
+                    ids.len()
+                ));
+            } else if (known && changed) || !now.eq(ids.iter().map(String::as_str)) {
                 lines.push(format!(
                     "The final ensemble was selected again with keep {}: {} structures, {} before.",
                     final_keep.toml_value(),
@@ -1227,6 +1374,9 @@ pub(super) fn reselect(job: &Job, state: &mut JobState) -> Result<Vec<String>> {
 pub(super) fn refresh_final(job: &Job, state: &mut JobState) -> Result<()> {
     let complete = state.steps.len() == job.spec.steps.len()
         && state.steps.last().is_some_and(StepRecord::is_complete);
+    if complete {
+        refresh_thermo(job, state);
+    }
     state.final_result = if complete {
         Some(final_energy(job, state)?)
     } else {
@@ -1305,29 +1455,9 @@ fn gate_unit(
             StructureState::Converged | StructureState::Suspicious
         )
     {
-        let frame = Frame {
-            atoms: entry.atoms.clone().unwrap_or_default(),
-            comment: String::new(),
-            source_index: 1,
-            energy_hartree: evidence.energy_hartree,
-            energy_key: Some("E".to_string()),
-            charge: Some(job.charge),
-            multiplicity: Some(job.multiplicity),
-            metadata: Default::default(),
-        };
-        let options = thermo_options(job, step.program);
-        match thermo_frame(&frame, log, &options) {
-            Ok((_, properties)) => {
-                entry.thermo = Some(ThermoRecord {
-                    zpe: properties.zpe_hartree,
-                    hcorr: properties.h_correction_hartree,
-                    gcorr: properties.g_correction_hartree,
-                    h: properties.h_hartree,
-                    g: properties.g_hartree,
-                    temperature: options.temperature,
-                    model: options.model.as_str().to_string(),
-                })
-            }
+        let atoms = entry.atoms.clone().unwrap_or_default();
+        match thermo_record(job, step.program, atoms, evidence.energy_hartree, log) {
+            Ok(thermo) => entry.thermo = Some(thermo),
             Err(error) => {
                 entry.state = StructureState::Failed;
                 entry.reasons = vec![format!("thermochemistry failed: {error}")];
@@ -1424,6 +1554,7 @@ pub(super) fn final_sums(
     state: &JobState,
 ) -> (Vec<(String, f64)>, BTreeMap<String, String>) {
     let final_spec = &job.spec.final_energy;
+    let basis = thermo_basis(job);
     let mut incomplete = BTreeMap::new();
     let mut sums = Vec::new();
     let ids = state
@@ -1434,11 +1565,29 @@ pub(super) fn final_sums(
     'structures: for id in &ids {
         let mut total = 0.0;
         for term in &final_spec.terms {
-            let value = state
+            let unit = state
                 .step(&term.step)
                 .and_then(|step| step.results.get(id))
-                .filter(|unit| unit.passes())
-                .and_then(|unit| quantity(unit, term.quantity));
+                .filter(|unit| unit.passes());
+            // A correction computed with other `[thermo]` settings than job.toml's
+            // is never added; `refresh_thermo` computes it again when it can.
+            if let Some(thermo) = unit.and_then(|unit| unit.thermo.as_ref()) {
+                if term.quantity.needs_frequencies()
+                    && thermo.basis.as_ref().is_some_and(|old| *old != basis)
+                {
+                    incomplete.insert(
+                        id.clone(),
+                        format!(
+                            "{}.{} was computed at {:.2} K with other [thermo] settings than job.toml's, and could not be computed again",
+                            term.step,
+                            term.quantity.label(),
+                            thermo.temperature
+                        ),
+                    );
+                    continue 'structures;
+                }
+            }
+            let value = unit.and_then(|unit| quantity(unit, term.quantity));
             match value {
                 Some(value) => total += f64::from(term.sign) * value,
                 None => {
@@ -1461,10 +1610,7 @@ pub(super) fn final_sums(
 
 fn final_energy(job: &Job, state: &JobState) -> Result<FinalRecord> {
     let final_spec = &job.spec.final_energy;
-    let free_energy = final_spec
-        .terms
-        .iter()
-        .any(|term| term.quantity.is_free_energy());
+    let free_energy = final_spec.is_free_energy();
     let temperature = job.spec.thermo.temperature;
     let (sums, incomplete) = final_sums(job, state);
     let atoms = sums

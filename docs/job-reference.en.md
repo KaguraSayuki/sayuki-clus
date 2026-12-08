@@ -148,7 +148,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
 
 ### `[final]`
 
-- `energy`: `step.quantity` terms joined by `+` or `-`. A quantity is `E`, `G`, `H`, `Gcorr`, `Hcorr`, or `ZPE`. The ranking is by `G` when the sum is a free energy, else by `E`.
+- `energy`: `step.quantity` terms joined by `+` or `-`. A quantity is `E`, `G`, `H`, `Gcorr`, `Hcorr`, or `ZPE`. The ranking is by `G` when the sum is a free energy, else by `E`. A sum is a free energy while some step's `Gcorr` remains after the signs, counting `G` as `E + Gcorr`: `dft.G - dft.Gcorr` is dft's electronic energy.
 - `keep`: the selection of the final ensemble. The default is `final`.
 
 ### `[checks]`
@@ -179,6 +179,8 @@ A failed calculation shows the program's own line for the cause and, for causes 
 | `freq_scale` | 1.0 | Scale factor for the frequencies. |
 | `qrrho_cutoff` | 100 | In cm⁻¹. |
 
+The thermochemistry of each structure records the settings it was computed with. When `[thermo]` changes after a frequency step has run, the next `go` computes it again from the step's logs, so a sum never mixes two temperatures or models, and `status` says when this is waiting.
+
 ### `[resources]` and `[results]`
 
 - `[resources]` sets the resources of each calculation:
@@ -192,7 +194,7 @@ A failed calculation shows the program's own line for the cause and, for causes 
 
 - The molecule is fixed once the first step has started, because the results were computed with it. The molecule is the structure file, charge, multiplicity, and solvent. For another molecule or solvent, make a new job with `new`. When `job.toml` is edited by hand to change the charge, multiplicity, or solvent after that, `go`, `retry`, and the wrap-up refuse to run anything until it is changed back; `status`, `results`, `accept`, and `drop` still work.
 - The method, keep rules, and resources may change at any time. Results that exist keep the method they ran with, and `retry` and later batches use the new settings. Each calculation records its method when its inputs are written, and `methods.txt` reports the method of each structure from that record, naming the structures of each method when a step ran with more than one.
-- A changed `keep` applies at the next `go`, which selects again and says so: the latest step's, while no later step has started, and `[final] keep`. `status` says when one is waiting. A step whose structures went on to the next step keeps its selection. To try a rule before writing it, use **Try another selection** in `results/report.html`: it selects with the same code and gives the line to write.
+- A changed `keep` applies at the next `go`, which selects again and says so: the latest step's, while no later step has started, and `[final] keep`. A changed `[final] energy` or `[thermo]` applies the same way: the final ensemble is summed and selected again. `status` says when one is waiting. A step whose structures went on to the next step keeps its selection. To try a rule before writing it, use **Try another selection** in `results/report.html`: it selects with the same code and gives the line to write.
 - `pilot` applies only before its step's first batch.
 - `advance` may change at any time. It decides what happens after the next wrap-up.
 

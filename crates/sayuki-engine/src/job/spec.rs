@@ -331,8 +331,8 @@ impl Quantity {
         !matches!(self, Self::E)
     }
 
-    /// Whether the sum is a free energy, which decides the Boltzmann temperature
-    /// and the energy key of the final ensemble.
+    /// Whether the quantity carries its step's `Gcorr` (`G` and `Gcorr`). Whether
+    /// a whole sum is a free energy is `FinalEnergy::is_free_energy`.
     pub fn is_free_energy(self) -> bool {
         matches!(self, Self::G | Self::Gcorr)
     }
@@ -412,6 +412,23 @@ pub struct FinalEnergy {
     pub terms: Vec<EnergyTerm>,
     pub expression: String,
     pub keep: KeepRules,
+}
+
+impl FinalEnergy {
+    /// Whether the sum is a free energy, which decides the Boltzmann temperature
+    /// and the energy key of the final ensemble. `G` is `E + Gcorr`, so the sum
+    /// is one exactly when some step's `Gcorr` survives the signs: `vib.G -
+    /// vib.Gcorr` is that step's electronic energy, not a free energy (issue
+    /// #40). Terms are matched by step name, as `final_sums` reads them.
+    pub fn is_free_energy(&self) -> bool {
+        let mut gcorr = BTreeMap::<&str, i32>::new();
+        for term in &self.terms {
+            if term.quantity.is_free_energy() {
+                *gcorr.entry(term.step.as_str()).or_default() += i32::from(term.sign);
+            }
+        }
+        gcorr.values().any(|count| *count != 0)
+    }
 }
 
 /// Thermochemistry for frequency steps, resolved.
@@ -1247,6 +1264,27 @@ mod tests {
         assert!(parse_energy_expression("sp.E dft.G").is_err());
         assert!(parse_energy_expression("sp.Q").is_err());
         assert!(parse_energy_expression("spE").is_err());
+    }
+
+    // `G - Gcorr` of one step is its electronic energy, so a sum is a free energy
+    // only while some step's Gcorr survives the signs (issue #40).
+    #[test]
+    fn a_final_energy_is_free_only_while_a_gcorr_survives() {
+        let free = |expression: &str| {
+            FinalEnergy {
+                terms: parse_energy_expression(expression).unwrap(),
+                expression: expression.to_string(),
+                keep: KeepRules::preset("final").unwrap(),
+            }
+            .is_free_energy()
+        };
+        assert!(free("sp.E + dft.Gcorr"));
+        assert!(free("dft.G"));
+        assert!(free("sp.E + dft.G - dft.E"));
+        assert!(!free("dft.G - dft.Gcorr"));
+        assert!(!free("sp.E + dft.Gcorr - dft.Gcorr"));
+        assert!(!free("sp.E + dft.H"));
+        assert!(free("sp.E + dft.Gcorr - ref.Gcorr + ref.G"));
     }
 
     #[test]

@@ -19,7 +19,7 @@
 //! estimate assumes the rest take as long as the finished ones did on average,
 //! which is rough for conformers of different shapes and says so by rounding.
 
-use super::executor::{load_state, settle, EXIT_CODE_FILE, STARTED_FILE};
+use super::executor::{load_state, settle, thermo_basis, EXIT_CODE_FILE, STARTED_FILE};
 use super::results::{ENSEMBLE_FILE, RESULTS_DIR};
 use super::scheduler::{label as scheduler_label, queue_state, Queue};
 use super::site::SchedulerKind;
@@ -403,9 +403,25 @@ fn changed_keep(job: &Job, state: &JobState) -> Option<String> {
         return Some(format!("keep of step {}", step.name));
     }
     let final_keep = &job.spec.final_energy.keep;
-    state
-        .final_result
-        .as_ref()?
+    let final_result = state.final_result.as_ref()?;
+    if final_result.expression != job.spec.final_energy.expression {
+        return Some("[final] energy".to_string());
+    }
+    // A thermochemistry record computed with other `[thermo]` settings, which the
+    // next `go` computes again (`executor::refresh_thermo`).
+    let current = thermo_basis(job);
+    let stale = state.steps.iter().any(|step| {
+        step.results.values().any(|unit| {
+            unit.thermo
+                .as_ref()
+                .and_then(|thermo| thermo.basis.as_ref())
+                .is_some_and(|basis| *basis != current)
+        })
+    });
+    if stale {
+        return Some("[thermo]".to_string());
+    }
+    final_result
         .keep
         .as_ref()
         .filter(|rules| *rules != final_keep)
@@ -715,7 +731,7 @@ pub fn status_row(job: &Job, shown: &str) -> Result<StatusRow> {
     let held = records(record).any(|(_, unit)| unit.is_held());
     let held_dir = format!("{here}{RESULTS_DIR}/held/");
     let (word, next) = if changed_keep(job, &state).is_some() {
-        ("done", format!("you: keep changed, {go}"))
+        ("done", format!("you: job.toml changed, {go}"))
     } else if let Some(final_result) = &state.final_result {
         if final_result.entries.is_empty() {
             (

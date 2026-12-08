@@ -2722,3 +2722,116 @@ fn a_template_with_another_charge_is_refused() {
     stdout(&sayukiclus(&job, &home, &["check"]));
     stdout(&sayukiclus(&job, &home, &["go"]));
 }
+
+// A finished job follows job.toml's [thermo] and [final] energy at the next go:
+// the frequency logs are read again at the new temperature before anything is
+// summed, so no sum mixes two temperatures (issue #17), and the final ensemble is
+// summed and selected again with the new expression, which results/ names (issue
+// #18). `dft.G - dft.Gcorr` is dft's electronic energy, so the ensemble is ranked
+// by E (issue #40). The files of results/ carry the job's charge and multiplicity
+// and a free energy's temperature, so they can be read back (issues #41 and #46).
+#[cfg(unix)]
+#[test]
+fn a_finished_job_follows_changes_to_thermo_and_the_final_energy() {
+    let (home, job) = standard_job("job-thermo-change", |toml| toml);
+    for _ in 0..3 {
+        stdout(&sayukiclus(&job, &home, &["go"]));
+    }
+    let before = state(&job);
+    let g_298 = before["steps"][1]["results"]["c001"]["thermo"]["g"]
+        .as_f64()
+        .unwrap();
+    assert_eq!(
+        before["steps"][1]["results"]["c001"]["thermo"]["basis"]["temperature"],
+        298.15
+    );
+    let ensemble = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
+    assert!(ensemble.contains("\n0 1 id=c001 G="), "{ensemble}");
+    assert!(ensemble.contains(" T=298.15\n"), "{ensemble}");
+    let steps = fs::read_to_string(job.join("results/steps/2-dft.xyz")).unwrap();
+    assert!(steps.contains(" T=298.15\n"), "{steps}");
+    let structure = fs::read_to_string(job.join("results/structures/01_c001_dG0.00.xyz")).unwrap();
+    assert!(structure.starts_with("14\n0 1 c001 rank 1"), "{structure}");
+
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        toml.clone() + "\n[thermo]\ntemperature = 350.0\n",
+    )
+    .unwrap();
+    let status = stdout(&sayukiclus(&job, &home, &["status"]));
+    assert!(
+        status.contains("Next: [thermo] changed in job.toml; run `sayukiclus go`"),
+        "{status}"
+    );
+    let again = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(
+        again.contains("Thermochemistry of step dft computed again for"),
+        "{again}"
+    );
+    assert!(again.contains("350"), "{again}");
+    let after = state(&job);
+    let thermo = &after["steps"][1]["results"]["c001"]["thermo"];
+    assert_eq!(thermo["basis"]["temperature"], 350.0);
+    assert!(thermo["g"].as_f64().unwrap() < g_298);
+    assert_eq!(after["final_result"]["temperature"], 350.0);
+    let gcorr = thermo["gcorr"].as_f64().unwrap();
+    let final_g = after["final_result"]["entries"][0]["energy_hartree"]
+        .as_f64()
+        .unwrap();
+    assert!((final_g - (-158.512345678 + gcorr)).abs() < 1e-9);
+    let ensemble = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
+    assert!(ensemble.contains(" T=350.00\n"), "{ensemble}");
+    let methods = fs::read_to_string(job.join("results/methods.txt")).unwrap();
+    assert!(methods.contains("Thermochemistry at 350.00 K"), "{methods}");
+    let status = stdout(&sayukiclus(&job, &home, &["status"]));
+    assert!(status.contains("The route is finished"), "{status}");
+
+    fs::write(
+        job.join("job.toml"),
+        toml + "\n[thermo]\ntemperature = 350.0\n\n[final]\nenergy = \"dft.G - dft.Gcorr\"\n",
+    )
+    .unwrap();
+    let status = stdout(&sayukiclus(&job, &home, &["status"]));
+    assert!(status.contains("Next: [final] energy changed"), "{status}");
+    let again = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(
+        again.contains("The final energy is now dft.G - dft.Gcorr"),
+        "{again}"
+    );
+    let after = state(&job);
+    assert_eq!(after["final_result"]["expression"], "dft.G - dft.Gcorr");
+    assert_eq!(after["final_result"]["free_energy"], false);
+    let final_e = after["final_result"]["entries"][0]["energy_hartree"]
+        .as_f64()
+        .unwrap();
+    assert!((final_e - -158.123456).abs() < 1e-9, "{final_e}");
+    let ensemble = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
+    assert!(
+        ensemble.contains("\n0 1 id=c001 E=-158.1234560000"),
+        "{ensemble}"
+    );
+    assert!(!ensemble.contains(" T="), "{ensemble}");
+    let methods = fs::read_to_string(job.join("results/methods.txt")).unwrap();
+    assert!(
+        methods.contains("Final energy: E = dft.G - dft.Gcorr"),
+        "{methods}"
+    );
+
+    // A job made from the ensemble reads the charge and multiplicity back.
+    let copy = job.parent().unwrap().join("again");
+    fs::create_dir_all(&copy).unwrap();
+    fs::copy(job.join("results/ensemble.xyz"), copy.join("ensemble.xyz")).unwrap();
+    stdout(&sayukiclus(
+        &copy,
+        &home,
+        &["new", "--quick", "ensemble.xyz"],
+    ));
+    let toml = fs::read_to_string(copy.join("ensemble/job.toml")).unwrap();
+    assert!(
+        toml.contains(
+            "# charge is read from ensemble.xyz\n# multiplicity is read from ensemble.xyz\n"
+        ),
+        "{toml}"
+    );
+}

@@ -34,13 +34,13 @@
 //! same numbers as `summary.csv`; the page itself only draws them
 //! (`sayuki_web::job_report`).
 
-use super::executor::{final_sums, load_state, step_method};
+use super::executor::{final_sums, load_state, step_method, thermo_basis};
 use super::method::{gaussian_route, render, Fill, Method};
 use super::program::LOG_FILE;
 use super::report::{
     check_word, next_action, records, result_counts, settled, step_line, Activity,
 };
-use super::spec::{preset_name, Advance, KeepRules, Step, ThermoModel};
+use super::spec::{preset_name, Advance, KeepRules, Step};
 use super::state::{JobLock, JobState, StepRecord, STATE_DIR};
 use super::Job;
 use sayuki_core::evidence::{gaussian_geometries, Program, Task};
@@ -242,12 +242,7 @@ fn rows(state: &JobState) -> Vec<Row> {
 fn final_key(job: &Job, state: &JobState) -> &'static str {
     let free = match &state.final_result {
         Some(record) => record.free_energy,
-        None => job
-            .spec
-            .final_energy
-            .terms
-            .iter()
-            .any(|term| term.quantity.is_free_energy()),
+        None => job.spec.final_energy.is_free_energy(),
     };
     if free {
         "G"
@@ -666,12 +661,27 @@ fn methods_text(job: &Job, state: &JobState) -> String {
             keep_words(&step.keep)
         ));
     }
-    let thermo = &spec.thermo;
+    // The final energy and the thermochemistry are described as the state holds
+    // them, which is what summary.csv and ensemble.xyz show: a `[final] energy` or
+    // `[thermo]` edited since only applies at the next `go` (`reselect`), and
+    // `status` says it is waiting.
+    let expression = state
+        .final_result
+        .as_ref()
+        .map_or(spec.final_energy.expression.as_str(), |record| {
+            record.expression.as_str()
+        });
+    let thermo = state
+        .steps
+        .iter()
+        .flat_map(|step| step.results.values())
+        .find_map(|unit| unit.thermo.as_ref()?.basis.clone())
+        .unwrap_or_else(|| thermo_basis(job));
     lines.push(String::new());
     lines.push(format!(
         "Final energy: {} = {}, kept with \"{}\": {}.",
         final_key(job, state),
-        spec.final_energy.expression,
+        expression,
         spec.final_energy.keep.name,
         keep_words(&spec.final_energy.keep)
     ));
@@ -679,12 +689,13 @@ fn methods_text(job: &Job, state: &JobState) -> String {
         lines.push(format!(
             "Thermochemistry at {:.2} K: {}, frequencies scaled by {}, {}.",
             thermo.temperature,
-            match thermo.model {
-                ThermoModel::Rrho => "RRHO".to_string(),
-                ThermoModel::Qrrho => format!(
+            if thermo.model == "rrho" {
+                "RRHO".to_string()
+            } else {
+                format!(
                     "quasi-RRHO (entropy interpolated below {:.0} cm-1)",
                     thermo.qrrho_cutoff
-                ),
+                )
             },
             thermo.freq_scale,
             match thermo.concentration_molar {
