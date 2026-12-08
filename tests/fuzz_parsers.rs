@@ -114,7 +114,8 @@ H 0.000000 -0.757200 -0.469200
 *
 ";
 
-const GAUSSIAN_LOG: &str = " Berny optimization.
+const GAUSSIAN_LOG: &str = " Charge =  0 Multiplicity = 1
+ Berny optimization.
                           Input orientation:
  ---------------------------------------------------------------------
  Center     Atomic      Atomic             Coordinates (Angstroms)
@@ -335,6 +336,7 @@ const TOKENS: &[&str] = &[
     "<S**2>=",
     "The wavefunction has an RHF -> UHF instability.",
     "Rotational symmetry number",
+    " Charge =  0 Multiplicity = ",
     "CARTESIAN COORDINATES (ANGSTROEM)",
     "---------------------------------",
     "FINAL SINGLE POINT ENERGY",

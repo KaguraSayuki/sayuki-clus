@@ -149,6 +149,8 @@ structures = ["gjf", "xyz"]
 
 `temperature`（298.15 K）；`model`：`qrrho`（默认）或 `rrho`；`standard_state`：`gas` 表示 1 atm，`"1M"` 这样的写法表示浓度，溶液中默认 1 M，气相默认 1 atm；`freq_scale`（1.0）；`qrrho_cutoff`（100 cm⁻¹）。
 
+自由能包含任务多重度 M 的电子熵 R ln M，开壳层任务的每个结构都因此移动同样的 -RT ln M。
+
 每个结构的热化学都记下了计算时用的设置。频率步骤运行之后再改 `[thermo]`，下一次 `go` 会从这一步的日志重新计算，所以求和时不会混用两种温度或模型；有待生效的改动时，`status` 会提示。
 
 ### `[resources]` 和 `[results]`

@@ -241,6 +241,10 @@ pub struct ThermoLogData {
     pub electronic_energy_hartree: Option<f64>,
     pub frequencies_cm: Vec<f64>,
     pub rotational_symmetry_number: Option<usize>,
+    /// The spin multiplicity the log states, for the electronic entropy. Gaussian
+    /// prints it as `Charge = 0 Multiplicity = 3`; ORCA's is not read, so an ORCA
+    /// frame takes the one its XYZ comment or the job states.
+    pub multiplicity: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -255,6 +259,8 @@ pub struct ThermoProperties {
     pub g_hartree: f64,
     pub standard_state_correction_hartree: f64,
     pub entropy_j_mol_k: f64,
+    /// The spin multiplicity M of the electronic entropy R ln M in `entropy_j_mol_k`.
+    pub spin_multiplicity: u32,
     pub rotational_symmetry_number: usize,
     pub rotational_symmetry_source: &'static str,
     pub total_frequency_count: usize,
@@ -995,6 +1001,7 @@ pub fn parse_orca_thermo_log(text: &str) -> Result<ThermoLogData> {
             &text[analysis..],
             r"Symmetry\s+Number:\s*(\d+)",
         )?,
+        multiplicity: None,
     })
 }
 
@@ -1068,7 +1075,22 @@ pub fn parse_gaussian_thermo_log(text: &str) -> Result<ThermoLogData> {
             section,
             r"(?i)Rotational\s+symmetry\s+number\s+(\d+)",
         )?,
+        multiplicity: gaussian_multiplicity(&text[..end])?,
     })
+}
+
+// The multiplicity of the last `Charge = C Multiplicity = M` line up to the end of
+// the analysis, which Gaussian prints for every job step. ONIOM prints one such
+// line per layer, ending in `for ... system.`; those are not the molecule's state
+// and are not matched.
+fn gaussian_multiplicity(text: &str) -> Result<Option<u32>> {
+    Ok(
+        Regex::new(r"(?m)^\s*Charge\s*=\s*-?\d+\s+Multiplicity\s*=\s*(\d+)\s*$")?
+            .captures_iter(text)
+            .filter_map(|caps| caps[1].parse::<u32>().ok())
+            .last()
+            .filter(|multiplicity| *multiplicity > 0),
+    )
 }
 
 // The byte range of the last job step of a Gaussian log that prints a frequency
@@ -1231,9 +1253,16 @@ pub fn calculate_rrho(
         };
     }
 
+    // Electronic entropy (issue #24): one electronic state, its 2S+1 spin states
+    // degenerate, gives q_elec = M and S_elec = R ln M, with no energy term, so U
+    // and H keep their values and G moves by -RT ln M. Excited electronic states
+    // are not counted, as in Gaussian's and ORCA's own thermochemistry.
+    let spin_multiplicity = spin_multiplicity(frame, log)?;
+    let s_elec = GAS_CONSTANT * f64::from(spin_multiplicity).ln();
+
     let u_corr_j_mol = u_trans + u_rot + zpe + u_vib;
     let h_corr_j_mol = h_trans + u_rot + zpe + u_vib;
-    let entropy = s_trans + s_rot + s_vib;
+    let entropy = s_trans + s_rot + s_vib + s_elec;
     let standard_state_correction_j_mol = standard_state_correction_j_mol(options);
     let g_corr_j_mol = h_corr_j_mol - t * entropy + standard_state_correction_j_mol;
 
@@ -1248,6 +1277,7 @@ pub fn calculate_rrho(
         g_hartree: electronic_energy_hartree + g_corr_j_mol / HARTREE_J_MOL,
         standard_state_correction_hartree: standard_state_correction_j_mol / HARTREE_J_MOL,
         entropy_j_mol_k: entropy,
+        spin_multiplicity,
         rotational_symmetry_number: symmetry_number,
         rotational_symmetry_source: symmetry_source,
         total_frequency_count: log.frequencies_cm.len(),
@@ -1256,6 +1286,28 @@ pub fn calculate_rrho(
         used_frequency_count: positive.len(),
         qrrho_frequency_count,
     })
+}
+
+// The spin multiplicity of a frame's electronic entropy: the one its XYZ comment
+// or the job states, else the log's, else a singlet. A frame and a log that
+// disagree describe two states, and which the frequencies belong to is unknown.
+fn spin_multiplicity(frame: &Frame, log: &ThermoLogData) -> Result<u32> {
+    let stated = match frame.multiplicity {
+        Some(value) if value >= 1 => Some(value as u32),
+        Some(value) => {
+            return Err(SayukiError::new(format!(
+                "thermo: multiplicity {value} is not a spin multiplicity; it must be at least 1"
+            )))
+        }
+        None => None,
+    };
+    match (stated, log.multiplicity) {
+        (Some(stated), Some(logged)) if stated != logged => Err(SayukiError::new(format!(
+            "thermo: the structure states multiplicity {stated}, but its frequency log was computed with multiplicity {logged}"
+        ))),
+        (Some(value), _) | (None, Some(value)) => Ok(value),
+        (None, None) => Ok(1),
+    }
 }
 
 fn scaled_frequency(raw_freq_cm: f64, scale: f64, floor_cm: f64) -> f64 {
@@ -1275,6 +1327,7 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         "S=",
         "symmetry_number=",
         "symmetry_source=",
+        "spin_multiplicity=",
         "T=",
         "P=",
         "standard_state=",
@@ -1322,6 +1375,7 @@ fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &Thermo
         format!("S={:.6}", properties.entropy_j_mol_k),
         format!("symmetry_number={}", properties.rotational_symmetry_number),
         format!("symmetry_source={}", properties.rotational_symmetry_source),
+        format!("spin_multiplicity={}", properties.spin_multiplicity),
         format!("T={:.2}", options.temperature),
         format!("P={:.6}", options.pressure_atm),
         format!("standard_state={}", options.standard_state.as_str()),
@@ -2217,6 +2271,7 @@ NORMAL MODES
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![0.0, 1595.0, 3657.0, 3756.0],
             rotational_symmetry_number: None,
+            multiplicity: None,
         };
         let options = ThermoOptions::default();
         let props = calculate_rrho(&frame, &log, &options).unwrap();
@@ -2241,6 +2296,7 @@ NORMAL MODES
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![1595.0, f64::NAN],
             rotational_symmetry_number: None,
+            multiplicity: None,
         };
         let error = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap_err();
         assert!(error.to_string().contains("frequencies must be finite"));
@@ -2255,6 +2311,7 @@ NORMAL MODES
                 electronic_energy_hartree: Some(-76.1),
                 frequencies_cm: vec![1595.0],
                 rotational_symmetry_number: None,
+                multiplicity: None,
             },
             &options,
         )
@@ -2287,6 +2344,7 @@ NORMAL MODES
             electronic_energy_hartree: Some(-1.0),
             frequencies_cm: vec![4400.0],
             rotational_symmetry_number: number,
+            multiplicity: None,
         };
         let run = |log: ThermoLogData, setting| {
             let options = ThermoOptions {
@@ -2329,6 +2387,7 @@ NORMAL MODES
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![1595.0, 3657.0, 3756.0],
             rotational_symmetry_number: None,
+            multiplicity: None,
         };
         let base = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         let zpe_scaled = calculate_rrho(
@@ -2371,6 +2430,7 @@ NORMAL MODES
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![20.0, 35.0, 1595.0],
             rotational_symmetry_number: None,
+            multiplicity: None,
         };
         let rrho = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         let qrrho_options = ThermoOptions {
@@ -2392,6 +2452,7 @@ NORMAL MODES
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![-12.0, 0.0, 1595.0, 3657.0],
             rotational_symmetry_number: None,
+            multiplicity: None,
         };
         let props = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         assert_eq!(props.total_frequency_count, 4);
@@ -2407,6 +2468,7 @@ NORMAL MODES
             electronic_energy_hartree: Some(-76.1),
             frequencies_cm: vec![1595.0, 3657.0, 3756.0],
             rotational_symmetry_number: None,
+            multiplicity: None,
         };
         let gas = calculate_rrho(&frame, &log, &ThermoOptions::default()).unwrap();
         let molar_options = ThermoOptions {
@@ -2446,6 +2508,7 @@ NORMAL MODES
                 electronic_energy_hartree: Some(case.electronic_energy),
                 frequencies_cm: case.frequencies.to_vec(),
                 rotational_symmetry_number: None,
+                multiplicity: None,
             };
             let props = calculate_rrho(&frame, &log, &options).unwrap();
             assert_close(
@@ -2780,6 +2843,7 @@ NORMAL MODES
             electronic_energy_hartree: None,
             frequencies_cm: vec![1595.0, 3657.0, 3756.0],
             rotational_symmetry_number: Some(2),
+            multiplicity: None,
         };
         let options = ThermoOptions::default();
         let properties = calculate_rrho(frame, &log, &options).unwrap();
@@ -2894,5 +2958,50 @@ NORMAL MODES
         .unwrap();
         let (_, results) = combine_thermo_frames(sp, &unstated, &options).unwrap();
         assert_close("G", results[0].value_hartree, -1.08, 1e-12);
+    }
+
+    // Issue #24: a triplet's G lies RT ln 3 below the singlet's with everything
+    // else equal, and the frame's and the log's multiplicity must agree.
+    #[test]
+    fn open_shell_free_energies_count_the_spin_states() {
+        let options = ThermoOptions {
+            engine: ThermoEngine::Gaussian,
+            ..ThermoOptions::default()
+        };
+        let run = |multiplicity: u32| {
+            let frame = &crate::xyz::parse_xyz(
+                &format!("2\n0 {multiplicity} E=-149.0\nO 0 0 0\nO 0 0 1.20\n"),
+                "o2.xyz",
+                None,
+            )
+            .unwrap()[0];
+            let log = format!(
+                " Charge = 0 Multiplicity = {multiplicity}\n SCF Done:  E(UHF) =  -150.0 A.U. after 10 cycles\n Harmonic frequencies (cm**-1)\n Frequencies -- 2000.00\n Rotational symmetry number  2.\n Normal termination of Gaussian 16\n"
+            );
+            thermo_frame(frame, &log, &options)
+        };
+        let (singlet_frame, singlet) = run(1).unwrap();
+        let (triplet_frame, triplet) = run(3).unwrap();
+        assert_close(
+            "G(triplet) - G(singlet)",
+            hartree_to_kcal_mol(triplet.g_hartree - singlet.g_hartree),
+            -0.650911,
+            1e-6,
+        );
+        assert_eq!(triplet.h_hartree, singlet.h_hartree);
+        assert!(singlet_frame.comment.contains("spin_multiplicity=1"));
+        assert!(triplet_frame.comment.contains("spin_multiplicity=3"));
+
+        let frame =
+            &crate::xyz::parse_xyz("2\n0 1\nO 0 0 0\nO 0 0 1.20\n", "o2.xyz", None).unwrap()[0];
+        let log = " Charge = 0 Multiplicity = 3\n SCF Done:  E(UHF) =  -150.0 A.U. after 10 cycles\n Frequencies -- 2000.00\n Normal termination of Gaussian 16\n";
+        let error = thermo_frame(frame, log, &options).unwrap_err().to_string();
+        assert!(error.contains("computed with multiplicity 3"), "{error}");
+
+        // A frame that states no multiplicity takes the log's.
+        let unstated = &crate::xyz::parse_xyz("2\nE=-149.0\nO 0 0 0\nO 0 0 1.20\n", "o2.xyz", None)
+            .unwrap()[0];
+        let (_, properties) = thermo_frame(unstated, log, &options).unwrap();
+        assert_eq!(properties.spin_multiplicity, 3);
     }
 }

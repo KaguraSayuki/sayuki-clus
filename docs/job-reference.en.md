@@ -181,6 +181,8 @@ A failed calculation shows the program's own line for the cause and, for causes 
 | `freq_scale` | 1.0 | Scale factor for the frequencies. |
 | `qrrho_cutoff` | 100 | In cm⁻¹. |
 
+The free energy includes the electronic entropy R ln M of the job's multiplicity M, which shifts every structure of an open-shell job by the same -RT ln M.
+
 The thermochemistry of each structure records the settings it was computed with. When `[thermo]` changes after a frequency step has run, the next `go` computes it again from the step's logs, so a sum never mixes two temperatures or models, and `status` says when this is waiting.
 
 ### `[resources]` and `[results]`
