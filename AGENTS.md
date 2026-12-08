@@ -182,6 +182,12 @@ Paths below are relative to the crate that owns them: `core/` stands for
   closed input ends the menu from any depth.
 - `src/cli/job_script.rs`: reads the scheduler, resources, load lines, and mail
   address from a user's Slurm/PBS script, for `site init --from`.
+- `core/coordinates.rs`: the `.gjf` and `.inp` readers and `parse_structure_text`.
+  Every frame they return is in Angstrom: Gaussian `Units=AU|Bohr` and ORCA
+  `! Bohrs` (the last of `Bohrs`/`Angs` wins) are converted, and a Gaussian
+  freeze code, an integer between the element and three numbers, is its own
+  column. The XYZ reader (`core/xyz.rs`) takes `charge=` and `multiplicity=`
+  comment keys besides the leading pair.
 - `core/text_file.rs` and `engine/text_file.rs`: decoding for files people edit
   (BOM, UTF-16, legacy code pages), and the read. Anything a person may have
   saved in Notepad is read through them.
@@ -251,7 +257,10 @@ Paths below are relative to the crate that owns them: `core/` stands for
   the bonds Rust offered and decides nothing. Bonds are suggested by chemical
   mode, less those with only hydrogens beyond one end; any turnable bond may be
   picked. One generation stops at `MAX_GENERATED`, because the page computes on
-  its only thread.
+  its only thread. The energy unit chosen under Remove duplicates goes with
+  every call (`FileRequest::energy_unit`), so the frame label and the duplicate
+  table read a file's energies alike; an extended XYZ file read without one
+  answers `unit_needed` and shows no relative energy.
 - `web/api.rs`: the calls a page makes into Rust, one JSON string in and one out,
   as plain Rust so native tests run what the page runs: `report_call` answers
   `version` and `select`, and `call` also the workbench's `read`, `frames`,
@@ -264,11 +273,23 @@ Paths below are relative to the crate that owns them: `core/` stands for
   their CSP. `scripts/check-wasm.mjs` runs both built modules through this loader
   in Node.
 - `core/thermo.rs`: Gaussian and ORCA frequency-log parsing, RRHO/qRRHO,
-  single-point combination, table import, and ensembles, on text and frames.
+  single-point combination, table import, and ensembles, on text and frames. A
+  log is read for its last frequency analysis only, a table short of 3N-6 modes
+  is refused, the entropy includes R ln M of the spin multiplicity, and a
+  Gaussian log's own atom masses drive translation and rotation. Labelled
+  energies are read in the unit beside them (`xyz::labelled_energy_hartree`), a
+  free energy is never the electronic reference, `thermo ensemble` takes its
+  temperature and standard-state check from isostat (`boltzmann_temperature`,
+  `same_standard_state`), and `thermo combine` pairs only frames of one
+  formula (`xyz::formula`), charge, and multiplicity.
 - `core/evidence.rs`: what a CREST, xTB, Gaussian, or ORCA log says about
   convergence, and the verdict for the step that ran: converged, unconverged, or
   failed, and the geometries of an optimization with their energies
-  (`gaussian_path`, `orca_path`). Unknown output is unconverged, never converged. Every marker comes from
+  (`gaussian_path`, `orca_path`; a Gaussian geometry carries the method's total,
+  the last line of its part that `gaussian_electronic_energy` reads, so MP2's
+  `EUMP2` and not the reference `SCF Done`). ORCA's stability verdict is its last
+  `Stability Analysis indicates` line, a wording taken from a report and not yet
+  from a real log. Unknown output is unconverged, never converged. Every marker comes from
   a real log or the program's source; a new wording gets its own line and fixture,
   never a looser match.
 - `core/diagnose.rs`: why a job-model calculation without a normal termination
@@ -649,7 +670,13 @@ or compatibility intent.
   explicit reference/origin `.xyz`, `.gjf`, or `.inp` instead of the bond graph
   shared by the most frames. A unit written beside an energy in the comment wins;
   `--energy-unit` / `[isostat].energy_unit` covers comments that state none, and
-  extended XYZ must set it because ASE writes eV without saying so.
+  extended XYZ must set it because ASE writes eV without saying so; its atoms are
+  read from the columns `Properties=` declares (`xyz::extended_layout`).
+  Frames of different formulas are refused, and so are free energies of
+  different standard states (`same_standard_state`). Output comments keep an
+  input's `source_frame` and `run_frame`, add the position as `input_frame`
+  (`provenance_pieces`), and keep a free energy's `T` and standard state as
+  top-level fields (`basis_pieces`).
   `--subrmsd-atoms <list>` restricts geometry fingerprints, RMSD, and rotational
   constants to selected 1-based atoms/ranges for constrained or surface-bound
   systems, and disables mirror degeneracy.
@@ -682,7 +709,8 @@ or compatibility intent.
   `S=`, `symmetry_number=`, `symmetry_source=`, `T=`, `P=`,
   `standard_state=...`, concentration standard-state
   provenance such as `standard_concentration_m=...`,
-  `standard_pressure_atm=...`, and `standard_state_correction_kcal_mol=...`,
+  `standard_pressure_atm=...`, `standard_state_correction_kcal_mol=...`, and
+  `spin_multiplicity=...`,
   frequency count diagnostics, `freq_scale=`, `zpe_scale=`, `heat_scale=`,
   `entropy_scale=`, `cv_scale=`, `thermo_engine=...`, and
   `thermo_model=...` labels, plus qRRHO parameters when that model is selected.
@@ -765,7 +793,10 @@ or compatibility intent.
 - `sayukiclus gen assemble` (`generate genmer`): first standalone Molclus `genmer`-like
   fragment assembler. It reads one or more single-frame fragment XYZ files,
   accepts `--copies` for each fragment, places rigid fragment copies with
-  deterministic random rotations/translations inside a cubic `--box-size`,
+  deterministic random rotations (a uniform unit quaternion, `uniform_rotation`,
+  three draws) and translations inside a cubic `--box-size`, writes the charge
+  and, when the spins couple one way, the multiplicity the fragments fix
+  (`genmer_multiplicity`; `charge=` alone otherwise),
   rejects inter-fragment contacts below `--min-distance`, optionally rejects
   sorted-distance-fingerprint duplicate assemblies via `--dedup-thresh`,
   preserves atom order by fragment order, writes multi-frame `traj.xyz`, and
