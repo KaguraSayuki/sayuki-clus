@@ -144,7 +144,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
   - The presets:
     - `wide`: a 6 kcal/mol energy window, with duplicates removed.
     - `standard` and `final`: a 3 kcal/mol window, with duplicates removed at an RMSD of 0.20 Å.
-    - `all`: every structure that passed the gate.
+    - `all`: every structure that passed the gate. A table with `preset = "all"` may still set `energy_window`, `population`, or `max_structures`; they apply without removing duplicates.
   - The table fields:
     - `energy_window`, in kcal/mol;
     - `rmsd`, in Å, permutation-invariant;
@@ -153,7 +153,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
     - `max_structures`.
 
   Duplicates are removed by isostat in CREGEN mode. A threshold the table leaves out takes CREGEN's default.
-- `pilot = N`: runs the N lowest structures first and stops for review, whatever `advance` says. The next `go` runs the rest.
+- `pilot = N`: runs the N lowest structures first and stops for review, whatever `advance` says. The next `go` runs the rest. In the first step of a multi-structure file, "lowest" is by the energies in the file's comment lines; frames without one follow in file order.
 - `cores`, `memory_gb`, `walltime`: the resources of each calculation of this step. They override `[resources]` and the site.
 - `options`: more command-line options for a CREST or xTB step, such as `options = "-mquick"` for a large molecule whose sampling must fit its time limit. They go after the options the job sets, and `methods.txt` records them. Options the job sets itself are refused with the field to change instead: charge and multiplicity (`--chrg`, `--uhf`), threads (`-T`, `-P`), solvent (`--alpb`, `--gbsa`), level (`--gfn2`, `--gfnff`, ...), and for xTB the kind of run (`--opt`, `--ohess`, ...). Gaussian and ORCA take their keywords in the method.
 
@@ -201,8 +201,8 @@ A failed calculation shows the program's own line for the cause and, for causes 
 
 ### Changing a job that has run
 
-- The molecule is fixed once the first step has started, because the results were computed with it. The molecule is the structure file, charge, multiplicity, and solvent. For another molecule or solvent, make a new job with `new`.
-- The method, keep rules, and resources may change at any time. Results that exist keep the method they ran with, and `retry` and later batches use the new settings.
+- The molecule is fixed once the first step has started, because the results were computed with it. The molecule is the structure file, charge, multiplicity, and solvent. For another molecule or solvent, make a new job with `new`. When `job.toml` is edited by hand to change the charge, multiplicity, or solvent after that, `go`, `retry`, and the wrap-up refuse to run anything until it is changed back; `status`, `results`, `accept`, and `drop` still work.
+- The method, keep rules, and resources may change at any time. Results that exist keep the method they ran with, and `retry` and later batches use the new settings. Each calculation records its method when its inputs are written, and `methods.txt` reports the method of each structure from that record, naming the structures of each method when a step ran with more than one.
 - A changed `keep` applies at the next `go`, which selects again and says so: the latest step's, while no later step has started, and `[final] keep`. `status` says when one is waiting. A step whose structures went on to the next step keeps its selection. To try a rule before writing it, use **Try another selection** in `results/report.html`: it selects with the same code and gives the line to write.
 - `pilot` applies only before its step's first batch.
 - `advance` may change at any time. It decides what happens after the next wrap-up.
@@ -222,7 +222,7 @@ schema = 1
 
 [scheduler]
 kind = "slurm"             # local, slurm, or pbs
-queue = "cpu"
+queue = "cpu"              # one word, as are account and walltime
 account = "grp"            # left out when not needed
 cores = 32                 # for each calculation
 memory_gb = 120

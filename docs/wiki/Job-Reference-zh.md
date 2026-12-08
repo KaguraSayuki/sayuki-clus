@@ -118,10 +118,10 @@ structures = ["gjf", "xyz"]
   - 预设：
     - `wide`：保留 6 kcal/mol 能量窗口内的结构，并去重。
     - `standard` 和 `final`：保留 3 kcal/mol 能量窗口内的结构，并以 RMSD 0.20 Å 去重。
-    - `all`：保留全部通过关口的结构。
+    - `all`：保留全部通过关口的结构。写成表 `preset = "all"` 时仍可设 `energy_window`、`population` 或 `max_structures`，它们照常生效，只是不去重。
   - 表中可用的字段：`energy_window`（kcal/mol）、`rmsd`（Å，置换不变 RMSD）、`energy_threshold`（kcal/mol，去重时的能量阈值）、`population`（累计玻尔兹曼布居上限）、`max_structures`。
   - 去重使用 isostat 的 CREGEN 模式，表中没写的阈值取 CREGEN 的默认值。
-- `pilot = N`：先运行能量最低的 N 个结构，然后停下等你确认。不论 `advance` 怎么设，都会停；下一次 `go` 运行其余结构。
+- `pilot = N`：先运行能量最低的 N 个结构，然后停下等你确认。不论 `advance` 怎么设，都会停；下一次 `go` 运行其余结构。多结构文件的第一步按文件注释行里的能量取最低；没有能量的结构排在后面，保持文件顺序。
 - `cores`、`memory_gb`、`walltime`：这一步每个计算使用的资源，优先于 `[resources]` 和站点设置。
 - `options`：给 CREST 或 xTB 步骤追加的命令行参数，例如大分子采样要在时限内跑完时写 `options = "-mquick"`。它们加在任务自己设的参数之后，并记进 `methods.txt`。任务自己会设的参数不能写在这里，会提示改哪个字段：电荷和多重度（`--chrg`、`--uhf`）、线程（`-T`、`-P`）、溶剂（`--alpb`、`--gbsa`）、方法级别（`--gfn2`、`--gfnff` 等），以及 xTB 的计算类型（`--opt`、`--ohess` 等）。Gaussian 和 ORCA 的关键词写在 method 里。
 
@@ -159,8 +159,8 @@ structures = ["gjf", "xyz"]
 
 ### 修改已经运行的任务
 
-- 分子（结构文件、电荷、多重度、溶剂）在第一步开始后就固定了，因为已有的结果都是用原来的设置算的；要换分子或溶剂，请用 `new` 建一个新任务。
-- 方法、筛选规则和资源可以随时修改：已经算完的结果保持原来的方法，之后的 `retry` 和新批次使用新的设置。
+- 分子（结构文件、电荷、多重度、溶剂）在第一步开始后就固定了，因为已有的结果都是用原来的设置算的；要换分子或溶剂，请用 `new` 建一个新任务。之后如果手动改了 `job.toml` 里的电荷、多重度或溶剂，`go`、`retry` 和收尾都会拒绝运行，直到改回原值；`status`、`results`、`accept`、`drop` 仍然可用。
+- 方法、筛选规则和资源可以随时修改：已经算完的结果保持原来的方法，之后的 `retry` 和新批次使用新的设置。每个计算在写输入文件时记下自己的方法，`methods.txt` 按这份记录写出每个结构用的方法；一步里用过不止一种方法时，会分别列出各方法对应的结构。
 - 改过的 `keep` 在下一次 `go` 时生效：`go` 重新筛选并说明结果。适用于最新一步（只要下一步还没开始）和 `[final] keep`。有待生效的改动时，`status` 会提示。结构已经交给下一步的步骤，保持原来的筛选。写进文件之前，可以先在 `results/report.html` 的 **Try another selection** 里试：它用同一套代码筛选，并给出要写的那一行。
 - `pilot` 只在这一步的第一个批次之前起作用。
 - `advance` 可以随时修改，它只影响下一次收尾之后的做法。
@@ -180,7 +180,7 @@ schema = 1
 
 [scheduler]
 kind = "slurm"             # local、slurm 或 pbs
-queue = "cpu"
+queue = "cpu"              # 一个词，account 和 walltime 也一样
 account = "grp"            # 省略则不写
 cores = 32                 # 每个计算
 memory_gb = 120

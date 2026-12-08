@@ -60,7 +60,7 @@ A held structure never goes on to the next step.
 | `structures/NN_cXXX_dG0.00.gjf`, `.xyz` | One file per final structure. |
 | `logs/` | The program outputs of the five lowest structures. |
 | `held/` | `held.xyz` and each held calculation's log and path. |
-| `methods.txt` | Programs, methods, keep rules, thermochemistry settings, outcome per step, and decisions by hand, for a methods section. |
+| `methods.txt` | Programs, methods, keep rules, thermochemistry settings, outcome per step, and decisions by hand, for a methods section. A step that ran with more than one method, such as a retry after a method change, names the structures of each. |
 | `report.html` | All of the above on one offline page. Its **Try another selection** shows what another keep rule would keep and gives the `keep =` line; a rule the user chose there is a change of method like any other: write the line into `job.toml` only on their approval, then `go` selects again. |
 
 When reporting a final `G` ranking, give the following:

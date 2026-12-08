@@ -291,16 +291,24 @@ Paths below are relative to the crate that owns them: `core/` stands for
   multiplicity, advance mode, a step's pilot, and a step's method through
   `toml_edit`, checks the new text as a whole job before writing it, and refuses
   molecule changes once a step has run; `site.rs` owns `site.toml`, its lookup order,
-  and `site import`/`export`; `state.rs` owns `.sayuki/state.json`, structure IDs,
-  and the job lock; `method.rs` resolves and fills method templates; `program.rs`
+  and `site import`/`export`, and refuses queue, account, and walltime values that
+  are not one word; `state.rs` owns `.sayuki/state.json`, structure IDs, the
+  molecule the calculations were written for, and the job lock, and reads a state
+  only when every step name, ID, and work directory in it is one SayukiClus
+  makes; `method.rs` resolves and fills method templates; `program.rs`
   holds the four program adapters; `keep.rs` re-exports core's selection; `check.rs`
   holds the preflight checks. `results.rs` rebuilds `results/` from the state
   alone and decides nothing. `executor.rs` runs a step in batches recorded in
-  the state before anything starts, wraps each batch up through the gate, and
+  the state before anything starts, writes each calculation's `run.sh` and its
+  `method.txt`, refuses to write or judge anything once `job.toml`'s molecule
+  differs from the recorded one, wraps each batch up through the gate, and
   decides the advance: review stops, a pilot stops, and auto goes on only while
   `max_held` allows. `scheduler.rs` writes and submits the Slurm/PBS array and
   wrap-up jobs, with `afterany` and a fallback to `status`/`go` when dependencies
-  are refused, and looks queues up best effort. `review.rs` holds `retry`,
+  are refused, and looks queues up best effort. The array is saved in the state
+  before the wrap-up job is asked for, and what a task reads or runs is the
+  submitting user's and writable by no one else, at submission (`hand_over`) and
+  again in the task. `review.rs` holds `retry`,
   `accept`, and `drop`, which change only the latest step. `report.rs` prints
   `status`, its row in the table of several jobs (`status_row`), and the
   summaries. `probe.rs` is `site init`'s compute-node probe: the
@@ -465,11 +473,14 @@ or compatibility intent.
   build under Rosetta. The Windows smoke tests skip the external-program run,
   which needs a POSIX shell.
 - CI runs `scripts/smoke-release.sh` on every push, because the release workflow
-  and the installer both depend on it.
+  and the installer both depend on it, and `scripts/test-install-release.sh`,
+  which runs the installer against local fixture releases. The workflows use the
+  rustup each runner image ships and never run an unverified installer.
 - Release archives include `scripts/smoke-release.sh`. The installer
   `scripts/install-release.sh` downloads private GitHub release assets via
-  `gh` or `GH_TOKEN`, installs the binary, and runs the no-Rust smoke test by
-  default.
+  `gh` or `GH_TOKEN`, checks the archive against the release's `SHA256SUMS`
+  (required from v0.4.0-alpha.6 on), installs the binary, and runs the no-Rust
+  smoke test by default.
 - Release notes under `docs/releases/` should not hard-wrap prose or list
   items. Keep each paragraph or bullet item on one source line unless it is a
   fenced code block or a table. GitHub release pages should be updated from the

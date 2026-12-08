@@ -36,7 +36,7 @@ Commands run in the job directory unless they name one. Read `job.toml` before c
 
 **Job** (`job.toml`; `sayukiclus check` reads it back):
 
-- **Molecule.** Set `[molecule] solvent` to one name for every program: water, dichloromethane, methanol, acetonitrile, chloroform, toluene, tetrahydrofuran, or dmso. Without it, every step runs in the gas phase. Charge, multiplicity, and solvent are fixed once the first step has started; a different molecule or solvent is a new job.
+- **Molecule.** Set `[molecule] solvent` to one name for every program: water, dichloromethane, methanol, acetonitrile, chloroform, toluene, tetrahydrofuran, or dmso. Without it, every step runs in the gas phase. Charge, multiplicity, and solvent are fixed once the first step has started; a different molecule or solvent is a new job. `go` refuses to run after a hand edit changes them; change them back rather than working around it.
 - **Method.** Set the `method` of a step with `[[step]] name = "dft"`:
   - **Keywords**, such as `method = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ"`. SayukiClus adds Opt, Freq, and the solvent.
   - **`from-input`** uses the uploaded `.gjf` route or `.inp` `!` lines as written. With `method` left out, a `.gjf` route is used this way by default.
@@ -44,7 +44,7 @@ Commands run in the job directory unless they name one. Read `job.toml` before c
   - **`site:NAME`** names a method from the site's `[methods]`.
 
   A template's own solvent keywords are used as written, and `check` warns when they disagree with `[molecule] solvent`.
-- **Selection.** `keep = "wide"`, `"standard"`, `"final"`, or `"all"`, or a table such as `keep = { preset = "standard", energy_window = 5.0, rmsd = 0.25 }`. Report windows in kcal/mol and RMSD in Å.
+- **Selection.** `keep = "wide"`, `"standard"`, `"final"`, or `"all"`, or a table such as `keep = { preset = "standard", energy_window = 5.0, rmsd = 0.25 }`. Under `all`, a table's `energy_window`, `population`, and `max_structures` still apply, without removing duplicates. Report windows in kcal/mol and RMSD in Å.
 - **Resources.** Set `cores`, `memory_gb`, and `walltime` per step or under `[resources]`; they override the site's `[scheduler]`. Gaussian's `%NProcShared` and `%Mem`, and ORCA's `%pal` and `%maxcore`, are filled from these values. Do not write them into a template.
 - **Pilot.** `pilot = N` on a step runs its N lowest structures first and stops.
 - **Program options.** `options = "-mquick"` on a CREST or xTB step adds command-line options after the job's own. Propose one only for a reason the user accepts, such as a sampling that must fit its time limit; it changes how the step searches, and `methods.txt` records it. Options the job sets (charge, threads, solvent, level) are refused.
