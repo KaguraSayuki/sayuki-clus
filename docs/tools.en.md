@@ -482,7 +482,9 @@ The comments of `cluster.xyz` and of extracted members keep the calculation each
 frame came from: an input's `source_frame` and `run_frame` pass through
 unchanged, so `thermo` still finds the frame's own frequency log, and
 `input_frame` gives its position in the file `isostat` read. A frame without
-`source_frame` gets that position as its `source_frame`.
+`source_frame` gets that position as its `source_frame`. A free energy keeps
+its `T`, so the file read back into `isostat` is weighed at the temperature the
+energies were computed at.
 
 Run time grows with the number of frames times the frames within one energy
 threshold. Ten thousand conformers of a 98-atom alkane, spread over 6 kcal/mol,

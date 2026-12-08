@@ -3037,6 +3037,28 @@ pub(crate) fn provenance_pieces(frame: &Frame) -> Vec<String> {
     pieces
 }
 
+/// The conditions a free energy was computed at, kept top-level so that reading
+/// the output back weighs it at the same temperature (issue #41): `T`, which
+/// `boltzmann_temperature` reads. Inside `original_comment` it would be quoted
+/// text, which no reader looks at.
+pub(crate) fn basis_pieces(frame: &Frame) -> Vec<String> {
+    let free = frame
+        .energy_key
+        .as_deref()
+        .is_some_and(|key| energy_kind(key) == EnergyKind::Free);
+    let mut pieces = Vec::new();
+    if free {
+        if let Some(value) = frame
+            .metadata
+            .get("T")
+            .filter(|value| parse_float(value).is_ok_and(f64::is_finite))
+        {
+            pieces.push(format!("T = {}", value.trim()));
+        }
+    }
+    pieces
+}
+
 pub fn cluster_comment(index: usize, cluster: &Cluster, stats: &ClusterStats) -> String {
     let energy = cluster.representative.energy_hartree.unwrap();
     let mut pieces = vec![
@@ -3050,6 +3072,7 @@ pub fn cluster_comment(index: usize, cluster: &Cluster, stats: &ClusterStats) ->
         format!("count = {}", cluster.count()),
     ];
     pieces.extend(provenance_pieces(&cluster.representative));
+    pieces.extend(basis_pieces(&cluster.representative));
     if let Some(gap) = stats.struct_min_angstrom {
         pieces.push(format!("DGmin = {:.6} Angstrom", gap));
     }
@@ -4968,6 +4991,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.temperature, 350.0);
+    }
+
+    // Issue #41: cluster.xyz read back gives the populations of its input,
+    // because the free energies keep the temperature they were computed at.
+    #[test]
+    fn cluster_xyz_read_back_keeps_the_free_energy_temperature() {
+        let keys = ["G".to_string()];
+        let frames = crate::xyz::parse_xyz(
+            "2\nG=0 T=500\nH 0 0 0\nH 0 0 0.74\n2\nG=0.001097533253 T=500\nH 0 0 0\nH 0 0 0.95\n",
+            "in.xyz",
+            Some(&keys),
+        )
+        .unwrap();
+        let options = IsostatOptions {
+            energy_threshold_kcal: Some(0.001),
+            ..IsostatOptions::default()
+        };
+        let first = cluster_frames(&frames, &options).unwrap();
+        let text = cluster_xyz_text(&first).unwrap();
+        let again = crate::xyz::parse_xyz(&text, "first.xyz", Some(&keys)).unwrap();
+        let second = cluster_frames(&again, &options).unwrap();
+        for (a, b) in first.stats.iter().zip(&second.stats) {
+            let (a, b) = (a.boltzmann_weight.unwrap(), b.boltzmann_weight.unwrap());
+            assert!((a - b).abs() < 1e-9, "{a} {b}");
+        }
+        assert!((first.stats[0].boltzmann_weight.unwrap() - 2.0 / 3.0).abs() < 1e-6);
     }
 
     // Issue #42: the calculation a representative came from stays named, so

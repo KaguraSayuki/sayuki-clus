@@ -384,7 +384,7 @@ RMSD 是置换不变的：除最佳叠合外，还会在化学等价原子之间
 它合并。`RMSDmin` 只在小于两倍 RMSD 阈值时给出：超过这个范围，两个结构显然不同，
 而要求出准确值几乎得对每一对都做一次旋转搜索。选阈值更适合用阈值扫描。
 
-`cluster.xyz` 和提取出的成员的 comment 会保留每一帧来自哪个计算：输入里的 `source_frame` 和 `run_frame` 原样传下去，所以 `thermo` 仍能找到这一帧自己的频率日志；`input_frame` 是它在 `isostat` 读入的文件里的位置。没有 `source_frame` 的帧以这个位置作为 `source_frame`。
+`cluster.xyz` 和提取出的成员的 comment 会保留每一帧来自哪个计算：输入里的 `source_frame` 和 `run_frame` 原样传下去，所以 `thermo` 仍能找到这一帧自己的频率日志；`input_frame` 是它在 `isostat` 读入的文件里的位置。没有 `source_frame` 的帧以这个位置作为 `source_frame`。自由能会保留它的 `T`，所以文件再交给 `isostat` 时，仍按计算这些能量时的温度加权。
 
 运行时间随帧数乘以一个能量阈值以内的帧数增长。98 个原子的烷烃，一万个构象分布在
 6 kcal/mol 以内，两种模式在单核上都约 8 秒；`fast` 模式加上 RMSD 和转动常数阈值

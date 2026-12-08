@@ -721,6 +721,7 @@ fn member_comment(
         format!("role = {}", member_role(position)),
     ];
     pieces.extend(crate::isostat::provenance_pieces(member));
+    pieces.extend(crate::isostat::basis_pieces(member));
     if let Some(rmsd) = alignment.rmsd_angstrom {
         pieces.push(format!("RMSD_rep = {:.6} Angstrom", rmsd));
     }
