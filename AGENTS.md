@@ -1064,6 +1064,13 @@ by CLI surface:
 - `tests/isostat_scale.rs`: `isostat`'s time bounds on ten thousand conformers
   and on clusters of identical fragments. Ignored in the debug run; CI runs it
   on the release build with `--ignored`.
+- `tests/fuzz_parsers.rs`: a deterministic mutation fuzzer over every reader of
+  structure files, program logs, thermochemistry, `job.toml`, `site.toml`, the
+  0.4 task file, decoded bytes, and the pages' calls, which must never panic.
+  Its corpus is synthetic, built from the markers the readers look for. A few
+  cases run in the debug run; CI runs 300 per file on the release build with a
+  seed from the run. A new reader, or a new marker it looks for, belongs in its
+  readers or its `TOKENS`.
 - `tests/cli_generate_gentor.rs`: `gen torsion` behavior.
 - `tests/cli_generate_genmer.rs`: `gen assemble` behavior.
 - `tests/cli_run.rs`: `dev run` and runner backend presets.

@@ -1067,3 +1067,38 @@ fn cli_generate_genmer_requires_fragments() {
     assert!(stderr.contains("requires at least one --fragment"));
     let _ = fs::remove_dir_all(dir);
 }
+
+// An assembly larger than one XYZ frame may hold is refused before any is built,
+// whatever `--copies` says; a page that sent 2^64 - 1 copies used to run the
+// assembler out of memory.
+#[test]
+fn genmer_refuses_an_assembly_larger_than_a_frame() {
+    let dir = temp_dir("cli-generate-genmer-too-large");
+    fs::write(dir.join("h.xyz"), hydrogen_xyz()).unwrap();
+    for copies in ["1000001", "18446744073709551615"] {
+        let output = Command::new(bin())
+            .current_dir(&dir)
+            .args([
+                "gen",
+                "assemble",
+                "--fragment",
+                "h.xyz",
+                "--copies",
+                copies,
+                "-o",
+                "traj.xyz",
+                "--count",
+                "1",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "--copies {copies}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("more than 1000000 atoms"),
+            "--copies {copies}: {stderr}"
+        );
+        assert!(!dir.join("traj.xyz").exists());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

@@ -6,7 +6,7 @@ This file is the current decision source for active development. The 1.0 overhau
 
 ## Current Goal
 
-Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M5 are complete: 1.0.0-beta.1 is released, 1.0.0-beta.2 is ready, and its tag is the maintainer's. The next milestone is M6.
+Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M5 are complete, and 1.0.0-beta.1 and 1.0.0-beta.2 are released. M6, the release gates and the docs, is under way.
 
 ## Development Rules
 
@@ -109,12 +109,21 @@ Goal: reach the 1.0.0 release gates in section 13 of `docs/v1-overhaul.zh.md`. E
 
 - [x] Re-clustering and held-structure comparison inside `report.html` through core compiled to wasm. Selection moved into core (`KeepTable`, `select`), and a structure left out says why in the rule's numbers. The page's "Try another selection" sends the typed numbers to the embedded module, which selects the final ensemble, or before that the latest complete step, from the same candidates `go` would, and gives the `keep =` line; `go` selects again where `job.toml`'s rule differs from the one the state recorded. A held structure is drawn over the geometry the gate compared it with, fitted onto it.
 - [x] `workbench.html`: viewing, torsion seeds by clicking bonds, cluster assembly. It opens XYZ, `.gjf`, `.inp`, and Gaussian and ORCA logs (an optimization plays with its energies), turns clicked bonds into `gen torsion` seeds (chemical mode's bonds are suggested, less those with only hydrogens beyond one end), assembles `gen assemble` clusters from fragments with copies, fixed fragments, and a box or shell, and removes duplicates with `isostat` (T3). `dev workbench` writes it, and the release publishes it with `SHA256SUMS`. The wasm crate builds two modules: `report.html` carries a 0.3 MB one that only selects, and the workbench the 1.5 MB one with the file readers, most of it the regular expressions of XYZ comments.
-- [x] Exit: 1.0.0-beta.2. The version is bumped; the quick start, job reference, index, packaging notes, and skill describe both pages, and `docs/releases/v1.0.0-beta.2.md` holds the notes. The tag is the maintainer's.
+- [x] Exit: 1.0.0-beta.2, released on 2026-12-08 with the fixes for issues 3 to 16. The version is bumped; the quick start, job reference, index, packaging notes, and skill describe both pages, and `docs/releases/v1.0.0-beta.2.md` holds the notes.
 - Found while building M5, for M6: `keep = "all"` gives Boltzmann populations without the mirror degeneracy the deduplicating presets count through isostat, so the same structures show different populations under `all` and under `final`; the two should agree or the difference be documented. The workbench sends a file's whole text with every call, so a long Gaussian log is read again for each click; fine for optimizations of ordinary size, worth caching if a user meets it. Removing duplicates needs an energy in every frame, as `isostat` does, so freshly generated seeds cannot be deduplicated there; `gen`'s own `--dedup-thresh` covers them.
 
 ### M6: Validation and documentation
 
-- [ ] Every release gate in section 13 of the design.
+- [ ] Every release gate in section 13 of the design. Where they stand:
+  - 1, usability: needs group members and their agents on T1–T6, at least two models; after rc.1.
+  - 2, convergence gate: the fixtures from real logs are in `core/evidence.rs` and `core/diagnose.rs`; the standard route on a transition-metal intermediate needs a server.
+  - 3, reliability: the four wrap-up recoveries run against the fake Slurm and PBS; three molecules on real Slurm, one with a failing conformer, and one automatic advance on a closed-shell organic molecule need a server.
+  - 4, correctness: needs reference ensembles from CREST and frequency logs with Shermo's numbers from a server, kept as golden tests.
+  - 5, stability: contract tests for section 11, offline.
+  - 6, docs: offline; the next item.
+  - 7, release: the beta.2 assets cover the platforms and `workbench.html`; the one-line install goes into the rewritten quick start.
+  - [x] 8, fuzzing: `tests/fuzz_parsers.rs` mutates synthetic files of every kind SayukiClus reads and sends each to every reader and to the pages' calls; CI runs 300 cases a file on the release build with a new seed each run. It found a frame number that overflowed in the workbench; `copies` without a ceiling, which ran `gen assemble` and the workbench out of memory (an assembly is now refused past one XYZ frame's million atoms, and the page refuses work it could not draw before starting it); and xTB and CREST comments that compiled their regular expressions on every frame, which made isostat on ten thousand such frames take 5 s instead of 0.06 s.
+  - [x] 9, performance: `tests/isostat_scale.rs` bounds ten thousand 98-atom conformers and clusters of 33 identical waters, and the permutation search stops at a work limit.
 - [ ] Rewrite the docs around the six tasks; move development records and validation logs to `docs/archive/`.
 - [ ] Validate PBS, or mark it experimental.
 - [ ] Exit: 1.0.0-rc.1, then 1.0.0.

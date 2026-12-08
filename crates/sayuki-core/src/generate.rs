@@ -1,4 +1,4 @@
-use crate::xyz::{Atom, Frame};
+use crate::xyz::{Atom, Frame, MAX_XYZ_ATOMS_PER_FRAME};
 use crate::{Result, SayukiError};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet, VecDeque};

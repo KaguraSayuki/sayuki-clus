@@ -163,7 +163,9 @@ fn pick(name: &str, frames: &[Frame], index: usize) -> Result<Frame> {
         SayukiError::new(format!(
             "{name} has {} frames, so there is no frame {}",
             frames.len(),
-            index + 1
+            // The page sends any number it is given, and `index + 1` would
+            // overflow on the largest.
+            index.saturating_add(1)
         ))
     })
 }
@@ -289,6 +291,7 @@ pub fn torsions(request: &TorsionsRequest) -> Result<GeneratedAnswer> {
         return Err(SayukiError::new("pick at least one bond to turn"));
     }
     let frame = frame_of(&request.file, request.frame)?;
+    check_drawable(request.count, frame.atoms.len())?;
     let torsions = request
         .bonds
         .iter()
@@ -367,6 +370,17 @@ pub fn assemble(request: &AssembleRequest) -> Result<GeneratedAnswer> {
             copies: fragment.copies,
         });
     }
+    let assembly_atoms = inputs
+        .iter()
+        .zip(&request.fragments)
+        .try_fold(0usize, |total, ((_, frame), fragment)| {
+            fragment
+                .copies
+                .checked_mul(frame.atoms.len())
+                .and_then(|atoms| total.checked_add(atoms))
+        })
+        .unwrap_or(usize::MAX);
+    check_drawable(request.count, assembly_atoms)?;
     let fixed = request
         .fragments
         .iter()
@@ -392,6 +406,18 @@ pub fn assemble(request: &AssembleRequest) -> Result<GeneratedAnswer> {
     };
     let result = generate_genmer(&options, &files)?;
     files.answer(genmer_report_text(&result))
+}
+
+/// Refuses, before any is made, `count` structures of `atoms` atoms each that the
+/// page could not draw: `views` would refuse them only after the page had spent
+/// its one thread making them.
+fn check_drawable(count: usize, atoms: usize) -> Result<()> {
+    if count.saturating_mul(atoms) > MAX_EMBEDDED_ATOMS {
+        return Err(SayukiError::new(format!(
+            "{count} structures of {atoms} atoms are more than this page draws ({MAX_EMBEDDED_ATOMS} atoms); lower the count or the copies, or use the command line"
+        )));
+    }
+    Ok(())
 }
 
 fn check_count(count: usize) -> Result<()> {
@@ -718,6 +744,39 @@ mod tests {
         // Two fragments named alike are told apart in the report.
         let report = ok["report"].as_str().unwrap();
         assert!(report.contains("water-2.xyz"), "{report}");
+    }
+
+    // The page sends whatever number is typed. Copies past what the page draws
+    // are refused before anything is built; before, 2^64 - 1 copies ran the
+    // assembler out of memory.
+    #[test]
+    fn copies_past_what_the_page_draws_are_refused_at_once() {
+        let assemble = |copies: Value, count: usize| {
+            ask(
+                "assemble",
+                json!({
+                    "fragments": [{ "name": "water.xyz", "text": WATER, "frame": 0, "copies": copies }],
+                    "count": count, "seed": 7, "box_size": 6.0, "min_distance": 1.6,
+                    "min_radius": null, "max_radius": null, "dedup_threshold": null
+                }),
+            )
+        };
+        let error = assemble(json!(u64::MAX), 2);
+        assert!(
+            error["error"]
+                .as_str()
+                .unwrap()
+                .contains("more than this page draws"),
+            "{error}"
+        );
+        let error = assemble(json!(400_000), 5000);
+        assert!(
+            error["error"]
+                .as_str()
+                .unwrap()
+                .starts_with("5000 structures of 1200000 atoms"),
+            "{error}"
+        );
     }
 
     #[test]

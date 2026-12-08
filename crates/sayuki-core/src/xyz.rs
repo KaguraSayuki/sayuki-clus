@@ -1,13 +1,15 @@
 use crate::{Result, SayukiError};
 use regex::Regex;
 use serde::{Deserialize, Serialize, Serializer};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 
 pub const FLOAT_PATTERN: &str = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][-+]?\d+)?";
 // SayukiClus operates on molecular and cluster geometries, not unbounded
 // particle streams. This generous ceiling prevents a tiny malformed header
-// from requesting an enormous allocation before any atom lines are inspected.
-const MAX_XYZ_ATOMS_PER_FRAME: usize = 1_000_000;
+// from requesting an enormous allocation before any atom lines are inspected,
+// and the generators refuse to build a frame larger than it.
+pub const MAX_XYZ_ATOMS_PER_FRAME: usize = 1_000_000;
 pub const DEFAULT_ENERGY_KEYS: &[&str] = &[
     "G",
     "FreeEnergy",
@@ -432,106 +434,158 @@ pub fn parse_comment_in_unit(
     energy_keys: Option<&[String]>,
     default_unit: EnergyUnit,
 ) -> Result<CommentData> {
-    let keys: Vec<String> = energy_keys.map(|items| items.to_vec()).unwrap_or_else(|| {
-        DEFAULT_ENERGY_KEYS
+    CommentReader::new(energy_keys, default_unit).read(comment)
+}
+
+/// `parse_comment_in_unit` with its regular expressions compiled once, for every
+/// comment of a file. An xTB or CREST ensemble's comments (`energy: -76.1` or a
+/// bare number) need them on every frame, and compiled per comment they made
+/// `isostat` on ten thousand small frames take 5 s instead of 0.06 s. Each is
+/// compiled the first time a comment needs it, so a file whose comments all
+/// carry `E=` compiles none.
+pub struct CommentReader {
+    keys: Vec<String>,
+    /// Whether an electronic key was requested; see `read`.
+    accepts_unlabeled: bool,
+    default_unit: EnergyUnit,
+    /// `KEY = value` or `KEY: value` for any of `keys`, in any case.
+    label_re: OnceCell<Regex>,
+    energy_re: OnceCell<Regex>,
+    orca_re: OnceCell<Regex>,
+}
+
+/// The regex in `cell`, compiled from `pattern` the first time.
+fn compiled(cell: &OnceCell<Regex>, pattern: impl FnOnce() -> String) -> Result<&Regex> {
+    if let Some(regex) = cell.get() {
+        return Ok(regex);
+    }
+    let regex = Regex::new(&pattern())?;
+    Ok(cell.get_or_init(|| regex))
+}
+
+impl CommentReader {
+    pub fn new(energy_keys: Option<&[String]>, default_unit: EnergyUnit) -> Self {
+        let keys: Vec<String> = energy_keys.map(|items| items.to_vec()).unwrap_or_else(|| {
+            DEFAULT_ENERGY_KEYS
+                .iter()
+                .map(|item| item.to_string())
+                .collect()
+        });
+        // The two fallbacks of `read` that read values with no thermodynamic
+        // label, such as `Energy = ...` or a bare number, exist for
+        // electronic-energy XYZ conventions, so they only apply when an
+        // electronic key was requested. A request for `G` or a custom key must
+        // fail on a frame without that key rather than quietly sort an electronic
+        // energy as if it were a free energy.
+        let accepts_unlabeled = keys
             .iter()
-            .map(|item| item.to_string())
-            .collect()
-    });
-    let metadata = parse_top_level_metadata(comment);
-    let top_level_comment = mask_quoted_segments(comment);
+            .any(|key| energy_kind(key) == EnergyKind::Electronic);
+        Self {
+            keys,
+            accepts_unlabeled,
+            default_unit,
+            label_re: OnceCell::new(),
+            energy_re: OnceCell::new(),
+            orca_re: OnceCell::new(),
+        }
+    }
 
-    let tokens: Vec<&str> = comment.split_whitespace().collect();
-    let charge_multiplicity = tokens
-        .first()
-        .and_then(|token| parse_int_token(token))
-        .zip(tokens.get(1).and_then(|token| parse_int_token(token)));
-    let charge = charge_multiplicity.map(|(charge, _)| charge);
-    let multiplicity = charge_multiplicity
-        .map(|(_, multiplicity)| multiplicity)
-        .filter(|value| *value >= 1);
+    pub fn read(&self, comment: &str) -> Result<CommentData> {
+        let metadata = parse_top_level_metadata(comment);
+        let top_level_comment = mask_quoted_segments(comment);
 
-    let mut energy = None;
-    let mut energy_key = None;
-    // The value as written, kept to locate a unit printed beside it.
-    let mut energy_text = None;
-    for key in &keys {
-        if let Some(value) = metadata.get(key) {
-            if let Ok(parsed) = parse_float(value) {
-                energy = Some(parsed);
-                energy_key = Some(key.clone());
-                energy_text = Some(value.clone());
-                break;
+        let tokens: Vec<&str> = comment.split_whitespace().collect();
+        let charge_multiplicity = tokens
+            .first()
+            .and_then(|token| parse_int_token(token))
+            .zip(tokens.get(1).and_then(|token| parse_int_token(token)));
+        let charge = charge_multiplicity.map(|(charge, _)| charge);
+        let multiplicity = charge_multiplicity
+            .map(|(_, multiplicity)| multiplicity)
+            .filter(|value| *value >= 1);
+
+        let mut energy = None;
+        let mut energy_key = None;
+        // The value as written, kept to locate a unit printed beside it.
+        let mut energy_text = None;
+        for key in &self.keys {
+            if let Some(value) = metadata.get(key) {
+                if let Ok(parsed) = parse_float(value) {
+                    energy = Some(parsed);
+                    energy_key = Some(key.clone());
+                    energy_text = Some(value.clone());
+                    break;
+                }
             }
         }
-    }
 
-    if energy.is_none() && !keys.is_empty() {
-        let labels = keys
-            .iter()
-            .map(|key| regex::escape(key))
-            .collect::<Vec<_>>()
-            .join("|");
-        let pattern = format!(r"(?i)\b({})\b\s*(?:=|:)\s*({})", labels, FLOAT_PATTERN);
-        let label_re = Regex::new(&pattern)?;
-        if let Some(caps) = label_re.captures(&top_level_comment) {
-            energy = Some(parse_float(caps.get(2).unwrap().as_str())?);
-            energy_key = Some(caps.get(1).unwrap().as_str().to_string());
-            energy_text = Some(caps.get(2).unwrap().as_str().to_string());
+        if energy.is_none() && !self.keys.is_empty() {
+            let label_re = compiled(&self.label_re, || {
+                let labels = self
+                    .keys
+                    .iter()
+                    .map(|key| regex::escape(key))
+                    .collect::<Vec<_>>()
+                    .join("|");
+                format!(r"(?i)\b({})\b\s*(?:=|:)\s*({})", labels, FLOAT_PATTERN)
+            })?;
+            if let Some(caps) = label_re.captures(&top_level_comment) {
+                energy = Some(parse_float(caps.get(2).unwrap().as_str())?);
+                energy_key = Some(caps.get(1).unwrap().as_str().to_string());
+                energy_text = Some(caps.get(2).unwrap().as_str().to_string());
+            }
         }
-    }
 
-    // The two fallbacks below read values that carry no thermodynamic label,
-    // such as `Energy = ...` or a bare number. They exist for electronic-energy
-    // XYZ conventions, so they only apply when an electronic key was requested.
-    // A request for `G` or a custom key must fail on a frame without that key
-    // rather than quietly sort an electronic energy as if it were a free energy.
-    let accepts_unlabeled = keys
-        .iter()
-        .any(|key| energy_kind(key) == EnergyKind::Electronic);
-
-    if energy.is_none() && accepts_unlabeled {
-        let energy_re = Regex::new(&format!(r"(?i)\bEnergy\b\s*(?:=|:)\s*({})", FLOAT_PATTERN))?;
-        if let Some(caps) = energy_re.captures(&top_level_comment) {
-            energy = Some(parse_float(caps.get(1).unwrap().as_str())?);
-            energy_key = Some("Energy".to_string());
-            energy_text = Some(caps.get(1).unwrap().as_str().to_string());
+        if energy.is_none() && self.accepts_unlabeled {
+            let energy_re = compiled(&self.energy_re, || {
+                format!(r"(?i)\bEnergy\b\s*(?:=|:)\s*({})", FLOAT_PATTERN)
+            })?;
+            if let Some(caps) = energy_re.captures(&top_level_comment) {
+                energy = Some(parse_float(caps.get(1).unwrap().as_str())?);
+                energy_key = Some("Energy".to_string());
+                energy_text = Some(caps.get(1).unwrap().as_str().to_string());
+            }
         }
-    }
 
-    // ORCA writes `Coordinates from ORCA-job NAME E -123.4`, with no `=` or `:`.
-    // The bare `E` is too loose a pattern for general text, so it only counts
-    // behind the `ORCA-job` marker. Newer versions add a comma after NAME.
-    let mut from_orca = false;
-    if energy.is_none() && accepts_unlabeled && top_level_comment.contains("ORCA-job") {
-        let orca_re = Regex::new(&format!(r"\bORCA-job\b.*\sE\s+({})", FLOAT_PATTERN))?;
-        if let Some(caps) = orca_re.captures(&top_level_comment) {
-            energy = Some(parse_float(caps.get(1).unwrap().as_str())?);
-            energy_key = Some("E".to_string());
-            from_orca = true;
+        // ORCA writes `Coordinates from ORCA-job NAME E -123.4`, with no `=` or
+        // `:`. The bare `E` is too loose a pattern for general text, so it only
+        // counts behind the `ORCA-job` marker. Newer versions add a comma after
+        // NAME.
+        let mut from_orca = false;
+        if energy.is_none() && self.accepts_unlabeled && top_level_comment.contains("ORCA-job") {
+            let orca_re = compiled(&self.orca_re, || {
+                format!(r"\bORCA-job\b.*\sE\s+({})", FLOAT_PATTERN)
+            })?;
+            if let Some(caps) = orca_re.captures(&top_level_comment) {
+                energy = Some(parse_float(caps.get(1).unwrap().as_str())?);
+                energy_key = Some("E".to_string());
+                from_orca = true;
+            }
         }
+
+        if energy.is_none() && self.accepts_unlabeled {
+            energy = crest_comment_energy(comment);
+        }
+
+        let unit = if from_orca {
+            EnergyUnit::Hartree
+        } else {
+            energy_text
+                .as_deref()
+                .and_then(|text| {
+                    declared_energy_unit(&top_level_comment, energy_key.as_deref(), text)
+                })
+                .unwrap_or(self.default_unit)
+        };
+
+        Ok(CommentData {
+            energy_hartree: energy.map(|value| value * unit.to_hartree_factor()),
+            energy_key,
+            charge,
+            multiplicity,
+            metadata,
+        })
     }
-
-    if energy.is_none() && accepts_unlabeled {
-        energy = crest_comment_energy(comment);
-    }
-
-    let unit = if from_orca {
-        EnergyUnit::Hartree
-    } else {
-        energy_text
-            .as_deref()
-            .and_then(|text| declared_energy_unit(&top_level_comment, energy_key.as_deref(), text))
-            .unwrap_or(default_unit)
-    };
-
-    Ok(CommentData {
-        energy_hartree: energy.map(|value| value * unit.to_hartree_factor()),
-        energy_key,
-        charge,
-        multiplicity,
-        metadata,
-    })
 }
 
 /// Parse a multi-frame XYZ text. `source` names the text in error messages,
@@ -551,6 +605,7 @@ pub fn parse_xyz_in_unit(
     default_unit: EnergyUnit,
 ) -> Result<Vec<Frame>> {
     let lines: Vec<&str> = text.lines().collect();
+    let comments = CommentReader::new(energy_keys, default_unit);
     let mut frames = Vec::new();
     let mut line_no = 0usize;
     let mut frame_index = 1usize;
@@ -661,7 +716,7 @@ pub fn parse_xyz_in_unit(
             });
         }
 
-        let parsed = parse_comment_in_unit(&comment, energy_keys, default_unit)?;
+        let parsed = comments.read(&comment)?;
         frames.push(Frame {
             atoms,
             comment,

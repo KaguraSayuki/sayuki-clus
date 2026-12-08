@@ -52,6 +52,22 @@ jobs:
       - name: Check isostat's time bounds
         run: cargo +stable test --release --locked --test isostat_scale -- --ignored --nocapture
 
+      # Release gate 8: no input makes a reader panic. The debug run above fuzzes
+      # a few cases; this runs many more on the release build, with a seed that
+      # changes with every run, so the corpus is explored further over time. A
+      # failure prints the seed and the input cut down to what still panics. The
+      # memory limit turns a reader that allocates without end into an abort that
+      # names it, instead of a runner the kernel stops; SAYUKICLUS_FUZZ_TRACE
+      # finds the input when the seed is rerun by hand.
+      - name: Fuzz the readers
+        env:
+          SAYUKICLUS_FUZZ_CASES: 300
+          SAYUKICLUS_FUZZ_SEED: ${{ github.run_id }}
+        run: |
+          cargo +stable test --release --locked --test fuzz_parsers --no-run
+          ulimit -v 4000000
+          cargo +stable test --release --locked --test fuzz_parsers -- --nocapture
+
       # The installer against local fixture releases: a release that should carry
       # SHA256SUMS and does not, or whose sum differs, installs nothing.
       - name: Check the installer

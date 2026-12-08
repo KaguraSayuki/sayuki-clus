@@ -156,6 +156,7 @@ pub fn generate_genmer(
     validate_genmer_options(&options)?;
     validate_genmer_paths(&options, files)?;
     let loaded = load_genmer_fragments(&options, files)?;
+    check_genmer_assembly_size(&loaded)?;
     let options = &options;
     let fragment_records = loaded
         .iter()
@@ -2254,6 +2255,25 @@ fn load_genmer_fragments(
         });
     }
     Ok(loaded)
+}
+
+/// An assembly holds every copy of every fragment, so its size is the copies
+/// times the fragments' atoms. One larger than an XYZ frame may hold is refused
+/// before any is built: its output could not be read back, and building it would
+/// only run out of memory, which a page sending `copies` of 2^64 - 1 did.
+fn check_genmer_assembly_size(fragments: &[LoadedGenmerFragment]) -> Result<()> {
+    let atoms = fragments.iter().try_fold(0usize, |total, fragment| {
+        fragment
+            .copies
+            .checked_mul(fragment.frame.atoms.len())
+            .and_then(|atoms| total.checked_add(atoms))
+    });
+    match atoms {
+        Some(atoms) if atoms <= MAX_XYZ_ATOMS_PER_FRAME => Ok(()),
+        _ => Err(SayukiError::new(format!(
+            "the fragments' copies make an assembly of more than {MAX_XYZ_ATOMS_PER_FRAME} atoms, more than one XYZ frame may hold; lower --copies"
+        ))),
+    }
 }
 
 fn assemble_genmer_frame(
