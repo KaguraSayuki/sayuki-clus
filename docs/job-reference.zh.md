@@ -1,6 +1,6 @@
 # SayukiClus 1.0 任务参考
 
-本页是 1.0.0-beta.2 的命令、`job.toml` 和 `site.toml` 参考。入门请先读 [快速开始](quickstart.zh.md)。命令名、退出码以及两个文件的字段名属于 1.x 的兼容契约，在 1.x 版本中不会改名。M6 会改为从代码生成参考，本页届时由生成的版本取代。
+本页是 1.0.0-beta.2 的命令、`job.toml` 和 `site.toml` 参考。入门请先读 [快速开始](quickstart.zh.md)。1.x 承诺保留的内容见本页末尾的 [1.x 契约](#1x-契约)。
 
 ## 命令
 
@@ -204,3 +204,46 @@ gaussian = "PBE0-D3BJ/6-31G(d,p)"
 - `notify = "mail"` 让调度器在收尾作业结束时发邮件。邮件由调度器自己的用户发出，所以只给你的登录用户配好的邮件程序发不出去。`site probe` 查不出邮件是否送达，探测作业结束后请看一下收件箱。
 
 `site export` 会把模板文件的内容直接写进导出的文件，所以这个文件可以单独发给别人。`site import` 把它复制到 `~/.sayukiclus/`。
+
+## 1.x 契约
+
+在整个 1.x 中，下列名字保持原有含义：可以新增名字，但不会改名或删除，1.0 能读的文件以后也按同样的方式读。`tests/contract.rs` 会对照代码和本页检查每一项。
+
+- 命令：`new`、`go`、`status`、`results`、`retry`、`accept`、`drop`、`stop`、`check`、`site`（`init`、`probe`、`show`、`export`、`import`），以及工具 `isostat`、`gen`、`thermo`。选项以 `--help` 为准。
+- 退出码：`0` 表示完成，`1` 表示命令没能完成，`2` 表示命令行写错了。
+- `schema = 1` 的 `job.toml`：
+  - 表 `[molecule]`、`[route]`、`[[step]]`、`[final]`、`[checks]`、`[thermo]`、`[resources]`、`[results]`，以及本页为每个表列出的字段；
+  - 各字段可取的词：`preset` 取 `quick`、`standard`、`custom`；`advance` 取 `review`、`auto`；`kind` 取 `sample`、`opt`、`freq`、`optfreq`、`sp`；`program` 取 `crest`、`xtb`、`gaussian`、`orca`；`[thermo] model` 取 `rrho`、`qrrho`；
+  - `keep` 的预设 `wide`、`standard`、`final`、`all`，以及表字段 `preset`、`energy_window`、`rmsd`、`energy_threshold`、`population`、`max_structures`；
+  - `[molecule]` 下的溶剂名及其别名，以及 `gas`。
+- `schema = 1` 的 `site.toml`：`[scheduler]` 的 `kind`（`local`、`slurm`、`pbs`）、`queue`、`account`、`cores`、`memory_gb`、`walltime`、`max_queued_jobs`、`notify`；`[programs.程序名]` 的 `load` 和 `command`；`[methods]`，其中的表取 `program` 和 `keywords`；以及 `[default_methods]`。程序名是 `crest`、`xtb`、`gaussian`、`orca`。
+- 结构的四种状态：
+  - `converged`：程序给出了收敛证据，检查也没有发现问题；
+  - `unconverged`：没有收敛的正面证据，例如优化步数用完，或者 SayukiClus 不认识的输出；
+  - `suspicious`：已收敛，但 `[checks]` 中的某项检查发现了问题；
+  - `failed`：计算报错结束、被杀掉，或者被调度器停止。
+
+  只有 `converged` 的结构，以及人工 `accept` 过的 `suspicious` 结构，才会进入下一步。
+- `results/` 的布局：
+
+  | 条目 | 内容 |
+  | --- | --- |
+  | `summary.csv` | 每个最终结构一行，UTF-8 带 BOM。 |
+  | `ensemble.xyz` | 最终系综，能量从低到高。 |
+  | `structures/` | 每个最终结构一个文件，名为 `NN_ID_dG0.00`（或 `dE`），格式由 `[results] structures` 决定。 |
+  | `steps/` | `N-步骤名.xyz`，每一步保留的结构。 |
+  | `held/` | `held.xyz` 是被扣下的结构在最后几何下的坐标；每个被扣下的计算的日志为 `ID_步骤名.log`，优化路径为 `ID_步骤名_trj.xyz`。 |
+  | `logs/` | 最低几个最终结构的日志，`NN_ID_步骤名.log`。 |
+  | `methods.txt` | 程序、方法、筛选规则和人工决定。 |
+  | `report.html` | 离线报告。页面内容可能变化，文件名不变。 |
+
+- `summary.csv` 的列，依次为：`rank`、`id`、`dG_kcal`（最终能量不是自由能时为 `dE_kcal`）、`population_pct`、`G_hartree`（或 `E_hartree`），然后按路线顺序为每一步加 `步骤名_E_hartree`，有频率的步骤再加 `步骤名_G_hartree`，最后是 `imaginary`、`frame`（从 1 数）和 `vmd_frame`（从 0 数）。
+- XYZ 注释行中 `key=value` 形式的键：
+  - `ensemble.xyz`：`id=`、`G=` 或 `E=`、`dG_kcal=` 或 `dE_kcal=`、`population=`、`rank=`；
+  - `steps/`：`id=`、`step=`，以及该步的 `E=`、`dE_kcal=`、`G=`；
+  - `held/held.xyz`：`id=`、`step=`、`state=`、`geometry=`（`last`，该步没有留下几何时为 `step-input`）、`reason=`；
+  - `held/*_trj.xyz`：`id=`、`step=`、`geometry=N/总数`。
+
+  读 XYZ 的地方（包括 `isostat`）也认 1.0 之前文件的能量键：`G`、`FreeEnergy`、`free_energy`、`Gibbs`、`E`、`Energy`、`energy`，xTB 的 `energy:`，ORCA `.xyz` 中的 `E`，以及 CREST 的纯数字。
+
+不在契约内的：`.sayuki/`（只给 SayukiClus 自己读，带有自己的版本号）、隐藏的 `dev` 命令、提示信息和 `status` 的措辞，以及 `isostat`、`gen`、`thermo` 的选项：它们尽量保留，以各自的 `--help` 和[手册](manual.zh.md)为准。

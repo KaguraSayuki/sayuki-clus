@@ -7,13 +7,7 @@ Canonical source: [docs/job-reference.en.md](https://github.com/KaguraSayuki/say
 
 This page lists the commands, `job.toml`, and `site.toml` of 1.0.0-beta.2. Start with the [quick start](quickstart.en.md).
 
-The following are the 1.x contract and keep their names throughout 1.x:
-
-- the command names;
-- the exit codes;
-- the field names of both files.
-
-In M6 this page will be replaced by a reference generated from the code.
+What 1.x promises to keep is listed under [The 1.x contract](#the-1x-contract) at the end of this page.
 
 ## Commands
 
@@ -251,3 +245,46 @@ gaussian = "PBE0-D3BJ/6-31G(d,p)"
 - `notify = "mail"` asks the scheduler for mail when the wrap-up job ends. The scheduler sends it as its own user, so a mail program set up only for your login user does not deliver it. `site probe` cannot tell whether mail arrives; check your inbox after the probe.
 
 `site export` writes the text of each template into the exported file, so the file can be sent on its own. `site import` copies it into `~/.sayukiclus/`.
+
+## The 1.x contract
+
+Through every 1.x release, the names below keep their meaning. A name may be added, but none is renamed or removed, and a file 1.0 reads is read the same way. `tests/contract.rs` checks each list against the code and against this page.
+
+- Commands: `new`, `go`, `status`, `results`, `retry`, `accept`, `drop`, `stop`, `check`, and `site` (`init`, `probe`, `show`, `export`, `import`), and the tools `isostat`, `gen`, and `thermo`. Their options are documented by `--help`.
+- Exit codes: `0` done, `1` the command could not do it, `2` the command line is wrong.
+- `job.toml` under `schema = 1`:
+  - the tables `[molecule]`, `[route]`, `[[step]]`, `[final]`, `[checks]`, `[thermo]`, `[resources]`, and `[results]`, with the fields this page lists for each;
+  - the words `preset` takes: `quick`, `standard`, `custom`; `advance`: `review`, `auto`; `kind`: `sample`, `opt`, `freq`, `optfreq`, `sp`; `program`: `crest`, `xtb`, `gaussian`, `orca`; `[thermo] model`: `rrho`, `qrrho`;
+  - the `keep` presets `wide`, `standard`, `final`, and `all`, and the table fields `preset`, `energy_window`, `rmsd`, `energy_threshold`, `population`, and `max_structures`;
+  - the solvent names and their aliases under `[molecule]`, and `gas`.
+- `site.toml` under `schema = 1`: `[scheduler]` with `kind` (`local`, `slurm`, `pbs`), `queue`, `account`, `cores`, `memory_gb`, `walltime`, `max_queued_jobs`, and `notify`; `[programs.NAME]` with `load` and `command`; `[methods]`, whose tables take `program` and `keywords`; and `[default_methods]`. The program names are `crest`, `xtb`, `gaussian`, and `orca`.
+- The four structure states:
+  - `converged`: the program said so, and no check found anything;
+  - `unconverged`: no positive evidence of convergence, such as an optimization that ran out of cycles or output SayukiClus does not know;
+  - `suspicious`: converged, and a check in `[checks]` found something;
+  - `failed`: the calculation ended with an error, was killed, or was stopped by the scheduler.
+
+  Only `converged` structures, and `suspicious` ones a person accepted, go on to the next step.
+- The layout of `results/`:
+
+  | Entry | What it holds |
+  | --- | --- |
+  | `summary.csv` | One row per final structure, UTF-8 with a BOM. |
+  | `ensemble.xyz` | The final ensemble, lowest first. |
+  | `structures/` | One file per final structure, `NN_ID_dG0.00` (or `dE`) with the formats of `[results] structures`. |
+  | `steps/` | `N-NAME.xyz`, what each step kept. |
+  | `held/` | `held.xyz`, the held structures at their last geometry, and each held calculation's log as `ID_STEP.log` with its optimization path as `ID_STEP_trj.xyz`. |
+  | `logs/` | The logs of the lowest final structures, `NN_ID_STEP.log`. |
+  | `methods.txt` | Programs, methods, keep rules, and decisions made by hand. |
+  | `report.html` | The offline report. What the page shows may change; its file name does not. |
+
+- The columns of `summary.csv`, in this order: `rank`, `id`, `dG_kcal` (`dE_kcal` when the final energy is not a free energy), `population_pct`, `G_hartree` (or `E_hartree`), then `STEP_E_hartree` for every step and `STEP_G_hartree` for every step with frequencies, in route order, then `imaginary`, `frame` (counted from 1), and `vmd_frame` (counted from 0).
+- The keys of XYZ comment lines, as `key=value` words:
+  - `ensemble.xyz`: `id=`, `G=` or `E=`, `dG_kcal=` or `dE_kcal=`, `population=`, and `rank=`;
+  - `steps/`: `id=`, `step=`, and the step's `E=`, `dE_kcal=`, and `G=`;
+  - `held/held.xyz`: `id=`, `step=`, `state=`, `geometry=` (`last`, or `step-input` when the step left none), and `reason=`;
+  - `held/*_trj.xyz`: `id=`, `step=`, and `geometry=N/TOTAL`.
+
+  Readers of XYZ files, `isostat` among them, also take the energy keys of files written before 1.0: `G`, `FreeEnergy`, `free_energy`, `Gibbs`, `E`, `Energy`, and `energy`, the `energy:` of xTB, the `E` of ORCA's `.xyz`, and the bare number of CREST.
+
+Not covered: `.sayuki/`, which only SayukiClus reads and which carries its own version; the hidden `dev` commands; the wording of messages and of `status`; and the options of `isostat`, `gen`, and `thermo`, which are kept where possible and documented by their `--help` and the [manual](manual.en.md).

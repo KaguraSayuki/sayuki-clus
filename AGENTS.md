@@ -350,8 +350,10 @@ Paths below are relative to the crate that owns them: `core/` stands for
   ordered; every field belongs in the job reference instead.
 - `docs/job-reference.en.md` and `docs/job-reference.zh.md`: the 1.0 commands,
   the job directory, every `job.toml` and `site.toml` field with its default,
-  and what may change after a step has run. Keep these in step with `spec.rs`,
-  `site.rs`, `edit.rs`, and the presets whenever a key or default changes.
+  what may change after a step has run, and "The 1.x contract", which
+  `tests/contract.rs` checks. Keep these in step with `spec.rs`, `site.rs`,
+  `edit.rs`, `results.rs`, and the presets whenever a key, default, column, or
+  comment key changes.
 - `docs/manual.en.md` and `docs/manual.zh.md`: the 0.4 manual. Its banner says
   so; its `isostat`, `gen`, and `thermo` chapters still hold and are what the
   1.0 docs link to for the tools. M6 rewrites the docs around the six tasks and
@@ -1071,6 +1073,13 @@ by CLI surface:
   cases run in the debug run; CI runs 300 per file on the release build with a
   seed from the run. A new reader, or a new marker it looks for, belongs in its
   readers or its `TOKENS`.
+- `tests/contract.rs`: the 1.x contract of section 11, pinned: the command set
+  and exit codes, each `job.toml` and `site.toml` table's field names and the
+  words its fields take (read back from serde's refusal of an unknown field), the
+  four structure states, the energy keys an XYZ reader recognizes, and
+  `results/`'s layout, `summary.csv` columns, and XYZ comment keys after the
+  standard route. Each list is checked against both job references. A failure
+  is a break of the contract: fix the code; a list changes only for 2.0.
 - `tests/cli_generate_gentor.rs`: `gen torsion` behavior.
 - `tests/cli_generate_genmer.rs`: `gen assemble` behavior.
 - `tests/cli_run.rs`: `dev run` and runner backend presets.
