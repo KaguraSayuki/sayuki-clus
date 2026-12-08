@@ -1053,11 +1053,22 @@ pub fn calculate_rrho(
 ) -> Result<ThermoProperties> {
     validate_thermo_options(options)?;
     validate_finite_coordinates(frame)?;
+    // The log's own electronic energy, else the frame's electronic one. The
+    // frame's energy is the first key of `DEFAULT_ENERGY_KEYS` it carries, which
+    // puts `G` first, so a frame labelled `E=... G=...` would otherwise add the
+    // correction to an earlier free energy (issue #37): only `E` or `Energy`
+    // count here, and a frame with nothing else says so.
     let electronic_energy_hartree = log
         .electronic_energy_hartree
-        .or(frame.energy_hartree)
+        .or_else(|| {
+            ["E", "Energy", "energy"]
+                .iter()
+                .find_map(|key| frame_value_for_key(frame, key))
+        })
         .ok_or_else(|| {
-            SayukiError::new("thermo requires electronic energy from frequency log or XYZ")
+            SayukiError::new(
+                "thermo requires an electronic energy, from the frequency log or as E= in the XYZ comment; a free energy G= is not one",
+            )
         })?;
     if !electronic_energy_hartree.is_finite() {
         return Err(SayukiError::new(
@@ -2673,5 +2684,42 @@ NORMAL MODES
             .unwrap_err()
             .to_string();
         assert!(error.contains("no numeric 'E'"), "{error}");
+    }
+
+    // Issue #37: with no energy in the log, the electronic energy is the frame's
+    // `E`, never its `G`, which the XYZ reader prefers.
+    #[test]
+    fn a_log_without_an_energy_takes_the_frames_electronic_energy() {
+        let frame = &crate::xyz::parse_xyz(
+            "3\nE=-76.0 G=-75.9\nO 0 0 0\nH 0.76 0.59 0\nH -0.76 0.59 0\n",
+            "water.xyz",
+            None,
+        )
+        .unwrap()[0];
+        assert_eq!(frame.energy_key.as_deref(), Some("G"));
+        let log = ThermoLogData {
+            electronic_energy_hartree: None,
+            frequencies_cm: vec![1595.0, 3657.0, 3756.0],
+            rotational_symmetry_number: Some(2),
+        };
+        let options = ThermoOptions::default();
+        let properties = calculate_rrho(frame, &log, &options).unwrap();
+        assert_close(
+            "G",
+            properties.g_hartree,
+            -76.0 + properties.g_correction_hartree,
+            1e-12,
+        );
+
+        let only_g = &crate::xyz::parse_xyz(
+            "3\nG=-75.9\nO 0 0 0\nH 0.76 0.59 0\nH -0.76 0.59 0\n",
+            "water.xyz",
+            None,
+        )
+        .unwrap()[0];
+        let error = calculate_rrho(only_g, &log, &options)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("a free energy G= is not one"), "{error}");
     }
 }
