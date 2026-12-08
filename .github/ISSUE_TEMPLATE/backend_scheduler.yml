@@ -1,0 +1,65 @@
+---
+name: 后端与调度 / Backend or scheduler
+description: 报告探测、提交、收尾或恢复失败。 / Report setup, submission, wrap-up, or recovery failures.
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: |-
+      可使用中文或英文填写。公开报告请使用合成示例及脱敏片段，保留原始结构、输入、日志和站点信息于本地。
+
+      Use Chinese or English. Use synthetic examples and sanitized excerpts in this public report. Keep original structures, inputs, logs, and site details private.
+- type: input
+  id: version
+  attributes:
+    label: 版本 / Version
+    description: 填写 `sayukiclus --version` 的输出或提交号。 / Enter the output of `sayukiclus --version` or the commit ID.
+  validations:
+    required: true
+- type: dropdown
+  id: execution
+  attributes:
+    label: 运行方式 / Execution mode
+    options:
+    - 本地 / Local
+    - Slurm 调度 / Slurm scheduler
+    - PBS 调度 / PBS scheduler
+    - 未运行或不确定 / Not run or unsure
+  validations:
+    required: false
+- type: textarea
+  id: environment
+  attributes:
+    label: 运行环境 / Environment
+    description: 注明操作系统、相关后端和版本；如使用模拟程序，请注明。 / Give the OS and relevant backend versions. Identify any simulated programs.
+  validations:
+    required: false
+- type: textarea
+  id: command
+  attributes:
+    label: 命令和设置 / Command and settings
+    description: 列出命令、作业步骤和必要的资源设置。 / Give the command, job step, and relevant resource settings.
+  validations:
+    required: true
+- type: textarea
+  id: expected
+  attributes:
+    label: 预期结果 / Expected behavior
+    description: 按文档或以往行为，应该发生什么？ / What should happen according to the documentation or previous behavior?
+  validations:
+    required: true
+- type: textarea
+  id: observed
+  attributes:
+    label: 实际结果 / Actual behavior
+    description: 程序实际输出了什么？如适用，附退出码或简短报错。 / What happened? Include the exit code or a short error message where relevant.
+  validations:
+    required: true
+- type: textarea
+  id: recovery
+  attributes:
+    label: 调度状态与恢复尝试 / Queue state and recovery
+    description: 可注明队列状态、是否写出了 exit_code 或预期文件，以及尝试过的恢复操作。 / Include queue state, whether exit_code or expected outputs exist, and any recovery attempted.
+  validations:
+    required: false

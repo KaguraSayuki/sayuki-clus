@@ -1,0 +1,40 @@
+---
+name: 功能请求 / Feature request
+description: 描述工作目标及希望增加的行为。 / Propose a workflow, command, or output change.
+labels:
+- enhancement
+body:
+- type: markdown
+  attributes:
+    value: |-
+      可使用中文或英文填写。公开报告请使用合成示例及脱敏片段，保留原始结构、输入、日志和站点信息于本地。
+
+      Use Chinese or English. Use synthetic examples and sanitized excerpts in this public report. Keep original structures, inputs, logs, and site details private.
+- type: textarea
+  id: task
+  attributes:
+    label: 使用目标 / User task
+    description: 你想完成什么任务？ / What are you trying to accomplish?
+  validations:
+    required: true
+- type: textarea
+  id: limitation
+  attributes:
+    label: 现有流程的限制 / Current limitation
+    description: 简述当前做法及遇到的具体限制。 / Describe your current approach and where it falls short.
+  validations:
+    required: true
+- type: textarea
+  id: proposal
+  attributes:
+    label: 希望的行为 / Requested behavior
+    description: 描述期望的命令、设置或输出。 / Describe the desired command, setting, or output.
+  validations:
+    required: true
+- type: textarea
+  id: acceptance
+  attributes:
+    label: 验收条件 / Acceptance criteria
+    description: 什么可观察的结果表明需求已满足？ / What observable result would satisfy this request?
+  validations:
+    required: false

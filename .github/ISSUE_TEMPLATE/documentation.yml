@@ -1,0 +1,51 @@
+---
+name: 文档反馈 / Documentation
+description: 反馈示例、翻译或缺失的说明。 / Report an issue with examples, translation, or missing guidance.
+labels:
+- documentation
+body:
+- type: markdown
+  attributes:
+    value: |-
+      可使用中文或英文填写。公开报告请使用合成示例及脱敏片段，保留原始结构、输入、日志和站点信息于本地。
+
+      Use Chinese or English. Use synthetic examples and sanitized excerpts in this public report. Keep original structures, inputs, logs, and site details private.
+- type: input
+  id: page
+  attributes:
+    label: 页面与章节 / Page and section
+    description: 提供链接或文件名及章节。 / Give the link or file name and section.
+  validations:
+    required: true
+- type: dropdown
+  id: edition
+  attributes:
+    label: 文档语言 / Documentation language
+    options:
+    - 中文 / Chinese
+    - 英文 / English
+    - 两种语言 / Both
+    - 其他或不确定 / Other or unsure
+  validations:
+    required: false
+- type: textarea
+  id: context
+  attributes:
+    label: 版本与任务 / Version and task
+    description: 你使用哪个版本，当时想完成什么任务？ / Which version are you using and what were you trying to do?
+  validations:
+    required: false
+- type: textarea
+  id: problem
+  attributes:
+    label: 问题描述 / Problem
+    description: 指出有问题的文字或命令，并说明造成的困惑或错误。 / Identify the passage or command and explain the confusion or error.
+  validations:
+    required: true
+- type: textarea
+  id: correction
+  attributes:
+    label: 修改建议 / Suggested correction
+    description: 可给出替代措辞、可用命令或缺失的信息。 / Suggest wording, a working command, or missing information.
+  validations:
+    required: false

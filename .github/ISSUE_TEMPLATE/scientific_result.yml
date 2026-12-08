@@ -1,0 +1,61 @@
+---
+name: 科学结果异常 / Scientific result
+description: 报告能量、结构、筛选或溯源差异。 / Report discrepancies in results or provenance.
+labels:
+- bug
+body:
+- type: markdown
+  attributes:
+    value: |-
+      可使用中文或英文填写。公开报告请使用合成示例及脱敏片段，保留原始结构、输入、日志和站点信息于本地。
+
+      Use Chinese or English. Use synthetic examples and sanitized excerpts in this public report. Keep original structures, inputs, logs, and site details private.
+- type: input
+  id: version
+  attributes:
+    label: 版本 / Version
+    description: 填写 `sayukiclus --version` 的输出或提交号。 / Enter the output of `sayukiclus --version` or the commit ID.
+  validations:
+    required: true
+- type: textarea
+  id: result
+  attributes:
+    label: 涉及的结果 / Affected result
+    description: 注明命令、结果文件或列名，以及后端和数据来源。 / Identify the command, file or column, backend, and whether the data are simulated or real.
+  validations:
+    required: true
+- type: textarea
+  id: steps
+  attributes:
+    label: 复现步骤 / Steps to reproduce
+    description: 列出最少的命令和设置，可用合成数据举例。 / List the minimum commands and settings. Use synthetic data for examples.
+  validations:
+    required: true
+- type: textarea
+  id: comparison
+  attributes:
+    label: 预期值与实测值 / Expected and observed values
+    description: 写明单位；筛选或分类问题请列出预期与实际的结构编号。 / Include units. For selection or classification, give the expected and observed structure IDs.
+  validations:
+    required: true
+- type: textarea
+  id: basis
+  attributes:
+    label: 判断依据 / Basis for comparison
+    description: 给出公式、参考命令或文档规则；按需注明能量键、方法、温度及阈值。 / Give the formula, reference command, or documented rule. Include the energy key, method, temperature, and thresholds as relevant.
+  validations:
+    required: true
+- type: textarea
+  id: impact
+  attributes:
+    label: 影响 / Impact
+    description: 哪些结果、用户操作或后续计算受到了影响？ / Which results, user actions, or downstream calculations are affected?
+  validations:
+    required: false
+- type: textarea
+  id: evidence
+  attributes:
+    label: 补充证据 / Supporting evidence
+    description: 可贴简短的脱敏诊断、文档链接或对照结果。 / Include a short sanitized diagnostic, documentation link, or reference result.
+  validations:
+    required: false
