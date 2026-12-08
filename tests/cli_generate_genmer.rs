@@ -1123,7 +1123,11 @@ fn cli_generate_genmer_keeps_the_state_the_fragments_fix() {
             .args(&args)
             .output()
             .unwrap();
-        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
         fs::read_to_string(dir.join(output)).unwrap()
     };
 
@@ -1134,10 +1138,17 @@ fn cli_generate_genmer_keeps_the_state_the_fragments_fix() {
         .args(["new", "seed.xyz", "-o", "next-job"])
         .output()
         .unwrap();
-    assert!(new.status.success(), "{}", String::from_utf8_lossy(&new.stderr));
+    assert!(
+        new.status.success(),
+        "{}",
+        String::from_utf8_lossy(&new.stderr)
+    );
     let job = fs::read_to_string(dir.join("next-job/job.toml")).unwrap();
     assert!(job.contains("# charge is read from seed.xyz"), "{job}");
-    assert!(job.contains("# multiplicity is read from seed.xyz"), "{job}");
+    assert!(
+        job.contains("# multiplicity is read from seed.xyz"),
+        "{job}"
+    );
 
     let pair = assemble(&["radical.xyz", "radical.xyz", "ion.xyz"], "pair.xyz");
     let comment = pair.lines().nth(1).unwrap();
