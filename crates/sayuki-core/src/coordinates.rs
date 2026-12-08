@@ -175,7 +175,9 @@ fn parse_gaussian_input(text: &str, path: &Path) -> Result<Vec<Frame>> {
             continue;
         };
         let first_coord = next_non_empty_line(&lines, idx + 1);
-        if first_coord.is_none_or(|line_idx| parse_coordinate_line(lines[line_idx]).is_none()) {
+        if first_coord
+            .is_none_or(|line_idx| parse_gaussian_coordinate_line(lines[line_idx]).is_none())
+        {
             continue;
         }
         let atoms = parse_coordinate_block_until_blank(path, &lines, idx + 1)?;
@@ -281,7 +283,7 @@ fn parse_coordinate_block_until_blank(
         if trimmed.is_empty() {
             break;
         }
-        let atom = parse_coordinate_line(trimmed).ok_or_else(|| {
+        let atom = parse_gaussian_coordinate_line(trimmed).ok_or_else(|| {
             SayukiError::new(format!(
                 "{}:{}: Gaussian coordinate line needs symbol x y z",
                 path.display(),
@@ -342,6 +344,22 @@ fn parse_coordinate_line(line: &str) -> Option<Atom> {
         z,
         extra: parts[4..].iter().map(|item| item.to_string()).collect(),
     })
+}
+
+// A Gaussian Cartesian line is `element [freeze-code] x y z [layer ...]` (issue
+// #19). The freeze code is an integer, 0 or -1 for an optimization or a negative
+// fragment number, and what follows z is ONIOM layer letters, never a number, so
+// an integer second field with a number in the fifth is the freeze code, which an
+// XYZ frame cannot hold and is left out. Without it the line is read as XYZ.
+fn parse_gaussian_coordinate_line(line: &str) -> Option<Atom> {
+    let parts = line.split_whitespace().collect::<Vec<_>>();
+    let frozen = parts.len() >= 5
+        && parts[1].parse::<i32>().is_ok()
+        && parts[2..5].iter().all(|part| parse_float(part).is_ok());
+    if !frozen {
+        return parse_coordinate_line(line);
+    }
+    parse_coordinate_line(&format!("{} {}", parts[0], parts[2..].join(" ")))
 }
 
 fn normalize_atom_symbol(raw: &str) -> Option<String> {
@@ -485,6 +503,24 @@ mod tests {
         assert_eq!(frames[0].charge, Some(-1));
         assert_eq!(frames[0].multiplicity, Some(2));
         assert_eq!(frames[0].atoms[0].symbol, "O");
+    }
+
+    // Issue #19: a freeze code between the element and x is its own column, so
+    // the H-H distance stays 0.74 with 0, -1, or no code.
+    #[test]
+    fn gaussian_freeze_codes_are_not_coordinates() {
+        for (first, second) in [("0", "0"), ("-1", "0"), ("", ""), ("0", "")] {
+            let text =
+                format!("# HF/STO-3G Opt\n\nH2\n\n0 1\nH {first} 0 0 0\nH {second} 0 0 0.74 L\n\n");
+            let frames = parse("flags.gjf", &text).unwrap();
+            let atoms = &frames[0].atoms;
+            assert_eq!(
+                (atoms[1].x, atoms[1].y, atoms[1].z),
+                (0.0, 0.0, 0.74),
+                "{text}"
+            );
+            assert_eq!(atoms[1].extra, vec!["L".to_string()], "{text}");
+        }
     }
 
     #[test]
