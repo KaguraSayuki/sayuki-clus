@@ -442,6 +442,13 @@ pub fn thermo_frame(
     options: &ThermoOptions,
 ) -> Result<(Frame, ThermoProperties)> {
     let log = parse_thermo_log(options.engine, log_text)?;
+    if let Some((found, expected)) = missing_modes(frame.atoms.len(), &log.frequencies_cm) {
+        return Err(SayukiError::new(missing_modes_message(
+            frame.atoms.len(),
+            found,
+            expected,
+        )));
+    }
     let properties = calculate_rrho(frame, &log, options)?;
     let mut output_frame = frame.clone();
     output_frame.energy_hartree = Some(properties.g_hartree);
@@ -1006,6 +1013,34 @@ fn gaussian_last_analysis(text: &str, frequency_line_re: &Regex) -> (usize, usiz
         found = (step_start, text.len());
     }
     found
+}
+
+/// The vibrational modes a frequency table lacks: `Some((found, expected))` when
+/// it lists fewer modes than a molecule of `atom_count` atoms has. A nonlinear
+/// molecule has 3N-6 and a linear one 3N-5; asking for at least 3N-6 (one for a
+/// diatomic) needs no judgment of linearity, which programs make with their own
+/// tolerances, and misses only a linear molecule short of exactly one mode.
+/// Imaginary modes count, being modes of the Hessian; the zeros ORCA prints for
+/// translations and rotations do not. Too few modes means a partial Hessian or a
+/// log cut short, and the thermochemistry would leave out their zero-point
+/// energy (issue #34).
+pub fn missing_modes(atom_count: usize, frequencies_cm: &[f64]) -> Option<(usize, usize)> {
+    let expected = match atom_count {
+        0 | 1 => 0,
+        2 => 1,
+        atoms => 3 * atoms - 6,
+    };
+    let found = frequencies_cm.iter().filter(|value| **value != 0.0).count();
+    (found < expected).then_some((found, expected))
+}
+
+/// The sentence for `missing_modes`, shared by `thermo` and the job gate.
+pub fn missing_modes_message(atom_count: usize, found: usize, expected: usize) -> String {
+    format!(
+        "the frequency table has {found} vibrational mode{}, but a molecule of {atom_count} atoms has {expected}{}; a partial Hessian or a log cut short leaves out the zero-point energy of the others",
+        if found == 1 { "" } else { "s" },
+        if atom_count > 2 { " (3N-6)" } else { "" }
+    )
 }
 
 pub fn calculate_rrho(
@@ -2548,5 +2583,38 @@ NORMAL MODES
         assert_eq!(log.frequencies_cm, vec![2000.0]);
         assert_eq!(log.electronic_energy_hartree, Some(-150.0));
         assert_eq!(log.rotational_symmetry_number, Some(2));
+    }
+
+    // Water has 3N-6 = 3 modes; a table of one is a partial Hessian or a cut log
+    // and would lose the zero-point energy of the other two (issue #34).
+    #[test]
+    fn a_table_short_of_modes_is_refused() {
+        assert_eq!(missing_modes(3, &[1595.0]), Some((1, 3)));
+        assert_eq!(missing_modes(3, &[-12.3, 1595.0, 3657.0]), None);
+        // ORCA's zeros for translations and rotations are not modes.
+        assert_eq!(
+            missing_modes(3, &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1595.0, 3657.0]),
+            Some((2, 3))
+        );
+        assert_eq!(missing_modes(2, &[2000.0]), None);
+        assert_eq!(missing_modes(2, &[]), Some((0, 1)));
+        // Linear CO2 has 3N-5 = 4.
+        assert_eq!(missing_modes(3, &[667.0, 667.0, 1333.0, 2349.0]), None);
+        assert_eq!(missing_modes(1, &[]), None);
+
+        let short = " SCF Done:  E(RHF) =  -76.0 A.U. after 10 cycles\n Frequencies --   1595.00\n Rotational symmetry number  2.\n Normal termination of Gaussian 16\n";
+        let options = ThermoOptions {
+            engine: ThermoEngine::Gaussian,
+            ..ThermoOptions::default()
+        };
+        let error = thermo_frame(&water_frame(), short, &options)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("the frequency table has 1 vibrational mode, but a molecule of 3 atoms has 3 (3N-6)"),
+            "{error}"
+        );
+        let full = short.replace("1595.00", "1595.00   3657.00   3756.00");
+        assert!(thermo_frame(&water_frame(), &full, &options).is_ok());
     }
 }

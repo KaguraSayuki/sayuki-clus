@@ -673,7 +673,10 @@ sayukiclus thermo gaussian -i conformers.xyz --log-pattern "freq/conf{index}.log
 Each log is read for its last frequency analysis. The energy, the
 frequencies, and the symmetry number all come from the last Gaussian job step
 with a frequency table, or from ORCA's last `VIBRATIONAL FREQUENCIES` block and
-the energy before it, so a log that holds several analyses is never mixed.
+the energy before it, so a log that holds several analyses is never mixed. A
+table with fewer vibrational modes than the molecule has (3N-6, or one for a
+diatomic) is refused: a partial Hessian or a log cut short would leave the
+zero-point energy of the missing modes out of `G`.
 
 This is not full Shermo parity. It is a practical write-back path for the
 supported ORCA/Gaussian route.

@@ -658,6 +658,7 @@ pub(super) fn check_word(check: Check) -> &'static str {
         Check::Imaginary => "imaginary freq",
         Check::Spin => "spin contaminated",
         Check::Stability => "unstable wavefunction",
+        Check::Modes => "missing modes",
     }
 }
 

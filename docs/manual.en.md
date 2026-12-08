@@ -19,7 +19,7 @@ After every step, the wrap-up sorts each structure into one of four states:
 
 - **converged**: the program said it converged, and no check found anything;
 - **unconverged**: no positive evidence, such as an optimization that ran out of cycles;
-- **suspicious**: converged, but with an imaginary frequency, a changed bond, spin contamination, or an unstable wavefunction;
+- **suspicious**: converged, but with an imaginary frequency, a changed bond, spin contamination, an unstable wavefunction, or a frequency table short of modes;
 - **failed**: the program stopped with an error, or was killed or stopped by the scheduler.
 
 Only converged structures, and suspicious ones you accept, go on. The others are held with their reason. The wrap-up then removes duplicates and applies the step's keep rule, rebuilds `results/`, and stops for you to look: `sayukiclus go` starts the next step. With `advance = "auto"` under `[route]`, the job goes on by itself while few structures are held; held structures still never go on.
@@ -184,6 +184,7 @@ After a step, `status` lists the held structures with their reasons:
 - **imaginary freq**: a small imaginary mode from a methyl rotation or a flat surface may be fine; a large one means the structure is not a minimum. Accept the first with a reason, and retry or drop the second.
 - **bond change**: the sentence names the bond and both distances. A bond whose two distances lie near the cutoff "may only have shifted"; look at it, and accept it if the bond did not change.
 - **spin contaminated** or **unstable wavefunction**: the open-shell solution is not the one you want; change the method or the guess and retry, or drop it.
+- **missing modes**: the frequency table has fewer modes than the molecule, from a partial Hessian or a log cut short. Retry it, or accept it with a reason if the Hessian was partial on purpose.
 
 ```bash
 sayukiclus accept c023 --reason "imaginary mode at -18 cm-1 is a methyl rotation"

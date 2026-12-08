@@ -12,6 +12,7 @@
 //! can be turned off or given another threshold in the job.
 
 use crate::evidence::{Evidence, Stability, StructureState, Task, Verdict};
+use crate::thermo::{missing_modes, missing_modes_message};
 use crate::topology::{compare, BondRules};
 use crate::xyz::Atom;
 use crate::Result;
@@ -57,6 +58,8 @@ pub enum Check {
     Imaginary,
     Spin,
     Stability,
+    /// A frequency table with fewer modes than the molecule has.
+    Modes,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -107,6 +110,20 @@ pub fn findings(input: &GateInput<'_>, settings: &CheckSettings) -> Result<Vec<F
                     if imaginary.len() == 1 { "y" } else { "ies" },
                     lowest
                 ),
+            });
+        }
+    }
+    // A frequency table short of modes would leave their zero-point energy out
+    // of G (issue #34). It holds the structure rather than failing it, so a person
+    // who ran a partial Hessian on purpose can accept it with that reason. It has
+    // no setting: a full table is what every frequency step asks for.
+    if input.task.has_frequencies() {
+        if let Some((modes, expected)) =
+            missing_modes(input.result.len(), &input.evidence.frequencies_cm)
+        {
+            found.push(Finding {
+                check: Check::Modes,
+                message: missing_modes_message(input.result.len(), modes, expected),
             });
         }
     }
@@ -249,5 +266,40 @@ mod tests {
                 vec!["ran out of cycles".to_string()]
             )
         );
+    }
+
+    // A frequency step whose table is short of modes is held, not failed, so a
+    // partial Hessian run on purpose can be accepted (issue #34).
+    #[test]
+    fn a_frequency_table_short_of_modes_is_held() {
+        let water = vec![atom("O", 0.0), atom("H", 0.96), atom("H", -0.96)];
+        let check = |frequencies: Vec<f64>, task: Task| {
+            let evidence = Evidence {
+                frequencies_cm: frequencies,
+                ..Evidence::default()
+            };
+            findings(
+                &GateInput {
+                    task,
+                    multiplicity: 1,
+                    reference: &water,
+                    result: &water,
+                    evidence: &evidence,
+                },
+                &CheckSettings {
+                    topology: false,
+                    ..CheckSettings::default()
+                },
+            )
+            .unwrap()
+        };
+        let found = check(vec![1595.0], Task::Freq);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].check, Check::Modes);
+        assert!(found[0]
+            .message
+            .starts_with("the frequency table has 1 vibrational mode"));
+        assert!(check(vec![1595.0, 3657.0, 3756.0], Task::Optfreq).is_empty());
+        assert!(check(Vec::new(), Task::Sp).is_empty());
     }
 }

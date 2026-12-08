@@ -27,7 +27,7 @@ The gate holds a structure for one of these reasons:
 
 - **Failed**: the program stopped with an error, or the scheduler stopped it.
 - **Unconverged**: there is no convergence marker in the log.
-- **Suspicious**: it converged, but a check found something: a bond formed or broken against the step's starting geometry, an imaginary frequency at a minimum, spin contamination, or an unstable wavefunction.
+- **Suspicious**: it converged, but a check found something: a bond formed or broken against the step's starting geometry, an imaginary frequency at a minimum, spin contamination, an unstable wavefunction, or a frequency table with fewer modes than the molecule (`missing modes`, from a partial Hessian or a log cut short).
 
 A held structure never goes on to the next step.
 
