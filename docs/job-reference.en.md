@@ -85,7 +85,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
 ### `[molecule]`
 
 - `structure`: the structure file, relative to the job directory. A file with several structures starts at the first calculation step, with nothing to sample.
-- `charge`, `multiplicity`: read from a `.gjf` or `.inp` when left out. A job computes every structure with one charge and multiplicity, so a file whose frames state different ones is refused.
+- `charge`, `multiplicity`: read from a `.gjf` or `.inp`, or from XYZ comments that start with them (as the files of `results/` do), when left out. A job computes every structure with one charge and multiplicity, so a file whose frames state different ones is refused.
 - `solvent`: one name for every program, in any case. The names are:
   - water (h2o);
   - dichloromethane (dcm, ch2cl2);
@@ -274,9 +274,9 @@ Through every 1.x release, the names below keep their meaning. A name may be add
   | `report.html` | The offline report. What the page shows may change; its file name does not. |
 
 - The columns of `summary.csv`, in this order: `rank`, `id`, `dG_kcal` (`dE_kcal` when the final energy is not a free energy), `population_pct`, `G_hartree` (or `E_hartree`), then `STEP_E_hartree` for every step and `STEP_G_hartree` for every step with frequencies, in route order, then `imaginary`, `frame` (counted from 1), and `vmd_frame` (counted from 0).
-- The keys of XYZ comment lines, as `key=value` words:
-  - `ensemble.xyz`: `id=`, `G=` or `E=`, `dG_kcal=` or `dE_kcal=`, `population=`, and `rank=`;
-  - `steps/`: `id=`, `step=`, and the step's `E=`, `dE_kcal=`, and `G=`;
+- The keys of XYZ comment lines, as `key=value` words, after the job's charge and multiplicity, which start every comment line of `results/` and every title line of `structures/*.xyz`:
+  - `ensemble.xyz`: `id=`, `G=` or `E=`, `dG_kcal=` or `dE_kcal=`, `population=`, `rank=`, and with `G=` the temperature `T=` in K that the populations were computed at;
+  - `steps/`: `id=`, `step=`, and the step's `E=`, `dE_kcal=`, and `G=` with its `T=`;
   - `held/held.xyz`: `id=`, `step=`, `state=`, `geometry=` (`last`, or `step-input` when the step left none), and `reason=`;
   - `held/*_trj.xyz`: `id=`, `step=`, and `geometry=N/TOTAL`.
 

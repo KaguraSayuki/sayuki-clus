@@ -83,7 +83,7 @@ structures = ["gjf", "xyz"]
 ### `[molecule]`
 
 - `structure`：结构文件，路径相对于任务目录。文件里有多个结构时，直接从第一步计算开始，不再采样。
-- `charge`、`multiplicity`：省略时从 `.gjf` 或 `.inp` 读取。一个任务的所有结构用同一个电荷和多重度计算，所以各帧写的电荷或多重度不一致的文件会被拒绝。
+- `charge`、`multiplicity`：省略时从 `.gjf` 或 `.inp` 读取，或者从以电荷和多重度开头的 XYZ 注释行读取（`results/` 里的文件就是这样写的）。一个任务的所有结构用同一个电荷和多重度计算，所以各帧写的电荷或多重度不一致的文件会被拒绝。
 - `solvent`：所有程序共用的一个溶剂名。可用的有 water（h2o）、dichloromethane（dcm、ch2cl2）、methanol（meoh）、acetonitrile（mecn、acn）、chloroform（chcl3）、toluene、tetrahydrofuran（thf）、dmso，不区分大小写。Gaussian 用 `SCRF=(IEFPCM,Solvent=...)`，ORCA 用 SMD，CREST 和 xTB 用 ALPB。
 
 ### `[route]`
@@ -238,9 +238,9 @@ gaussian = "PBE0-D3BJ/6-31G(d,p)"
   | `report.html` | 离线报告。页面内容可能变化，文件名不变。 |
 
 - `summary.csv` 的列，依次为：`rank`、`id`、`dG_kcal`（最终能量不是自由能时为 `dE_kcal`）、`population_pct`、`G_hartree`（或 `E_hartree`），然后按路线顺序为每一步加 `步骤名_E_hartree`，有频率的步骤再加 `步骤名_G_hartree`，最后是 `imaginary`、`frame`（从 1 数）和 `vmd_frame`（从 0 数）。
-- XYZ 注释行中 `key=value` 形式的键：
-  - `ensemble.xyz`：`id=`、`G=` 或 `E=`、`dG_kcal=` 或 `dE_kcal=`、`population=`、`rank=`；
-  - `steps/`：`id=`、`step=`，以及该步的 `E=`、`dE_kcal=`、`G=`；
+- XYZ 注释行中 `key=value` 形式的键。`results/` 里每个注释行和 `structures/*.xyz` 的标题行都以任务的电荷和多重度开头，键在其后：
+  - `ensemble.xyz`：`id=`、`G=` 或 `E=`、`dG_kcal=` 或 `dE_kcal=`、`population=`、`rank=`，有 `G=` 时还有计算布居所用的温度 `T=`（K）；
+  - `steps/`：`id=`、`step=`，以及该步的 `E=`、`dE_kcal=`、`G=` 和它的 `T=`；
   - `held/held.xyz`：`id=`、`step=`、`state=`、`geometry=`（`last`，该步没有留下几何时为 `step-input`）、`reason=`；
   - `held/*_trj.xyz`：`id=`、`step=`、`geometry=N/总数`。
 

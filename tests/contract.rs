@@ -582,9 +582,22 @@ fn results_keep_their_layout_columns_and_keys() {
 
     assert_comment_keys(
         &results.join("ensemble.xyz"),
-        &["id", "G", "dG_kcal", "population", "rank"],
+        &["id", "G", "dG_kcal", "population", "rank", "T"],
     );
-    assert_comment_keys(&results.join("steps/2-dft.xyz"), &["id", "step", "E", "G"]);
+    assert_comment_keys(
+        &results.join("steps/2-dft.xyz"),
+        &["id", "step", "E", "G", "T"],
+    );
+    // Every comment starts with the job's charge and multiplicity, which XYZ
+    // readers take from there, so a file of results/ keeps its electrons.
+    for file in ["ensemble.xyz", "steps/2-dft.xyz", "held/held.xyz"] {
+        let text = fs::read_to_string(results.join(file)).unwrap();
+        for comment in comments(&text) {
+            assert!(comment.starts_with("0 1 id="), "{file}: {comment:?}");
+        }
+    }
+    let structure = fs::read_to_string(results.join("structures/01_c001_dG0.00.xyz")).unwrap();
+    assert!(structure.starts_with("14\n0 1 c001"), "{structure}");
     assert_comment_keys(
         &results.join("held/held.xyz"),
         &["id", "step", "state", "geometry", "reason"],
@@ -617,6 +630,7 @@ fn results_keep_their_layout_columns_and_keys() {
         "reason",
         "population",
         "rank",
+        "T",
     ] {
         for reference in JOB_REFERENCES {
             assert!(

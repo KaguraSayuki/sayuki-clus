@@ -349,7 +349,10 @@ fn optional(value: Option<f64>, decimals: usize) -> String {
 
 // The comment keys `id=`, `E=`/`G=`, `dE_kcal=`/`dG_kcal=`, `population=`, and
 // `rank=` are part of the 1.x contract: `isostat --energy-key G` reads this file
-// back, and scripts read the IDs.
+// back, and scripts read the IDs. A free energy carries the temperature it and the
+// populations were computed at as `T=`, which `isostat` and `thermo ensemble` take
+// as their Boltzmann temperature, so reading the file back gives the same
+// populations (issue #41).
 fn write_ensemble(
     job: &Job,
     state: &JobState,
@@ -362,16 +365,24 @@ fn write_ensemble(
         .enumerate()
         .map(|(rank, row)| {
             let energy = row.energy_hartree.unwrap_or(f64::NAN);
+            let mut comment = format!(
+                "id={} {key}={energy:.10} d{key}_kcal={:.3} population={:.4} rank={}",
+                row.id,
+                row.relative_kcal.unwrap_or(f64::NAN),
+                row.population.unwrap_or(f64::NAN),
+                rank + 1
+            );
+            if let Some(record) = state
+                .final_result
+                .as_ref()
+                .filter(|record| record.free_energy)
+            {
+                comment.push_str(&format!(" T={:.2}", record.temperature));
+            }
             frame(
                 job,
                 state.latest_atoms(&row.id).unwrap_or_default().to_vec(),
-                format!(
-                    "id={} {key}={energy:.10} d{key}_kcal={:.3} population={:.4} rank={}",
-                    row.id,
-                    row.relative_kcal.unwrap_or(f64::NAN),
-                    row.population.unwrap_or(f64::NAN),
-                    rank + 1
-                ),
+                comment,
                 Some((energy, key)),
             )
         })
@@ -414,7 +425,12 @@ fn write_structures(
             out.write(&format!("{base}.gjf"), text.as_bytes())?;
         }
         if settings.xyz {
-            let mut text = format!("{}\n{title}\n", atoms.len());
+            let mut text = format!(
+                "{}\n{} {} {title}\n",
+                atoms.len(),
+                job.charge,
+                job.multiplicity
+            );
             text.push_str(&coordinate_lines(atoms));
             out.write(&format!("{base}.xyz"), text.as_bytes())?;
         }
@@ -467,7 +483,7 @@ fn write_steps(job: &Job, state: &JobState, out: &mut Output<'_>) -> Result<()> 
                     }
                 }
                 if let Some(thermo) = &unit.thermo {
-                    comment.push_str(&format!(" G={:.10}", thermo.g));
+                    comment.push_str(&format!(" G={:.10} T={:.2}", thermo.g, thermo.temperature));
                 }
                 Some(frame(
                     job,
@@ -1228,10 +1244,14 @@ fn keep_words(rules: &KeepRules) -> String {
     }
 }
 
+// Every comment starts with the job's charge and multiplicity, the form XYZ
+// readers take them from, so a file from `results/` that starts a new job, or goes
+// to `thermo` or a program, keeps the electrons the structures were computed
+// with (issue #46).
 fn frame(job: &Job, atoms: Vec<Atom>, comment: String, energy: Option<(f64, &str)>) -> Frame {
     Frame {
         atoms,
-        comment,
+        comment: format!("{} {} {comment}", job.charge, job.multiplicity),
         source_index: 0,
         energy_hartree: energy.map(|(value, _)| value),
         energy_key: energy.map(|(_, key)| key.to_string()),

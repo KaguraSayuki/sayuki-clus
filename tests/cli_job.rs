@@ -72,12 +72,12 @@ fn quick_route_holds_a_broken_conformer_and_ranks_the_rest() {
     let ensemble = fs::read_to_string(job.join("results/ensemble.xyz")).unwrap();
     let ids = ensemble
         .lines()
-        .filter_map(|line| line.strip_prefix("id="))
+        .filter_map(|line| line.strip_prefix("0 1 id="))
         .map(|line| line.split_whitespace().next().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(ids, ["c001", "c002", "c003"]);
     assert!(
-        ensemble.contains("id=c001 E=-13.1000000000 dE_kcal=0.000"),
+        ensemble.contains("0 1 id=c001 E=-13.1000000000 dE_kcal=0.000"),
         "{ensemble}"
     );
 
