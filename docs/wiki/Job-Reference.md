@@ -106,7 +106,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
 ### `[route]`
 
 - `preset`:
-  - `quick`: `sample` only (CREST, keep `wide`). The final energy is `sample.E`.
+  - `quick`: `sample` only (CREST, keep `wide`). The final energy is `sample.E`. With a file of several structures, such as cluster seeds from `gen assemble`, it is `opt` instead: xTB optimizes each structure, keep `wide`, and the final energy is `opt.E`.
   - `standard`: three steps. The final energy is `sp.E + dft.Gcorr`.
     - `sample`: CREST, keep `wide`.
     - `dft`: Gaussian optimization and frequencies, keep `standard`.

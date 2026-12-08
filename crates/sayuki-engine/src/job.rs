@@ -279,7 +279,7 @@ pub fn create_job(options: &NewJob) -> Result<Job> {
         None => toml.push_str("# solvent = \"water\"  # gas phase while this is not set\n"),
     }
     toml.push_str(&format!(
-        "\n[route]\npreset = {}  # quick: CREST; standard: CREST, Gaussian opt+freq, ORCA single point\nadvance = \"review\"  # stop after every step until the next `sayukiclus go`; \"auto\" goes on while at most max_held (0.1) of a step's structures are held\n",
+        "\n[route]\npreset = {}  # quick: CREST, or xTB optimization of each structure of a file with several; standard: CREST, Gaussian opt+freq, ORCA single point\nadvance = \"review\"  # stop after every step until the next `sayukiclus go`; \"auto\" goes on while at most max_held (0.1) of a step's structures are held\n",
         toml_string(preset_name(options.preset))
     ));
     atomic_write(&job_file, toml.as_bytes())?;

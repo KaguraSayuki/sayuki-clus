@@ -52,7 +52,7 @@ pub struct JobFile {
 pub struct MoleculeSection {
     /// `.xyz`, `.gjf`, `.com`, or `.inp`, relative to the job directory. A file with
     /// several structures starts at the first calculation step: there is nothing to
-    /// sample.
+    /// sample (`preset_steps`).
     pub structure: String,
     /// Taken from a `.gjf`/`.inp` structure file when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -468,7 +468,13 @@ impl JobSpec {
     }
 }
 
-fn preset_steps(preset: Preset) -> Vec<StepSection> {
+// A file of several structures, such as cluster seeds from `gen assemble`, is
+// already the ensemble, so a preset starts at its first calculation: `standard`
+// drops its sampling step in `resolve`, after a `[[step]] name = "sample"`
+// override has been matched, and `quick`, which is nothing but sampling, optimizes
+// each structure with xTB instead and ranks by that (`default_final` falls back to
+// `opt.E`). Without this, `new --quick seeds.xyz` would write a job with no steps.
+fn preset_steps(preset: Preset, multi_structure: bool) -> Vec<StepSection> {
     let step = |name: &str, task: Task, program: Program, keep: Option<&str>| StepSection {
         name: name.to_string(),
         kind: Some(task),
@@ -477,6 +483,9 @@ fn preset_steps(preset: Preset) -> Vec<StepSection> {
         ..StepSection::default()
     };
     match preset {
+        Preset::Quick if multi_structure => {
+            vec![step("opt", Task::Opt, Program::Xtb, Some("wide"))]
+        }
         Preset::Quick => vec![step("sample", Task::Sample, Program::Crest, Some("wide"))],
         Preset::Standard => vec![
             step("sample", Task::Sample, Program::Crest, Some("wide")),
@@ -700,7 +709,7 @@ impl JobFile {
             ));
         }
 
-        let mut sections = preset_steps(self.route.preset);
+        let mut sections = preset_steps(self.route.preset, multi_structure);
         for over in &self.steps {
             if !valid_step_name(&over.name) {
                 return Err(SayukiError::new(format!(
@@ -1115,10 +1124,22 @@ mod tests {
     fn a_multi_structure_file_starts_at_the_first_calculation() {
         let spec = JobFile::parse(MINIMAL).unwrap().resolve(true).unwrap();
         assert_eq!(spec.steps[0].name, "dft");
+        // Quick is nothing but sampling, so several structures are optimized with
+        // xTB instead, and ranked by that.
         let quick = JobFile::parse(&format!("{MINIMAL}[route]\npreset = \"quick\"\n"))
             .unwrap()
-            .resolve(true);
-        assert!(quick.unwrap_err().to_string().contains("no steps"));
+            .resolve(true)
+            .unwrap();
+        assert_eq!(quick.steps.len(), 1);
+        assert_eq!(quick.steps[0].name, "opt");
+        assert_eq!(quick.steps[0].program, Program::Xtb);
+        assert_eq!(quick.steps[0].task, Task::Opt);
+        assert_eq!(quick.final_energy.expression, "opt.E");
+        let one = JobFile::parse(&format!("{MINIMAL}[route]\npreset = \"quick\"\n"))
+            .unwrap()
+            .resolve(false)
+            .unwrap();
+        assert_eq!(one.steps[0].task, Task::Sample);
     }
 
     #[test]

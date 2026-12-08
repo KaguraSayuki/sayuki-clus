@@ -7,6 +7,7 @@ Commands run in the job directory unless they name one. Read `job.toml` before c
 | Starting point | What to do |
 | --- | --- |
 | One structure, CREST screening only | `sayukiclus new mol.xyz --quick` writes `mol/job.toml` with one step, `sample`. |
+| Cluster seeds or another file of several structures, quickly | `sayukiclus new seeds.xyz --quick`: the structures are already the ensemble, so its one step is `opt`, an xTB optimization of each. |
 | The standard free-energy route | `sayukiclus new mol.gjf` writes a job with the steps `sample` (CREST), `dft` (Gaussian opt+freq), and `sp` (ORCA single point). The final energy is `G = sp.E + dft.Gcorr`. |
 | Several structures with one route | `sayukiclus new a.gjf b.gjf ...` makes one job each. `go` and `status` in the folder above take every job there, and `status` prints one table. |
 | An existing job | `sayukiclus status`, then read `job.toml`. |

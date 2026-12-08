@@ -269,7 +269,7 @@ fn make_jobs(ui: &Ui, view: &View) -> MenuResult<()> {
         &[
             "standard: CREST sampling, Gaussian opt+freq, ORCA single point, ranked by G"
                 .to_string(),
-            "quick: CREST sampling only, ranked by its energies".to_string(),
+            "quick: CREST sampling only, ranked by its energies; a file of several structures, such as cluster seeds, gets an xTB optimization of each instead".to_string(),
         ],
         "Back",
     );

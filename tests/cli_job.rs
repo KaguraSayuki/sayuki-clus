@@ -2599,3 +2599,56 @@ fn bundle_packs_what_a_maintainer_needs_and_changes_nothing() {
     let said = refused(&sayukiclus(&empty, &home, &["dev", "bundle"]));
     assert!(said.contains("has no job.toml"), "{said}");
 }
+
+// T2: cluster seeds from `gen assemble` are already the ensemble, so `new --quick`
+// on them makes a job that optimizes each with xTB and ranks by that, instead of a
+// job with no steps.
+#[cfg(unix)]
+#[test]
+fn quick_on_cluster_seeds_optimizes_each_with_xtb() {
+    let dir = temp_dir("job-quick-seeds");
+    let home = dir.join("home");
+    let xtb = dir.join("fake-xtb");
+    write_program(
+        &xtb,
+        r#"#!/bin/sh
+cp "$1" xtbopt.xyz
+echo "   *** GEOMETRY OPTIMIZATION CONVERGED AFTER 9 ITERATIONS ***"
+echo "          | TOTAL ENERGY              -21.300000000000 Eh   |"
+echo " normal termination of xtb"
+"#,
+    );
+    write_site(&home, &[("xtb", &xtb)]);
+    fs::write(
+        dir.join("water.xyz"),
+        "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n",
+    )
+    .unwrap();
+    stdout(&sayukiclus(
+        &dir,
+        &home,
+        &[
+            "gen",
+            "assemble",
+            "--fragment",
+            "water.xyz",
+            "--copies",
+            "3",
+            "--count",
+            "3",
+            "--seed",
+            "1",
+            "-o",
+            "seeds.xyz",
+        ],
+    ));
+    stdout(&sayukiclus(&dir, &home, &["new", "--quick", "seeds.xyz"]));
+    let job = dir.join("seeds");
+    let check = stdout(&sayukiclus(&job, &home, &["check"]));
+    assert!(check.contains("opt"), "{check}");
+    let ran = stdout(&sayukiclus(&job, &home, &["go"]));
+    assert!(ran.contains("opt (xtb opt): 3 converged"), "{ran}");
+    let state = state(&job);
+    assert_eq!(state["steps"][0]["name"], "opt");
+    assert_eq!(state["final_result"]["expression"], "opt.E");
+}

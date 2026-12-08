@@ -89,7 +89,7 @@ structures = ["gjf", "xyz"]
 ### `[route]`
 
 - `preset`：
-  - `quick`：只有 `sample`（CREST，筛选规则 `wide`），最终能量是 `sample.E`。
+  - `quick`：只有 `sample`（CREST，筛选规则 `wide`），最终能量是 `sample.E`。结构文件里有多个结构时（例如 `gen assemble` 生成的团簇初猜），改为 `opt`：用 xTB 逐个优化，筛选规则 `wide`，最终能量是 `opt.E`。
   - `standard`：依次是 `sample`（CREST，`wide`）、`dft`（Gaussian 优化加频率，`standard`）、`sp`（ORCA 单点，`all`），最终能量是 `sp.E + dft.Gcorr`。
   - `custom`：只运行 `[[step]]` 里写的步骤，每一步都要写 `kind` 和 `program`。
 - `advance`：
