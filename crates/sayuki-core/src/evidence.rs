@@ -20,7 +20,10 @@
 
 use crate::coordinates::atomic_number_symbol;
 use crate::diagnose::diagnose;
-use crate::thermo::{gaussian_electronic_energy, parse_gaussian_thermo_log, parse_orca_thermo_log};
+use crate::thermo::{
+    gaussian_electronic_energy, gaussian_energy_pattern, last_gaussian_energy,
+    parse_gaussian_thermo_log, parse_orca_thermo_log,
+};
 use crate::xyz::{parse_float, Atom, FLOAT_PATTERN};
 use crate::{Result, SayukiError};
 use regex::Regex;
@@ -519,18 +522,23 @@ pub fn orca_last_geometry(log: &str) -> Option<Vec<Atom>> {
 /// crashed run, has none.
 pub fn orca_path(log: &str) -> Vec<(Vec<Atom>, Option<f64>)> {
     let lines = log.lines().collect::<Vec<_>>();
-    path_with_energies(&lines, ORCA_GEOMETRY, orca_geometry_block, |line| {
-        line.split(ORCA_ENERGY)
-            .nth(1)
-            .and_then(|rest| rest.split_whitespace().next())
-            .and_then(|word| parse_float(word).ok())
+    path_with_energies(&lines, ORCA_GEOMETRY, orca_geometry_block, |block| {
+        block.iter().find_map(|line| {
+            line.split(ORCA_ENERGY)
+                .nth(1)
+                .and_then(|rest| rest.split_whitespace().next())
+                .and_then(|word| parse_float(word).ok())
+        })
     })
 }
 
 /// Every geometry a Gaussian log printed, under the same header
-/// `gaussian_geometries` reads, each with the `SCF Done` energy printed after it
-/// and before the next geometry, in Hartree. For a post-HF method that is the
-/// reference energy, which is still what an optimization's path shows best.
+/// `gaussian_geometries` reads, each with the method's energy printed after it and
+/// before the next geometry, in Hartree: the last line of that part that
+/// `gaussian_electronic_energy` reads, so `EUMP2` after `SCF Done` for MP2 and the
+/// TD-DFT total for an excited-state optimization, as the job model reads the
+/// whole log. The `SCF Done` line alone is only the reference energy of a
+/// post-HF method and can rank the geometries differently (issue #26).
 pub fn gaussian_path(log: &str) -> Vec<(Vec<Atom>, Option<f64>)> {
     let lines = log.lines().collect::<Vec<_>>();
     let header = if log.contains("Input orientation:") {
@@ -538,23 +546,22 @@ pub fn gaussian_path(log: &str) -> Vec<(Vec<Atom>, Option<f64>)> {
     } else {
         "Standard orientation:"
     };
-    // ` SCF Done:  E(RB3LYP) =  -79.8300000000     A.U. after   10 cycles`
-    path_with_energies(&lines, header, gaussian_orientation_block, |line| {
-        line.contains("SCF Done:")
-            .then(|| line.split('=').nth(1))
-            .flatten()
-            .and_then(|rest| rest.split_whitespace().next())
-            .and_then(|word| parse_float(word).ok())
+    // The pattern is a constant, so it always compiles; a page must still get
+    // its geometries if it somehow did not.
+    let pattern = gaussian_energy_pattern().ok();
+    path_with_energies(&lines, header, gaussian_orientation_block, |block| {
+        let pattern = pattern.as_ref()?;
+        last_gaussian_energy(pattern, &block.join("\n"))
     })
 }
 
-// The geometries under every `header`, each paired with the first energy
-// `energy` reads from the lines between it and the next header.
+// The geometries under every `header`, each paired with the energy `energy`
+// reads from the lines between it and the next header.
 fn path_with_energies(
     lines: &[&str],
     header: &str,
     block: fn(&[&str]) -> Option<Vec<Atom>>,
-    energy: impl Fn(&str) -> Option<f64>,
+    energy: impl Fn(&[&str]) -> Option<f64>,
 ) -> Vec<(Vec<Atom>, Option<f64>)> {
     let starts = lines
         .iter()
@@ -568,7 +575,7 @@ fn path_with_energies(
         .filter_map(|(position, &start)| {
             let end = starts.get(position + 1).copied().unwrap_or(lines.len());
             let atoms = block(&lines[start + 1..end])?;
-            let value = lines[start + 1..end].iter().find_map(|line| energy(line));
+            let value = energy(&lines[start + 1..end]);
             Some((atoms, value))
         })
         .collect()
@@ -1019,6 +1026,25 @@ mod tests {
         assert_eq!(path[0].1, Some(-113.2));
         assert_eq!(path[1].1, Some(-113.3));
         assert_eq!(path[2].1, None);
+
+        // Issue #26: an MP2 optimization's geometries carry the MP2 totals, which
+        // rank them the other way from the reference energies.
+        let mp2 = |scf_energy: &str, total: &str| {
+            format!(
+                "{} E2 =    -0.3000000000D-01 EUMP2 =    {total}\n",
+                scf(scf_energy)
+            )
+        };
+        let log = format!(
+            "{}{}{}{}",
+            table("Input orientation:", "0.100000"),
+            mp2("-1.1000000000", "-0.11300000000D+01"),
+            table("Input orientation:", "0.200000"),
+            mp2("-1.0990000000", "-0.11400000000D+01"),
+        );
+        let path = gaussian_path(&log);
+        assert_eq!(path[0].1, Some(-1.13));
+        assert_eq!(path[1].1, Some(-1.14));
 
         let geometry = |z: &str| {
             format!("---------------------------------\nCARTESIAN COORDINATES (ANGSTROEM)\n---------------------------------\n  C      0.000000    0.000000    {z}\n  O      0.000000    0.000000    1.200000\n\n")

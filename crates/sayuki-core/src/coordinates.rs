@@ -86,7 +86,8 @@ impl StructureFile {
 /// The frames of a file a person opened in a page, by its name and text. `.log`
 /// and `.out` are told apart by their content, since both programs write both:
 /// a Gaussian orientation table or ORCA's coordinate header. Each geometry of an
-/// output carries the energy printed after it as `E`, in Hartree, and a comment
+/// output carries the energy printed after it as `E`, in Hartree (the method's
+/// total, such as MP2's, not a post-HF reference energy), and a comment
 /// that says which geometry it is, so the frames write out as an ordinary XYZ
 /// trajectory that `isostat` reads.
 pub fn parse_structure_text(name: &str, text: &str) -> Result<(StructureFile, Vec<Frame>)> {

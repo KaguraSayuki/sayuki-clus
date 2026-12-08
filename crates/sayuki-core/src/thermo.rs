@@ -1016,15 +1016,24 @@ fn last_symmetry_number(text: &str, pattern: &str) -> Result<Option<usize>> {
 /// The last electronic energy in a Gaussian log: SCF, MP2–MP5, CC, or TD-DFT,
 /// whichever the job printed last. Job checks in `evidence` use the same reading.
 pub fn gaussian_electronic_energy(text: &str) -> Result<Option<f64>> {
-    let energy_re = Regex::new(&format!(
+    Ok(last_gaussian_energy(&gaussian_energy_pattern()?, text))
+}
+
+// The lines `gaussian_electronic_energy` reads, compiled once by a caller that
+// reads many parts of one log, such as each geometry of an optimization's path.
+pub(crate) fn gaussian_energy_pattern() -> Result<Regex> {
+    Ok(Regex::new(&format!(
         r"(?i)(?:SCF\s+Done:\s+E\([^)]+\)\s*=|EUMP[23]\s*=|UMP4\([^)]*\)\s*=|\bMP5\s*=|E\(CORR\)\s*=|CCSD\(T\)\s*=|Total\s+Energy,\s*E\(TD-HF/TD-DFT\)\s*=)\s*({})",
         crate::xyz::FLOAT_PATTERN
-    ))?;
-    Ok(energy_re
+    ))?)
+}
+
+pub(crate) fn last_gaussian_energy(pattern: &Regex, text: &str) -> Option<f64> {
+    pattern
         .captures_iter(text)
         .filter_map(|caps| caps.get(1))
         .filter_map(|matched| parse_float(matched.as_str()).ok())
-        .last())
+        .last()
 }
 
 /// Reads the last frequency analysis of a Gaussian log: the job step, from one

@@ -327,6 +327,7 @@ const TOKENS: &[&str] = &[
     "Standard orientation:",
     " ---------------------------------------------------------------------",
     "SCF Done:  E(RB3LYP) =",
+    " E2 =    -0.3000000000D-01 EUMP2 =    -0.11300000000D+01",
     "Harmonic frequencies (cm**-1)",
     "Frequencies --",
     "Normal termination of Gaussian 16",
