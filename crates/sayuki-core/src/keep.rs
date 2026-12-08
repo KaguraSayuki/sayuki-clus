@@ -246,6 +246,8 @@ pub fn select(
         cumulative_population: rules.population,
         temperature: Some(temperature),
         top: rules.max_structures,
+        // The selection reads the clusters and their weights only.
+        nearest_clusters: false,
         ..IsostatOptions::default()
     };
     let result = cluster_frames(&frames, &options)

@@ -45,6 +45,13 @@ jobs:
       - name: Run release smoke test
         run: SAYUKICLUS_BIN=target/release/sayukiclus SAYUKICLUS_REQUIRE_WASM=1 scripts/smoke-release.sh
 
+      # isostat's time bounds on ten thousand conformers and on clusters of
+      # identical fragments (release gate 9). They only mean something on a
+      # release build, so the tests are ignored in the debug run above; this
+      # reuses the release build's dependencies.
+      - name: Check isostat's time bounds
+        run: cargo +stable test --release --locked --test isostat_scale -- --ignored --nocapture
+
       # The installer against local fixture releases: a release that should carry
       # SHA256SUMS and does not, or whose sum differs, installs nothing.
       - name: Check the installer

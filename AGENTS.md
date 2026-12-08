@@ -205,6 +205,8 @@ Paths below are relative to the crate that owns them: `core/` stands for
   deterministic RNG, bonding cutoffs, and approximation limits.
 - `core/isostat/permutation.rs`: permutation-invariant RMSD and the superposition
   behind it. It knows nothing about energies, thresholds, or clustering policy.
+  One search stops at `SEARCH_WORK_LIMIT`, the worst-case guard for clusters of
+  identical fragments; stopping early can only miss a duplicate.
 - `core/isostat/sweep.rs`: threshold grids, per-point cluster counts, and plateau
   summaries. Every grid point must go through `leader_clusters`; never add a
   second duplicate test here.
@@ -1059,6 +1061,9 @@ by CLI surface:
 - `tests/cli_text_files.rs`: reading files saved by Notepad, through `new`.
 - `tests/cli_doctor.rs`: `dev doctor` backend checks.
 - `tests/cli_isostat.rs`: `isostat` sorting/report behavior.
+- `tests/isostat_scale.rs`: `isostat`'s time bounds on ten thousand conformers
+  and on clusters of identical fragments. Ignored in the debug run; CI runs it
+  on the release build with `--ignored`.
 - `tests/cli_generate_gentor.rs`: `gen torsion` behavior.
 - `tests/cli_generate_genmer.rs`: `gen assemble` behavior.
 - `tests/cli_run.rs`: `dev run` and runner backend presets.

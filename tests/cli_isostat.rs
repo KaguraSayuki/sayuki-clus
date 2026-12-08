@@ -196,7 +196,10 @@ fn cli_isostat_applies_rmsd_threshold() {
     assert!(status.success());
     let frames = read_xyz(output, None).unwrap();
     assert_eq!(frames.len(), 2);
-    assert!(frames[0].metadata.contains_key("RMSDmin"));
+    // Mirror images lie well beyond twice the threshold, where RMSDmin is not
+    // reported; the fingerprint margin still is.
+    assert!(!frames[0].metadata.contains_key("RMSDmin"));
+    assert!(frames[0].metadata.contains_key("DGmin"));
     let _ = fs::remove_dir_all(dir);
 }
 #[test]

@@ -244,7 +244,11 @@ impl Cluster {
 #[derive(Clone, Debug)]
 pub struct ClusterStats {
     pub delta_e_kcal: f64,
-    pub struct_min_angstrom: f64,
+    // The nearest other cluster within the energy threshold, by fingerprint,
+    // RMSD, and rotational constants; `None` when no other cluster lies within
+    // it, or when the measure was not asked for. RMSD is given only below twice
+    // the RMSD threshold. See `nearest_clusters`.
+    pub struct_min_angstrom: Option<f64>,
     pub rmsd_min_angstrom: Option<f64>,
     pub rot_min_relative: Option<f64>,
     pub boltzmann_weight: Option<f64>,
@@ -363,6 +367,10 @@ pub struct IsostatOptions {
     pub pca_exclude_atoms: Option<Vec<usize>>,
     pub dihedral_pca: Option<Vec<DihedralSpec>>,
     pub dihedral_kmeans: Option<usize>,
+    // Whether to report each cluster's nearest neighbour (DGmin, RMSDmin,
+    // DRmin). Only the reports read them; a caller that needs the clusters and
+    // their weights alone, such as the job model's selection, turns it off.
+    pub nearest_clusters: bool,
 }
 
 impl Default for IsostatOptions {
@@ -392,6 +400,7 @@ impl Default for IsostatOptions {
             pca_exclude_atoms: None,
             dihedral_pca: None,
             dihedral_kmeans: None,
+            nearest_clusters: true,
         }
     }
 }
@@ -720,13 +729,16 @@ fn fingerprints_within(
     right: &DistanceFingerprint,
     limit: f64,
 ) -> bool {
-    // Distances first: nearly every pair fails on its first few values, while
-    // comparing element labels costs string comparisons on every call.
+    // Distances first, from the long end: the shortest distances of each element
+    // pair are bond lengths that every conformer shares, while the longest ones
+    // tell conformers apart, so nearly every pair fails on its first few values.
+    // Comparing element labels costs string comparisons on every call.
     left.values.len() == right.values.len()
         && left
             .values
             .iter()
-            .zip(right.values.iter())
+            .rev()
+            .zip(right.values.iter().rev())
             .all(|(a, b)| (a - b).abs() < limit)
         && left.element_pairs == right.element_pairs
 }
@@ -747,8 +759,9 @@ fn rmsd_bound_reaches(
     let atoms = atom_count as f64;
     let largest_limit = bound * (2.0 * atoms).sqrt();
     let sum_limit = bound * bound * left.values.len().max(1) as f64 * (2.0 * atoms) / (atoms - 1.0);
+    // From the long end, as in `fingerprints_within`.
     let mut sum_squares = 0.0;
-    for (a, b) in left.values.iter().zip(right.values.iter()) {
+    for (a, b) in left.values.iter().rev().zip(right.values.iter().rev()) {
         let gap = (a - b).abs();
         sum_squares += gap * gap;
         if gap >= largest_limit || sum_squares >= sum_limit {
@@ -2450,8 +2463,10 @@ pub fn cluster_frames(frames: &[Frame], options: &IsostatOptions) -> Result<Isos
         reference_energy,
         &comparison,
         options.mode,
-        rmsd_threshold.is_some(),
-        rotational_threshold.is_some(),
+        energy_threshold,
+        options
+            .nearest_clusters
+            .then_some((rmsd_threshold, rotational_threshold.is_some())),
     );
 
     let pca = if options.pca {
@@ -2680,17 +2695,22 @@ fn mirror_degeneracies(
             }
             let atom_count = comparison.atom_count(&cluster.representative);
             let energy = cluster.representative.energy_hartree.unwrap();
-            let partner_is_a_cluster = clusters.iter().enumerate().any(|(other_idx, other)| {
-                if other_idx == idx {
-                    return false;
-                }
-                let delta_e = (other.representative.energy_hartree.unwrap() - energy).abs()
-                    * HARTREE_TO_KCAL_MOL;
-                delta_e < energy_threshold
-                    && fingerprint_gap(&cluster.fingerprint, &other.fingerprint)
-                        .rmsd_lower_bound(atom_count)
-                        < tolerance
-                    && comparison.rmsd(&mirrored, &other.representative, tolerance) < tolerance
+            // Clusters are in energy order, so the partners within the energy
+            // threshold are the runs on either side of this one.
+            let within = |other: &&Cluster| {
+                (other.representative.energy_hartree.unwrap() - energy).abs() * HARTREE_TO_KCAL_MOL
+                    < energy_threshold
+            };
+            let below = clusters[..idx].iter().rev().take_while(within);
+            let above = clusters[idx + 1..].iter().take_while(within);
+            // A mirror image has the same fingerprint, so the bound applies.
+            let partner_is_a_cluster = below.chain(above).any(|other| {
+                !rmsd_bound_reaches(
+                    &cluster.fingerprint,
+                    &other.fingerprint,
+                    atom_count,
+                    tolerance,
+                ) && comparison.rmsd(&mirrored, &other.representative, tolerance) < tolerance
             });
             if partner_is_a_cluster {
                 1
@@ -2743,6 +2763,9 @@ fn population_keep_mask(
         .collect()
 }
 
+// `neighbours` says whether to look for each cluster's nearest neighbour at all,
+// with the RMSD threshold and whether rotational constants apply; the job
+// model's selection reads only the weights and skips it.
 #[allow(clippy::too_many_arguments)]
 fn cluster_statistics(
     clusters: &[Cluster],
@@ -2751,59 +2774,83 @@ fn cluster_statistics(
     reference_energy: f64,
     comparison: &GeometryComparison,
     mode: IsostatMode,
-    include_rmsd: bool,
-    include_rot: bool,
+    energy_threshold: f64,
+    neighbours: Option<(Option<f64>, bool)>,
 ) -> Vec<ClusterStats> {
-    pairwise_minima(clusters, comparison, mode, include_rmsd, include_rot)
+    let nearest = match neighbours {
+        Some((rmsd_threshold, include_rot)) => nearest_clusters(
+            clusters,
+            comparison,
+            mode,
+            energy_threshold,
+            rmsd_threshold,
+            include_rot,
+        ),
+        None => vec![Nearest::default(); clusters.len()],
+    };
+    nearest
         .into_iter()
         .enumerate()
-        .map(
-            |(idx, (struct_min_angstrom, rmsd_min_angstrom, rot_min_relative))| {
-                let energy = clusters[idx].representative.energy_hartree.unwrap();
-                ClusterStats {
-                    delta_e_kcal: (energy - reference_energy) * HARTREE_TO_KCAL_MOL,
-                    struct_min_angstrom,
-                    rmsd_min_angstrom,
-                    rot_min_relative,
-                    boltzmann_weight: Some(weights[idx]),
-                    mirror_degeneracy: degeneracies[idx],
-                }
-            },
-        )
+        .map(|(idx, nearest)| {
+            let energy = clusters[idx].representative.energy_hartree.unwrap();
+            ClusterStats {
+                delta_e_kcal: (energy - reference_energy) * HARTREE_TO_KCAL_MOL,
+                struct_min_angstrom: nearest.geometry,
+                rmsd_min_angstrom: nearest.rmsd,
+                rot_min_relative: nearest.rotational,
+                boltzmann_weight: Some(weights[idx]),
+                mirror_degeneracy: degeneracies[idx],
+            }
+        })
         .collect()
 }
 
-// Distance from each cluster to its nearest neighbour, for the report. These
-// numbers do not influence any decision.
+// Distance from each cluster to the nearest other cluster within the energy
+// threshold, for the report. Those are the clusters the duplicate test compared
+// it with, so each number is the margin by which the two stayed apart. A cluster
+// with no other cluster that close gets none: no geometry threshold could have
+// merged it. These numbers do not influence any decision.
 //
-// Pairs are visited by rising RMSD lower bound, and a pair is skipped once its
-// bound cannot improve either cluster. Starting from the closest pairs gives
-// tight minima early, so most rotation searches never run. A plain scan over
-// all pairs would dominate the run time on large ensembles.
-fn pairwise_minima(
+// Only pairs inside the threshold are visited. Clusters are in energy order, so
+// a cluster's partners are the run that follows it, and the work grows with the
+// ensemble times the clusters per energy threshold instead of with the square of
+// the ensemble: a nearest neighbour over all pairs took minutes on ten thousand
+// clusters, most of it in pairs that were never candidates for a merge. The
+// fingerprint scan of a pair stops as soon as it cannot improve either cluster.
+//
+// RMSD is reported only below twice the RMSD threshold, the range where CREGEN's
+// rule still looks at rotational constants and where a margin says something
+// about the threshold. An exact nearest RMSD needs a rotation search for nearly
+// every pair, because the fingerprint bound is far below the RMSD of two
+// different conformers; with the cap, the bound rules out almost every pair, and
+// the rest are searched by rising bound, skipping those the searches before them
+// made hopeless.
+fn nearest_clusters(
     clusters: &[Cluster],
     comparison: &GeometryComparison,
     mode: IsostatMode,
-    include_rmsd: bool,
+    energy_threshold: f64,
+    rmsd_threshold: Option<f64>,
     include_rot: bool,
-) -> Vec<(f64, Option<f64>, Option<f64>)> {
+) -> Vec<Nearest> {
     let count = clusters.len();
-    if count <= 1 {
-        return vec![(0.0, include_rmsd.then_some(0.0), include_rot.then_some(0.0)); count];
-    }
+    let partners = |first: usize| {
+        let energy = clusters[first].representative.energy_hartree.unwrap();
+        ((first + 1)..count).take_while(move |&second| {
+            (clusters[second].representative.energy_hartree.unwrap() - energy) * HARTREE_TO_KCAL_MOL
+                < energy_threshold
+        })
+    };
 
     let mut best_gap = vec![f64::INFINITY; count];
-    let mut best_rmsd = vec![f64::INFINITY; count];
     let mut best_rot = vec![f64::INFINITY; count];
-    let mut bounds = Vec::new();
     for first in 0..count {
-        let atom_count = comparison.atom_count(&clusters[first].representative);
-        for second in (first + 1)..count {
-            let gap = fingerprint_gap(&clusters[first].fingerprint, &clusters[second].fingerprint);
-            best_gap[first] = best_gap[first].min(gap.largest);
-            best_gap[second] = best_gap[second].min(gap.largest);
-            if include_rmsd {
-                bounds.push((gap.rmsd_lower_bound(atom_count), first, second));
+        for second in partners(first) {
+            let limit = best_gap[first].max(best_gap[second]);
+            let (left, right) = (&clusters[first].fingerprint, &clusters[second].fingerprint);
+            if let Some(largest) = largest_gap_below(left, right, limit) {
+                best_gap[first] = best_gap[first].min(largest);
+                best_gap[second] = best_gap[second].min(largest);
             }
             if include_rot {
                 let delta = rotational_constants_diff_values(
@@ -2816,38 +2863,108 @@ fn pairwise_minima(
         }
     }
 
-    bounds.sort_by(|left, right| left.0.total_cmp(&right.0));
-    for (bound, first, second) in bounds {
-        if bound >= best_rmsd[first] && bound >= best_rmsd[second] {
-            continue;
+    let rmsd_cap = rmsd_threshold.map(|threshold| 2.0 * threshold);
+    let mut best_rmsd = vec![f64::INFINITY; count];
+    if let Some(cap) = rmsd_cap {
+        let mut bounds = Vec::new();
+        for first in 0..count {
+            let atom_count = comparison.atom_count(&clusters[first].representative);
+            for second in partners(first) {
+                if let Some(bound) = rmsd_bound_below(
+                    &clusters[first].fingerprint,
+                    &clusters[second].fingerprint,
+                    atom_count,
+                    cap,
+                ) {
+                    bounds.push((bound, first, second));
+                }
+            }
         }
-        let rmsd = comparison.duplicate_rmsd(
-            mode,
-            &clusters[first].representative,
-            &clusters[second].representative,
-            0.0,
-        );
-        best_rmsd[first] = best_rmsd[first].min(rmsd);
-        best_rmsd[second] = best_rmsd[second].min(rmsd);
+        bounds.sort_by(|left, right| left.0.total_cmp(&right.0));
+        for (bound, first, second) in bounds {
+            if bound >= best_rmsd[first] && bound >= best_rmsd[second] {
+                continue;
+            }
+            let rmsd = comparison.duplicate_rmsd(
+                mode,
+                &clusters[first].representative,
+                &clusters[second].representative,
+                0.0,
+            );
+            best_rmsd[first] = best_rmsd[first].min(rmsd);
+            best_rmsd[second] = best_rmsd[second].min(rmsd);
+        }
     }
 
+    let finite = |value: f64| value.is_finite().then_some(value);
     (0..count)
-        .map(|idx| {
-            (
-                if best_gap[idx].is_infinite() {
-                    0.0
-                } else {
-                    best_gap[idx]
-                },
-                include_rmsd
-                    .then_some(best_rmsd[idx])
-                    .filter(|value| value.is_finite()),
-                include_rot
-                    .then_some(best_rot[idx])
-                    .filter(|value| value.is_finite()),
-            )
+        .map(|idx| Nearest {
+            geometry: finite(best_gap[idx]),
+            rmsd: rmsd_cap.and_then(|cap| (best_rmsd[idx] < cap).then_some(best_rmsd[idx])),
+            rotational: include_rot.then(|| finite(best_rot[idx])).flatten(),
         })
         .collect()
+}
+
+// `fingerprint_gap(left, right).rmsd_lower_bound(atoms)` when it is below `cap`,
+// else `None`, with the early exits of `rmsd_bound_reaches`. Only prunes the
+// report's searches, so the order of the scan does not matter to anything else.
+fn rmsd_bound_below(
+    left: &DistanceFingerprint,
+    right: &DistanceFingerprint,
+    atom_count: usize,
+    cap: f64,
+) -> Option<f64> {
+    if left.element_pairs != right.element_pairs {
+        return None;
+    }
+    if atom_count < 2 {
+        return Some(0.0);
+    }
+    let atoms = atom_count as f64;
+    let largest_limit = cap * (2.0 * atoms).sqrt();
+    let sum_limit = cap * cap * left.values.len().max(1) as f64 * (2.0 * atoms) / (atoms - 1.0);
+    let mut largest = 0.0f64;
+    let mut sum_squares = 0.0;
+    for (a, b) in left.values.iter().rev().zip(right.values.iter().rev()) {
+        let gap = (a - b).abs();
+        largest = largest.max(gap);
+        sum_squares += gap * gap;
+        if gap >= largest_limit || sum_squares >= sum_limit {
+            return None;
+        }
+    }
+    let rms = (sum_squares / left.values.len().max(1) as f64).sqrt();
+    Some(FingerprintGap { largest, rms }.rmsd_lower_bound(atom_count))
+}
+
+// The nearest cluster within the energy threshold by each measure.
+#[derive(Clone, Copy, Default)]
+struct Nearest {
+    geometry: Option<f64>,
+    rmsd: Option<f64>,
+    rotational: Option<f64>,
+}
+
+// `fingerprint_gap(left, right).largest` when it is below `limit`, else `None`.
+// The scan runs from the long distances, where conformers differ most, so a pair
+// that cannot come under the limit usually stops within a few values.
+fn largest_gap_below(
+    left: &DistanceFingerprint,
+    right: &DistanceFingerprint,
+    limit: f64,
+) -> Option<f64> {
+    if left.values.len() != right.values.len() {
+        return None;
+    }
+    let mut largest = 0.0f64;
+    for (a, b) in left.values.iter().rev().zip(right.values.iter().rev()) {
+        largest = largest.max((a - b).abs());
+        if largest >= limit {
+            return None;
+        }
+    }
+    (left.element_pairs == right.element_pairs).then_some(largest)
 }
 
 // `Energy` has always meant an electronic energy in this comment, and later
@@ -2872,8 +2989,10 @@ pub fn cluster_comment(index: usize, cluster: &Cluster, stats: &ClusterStats) ->
         format!("cluster = {}", index),
         format!("count = {}", cluster.count()),
         format!("source_frame = {}", cluster.representative.source_index),
-        format!("DGmin = {:.6} Angstrom", stats.struct_min_angstrom),
     ];
+    if let Some(gap) = stats.struct_min_angstrom {
+        pieces.push(format!("DGmin = {:.6} Angstrom", gap));
+    }
     if let Some(rmsd) = stats.rmsd_min_angstrom {
         pieces.push(format!("RMSDmin = {:.6} Angstrom", rmsd));
     }
@@ -3106,14 +3225,18 @@ pub fn summary_table(result: &IsostatResult) -> String {
             .boltzmann_weight
             .map(|value| format!("{:.6}", value))
             .unwrap_or_default();
+        let gap = stats
+            .struct_min_angstrom
+            .map(|value| format!("{:.6}", value))
+            .unwrap_or_default();
         let mut row = format!(
-            "{:>4} {:>7} {:>18.10} {:>14.6} {:>7} {:>10.6}",
+            "{:>4} {:>7} {:>18.10} {:>14.6} {:>7} {:>10}",
             idx + 1,
             cluster.representative.source_index,
             cluster.representative.energy_hartree.unwrap(),
             stats.delta_e_kcal,
             cluster.count(),
-            stats.struct_min_angstrom
+            gap
         );
         if include_rmsd {
             let rmsd = stats
@@ -3431,8 +3554,8 @@ pub fn report_text(
         lines.push(format!("  member_frames: {}", member_frames));
         lines.push(format!("  member_energies_hartree: {}", member_energies));
         lines.push(format!(
-            "  dgmin_angstrom: {:.6}",
-            stats.struct_min_angstrom
+            "  dgmin_angstrom: {}",
+            optional_f64(stats.struct_min_angstrom)
         ));
         lines.push(format!(
             "  rmsdmin_angstrom: {}",
@@ -3751,7 +3874,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(with_rmsd.clusters.len(), 2);
-        assert!(with_rmsd.stats[0].rmsd_min_angstrom.unwrap() > 0.1);
+        // Beyond twice the threshold, so no margin is reported.
+        assert_eq!(with_rmsd.stats[0].rmsd_min_angstrom, None);
+        assert!(
+            aligned_rmsd(
+                &with_rmsd.clusters[0].representative,
+                &with_rmsd.clusters[1].representative
+            ) > 0.2
+        );
     }
 
     #[test]
@@ -3855,6 +3985,76 @@ mod tests {
                 [1.75, 0.92 * cos, 0.92 * sin],
             ],
         )
+    }
+
+    // The nearest-cluster numbers look only at clusters within the energy
+    // threshold, the ones the duplicate test compared, and give RMSD only below
+    // twice the RMSD threshold.
+    #[test]
+    fn nearest_cluster_numbers_stay_within_the_energy_threshold() {
+        let kcal = 1.0 / HARTREE_TO_KCAL_MOL;
+        let frames = vec![
+            peroxide(1, -1.0, 90.0),
+            peroxide(2, -1.0 + 0.1 * kcal, 120.0),
+            peroxide(3, -1.0 + 5.0 * kcal, 180.0),
+        ];
+        let run = |rmsd: f64| {
+            cluster_frames(
+                &frames,
+                &IsostatOptions {
+                    rmsd_threshold_angstrom: Some(rmsd),
+                    rotational_threshold: Some(0.01),
+                    ..IsostatOptions::default()
+                },
+            )
+            .unwrap()
+        };
+        let gap = fingerprint_diff(
+            &distance_fingerprint(&frames[0]),
+            &distance_fingerprint(&frames[1]),
+        );
+        let rmsd = aligned_rmsd(&frames[0], &frames[1]);
+        assert!(
+            gap > 0.1 && rmsd > 0.02 && rmsd < 1.0,
+            "gap {gap}, rmsd {rmsd}"
+        );
+
+        let wide = run(1.0);
+        assert_eq!(wide.clusters.len(), 3);
+        for stats in &wide.stats[..2] {
+            assert_eq!(stats.struct_min_angstrom, Some(gap));
+            assert_eq!(stats.rmsd_min_angstrom, Some(rmsd));
+            assert!(stats.rot_min_relative.is_some());
+        }
+        let far = &wide.stats[2];
+        assert_eq!(far.struct_min_angstrom, None);
+        assert_eq!(far.rmsd_min_angstrom, None);
+        assert_eq!(far.rot_min_relative, None);
+
+        let tight = run(0.01);
+        assert_eq!(tight.clusters.len(), 3);
+        assert_eq!(tight.stats[0].struct_min_angstrom, Some(gap));
+        assert_eq!(tight.stats[0].rmsd_min_angstrom, None);
+
+        let comment = cluster_comment(1, &wide.clusters[2], far);
+        assert!(!comment.contains("DGmin") && !comment.contains("RMSDmin"));
+    }
+
+    // The job model reads only the clusters and their weights.
+    #[test]
+    fn nearest_cluster_numbers_can_be_skipped() {
+        let result = cluster_frames(
+            &sample_frames(),
+            &IsostatOptions {
+                nearest_clusters: false,
+                ..IsostatOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(result
+            .stats
+            .iter()
+            .all(|stats| stats.struct_min_angstrom.is_none()));
     }
 
     #[test]
@@ -4303,7 +4503,8 @@ mod tests {
         assert_eq!(with_subset.clusters.len(), 1);
         assert_eq!(with_subset.clusters[0].count(), 2);
         assert_eq!(with_subset.subrmsd_atoms, Some(vec![1, 2]));
-        assert_eq!(with_subset.stats[0].rmsd_min_angstrom, Some(0.0));
+        // One cluster has no neighbour to measure.
+        assert_eq!(with_subset.stats[0].rmsd_min_angstrom, None);
     }
 
     #[test]

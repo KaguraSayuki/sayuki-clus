@@ -38,6 +38,19 @@ const ANCHOR_DISTANCE_TOLERANCE: f64 = 1.5;
 // large identical-fragment clusters from growing cubically in class size.
 const MAX_ANCHOR_CANDIDATES: usize = 64;
 const MAX_ASSIGNMENT_ROUNDS: usize = 8;
+// Work one search may do, in the units of `AtomClasses::round_cost`, roughly the
+// arithmetic of one rotation-assignment round. This is the worst-case guard: the
+// optimal assignment costs the cube of a class's size, so a cluster of identical
+// fragments, such as (H2O)33 with 66 equivalent hydrogens, would otherwise spend
+// a quarter of a second on every pair; with the limit it spends about 20 ms. The
+// refinement from the ordered fit always runs to the end, and the anchors stop
+// when the work is spent, with the best fit found so far, which is still an
+// upper bound: a duplicate can be missed, never invented. Organic molecules have
+// small classes and never reach the limit: an alkane of 98 atoms needs under a
+// tenth of it for all 64 anchors. In a test of fifty (H2O)33 clusters, each
+// written four times relabelled and rotated, half the limit still merged every
+// copy and a quarter of it missed some.
+const SEARCH_WORK_LIMIT: usize = 8_000_000;
 // Square Angstrom. Below this an anchor triangle is too close to a line to fix
 // a rotation.
 const MIN_ANCHOR_TRIANGLE_AREA: f64 = 0.25;
@@ -50,6 +63,7 @@ type Rotation = [[f64; 3]; 3];
 pub(super) struct AtomClasses {
     class_of: Vec<usize>,
     members: Vec<Vec<usize>>,
+    round_cost: usize,
 }
 
 impl AtomClasses {
@@ -120,9 +134,20 @@ impl AtomClasses {
         for (atom, &class) in ranks.iter().enumerate() {
             members[class].push(atom);
         }
+        // One round rotates and superposes every atom and solves each class's
+        // assignment: directly for one or two atoms, by the cubic solver above.
+        let round_cost = ranks.len()
+            + members
+                .iter()
+                .map(|class| match class.len() {
+                    0..=2 => class.len(),
+                    size => size * size * size,
+                })
+                .sum::<usize>();
         Self {
             class_of: ranks,
             members,
+            round_cost,
         }
     }
 
@@ -266,19 +291,25 @@ fn search_rotations(
         return best;
     }
 
+    // At least the eight rounds of the refinement from the ordered fit.
+    let mut work = SEARCH_WORK_LIMIT.max(MAX_ASSIGNMENT_ROUNDS * classes.round_cost);
     best = best.better_of(refine_assignment(
         left,
         right,
         classes,
         ordered_rotation,
         stop_below,
+        &mut work,
     ));
     if best.rmsd < stop_below {
         return best;
     }
     for rotation in anchor_rotations(left, right, classes) {
+        if work < classes.round_cost {
+            break;
+        }
         best = best.better_of(refine_assignment(
-            left, right, classes, rotation, stop_below,
+            left, right, classes, rotation, stop_below, &mut work,
         ));
         if best.rmsd < stop_below {
             break;
@@ -295,6 +326,7 @@ fn refine_assignment(
     classes: &AtomClasses,
     mut rotation: Rotation,
     stop_below: f64,
+    work: &mut usize,
 ) -> Fit {
     let mut best = Fit {
         rmsd: f64::INFINITY,
@@ -302,6 +334,10 @@ fn refine_assignment(
     };
     let mut previous: Option<Vec<usize>> = None;
     for _ in 0..MAX_ASSIGNMENT_ROUNDS {
+        let Some(left_over) = work.checked_sub(classes.round_cost) else {
+            break;
+        };
+        *work = left_over;
         let rotated = rotate_all(&rotation, right);
         let mapping = assign_within_classes(left, &rotated, classes);
         if previous.as_ref() == Some(&mapping) {
@@ -371,11 +407,13 @@ fn solve_assignment(cost: &[f64], size: usize) -> Vec<usize> {
     let mut matched_row = vec![0usize; size + 1];
     let mut previous_column = vec![0usize; size + 1];
 
+    let mut slack = vec![f64::INFINITY; size + 1];
+    let mut visited = vec![false; size + 1];
     for row in 1..=size {
         matched_row[0] = row;
         let mut column = 0usize;
-        let mut slack = vec![f64::INFINITY; size + 1];
-        let mut visited = vec![false; size + 1];
+        slack.fill(f64::INFINITY);
+        visited.fill(false);
 
         loop {
             visited[column] = true;
@@ -872,5 +910,59 @@ mod tests {
         let full = permutation_rmsd(&points, &moved, &classes, 0.0);
         assert!(full > 0.1);
         assert_eq!(permutation_rmsd(&points, &moved, &classes, 0.05), full);
+    }
+
+    // The worst case the work limit is for: 33 identical waters, so 66
+    // equivalent hydrogens and 33 equivalent oxygens. A copy with its molecules
+    // listed in another order, some hydrogens swapped, and the whole rotated is
+    // the same structure, and the search must still find it within the limit.
+    #[test]
+    fn a_large_cluster_of_identical_fragments_is_matched_within_the_work_limit() {
+        let mut names = Vec::new();
+        let mut bonds = Vec::new();
+        let mut points = Vec::new();
+        for molecule in 0..33usize {
+            let centre = [
+                3.0 * (molecule % 3) as f64,
+                3.0 * (molecule / 3 % 3) as f64,
+                3.0 * (molecule / 9) as f64,
+            ];
+            // A fixed, different orientation for each molecule.
+            let turn = 37.0 * molecule as f64;
+            let local = rotate_x(
+                &rotate_z(
+                    &[[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]],
+                    turn,
+                ),
+                0.6 * turn,
+            );
+            let oxygen = points.len();
+            for (atom, point) in local.iter().enumerate() {
+                names.push(if atom == 0 { "O" } else { "H" }.to_string());
+                points.push([
+                    point[0] + centre[0],
+                    point[1] + centre[1],
+                    point[2] + centre[2],
+                ]);
+            }
+            bonds.push((oxygen, oxygen + 1));
+            bonds.push((oxygen, oxygen + 2));
+        }
+        let classes = AtomClasses::from_bond_graph(&names, &bonds);
+        assert_eq!(classes.members.len(), 2);
+        assert!(classes.round_cost > SEARCH_WORK_LIMIT / 32);
+
+        let mut relabelled = Vec::new();
+        for molecule in (0..33).rev() {
+            let atoms = &points[3 * molecule..3 * molecule + 3];
+            relabelled.push(atoms[0]);
+            if molecule % 2 == 0 {
+                relabelled.extend([atoms[2], atoms[1]]);
+            } else {
+                relabelled.extend([atoms[1], atoms[2]]);
+            }
+        }
+        let relabelled = rotate_x(&rotate_z(&relabelled, 23.0), 61.0);
+        assert!(permutation_rmsd(&points, &relabelled, &classes, 1e-3) < 1e-3);
     }
 }
