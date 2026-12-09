@@ -5,14 +5,15 @@
 # model reads from ORCA (core/evidence.rs, core/diagnose.rs, core/thermo.rs): a
 # normal and an error termination, an optimization that converges and one that
 # runs out of cycles, an SCF that does not converge, a frequency table with its
-# symmetry number, <S**2> of an open shell, a stability analysis, an unknown and a
-# partial keyword, a parallel run, ORCA 7's MOIST solvation alone and beside SMD,
-# and g-xTB and xTB through ORCA's xtb interface (otool_xtb, which g-xTB needs
-# built with g-xTB). With --goat it adds GOAT with SURFF, a candidate
-# sampling step for 1.1.
+# symmetry number, <S**2> of an open shell, a stability analysis of a stable and
+# of an unstable wavefunction, an unknown and a partial keyword, a parallel run,
+# ORCA 7's MOIST solvation alone and beside SMD, and g-xTB and xTB through ORCA's
+# xtb interface. g-xTB needs the g-xTB binary as otool_xtb or named by XTBEXE;
+# with a regular xtb, ORCA 7.0.0 runs GFN2-xTB instead, which reads as failed.
+# With --goat it adds GOAT with SURFF, a candidate sampling step for 1.1.
 #
-# Every calculation is HF-3c or a tight-binding method on water, ethanol, or the
-# allyl radical, so the whole run takes minutes on one node. What is checked,
+# Every calculation is HF-3c or a tight-binding method on water, ethanol, H2, or
+# the allyl radical, so the whole run takes minutes on one node. What is checked,
 # markers, tables, and error lines, does not depend on the method (AGENTS.md).
 #
 # Usage, on a node where ORCA runs, after loading it as site.toml's
@@ -89,6 +90,10 @@ H      1.193800   -1.028600   -0.881300
 H      0.038300    1.205900    0.883100
 H      0.038300    1.205900   -0.883100'
 
+# Stretched H2, the stability page's example of an unstable restricted solution.
+h2='H      0.000000    0.000000    0.000000
+H      0.000000    0.000000    1.400000'
+
 allyl='C      0.000000    0.410000    0.000000
 C      1.230000   -0.210000    0.000000
 C     -1.230000   -0.210000    0.000000
@@ -125,8 +130,10 @@ run() {
   state=-
   match=-
   if [ "$evidence" = 1 ]; then
+    # The input is the structure the calculation was given, which a single
+    # point keeps and an optimization's bond check starts from.
     "$sayukiclus" dev evidence "$name/$name.out" --program orca --task "$2" \
-      --multiplicity "$3" >"$name/evidence.txt" 2>&1
+      --multiplicity "$3" --input "$name/$name.inp" >"$name/evidence.txt" 2>&1
     read_verdict="$(sed -n 's/^verdict: \([a-z]*\).*/\1/p' "$name/evidence.txt")"
     state="$(sed -n 's/^state: \([a-z]*\).*/\1/p' "$name/evidence.txt")"
     if [ "$read_verdict" = "$4" ]; then match=yes; else match=NO; fi
@@ -157,6 +164,23 @@ run uhf sp 2 converged
 make_input stability "UHF HF-3c" "%scf STABPerform true end" 0 2 "$allyl"
 run stability sp 2 converged
 
+# A restricted guess for stretched H2 converges to an unstable solution. Without
+# the restart ORCA reports the instability last; with it (the default) ORCA
+# converges the broken-symmetry solution and analyses that too. Both are held:
+# the first by the stability check, the second by <S**2>.
+make_input unstable "UHF HF-3c" '%scf
+  guess hcore
+  STABPerform true
+  STABRestartUHFifUnstable false
+end' 0 1 "$h2"
+run unstable sp 1 converged
+
+make_input unstable-restart "UHF HF-3c" '%scf
+  guess hcore
+  STABPerform true
+end' 0 1 "$h2"
+run unstable-restart sp 1 converged
+
 make_input unknown-keyword "HF-3c NOSUCHKEYWORD" "" 0 1 "$water"
 run unknown-keyword sp 1 failed
 
@@ -177,8 +201,11 @@ make_input moist-smd "HF-3c IEFPCM(water)" '%cpcm
 end' 0 1 "$water"
 run moist-smd sp 1 failed
 
+# ORCA's regular xtb ignores --gxtb and runs GFN2-xTB, which the job model fails.
+gxtb_expected=failed
+[ -n "${XTBEXE:-}" ] && gxtb_expected=converged
 make_input gxtb "g-xTB" "" 0 1 "$water"
-run gxtb sp 1 converged
+run gxtb sp 1 "$gxtb_expected"
 
 make_input xtb2 "XTB2 Opt" "" 0 1 "$ethanol"
 run xtb2 opt 1 converged
