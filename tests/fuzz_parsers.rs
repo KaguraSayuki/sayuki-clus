@@ -190,6 +190,8 @@ NORMAL MODES
 Expectation value of <S**2>     :     0.752000
 Ideal value S*(S+1) for S=0.5   :     0.750000
 Stability Analysis indicates a stable HF/KS wave function.
+Lowest Eigenvalue of the stability matrix:  -0.168739640061
+                  * The wavefunction in try  1/ 5 is unstable.     *
 The lowest eigenvalue of the stability matrix of 2.234e-01 indicates that the wavefunction is stable
 Point Group:  C2v, Symmetry Number:   2
 |  sn= 2 | S(rot)= 0.005 Eh|
@@ -367,6 +369,8 @@ const TOKENS: &[&str] = &[
     "Stability Analysis indicates an UNSTABLE HF/KS wave function",
     "The lowest eigenvalue of the stability matrix of -1.0e-02",
     "indicates that the wavefunction is stable",
+    "Lowest Eigenvalue of the stability matrix:  -0.168739640061",
+    "* The wavefunction in try  1/ 5 is unstable.     *",
     "[file orca_tools/Tool-Moist/moist_input.cpp, line 561]: Error (ORCA/MOIST): SMD is not available with moist",
     "[file orca_tools/qcmsg.cpp, line 394]:",
     "-1- prog_main_parseArguments: Unknown option '--gxtb' provided",
