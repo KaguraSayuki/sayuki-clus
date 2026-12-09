@@ -1,0 +1,28 @@
+ Charge =  0 Multiplicity = 1
+ SCF Done:  E(RHF) =  -303.860102045     A.U. after    1 cycles
+ Harmonic frequencies (cm**-1), IR intensities (KM/Mole), Raman scattering
+ Frequencies --    265.1916               311.7213               426.7318
+ Frequencies --    482.7070               588.1283               590.4824
+ Frequencies --    709.7953               807.1060               888.8202
+ Frequencies --    893.7770               977.7015              1072.0924
+ Frequencies --   1104.3731              1131.9231              1155.9705
+ Frequencies --   1178.7601              1185.2027              1226.8353
+ Frequencies --   1296.0951              1319.1125              1364.5065
+ Frequencies --   1398.4485              1520.0882              1638.2258
+ Frequencies --   1677.3231              1761.5952              1783.9433
+ Frequencies --   3346.1620              3359.0618              3368.5474
+ Frequencies --   3386.3325              3403.9087              3916.8745
+ Atom     1 has atomic number  6 and mass  12.00000
+ Atom     2 has atomic number  6 and mass  12.00000
+ Atom     3 has atomic number  6 and mass  12.00000
+ Atom     4 has atomic number  6 and mass  12.00000
+ Atom     5 has atomic number  6 and mass  12.00000
+ Atom     6 has atomic number  6 and mass  12.00000
+ Atom     7 has atomic number  8 and mass  15.99491
+ Atom     8 has atomic number  1 and mass   1.00783
+ Atom     9 has atomic number  1 and mass   1.00783
+ Atom    10 has atomic number  1 and mass   1.00783
+ Atom    11 has atomic number  1 and mass   1.00783
+ Atom    12 has atomic number  1 and mass   1.00783
+ Atom    13 has atomic number  1 and mass   1.00783
+ Rotational symmetry number  1.

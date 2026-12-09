@@ -1,0 +1,6 @@
+Zero point energy (ZPE):    471.495 kJ/mol    112.690 kcal/mol   0.179583 a.u.
+Thermal correction to U:    493.970 kJ/mol    118.062 kcal/mol   0.188143 a.u.
+Thermal correction to H:    496.449 kJ/mol    118.654 kcal/mol   0.189087 a.u.
+Thermal correction to G:    383.297 kJ/mol     91.610 kcal/mol   0.145990 a.u.
+Sum of electronic energy and thermal correction to G:        -459.9501038 a.u.
+Total S:      379.512 J/mol/K      90.706 cal/mol/K    -TS:   -27.044 kcal/mol

@@ -1,0 +1,42 @@
+ Charge =  0 Multiplicity = 1
+ SCF Done:  E(RHF) =  -460.095537373     A.U. after    1 cycles
+ Harmonic frequencies (cm**-1), IR intensities (KM/Mole), Raman scattering
+ Frequencies --     33.5826               122.5756               155.3596
+ Frequencies --    246.8862               274.7785               298.5853
+ Frequencies --    405.2377               438.5668               476.9421
+ Frequencies --    493.6581               544.9357               632.3805
+ Frequencies --    730.2633               760.5790               795.1273
+ Frequencies --    850.8868               909.7142               934.9384
+ Frequencies --    982.3045              1007.4868              1041.8523
+ Frequencies --   1071.4969              1127.0240              1139.3465
+ Frequencies --   1155.6649              1193.2741              1220.1619
+ Frequencies --   1257.3372              1299.1909              1307.3867
+ Frequencies --   1318.1715              1399.6833              1412.6310
+ Frequencies --   1446.3394              1482.7660              1507.1879
+ Frequencies --   1550.7659              1578.9942              1650.0587
+ Frequencies --   1677.9316              1696.2147              1755.9566
+ Frequencies --   1797.6842              1842.8301              3141.1288
+ Frequencies --   3200.3348              3237.6101              3263.5393
+ Frequencies --   3357.7738              3393.9933              3400.3453
+ Frequencies --   3423.5258              3665.3326              3763.3577
+ Atom     1 has atomic number  6 and mass  12.00000
+ Atom     2 has atomic number  6 and mass  12.00000
+ Atom     3 has atomic number  6 and mass  12.00000
+ Atom     4 has atomic number  6 and mass  12.00000
+ Atom     5 has atomic number  6 and mass  12.00000
+ Atom     6 has atomic number  6 and mass  12.00000
+ Atom     7 has atomic number  6 and mass  12.00000
+ Atom     8 has atomic number  6 and mass  12.00000
+ Atom     9 has atomic number  7 and mass  14.00307
+ Atom    10 has atomic number  1 and mass   1.00783
+ Atom    11 has atomic number  1 and mass   1.00783
+ Atom    12 has atomic number  1 and mass   1.00783
+ Atom    13 has atomic number  1 and mass   1.00783
+ Atom    14 has atomic number  1 and mass   1.00783
+ Atom    15 has atomic number  1 and mass   1.00783
+ Atom    16 has atomic number  1 and mass   1.00783
+ Atom    17 has atomic number  1 and mass   1.00783
+ Atom    18 has atomic number  1 and mass   1.00783
+ Atom    19 has atomic number  1 and mass   1.00783
+ Atom    20 has atomic number  9 and mass  18.99840
+ Rotational symmetry number  1.
