@@ -1,6 +1,6 @@
 # SayukiClus 1.0 Job Reference
 
-This page lists the commands, `job.toml`, and `site.toml` of 1.0.0-rc.1. Start with the [quick start](quickstart.en.md); the [manual](manual.en.md) shows the fields in use, task by task.
+This page lists the commands, `job.toml`, and `site.toml` of 1.0.0. Start with the [quick start](quickstart.en.md); the [manual](manual.en.md) shows the fields in use, task by task.
 
 What 1.x promises to keep is listed under [The 1.x contract](#the-1x-contract) at the end of this page.
 

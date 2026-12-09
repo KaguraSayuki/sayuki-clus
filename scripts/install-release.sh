@@ -16,7 +16,7 @@ Install a SayukiClus release binary on Linux or macOS without Rust.
 Windows users download the .zip from the release page instead.
 
 Arguments:
-  VERSION                  Release tag, such as v1.0.0-rc.1. Defaults to latest,
+  VERSION                  Release tag, such as v1.0.0. Defaults to latest,
                            the newest published release, prereleases included.
 
 Options:
@@ -29,7 +29,7 @@ Options:
 
 Downloads use GitHub CLI when it is installed, otherwise curl. Set GH_TOKEN
 only to install from a private fork:
-  GH_TOKEN=... scripts/install-release.sh v1.0.0-rc.1 --repo OWNER/REPO
+  GH_TOKEN=... scripts/install-release.sh v1.0.0 --repo OWNER/REPO
 EOF
 }
 
@@ -135,9 +135,10 @@ curl_get() {
 }
 
 # GitHub's own "latest" release never points at a prerelease, and every
-# SayukiClus release so far is one: /releases/latest/download answers 404 and
-# `gh release download` without a tag finds nothing. So "latest" here means the
-# newest published release of either kind. It is resolved once, before any
+# SayukiClus release before 1.0.0 is one: /releases/latest/download answered 404
+# and `gh release download` without a tag found nothing. So "latest" here means
+# the newest published release of either kind; a group that wants only stable
+# releases pins a tag such as v1.0.0. It is resolved once, before any
 # download, so the archive and its SHA256SUMS come from the same release even if
 # another is published meanwhile. The list is newest first. Drafts are skipped:
 # a token with push access would see them, and they have nothing to download.
