@@ -320,8 +320,7 @@ pub fn gpu_problem(text: &str) -> Option<String> {
 /// What a person using `UseGPU true` needs to know: ORCA 7.0.0 computes only the
 /// RI-JK part of the SCF on the GPU, so a method without `RIJK` or `RI-JK` gains
 /// nothing from it; it needs ORCA's separate CUDA build; and SayukiClus asks the
-/// scheduler for no GPU, so a calculation gets one only from a queue that hands
-/// one to every job.
+/// scheduler for no GPU, so the job can instead use the local executor inside a GPU allocation.
 pub fn gpu_note(text: &str) -> Option<String> {
     if !setting_true(text, "usegpu") {
         return None;
@@ -335,7 +334,7 @@ pub fn gpu_note(text: &str) -> Option<String> {
             "ORCA 7.0.0 computes only RI-JK on the GPU, and this method names no RIJK or RI-JK; ",
         );
     }
-    note.push_str("it needs ORCA's CUDA build, and SayukiClus asks the scheduler for no GPU, so the calculation gets one only from a queue that gives every job one");
+    note.push_str("it needs ORCA's CUDA build, and SayukiClus asks the scheduler for no GPU, so reserve a GPU in the outer allocation and run `go` there with [scheduler] kind = \"local\"");
     Some(note)
 }
 
@@ -515,7 +514,10 @@ mod tests {
     fn the_gpu_note_names_a_missing_rijk() {
         let note = gpu_note("! PBE0 def2-SVP\n%method UseGPU true end\n").unwrap();
         assert!(note.contains("names no RIJK or RI-JK"), "{note}");
-        assert!(note.ends_with("gives every job one"), "{note}");
+        assert!(
+            note.contains("reserve a GPU in the outer allocation"),
+            "{note}"
+        );
         let note = gpu_note("! PBE0 def2-SVP RI-JK\n%method UseGPU true end\n").unwrap();
         assert!(!note.contains("RIJK or RI-JK"), "{note}");
         assert_eq!(gpu_note("! PBE0 def2-SVP RI-JK\n"), None);
