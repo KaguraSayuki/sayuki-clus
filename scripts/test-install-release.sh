@@ -48,6 +48,8 @@ release() {
   mkdir -p "$fixtures/$1"
   cp "$work/$asset" "$fixtures/$1/$asset"
 }
+release v1.0.0
+printf '%s  %s\n' "$good" "$asset" >"$fixtures/v1.0.0/SHA256SUMS"
 release v1.0.0-beta.9
 printf '%s  %s\n' "$good" "$asset" >"$fixtures/v1.0.0-beta.9/SHA256SUMS"
 release v1.0.0-beta.8
@@ -61,6 +63,10 @@ release v0.4.0-alpha.5
 mkdir -p "$work/bin"
 cat >"$work/bin/gh" <<EOF
 #!/bin/sh
+if [ "\$1" = api ] && [ "\$2" = repos/KaguraSayuki/sayuki-clus/releases/latest ]; then
+  echo v1.0.0
+  exit 0
+fi
 # gh release download TAG --repo R --pattern NAME --dir DIR
 [ "\$1 \$2" = "release download" ] || exit 1
 tag=\$3; shift 3
@@ -103,6 +109,7 @@ expect() {
   fi
 }
 
+expect latest installs "Latest release: v1.0.0$"
 expect v1.0.0-beta.9 installs "Checksum verified"
 expect v1.0.0-beta.8 refuses "could not download SHA256SUMS"
 expect v1.0.0-beta.7 refuses "could not download SHA256SUMS"

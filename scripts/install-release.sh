@@ -17,7 +17,7 @@ Windows users download the .zip from the release page instead.
 
 Arguments:
   VERSION                  Release tag, such as v1.0.0. Defaults to latest,
-                           the newest published release, prereleases included.
+                           the latest stable release. Pass a tag to install a prerelease.
 
 Options:
   --repo OWNER/REPO        GitHub repository. Default: KaguraSayuki/sayuki-clus
@@ -134,38 +134,25 @@ curl_get() {
   fi
 }
 
-# GitHub's own "latest" release never points at a prerelease, and every
-# SayukiClus release before 1.0.0 is one: /releases/latest/download answered 404
-# and `gh release download` without a tag found nothing. So "latest" here means
-# the newest published release of either kind; a group that wants only stable
-# releases pins a tag such as v1.0.0. It is resolved once, before any
-# download, so the archive and its SHA256SUMS come from the same release even if
-# another is published meanwhile. The list is newest first. Drafts are skipped:
-# a token with push access would see them, and they have nothing to download.
-# The JSON is read with awk rather than jq, which a cluster may not have. It is
-# split on commas, and each piece is cut back to its first quote, so that compact
-# JSON, where a key can follow `{` or `[`, reads the same as indented JSON.
-# GitHub lists each release's `tag_name` before its `draft` flag.
+# Resolve once so the archive and checksum use the same release even if
+# another is published during installation. GitHub omits prereleases and drafts
+# from this endpoint. A tester can still install any explicit prerelease tag.
 latest_tag() {
   if command -v gh >/dev/null 2>&1; then
-    tag="$(gh api "repos/$repo/releases?per_page=20" \
-      --jq '[.[] | select(.draft | not)][0].tag_name // empty' 2>/dev/null || true)"
+    tag="$(gh api "repos/$repo/releases/latest" \
+      --jq '.tag_name // empty' 2>/dev/null || true)"
     if [ -n "$tag" ]; then
       echo "$tag"
       return 0
     fi
   fi
-  curl_get "https://api.github.com/repos/$repo/releases?per_page=20" \
+  curl_get "https://api.github.com/repos/$repo/releases/latest" \
     application/vnd.github+json |
     tr ',' '\n' |
     awk '
       { sub(/^[^"]*/, "") }
       /^"tag_name"[[:space:]]*:/ {
-        sub(/^[^:]*:[[:space:]]*"/, ""); sub(/".*/, ""); tag = $0
-      }
-      /^"draft"[[:space:]]*:[[:space:]]*true/ { tag = "" }
-      /^"draft"[[:space:]]*:[[:space:]]*false/ {
-        if (tag != "") { print tag; exit }
+        sub(/^[^:]*:[[:space:]]*"/, ""); sub(/".*/, ""); print; exit
       }
     '
 }

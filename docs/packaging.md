@@ -62,7 +62,7 @@ smoke script it carries. Both Mac archives build on an Apple silicon runner,
 which runs the Intel build under Rosetta; without Rosetta that job fails rather
 than release an Intel build that never ran. The publish job writes
 `SHA256SUMS` and attaches everything to the GitHub release. Tags containing a
-hyphen, such as `v1.0.0`, are published as prereleases. If
+hyphen, such as `v1.0.0-rc.1`, are published as prereleases. If
 `docs/releases/<tag>.md` exists, it is used as the release notes. Run the
 workflow by hand from the Actions tab to build and test the archives without
 publishing.
@@ -74,6 +74,8 @@ On a Linux server or a Mac, without Rust and without administrator rights:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KaguraSayuki/sayuki-clus/main/scripts/install-release.sh | sh -s -- latest --prefix ~/.local --force
 ```
+
+The 1.1 installer resolves `latest` to GitHub's latest stable release. To install a prerelease, pass its tag explicitly.
 
 The installer picks the archive for the machine, checks it against
 `SHA256SUMS` (releases before v0.4.0-alpha.6 have none and are installed
