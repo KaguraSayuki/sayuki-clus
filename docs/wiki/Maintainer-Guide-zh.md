@@ -123,7 +123,7 @@ orca = "r2SCAN-3c"
 ```
 
 - 模板是一个 `.gjf` 或 `.inp` 文件，可用占位符 `{charge}`、`{multiplicity}`、`{coordinates}`、`{nproc}`、`{mem}`、`{maxcore}`、`{solvent}` 和 `{title}`，SayukiClus 为每个计算填好。方法行写不下的东西用模板，例如 `%maxcore`、基组块或赝势。
-- ORCA 7.0 的 MOIST 溶剂化（`IEFPCM(water)`、`%moist` 块）、进程分组（`%pal` 块里写 `nprocs {nproc}` 和 `nprocs_group N`）和 `UseGPU true` 也写在模板里。`check` 会拒绝 `!` 行上的 `PALn`、与 SMD 或 `%cpcm` 块并用的 MOIST，以及在 GPU 上跑的长程校正杂化泛函；ORCA 7 也不再把关键词的一部分当作整个关键词。具体规则见任务参考。
+- ORCA 7.0 的 MOIST 溶剂化（`IEFPCM(water)`、`%moist` 块）、进程分组（`%pal` 块里写 `nprocs {nproc}` 和 `nprocs_group N`）和 `UseGPU true` 也写在模板里。`check` 会拒绝 `!` 行上的 `PALn`、与 SMD 或 `%cpcm` 块并用的 MOIST，以及在 GPU 上跑的长程校正杂化泛函；ORCA 7 也不再把关键词的一部分当作整个关键词。具体规则见任务参考。ORCA 的 `! g-xTB` 需要 Grimme 课题组发布的 g-xTB 程序：在 `[programs.orca]` 的 load 行里加上 `export XTBEXE=/path/to/that/binary`。ORCA 作为 `otool_xtb` 调用的普通 xtb 会改算 GFN2-xTB，SayukiClus 会把这样的计算判为失败。
 - `[default_methods]` 是 `job.toml` 没写方法时该程序的步骤所用的方法（Gaussian 还要求上传的 `.gjf` 没有路由行）。组员写 `method = "site:r2SCAN-3c"` 来选用其他有名字的方法。
 - `site export` 会把每个模板的内容写进导出的文件，所以这个文件单独拿出去也能用。
 

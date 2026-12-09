@@ -290,16 +290,24 @@ Paths below are relative to the crate that owns them: `core/` stands for
   (`gaussian_path`, `orca_path`; a Gaussian geometry carries the method's total,
   the last line of its part that `gaussian_electronic_energy` reads, so MP2's
   `EUMP2` and not the reference `SCF Done`). ORCA's stability verdict is its last
-  `Stability Analysis indicates` line, a wording taken from a report and not yet
-  from a real log. Unknown output is unconverged, never converged. Every marker comes from
+  verdict line: ORCA 7.0.0's `The lowest eigenvalue of the stability matrix of X
+  indicates that the wavefunction is stable`, read by its number (negative is
+  unstable) when it does not say stable, whose unstable wording no log has shown
+  yet, or the older `Stability Analysis indicates` a report quoted. An ORCA log in
+  which the xtb under ORCA ignored an option (`Unknown option '--gxtb'`: a regular
+  xtb runs GFN2-xTB for g-xTB) is failed even after a normal termination
+  (`diagnose::orca_ignored_xtb_option`). Unknown output is unconverged, never converged. Every marker comes from
   a real log or the program's source; a new wording gets its own line and fixture,
   never a looser match.
 - `core/diagnose.rs`: why a job-model calculation without a normal termination
   failed, in the program's own line, and what to change in 1.0 settings
   (`[programs]` load lines, a step's method or `memory_gb`). Its markers are the
-  0.4 tables' lines from real logs; `Evidence::read` records a known cause as
-  `failure`, which makes the verdict failed, not unconverged. A match never passes
-  a structure, and a log with a normal termination is not read.
+  0.4 tables' lines from real logs, and ORCA 7.0.0's MOIST stop; an ORCA
+  `[file ...]: Error` line no table knows is quoted without advice, because ORCA
+  7.0.0 can stop on one without its error-termination line. `Evidence::read`
+  records a known cause as `failure`, which makes the verdict failed, not
+  unconverged. A match never passes a structure, and a log with a normal
+  termination is not read, except for the ignored xtb option above.
 - `core/topology.rs`: bond graphs with metal-aware cutoffs, pair overrides such as
   `Pd-N`, and the bonds and metal coordination a step changed. A change whose two
   distances both lie within `NEAR_CUTOFF_ANGSTROM` of the cutoff says so in its
@@ -330,7 +338,8 @@ Paths below are relative to the crate that owns them: `core/` stands for
   molecule the calculations were written for, and the job lock, and reads a state
   only when every step name, ID, and work directory in it is one SayukiClus
   makes; `method.rs` resolves and fills method templates, and `method/orca.rs`
-  holds what `check` refuses in an ORCA method from the ORCA 7.0 manual; `program.rs`
+  holds what `check` refuses or warns about in an ORCA method, from the ORCA 7.0
+  manual and real 7.0.0 logs; `program.rs`
   holds the four program adapters; `keep.rs` re-exports core's selection; `check.rs`
   holds the preflight checks. `results.rs` rebuilds `results/` from the state
   alone and decides nothing. `executor.rs` runs a step in batches recorded in
@@ -529,7 +538,7 @@ or compatibility intent.
   line the job model reads from ORCA, each read with `sayukiclus dev evidence`
   against the verdict it should give, packed for the maintainer. Its outputs
   hold paths, user names, and hosts, and stay out of the repository; fixtures
-  from them are trimmed as for rc.1.
+  from them are trimmed as for rc.1. The 7.0.0 run is `tests/fixtures/orca7/`.
 - Release notes under `docs/releases/` should not hard-wrap prose or list
   items. Keep each paragraph or bullet item on one source line unless it is a
   fenced code block or a table. GitHub release pages should be updated from the
@@ -579,7 +588,9 @@ or compatibility intent.
   MOIST's solvent models count as a template's own solvent, and `{solvent}`
   beside one is warned. It fails on `UseGPU true` with a range-separated hybrid,
   whose energies ORCA 7.0.0's manual says are wrong on the GPU, and warns on any
-  other `UseGPU`: only RI-JK runs there, and SayukiClus requests no GPU.
+  other `UseGPU`: only RI-JK runs there, and SayukiClus requests no GPU. It warns
+  on `g-xTB` while `[programs.orca] load` sets no `XTBEXE`, because ORCA's regular
+  xtb runs GFN2-xTB for it, and in a job with a solvent, which 7.0's g-xTB lacks.
 - `sayukiclus go [jobs...]` runs those checks for the next step, runs its
   calculations as `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time,
   records each structure's state, selects with the step's keep rule, and after
@@ -1163,6 +1174,11 @@ by CLI surface:
   `tests/fixtures/rc1-reference/` are trimmed and say how they were made. A rule
   change that moves a count updates `reference.csv` in the same commit, with the
   reason.
+- `tests/orca7_reference.rs`: real ORCA 7.0.0 logs from `scripts/orca-check.sh`,
+  trimmed in `tests/fixtures/orca7/` (whose README says how and what they
+  showed), read with `dev evidence` against `expected.csv`: verdict, state,
+  stability, energy, and reason, and the thermochemistry against ORCA's own. A
+  reader change that moves a row updates the table in the same commit.
 - `tests/cli_generate_gentor.rs`: `gen torsion` behavior.
 - `tests/cli_generate_genmer.rs`: `gen assemble` behavior.
 - `tests/cli_run.rs`: `dev run` and runner backend presets.

@@ -118,7 +118,7 @@ orca = "r2SCAN-3c"
 ```
 
 - A template is a `.gjf` or `.inp` file with the placeholders `{charge}`, `{multiplicity}`, `{coordinates}`, `{nproc}`, `{mem}`, `{maxcore}`, `{solvent}`, and `{title}`; SayukiClus fills them for each calculation. Use one for anything the method line cannot say, such as a `%maxcore`, a basis-set block, or an ECP.
-- ORCA 7.0's MOIST solvation (`IEFPCM(water)`, a `%moist` block), process groups (a `%pal` block with `nprocs {nproc}` and `nprocs_group N`), and `UseGPU true` go in a template too. `check` refuses `PALn` on a `!` line, MOIST beside SMD or a `%cpcm` block, and a range-separated hybrid on the GPU, and ORCA 7 no longer takes part of a keyword for the whole; the job reference has the rules.
+- ORCA 7.0's MOIST solvation (`IEFPCM(water)`, a `%moist` block), process groups (a `%pal` block with `nprocs {nproc}` and `nprocs_group N`), and `UseGPU true` go in a template too. `check` refuses `PALn` on a `!` line, MOIST beside SMD or a `%cpcm` block, and a range-separated hybrid on the GPU, and ORCA 7 no longer takes part of a keyword for the whole; the job reference has the rules. ORCA's `! g-xTB` needs the g-xTB binary from the Grimme group: put `export XTBEXE=/path/to/that/binary` in the load lines of `[programs.orca]`, because the regular xtb that ORCA runs as `otool_xtb` computes GFN2-xTB instead, which SayukiClus then fails.
 - `[default_methods]` is what a step of that program uses when `job.toml` names no method (for Gaussian, only when the uploaded `.gjf` has no route either). A member writes `method = "site:r2SCAN-3c"` to pick another named method.
 - `site export` writes each template's text into the exported file, so the file works on its own.
 
