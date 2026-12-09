@@ -1,0 +1,10 @@
+                         Program Version 7.0.0  -  RELEASE   -
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  O      0.000000    0.000000    0.117300
+  H      0.000000    0.757200   -0.469200
+  H      0.000000   -0.757200   -0.469200
+
+               *           SCF CONVERGED AFTER   9 CYCLES          *
+FINAL SINGLE POINT ENERGY       -75.511739472088
+                             ****ORCA TERMINATED NORMALLY****

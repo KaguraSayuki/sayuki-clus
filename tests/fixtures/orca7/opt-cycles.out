@@ -1,0 +1,33 @@
+                         Program Version 7.0.0  -  RELEASE   -
+                       * Geometry Optimization Run *
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      1.187900   -0.382900    0.000000
+  C      0.000000    0.552600    0.000000
+  O     -1.186700   -0.247200    0.000000
+  H     -1.923700    0.385000    0.000000
+  H      2.098500    0.230600    0.000000
+  H      1.193800   -1.028600    0.881300
+  H      1.193800   -1.028600   -0.881300
+  H      0.038300    1.205900    0.883100
+  H      0.038300    1.205900   -0.883100
+
+               *           SCF CONVERGED AFTER  11 CYCLES          *
+FINAL SINGLE POINT ENERGY      -153.082113287531
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      1.217996   -0.387908   -0.000012
+  C     -0.009069    0.560223    0.000096
+  O     -1.208533   -0.228302   -0.000647
+  H     -1.974885    0.380122   -0.000462
+  H      2.130205    0.194570   -0.001119
+  H      1.213863   -1.024491    0.875396
+  H      1.212630   -1.025887   -0.874396
+  H      0.028683    1.211563    0.880405
+  H      0.029311    1.212809   -0.879262
+
+               *           SCF CONVERGED AFTER   7 CYCLES          *
+FINAL SINGLE POINT ENERGY      -153.084269677232
+       The optimization did not converge but reached the maximum number of
+       optimization cycles.
+                             ****ORCA TERMINATED NORMALLY****
