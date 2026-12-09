@@ -103,7 +103,7 @@ structures = ["gjf", "xyz"]
 - `program`：`crest`、`xtb`、`gaussian` 或 `orca`。
 - `method`：
   - 省略或写 `default`：Gaussian 依次用上传的 `.gjf` 的路由、站点的默认方法、内置的 `PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine`；ORCA 依次用站点的默认方法、内置的 `wB97M-V def2-TZVPP TightSCF`；CREST 和 xTB 用 `gfn2`。
-  - 关键词，例如 `"B3LYP/6-31G(d)"` 或 `"r2SCAN-3c"`：SayukiClus 会加上这一步需要的任务关键词（Opt、Freq）和溶剂。
+  - 关键词，例如 `"B3LYP/6-31G(d)"` 或 `"r2SCAN-3c"`：SayukiClus 会加上这一步需要的任务关键词（Opt、Freq）和溶剂。这里写程序自己的关键词，不是论文里的写法：Gaussian 写 `B3LYP/Def2SVP EmpiricalDispersion=GD3BJ`，ORCA 写 `B3LYP D3BJ def2-TZVP`。Gaussian 方法里的 `def2-SVP` 和两个程序里的 `D3(BJ)` 会让程序直接停下，`check` 和 `go` 会拒绝它们，并给出程序自己的写法。
   - `"from-input"`：用上传的 `.gjf` 的路由，或 `.inp` 的 `!` 行和块，内容按原样使用，`check` 会核对其中的任务关键词。
   - `"site:名字"`：站点 `[methods]` 中的方法。
   - 以 `.gjf`、`.com`、`.inp` 结尾的路径：模板文件，可用占位符 `{charge}`、`{multiplicity}`、`{coordinates}`、`{nproc}`、`{mem}`、`{maxcore}`、`{solvent}`、`{title}`。模板在电荷和多重度的位置写了与任务不同的数字时，`check` 和 `go` 会拒绝。

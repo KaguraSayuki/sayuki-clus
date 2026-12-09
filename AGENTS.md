@@ -555,7 +555,9 @@ or compatibility intent.
   `advance = "auto"` and the last probe found that compute nodes cannot submit,
   and when a template's solvent does not match `[molecule] solvent` (a route with
   `SCRF`, or an ORCA CPCM/SMD/COSMO line, in a job without one, or neither in a
-  job with one, unless the template has `{solvent}`).
+  job with one, unless the template has `{solvent}`). It fails on a method in
+  paper notation that the program refuses, Gaussian's `def2-SVP` or `D3(BJ)` in
+  either program (`method::paper_notation`), with the program's own name for it.
 - `sayukiclus go [jobs...]` runs those checks for the next step, runs its
   calculations as `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time,
   records each structure's state, selects with the step's keep rule, and after

@@ -123,7 +123,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
     - Gaussian takes the uploaded `.gjf`'s route, then the site default, then the built-in `PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine`.
     - ORCA takes the site default, then the built-in `wB97M-V def2-TZVPP TightSCF`.
     - CREST and xTB take `gfn2`.
-  - Keywords, such as `"B3LYP/6-31G(d)"` or `"r2SCAN-3c"`. SayukiClus adds the job keywords for the step's kind (Opt, Freq) and the solvent.
+  - Keywords, such as `"B3LYP/6-31G(d)"` or `"r2SCAN-3c"`. SayukiClus adds the job keywords for the step's kind (Opt, Freq) and the solvent. They are the program's own keywords, not a paper's notation: Gaussian writes `B3LYP/Def2SVP EmpiricalDispersion=GD3BJ` and ORCA `B3LYP D3BJ def2-TZVP`. `check` and `go` refuse `def2-SVP` in a Gaussian method and `D3(BJ)` in either, which the programs stop on, and give the program's name for it.
   - `"from-input"`: the uploaded `.gjf`'s route, or the `.inp`'s `!` lines and blocks, as written. `check` compares their job keywords with the step's kind.
   - `"site:NAME"`: a method from the site's `[methods]`.
   - A path ending in `.gjf`, `.com`, or `.inp`: a template file with the placeholders `{charge}`, `{multiplicity}`, `{coordinates}`, `{nproc}`, `{mem}`, `{maxcore}`, `{solvent}`, and `{title}`. A template that writes another charge or multiplicity than the job's in their place is refused by `check` and `go`.

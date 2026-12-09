@@ -39,7 +39,7 @@ Commands run in the job directory unless they name one. Read `job.toml` before c
 
 - **Molecule.** Set `[molecule] solvent` to one name for every program: water, dichloromethane, methanol, acetonitrile, chloroform, toluene, tetrahydrofuran, or dmso. Without it, every step runs in the gas phase. Charge, multiplicity, and solvent are fixed once the first step has started; a different molecule or solvent is a new job. `go` refuses to run after a hand edit changes them; change them back rather than working around it.
 - **Method.** Set the `method` of a step with `[[step]] name = "dft"`:
-  - **Keywords**, such as `method = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ"`. SayukiClus adds Opt, Freq, and the solvent.
+  - **Keywords**, such as `method = "B3LYP/6-31G(d) EmpiricalDispersion=GD3BJ"`. SayukiClus adds Opt, Freq, and the solvent. Translate the user's method into the program's own keywords before writing it; never copy a paper's notation. Gaussian: `B3LYP/Def2SVP EmpiricalDispersion=GD3BJ` (def2 basis sets have no hyphen, dispersion is `EmpiricalDispersion=GD3BJ`). ORCA: `B3LYP D3BJ def2-TZVP` (space-separated words, `D3BJ`, hyphenated def2). `check` refuses Gaussian's `def2-SVP` and `D3(BJ)` in either program; show the user the translated line and let them approve it.
   - **`from-input`** uses the uploaded `.gjf` route or `.inp` `!` lines as written. With `method` left out, a `.gjf` route is used this way by default.
   - **A template file** (`.gjf`, `.com`, `.inp`) with placeholders.
   - **`site:NAME`** names a method from the site's `[methods]`.

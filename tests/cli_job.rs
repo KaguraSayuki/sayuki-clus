@@ -2729,6 +2729,35 @@ fn a_template_with_another_charge_is_refused() {
     stdout(&sayukiclus(&job, &home, &["go"]));
 }
 
+// Methods written as papers write them stopped the real programs in the rc.1
+// validation (Gaussian's QPErr on def2-SVP, ORCA's refusal of D3(BJ)), so `check`
+// fails on them with the program's own name, before anything is queued.
+#[cfg(unix)]
+#[test]
+fn paper_notation_in_a_method_is_refused_with_the_native_name() {
+    let (home, job) = standard_job("job-paper-notation", |toml| {
+        toml + "\n[[step]]\nname = \"dft\"\nmethod = \"B3LYP/def2-SVP\"\n\n[[step]]\nname = \"sp\"\nmethod = \"B3LYP-D3(BJ)/def2-TZVP\"\n"
+    });
+    let check = sayukiclus(&job, &home, &["check"]);
+    assert!(!check.status.success());
+    let printed = String::from_utf8_lossy(&check.stdout);
+    assert!(
+        printed.contains("FAIL  step dft: method B3LYP/def2-SVP writes def2-SVP, which Gaussian stops on with QPErr; Gaussian names def2 basis sets without the hyphen, so write Def2SVP"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("FAIL  step sp: method B3LYP-D3(BJ)/def2-TZVP writes D3(BJ), which ORCA does not read; write D3BJ as a word of its own"),
+        "{printed}"
+    );
+
+    let toml = fs::read_to_string(job.join("job.toml"))
+        .unwrap()
+        .replace("B3LYP/def2-SVP", "B3LYP/Def2SVP EmpiricalDispersion=GD3BJ")
+        .replace("B3LYP-D3(BJ)/def2-TZVP", "B3LYP D3BJ def2-TZVP");
+    fs::write(job.join("job.toml"), toml).unwrap();
+    stdout(&sayukiclus(&job, &home, &["check"]));
+}
+
 // A finished job follows job.toml's [thermo] and [final] energy at the next go:
 // the frequency logs are read again at the new temperature before anything is
 // summed, so no sum mixes two temperatures (issue #17), and the final ensemble is

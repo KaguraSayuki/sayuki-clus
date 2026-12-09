@@ -10,12 +10,16 @@
 //! command that submits jobs must be here, and `[scheduler] notify` must be a value
 //! the scripts can use. A job with `advance = "auto"` is warned when the newest
 //! site probe found that compute nodes cannot submit jobs (`probe::node_can_submit`).
+//! A method in paper notation that the program refuses, such as Gaussian's
+//! `def2-SVP` or `D3(BJ)` in either program, fails here with the program's own
+//! name for it (`method::paper_notation`), instead of in the queue.
 //! A method template that sets its own solvent, or none, while `[molecule] solvent`
 //! says another, is warned: the other steps follow `[molecule]`, so one step would
 //! run in another medium than the rest without anything saying so.
 
 use super::method::{
-    check_job_keywords, gaussian_route, render, rendered_state, resolve_method, Fill, Method,
+    check_job_keywords, gaussian_route, paper_notation, render, rendered_state, resolve_method,
+    Fill, Method,
 };
 use super::probe::node_can_submit;
 use super::scheduler::{label, mail_setting, submit_program};
@@ -222,6 +226,9 @@ fn check_method(job: &Job, step: &Step) -> Result<(String, Option<String>), Stri
         let input = check_job_keywords(step.program, step.task, text)
             .and_then(|()| render(step.program, text, &fill))
             .map_err(|error| format!("step {}: method {origin}: {error}", step.name))?;
+        if let Some(problem) = paper_notation(step.program, text) {
+            return Err(format!("step {}: method {origin} {problem}", step.name));
+        }
         if let Some((charge, multiplicity)) = rendered_state(step.program, &input) {
             if (charge, multiplicity) != (job.charge, job.multiplicity) {
                 return Err(format!(

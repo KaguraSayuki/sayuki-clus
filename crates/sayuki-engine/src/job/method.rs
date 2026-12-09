@@ -515,6 +515,45 @@ pub fn check_job_keywords(program: Program, task: Task, text: &str) -> Result<()
     )))
 }
 
+/// A method written as a paper writes it, which the program refuses, with what to
+/// write instead. Both cases were seen when agents wrote methods for the rc.1
+/// validation, and both stopped the real programs before the first SCF cycle:
+/// Gaussian 16 C.02 ended `B3LYP/def2-SVP` with QPErr, because its def2 basis
+/// sets are named without the hyphen (`Def2SVP`), and ORCA 6.1.1 refused
+/// `B3LYP-D3(BJ)/def2-TZVP`, whose `D3(BJ)` is no ORCA keyword. `D3(BJ)` is
+/// refused in either program; ORCA's own def2 names keep their hyphen, and its
+/// functionals with built-in dispersion (`wB97M-D3BJ`) are left alone. Only the
+/// words that reach the program are read: Gaussian's route and ORCA's `!` lines.
+pub fn paper_notation(program: Program, text: &str) -> Option<String> {
+    let keywords = match program {
+        Program::Gaussian => gaussian_route(text)?,
+        Program::Orca => text
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with('!'))
+            .map(|line| line.trim_start_matches('!'))
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => return None,
+    };
+    if keywords.to_ascii_lowercase().contains("d3(bj)") {
+        return Some(match program {
+            Program::Gaussian => "writes D3(BJ), which Gaussian does not read; write EmpiricalDispersion=GD3BJ, as in B3LYP/Def2SVP EmpiricalDispersion=GD3BJ".to_string(),
+            _ => "writes D3(BJ), which ORCA does not read; write D3BJ as a word of its own, as in B3LYP D3BJ def2-TZVP".to_string(),
+        });
+    }
+    if program == Program::Gaussian {
+        let basis = keywords
+            .split(|ch: char| ch.is_whitespace() || ch == '/')
+            .find(|word| word.to_ascii_lowercase().starts_with("def2-"))?;
+        return Some(format!(
+            "writes {basis}, which Gaussian stops on with QPErr; Gaussian names def2 basis sets without the hyphen, so write Def2{}",
+            &basis[5..]
+        ));
+    }
+    None
+}
+
 /// Fills a template. Gaussian and ORCA templates without core or memory lines get
 /// them here.
 /// The charge and multiplicity a rendered input asks the program for, where it
@@ -750,6 +789,38 @@ mod tests {
             z: 0.1,
             extra: Vec::new(),
         }]
+    }
+
+    // Paper notation that stopped real Gaussian and ORCA runs in the rc.1
+    // validation is caught before a step starts; the programs' own names pass.
+    #[test]
+    fn paper_notation_is_caught_and_native_keywords_pass() {
+        let gaussian = |method: &str| {
+            paper_notation(
+                Program::Gaussian,
+                &keywords_template(Program::Gaussian, Task::Optfreq, method, None),
+            )
+        };
+        let orca = |method: &str| {
+            paper_notation(
+                Program::Orca,
+                &keywords_template(Program::Orca, Task::Sp, method, None),
+            )
+        };
+        let def2 = gaussian("B3LYP/def2-SVP").unwrap();
+        assert!(def2.contains("writes def2-SVP"), "{def2}");
+        assert!(def2.ends_with("write Def2SVP"), "{def2}");
+        assert!(gaussian("B3LYP-D3(BJ)/Def2SVP")
+            .unwrap()
+            .contains("EmpiricalDispersion=GD3BJ"));
+        assert!(orca("B3LYP-D3(BJ)/def2-TZVP")
+            .unwrap()
+            .contains("write D3BJ as a word of its own"));
+        assert_eq!(gaussian("B3LYP/Def2SVP EmpiricalDispersion=GD3BJ"), None);
+        assert_eq!(gaussian(BUILTIN_GAUSSIAN), None);
+        assert_eq!(orca("B3LYP D3BJ def2-TZVP def2/J RIJCOSX"), None);
+        assert_eq!(orca("wB97M-D3BJ def2-TZVPP"), None);
+        assert_eq!(orca(BUILTIN_ORCA), None);
     }
 
     #[test]
