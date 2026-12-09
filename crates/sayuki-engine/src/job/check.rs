@@ -29,9 +29,9 @@
 //! is warned, because MOIST would add both models' solvation terms.
 
 use super::method::{
-    check_job_keywords, gaussian_route, gpu_note, gpu_problem, gxtb_note, moist_conflict,
-    moist_double, moist_solvent, pal_keyword, paper_notation, render, rendered_state,
-    resolve_method, Fill, Method,
+    check_job_keywords, gaussian_route, gpu_note, gpu_problem, gxtb_note, gxtb_solvent_problem,
+    moist_conflict, moist_double, moist_solvent, pal_keyword, paper_notation, render,
+    rendered_state, resolve_method, Fill, Method,
 };
 use super::probe::node_can_submit;
 use super::scheduler::{label, mail_setting, submit_program};
@@ -248,6 +248,7 @@ fn check_method(job: &Job, step: &Step) -> Result<(String, Vec<String>), String>
             if let Some(problem) = pal_keyword(text)
                 .or_else(|| moist_conflict(&input))
                 .or_else(|| gpu_problem(text))
+                .or_else(|| gxtb_solvent_problem(&input, job.spec.solvent.is_some()))
             {
                 return Err(format!("step {}: method {origin} {problem}", step.name));
             }
@@ -273,7 +274,7 @@ fn check_method(job: &Job, step: &Step) -> Result<(String, Vec<String>), String>
             );
             warnings.extend(gpu_note(text));
             let load = job.site.program(Program::Orca).load.unwrap_or_default();
-            warnings.extend(gxtb_note(text, &load, job.spec.solvent.is_some()));
+            warnings.extend(gxtb_note(text, &load));
         }
         let warnings = warnings
             .into_iter()

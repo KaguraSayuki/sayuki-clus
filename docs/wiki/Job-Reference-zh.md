@@ -105,23 +105,25 @@ structures = ["gjf", "xyz"]
 
 - `name`：步骤名，会出现在目录名、最终能量表达式和文件名里。
 - `kind`：`sample`、`opt`、`freq`、`optfreq` 或 `sp`。
+- ORCA 7 采样可在第一步 `kind = "sample"` 下写 `program = "orca"`，采样默认方法为 `GOAT SURFF`。SayukiClus 将最终构象表与 `input.finalensemble.xyz` 的帧数核对，每帧均须有有限的 Hartree 能量及 `converged=true` 标记。
 - `program`：`crest`、`xtb`、`gaussian` 或 `orca`。
 - `method`：
-  - 省略或写 `default`：Gaussian 依次用上传的 `.gjf` 的路由、站点的默认方法、内置的 `PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine`；ORCA 依次用站点的默认方法、内置的 `wB97M-V def2-TZVPP TightSCF`；CREST 和 xTB 用 `gfn2`。
+  - 省略或写 `default`：Gaussian 依次用上传的 `.gjf` 的路由、站点的默认方法、内置的 `PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine`；ORCA 的优化、频率和单点步骤依次用站点的默认方法、内置的 `wB97M-V def2-TZVPP TightSCF`；CREST 和 xTB 用 `gfn2`。
   - 关键词，例如 `"B3LYP/6-31G(d)"` 或 `"r2SCAN-3c"`：SayukiClus 会加上这一步需要的任务关键词（Opt、Freq）和溶剂。这里写程序自己的关键词，不是论文里的写法：Gaussian 写 `B3LYP/Def2SVP EmpiricalDispersion=GD3BJ`，ORCA 写 `B3LYP D3BJ def2-TZVP`。Gaussian 方法里的 `def2-SVP` 和两个程序里的 `D3(BJ)` 会让程序直接停下，`check` 和 `go` 会拒绝它们，并给出程序自己的写法。
   - `"from-input"`：用上传的 `.gjf` 的路由，或 `.inp` 的 `!` 行和块，内容按原样使用，`check` 会核对其中的任务关键词。
   - `"site:名字"`：站点 `[methods]` 中的方法。
   - 以 `.gjf`、`.com`、`.inp` 结尾的路径：模板文件，可用占位符 `{charge}`、`{multiplicity}`、`{coordinates}`、`{nproc}`、`{mem}`、`{maxcore}`、`{solvent}`、`{title}`。模板在电荷和多重度的位置写了与任务不同的数字时，`check` 和 `go` 会拒绝。
   - CREST 可选 `gfn2`、`gfn1`、`gfnff`、`gfn2//gfnff`；xTB 可选 `gfn2`、`gfn1`、`gfn0`、`gfnff`。
   - 模板自己写了溶剂、或者完全没有溶剂，而与 `[molecule] solvent` 不一致时，`check` 会给出警告。ORCA 7 的 MOIST 溶剂模型（`IEFPCM(water)`、`SSVPE`、`LPB`、`SLIC`、`NONLOCAL`、`DPCM`、`GSOLV`、`SOLVENT(名字)`、`%moist` 块）算作模板自己的溶剂。MOIST 和 SMD、DRACO 或 `%cpcm` 块同时出现时 ORCA 7 会报错停下，`check` 和 `go` 会拒绝。用关键词写的方法在有溶剂时会由 SayukiClus 以 `%cpcm` 块里的 SMD 写入溶剂，所以 MOIST 方法要写成 `.inp` 模板，把溶剂写进 MOIST 关键词。`{solvent}` 写出的是 `CPCM(名字)`，开启 MOIST 后由 MOIST 接管：配 `SVDW-DROP` 这样的 MOIST 空腔，正是手册的第一个例子；和 MOIST 溶剂模型并用时 `check` 会警告，因为 MOIST 会把两个模型的溶剂化项都加上。
-  - ORCA 模板可以在 `%method` 里写 `UseGPU true`，在 NVIDIA GPU 上计算，这需要 ORCA 的 CUDA 版本。和长程校正杂化泛函（ωB97 系列、`wr2SCAN`、CAM-、LC-、LRC-、COACH、长程校正双杂化、LibXC 的这类泛函，或 `RangeSepEXX true`）一起用时，`check` 和 `go` 会拒绝：ORCA 7.0.0 的手册说这类泛函在 GPU 上的能量不对，而计算会正常结束。其他 `UseGPU` 会得到警告：7.0.0 只在 GPU 上算 RI-JK，方法里要有 `RIJK` 或 `RI-JK`；SayukiClus 不向调度系统申请 GPU，只有在给每个作业都分配 GPU 的队列上计算才拿得到。ORCA 7 也不再把关键词的一部分当作整个关键词；靠这个写法的模板会以 `UNRECOGNIZED OR DUPLICATED KEYWORD` 停下，被拦下的结构的原因会引用这一行。`! g-xTB` 只能通过 Grimme 课题组发布的 g-xTB 程序运行，要把它装成 `otool_xtb`，或用 `XTBEXE` 指向它：用普通 xtb 时，ORCA 7.0.0 会改算 GFN2-xTB 并正常结束，SayukiClus 从日志里看到 xtb 忽略了 `--gxtb`，会把这个计算判为失败。`[programs.orca] load` 没有设置 `XTBEXE` 时，`check` 会对 g-xTB 方法给出警告；任务设了溶剂时也会警告，因为 ORCA 7.0 的 g-xTB 不支持溶剂化。
+  - ORCA 模板可以在 `%method` 里写 `UseGPU true`，在 NVIDIA GPU 上计算，这需要 ORCA 的 CUDA 版本。和长程校正杂化泛函（ωB97 系列、`wr2SCAN`、CAM-、LC-、LRC-、COACH、长程校正双杂化、LibXC 的这类泛函，或 `RangeSepEXX true`）一起用时，`check` 和 `go` 会拒绝：ORCA 7.0.0 的手册说这类泛函在 GPU 上的能量不对，而计算会正常结束。其他 `UseGPU` 会得到警告：7.0.0 只在 GPU 上算 RI-JK，方法里要有 `RIJK` 或 `RI-JK`；SayukiClus 不向调度系统申请 GPU，只有在给每个作业都分配 GPU 的队列上计算才拿得到。ORCA 7 也不再把关键词的一部分当作整个关键词；靠这个写法的模板会以 `UNRECOGNIZED OR DUPLICATED KEYWORD` 停下，被拦下的结构的原因会引用这一行。`! g-xTB` 只能通过 Grimme 课题组发布的 g-xTB 程序运行，要把它装成 `otool_xtb`，或用 `XTBEXE` 指向它：用普通 xtb 时，ORCA 7.0.0 会改算 GFN2-xTB 并正常结束，SayukiClus 从日志里看到 xtb 忽略了 `--gxtb`，会把这个计算判为失败。`[programs.orca] load` 没有设置 `XTBEXE` 时，`check` 会对 g-xTB 方法给出警告。独立 g-xTB 程序已在 ORCA 7.0.0 上通过气相优化和单点验证，`check` 会拦下带溶剂的 g-xTB。
 - `keep`：这一步之后的筛选规则，可以写预设名，也可以写表 `{ preset = "...", 字段 = 值 }`。
   - 预设：
     - `wide`：保留 6 kcal/mol 能量窗口内的结构，并去重。
     - `standard` 和 `final`：保留 3 kcal/mol 能量窗口内的结构，并以 RMSD 0.20 Å 去重。
     - `all`：保留全部通过关口的结构。写成表 `preset = "all"` 时仍可设 `energy_window`、`population` 或 `max_structures`，它们照常生效，只是不去重。
+  - 频率步骤可用 `quantity` 指定筛选依据。默认 `E` 按电子能筛选，`G` 按任务温度下的吉布斯自由能筛选，`E_or_G` 对 E 和 G 分别以各自的最低值取窗口并保留并集，随后按 G 排序、去重和计算布居。后两种都要求当前 `[thermo]` 设置下有效的 G。每个淘汰原因都记录筛选量和温度。
   - 表中可用的字段：`energy_window`（kcal/mol）、`rmsd`（Å，置换不变 RMSD）、`energy_threshold`（kcal/mol，去重时的能量阈值）、`population`（累计玻尔兹曼布居上限）、`max_structures`。
-  - 去重使用 isostat 的 CREGEN 模式，表中没写的阈值取 CREGEN 的默认值。手性结构的镜像不在结构之中时，布居按两个计，和 isostat 一样；所有预设都如此，包括 `all`。
+  - 去重使用 isostat 的 CREGEN 模式，表中没写的阈值取 CREGEN 的默认值。未指定保护中心且手性结构的镜像不在结构之中时，布居按两个计，和 isostat 一样；所有预设都如此，包括 `all`。
 - `pilot = N`：先运行能量最低的 N 个结构，然后停下等你确认。不论 `advance` 怎么设，都会停；下一次 `go` 运行其余结构。多结构文件的第一步按文件注释行里的能量取最低；没有能量的结构排在后面，保持文件顺序。
 - `cores`、`memory_gb`、`walltime`：这一步每个计算使用的资源，优先于 `[resources]` 和站点设置。SayukiClus 把它们写进输入：Gaussian 的 `%NProcShared` 和 `%Mem`，ORCA 的 `%pal` 和 `%maxcore`；模板自己写了的除外。ORCA 方法的 `!` 行用 `PALn`（或 ORCA 7 的 `PALn(ixj)`）另设进程数时，会和这一步的核数冲突，`check` 和 `go` 会拒绝；ORCA 7 的进程分组请在模板的 `%pal` 块里写 `nprocs {nproc}` 和 `nprocs_group N`。用 `from-input` 的 `.inp` 则会去掉其中的 `%pal`、`%maxcore` 和 `PALn`。
 - `options`：给 CREST 或 xTB 步骤追加的命令行参数，例如大分子采样要在时限内跑完时写 `options = "-mquick"`。它们加在任务自己设的参数之后，并记进 `methods.txt`。任务自己会设的参数不能写在这里，会提示改哪个字段：电荷和多重度（`--chrg`、`--uhf`）、线程（`-T`、`-P`）、溶剂（`--alpb`、`--gbsa`）、方法级别（`--gfn2`、`--gfnff` 等），以及 xTB 的计算类型（`--opt`、`--ohess` 等）。Gaussian 和 ORCA 的关键词写在 method 里。
@@ -137,6 +139,7 @@ structures = ["gjf", "xyz"]
 
 | 字段 | 默认 | 含义 |
 | --- | --- | --- |
+| `protected_centers` | `[]` | 需要保持构型的四面体中心，填写从 1 开始的原子编号，例如 `[1, 5]`。各输入帧须构型一致。中心翻转、配位原子改变或构型无法判定时在去重前拦下。启用后整个任务关闭镜像匹配和镜像简并。首次计算前设置。 |
 | `topology` | true | 成键是否变化（与这一步的起始几何比较） |
 | `bond_scale`、`metal_bond_scale` | 1.25、1.30 | 判断成键时，乘在共价半径之和上的系数 |
 | `bonds` | 无 | 按元素对指定的成键距离上限，单位 Å，例如 `{ "Pd-N" = 2.6 }` |

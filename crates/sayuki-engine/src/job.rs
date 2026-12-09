@@ -84,10 +84,16 @@ impl Job {
         if self.charge == molecule.charge
             && self.multiplicity == molecule.multiplicity
             && solvent == molecule.solvent.as_deref()
+            && self.spec.checks.protected_centers == molecule.protected_centers
         {
             return Ok(Cow::Borrowed(self));
         }
         let mut recorded = self.clone();
+        recorded
+            .spec
+            .checks
+            .protected_centers
+            .clone_from(&molecule.protected_centers);
         recorded.charge = molecule.charge;
         recorded.multiplicity = molecule.multiplicity;
         if solvent != molecule.solvent.as_deref() {
@@ -127,6 +133,21 @@ impl Job {
             )));
         }
         let spec = file.resolve(structures.len() > 1)?;
+        for &center in &spec.checks.protected_centers {
+            for (index, frame) in structures.iter().enumerate() {
+                if let Some(problem) = sayuki_core::topology::stereo_problem(
+                    &structures[0].atoms,
+                    &frame.atoms,
+                    center,
+                    &spec.checks.bonds,
+                ) {
+                    return Err(SayukiError::new(format!(
+                        "input frame {}: {problem}",
+                        index + 1
+                    )));
+                }
+            }
+        }
         let first = stated_state(&spec.structure, &structures)?;
         let resolve = |name: &str, from_toml: Option<i32>, from_file: Option<i32>| match (
             from_toml, from_file,

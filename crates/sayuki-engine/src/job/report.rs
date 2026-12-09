@@ -437,10 +437,15 @@ fn changed_keep(job: &Job, state: &JobState) -> Option<String> {
     {
         return Some(format!("keep of step {}", step.name));
     }
+    let current = thermo_basis(job);
     if record.is_complete()
-        && record
+        && (record
             .kept_at
             .is_some_and(|t| t != job.spec.thermo.temperature)
+            || record
+                .screening_basis
+                .as_ref()
+                .is_some_and(|basis| *basis != current))
     {
         return Some("[thermo]".to_string());
     }
@@ -451,7 +456,6 @@ fn changed_keep(job: &Job, state: &JobState) -> Option<String> {
     }
     // A thermochemistry record computed with other `[thermo]` settings, which the
     // next `go` computes again (`executor::refresh_thermo`).
-    let current = thermo_basis(job);
     let stale = state.steps.iter().any(|step| {
         step.results.values().any(|unit| {
             unit.thermo
@@ -660,6 +664,7 @@ pub struct StatusRow {
 // What a held structure is held for, in the words of the status table.
 pub(super) fn check_word(check: Check) -> &'static str {
     match check {
+        Check::Stereo => "stereocenter configuration",
         Check::Topology => "bond change",
         Check::Imaginary => "imaginary freq",
         Check::Spin => "spin contaminated",

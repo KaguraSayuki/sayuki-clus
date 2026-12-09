@@ -316,13 +316,13 @@ Paths below are relative to the crate that owns them: `core/` stands for
   distances both lie within `NEAR_CUTOFF_ANGSTROM` of the cutoff says so in its
   sentence and still holds the structure.
 - `core/gate.rs`: the suspicious checks on a converged structure (topology,
-  imaginary frequencies at minima, `<S**2>`, stability) and `decide`, which turns
+  protected tetrahedral configurations, imaginary frequencies at minima, `<S**2>`, stability) and `decide`, which turns
   a verdict and its findings into one of the four structure states.
 - `core/keep.rs`: `KeepTable` (a preset and the numbers that differ, as
   `job.toml` and the pages write it), `KeepRules`, and `select`, the selection
   after a step through isostat in CREGEN mode (`all` through `weigh_frames`,
   isostat with every frame its own cluster, so populations count mirror
-  degeneracy under every rule), shared by the job model and,
+  degeneracy under every rule unless stereocenters are protected), shared by the job model and,
   through wasm, the pages, so a rule tried in `report.html` keeps what the next
   `go` would. A structure left out says why in that rule's numbers: a duplicate,
   above the energy window, or beyond the population or count limit. The state
@@ -343,6 +343,7 @@ Paths below are relative to the crate that owns them: `core/` stands for
   makes; `method.rs` resolves and fills method templates, and `method/orca.rs`
   holds what `check` refuses or warns about in an ORCA method, from the ORCA 7.0
   manual and real 7.0.0 logs; `program.rs`
+  reads GOAT's final ensemble and CREST's conformer file. GOAT's final table count must agree with the XYZ frame count before per-frame checks. It also
   holds the four program adapters; `keep.rs` re-exports core's selection; `check.rs`
   holds the preflight checks. `results.rs` rebuilds `results/` from the state
   alone and decides nothing. `executor.rs` runs a step in batches recorded in
@@ -594,7 +595,7 @@ or compatibility intent.
   whose energies ORCA 7.0.0's manual says are wrong on the GPU, and warns on any
   other `UseGPU`: only RI-JK runs there, and SayukiClus requests no GPU. It warns
   on `g-xTB` while `[programs.orca] load` sets no `XTBEXE`, because ORCA's regular
-  xtb runs GFN2-xTB for it, and in a job with a solvent, which 7.0's g-xTB lacks.
+  xtb runs GFN2-xTB for it. ORCA 7.0 g-xTB requires a gas-phase job and input.
 - `sayukiclus go [jobs...]` runs those checks for the next step, runs its
   calculations as `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time,
   records each structure's state, selects with the step's keep rule, and after
@@ -1178,6 +1179,7 @@ by CLI surface:
   `tests/fixtures/rc1-reference/` are trimmed and say how they were made. A rule
   change that moves a count updates `reference.csv` in the same commit, with the
   reason.
+- `tests/v11_selection.rs` runs the 1.1 frequency windows, stereocenter gate, GOAT reader and recorded degeneracies through the CLI. The native executor and offline report share the E/G window logic in `core/keep.rs`.
 - `tests/orca7_reference.rs`: real ORCA 7.0.0 logs from `scripts/orca-check.sh`,
   trimmed in `tests/fixtures/orca7/` (whose README says how and what they
   showed), read with `dev evidence` against `expected.csv`: verdict, state,

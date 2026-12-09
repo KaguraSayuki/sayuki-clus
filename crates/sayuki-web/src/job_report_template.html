@@ -201,6 +201,7 @@ input.line { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Cons
     <p class="note" id="selection-note"></p>
     <div class="fields">
       <label>Preset <select id="keep-preset"></select></label>
+      <label id="keep-quantity-label" hidden>Screening quantity <select id="keep-quantity"><option>E</option><option>G</option><option value="E_or_G">E or G window (rank by G)</option></select></label>
       <label>Energy window (kcal/mol) <input id="keep-energy_window" type="number" min="0" step="0.1" inputmode="decimal"></label>
       <label>Duplicate RMSD (Å) <input id="keep-rmsd" type="number" min="0" step="0.01" inputmode="decimal"></label>
       <label>Duplicate energy (kcal/mol) <input id="keep-energy_threshold" type="number" min="0" step="0.01" inputmode="decimal"></label>
@@ -477,13 +478,14 @@ __SAYUKI_WASM_LOADER__
   function fillSelectionFields(keep) {
     var preset = keep.preset || 'standard';
     byId('keep-preset').value = preset;
+    byId('keep-quantity').value = keep.quantity || 'E';
     var rules = presetRules(preset);
     FIELDS.forEach(function (name) {
       var input = fieldInput(name);
       var value = keep[name];
       input.value = value === null || value === undefined ? '' : String(name === 'population' ? value * 100 : value);
       input.placeholder = placeholder(name, rules);
-      input.disabled = !rules.dedup;
+      input.disabled = !rules.dedup && (name === 'rmsd' || name === 'energy_threshold');
     });
   }
 
@@ -491,6 +493,7 @@ __SAYUKI_WASM_LOADER__
   // leaving the preset's number in place, exactly as a table in job.toml does.
   function keepTable() {
     var keep = { preset: byId('keep-preset').value };
+    if (DATA.selection.frequency_step) { keep.quantity = byId('keep-quantity').value; }
     FIELDS.forEach(function (name) {
       var raw = fieldInput(name).value.trim();
       if (raw === '' || fieldInput(name).disabled) { return; }
@@ -511,6 +514,8 @@ __SAYUKI_WASM_LOADER__
       + 'This page selects with SayukiClus\'s own code, the same the next `sayukiclus go` runs, from the '
       + plural(selection.candidates.length + selection.left_out, 'structure') + ' that passed. Nothing here changes the job. '
       + 'An empty field keeps the preset\'s number.';
+    byId('keep-quantity-label').hidden = !selection.frequency_step;
+    byId('keep-quantity').addEventListener('change', scheduleSelection);
     var presetBox = byId('keep-preset');
     clear(presetBox);
     selection.presets.forEach(function (rules) {
@@ -551,6 +556,7 @@ __SAYUKI_WASM_LOADER__
     });
     byId('selection-line').addEventListener('focus', function (event) { event.target.select(); });
     if (!sayuki.available || selection.left_out > 0) {
+      byId('keep-quantity').disabled = true;
       presetBox.disabled = true;
       FIELDS.forEach(function (name) { fieldInput(name).disabled = true; });
       byId('keep-reset').disabled = true;
@@ -572,7 +578,7 @@ __SAYUKI_WASM_LOADER__
     var selection = DATA.selection;
     if (!trial.request) {
       trial.request = selection.candidates.map(function (candidate) {
-        return { id: candidate.id, energy_hartree: candidate.energy_hartree, xyz: DATA.structures[candidate.picture].xyz };
+        return { id: candidate.id, energy_hartree: candidate.energy_hartree, gibbs_hartree: candidate.gibbs_hartree, xyz: DATA.structures[candidate.picture].xyz };
       });
     }
     var serial = trial.serial += 1;
@@ -582,6 +588,7 @@ __SAYUKI_WASM_LOADER__
       candidates: trial.request,
       keep: keepTable(),
       free_energy: selection.free_energy,
+      protect_stereo: selection.protect_stereo,
       temperature: selection.temperature
     }).then(function (answer) {
       if (serial !== trial.serial) { return; }
@@ -621,7 +628,7 @@ __SAYUKI_WASM_LOADER__
     byId('selection-changes').textContent = changes.join(' ');
     byId('selection-line').value = 'keep = ' + answer.ok.toml;
     var head = el('tr');
-    ['Rank', 'ID', 'Δ' + KEY + ' (kcal/mol)', 'Population', 'The job'].forEach(function (title, index) {
+    ['Rank', 'ID', 'Δ' + answer.ok.ranked_by + ' (kcal/mol)', 'Population', 'The job'].forEach(function (title, index) {
       head.appendChild(el('th', title, index === 1 || index === 4 ? 'left' : ''));
     });
     var thead = el('thead');

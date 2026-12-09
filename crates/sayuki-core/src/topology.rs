@@ -114,6 +114,54 @@ fn distance(left: &Atom, right: &Atom) -> f64 {
     ((left.x - right.x).powi(2) + (left.y - right.y).powi(2) + (left.z - right.z).powi(2)).sqrt()
 }
 
+// Atom indices fix ligand order across a calculation. The normalized signed
+// volume survives translations, proper rotations and changes in bond length.
+fn tetrahedron(atoms: &[Atom], center: usize, rules: &BondRules) -> Option<([usize; 4], bool)> {
+    let index = center.checked_sub(1)?;
+    let origin = atoms.get(index)?;
+    let neighbors: [usize; 4] = atoms
+        .iter()
+        .enumerate()
+        .filter_map(|(i, atom)| {
+            (i != index && distance(origin, atom) <= rules.cutoff(&origin.symbol, &atom.symbol))
+                .then_some(i)
+        })
+        .collect::<Vec<_>>()
+        .try_into()
+        .ok()?;
+    let [a, b, c, d] = neighbors;
+    let edge = |i: usize| {
+        let length = distance(&atoms[i], &atoms[d]);
+        [
+            (atoms[i].x - atoms[d].x) / length,
+            (atoms[i].y - atoms[d].y) / length,
+            (atoms[i].z - atoms[d].z) / length,
+        ]
+    };
+    let ([ax, ay, az], [bx, by, bz], [cx, cy, cz]) = (edge(a), edge(b), edge(c));
+    let volume = ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx);
+    (volume.abs() > 1e-6).then_some((neighbors, volume.is_sign_positive()))
+}
+
+/// A nominated atom needs the same four bonded atom indices and handedness.
+pub fn stereo_problem(
+    reference: &[Atom],
+    result: &[Atom],
+    center: usize,
+    rules: &BondRules,
+) -> Option<String> {
+    let message = match (
+        tetrahedron(reference, center, rules),
+        tetrahedron(result, center, rules),
+    ) {
+        (Some((a, s)), Some((b, t))) if a == b && s == t => return None,
+        (Some((a, _)), Some((b, _))) if a == b => "inverted",
+        (None, _) => "has no defined tetrahedral configuration in the input",
+        _ => "lost its four tetrahedral ligands or their configuration is undefined",
+    };
+    Some(format!("protected stereocenter {center} {message}"))
+}
+
 /// Bonds as 0-based index pairs, lower index first.
 pub fn bonds(atoms: &[Atom], rules: &BondRules) -> BTreeSet<(usize, usize)> {
     let mut found = BTreeSet::new();

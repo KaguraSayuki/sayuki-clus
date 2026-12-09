@@ -598,6 +598,7 @@ COMBINE OPTIONS:
 ENSEMBLE OPTIONS:
   -i, --input <PATH>          Input multi-frame XYZ with energy labels [default: isomers.xyz]
       --energy-key <KEY>      Comment key used for Boltzmann weights [default: G]
+      --degeneracy <MODE>     Count each representative once (unit, default) or use its recorded mirror degeneracy (recorded)
       --report <PATH>         Write ensemble report instead of printing it
   -T, --temperature <K>       Boltzmann temperature [default: T of free energies, else 298.15]
 
@@ -660,6 +661,7 @@ OPTIONS:
       --config <PATH>         Load [thermo] config before CLI overrides
   -i, --input <PATH>          Input multi-frame XYZ with energy labels [default: isomers.xyz]
       --energy-key <KEY>      Comment key used for Boltzmann weights [default: G]
+      --degeneracy <MODE>     Count each representative once (unit, default) or use its recorded mirror degeneracy (recorded)
   -T, --temperature <K>       Boltzmann temperature in K [default: T of free energies, else 298.15]
       --report <PATH>         Write ensemble report to a file instead of stdout
       --dry-run               Print planned ensemble analysis without reading input or writing report

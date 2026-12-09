@@ -26,6 +26,8 @@ pub const DEFAULT_SPIN_TOLERANCE: f64 = 0.1;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CheckSettings {
     pub topology: bool,
+    #[serde(default)]
+    pub protected_centers: Vec<usize>,
     pub bonds: BondRules,
     /// Hold minima that have an imaginary frequency.
     pub imaginary: bool,
@@ -42,6 +44,7 @@ impl Default for CheckSettings {
     fn default() -> Self {
         Self {
             topology: true,
+            protected_centers: Vec::new(),
             bonds: BondRules::default(),
             imaginary: true,
             imaginary_cutoff_cm: 0.0,
@@ -55,6 +58,7 @@ impl Default for CheckSettings {
 #[serde(rename_all = "lowercase")]
 pub enum Check {
     Topology,
+    Stereo,
     Imaginary,
     Spin,
     Stability,
@@ -93,6 +97,16 @@ pub fn findings(input: &GateInput<'_>, settings: &CheckSettings) -> Result<Vec<F
             check: Check::Topology,
             message,
         }));
+    }
+    for &center in &settings.protected_centers {
+        if let Some(message) =
+            crate::topology::stereo_problem(input.reference, input.result, center, &settings.bonds)
+        {
+            found.push(Finding {
+                check: Check::Stereo,
+                message,
+            });
+        }
     }
     if settings.imaginary && input.task.targets_minimum() {
         let imaginary = input

@@ -66,6 +66,8 @@ pub struct JobState {
 /// after the first batch is refused until it is restored (see `executor.rs`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MoleculeRecord {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protected_centers: Vec<usize>,
     pub charge: i32,
     pub multiplicity: i32,
     /// The solvent's name, `None` in gas phase.
@@ -123,6 +125,9 @@ pub struct StepRecord {
     /// A population cutoff also depends on the Boltzmann temperature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_at: Option<f64>,
+    /// Thermochemical settings of an intermediate G or E/G selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screening_basis: Option<ThermoBasis>,
 }
 
 /// Calculations launched together, and how they were started.

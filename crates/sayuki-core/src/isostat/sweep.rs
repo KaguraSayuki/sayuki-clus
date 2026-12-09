@@ -378,7 +378,7 @@ pub fn sweep_thresholds(
         options.geom_threshold,
         ensemble.rmsd_threshold,
     )?;
-    let comparison = ensemble.comparison(options.topology_scale).remembering();
+    let comparison = ensemble.comparison(options).remembering();
 
     let mut points = Vec::with_capacity(grid.point_count());
     for &rmsd in &grid.rmsd_angstrom {

@@ -40,9 +40,11 @@
 //! runs again, so a half-written log never mixes with a new one.
 
 use super::check::check_job;
-use super::keep::{relative_kcal, select, Candidate};
+use super::keep::{relative_kcal, select_for_job, Candidate};
 use super::method::{resolve_method, Fill, Method};
-use super::program::{crest_conformers, prepare, result_geometry, Calculation, LOG_FILE};
+use super::program::{
+    ensemble_file, prepare, result_geometry, sample_ensemble, Calculation, LOG_FILE,
+};
 use super::report::{final_lines, next_action, short_summary, step_lines, Activity};
 use super::results::{
     method_description, method_parts, recorded_words, retained_details, write_results,
@@ -162,6 +164,7 @@ fn check_route_matches(job: &Job, state: &JobState) -> Result<()> {
 
 fn molecule_of(job: &Job) -> MoleculeRecord {
     MoleculeRecord {
+        protected_centers: job.spec.checks.protected_centers.clone(),
         charge: job.charge,
         multiplicity: job.multiplicity,
         solvent: job.spec.solvent.map(|solvent| solvent.name.to_string()),
@@ -184,6 +187,12 @@ fn check_molecule(job: &Job, state: &JobState) -> Result<()> {
         return Ok(());
     }
     let mut changes = Vec::new();
+    if recorded.protected_centers != now.protected_centers {
+        changes.push(format!(
+            "protected_centers {:?}, was {:?}",
+            now.protected_centers, recorded.protected_centers
+        ));
+    }
     if recorded.charge != now.charge {
         changes.push(format!("charge {}, was {}", now.charge, recorded.charge));
     }
@@ -1265,13 +1274,21 @@ fn merge_batch(
             entry.method = recorded_method(&unit.workdir);
             record.units.insert(unit.id.clone(), entry);
             if verdict == Verdict::Converged {
-                if let Err(error) = sampled_conformers(job, step, unit, &workdir, state, record) {
+                if let Err(error) = sampled_conformers(
+                    job,
+                    step,
+                    unit,
+                    &workdir,
+                    state,
+                    record,
+                    evidence.goat_conformers,
+                ) {
                     forget_conformers(state, record, &unit.id);
                     let entry = record.units.get_mut(&unit.id).expect("inserted above");
                     entry.state = StructureState::Failed;
                     entry.reasons = vec![format!(
                         "could not read {}: {error}",
-                        super::program::CREST_ENSEMBLE
+                        ensemble_file(step.program)
                     )];
                 }
             }
@@ -1349,6 +1366,7 @@ fn forget_conformers(state: &mut JobState, record: &mut StepRecord, parent: &str
 /// Selects among the structures of step `index` that passed.
 pub(super) fn select_step(job: &Job, state: &mut JobState, index: usize) -> Result<()> {
     let step = &job.spec.steps[index];
+    let basis = thermo_basis(job);
     let candidates = state.steps[index]
         .results
         .iter()
@@ -1358,15 +1376,35 @@ pub(super) fn select_step(job: &Job, state: &mut JobState, index: usize) -> Resu
                 id,
                 atoms: unit.atoms.as_deref()?,
                 energy_hartree: unit.energy_hartree?,
+                gibbs_hartree: unit
+                    .thermo
+                    .as_ref()
+                    .filter(|t| t.basis.as_ref() == Some(&basis))
+                    .map(|t| t.g),
             })
         })
         .collect::<Vec<_>>();
-    let selection = select(&candidates, &step.keep, false, job.spec.thermo.temperature)?;
+    let temperature = job.spec.thermo.temperature;
+    let mut selection = select_for_job(
+        &candidates,
+        &step.keep,
+        false,
+        temperature,
+        job.spec.checks.protected_centers.is_empty(),
+    )?;
+    for reason in selection.dropped.values_mut() {
+        *reason = format!(
+            "{reason} ({} at {temperature} K)",
+            step.keep.quantity.label()
+        );
+    }
     let record = &mut state.steps[index];
     record.kept = selection.kept.into_iter().map(|(id, _)| id).collect();
     record.dropped = selection.dropped;
     record.kept_with = Some(step.keep.clone());
     record.kept_at = Some(job.spec.thermo.temperature);
+    record.screening_basis =
+        (step.keep.quantity != sayuki_core::keep::Screening::E).then_some(basis);
     Ok(())
 }
 
@@ -1388,7 +1426,9 @@ pub(super) fn reselect(job: &Job, state: &mut JobState) -> Result<Vec<String>> {
     let record = &state.steps[index];
     if record.is_complete()
         && (record.kept_with.as_ref() != Some(&step.keep)
-            || record.kept_at != Some(job.spec.thermo.temperature))
+            || record.kept_at != Some(job.spec.thermo.temperature)
+            || (step.keep.quantity != sayuki_core::keep::Screening::E
+                && (refresh || record.screening_basis.as_ref() != Some(&thermo_basis(job)))))
     {
         let before = record.kept.len();
         let known = record.kept_with.is_some();
@@ -1564,9 +1604,9 @@ fn gate_unit(
     Ok(entry)
 }
 
-// CREST's conformers become new structures, each checked against the structure it
-// was sampled from. They carry no log of their own: CREST's normal termination is
-// the evidence for all of them, and their energies come from the ensemble file.
+// Check each sampled geometry against the seed before deduplication. CREST
+// supplies one search verdict. GOAT also marks each local optimization and
+// reports how many frames belong to the final ensemble.
 fn sampled_conformers(
     job: &Job,
     step: &Step,
@@ -1574,24 +1614,41 @@ fn sampled_conformers(
     workdir: &str,
     state: &mut JobState,
     record: &mut StepRecord,
+    expected: Option<usize>,
 ) -> Result<()> {
-    let conformers = crest_conformers(&unit.workdir)?;
+    let conformers = sample_ensemble(&unit.workdir, step.program)?;
+    if let Some(count) = expected {
+        if conformers.len() != count {
+            return Err(SayukiError::new(format!(
+                "GOAT reported {count} conformers but the ensemble contains {}",
+                conformers.len()
+            )));
+        }
+    }
     if conformers.is_empty() {
         let entry = record.units.get_mut(&unit.id).expect("inserted above");
         entry.state = StructureState::Failed;
         entry.reasons = vec![format!(
-            "CREST terminated normally but wrote no {}",
-            super::program::CREST_ENSEMBLE
+            "{} terminated normally but wrote no {}",
+            step.program.label(),
+            ensemble_file(step.program)
         )];
         return Ok(());
     }
     let evidence = Evidence::default();
     for (index, frame) in conformers.iter().enumerate() {
         let id = conformer_id(index);
-        let verdict = if frame.energy_hartree.is_some() {
+        let verdict = if step.program == Program::Orca
+            && frame.metadata.get("converged").map(String::as_str) != Some("true")
+        {
+            Verdict::Unconverged("GOAT did not mark this conformer converged=true".to_string())
+        } else if frame.energy_hartree.is_some() {
             Verdict::Converged
         } else {
-            Verdict::Failed("the conformer has no energy in the CREST ensemble".to_string())
+            Verdict::Failed(format!(
+                "the conformer has no energy in the {} ensemble",
+                step.program.label()
+            ))
         };
         let mut found = Vec::new();
         let mut verdict = verdict;
@@ -1719,9 +1776,16 @@ fn final_energy(job: &Job, state: &JobState) -> Result<FinalRecord> {
             id,
             atoms,
             energy_hartree: *energy,
+            gibbs_hartree: None,
         })
         .collect::<Vec<_>>();
-    let selection = select(&candidates, &final_spec.keep, free_energy, temperature)?;
+    let selection = select_for_job(
+        &candidates,
+        &final_spec.keep,
+        free_energy,
+        temperature,
+        job.spec.checks.protected_centers.is_empty(),
+    )?;
     let energy_of = |id: &str| {
         sums.iter()
             .find(|(candidate, _)| candidate == id)

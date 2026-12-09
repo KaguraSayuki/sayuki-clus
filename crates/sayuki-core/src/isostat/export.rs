@@ -277,8 +277,9 @@ pub fn align_members(result: &IsostatResult) -> Vec<Vec<MemberAlignment>> {
         &first.representative,
         result.subrmsd_atoms.as_deref(),
         result.topology_scale,
+        result.allow_reflection,
     );
-    let mirror_limit = (result.mode == IsostatMode::Cregen).then(|| {
+    let mirror_limit = (result.allow_reflection && result.mode == IsostatMode::Cregen).then(|| {
         result
             .rmsd_threshold_angstrom
             .unwrap_or(CREGEN_RMSD_THRESHOLD_ANGSTROM)

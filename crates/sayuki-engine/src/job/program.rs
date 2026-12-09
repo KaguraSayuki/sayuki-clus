@@ -175,14 +175,34 @@ pub fn result_geometry(
     }))
 }
 
-/// CREST's ranked conformers, with energies from their comment lines.
-pub fn crest_conformers(workdir: &Path) -> Result<Vec<Frame>> {
-    let path = workdir.join(CREST_ENSEMBLE);
+pub fn ensemble_file(program: Program) -> &'static str {
+    match program {
+        Program::Orca => "input.finalensemble.xyz",
+        _ => CREST_ENSEMBLE,
+    }
+}
+
+/// GOAT writes Hartree as the first word, followed by the local optimization
+/// status. CREST's existing XYZ conventions belong to the generic reader.
+pub fn sample_ensemble(workdir: &Path, program: Program) -> Result<Vec<Frame>> {
+    let name = ensemble_file(program);
+    let path = workdir.join(name);
     if !path.exists() {
         return Ok(Vec::new());
     }
     let text = fs::read(&path)?;
-    parse_xyz(&String::from_utf8_lossy(&text), CREST_ENSEMBLE, None)
+    let mut frames = parse_xyz(&String::from_utf8_lossy(&text), name, None)?;
+    if program == Program::Orca {
+        for frame in &mut frames {
+            frame.energy_hartree = frame
+                .comment
+                .split_whitespace()
+                .next()
+                .and_then(|word| word.parse::<f64>().ok())
+                .filter(|energy| energy.is_finite());
+        }
+    }
+    Ok(frames)
 }
 
 /// Reads a job's structure file.

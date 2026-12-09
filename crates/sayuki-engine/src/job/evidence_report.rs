@@ -109,6 +109,9 @@ pub fn evidence_report(
         thermo: None,
     };
     match (&verdict, result, reference.or(first)) {
+        (Verdict::Converged, _, _) if task == Task::Sample => report.notes.push(
+            "gate: the sampling log is complete; each conformer is checked from the ensemble file".to_string()
+        ),
         (Verdict::Converged, Some(result), Some(reference)) => {
             let input = GateInput {
                 task,

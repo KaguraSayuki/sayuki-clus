@@ -11,7 +11,7 @@
 # ORCA 7's MOIST solvation alone and beside SMD, and g-xTB and xTB through ORCA's
 # xtb interface. g-xTB needs the g-xTB binary as otool_xtb or named by XTBEXE;
 # with a regular xtb, ORCA 7.0.0 runs GFN2-xTB instead, which reads as failed.
-# With --goat it adds GOAT with SURFF, a candidate sampling step for 1.1.
+# With --goat it adds GOAT with SURFF, the ORCA sampling step introduced in 1.1.
 #
 # Every calculation is HF-3c or a tight-binding method on water, ethanol, H2, or
 # the allyl radical, so the whole run takes minutes on one node. What is checked,
@@ -243,12 +243,8 @@ make_input xtb2 "XTB2 Opt" "" 0 1 "$ethanol"
 run xtb2 opt 1 converged
 
 if [ "$goat" = 1 ]; then
-  # GOAT writes its ensemble beside the output; the job model has no reader for
-  # it yet, so it is collected without a verdict.
   make_input goat "GOAT SURFF" "%pal nprocs $nprocs end" 0 1 "$ethanol"
-  echo "running goat"
-  run_orca goat
-  row goat - - - - -
+  run goat sample 1 converged
 fi
 
 # The program's own version line, for the record.

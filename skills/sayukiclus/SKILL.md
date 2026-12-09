@@ -2,7 +2,7 @@
 name: sayukiclus
 description: Guide SayukiClus conformer searches, free-energy ranking, XYZ ensemble cleanup, held structures, and Slurm/PBS jobs. Use for SayukiClus 任务准备、构象筛选、自由能排序、被拦下的结构和续算. Ask the user to choose the machine, resources, methods, and how far to go.
 metadata:
-  cli-baseline: "v1.0.0"
+  cli-baseline: "v1.1.0-dev"
 ---
 
 # SayukiClus
@@ -43,7 +43,7 @@ For example, if a user says "用这个 gjf 帮我算构象", ask what ranking th
 
 ## Prepare and execute
 
-1. **Check the version.** Read `sayukiclus --version` on the chosen host. These instructions target `1.0.0`. For another version, read its `--help` and release notes. A 0.4 project, a directory with `sayuki.project.toml`, is handled as in [Jobs and settings](references/jobs.md#projects-from-04). If the CLI or a program is missing, say which step needs it and ask how to proceed.
+1. **Check the version.** Read `sayukiclus --version` on the chosen host. These instructions cover `1.0.0` and the `1.1.0-dev` additions identified in the job reference. For another version, read its `--help` and release notes. A 0.4 project, a directory with `sayuki.project.toml`, is handled as in [Jobs and settings](references/jobs.md#projects-from-04). If the CLI or a program is missing, say which step needs it and ask how to proceed.
 2. **Prepare.** Read [Jobs and settings](references/jobs.md), then:
    - Make or edit the job.
    - Run `sayukiclus check` and show its result.

@@ -349,18 +349,33 @@ pub fn gpu_note(text: &str) -> Option<String> {
 /// note is given unless the site's `[programs.orca] load` lines set `XTBEXE`;
 /// whether `otool_xtb` is the g-xTB binary cannot be told from here. The manual
 /// also says this g-xTB has no solvation, which a job in a solvent would ask for.
-pub fn gxtb_note(text: &str, load: &str, solvent: bool) -> Option<String> {
+pub fn gxtb_solvent_problem(text: &str, job_solvent: bool) -> Option<String> {
+    let keywords = simple_words(text);
+    let gxtb = keywords.iter().any(|w| w.eq_ignore_ascii_case("g-xtb"));
+    let solvent = job_solvent
+        || moist_solvent(text)
+        || keywords.iter().any(|w| {
+            matches!(
+                base(w).as_str(),
+                "smd" | "cpcm" | "cosmo" | "alpb" | "ddcosmo"
+            )
+        })
+        || text
+            .lines()
+            .any(|l| l.trim_start().to_ascii_lowercase().starts_with("%cpcm"));
+    (gxtb && solvent).then(|| {
+        "requests solvated g-xTB; ORCA 7.0 g-xTB requires a gas-phase job and method".to_string()
+    })
+}
+
+pub fn gxtb_note(text: &str, load: &str) -> Option<String> {
     let word = simple_words(text)
         .into_iter()
         .find(|word| word.eq_ignore_ascii_case("g-xtb"))?;
-    let mut notes = Vec::new();
-    if !load.contains("XTBEXE") {
-        notes.push("ORCA 7 runs it only through the g-xTB binary from the Grimme group, as otool_xtb or named by XTBEXE, and [programs.orca] load sets no XTBEXE; a regular xtb runs GFN2-xTB instead, and the step fails. Add `export XTBEXE=/path/to/that/binary` to the load lines unless otool_xtb is that binary");
+    if load.contains("XTBEXE") {
+        return None;
     }
-    if solvent {
-        notes.push("ORCA 7.0's manual says g-xTB has no solvation yet, and this job has a solvent");
-    }
-    (!notes.is_empty()).then(|| format!("asks for {word}: {}", notes.join("; ")))
+    Some(format!("asks for {word}: ORCA 7 runs it only through the g-xTB binary from the Grimme group, as otool_xtb or named by XTBEXE, and [programs.orca] load sets no XTBEXE; a regular xtb runs GFN2-xTB instead, and the step fails. Add `export XTBEXE=/path/to/that/binary` to the load lines unless otool_xtb is that binary"))
 }
 
 #[cfg(test)]
@@ -369,16 +384,16 @@ mod tests {
 
     #[test]
     fn g_xtb_needs_its_own_binary_and_has_no_solvent() {
-        let note = gxtb_note("! g-xTB Opt\n", "module load orca/7.0.0\n", false).unwrap();
+        let note = gxtb_note("! g-xTB Opt\n", "module load orca/7.0.0\n").unwrap();
         assert!(note.starts_with("asks for g-xTB: "), "{note}");
         assert!(note.contains("XTBEXE"), "{note}");
         assert_eq!(
-            gxtb_note("! g-xTB\n", "export XTBEXE=/opt/gxtb/gxtb\n", false),
+            gxtb_note("! g-xTB\n", "export XTBEXE=/opt/gxtb/gxtb\n"),
             None
         );
-        let solvent = gxtb_note("! g-xTB\n", "export XTBEXE=/opt/gxtb/gxtb\n", true).unwrap();
-        assert!(solvent.contains("no solvation"), "{solvent}");
-        assert_eq!(gxtb_note("! XTB2 Opt # not g-xTB\n", "", true), None);
+        assert!(gxtb_solvent_problem("! g-xTB\n", true).is_some());
+        assert!(gxtb_solvent_problem("! g-xTB CPCM(water)\n", false).is_some());
+        assert_eq!(gxtb_solvent_problem("! XTB2 Opt # not g-xTB\n", true), None);
     }
 
     #[test]

@@ -23,7 +23,8 @@
 
 mod orca;
 pub use orca::{
-    gpu_note, gpu_problem, gxtb_note, moist_conflict, moist_double, moist_solvent, pal_keyword,
+    gpu_note, gpu_problem, gxtb_note, gxtb_solvent_problem, moist_conflict, moist_double,
+    moist_solvent, pal_keyword,
 };
 
 use super::site::{Site, SiteMethod};
@@ -199,6 +200,9 @@ pub fn resolve_method(
             })
         }
         MethodChoice::Keywords(keywords) => Ok(from_keywords(keywords, keywords.clone())),
+        MethodChoice::Default if program == Program::Orca && step.task == Task::Sample => Ok(
+            from_keywords("GOAT SURFF", "built-in GOAT SURFF".to_string()),
+        ),
         MethodChoice::Default => {
             if program == Program::Gaussian && input_program == Some(Program::Gaussian) {
                 if let Some(text) = structure_text {
@@ -477,7 +481,14 @@ pub fn check_job_keywords(program: Program, task: Task, text: &str) -> Result<()
             )
         }
         Program::Orca => {
-            let bang = orca::simple_words(text).join(" ");
+            let simple = orca::simple_words(text);
+            let goat = simple.iter().any(|word| word.eq_ignore_ascii_case("GOAT"));
+            if goat != (task == Task::Sample) {
+                return Err(SayukiError::new(
+                    "an ORCA sample step needs GOAT on the ! line; GOAT requires kind = \"sample\"",
+                ));
+            }
+            let bang = simple.join(" ");
             let bang_words = words(&bang);
             (
                 // Opt, TightOpt, LooseOpt, VeryTightOpt, COpt, ZOpt, OptTS; not

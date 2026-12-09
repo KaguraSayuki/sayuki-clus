@@ -159,6 +159,18 @@ fn parse_thermo_ensemble_args(args: &[String]) -> Result<(ThermoEnsembleOptions,
                     "--temperature",
                 )?)
             }
+            "--degeneracy" => {
+                options.recorded_degeneracy =
+                    match parse_value(args, &mut index, "--degeneracy")?.as_str() {
+                        "unit" => false,
+                        "recorded" => true,
+                        other => {
+                            return Err(SayukiError::new(format!(
+                                "unknown degeneracy {other}; expected unit or recorded"
+                            )))
+                        }
+                    };
+            }
             "--report" | "--report-output" => {
                 options.report_path =
                     Some(PathBuf::from(parse_value(args, &mut index, "--report")?))

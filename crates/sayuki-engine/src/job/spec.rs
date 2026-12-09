@@ -152,6 +152,8 @@ pub struct FinalSection {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChecksSection {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protected_centers: Vec<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topology: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -790,7 +792,7 @@ impl JobFile {
                 ))
             })?;
             match (task, program) {
-                (Task::Sample, Program::Crest) => {
+                (Task::Sample, Program::Crest | Program::Orca) => {
                     if index > 0 {
                         return Err(SayukiError::new(format!(
                             "{context}: sampling must be the first step"
@@ -799,7 +801,7 @@ impl JobFile {
                 }
                 (Task::Sample, _) => {
                     return Err(SayukiError::new(format!(
-                        "{context}: only crest samples conformers"
+                        "{context}: sampling requires CREST or ORCA GOAT"
                     )))
                 }
                 (_, Program::Crest) => {
@@ -845,6 +847,11 @@ impl JobFile {
                 Some(keep) => keep_rules(keep, &context)?,
                 None => KeepRules::preset("all")?,
             };
+            if keep.quantity != sayuki_core::keep::Screening::E && !task.has_frequencies() {
+                return Err(SayukiError::new(format!(
+                    "{context}: a G window requires a frequency step"
+                )));
+            }
             let options = match &section.options {
                 Some(raw) => program_options(program, raw, &context)?,
                 None => Vec::new(),
@@ -899,6 +906,10 @@ impl JobFile {
             None => KeepRules::preset("final")?,
         };
 
+        if matches!(final_section.and_then(|section| section.keep.as_ref()), Some(KeepSection::Table(table)) if table.quantity.is_some())
+        {
+            return Err(SayukiError::new("[final] chooses its screening energy with energy; keep.quantity selects an intermediate window"));
+        }
         Ok(JobSpec {
             structure: molecule.structure.trim().to_string(),
             charge: molecule.charge,
@@ -981,6 +992,17 @@ impl JobFile {
                 )))
             }
         };
+        settings
+            .protected_centers
+            .clone_from(&section.protected_centers);
+        settings.protected_centers.sort_unstable();
+        if settings.protected_centers.first() == Some(&0)
+            || settings.protected_centers.windows(2).any(|p| p[0] == p[1])
+        {
+            return Err(SayukiError::new(
+                "[checks] protected_centers requires distinct 1-based atom indices",
+            ));
+        }
         if let Some(on) = section.topology {
             settings.topology = on;
         }

@@ -15,7 +15,7 @@ and symmetry number, `<S**2>`, the stability verdicts, ORCA's thermochemistry
 summary (`optfreq`), the input-error box, `[file ...]: Error` lines, xtb's
 unknown-option warning, and the termination lines. The working directory, host
 name, user name, and process ID are gone with the lines that held them.
-`expected.csv` holds what each one reads as.
+`expected.csv` holds what each one reads as. `goat.out` contains the final table, ensemble announcement and termination from an ORCA 7.0.0 GOAT/SURFF run on ethanol. `tests/v11_selection.rs` pairs this excerpt with synthetic tetrahedral coordinates to exercise the sampling gate.
 
 | Case | Calculation | Reads as |
 | --- | --- | --- |

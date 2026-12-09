@@ -131,6 +131,7 @@ pub fn run_thermo_ensemble(options: &ThermoEnsembleOptions) -> Result<ThermoEnse
     validate_ensemble_options(options)?;
     if options.dry_run {
         return Ok(ThermoEnsembleResult {
+            recorded_degeneracy: options.recorded_degeneracy,
             input_path: options.input_path.clone(),
             report_path: options.report_path.clone(),
             energy_key: options.energy_key.clone(),

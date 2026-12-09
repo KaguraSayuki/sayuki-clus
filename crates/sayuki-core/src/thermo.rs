@@ -393,6 +393,7 @@ pub struct ThermoEnsembleOptions {
     pub input_path: PathBuf,
     pub report_path: Option<PathBuf>,
     pub energy_key: String,
+    pub recorded_degeneracy: bool,
     /// The Boltzmann temperature, `-T`. `None` takes the `T=` the free energies
     /// were computed at, else 298.15 K; see `isostat::boltzmann_temperature`.
     pub temperature: Option<f64>,
@@ -406,6 +407,7 @@ impl Default for ThermoEnsembleOptions {
             report_path: None,
             energy_key: "G".to_string(),
             temperature: None,
+            recorded_degeneracy: false,
             dry_run: false,
         }
     }
@@ -414,6 +416,7 @@ impl Default for ThermoEnsembleOptions {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThermoEnsembleFrameResult {
     pub index: usize,
+    pub degeneracy: usize,
     pub energy_hartree: f64,
     pub relative_kcal_mol: f64,
     pub weight: f64,
@@ -424,6 +427,7 @@ pub struct ThermoEnsembleResult {
     pub input_path: PathBuf,
     pub report_path: Option<PathBuf>,
     pub energy_key: String,
+    pub recorded_degeneracy: bool,
     pub temperature: f64,
     pub frame_count: usize,
     pub min_frame_index: Option<usize>,
@@ -721,7 +725,27 @@ pub fn thermo_ensemble(
                 options.energy_key
             )));
         }
+        // isostat writes mirror degeneracy separately from cluster size. An
+        // unlabelled representative counts once in either convention.
+        let degeneracy = if options.recorded_degeneracy {
+            match frame.metadata.get("degeneracy") {
+                None => 1,
+                Some(raw) => raw
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|&g| g > 0)
+                    .ok_or_else(|| {
+                        SayukiError::new(format!(
+                            "frame {} has invalid degeneracy {raw}; expected a positive integer",
+                            frame.source_index
+                        ))
+                    })?,
+            }
+        } else {
+            1
+        };
         ensemble_frames.push(ThermoEnsembleFrameResult {
+            degeneracy,
             index: frame.source_index,
             energy_hartree: energy,
             relative_kcal_mol: 0.0,
@@ -744,7 +768,7 @@ pub fn thermo_ensemble(
     for frame in &mut ensemble_frames {
         frame.relative_kcal_mol = hartree_to_kcal_mol(frame.energy_hartree - min_energy);
         let delta_j_mol = (frame.energy_hartree - min_energy) * HARTREE_J_MOL;
-        let factor = (-delta_j_mol / rt_j_mol).exp();
+        let factor = frame.degeneracy as f64 * (-delta_j_mol / rt_j_mol).exp();
         frame.weight = factor;
         partition_sum += factor;
     }
@@ -761,6 +785,7 @@ pub fn thermo_ensemble(
         input_path: options.input_path.clone(),
         report_path: options.report_path.clone(),
         energy_key: options.energy_key.clone(),
+        recorded_degeneracy: options.recorded_degeneracy,
         temperature,
         frame_count: ensemble_frames.len(),
         min_frame_index: ensemble_frames.first().map(|frame| frame.index),
@@ -779,6 +804,14 @@ pub fn thermo_ensemble_report_text(result: &ThermoEnsembleResult) -> String {
     lines.push("SayukiClus Thermo Ensemble Report".to_string());
     lines.push(format!("input: {}", result.input_path.display()));
     lines.push(format!("energy_key: {}", result.energy_key));
+    lines.push(format!(
+        "degeneracy: {}",
+        if result.recorded_degeneracy {
+            "recorded"
+        } else {
+            "unit"
+        }
+    ));
     lines.push(format!("temperature_K: {:.2}", result.temperature));
     lines.push(format!("frames: {}", result.frame_count));
     if result.dry_run {

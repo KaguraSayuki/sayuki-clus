@@ -106,6 +106,8 @@ pub struct JobReport {
 /// before the end, the latest step's, which picks the next step's input.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ReportSelection {
+    pub frequency_step: bool,
+    pub protect_stereo: bool,
     /// `final`, or the name of the step whose selection this is: `keep =` goes
     /// under `[final]`, or in the `[[step]]` table with that name.
     pub target: String,
@@ -127,6 +129,7 @@ pub struct ReportSelection {
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct SelectionCandidate {
+    pub gibbs_hartree: Option<f64>,
     pub id: String,
     pub energy_hartree: f64,
     pub picture: usize,

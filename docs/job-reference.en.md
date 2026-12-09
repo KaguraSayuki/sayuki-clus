@@ -117,11 +117,11 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
 
 - `name`: appears in directory names, in the final energy, and in file names.
 - `kind`: `sample`, `opt`, `freq`, `optfreq`, or `sp`.
-- `program`: `crest`, `xtb`, `gaussian`, or `orca`.
+- `program`: `crest`, `xtb`, `gaussian`, or `orca`. To sample with ORCA 7, set `program = "orca"` on the first `sample` step. Its default method is `GOAT SURFF`. SayukiClus checks the final GOAT table against `input.finalensemble.xyz` and admits each frame only with a finite Hartree energy and `converged=true`.
 - `method` takes one of these forms:
   - Left out, or `default`:
     - Gaussian takes the uploaded `.gjf`'s route, then the site default, then the built-in `PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine`.
-    - ORCA takes the site default, then the built-in `wB97M-V def2-TZVPP TightSCF`.
+    - For frequency, optimization and single-point steps, ORCA takes the site default, then the built-in `wB97M-V def2-TZVPP TightSCF`.
     - CREST and xTB take `gfn2`.
   - Keywords, such as `"B3LYP/6-31G(d)"` or `"r2SCAN-3c"`. SayukiClus adds the job keywords for the step's kind (Opt, Freq) and the solvent. They are the program's own keywords, not a paper's notation: Gaussian writes `B3LYP/Def2SVP EmpiricalDispersion=GD3BJ` and ORCA `B3LYP D3BJ def2-TZVP`. `check` and `go` refuse `def2-SVP` in a Gaussian method and `D3(BJ)` in either, which the programs stop on, and give the program's name for it.
   - `"from-input"`: the uploaded `.gjf`'s route, or the `.inp`'s `!` lines and blocks, as written. `check` compares their job keywords with the step's kind.
@@ -130,20 +130,21 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
 
   CREST takes `gfn2`, `gfn1`, `gfnff`, or `gfn2//gfnff`. xTB takes `gfn2`, `gfn1`, `gfn0`, or `gfnff`. `check` warns when a template sets its own solvent, or none, and that differs from `[molecule] solvent`. ORCA 7's MOIST solvent models (`IEFPCM(water)`, `SSVPE`, `LPB`, `SLIC`, `NONLOCAL`, `DPCM`, `GSOLV`, `SOLVENT(name)`, a `%moist` block) count as a template's own solvent. `check` and `go` refuse MOIST beside SMD, DRACO, or a `%cpcm` block, which ORCA 7 stops on. A method given as keywords gets `[molecule] solvent` as SMD in a `%cpcm` block, so a MOIST method is written as an `.inp` template with the solvent in its MOIST keyword. `{solvent}` writes `CPCM(name)`, which MOIST takes over: with a MOIST cavity such as `SVDW-DROP` that is the manual's first example, and beside a MOIST model `check` warns, because MOIST would add both.
 
-  An ORCA template may run on an NVIDIA GPU with `UseGPU true` in `%method`, which needs ORCA's CUDA build. `check` and `go` refuse it with a range-separated hybrid (the ωB97 family, `wr2SCAN`, CAM-, LC-, LRC-, COACH, the range-separated double hybrids, LibXC's, or `RangeSepEXX true`): ORCA 7.0.0's manual says their energies are not correct on the GPU, and the run would end normally. Any other `UseGPU` is warned: 7.0.0 computes only RI-JK on the GPU, so the method needs `RIJK` or `RI-JK`, and SayukiClus asks the scheduler for no GPU, so a calculation gets one only from a queue that gives every job one. ORCA 7 also no longer accepts part of a keyword for the whole; a template that relied on that stops with `UNRECOGNIZED OR DUPLICATED KEYWORD`, which the held structure's reason quotes. `! g-xTB` runs only through the g-xTB binary from the Grimme group, installed as `otool_xtb` or named by `XTBEXE`: with a regular xtb, ORCA 7.0.0 runs GFN2-xTB and ends normally, and SayukiClus fails the calculation because the log shows xtb ignored `--gxtb`. `check` warns about a g-xTB method while `[programs.orca] load` sets no `XTBEXE`, and in a job with a solvent, which ORCA 7.0's g-xTB does not support.
+  An ORCA template may run on an NVIDIA GPU with `UseGPU true` in `%method`, which needs ORCA's CUDA build. `check` and `go` refuse it with a range-separated hybrid (the ωB97 family, `wr2SCAN`, CAM-, LC-, LRC-, COACH, the range-separated double hybrids, LibXC's, or `RangeSepEXX true`): ORCA 7.0.0's manual says their energies are not correct on the GPU, and the run would end normally. Any other `UseGPU` is warned: 7.0.0 computes only RI-JK on the GPU, so the method needs `RIJK` or `RI-JK`, and SayukiClus asks the scheduler for no GPU, so a calculation gets one only from a queue that gives every job one. ORCA 7 also no longer accepts part of a keyword for the whole; a template that relied on that stops with `UNRECOGNIZED OR DUPLICATED KEYWORD`, which the held structure's reason quotes. `! g-xTB` runs only through the g-xTB binary from the Grimme group, installed as `otool_xtb` or named by `XTBEXE`: with a regular xtb, ORCA 7.0.0 runs GFN2-xTB and ends normally, and SayukiClus fails the calculation because the log shows xtb ignored `--gxtb`. `check` warns about a g-xTB method while `[programs.orca] load` sets no `XTBEXE`. Gas-phase `opt` and `sp` with the dedicated g-xTB executable have been verified on ORCA 7.0.0. `check` refuses solvated g-xTB.
 - `keep`: the selection after the step. Write a preset name, or a table `{ preset = "...", field = value }`.
   - The presets:
     - `wide`: a 6 kcal/mol energy window, with duplicates removed.
     - `standard` and `final`: a 3 kcal/mol window, with duplicates removed at an RMSD of 0.20 Å.
     - `all`: every structure that passed the gate. A table with `preset = "all"` may still set `energy_window`, `population`, or `max_structures`; they apply without removing duplicates.
   - The table fields:
+    - `quantity` on a frequency step. `E` (default) screens by electronic energy. `G` uses Gibbs energy at the job temperature. `E_or_G` retains structures within either window, each measured from its own minimum, then uses G for ranking, duplicate thresholds and populations. Both Gibbs modes require a G computed with the current `[thermo]` settings. Each discard records its screening quantity and temperature.
     - `energy_window`, in kcal/mol;
     - `rmsd`, in Å, permutation-invariant;
     - `energy_threshold`, in kcal/mol, for duplicates;
     - `population`, a cumulative Boltzmann population;
     - `max_structures`.
 
-  Duplicates are removed by isostat in CREGEN mode. A threshold the table leaves out takes CREGEN's default. Populations count a chiral structure whose mirror image is not among the structures as two, as isostat does, under every preset, `all` included.
+  Duplicates are removed by isostat in CREGEN mode. A threshold the table leaves out takes CREGEN's default. With no protected centers, populations count a chiral structure whose mirror image is not among the structures as two, as isostat does, under every preset, `all` included.
 - `pilot = N`: runs the N lowest structures first and stops for review, whatever `advance` says. The next `go` runs the rest. In the first step of a multi-structure file, "lowest" is by the energies in the file's comment lines; frames without one follow in file order.
 - `cores`, `memory_gb`, `walltime`: the resources of each calculation of this step. They override `[resources]` and the site. SayukiClus writes them into the input as Gaussian's `%NProcShared` and `%Mem` and ORCA's `%pal` and `%maxcore`, unless a template sets its own. `check` and `go` refuse an ORCA method whose `!` line sets a process count of its own with `PALn`, or ORCA 7's `PALn(ixj)`, because it would disagree with the step's cores; ORCA 7's process groups go in a template's `%pal` block as `nprocs {nproc}` and `nprocs_group N`. An `.inp` used `from-input` loses its `%pal`, `%maxcore`, and `PALn` instead.
 - `options`: more command-line options for a CREST or xTB step, such as `options = "-mquick"` for a large molecule whose sampling must fit its time limit. They go after the options the job sets, and `methods.txt` records them. Options the job sets itself are refused with the field to change instead: charge and multiplicity (`--chrg`, `--uhf`), threads (`-T`, `-P`), solvent (`--alpb`, `--gbsa`), level (`--gfn2`, `--gfnff`, ...), and for xTB the kind of run (`--opt`, `--ohess`, ...). Gaussian and ORCA take their keywords in the method.
@@ -159,6 +160,7 @@ These are the suspicious checks that run after the convergence gate. A structure
 
 | Field | Default | Meaning |
 | --- | --- | --- |
+| `protected_centers` | `[]` | 1-based indices of tetrahedral atoms, e.g. `[1, 5]`. All input frames must agree. Inversion, a change of ligands or an undefined configuration holds the result before selection. Protection disables mirror matching and mirror degeneracy for the job. Set this before the first calculation. |
 | `topology` | true | A bond changed against the geometry the step started from. |
 | `bond_scale`, `metal_bond_scale` | 1.25, 1.30 | The factor on the sum of covalent radii that defines a bond. |
 | `bonds` | none | Cutoffs in Å for element pairs, such as `{ "Pd-N" = 2.6 }`. |

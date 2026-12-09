@@ -143,6 +143,9 @@ pub struct Evidence {
     /// this failure, even when the same log also reports an iteration limit.
     #[serde(default)]
     pub method_mismatch: bool,
+    /// Number of ranked entries in the completed GOAT final ensemble table.
+    #[serde(default)]
+    pub goat_conformers: Option<usize>,
     pub optimization: Optimization,
     /// The last SCF (or SCC, or coupled-cluster iteration) result in the log.
     pub scf_converged: Option<bool>,
@@ -210,7 +213,13 @@ impl Evidence {
             Program::Crest => crest_evidence(log),
             Program::Xtb => xtb_evidence(task, log)?,
             Program::Gaussian => gaussian_evidence(log)?,
-            Program::Orca => orca_evidence(log)?,
+            Program::Orca => {
+                let mut orca = orca_evidence(log)?;
+                if task == Task::Sample && orca.normal_termination {
+                    orca.goat_conformers = goat_conformers(log);
+                }
+                orca
+            }
         };
         // A line `diagnose` matches can also appear in a run that went on and
         // ended normally, so only a log without that ending is explained. An
@@ -265,6 +274,12 @@ impl Evidence {
             return Verdict::Unconverged(format!(
                 "{label} printed no normal-termination line; the job may have been stopped"
             ));
+        }
+        if program == Program::Orca && task == Task::Sample && self.goat_conformers.is_none() {
+            return Verdict::Unconverged(
+                "ORCA printed no complete GOAT final ensemble table and file announcement"
+                    .to_string(),
+            );
         }
         if task.optimizes() && self.optimization != Optimization::Converged {
             return Verdict::Unconverged(format!("{label} printed no optimization-converged line"));
@@ -482,6 +497,27 @@ const ORCA_STABLE: &str = "indicates that the wavefunction is stable";
 const ORCA_LOWEST_EIGENVALUE: &str = "Lowest Eigenvalue of the stability matrix:";
 const ORCA_STABILITY_TRY: &str = "The wavefunction in try";
 const ORCA_TRY_UNSTABLE: &str = "is unstable.";
+
+// Only the final table counts. GOAT also prints and writes intermediate ensembles.
+fn goat_conformers(log: &str) -> Option<usize> {
+    let (run, _) = log.rsplit_once(ORCA_NORMAL)?;
+    let run = run.rsplit(ORCA_NORMAL).next()?.rsplit(ORCA_ERROR).next()?;
+    let (_, table) = run.rsplit_once("# Final ensemble info #")?;
+    let mut count = 0;
+    for line in table.lines().map(str::trim) {
+        if let Some(file) = line.strip_prefix("Writing final ensemble to ") {
+            return (count > 0 && file.ends_with(".finalensemble.xyz")).then_some(count);
+        }
+        let mut words = line.split_whitespace();
+        if let Some(rank) = words.next().and_then(|word| word.parse::<usize>().ok()) {
+            if rank != count || !words.next()?.parse::<f64>().ok()?.is_finite() {
+                return None;
+            }
+            count += 1;
+        }
+    }
+    None
+}
 
 fn orca_evidence(log: &str) -> Result<Evidence> {
     let mut evidence = Evidence {

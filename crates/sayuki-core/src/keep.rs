@@ -19,6 +19,27 @@ use crate::{Result, SayukiError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// The electronic window is the 1.0 default. With both windows, G ranks the
+/// eligible structures for duplicate, population and count decisions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Screening {
+    #[default]
+    E,
+    G,
+    #[serde(rename = "E_or_G")]
+    Either,
+}
+
+impl Screening {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::E => "E",
+            Self::G => "G",
+            Self::Either => "E_or_G",
+        }
+    }
+}
+
 /// `keep` as a table: a preset and the numbers that differ from it, as `job.toml`
 /// writes it (`keep = { preset = "final", energy_window = 2.0 }`) and as a page
 /// sends it. A number left out keeps the preset's, so a table cannot take a
@@ -28,6 +49,8 @@ use std::collections::BTreeMap;
 pub struct KeepTable {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<Screening>,
     /// kcal/mol above the lowest structure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub energy_window: Option<f64>,
@@ -49,6 +72,7 @@ impl KeepTable {
     /// its numbers in place of the preset's, checked.
     pub fn rules(&self) -> Result<KeepRules> {
         let mut rules = KeepRules::preset(self.preset.as_deref().unwrap_or("standard").trim())?;
+        rules.quantity = self.quantity.unwrap_or_default();
         rules.energy_window = self.energy_window.or(rules.energy_window);
         rules.rmsd = self.rmsd.or(rules.rmsd);
         rules.energy_threshold = self.energy_threshold.or(rules.energy_threshold);
@@ -65,6 +89,8 @@ impl KeepTable {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KeepRules {
     pub name: String,
+    #[serde(default)]
+    pub quantity: Screening,
     /// `false` passes every structure that went through the gate.
     pub dedup: bool,
     pub energy_window: Option<f64>,
@@ -81,6 +107,7 @@ impl KeepRules {
     pub fn preset(name: &str) -> Result<Self> {
         let rules = |window: Option<f64>, rmsd: Option<f64>| Self {
             name: name.to_string(),
+            quantity: Screening::E,
             dedup: true,
             energy_window: window,
             rmsd,
@@ -139,6 +166,7 @@ impl KeepRules {
         };
         KeepTable {
             preset: Some(self.name.clone()),
+            quantity: (self.quantity != Screening::E).then_some(self.quantity),
             energy_window: differs(self.energy_window, |rules| rules.energy_window),
             rmsd: differs(self.rmsd, |rules| rules.rmsd),
             energy_threshold: differs(self.energy_threshold, |rules| rules.energy_threshold),
@@ -155,6 +183,9 @@ impl KeepRules {
     pub fn toml_value(&self) -> String {
         let table = self.table();
         let mut fields = Vec::new();
+        if let Some(quantity) = table.quantity {
+            fields.push(format!("quantity = \"{}\"", quantity.label()));
+        }
         let numbers = [
             ("energy_window", table.energy_window),
             ("rmsd", table.rmsd),
@@ -194,6 +225,7 @@ pub struct Candidate<'a> {
     pub id: &'a str,
     pub atoms: &'a [Atom],
     pub energy_hartree: f64,
+    pub gibbs_hartree: Option<f64>,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize)]
@@ -211,6 +243,80 @@ pub fn select(
     rules: &KeepRules,
     free_energy: bool,
     temperature: f64,
+) -> Result<Selection> {
+    select_for_job(candidates, rules, free_energy, temperature, true)
+}
+
+/// Job and report entry point. A final energy has already been summed by the
+/// caller. Intermediate Gibbs windows use only current-basis Gibbs energies.
+/// A job protecting a stereoisomer disables both reflection and mirror weights.
+pub fn select_for_job(
+    candidates: &[Candidate<'_>],
+    rules: &KeepRules,
+    free_energy: bool,
+    temperature: f64,
+    allow_reflection: bool,
+) -> Result<Selection> {
+    if rules.quantity == Screening::E {
+        return select_ranked(
+            candidates,
+            rules,
+            free_energy,
+            temperature,
+            allow_reflection,
+        );
+    }
+    let mut dropped = BTreeMap::new();
+    let mut ranked = Vec::new();
+    let eligible = candidates
+        .iter()
+        .filter_map(|c| Some((c, c.gibbs_hartree.filter(|g| g.is_finite())?)));
+    let lowest_g = eligible
+        .clone()
+        .map(|(_, g)| g)
+        .fold(f64::INFINITY, f64::min);
+    let lowest_e = eligible
+        .map(|(c, _)| c.energy_hartree)
+        .fold(f64::INFINITY, f64::min);
+    let mut ranking = rules.clone();
+    if rules.quantity == Screening::Either {
+        // Filter the union once. A second G-only window would lose E-only survivors.
+        ranking.energy_window = None;
+    }
+    for candidate in candidates {
+        let Some(g) = candidate.gibbs_hartree.filter(|g| g.is_finite()) else {
+            dropped.insert(candidate.id.to_string(), format!("no G at {temperature} K"));
+            continue;
+        };
+        if rules.quantity == Screening::Either {
+            if let Some(window) = rules.energy_window {
+                if relative_kcal(candidate.energy_hartree, lowest_e) > window
+                    && relative_kcal(g, lowest_g) > window
+                {
+                    dropped.insert(
+                        candidate.id.to_string(),
+                        format!("above both E and G windows of {window} kcal/mol"),
+                    );
+                    continue;
+                }
+            }
+        }
+        ranked.push(Candidate {
+            energy_hartree: g,
+            ..*candidate
+        });
+    }
+    let mut selection = select_ranked(&ranked, &ranking, true, temperature, allow_reflection)?;
+    selection.dropped.extend(dropped);
+    Ok(selection)
+}
+
+fn select_ranked(
+    candidates: &[Candidate<'_>],
+    rules: &KeepRules,
+    free_energy: bool,
+    temperature: f64,
+    allow_reflection: bool,
 ) -> Result<Selection> {
     if candidates.is_empty() {
         return Ok(Selection::default());
@@ -237,6 +343,8 @@ pub fn select(
         .collect::<Vec<_>>();
     let options = IsostatOptions {
         mode: IsostatMode::Cregen,
+        allow_reflection,
+        mirror_degeneracy: allow_reflection,
         energy_threshold_kcal: rules.energy_threshold,
         energy_window_kcal: rules.energy_window,
         rmsd_threshold_angstrom: rules.rmsd,
@@ -372,16 +480,19 @@ mod tests {
                 id: "c001",
                 atoms: &water,
                 energy_hartree: -76.0,
+                gibbs_hartree: None,
             },
             Candidate {
                 id: "c002",
                 atoms: &water,
                 energy_hartree: -76.0 + 1e-6,
+                gibbs_hartree: None,
             },
             Candidate {
                 id: "c003",
                 atoms: &bent,
                 energy_hartree: -75.99,
+                gibbs_hartree: None,
             },
         ];
         let selection = select(
@@ -481,11 +592,13 @@ mod tests {
                 id: "c001",
                 atoms: &tetrahedral,
                 energy_hartree: -100.0,
+                gibbs_hartree: None,
             },
             Candidate {
                 id: "c002",
                 atoms: &flat,
                 energy_hartree: -100.0 + 0.5 / HARTREE_TO_KCAL,
+                gibbs_hartree: None,
             },
         ];
         let population = |preset: &str| {

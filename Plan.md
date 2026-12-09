@@ -6,7 +6,7 @@ This file is the current decision source for active development. The 1.0 overhau
 
 ## Current Goal
 
-Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M6 are complete: 1.0.0-beta.1, 1.0.0-beta.2, and 1.0.0-rc.1 were released, the rc.1 validation of 2026-12-09 ran gates 1–4 on the candidate, and 1.0.0 was released on 2026-12-09 from `main` at `4042abd`. Work after 1.0.0 starts with ORCA 7.0 (Phase O7).
+Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M6 are complete: 1.0.0-beta.1, 1.0.0-beta.2, and 1.0.0-rc.1 were released, the rc.1 validation of 2026-12-09 ran gates 1–4 on the candidate, and 1.0.0 was released on 2026-12-09 from `main` at `4042abd`. The development version is 1.1.0-dev. The current milestone covers conformer selection, stable installation and the ORCA 7 sampling and refinement routes below.
 
 ## Development Rules
 
@@ -45,12 +45,17 @@ Goal: keep the job model right for groups that move to ORCA 7.0, and choose what
   - MOIST beside SMD stops with status 55 and `[file ...]: Error (ORCA/MOIST): SMD is not available with moist`, without ORCA's error-termination line, which read as "may have been stopped". `diagnose` now knows the line, and quotes any other `[file ...]: Error` line of ORCA's.
   - `! g-xTB` calls `otool_xtb --gxtb`; the site's regular xtb 6.8.0 warned `Unknown option '--gxtb' provided`, computed GFN2-xTB, and ORCA ended normally, so the job model would have passed a GFN2 energy as g-xTB. The manual says g-xTB needs its own binary, as `otool_xtb` or named by `XTBEXE`. An ORCA log in which xtb ignored an option is now failed, with that advice, and `check` warns about a g-xTB method while `[programs.orca] load` sets no `XTBEXE`, or in a solvent, which 7.0's g-xTB lacks.
 - [x] The unstable stability wording, from a second run of `orca-check.sh` on 2026-12-09 with two cases of UHF stretched H2 from a restricted guess (`unstable`, with `STABRestartUHFifUnstable false`, and `unstable-restart`), whose other fourteen outputs matched the first run's. ORCA 7.0.0 prints `Lowest Eigenvalue of the stability matrix:  -0.168739640061` and `* The wavefunction in try  1/ 5 is unstable. *`, then follows the instability, also with the restart off, and analyses the broken-symmetry solution, which it found stable. The reader now takes the try line, and a negative eigenvalue on the first line, as the instability; the last verdict line still decides, so both read as stable, and both are held by `<S**2>` (0.5997 for a singlet), as they should be. The two outputs are fixtures beside the first fourteen.
-- [ ] A real ORCA 7 log whose last stability analysis is still unstable, and the MPI failures. `orca-check.sh` now has `unstable-rhf`, a restricted reference with the restart off, which cannot follow the instability into UHF. Until a log shows the words, a log that ends on the try line or a negative eigenvalue holds the structure. 1.x claims ORCA 7.0 for everything else.
+- [ ] A real ORCA 7 log whose last stability analysis is still unstable, and the MPI failures. `orca-check.sh` now has `unstable-rhf`, a restricted reference with the restart off. In the third run it also ended with a positive eigenvalue after an initially negative one. Until a log shows the words, a log that ends on the try line or a negative eigenvalue holds the structure. 1.x claims ORCA 7.0 for everything else.
 
-Candidates for 1.1, decided after the logs:
+## 1.1 development
 
-- GOAT with SURFF as a sampling step beside CREST. SURFF is 7.0's force field for all elements with a fixed topology, and GOAT writes `Basename.finalensemble.xyz` and `Basename.globalminimum.xyz`. It may suit metal complexes like the rc.1 Cu(I) case, where the coordination check held 8 of GFN-FF's 26 conformers after sampling. It needs a reader for GOAT's ensemble and its convergence evidence from real logs.
-- `!g-xTB` through ORCA as a cheap step between sampling and DFT. It needs the g-xTB binary named by `XTBEXE` on the site, which the probe could check, and a gas-phase job: 7.0's g-xTB has no solvation.
+- [x] Intermediate frequency steps can screen by E, G, or the union of both windows (#36). The state records the screening quantity, temperature and thermochemical basis. The offline report uses the same selection.
+- [x] Protect named tetrahedral centers before selection (#32). A protected job uses proper rotations for duplicate matching and counts each mirror state once.
+- [x] Let `thermo ensemble` use the degeneracy exported by `isostat` (#43). The equal-G peroxide pair gives 1:2 with recorded degeneracies and 1:1 with unit weights.
+- [x] The installer's default selects GitHub's latest stable release. Explicit tags still select prereleases.
+
+- [x] ORCA GOAT/SURFF sampling beside CREST. On a compute node, two successive `go` commands in review mode sampled four ethanol conformers with ORCA 7.0.0, then optimized all four with gas-phase g-xTB. The final GOAT table and XYZ count must agree, and each frame needs a finite Hartree energy and a positive convergence flag.
+- [x] Gas-phase `! g-xTB` single points and optimizations using the dedicated g-xTB 2.0.1 executable through `XTBEXE`. Water converged at −76.437513740590 Eh (single point) and −76.437641570810 Eh (optimized). The ordinary xtb fallback fixture must still fail. Solvated g-xTB is refused during preflight.
 - GPU single points: wait for GPU nodes in the group, a release whose GPU computes range-separated hybrids, and a site setting for the scheduler's GPU request (`--gres`), which SayukiClus does not write.
 - ORCA's property file, which now holds `<S**2>` and the SCF iteration count: the log stays the evidence; read the file only if a log turns out ambiguous.
 

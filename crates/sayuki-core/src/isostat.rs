@@ -323,6 +323,7 @@ pub struct IsostatResult {
     pub boltzmann_threshold: Option<f64>,
     pub cumulative_population: Option<f64>,
     pub retained_population: f64,
+    pub allow_reflection: bool,
     pub mirror_degeneracy: bool,
     pub temperature: f64,
     pub topology_mode: TopologyMode,
@@ -348,6 +349,8 @@ pub struct IsostatOptions {
     pub rotational_threshold: Option<f64>,
     pub boltzmann_threshold: Option<f64>,
     pub cumulative_population: Option<f64>,
+    /// Job selections with nominated stereocenters allow only proper rotations.
+    pub allow_reflection: bool,
     pub mirror_degeneracy: bool,
     // `None` adopts the `T` recorded with free energies, else 298.15 K.
     pub temperature: Option<f64>,
@@ -384,6 +387,7 @@ impl Default for IsostatOptions {
             rotational_threshold: None,
             boltzmann_threshold: None,
             cumulative_population: None,
+            allow_reflection: true,
             mirror_degeneracy: true,
             temperature: None,
             top: None,
@@ -1188,6 +1192,7 @@ fn mirrored_frame(frame: &Frame) -> Frame {
 // with a different element sequence falls back to index matching rather than
 // borrowing classes that do not describe it.
 struct GeometryComparison<'a> {
+    allow_reflection: bool,
     subset: Option<&'a [usize]>,
     reference_symbols: Vec<String>,
     classes: AtomClasses,
@@ -1220,7 +1225,12 @@ enum KnownRmsd {
 }
 
 impl<'a> GeometryComparison<'a> {
-    fn new(reference: &Frame, subset: Option<&'a [usize]>, bond_scale: f64) -> Self {
+    fn new(
+        reference: &Frame,
+        subset: Option<&'a [usize]>,
+        bond_scale: f64,
+        allow_reflection: bool,
+    ) -> Self {
         let graph = topology_signature(reference, bond_scale);
         let classes = AtomClasses::from_bond_graph(&graph.symbols, &graph.bonds);
         let classes = match subset {
@@ -1229,6 +1239,7 @@ impl<'a> GeometryComparison<'a> {
         };
         Self {
             subset,
+            allow_reflection,
             reference_symbols: graph.symbols,
             classes,
             memo: None,
@@ -1332,7 +1343,7 @@ impl<'a> GeometryComparison<'a> {
     // other one. See the `enantio` branch of `cregen_CRE` in CREST.
     fn rmsd_or_mirror(&self, left: &Frame, right: &Frame, stop_below: f64) -> f64 {
         let proper = self.rmsd(left, right, stop_below);
-        if proper < stop_below {
+        if !self.allow_reflection || proper < stop_below {
             return proper;
         }
         proper.min(
@@ -2303,8 +2314,13 @@ impl PreparedEnsemble {
         }
     }
 
-    fn comparison(&self, bond_scale: f64) -> GeometryComparison<'_> {
-        GeometryComparison::new(&self.frames[0], self.subrmsd_atoms.as_deref(), bond_scale)
+    fn comparison(&self, options: &IsostatOptions) -> GeometryComparison<'_> {
+        GeometryComparison::new(
+            &self.frames[0],
+            self.subrmsd_atoms.as_deref(),
+            options.topology_scale,
+            options.allow_reflection,
+        )
     }
 }
 
@@ -2368,7 +2384,7 @@ fn cluster_or_weigh(
 ) -> Result<IsostatResult> {
     let ensemble = prepare_ensemble(frames, options)?;
     let groups = if merge_duplicates {
-        let comparison = ensemble.comparison(options.topology_scale);
+        let comparison = ensemble.comparison(options);
         let thresholds = DuplicateThresholds {
             geometry: options.geom_threshold,
             rmsd: ensemble.rmsd_threshold,
@@ -2405,6 +2421,7 @@ fn cluster_or_weigh(
         &selected[0],
         subrmsd_atoms.as_deref(),
         options.topology_scale,
+        options.allow_reflection,
     );
     // Frames move into their clusters, so a large ensemble is never held twice.
     let mut slots = selected.into_iter().map(Some).collect::<Vec<_>>();
@@ -2534,6 +2551,7 @@ fn cluster_or_weigh(
         boltzmann_threshold: options.boltzmann_threshold,
         cumulative_population: options.cumulative_population,
         retained_population,
+        allow_reflection: options.allow_reflection,
         mirror_degeneracy,
         temperature,
         topology_mode: options.topology_mode,

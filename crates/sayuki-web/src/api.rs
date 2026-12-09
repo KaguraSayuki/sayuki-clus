@@ -27,7 +27,7 @@
 //!   built over, does not.
 
 use crate::workbench;
-use sayuki_core::keep::{relative_kcal, select, Candidate, KeepTable};
+use sayuki_core::keep::{relative_kcal, select_for_job, Candidate, KeepTable, Screening};
 use sayuki_core::xyz::Atom;
 use sayuki_core::{Result, SayukiError};
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,8 @@ fn parse<T: for<'de> Deserialize<'de>>(input: &str) -> Result<T> {
 
 #[derive(Debug, Deserialize)]
 struct SelectRequest {
+    #[serde(default)]
+    protect_stereo: bool,
     /// Element symbols, in the atom order every structure keeps.
     symbols: Vec<String>,
     /// Coordinates are integers in units of `1/scale` Å.
@@ -100,6 +102,7 @@ struct SelectRequest {
 
 #[derive(Debug, Deserialize)]
 struct SelectCandidate {
+    gibbs_hartree: Option<f64>,
     id: String,
     energy_hartree: f64,
     xyz: Vec<f64>,
@@ -107,6 +110,7 @@ struct SelectCandidate {
 
 #[derive(Debug, Serialize)]
 struct SelectAnswer {
+    ranked_by: &'static str,
     /// Kept structures, lowest first.
     kept: Vec<KeptEntry>,
     /// Removed structures and why.
@@ -170,23 +174,36 @@ fn select_call(request: &SelectRequest) -> Result<Value> {
             id: &candidate.id,
             atoms,
             energy_hartree: candidate.energy_hartree,
+            gibbs_hartree: candidate.gibbs_hartree,
         })
         .collect::<Vec<_>>();
-    let selection = select(
+    let selection = select_for_job(
         &candidates,
         &rules,
         request.free_energy,
         request.temperature,
+        !request.protect_stereo,
     )?;
     let energy_of = |id: &str| {
         request
             .candidates
             .iter()
             .find(|candidate| candidate.id == id)
-            .map_or(f64::NAN, |candidate| candidate.energy_hartree)
+            .map_or(f64::NAN, |candidate| {
+                if rules.quantity == Screening::E {
+                    candidate.energy_hartree
+                } else {
+                    candidate.gibbs_hartree.unwrap_or(f64::NAN)
+                }
+            })
     };
     let lowest = selection.kept.first().map_or(0.0, |(id, _)| energy_of(id));
     let answer = SelectAnswer {
+        ranked_by: if request.free_energy || rules.quantity != Screening::E {
+            "G"
+        } else {
+            "E"
+        },
         kept: selection
             .kept
             .iter()
@@ -245,6 +262,23 @@ mod tests {
         let gap = ok["kept"][1]["relative_kcal"].as_f64().unwrap();
         assert!((gap - 6.275).abs() < 0.001, "{gap}");
         assert_eq!(ok["toml"], "{ preset = \"final\", energy_window = 8.0 }");
+    }
+
+    #[test]
+    fn report_uses_g_for_union_ranking_and_explains_missing_g() {
+        let mut input: Value = serde_json::from_str(&request(
+            r#"{"preset":"all","quantity":"E_or_G","energy_window":1.0}"#,
+        ))
+        .unwrap();
+        input["candidates"][0]["gibbs_hartree"] = (-75.99).into();
+        input["candidates"][2]["gibbs_hartree"] = (-76.0).into();
+        let value = answer("select", &input.to_string());
+        let ok = &value["ok"];
+        assert_eq!(ok["ranked_by"], "G");
+        assert_eq!(ok["kept"][0]["id"], "c003");
+        assert_eq!(ok["kept"][1]["id"], "c001");
+        assert!((ok["kept"][1]["relative_kcal"].as_f64().unwrap() - 6.275).abs() < 0.001);
+        assert!(ok["dropped"]["c002"].as_str().unwrap().contains("no G"));
     }
 
     #[test]

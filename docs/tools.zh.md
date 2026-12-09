@@ -558,6 +558,8 @@ Gaussian 日志会写出频率计算所用的每个原子的质量（`Atom 1 has
 
 `thermo combine` 和 `thermo ensemble` 按注释里写在能量旁边的单位读取每个能量，例如 `E=-27.2 eV` 或 `G=0.41 kcal/mol`，没写单位时按 Hartree。只有电子能（`E` 或 `Energy`）会回退到帧里没有标签的数字；自由能绝不会被当成电子能。
 
+`thermo ensemble --degeneracy recorded` 用 `isostat` 写入各代表构象的正整数 `degeneracy` 乘以其玻尔兹曼因子，再计算布居和配分函数。缺少该字段时取 1。默认 `--degeneracy unit` 将每个代表构象计一次。报告写明所用规则，两种规则都不使用簇成员数。
+
 `thermo ensemble` 对自由能使用它们计算时的温度，即注释里的 `T=`，与 `isostat` 相同。不同温度下的自由能会被拒绝，与它们不同的 `-T` 也会被拒绝，因为 Boltzmann 因子无法把一个温度下的 G 换算到另一个温度。
 
 `thermo combine` 只把校正加到同一个分子上：按顺序或 `--align-by` 配对的每一对帧必须分子式相同；两边都写了电荷和多重度时，它们也必须相同。原子顺序和坐标可以不同。

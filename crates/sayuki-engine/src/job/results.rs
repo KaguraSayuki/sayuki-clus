@@ -1034,7 +1034,7 @@ fn report_selection(
                 step.name.clone(),
                 record.kept_with.as_ref().unwrap_or(&step.keep),
                 false,
-                temperature,
+                record.kept_at.unwrap_or(temperature),
                 record.kept.clone(),
                 sums,
             )
@@ -1043,6 +1043,12 @@ fn report_selection(
     if sums.is_empty() {
         return None;
     }
+    let current_basis = thermo_basis(job);
+    let basis = state
+        .steps
+        .last()
+        .and_then(|s| s.screening_basis.as_ref())
+        .unwrap_or(&current_basis);
     let mut left_out = 0;
     let candidates = sums
         .into_iter()
@@ -1054,6 +1060,13 @@ fn report_selection(
                 left_out += 1;
             }
             Some(SelectionCandidate {
+                gibbs_hartree: state
+                    .steps
+                    .last()
+                    .and_then(|s| s.results.get(&id))
+                    .and_then(|u| u.thermo.as_ref())
+                    .filter(|t| t.basis.as_ref() == Some(basis))
+                    .map(|t| t.g),
                 id,
                 energy_hartree,
                 picture: picture?,
@@ -1061,6 +1074,13 @@ fn report_selection(
         })
         .collect();
     Some(ReportSelection {
+        frequency_step: state.final_result.is_none()
+            && job
+                .spec
+                .steps
+                .get(state.steps.len().checked_sub(1)?)
+                .is_some_and(|s| s.task.has_frequencies()),
+        protect_stereo: !job.spec.checks.protected_centers.is_empty(),
         target,
         keep: keep.table(),
         presets: keep_presets(),

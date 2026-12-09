@@ -141,6 +141,7 @@ fn job_toml_keeps_its_names() {
             "[checks]\nzzz = 1\n",
             &[
                 "topology",
+                "protected_centers",
                 "bond_scale",
                 "metal_bond_scale",
                 "bonds",
@@ -213,6 +214,7 @@ fn job_toml_keeps_its_names() {
         &expected_names(&keep),
         &[
             "preset",
+            "quantity",
             "energy_window",
             "rmsd",
             "energy_threshold",
