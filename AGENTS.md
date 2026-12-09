@@ -292,8 +292,11 @@ Paths below are relative to the crate that owns them: `core/` stands for
   `EUMP2` and not the reference `SCF Done`). ORCA's stability verdict is its last
   verdict line: ORCA 7.0.0's `The lowest eigenvalue of the stability matrix of X
   indicates that the wavefunction is stable`, read by its number (negative is
-  unstable) when it does not say stable, whose unstable wording no log has shown
-  yet, or the older `Stability Analysis indicates` a report quoted. An ORCA log in
+  unstable) when it does not say stable; its `Lowest Eigenvalue of the stability
+  matrix:` line, by its sign, and `The wavefunction in try  1/ 5 is unstable.`,
+  printed before ORCA follows an instability and analyses the new solution; or
+  the older `Stability Analysis indicates` a report quoted. What ORCA prints when
+  its last try is still unstable no log has shown yet. An ORCA log in
   which the xtb under ORCA ignored an option (`Unknown option '--gxtb'`: a regular
   xtb runs GFN2-xTB for g-xTB) is failed even after a normal termination
   (`diagnose::orca_ignored_xtb_option`). Unknown output is unconverged, never converged. Every marker comes from
