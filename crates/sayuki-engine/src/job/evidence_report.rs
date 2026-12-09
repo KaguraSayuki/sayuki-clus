@@ -5,13 +5,16 @@
 //! It runs the job model's own readers on the log and nothing else: core's
 //! `Evidence::read` and `verdict`, the gate's checks with job.toml's default
 //! `[checks]`, and for a frequency log the thermochemistry under job.toml's default
-//! `[thermo]` (qRRHO at 298.15 K, 1 atm). The bond check compares the log's last
-//! geometry with `reference`, the structure the calculation started from, or else
-//! the log's first geometry. Only ORCA and Gaussian logs carry geometries; for
-//! CREST and xTB, whose results are files beside the log, the report stops at the
-//! verdict. It decides nothing about a job and writes nothing; a reading that
-//! fails is a line of the report, so one run over a folder of logs reports them
-//! all.
+//! `[thermo]` (qRRHO at 298.15 K, 1 atm). The bond check compares the result with
+//! `reference`, the structure the calculation started from, or else the log's
+//! first geometry. The result is what the job model keeps
+//! (`program::result_geometry`): an optimization's last geometry in the log, and
+//! for a single point or frequency step the structure it was given, which an ORCA
+//! log of a semiempirical or g-xTB single point does not print. Only ORCA and
+//! Gaussian logs carry geometries; for CREST and xTB, whose results are files
+//! beside the log, the report stops at the verdict. It decides nothing about a job
+//! and writes nothing; a reading that fails is a line of the report, so one run
+//! over a folder of logs reports them all.
 
 use sayuki_core::evidence::{
     gaussian_path, orca_path, Evidence, Program, StructureState, Task, Verdict,
@@ -89,8 +92,13 @@ pub fn evidence_report(
     };
     let last = path.last().map(|(atoms, _)| atoms.as_slice());
     let first = path.first().map(|(atoms, _)| atoms.as_slice());
+    let result = if task.optimizes() {
+        last
+    } else {
+        reference.or(last)
+    };
     let verdict = report.evidence.verdict(program, task);
-    match (&verdict, last, reference.or(first)) {
+    match (&verdict, result, reference.or(first)) {
         (Verdict::Converged, Some(result), Some(reference)) => {
             let input = GateInput {
                 task,
@@ -108,10 +116,14 @@ pub fn evidence_report(
                 Err(error) => report.notes.push(format!("gate: {error}")),
             }
         }
-        (Verdict::Converged, _, _) => report.notes.push(
-            "gate: the log has no geometry; the job model reads this program's result from its files"
+        (Verdict::Converged, _, _) => report.notes.push(match program {
+            Program::Orca | Program::Gaussian => {
+                "gate: the log prints no geometry; give --input, the structure the calculation was given"
+                    .to_string()
+            }
+            _ => "gate: the job model reads this program's result from its files, not the log"
                 .to_string(),
-        ),
+        }),
         _ => {
             let (state, reasons) = decide(&verdict, &[]);
             report.state = Some(state);
@@ -119,7 +131,7 @@ pub fn evidence_report(
         }
     }
     if task.has_frequencies() && !report.evidence.frequencies_cm.is_empty() {
-        match (last, report.evidence.energy_hartree) {
+        match (result, report.evidence.energy_hartree) {
             (Some(atoms), Some(energy)) => {
                 match thermo_reading(program, atoms, energy, multiplicity, log) {
                     Ok(thermo) => report.thermo = Some(thermo),
@@ -345,6 +357,21 @@ FINAL SINGLE POINT ENERGY       -76.100000000000
         assert_ne!(report.verdict, "converged");
         assert_ne!(report.state, Some(StructureState::Converged));
         assert!(report.to_string().contains("verdict: "));
+    }
+
+    // An ORCA single point by a tight-binding method prints no geometry; the job
+    // model keeps the structure it was given, and so does the report.
+    #[test]
+    fn a_single_point_is_checked_on_the_structure_it_was_given() {
+        let log = "FINAL SINGLE POINT ENERGY        -5.070370764476\n                             ****ORCA TERMINATED NORMALLY****\n";
+        let report = evidence_report(Program::Orca, Task::Sp, log, 1, None).unwrap();
+        assert_eq!(report.verdict, "converged");
+        assert_eq!(report.state, None);
+        assert!(report.notes[0].contains("--input"), "{:?}", report.notes);
+        let water = orca_path(OPT).remove(0).0;
+        let report = evidence_report(Program::Orca, Task::Sp, log, 1, Some(&water)).unwrap();
+        assert_eq!(report.state, Some(StructureState::Converged));
+        assert!(report.notes.is_empty(), "{:?}", report.notes);
     }
 
     #[test]
