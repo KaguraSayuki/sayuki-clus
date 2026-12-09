@@ -22,7 +22,9 @@
 //! `check_job_keywords` reports that before anything runs.
 
 mod orca;
-pub use orca::{gpu_note, gpu_problem, moist_conflict, moist_double, moist_solvent, pal_keyword};
+pub use orca::{
+    gpu_note, gpu_problem, gxtb_note, moist_conflict, moist_double, moist_solvent, pal_keyword,
+};
 
 use super::site::{Site, SiteMethod};
 use super::spec::{MethodChoice, Step};

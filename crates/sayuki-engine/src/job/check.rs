@@ -19,7 +19,9 @@
 //! ORCA 7 stops on (`method::moist_conflict`), or that asks ORCA 7.0.0 for a
 //! range-separated hybrid on the GPU, whose energies its manual says are wrong
 //! (`method::gpu_problem`). Any other `UseGPU true` is warned with what the GPU
-//! needs (`method::gpu_note`).
+//! needs (`method::gpu_note`), and `g-xTB` unless `[programs.orca] load` sets
+//! `XTBEXE`, because ORCA 7's regular xtb runs GFN2-xTB for it
+//! (`method::gxtb_note`).
 //! A method template that sets its own solvent, or none, while `[molecule] solvent`
 //! says another, is warned: the other steps follow `[molecule]`, so one step would
 //! run in another medium than the rest without anything saying so. MOIST's
@@ -27,9 +29,9 @@
 //! is warned, because MOIST would add both models' solvation terms.
 
 use super::method::{
-    check_job_keywords, gaussian_route, gpu_note, gpu_problem, moist_conflict, moist_double,
-    moist_solvent, pal_keyword, paper_notation, render, rendered_state, resolve_method, Fill,
-    Method,
+    check_job_keywords, gaussian_route, gpu_note, gpu_problem, gxtb_note, moist_conflict,
+    moist_double, moist_solvent, pal_keyword, paper_notation, render, rendered_state,
+    resolve_method, Fill, Method,
 };
 use super::probe::node_can_submit;
 use super::scheduler::{label, mail_setting, submit_program};
@@ -270,6 +272,8 @@ fn check_method(job: &Job, step: &Step) -> Result<(String, Vec<String>), String>
                     .and_then(|solvent| moist_double(text, solvent.orca)),
             );
             warnings.extend(gpu_note(text));
+            let load = job.site.program(Program::Orca).load.unwrap_or_default();
+            warnings.extend(gxtb_note(text, &load, job.spec.solvent.is_some()));
         }
         let warnings = warnings
             .into_iter()

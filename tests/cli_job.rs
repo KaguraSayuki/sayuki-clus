@@ -2248,6 +2248,26 @@ fn check_refuses_a_range_separated_hybrid_on_the_gpu() {
     );
 }
 
+// ORCA 7.0.0 with a regular xtb as otool_xtb runs GFN2-xTB for `! g-xTB` and
+// ends normally (tests/fixtures/orca7/gxtb.out), so `check` warns until the site's
+// ORCA load lines name the g-xTB binary through XTBEXE.
+#[test]
+fn check_warns_on_g_xtb_without_its_binary() {
+    let (home, job) = standard_job("job-orca-gxtb", |toml| {
+        toml + "\n[[step]]\nname = \"sp\"\nmethod = \"sp.inp\"\n"
+    });
+    fs::write(
+        job.join("sp.inp"),
+        "! g-xTB\n* xyz {charge} {multiplicity}\n{coordinates}\n*\n",
+    )
+    .unwrap();
+    let check = stdout(&sayukiclus(&job, &home, &["check"]));
+    assert!(
+        check.contains("warn  step sp: method sp.inp: asks for g-xTB: ORCA 7 runs it only through the g-xTB binary from the Grimme group"),
+        "{check}"
+    );
+}
+
 // A CREST that prints only a version line, which is all the probe asks of it.
 #[cfg(unix)]
 fn fake_crest_version(dir: &Path) -> PathBuf {

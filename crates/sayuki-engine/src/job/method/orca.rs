@@ -3,8 +3,10 @@
 //! that ORCA 7.0 stops on or computes wrongly. `check` and `go` refuse a step on a
 //! problem here, before anything is queued, and warn on a note.
 //!
-//! The rules come from the ORCA 7.0 manual (the parallel, solvation, GPU, and
-//! density functional pages), not yet from real ORCA 7 logs. Each check reads
+//! The rules come from the ORCA 7.0 manual (the parallel, solvation, GPU,
+//! semiempirical, and density functional pages). Real ORCA 7.0.0 logs
+//! (tests/fixtures/orca7) have since shown the MOIST and SMD stop and the g-xTB
+//! fallback to GFN2-xTB; the GPU rules are the manual's alone. Each check reads
 //! only what reaches ORCA: the words of the simple-input (`!`) lines, with `#`
 //! comments cut, the lines that open blocks, and for settings such as `UseGPU`
 //! the words of the whole input. They are word lists, not ORCA's parser: a check
@@ -277,9 +279,47 @@ pub fn gpu_note(text: &str) -> Option<String> {
     Some(note)
 }
 
+// ---- g-xTB ----
+
+/// `! g-xTB` in ORCA 7.0 runs only through the g-xTB binary from the Grimme
+/// group, installed as `otool_xtb` or named by `XTBEXE` (manual, "Semiempirical
+/// Methods"). The regular xtb ignores the `--gxtb` ORCA gives it and computes
+/// GFN2-xTB, which a real ORCA 7.0.0 log shows ends normally; the evidence then
+/// fails the calculation (`sayuki_core::diagnose::orca_ignored_xtb_option`). The
+/// note is given unless the site's `[programs.orca] load` lines set `XTBEXE`;
+/// whether `otool_xtb` is the g-xTB binary cannot be told from here. The manual
+/// also says this g-xTB has no solvation, which a job in a solvent would ask for.
+pub fn gxtb_note(text: &str, load: &str, solvent: bool) -> Option<String> {
+    let word = simple_words(text)
+        .into_iter()
+        .find(|word| word.eq_ignore_ascii_case("g-xtb"))?;
+    let mut notes = Vec::new();
+    if !load.contains("XTBEXE") {
+        notes.push("ORCA 7 runs it only through the g-xTB binary from the Grimme group, as otool_xtb or named by XTBEXE, and [programs.orca] load sets no XTBEXE; a regular xtb runs GFN2-xTB instead, and the step fails. Add `export XTBEXE=/path/to/that/binary` to the load lines unless otool_xtb is that binary");
+    }
+    if solvent {
+        notes.push("ORCA 7.0's manual says g-xTB has no solvation yet, and this job has a solvent");
+    }
+    (!notes.is_empty()).then(|| format!("asks for {word}: {}", notes.join("; ")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn g_xtb_needs_its_own_binary_and_has_no_solvent() {
+        let note = gxtb_note("! g-xTB Opt\n", "module load orca/7.0.0\n", false).unwrap();
+        assert!(note.starts_with("asks for g-xTB: "), "{note}");
+        assert!(note.contains("XTBEXE"), "{note}");
+        assert_eq!(
+            gxtb_note("! g-xTB\n", "export XTBEXE=/opt/gxtb/gxtb\n", false),
+            None
+        );
+        let solvent = gxtb_note("! g-xTB\n", "export XTBEXE=/opt/gxtb/gxtb\n", true).unwrap();
+        assert!(solvent.contains("no solvation"), "{solvent}");
+        assert_eq!(gxtb_note("! XTB2 Opt # not g-xTB\n", "", true), None);
+    }
 
     #[test]
     fn pal_words_are_found_on_bang_lines_only() {
