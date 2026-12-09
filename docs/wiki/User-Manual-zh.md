@@ -53,7 +53,7 @@ name = "sp"
 method = "wB97M-V def2-TZVPP TightSCF"
 ```
 
-- `method` 只写方法和基组。这一步的任务关键词（`dft` 是 `Opt Freq`）、溶剂和资源由 SayukiClus 加上。`method = "from-input"` 则原样使用 `.gjf` 的路由行；写一个 `.gjf` 或 `.inp` 文件的路径，则把那个文件当作模板。
+- `method` 只写方法和基组，用程序自己的关键词：Gaussian 写 `B3LYP/Def2SVP EmpiricalDispersion=GD3BJ`，ORCA 写 `B3LYP D3BJ def2-TZVP`，不要写论文里的 `B3LYP-D3(BJ)/def2-SVP`，`check` 会拒绝它。这一步的任务关键词（`dft` 是 `Opt Freq`）、溶剂和资源由 SayukiClus 加上。`method = "from-input"` 则原样使用 `.gjf` 的路由行；写一个 `.gjf` 或 `.inp` 文件的路径，则把那个文件当作模板。
 - `pilot = 3` 先算这一步能量最低的三个结构，然后停下。它们的日志没问题，下一次 `go` 再算其余的。
 - 分子较大、采样必须在时限内跑完时，可以给 `sample` 步加 CREST 选项，例如 `options = "-mquick"`。
 - 每一步的筛选规则决定有多少结构进入下一步。采样后的 `wide` 保留 6 kcal/mol 以内，DFT 后的 `standard` 保留 3 kcal/mol 以内，`final` 给最终结果排序。想多留一些，就写成表，例如 `keep = { preset = "standard", energy_window = 5.0 }`。

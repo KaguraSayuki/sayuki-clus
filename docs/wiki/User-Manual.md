@@ -53,7 +53,7 @@ name = "sp"
 method = "wB97M-V def2-TZVPP TightSCF"
 ```
 
-- `method` is the method and basis only. SayukiClus adds the job keywords of the step (`Opt Freq` for `dft`), the solvent, and the resources. `method = "from-input"` takes your `.gjf` route as written instead, and a path to a `.gjf` or `.inp` uses that file as a template.
+- `method` is the method and basis only, in the program's own keywords: `B3LYP/Def2SVP EmpiricalDispersion=GD3BJ` for Gaussian and `B3LYP D3BJ def2-TZVP` for ORCA, not a paper's `B3LYP-D3(BJ)/def2-SVP`, which `check` refuses. SayukiClus adds the job keywords of the step (`Opt Freq` for `dft`), the solvent, and the resources. `method = "from-input"` takes your `.gjf` route as written instead, and a path to a `.gjf` or `.inp` uses that file as a template.
 - `pilot = 3` runs the three lowest structures of the step and stops. When their logs look right, the next `go` runs the rest.
 - A large molecule whose sampling must fit its time limit can add CREST options to the `sample` step, such as `options = "-mquick"`.
 - The keep rule of each step decides how many structures go on. `wide` keeps 6 kcal/mol after sampling, `standard` keeps 3 kcal/mol after the DFT step, and `final` ranks the end result. To keep more, write a table, such as `keep = { preset = "standard", energy_window = 5.0 }`.

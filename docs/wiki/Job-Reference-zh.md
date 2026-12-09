@@ -5,7 +5,7 @@
 正式来源：[docs/job-reference.zh.md](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.zh.md)
 
 
-本页是 1.0.0-rc.1 的命令、`job.toml` 和 `site.toml` 参考。入门请先读[快速开始](Quick-Start-zh)；[手册](User-Manual-zh)按任务演示这些字段的用法。1.x 承诺保留的内容见本页末尾的 [1.x 契约](#1x-契约)。
+本页是 1.0.0 的命令、`job.toml` 和 `site.toml` 参考。入门请先读[快速开始](Quick-Start-zh)；[手册](User-Manual-zh)按任务演示这些字段的用法。1.x 承诺保留的内容见本页末尾的 [1.x 契约](#1x-契约)。
 
 ## 命令
 
@@ -108,7 +108,7 @@ structures = ["gjf", "xyz"]
 - `program`：`crest`、`xtb`、`gaussian` 或 `orca`。
 - `method`：
   - 省略或写 `default`：Gaussian 依次用上传的 `.gjf` 的路由、站点的默认方法、内置的 `PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine`；ORCA 依次用站点的默认方法、内置的 `wB97M-V def2-TZVPP TightSCF`；CREST 和 xTB 用 `gfn2`。
-  - 关键词，例如 `"B3LYP/6-31G(d)"` 或 `"r2SCAN-3c"`：SayukiClus 会加上这一步需要的任务关键词（Opt、Freq）和溶剂。
+  - 关键词，例如 `"B3LYP/6-31G(d)"` 或 `"r2SCAN-3c"`：SayukiClus 会加上这一步需要的任务关键词（Opt、Freq）和溶剂。这里写程序自己的关键词，不是论文里的写法：Gaussian 写 `B3LYP/Def2SVP EmpiricalDispersion=GD3BJ`，ORCA 写 `B3LYP D3BJ def2-TZVP`。Gaussian 方法里的 `def2-SVP` 和两个程序里的 `D3(BJ)` 会让程序直接停下，`check` 和 `go` 会拒绝它们，并给出程序自己的写法。
   - `"from-input"`：用上传的 `.gjf` 的路由，或 `.inp` 的 `!` 行和块，内容按原样使用，`check` 会核对其中的任务关键词。
   - `"site:名字"`：站点 `[methods]` 中的方法。
   - 以 `.gjf`、`.com`、`.inp` 结尾的路径：模板文件，可用占位符 `{charge}`、`{multiplicity}`、`{coordinates}`、`{nproc}`、`{mem}`、`{maxcore}`、`{solvent}`、`{title}`。模板在电荷和多重度的位置写了与任务不同的数字时，`check` 和 `go` 会拒绝。
@@ -147,6 +147,8 @@ structures = ["gjf", "xyz"]
 频率步骤的频率表里振动模式少于分子应有的数目（3N-6，双原子分子为 1）时，结构以 `missing modes` 被拦下，因为部分 Hessian 或者被截断的日志会让这些模式的零点能从 G 里漏掉。这一项没有开关：如果是有意只算部分 Hessian，就用 `accept` 写明原因放行。放行后可使用其几何和电子能，缺少完整校正的结构仍无法参与自由能求和。每个频率步骤只读日志里最后一次频率分析，所以能量和频率来自同一次计算。
 
 成键变化前后的两个距离都在阈值上下 0.15 Å 以内时，原因里会写明（`both near the 2.70 A cutoff, so it may only have shifted`）。结构仍然会被拦下：看过之后，如果键其实没变，用 `accept` 写明原因放行。
+
+拓扑检查把每个结构和这一步开始时的几何比较，所以报告的是这一步造成的变化。结构文件或种子里本来就断开的键，前后一样，不会被报告：配位很重要时，请自己检查输入。金属与氢的接触在优化中收紧（例如 Cu–H 抓氢作用）时，可能越过阈值，形成它的构象都会被拦下；如果这个接触属于目标中间体，用 `accept` 写明原因放行，或者为后面的步骤设置成对阈值，例如 `bonds = { "Cu-H" = 1.9 }`。
 
 失败的计算会显示程序自己报错的那一行；已知的原因还会说明该改什么：任务里找不到程序或库、ORCA 找不到 `mpirun` 或 Open MPI 版本不匹配、`GAUSS_SCRDIR` 不存在、内存、磁盘满、程序读不懂 route 或 `!` 行、电荷和多重度与电子数不符。程序以退出码 137 被杀掉（通常是超出了作业的内存限制）时，也判为失败并写明原因。这些都算失败而不是未收敛，所以 `advance = "auto"` 不会自动重算它们。
 

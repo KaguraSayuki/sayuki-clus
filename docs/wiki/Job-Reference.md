@@ -5,7 +5,7 @@
 Canonical source: [docs/job-reference.en.md](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.en.md)
 
 
-This page lists the commands, `job.toml`, and `site.toml` of 1.0.0-rc.1. Start with the [quick start](Quick-Start); the [manual](User-Manual) shows the fields in use, task by task.
+This page lists the commands, `job.toml`, and `site.toml` of 1.0.0. Start with the [quick start](Quick-Start); the [manual](User-Manual) shows the fields in use, task by task.
 
 What 1.x promises to keep is listed under [The 1.x contract](#the-1x-contract) at the end of this page.
 
@@ -128,7 +128,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
     - Gaussian takes the uploaded `.gjf`'s route, then the site default, then the built-in `PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine`.
     - ORCA takes the site default, then the built-in `wB97M-V def2-TZVPP TightSCF`.
     - CREST and xTB take `gfn2`.
-  - Keywords, such as `"B3LYP/6-31G(d)"` or `"r2SCAN-3c"`. SayukiClus adds the job keywords for the step's kind (Opt, Freq) and the solvent.
+  - Keywords, such as `"B3LYP/6-31G(d)"` or `"r2SCAN-3c"`. SayukiClus adds the job keywords for the step's kind (Opt, Freq) and the solvent. They are the program's own keywords, not a paper's notation: Gaussian writes `B3LYP/Def2SVP EmpiricalDispersion=GD3BJ` and ORCA `B3LYP D3BJ def2-TZVP`. `check` and `go` refuse `def2-SVP` in a Gaussian method and `D3(BJ)` in either, which the programs stop on, and give the program's name for it.
   - `"from-input"`: the uploaded `.gjf`'s route, or the `.inp`'s `!` lines and blocks, as written. `check` compares their job keywords with the step's kind.
   - `"site:NAME"`: a method from the site's `[methods]`.
   - A path ending in `.gjf`, `.com`, or `.inp`: a template file with the placeholders `{charge}`, `{multiplicity}`, `{coordinates}`, `{nproc}`, `{mem}`, `{maxcore}`, `{solvent}`, and `{title}`. A template that writes another charge or multiplicity than the job's in their place is refused by `check` and `go`.
@@ -173,6 +173,8 @@ These are the suspicious checks that run after the convergence gate. A structure
 A frequency step whose table has fewer vibrational modes than the molecule (3N-6, or one for a diatomic) is held as `missing modes`, because a partial Hessian or a log cut short would leave their zero-point energy out of G. It has no setting: if the Hessian was partial on purpose, `accept` the structure with that reason. Its geometry and electronic energy can then be used. A final free energy still requires a complete correction. Each frequency step reads its log's last frequency analysis, so the energy and the frequencies belong to the same calculation.
 
 A bond change says when both distances lie within 0.15 Å of the cutoff (`both near the 2.70 A cutoff, so it may only have shifted`). The structure is still held: look at it, and `accept` it with a reason if the bond did not change.
+
+The topology check compares each structure with the geometry its step started from, so it reports what the step changed. A bond already broken in the structure file or a seed is the same before and after, and nothing reports it: look at the input when the coordination matters. A metal–hydrogen contact that tightens, such as an agostic Cu–H, can cross the cutoff and hold every conformer that forms it; `accept` them with a reason if the contact belongs to the intermediate, or set a pair cutoff such as `bonds = { "Cu-H" = 1.9 }` for later steps.
 
 A failed calculation shows the program's own line for the cause and, for causes SayukiClus knows, what to change: a program or library the job could not find, ORCA without `mpirun` or with a mismatched Open MPI, a `GAUSS_SCRDIR` that does not exist, memory, a full disk, a route or `!` line the program cannot read, a charge and multiplicity that do not fit. A program killed with exit status 137, usually by the job's memory limit, is failed with that reason. These are failed, not unconverged, so `advance = "auto"` does not run them again.
 
