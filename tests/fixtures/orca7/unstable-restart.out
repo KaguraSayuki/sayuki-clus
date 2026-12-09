@@ -1,0 +1,16 @@
+                         Program Version 7.0.0  -  RELEASE   -
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  H      0.000000    0.000000    0.000000
+  H      0.000000    0.000000    1.400000
+
+               *           SCF CONVERGED AFTER   1 CYCLES          *
+                              WAVEFUNCTION STABILITY ANALYSIS (RHF/UHF)
+Lowest Eigenvalue of the stability matrix:  -0.168739640061
+                  * The wavefunction in try  1/ 5 is unstable.     *
+               *           SCF CONVERGED AFTER   7 CYCLES          *
+                              WAVEFUNCTION STABILITY ANALYSIS (RHF/UHF)
+The lowest eigenvalue of the stability matrix of 2.755e-01 indicates that the wavefunction is stable
+Expectation value of <S**2>     :     0.599719
+FINAL SINGLE POINT ENERGY        -0.966646954698
+                             ****ORCA TERMINATED NORMALLY****

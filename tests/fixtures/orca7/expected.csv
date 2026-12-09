@@ -7,6 +7,8 @@ scf-cycles,sp,1,unconverged,unconverged,none,none,ORCA SCF did not converge
 optfreq,optfreq,1,converged,converged,none,-75.512580692619,
 uhf,sp,2,converged,suspicious,none,-115.703634929324,<S**2> 0.9965
 stability,sp,2,converged,suspicious,stable,-115.703634929324,<S**2> 0.9965
+unstable,sp,1,converged,suspicious,stable,-0.966646954698,<S**2> 0.5997
+unstable-restart,sp,1,converged,suspicious,stable,-0.966646954698,<S**2> 0.5997
 unknown-keyword,sp,1,failed,failed,none,none,UNRECOGNIZED OR DUPLICATED KEYWORD(S) IN SIMPLE INPUT LINE
 partial-keyword,sp,1,failed,failed,none,none,UNRECOGNIZED OR DUPLICATED KEYWORD(S) IN SIMPLE INPUT LINE
 moist,sp,1,converged,converged,none,-75.521041286880,

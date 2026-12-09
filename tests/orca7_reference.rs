@@ -89,7 +89,7 @@ fn orca_7_logs_read_as_recorded() {
         );
         cases += 1;
     }
-    assert_eq!(cases, 14);
+    assert_eq!(cases, 16);
 }
 
 // ORCA 7.0.0 prints its own qRRHO thermochemistry at 298.15 K and 1 atm, the
