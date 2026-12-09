@@ -36,16 +36,21 @@ A held structure never goes on to the next step.
    - Distinguish a program error from an environment failure, such as a program that did not start, a missing library, or a scratch directory. A failed reason quotes the program's line as `ORCA log: "..."` and, for a known cause, says what to change; `exit status 137` usually means the job's memory limit. When every calculation of a step fails alike, the cause is usually the site: propose the change to the load lines or resources, then retry once the user approves.
    - `results/report.html` draws a held structure with the bond it broke or formed, over the geometry it was compared with.
 2. Present the choices that apply, with their cost and scientific consequence:
-   - `sayukiclus retry ID...` runs again from the last geometry; `--from-input` starts from the step's input instead. `--all-unconverged` and `--all-failed` select by state, and `--prepare` writes the inputs for review before the next `go` runs them. A method change in `job.toml` before a retry applies to the retry.
+   - `sayukiclus retry ID...` runs again from the last geometry; `--from-input` starts from the step's input instead. `--all-unconverged` and `--all-failed` select by state, and `--prepare` writes the inputs for review before the next `go` runs them. A method change in `job.toml` before a retry applies to the retry. These are all of its options; check `sayukiclus retry --help` before proposing any other, and change a retry's method, cores, or time in `job.toml` instead.
    - `sayukiclus drop ID... --reason TEXT` leaves structures out.
    - `sayukiclus accept ID... --reason TEXT` lets a suspicious structure pass. Failed and unconverged structures cannot be accepted. Accept only on the user's explicit decision and in their words; the reason is kept in `methods.txt`.
 
    A missing conformer can change the minimum and the populations; say so.
 3. These commands act on the latest step only. Run exactly the IDs the user approved. Report the outcome from `status` afterwards, not from what was intended.
 
+   Settle a step's held structures before `go` starts the next step: once it has, they can no longer be retried, and the next steps run without them. Never plan to run a later step first and come back to an earlier one.
+
 **Imaginary frequencies.** The reason gives the count and the lowest mode, such as `1 imaginary frequency, lowest -303.7 cm-1`. It is read from the frequency table: Gaussian's `Frequencies --` lines or ORCA's `VIBRATIONAL FREQUENCIES` block. Never count modes from Gaussian's `Low frequencies ---` line, which includes rotations and translations and is often negative for a true minimum. A small mode may be numerical noise, and several large ones mean a saddle point: the user decides. Report the modes and the log path.
 
 **Bond changes.** A reason such as `bond Pd1-N6 broken (2.20 -> 3.05 A)` names the atoms (1-based) and both distances. When both lie within 0.15 Å of the cutoff, the reason adds `both near the ... cutoff, so it may only have shifted`: say so, and mention `[checks] bonds = { "Pd-N" = 2.6 }` as a per-pair cutoff the user may choose for later steps.
+
+- A metal–hydrogen contact that tightens, such as an agostic Cu–H at 2.1 Å, can cross the cutoff and change the metal's coordination number, which holds every conformer that forms it. Whether it belongs to the intermediate is the user's chemical decision: they may `accept` the structures with that reason, or set a `Cu-H` cutoff below the contact for later steps.
+- The check compares each structure with the geometry its step started from. A bond already broken in the input file or a seed is the same before and after, so nothing reports it. When the user names a target coordination, check each input structure against it yourself (`report.html` draws them) and report any that differ.
 
 **When it needs the maintainer.** A cause neither the log nor the site settings explain, such as a program the load lines do not start on compute nodes, goes to the group's maintainer: `sayukiclus dev bundle` in the job directory writes `<job>-bundle.zip` with `status`, `check`, the state, the held structures' work directories, the scheduler output, and the site settings, and changes nothing. It holds the user's paths, user name, and site settings: tell the user, and offer it for the maintainer only, never for a public issue.
 
@@ -73,6 +78,8 @@ When reporting a final `G` ranking, give the following:
 - the paths.
 
 If only electronic energies were ranked, say `E`.
+
+The final ranking is `dG_kcal` and `G_hartree` in `summary.csv` (or `dE_kcal` and `E_hartree`), and `ensemble.xyz`: the `[final] energy` expression, such as the `sp` step's E plus the `dft` step's Gcorr. A `STEP_G_hartree` column, such as `dft_G_hartree`, is that step's own G at its own electronic energy; never report it as the final G.
 
 ## Several jobs
 

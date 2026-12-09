@@ -169,6 +169,8 @@ A frequency step whose table has fewer vibrational modes than the molecule (3N-6
 
 A bond change says when both distances lie within 0.15 Å of the cutoff (`both near the 2.70 A cutoff, so it may only have shifted`). The structure is still held: look at it, and `accept` it with a reason if the bond did not change.
 
+The topology check compares each structure with the geometry its step started from, so it reports what the step changed. A bond already broken in the structure file or a seed is the same before and after, and nothing reports it: look at the input when the coordination matters. A metal–hydrogen contact that tightens, such as an agostic Cu–H, can cross the cutoff and hold every conformer that forms it; `accept` them with a reason if the contact belongs to the intermediate, or set a pair cutoff such as `bonds = { "Cu-H" = 1.9 }` for later steps.
+
 A failed calculation shows the program's own line for the cause and, for causes SayukiClus knows, what to change: a program or library the job could not find, ORCA without `mpirun` or with a mismatched Open MPI, a `GAUSS_SCRDIR` that does not exist, memory, a full disk, a route or `!` line the program cannot read, a charge and multiplicity that do not fit. A program killed with exit status 137, usually by the job's memory limit, is failed with that reason. These are failed, not unconverged, so `advance = "auto"` does not run them again.
 
 ### `[thermo]`
