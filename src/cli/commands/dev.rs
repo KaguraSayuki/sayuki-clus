@@ -6,8 +6,10 @@
 //! group's maintainer (`job::bundle`; the manual, the maintainer guide, and the
 //! skill name it, because a member is told to send one), `build-info` says
 //! whether this build carries the pages' two wasm modules, which the release
-//! smoke test requires, `workbench` writes the `workbench.html` each release publishes, and
-//! `reference` writes `docs/command-reference.md` from the help (`cli::reference`).
+//! smoke test requires, `workbench` writes the `workbench.html` each release publishes,
+//! `reference` writes `docs/command-reference.md` from the help (`cli::reference`),
+//! and `evidence` prints what the job model reads from one program log
+//! (`job::evidence_report`), for checking a new program version such as ORCA 7.
 //! The others are the 0.4 single-task
 //! commands, each still on its hand-written parser and the 0.4 `run`, `sample`,
 //! and `config` modules: per-frame runs of any backend, CREST or ASE sampling,
@@ -26,11 +28,15 @@ use crate::cli::commands::sample::cmd_sample;
 use crate::cli::commands::utility::{cmd_inspect, cmd_run_pool, cmd_run_worker};
 use crate::cli::commands::workflow::cmd_workflow;
 use crate::cli::reference::command_reference;
+use sayuki_core::evidence::{parse_program, parse_task};
 use sayuki_core::{Result, SayukiError};
+use sayuki_engine::coordinates::read_coordinate_frames;
 use sayuki_engine::job::bundle::bundle;
+use sayuki_engine::job::evidence_report::evidence_report;
 use sayuki_engine::safe_write::atomic_write;
 use sayuki_web::page_wasm::PageWasm;
 use sayuki_web::workbench_html;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 pub(crate) fn cmd_dev(command: DevCommand) -> Result<()> {
@@ -53,9 +59,53 @@ pub(crate) fn cmd_dev(command: DevCommand) -> Result<()> {
             cmd_build_info();
             Ok(())
         }
+        DevCommand::Evidence {
+            log,
+            program,
+            task,
+            multiplicity,
+            input,
+            json,
+        } => cmd_evidence(&log, &program, &task, multiplicity, input.as_deref(), json),
         DevCommand::Workbench { output } => cmd_workbench(&output),
         DevCommand::Reference { output } => cmd_reference(output.as_deref()),
     }
+}
+
+// A log is read as bytes and decoded leniently, as the job model reads a
+// calculation's log (`executor::read_log`): program output is not a file a person
+// edits, and a stray byte must not hide the lines around it.
+fn cmd_evidence(
+    log: &Path,
+    program: &str,
+    task: &str,
+    multiplicity: i32,
+    input: Option<&Path>,
+    json: bool,
+) -> Result<()> {
+    let program = parse_program(program)?;
+    let task = parse_task(task)?;
+    let bytes = fs::read(log)
+        .map_err(|error| SayukiError::new(format!("cannot read {}: {error}", log.display())))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let reference = match input {
+        Some(path) => Some(
+            read_coordinate_frames(path)?
+                .into_iter()
+                .next()
+                .ok_or_else(|| SayukiError::new(format!("{} has no structure", path.display())))?
+                .atoms,
+        ),
+        None => None,
+    };
+    let report = evidence_report(program, task, &text, multiplicity, reference.as_deref())?;
+    if json {
+        println!("{}", report.to_json()?);
+    } else {
+        println!("log: {}", log.display());
+        print!("{report}");
+    }
+    Ok(())
 }
 
 // The size is shown in MB with one decimal, which is what a person checks

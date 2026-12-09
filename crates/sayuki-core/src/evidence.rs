@@ -772,6 +772,19 @@ pub fn parse_program(raw: &str) -> Result<Program> {
     }
 }
 
+/// A task by the name `job.toml` writes as a step's `kind`.
+pub fn parse_task(raw: &str) -> Result<Task> {
+    let raw = raw.trim().to_ascii_lowercase();
+    [Task::Sample, Task::Opt, Task::Freq, Task::Optfreq, Task::Sp]
+        .into_iter()
+        .find(|task| task.name() == raw)
+        .ok_or_else(|| {
+            SayukiError::new(format!(
+                "unknown task {raw}; expected sample, opt, freq, optfreq, or sp"
+            ))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

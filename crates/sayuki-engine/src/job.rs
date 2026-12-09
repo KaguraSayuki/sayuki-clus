@@ -28,6 +28,7 @@
 pub mod bundle;
 pub mod check;
 pub mod edit;
+pub mod evidence_report;
 pub mod executor;
 pub mod keep;
 pub mod method;

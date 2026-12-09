@@ -164,6 +164,7 @@ Paths below are relative to the crate that owns them: `core/` stands for
 - `src/cli/commands/job.rs`, `site.rs`, and `dev.rs`: the job commands, `site`,
   and `dev`; `dev workbench` writes workbench.html, and refuses in a build
   without its module; `dev bundle` writes a job's troubleshooting zip;
+  `dev evidence` prints what the job model reads from one program log;
   `dev reference` writes `docs/command-reference.md` through `src/cli/reference.rs`,
   from clap's help of the visible commands and the tools' help in `help.rs`. `job.rs` finds the job directories: a many-job command (`go`,
   `status`) takes this directory when it is a job, else every subdirectory with a
@@ -352,7 +353,11 @@ Paths below are relative to the crate that owns them: `core/` stands for
   the last probe. It changes nothing, reads what it can and notes the rest, follows
   no link, takes no binary file, cuts large logs to their head and tail, and stops
   at `MAX_TOTAL`; `bundle/zip.rs` writes stored entries by hand, so no compression
-  crate is needed. `probe.rs` is `site init`'s compute-node probe: the
+  crate is needed. `evidence_report.rs` is `dev evidence`: the job model's own
+  readers on one log (evidence, verdict, the gate with default checks, and a
+  frequency log's thermochemistry under default `[thermo]`), for checking a new
+  program version such as ORCA 7 before a group moves to it; it decides nothing
+  and writes nothing. `probe.rs` is `site init`'s compute-node probe: the
   job only writes plain files, and `site probe` judges them on the login node.
   `migrate.rs` is `dev migrate`: it reads a 0.4 project's files as plain TOML
   tables under the 0.4 key aliases, proposes a `job.toml`, and writes it only

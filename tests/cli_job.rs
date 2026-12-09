@@ -3208,3 +3208,78 @@ fn an_accepted_partial_hessian_has_an_electronic_result_only() {
         -76.0
     );
 }
+
+// `dev evidence` prints what the job model reads from one log, for checking a new
+// program version (ORCA 7) against SayukiClus. The log is synthetic, built from
+// the markers the readers look for.
+#[test]
+fn dev_evidence_prints_what_the_job_model_reads_from_a_log() {
+    let dir = temp_dir("dev-evidence");
+    let log = "---------------------------------\nCARTESIAN COORDINATES (ANGSTROEM)\n---------------------------------\n  O      0.000000    0.000000    0.117000\n  H      0.000000    0.757000   -0.468000\n  H      0.000000   -0.757000   -0.468000\n\nSCF CONVERGED AFTER  10 CYCLES\nFINAL SINGLE POINT ENERGY       -76.100000000000\n                    *** THE OPTIMIZATION HAS CONVERGED ***\n-----------------------\nVIBRATIONAL FREQUENCIES\n-----------------------\n   0:         0.00 cm**-1\n   1:         0.00 cm**-1\n   2:         0.00 cm**-1\n   3:         0.00 cm**-1\n   4:         0.00 cm**-1\n   5:         0.00 cm**-1\n   6:      1595.00 cm**-1\n   7:      3657.00 cm**-1\n   8:      3756.00 cm**-1\n------------\nNORMAL MODES\n------------\nPoint Group: C2v, Symmetry Number: 2\n                             ****ORCA TERMINATED NORMALLY****\n";
+    fs::write(dir.join("water.out"), log).unwrap();
+    let printed = stdout(&sayukiclus(
+        &dir,
+        &dir,
+        &[
+            "dev",
+            "evidence",
+            "water.out",
+            "--program",
+            "orca",
+            "--task",
+            "optfreq",
+        ],
+    ));
+    for line in [
+        "log: water.out\n",
+        "normal termination: yes\n",
+        "optimization: converged\n",
+        "energy: -76.1000000000 Eh\n",
+        "frequencies: 9 (0 imaginary)\n",
+        "verdict: converged\nstate: converged\n",
+        "symmetry number 2 (log)\n",
+    ] {
+        assert!(printed.contains(line), "{line}: {printed}");
+    }
+
+    // Cut before its ending, the same log is held, with the reason a person reads.
+    fs::write(
+        dir.join("cut.out"),
+        log.replace("****ORCA TERMINATED NORMALLY****", ""),
+    )
+    .unwrap();
+    let printed = stdout(&sayukiclus(
+        &dir,
+        &dir,
+        &[
+            "dev",
+            "evidence",
+            "cut.out",
+            "--program",
+            "orca",
+            "--task",
+            "optfreq",
+            "--json",
+        ],
+    ));
+    assert!(
+        printed.contains("\"normal_termination\": false"),
+        "{printed}"
+    );
+    assert!(!printed.contains("\"verdict\": \"converged\""), "{printed}");
+
+    let wrong = sayukiclus(
+        &dir,
+        &dir,
+        &[
+            "dev",
+            "evidence",
+            "water.out",
+            "--program",
+            "orca6",
+            "--task",
+            "sp",
+        ],
+    );
+    assert_eq!(wrong.status.code(), Some(2));
+}

@@ -286,6 +286,28 @@ pub(crate) enum DevCommand {
     },
     /// Say what this build carries: the version and the pages' wasm module
     BuildInfo,
+    /// Print what the job model reads from a program's log: the evidence, the
+    /// verdict, the gate's checks, and a frequency log's thermochemistry
+    Evidence {
+        /// The program's log or output
+        log: PathBuf,
+        /// The program that wrote it
+        #[arg(long, value_parser = ["crest", "xtb", "gaussian", "orca"])]
+        program: String,
+        /// What the calculation was asked to do, as a step's kind
+        #[arg(long, value_parser = ["sample", "opt", "freq", "optfreq", "sp"])]
+        task: String,
+        /// Spin multiplicity, for the <S**2> check and the electronic entropy
+        #[arg(long, default_value_t = 1)]
+        multiplicity: i32,
+        /// The structure the calculation started from, for the bond check
+        /// [default: the log's first geometry]
+        #[arg(long, value_name = "FILE")]
+        input: Option<PathBuf>,
+        /// Print the reading as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Write the command reference, every visible command's help, as Markdown
     Reference {
         /// Where to write it [default: print it]
