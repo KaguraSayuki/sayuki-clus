@@ -14,14 +14,18 @@
 //! `def2-SVP` or `D3(BJ)` in either program, fails here with the program's own
 //! name for it (`method::paper_notation`), instead of in the queue. So does an
 //! ORCA method whose `!` line sets its own process count (`PALn`) beside the
-//! `%pal` that follows the step's cores (`method::pal_keyword`).
+//! `%pal` that follows the step's cores (`method::pal_keyword`), and one that
+//! combines ORCA 7's MOIST solvation with SMD, DRACO, or a `%cpcm` block, which
+//! ORCA 7 stops on (`method::moist_conflict`).
 //! A method template that sets its own solvent, or none, while `[molecule] solvent`
 //! says another, is warned: the other steps follow `[molecule]`, so one step would
-//! run in another medium than the rest without anything saying so.
+//! run in another medium than the rest without anything saying so. MOIST's
+//! solvent models count as a template's own solvent, and `{solvent}` beside one
+//! is warned, because MOIST would add both models' solvation terms.
 
 use super::method::{
-    check_job_keywords, gaussian_route, pal_keyword, paper_notation, render, rendered_state,
-    resolve_method, Fill, Method,
+    check_job_keywords, gaussian_route, moist_conflict, moist_double, moist_solvent, pal_keyword,
+    paper_notation, render, rendered_state, resolve_method, Fill, Method,
 };
 use super::probe::node_can_submit;
 use super::scheduler::{label, mail_setting, submit_program};
@@ -105,7 +109,7 @@ pub fn check_job(job: &Job, steps: Range<usize>) -> CheckReport {
     for step in job.spec.steps.get(steps).unwrap_or_default() {
         programs.insert(step.program);
         match check_method(job, step) {
-            Ok((origin, solvent)) => {
+            Ok((origin, warnings)) => {
                 report.push(
                     CheckStatus::Ok,
                     format!(
@@ -121,7 +125,7 @@ pub fn check_job(job: &Job, steps: Range<usize>) -> CheckReport {
                         step.keep.name
                     ),
                 );
-                if let Some(warning) = solvent {
+                for warning in warnings {
                     report.push(CheckStatus::Warn, warning);
                 }
             }
@@ -203,9 +207,10 @@ fn check_scheduler(job: &Job, report: &mut CheckReport) {
 
 // Resolves the method and renders it once with the first structure, so a template
 // with an unknown placeholder or the wrong job keywords fails here rather than in
-// the middle of a step. Returns where the method came from and, for a template, a
-// warning when its solvent and the job's disagree.
-fn check_method(job: &Job, step: &Step) -> Result<(String, Option<String>), String> {
+// the middle of a step. Returns where the method came from and, for a template,
+// warnings: its solvent and the job's disagree, or `{solvent}` comes beside an
+// ORCA 7 MOIST model.
+fn check_method(job: &Job, step: &Step) -> Result<(String, Vec<String>), String> {
     let method = resolve_method(
         step,
         &job.site,
@@ -232,7 +237,9 @@ fn check_method(job: &Job, step: &Step) -> Result<(String, Option<String>), Stri
             return Err(format!("step {}: method {origin} {problem}", step.name));
         }
         if step.program == Program::Orca {
-            if let Some(problem) = pal_keyword(text) {
+            // MOIST is read on the rendered input, because the %cpcm block it
+            // conflicts with may be SayukiClus's own, for a keyword method.
+            if let Some(problem) = pal_keyword(text).or_else(|| moist_conflict(&input)) {
                 return Err(format!("step {}: method {origin} {problem}", step.name));
             }
         }
@@ -247,16 +254,28 @@ fn check_method(job: &Job, step: &Step) -> Result<(String, Option<String>), Stri
                 ));
             }
         }
-        let warning = solvent_mismatch(step, text, job.spec.solvent)
-            .map(|problem| format!("step {}: method {origin}: {problem}", step.name));
-        return Ok((method.origin(), warning));
+        let mut warnings = Vec::new();
+        warnings.extend(solvent_mismatch(step, text, job.spec.solvent));
+        if step.program == Program::Orca {
+            warnings.extend(
+                job.spec
+                    .solvent
+                    .and_then(|solvent| moist_double(text, solvent.orca)),
+            );
+        }
+        let warnings = warnings
+            .into_iter()
+            .map(|problem| format!("step {}: method {origin}: {problem}", step.name))
+            .collect();
+        return Ok((method.origin(), warnings));
     }
-    Ok((method.origin(), None))
+    Ok((method.origin(), Vec::new()))
 }
 
 // What a template says about the solvent, read from its keywords: `{solvent}` follows
 // `[molecule]`; Gaussian's SCRF in the route, or ORCA's CPCM, SMD, or COSMO
-// anywhere in the input, sets one of its own. A `.gjf` from GaussView usually
+// anywhere in the input, or one of ORCA 7's MOIST solvent models
+// (`method::moist_solvent`), sets one of its own. A `.gjf` from GaussView usually
 // carries its SCRF, and `from-input` keeps it as written, which is why this is
 // checked. The name is compared loosely, with the table's names and aliases, and
 // only to warn: the template stays as the person wrote it.
@@ -271,9 +290,12 @@ fn solvent_mismatch(step: &Step, text: &str, job: Option<&Solvent>) -> Option<St
     .to_ascii_lowercase();
     let own = match step.program {
         Program::Gaussian => searched.contains("scrf"),
-        _ => ["cpcm", "smd", "cosmo"]
-            .iter()
-            .any(|word| searched.contains(word)),
+        _ => {
+            ["cpcm", "smd", "cosmo"]
+                .iter()
+                .any(|word| searched.contains(word))
+                || moist_solvent(text)
+        }
     };
     match (own, job) {
         (false, None) => None,

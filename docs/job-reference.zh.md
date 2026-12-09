@@ -108,7 +108,7 @@ structures = ["gjf", "xyz"]
   - `"site:名字"`：站点 `[methods]` 中的方法。
   - 以 `.gjf`、`.com`、`.inp` 结尾的路径：模板文件，可用占位符 `{charge}`、`{multiplicity}`、`{coordinates}`、`{nproc}`、`{mem}`、`{maxcore}`、`{solvent}`、`{title}`。模板在电荷和多重度的位置写了与任务不同的数字时，`check` 和 `go` 会拒绝。
   - CREST 可选 `gfn2`、`gfn1`、`gfnff`、`gfn2//gfnff`；xTB 可选 `gfn2`、`gfn1`、`gfn0`、`gfnff`。
-  - 模板自己写了溶剂、或者完全没有溶剂，而与 `[molecule] solvent` 不一致时，`check` 会给出警告。
+  - 模板自己写了溶剂、或者完全没有溶剂，而与 `[molecule] solvent` 不一致时，`check` 会给出警告。ORCA 7 的 MOIST 溶剂模型（`IEFPCM(water)`、`SSVPE`、`LPB`、`SLIC`、`NONLOCAL`、`DPCM`、`GSOLV`、`SOLVENT(名字)`、`%moist` 块）算作模板自己的溶剂。MOIST 和 SMD、DRACO 或 `%cpcm` 块同时出现时 ORCA 7 会报错停下，`check` 和 `go` 会拒绝。用关键词写的方法在有溶剂时会由 SayukiClus 以 `%cpcm` 块里的 SMD 写入溶剂，所以 MOIST 方法要写成 `.inp` 模板，把溶剂写进 MOIST 关键词。`{solvent}` 写出的是 `CPCM(名字)`，开启 MOIST 后由 MOIST 接管：配 `SVDW-DROP` 这样的 MOIST 空腔，正是手册的第一个例子；和 MOIST 溶剂模型并用时 `check` 会警告，因为 MOIST 会把两个模型的溶剂化项都加上。
 - `keep`：这一步之后的筛选规则，可以写预设名，也可以写表 `{ preset = "...", 字段 = 值 }`。
   - 预设：
     - `wide`：保留 6 kcal/mol 能量窗口内的结构，并去重。

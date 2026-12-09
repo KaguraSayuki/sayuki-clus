@@ -2157,6 +2157,68 @@ fn check_warns_when_a_template_solvent_differs_from_the_job() {
     assert!(!check.contains("sets a solvent"), "{check}");
 }
 
+// ORCA 7's MOIST solvation counts as a template's own solvent. MOIST beside SMD,
+// DRACO, or a %cpcm block fails, because ORCA 7 stops on it, and that includes a
+// keyword method in a solvent, which SayukiClus writes as SMD in a %cpcm block.
+// `{solvent}` beside a MOIST model is warned: MOIST would add both models.
+#[test]
+fn check_reads_orca_7_moist_solvation() {
+    let (home, job) = standard_job("job-moist", |toml| {
+        toml + "\n[[step]]\nname = \"sp\"\nmethod = \"sp.inp\"\n"
+    });
+    let template = |keywords: &str| {
+        format!("! r2SCAN-3c {keywords}\n* xyz {{charge}} {{multiplicity}}\n{{coordinates}}\n*\n")
+    };
+    fs::write(job.join("sp.inp"), template("IEFPCM(water)")).unwrap();
+    let check = stdout(&sayukiclus(&job, &home, &["check"]));
+    assert!(
+        check.contains("warn  step sp: method sp.inp: the template sets a solvent, but [molecule] solvent is not set"),
+        "{check}"
+    );
+
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap();
+    fs::write(
+        job.join("job.toml"),
+        toml.replace("[route]", "solvent = \"water\"\n\n[route]"),
+    )
+    .unwrap();
+    let check = stdout(&sayukiclus(&job, &home, &["check"]));
+    assert!(!check.contains("step sp: method sp.inp:"), "{check}");
+
+    fs::write(job.join("sp.inp"), template("{solvent} IEFPCM(water)")).unwrap();
+    let check = stdout(&sayukiclus(&job, &home, &["check"]));
+    assert!(
+        check.contains("warn  step sp: method sp.inp: the template's {solvent} adds CPCM(water) beside its MOIST solvation (IEFPCM(water))"),
+        "{check}"
+    );
+    // The manual's first MOIST example: CPCM on a MOIST cavity.
+    fs::write(job.join("sp.inp"), template("{solvent} SVDW-DROP")).unwrap();
+    let check = stdout(&sayukiclus(&job, &home, &["check"]));
+    assert!(!check.contains("step sp: method sp.inp:"), "{check}");
+
+    fs::write(job.join("sp.inp"), template("ISODENSITY SMD(water)")).unwrap();
+    let refused = sayukiclus(&job, &home, &["check"]);
+    assert!(!refused.status.success());
+    let printed = String::from_utf8_lossy(&refused.stdout);
+    assert!(
+        printed.contains("FAIL  step sp: method sp.inp combines ORCA 7's MOIST solvation (ISODENSITY) with SMD(water), which ORCA 7 stops on."),
+        "{printed}"
+    );
+
+    let toml = fs::read_to_string(job.join("job.toml")).unwrap().replace(
+        "method = \"sp.inp\"",
+        "method = \"r2SCAN-3c IEFPCM(water)\"",
+    );
+    fs::write(job.join("job.toml"), toml).unwrap();
+    let refused = sayukiclus(&job, &home, &["check"]);
+    assert!(!refused.status.success());
+    let printed = String::from_utf8_lossy(&refused.stdout);
+    assert!(
+        printed.contains("FAIL  step sp: method r2SCAN-3c IEFPCM(water) combines ORCA 7's MOIST solvation (IEFPCM(water)) with a %cpcm block, which ORCA 7 stops on. A method given as keywords gets [molecule] solvent as SMD in a %cpcm block"),
+        "{printed}"
+    );
+}
+
 // A CREST that prints only a version line, which is all the probe asks of it.
 #[cfg(unix)]
 fn fake_crest_version(dir: &Path) -> PathBuf {

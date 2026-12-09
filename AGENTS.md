@@ -562,7 +562,11 @@ or compatibility intent.
   either program (`method::paper_notation`), with the program's own name for it,
   and on an ORCA `!` line with `PALn`, a process count beside the `%pal` the
   step's cores give (`method/orca.rs`, which holds the checks from the ORCA 7.0
-  manual); an `.inp` used `from-input` loses its `PALn` with its `%pal`.
+  manual); an `.inp` used `from-input` loses its `PALn` with its `%pal`. It fails
+  on ORCA 7's MOIST solvation beside SMD, DRACO, or a `%cpcm` block, read on the
+  rendered input, so a keyword method in a solvent cannot name a MOIST model;
+  MOIST's solvent models count as a template's own solvent, and `{solvent}`
+  beside one is warned.
 - `sayukiclus go [jobs...]` runs those checks for the next step, runs its
   calculations as `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time,
   records each structure's state, selects with the step's keep rule, and after

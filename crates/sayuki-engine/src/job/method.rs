@@ -22,7 +22,7 @@
 //! `check_job_keywords` reports that before anything runs.
 
 mod orca;
-pub use orca::pal_keyword;
+pub use orca::{moist_conflict, moist_double, moist_solvent, pal_keyword};
 
 use super::site::{Site, SiteMethod};
 use super::spec::{MethodChoice, Step};

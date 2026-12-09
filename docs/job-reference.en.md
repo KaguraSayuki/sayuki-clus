@@ -128,7 +128,7 @@ An unknown field is an error, so a misspelled name is caught rather than ignored
   - `"site:NAME"`: a method from the site's `[methods]`.
   - A path ending in `.gjf`, `.com`, or `.inp`: a template file with the placeholders `{charge}`, `{multiplicity}`, `{coordinates}`, `{nproc}`, `{mem}`, `{maxcore}`, `{solvent}`, and `{title}`. A template that writes another charge or multiplicity than the job's in their place is refused by `check` and `go`.
 
-  CREST takes `gfn2`, `gfn1`, `gfnff`, or `gfn2//gfnff`. xTB takes `gfn2`, `gfn1`, `gfn0`, or `gfnff`. `check` warns when a template sets its own solvent, or none, and that differs from `[molecule] solvent`.
+  CREST takes `gfn2`, `gfn1`, `gfnff`, or `gfn2//gfnff`. xTB takes `gfn2`, `gfn1`, `gfn0`, or `gfnff`. `check` warns when a template sets its own solvent, or none, and that differs from `[molecule] solvent`. ORCA 7's MOIST solvent models (`IEFPCM(water)`, `SSVPE`, `LPB`, `SLIC`, `NONLOCAL`, `DPCM`, `GSOLV`, `SOLVENT(name)`, a `%moist` block) count as a template's own solvent. `check` and `go` refuse MOIST beside SMD, DRACO, or a `%cpcm` block, which ORCA 7 stops on. A method given as keywords gets `[molecule] solvent` as SMD in a `%cpcm` block, so a MOIST method is written as an `.inp` template with the solvent in its MOIST keyword. `{solvent}` writes `CPCM(name)`, which MOIST takes over: with a MOIST cavity such as `SVDW-DROP` that is the manual's first example, and beside a MOIST model `check` warns, because MOIST would add both.
 - `keep`: the selection after the step. Write a preset name, or a table `{ preset = "...", field = value }`.
   - The presets:
     - `wide`: a 6 kcal/mol energy window, with duplicates removed.
