@@ -19,7 +19,7 @@
 //! marker differently, add its line here with a fixture, never a looser match.
 
 use crate::coordinates::atomic_number_symbol;
-use crate::diagnose::diagnose;
+use crate::diagnose::{diagnose, orca_ignored_xtb_option};
 use crate::thermo::{
     gaussian_electronic_energy, gaussian_energy_pattern, last_gaussian_energy,
     parse_gaussian_thermo_log, parse_orca_thermo_log,
@@ -133,7 +133,8 @@ pub struct Evidence {
     /// to a person. Convergence failures are recorded in the fields below instead.
     pub error: Option<String>,
     /// A known cause from `diagnose`, with what to change, for a log without a
-    /// normal termination. It makes the calculation failed, not unconverged:
+    /// normal termination, or for an ORCA log whose xtb ignored an option and so
+    /// ran another method. It makes the calculation failed, not unconverged:
     /// running the same input again in the same environment fails the same way,
     /// so automatic advance must not retry it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -196,10 +197,19 @@ impl Evidence {
             Program::Orca => orca_evidence(log)?,
         };
         // A line `diagnose` matches can also appear in a run that went on and
-        // ended normally, so only a log without that ending is explained.
-        if !evidence.normal_termination {
-            evidence.failure = diagnose(program, log).map(|found| found.sentence(program));
-        }
+        // ended normally, so only a log without that ending is explained. An
+        // ORCA run whose xtb ignored an option ends normally with another
+        // method's energy, and is explained either way.
+        let found = if evidence.normal_termination {
+            None
+        } else {
+            diagnose(program, log)
+        };
+        let found = found.or_else(|| match program {
+            Program::Orca => orca_ignored_xtb_option(log),
+            _ => None,
+        });
+        evidence.failure = found.map(|found| found.sentence(program));
         Ok(evidence)
     }
 
@@ -1124,6 +1134,28 @@ mod tests {
         );
         let none = "SCF CONVERGED AFTER  10 CYCLES\nFINAL SINGLE POINT ENERGY -1.0\n****ORCA TERMINATED NORMALLY****\n";
         assert_eq!(read(Program::Orca, Task::Sp, none).stability, None);
+    }
+
+    // ORCA 7.0.0 with the regular xtb 6.8.0 as otool_xtb, asked for g-xTB: xtb
+    // ignores `--gxtb` and computes GFN2-xTB, and ORCA ends normally (real log,
+    // tests/fixtures/orca7/gxtb.out).
+    #[test]
+    fn an_orca_run_whose_xtb_ignored_an_option_fails() {
+        let log = "-1- prog_main_parseArguments: Unknown option '--gxtb' provided\nFINAL SINGLE POINT ENERGY        -5.070370764476\n                             ****ORCA TERMINATED NORMALLY****\n";
+        let evidence = read(Program::Orca, Task::Sp, log);
+        assert!(evidence.normal_termination);
+        match evidence.verdict(Program::Orca, Task::Sp) {
+            Verdict::Failed(reason) => assert!(reason.contains("'--gxtb'"), "{reason}"),
+            other => panic!("{other:?}"),
+        }
+        let gfn2 = log.replace(
+            "-1- prog_main_parseArguments: Unknown option '--gxtb' provided\n",
+            "",
+        );
+        assert_eq!(
+            read(Program::Orca, Task::Sp, &gfn2).verdict(Program::Orca, Task::Sp),
+            Verdict::Converged
+        );
     }
 
     // ORCA 7.0.0's verdict line, from a real UHF HF-3c log of the allyl radical

@@ -17,6 +17,10 @@
 //! names it: Gaussian's crash handler buries its message under register dumps, and
 //! ORCA's last line names only the module that stopped.
 //!
+//! One cause is read in a log that did end normally: an option the xtb under
+//! ORCA ignored (`orca_ignored_xtb_option`), because the result then belongs to
+//! another method.
+//!
 //! Tables are searched from the end of the log, so the line closest to the end
 //! wins when an earlier step recovered from a problem. A program's own table comes
 //! before the lines every program can print, so ORCA's `mpirun: not found` is not
@@ -229,6 +233,26 @@ fn orca_error_line(lines: &[&str]) -> Option<Diagnosis> {
             advice: None,
         })
     })
+}
+
+// ORCA runs its xTB methods through an xtb binary, `otool_xtb` beside ORCA or the
+// one `XTBEXE` names, with options of ORCA's choosing. An xtb that does not know
+// one warns and carries on without it, and ORCA still ends normally. ORCA 7.0.0
+// asks for g-xTB with `--gxtb`, which only the g-xTB binary knows: with the
+// regular xtb 6.8.0 the real log (tests/fixtures/orca7/gxtb.out) reads
+// `-1- prog_main_parseArguments: Unknown option '--gxtb' provided` and goes on
+// with GFN2-xTB. The result is then not the method the step asks for, so it is
+// failed even after a normal termination; running it again gives the same.
+const XTB_UNKNOWN_OPTION: &str = "prog_main_parseArguments: Unknown option";
+const XTB_UNKNOWN_OPTION_ADVICE: &str = "The xtb that ORCA runs did not know an option ORCA gave it and ran without it, so the result is not the method this step asks for; for g-xTB it runs GFN2-xTB. ORCA 7 runs g-xTB only through the g-xTB binary from the Grimme group: name it in the load lines of [programs.orca] in site.toml, as `export XTBEXE=/path/to/that/binary`.";
+
+/// An option the xtb under ORCA ignored, for a log that may have ended normally.
+pub fn orca_ignored_xtb_option(log: &str) -> Option<Diagnosis> {
+    let lines = log.lines().collect::<Vec<_>>();
+    find_known(
+        &lines,
+        &[known(XTB_UNKNOWN_OPTION, XTB_UNKNOWN_OPTION_ADVICE)],
+    )
 }
 
 /// The cause of a calculation that did not end normally, if its log names one.
@@ -481,6 +505,23 @@ Aborted (core dumped)
         // A source prefix without an error is not a cause.
         assert_eq!(
             diagnose(Program::Orca, "[file orca_tools/qcmsg.cpp, line 394]:\n"),
+            None
+        );
+    }
+
+    // From a real ORCA 7.0.0 log of `! g-xTB` with the xtb 6.8.0 it ran
+    // (tests/fixtures/orca7/gxtb.out).
+    #[test]
+    fn an_option_orca_s_xtb_ignored_is_named_with_the_way_out() {
+        let log = "                       * Single Point Calculation *\n-1- prog_main_parseArguments: Unknown option '--gxtb' provided\n          :  Hamiltonian                  GFN2-xTB          :\nFINAL SINGLE POINT ENERGY        -5.070370764476\n                             ****ORCA TERMINATED NORMALLY****\n";
+        let found = orca_ignored_xtb_option(log).unwrap();
+        assert_eq!(
+            found.reason,
+            "prog_main_parseArguments: Unknown option '--gxtb' provided"
+        );
+        assert!(found.advice.unwrap().contains("XTBEXE"));
+        assert_eq!(
+            orca_ignored_xtb_option("FINAL SINGLE POINT ENERGY -1.0\n"),
             None
         );
     }
