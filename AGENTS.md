@@ -70,8 +70,7 @@ documentation of gate 6 (a two-page quick start, a manual of the six tasks, the
 tools page, a maintainer guide, a generated command reference, and the 0.4 pages
 under `docs/archive/`), marked PBS experimental, and released 1.0.0-rc.1. The rc.1
 validation ran gates 1–4 on a Slurm test server, and its reference data are
-golden tests (`tests/rc1_reference.rs`); 1.0.0 is prepared with its version and
-release notes, and the tag is the maintainer's. The 0.4 single-task commands (`run`, `sample`, `workflow`,
+golden tests (`tests/rc1_reference.rs`); 1.0.0 was released on 2026-12-09. The 0.4 single-task commands (`run`, `sample`, `workflow`,
 `inspect`, `doctor`) and the scheduler entry points stay under the hidden
 `sayukiclus dev`, on their hand-written parsers and `sayuki.toml`; `isostat`,
 `gen`, and `thermo` keep their 0.4 options too. The rules and module layout below
