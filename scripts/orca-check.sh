@@ -5,8 +5,9 @@
 # model reads from ORCA (core/evidence.rs, core/diagnose.rs, core/thermo.rs): a
 # normal and an error termination, an optimization that converges and one that
 # runs out of cycles, an SCF that does not converge, a frequency table with its
-# symmetry number, <S**2> of an open shell, a stability analysis of a stable and
-# of an unstable wavefunction, an unknown and a partial keyword, a parallel run,
+# symmetry number, <S**2> of an open shell, a stability analysis of a stable
+# wavefunction, of an unstable one that ORCA follows, and of one a restricted
+# reference cannot follow, an unknown and a partial keyword, a parallel run,
 # ORCA 7's MOIST solvation alone and beside SMD, and g-xTB and xTB through ORCA's
 # xtb interface. g-xTB needs the g-xTB binary as otool_xtb or named by XTBEXE;
 # with a regular xtb, ORCA 7.0.0 runs GFN2-xTB instead, which reads as failed.
@@ -164,10 +165,11 @@ run uhf sp 2 converged
 make_input stability "UHF HF-3c" "%scf STABPerform true end" 0 2 "$allyl"
 run stability sp 2 converged
 
-# A restricted guess for stretched H2 converges to an unstable solution. Without
-# the restart ORCA reports the instability last; with it (the default) ORCA
-# converges the broken-symmetry solution and analyses that too. Both are held:
-# the first by the stability check, the second by <S**2>.
+# A restricted guess for stretched H2 converges to an unstable solution. ORCA
+# 7.0.0 prints "The wavefunction in try  1/ 5 is unstable.", converges the
+# broken-symmetry solution, and analyses that, which is stable: it did so in
+# unstable too, whose STABRestartUHFifUnstable false changed nothing. Both are
+# held by <S**2>, 0.60 for a singlet (tests/fixtures/orca7).
 make_input unstable "UHF HF-3c" '%scf
   guess hcore
   STABPerform true
@@ -180,6 +182,16 @@ make_input unstable-restart "UHF HF-3c" '%scf
   STABPerform true
 end' 0 1 "$h2"
 run unstable-restart sp 1 converged
+
+# A restricted reference for the same H2, with the restart off, cannot follow an
+# instability into UHF. It looks for the words ORCA prints when the last analysis
+# is still unstable, which no log has shown yet: converged either way, and held
+# by the stability check if ORCA reports the instability last.
+make_input unstable-rhf "RHF HF-3c" '%scf
+  STABPerform true
+  STABRestartUHFifUnstable false
+end' 0 1 "$h2"
+run unstable-rhf sp 1 converged
 
 make_input unknown-keyword "HF-3c NOSUCHKEYWORD" "" 0 1 "$water"
 run unknown-keyword sp 1 failed
