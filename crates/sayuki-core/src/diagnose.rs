@@ -201,7 +201,35 @@ const ORCA_FAILURES: &[KnownFailure] = &[
         "increase MaxCore",
         "ORCA ran out of memory per core. Raise memory_gb for the step; SayukiClus sets %maxcore from it.",
     ),
+    // ORCA 7.0.0 stops this way, with exit status 55 and no termination line, when
+    // MOIST solvation meets SMD, as a keyword method in a solvent writes it.
+    // `check` refuses the combination on the rendered input (job/method/orca.rs).
+    known(
+        "SMD is not available with moist",
+        "ORCA 7's MOIST solvation does not run beside SMD, which SayukiClus writes for [molecule] solvent in a method given as keywords. Write a MOIST method as an .inp template with the solvent in its MOIST keyword, such as IEFPCM(water), or leave the MOIST keywords out.",
+    ),
 ];
+
+// ORCA 6.1.1 and 7.0.0 print an error as `[file <source>, line <n>]: Error ...`,
+// such as `Error : multiplicity (1) is odd ...` or `Error (ORCA/MOIST): SMD is not
+// available with moist`. One no table knows is quoted without advice. ORCA 7.0.0
+// can stop on one without printing `ORCA finished by error termination`, and the
+// log then gives no other cause.
+const ORCA_SOURCE_PREFIX: &str = "[file ";
+const ORCA_ERROR_WORD: &str = "Error";
+
+fn orca_error_line(lines: &[&str]) -> Option<Diagnosis> {
+    lines.iter().rev().find_map(|line| {
+        if !line.trim_start().starts_with(ORCA_SOURCE_PREFIX) {
+            return None;
+        }
+        let reason = readable(line);
+        reason.starts_with(ORCA_ERROR_WORD).then_some(Diagnosis {
+            reason,
+            advice: None,
+        })
+    })
+}
 
 /// The cause of a calculation that did not end normally, if its log names one.
 pub fn diagnose(program: Program, log: &str) -> Option<Diagnosis> {
@@ -217,9 +245,11 @@ pub fn diagnose(program: Program, log: &str) -> Option<Diagnosis> {
             // `Error termination via Lnk1e in l502.exe` names only the link; the
             // message is the line above, often hidden under a crash dump.
             Program::Gaussian => line_before(&lines, GAUSSIAN_ERROR, GAUSSIAN_BOOKKEEPING),
-            // ORCA's own error line already names the module, and the line above
-            // it is as often a progress line as a cause. xTB's cause is read by
+            // ORCA's `finished by error termination` line already names the module,
+            // and the line above it is as often a progress line as a cause; its
+            // own `[file ...]: Error` line is the cause. xTB's cause is read by
             // its evidence, and CREST prints none of its own.
+            Program::Orca => orca_error_line(&lines),
             _ => None,
         })
 }
@@ -425,6 +455,33 @@ Aborted (core dumped)
         assert_eq!(
             found.sentence(Program::Gaussian),
             "Gaussian log: \"Some new complaint from link 502\""
+        );
+    }
+
+    // From a real ORCA 7.0.0 log (tests/fixtures/orca7/moist-smd.out): ORCA
+    // printed the line twice and stopped with status 55, without a termination
+    // line.
+    #[test]
+    fn orca_7_moist_beside_smd_is_a_known_failure() {
+        let log = "[file orca_tools/Tool-Moist/moist_input.cpp, line 561]: Error (ORCA/MOIST): SMD is not available with moist\n\n  ***********************************\n  * Starting time: DATE\n  ***********************************\n\n[file orca_tools/Tool-Moist/moist_input.cpp, line 561]: Error (ORCA/MOIST): SMD is not available with moist\n";
+        let found = diagnose(Program::Orca, log).unwrap();
+        assert_eq!(
+            found.reason,
+            "Error (ORCA/MOIST): SMD is not available with moist"
+        );
+        assert!(found.advice.unwrap().contains("IEFPCM(water)"));
+    }
+
+    #[test]
+    fn an_unknown_orca_error_line_is_quoted_without_advice() {
+        let log = "Some progress line\n[file orca_tools/Tool-Moist/moist_input.cpp, line 99]: Error (ORCA/MOIST): a new complaint\n[file orca_tools/qcmsg.cpp, line 394]:\n  .... aborting the run\n";
+        let found = diagnose(Program::Orca, log).unwrap();
+        assert_eq!(found.reason, "Error (ORCA/MOIST): a new complaint");
+        assert_eq!(found.advice, None);
+        // A source prefix without an error is not a cause.
+        assert_eq!(
+            diagnose(Program::Orca, "[file orca_tools/qcmsg.cpp, line 394]:\n"),
+            None
         );
     }
 
