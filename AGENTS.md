@@ -68,8 +68,10 @@ M6 has landed the offline release gates: contract tests for
 section 11, a parser fuzzer, isostat's time bounds, `dev bundle`, and the
 documentation of gate 6 (a two-page quick start, a manual of the six tasks, the
 tools page, a maintainer guide, a generated command reference, and the 0.4 pages
-under `docs/archive/`), marked PBS experimental, and prepared 1.0.0-rc.1 with its
-version and release notes; the tag is the maintainer's. The 0.4 single-task commands (`run`, `sample`, `workflow`,
+under `docs/archive/`), marked PBS experimental, and released 1.0.0-rc.1. The rc.1
+validation ran gates 1–4 on a Slurm test server, and its reference data are
+golden tests (`tests/rc1_reference.rs`); 1.0.0 is prepared with its version and
+release notes, and the tag is the maintainer's. The 0.4 single-task commands (`run`, `sample`, `workflow`,
 `inspect`, `doctor`) and the scheduler entry points stay under the hidden
 `sayukiclus dev`, on their hand-written parsers and `sayuki.toml`; `isostat`,
 `gen`, and `thermo` keep their 0.4 options too. The rules and module layout below
@@ -1134,6 +1136,13 @@ by CLI surface:
   `results/`'s layout, `summary.csv` columns, and XYZ comment keys after the
   standard route. Each list is checked against both job references. A failure
   is a break of the contract: fix the code; a list changes only for 2.0.
+- `tests/rc1_reference.rs`: release gate 4, the reference data measured on the
+  rc.1 candidate: CREST 3.0.2 ensembles with CREGEN's own counts, which pin what
+  `isostat --mode cregen` gives (dopamine 50 against CREGEN's 40), and Gaussian
+  frequency excerpts against Shermo 2.6 within 0.01 kcal/mol. Its fixtures in
+  `tests/fixtures/rc1-reference/` are trimmed and say how they were made. A rule
+  change that moves a count updates `reference.csv` in the same commit, with the
+  reason.
 - `tests/cli_generate_gentor.rs`: `gen torsion` behavior.
 - `tests/cli_generate_genmer.rs`: `gen assemble` behavior.
 - `tests/cli_run.rs`: `dev run` and runner backend presets.
