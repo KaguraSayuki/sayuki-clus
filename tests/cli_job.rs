@@ -2219,6 +2219,35 @@ fn check_reads_orca_7_moist_solvation() {
     );
 }
 
+// ORCA 7.0.0's manual says range-separated hybrids give wrong energies on the
+// GPU, and such a run would end normally, so `check` refuses one with UseGPU. Any
+// other UseGPU is warned with what the GPU needs, which SayukiClus does not ask
+// the scheduler for.
+#[test]
+fn check_refuses_a_range_separated_hybrid_on_the_gpu() {
+    let (home, job) = standard_job("job-orca-gpu", |toml| {
+        toml + "\n[[step]]\nname = \"sp\"\nmethod = \"sp.inp\"\n"
+    });
+    let template = |keywords: &str| {
+        format!("! {keywords} def2-SVP RIJK\n%method\n  UseGPU true\nend\n* xyz {{charge}} {{multiplicity}}\n{{coordinates}}\n*\n")
+    };
+    fs::write(job.join("sp.inp"), template("wB97M-V")).unwrap();
+    let refused = sayukiclus(&job, &home, &["check"]);
+    assert!(!refused.status.success());
+    let printed = String::from_utf8_lossy(&refused.stdout);
+    assert!(
+        printed.contains("FAIL  step sp: method sp.inp runs wB97M-V, a range-separated hybrid, with UseGPU true; ORCA 7.0.0's manual says such energies are not correct on the GPU"),
+        "{printed}"
+    );
+
+    fs::write(job.join("sp.inp"), template("PBE0")).unwrap();
+    let check = stdout(&sayukiclus(&job, &home, &["check"]));
+    assert!(
+        check.contains("warn  step sp: method sp.inp: sets UseGPU true: it needs ORCA's CUDA build, and SayukiClus asks the scheduler for no GPU"),
+        "{check}"
+    );
+}
+
 // A CREST that prints only a version line, which is all the probe asks of it.
 #[cfg(unix)]
 fn fake_crest_version(dir: &Path) -> PathBuf {

@@ -16,7 +16,10 @@
 //! ORCA method whose `!` line sets its own process count (`PALn`) beside the
 //! `%pal` that follows the step's cores (`method::pal_keyword`), and one that
 //! combines ORCA 7's MOIST solvation with SMD, DRACO, or a `%cpcm` block, which
-//! ORCA 7 stops on (`method::moist_conflict`).
+//! ORCA 7 stops on (`method::moist_conflict`), or that asks ORCA 7.0.0 for a
+//! range-separated hybrid on the GPU, whose energies its manual says are wrong
+//! (`method::gpu_problem`). Any other `UseGPU true` is warned with what the GPU
+//! needs (`method::gpu_note`).
 //! A method template that sets its own solvent, or none, while `[molecule] solvent`
 //! says another, is warned: the other steps follow `[molecule]`, so one step would
 //! run in another medium than the rest without anything saying so. MOIST's
@@ -24,8 +27,9 @@
 //! is warned, because MOIST would add both models' solvation terms.
 
 use super::method::{
-    check_job_keywords, gaussian_route, moist_conflict, moist_double, moist_solvent, pal_keyword,
-    paper_notation, render, rendered_state, resolve_method, Fill, Method,
+    check_job_keywords, gaussian_route, gpu_note, gpu_problem, moist_conflict, moist_double,
+    moist_solvent, pal_keyword, paper_notation, render, rendered_state, resolve_method, Fill,
+    Method,
 };
 use super::probe::node_can_submit;
 use super::scheduler::{label, mail_setting, submit_program};
@@ -208,8 +212,8 @@ fn check_scheduler(job: &Job, report: &mut CheckReport) {
 // Resolves the method and renders it once with the first structure, so a template
 // with an unknown placeholder or the wrong job keywords fails here rather than in
 // the middle of a step. Returns where the method came from and, for a template,
-// warnings: its solvent and the job's disagree, or `{solvent}` comes beside an
-// ORCA 7 MOIST model.
+// warnings: its solvent and the job's disagree, `{solvent}` comes beside an ORCA 7
+// MOIST model, or the method asks ORCA for a GPU.
 fn check_method(job: &Job, step: &Step) -> Result<(String, Vec<String>), String> {
     let method = resolve_method(
         step,
@@ -239,7 +243,10 @@ fn check_method(job: &Job, step: &Step) -> Result<(String, Vec<String>), String>
         if step.program == Program::Orca {
             // MOIST is read on the rendered input, because the %cpcm block it
             // conflicts with may be SayukiClus's own, for a keyword method.
-            if let Some(problem) = pal_keyword(text).or_else(|| moist_conflict(&input)) {
+            if let Some(problem) = pal_keyword(text)
+                .or_else(|| moist_conflict(&input))
+                .or_else(|| gpu_problem(text))
+            {
                 return Err(format!("step {}: method {origin} {problem}", step.name));
             }
         }
@@ -262,6 +269,7 @@ fn check_method(job: &Job, step: &Step) -> Result<(String, Vec<String>), String>
                     .solvent
                     .and_then(|solvent| moist_double(text, solvent.orca)),
             );
+            warnings.extend(gpu_note(text));
         }
         let warnings = warnings
             .into_iter()

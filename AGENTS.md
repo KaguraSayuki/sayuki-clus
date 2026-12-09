@@ -566,7 +566,9 @@ or compatibility intent.
   on ORCA 7's MOIST solvation beside SMD, DRACO, or a `%cpcm` block, read on the
   rendered input, so a keyword method in a solvent cannot name a MOIST model;
   MOIST's solvent models count as a template's own solvent, and `{solvent}`
-  beside one is warned.
+  beside one is warned. It fails on `UseGPU true` with a range-separated hybrid,
+  whose energies ORCA 7.0.0's manual says are wrong on the GPU, and warns on any
+  other `UseGPU`: only RI-JK runs there, and SayukiClus requests no GPU.
 - `sayukiclus go [jobs...]` runs those checks for the next step, runs its
   calculations as `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time,
   records each structure's state, selects with the step's keep rule, and after

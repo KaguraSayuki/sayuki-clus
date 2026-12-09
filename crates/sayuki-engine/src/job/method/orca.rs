@@ -1,14 +1,15 @@
 //! What an ORCA method asks for that `check` must catch before a step runs:
 //! keywords that contradict the lines SayukiClus writes itself, and combinations
-//! that ORCA 7.0 stops on. `check` and `go` refuse a step on a problem here,
-//! before anything is queued, and warn on a note.
+//! that ORCA 7.0 stops on or computes wrongly. `check` and `go` refuse a step on a
+//! problem here, before anything is queued, and warn on a note.
 //!
-//! The rules come from the ORCA 7.0 manual (the parallel and solvation pages),
-//! not yet from real ORCA 7 logs. Each check reads only what reaches ORCA: the
-//! words of the simple-input (`!`) lines, with `#` comments cut, and the lines
-//! that open blocks. They are word lists, not ORCA's parser: a check names a word
-//! it found, so a false alarm is one a person can see and answer, and a word it
-//! does not know passes, as it did before.
+//! The rules come from the ORCA 7.0 manual (the parallel, solvation, GPU, and
+//! density functional pages), not yet from real ORCA 7 logs. Each check reads
+//! only what reaches ORCA: the words of the simple-input (`!`) lines, with `#`
+//! comments cut, the lines that open blocks, and for settings such as `UseGPU`
+//! the words of the whole input. They are word lists, not ORCA's parser: a check
+//! names a word it found, so a false alarm is one a person can see and answer,
+//! and a word it does not know passes, as it did before.
 
 /// The words of an ORCA input's `!` lines, as written. ORCA reads every `!` line,
 /// and `#` starts a comment.
@@ -184,6 +185,98 @@ pub fn moist_double(text: &str, solvent: &str) -> Option<String> {
     ))
 }
 
+// ---- GPU ----
+
+/// Whether a block setting is switched on: `name` followed by `true` anywhere in
+/// the input, as in `%method UseGPU true end` or a `UseGPU true` line inside a
+/// multi-line `%method` block. ORCA's block keywords are case-insensitive.
+fn setting_true(text: &str, name: &str) -> bool {
+    let words = text
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>();
+    words
+        .windows(2)
+        .any(|pair| pair[0] == name && pair[1] == "true")
+}
+
+/// Range-separated hybrids and double hybrids of ORCA 7.0's functional tables:
+/// the ωB97 family (`WB97`, `WB97X-3C`, `WB97M-V`, ...), `WR2SCAN`, `CAM-B3LYP`,
+/// `LC-BLYP`, `LRC-PBE`, and the double hybrids `WB2PLYP`, `WB2GP-PLYP`,
+/// `WB88PP86`, `WPBEPP86`, `WPR2SCAN50`, `RSX-QIDH`, and `RSX-0DH`, matched by
+/// prefix after an `SCS-`, `SOS-`, or `DLPNO-` in front. `COACH` is one too.
+const RANGE_SEPARATED: &[&str] = &[
+    "wb97", "wb2", "wb88", "wpbe", "wpr2scan", "wr2scan", "cam-", "lc-", "lrc-", "rsx",
+];
+
+/// Parts of LibXC names that mean range separation: the ωB97 family, CAM-,
+/// LC- and LRC-, and the screened HSE and HJS functionals.
+const LIBXC_RANGE_SEPARATED: &[&str] = &[
+    "wb97", "wb88", "wpbe", "cam", "lc_", "lcy_", "lrc", "hse", "hjs",
+];
+
+/// The range-separated functional an ORCA input asks for, as written, or
+/// `RangeSepEXX`, the `%method` switch that makes any hybrid one.
+fn range_separated(text: &str) -> Option<String> {
+    let found = simple_words(text).into_iter().find(|word| {
+        let lower = word.to_ascii_lowercase();
+        if let Some(inner) = lower.strip_prefix("libxc(") {
+            return LIBXC_RANGE_SEPARATED
+                .iter()
+                .any(|part| inner.contains(part));
+        }
+        let mut name = lower.as_str();
+        for prefix in ["dlpno-", "scs/sos-", "scs-", "sos-"] {
+            name = name.strip_prefix(prefix).unwrap_or(name);
+        }
+        name == "coach"
+            || RANGE_SEPARATED
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+    });
+    if let Some(word) = found {
+        return Some(word.to_string());
+    }
+    setting_true(text, "rangesepexx").then(|| "RangeSepEXX true".to_string())
+}
+
+/// `UseGPU true` with a range-separated hybrid. ORCA 7.0.0's GPU page: such
+/// functionals "can be configured with UseGPU true, however the energies are not
+/// correct. Please use the CPU-only version". The run would end normally with a
+/// wrong energy, which no check after it could see, so it is refused here.
+/// Revisit when an ORCA release says the GPU computes them.
+pub fn gpu_problem(text: &str) -> Option<String> {
+    if !setting_true(text, "usegpu") {
+        return None;
+    }
+    let functional = range_separated(text)?;
+    Some(format!(
+        "runs {functional}, a range-separated hybrid, with UseGPU true; ORCA 7.0.0's manual says such energies are not correct on the GPU, so remove UseGPU and run this method on the CPU"
+    ))
+}
+
+/// What a person using `UseGPU true` needs to know: ORCA 7.0.0 computes only the
+/// RI-JK part of the SCF on the GPU, so a method without `RIJK` or `RI-JK` gains
+/// nothing from it; it needs ORCA's separate CUDA build; and SayukiClus asks the
+/// scheduler for no GPU, so a calculation gets one only from a queue that hands
+/// one to every job.
+pub fn gpu_note(text: &str) -> Option<String> {
+    if !setting_true(text, "usegpu") {
+        return None;
+    }
+    let rijk = simple_words(text)
+        .into_iter()
+        .any(|word| matches!(base(word).as_str(), "rijk" | "ri-jk"));
+    let mut note = String::from("sets UseGPU true: ");
+    if !rijk {
+        note.push_str(
+            "ORCA 7.0.0 computes only RI-JK on the GPU, and this method names no RIJK or RI-JK; ",
+        );
+    }
+    note.push_str("it needs ORCA's CUDA build, and SayukiClus asks the scheduler for no GPU, so the calculation gets one only from a queue that gives every job one");
+    Some(note)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,5 +358,51 @@ mod tests {
             None
         );
         assert_eq!(moist_double("! r2SCAN-3c IEFPCM(water)\n", "water"), None);
+    }
+
+    #[test]
+    fn range_separated_hybrids_are_refused_on_the_gpu() {
+        let gpu = |line: &str| format!("! {line} def2-SVP RIJK\n%method\n  UseGPU true\nend\n");
+        for functional in [
+            "wB97M-V",
+            "WB97X-3C",
+            "wr2SCAN",
+            "CAM-B3LYP",
+            "LC-BLYP",
+            "LRC-PBE",
+            "COACH",
+            "wB2PLYP",
+            "DLPNO-wPr2SCAN50",
+            "SCS-wB2GP-PLYP",
+            "RSX-QIDH",
+            "LibXC(hyb_gga_xc_hse06)",
+        ] {
+            let problem = gpu_problem(&gpu(functional)).unwrap_or_default();
+            assert!(
+                problem.starts_with(&format!("runs {functional}, ")),
+                "{functional}: {problem}"
+            );
+        }
+        for functional in ["PBE0", "B3LYP", "r2SCAN-3c", "LibXC(TPSS)", "B2PLYP"] {
+            assert_eq!(gpu_problem(&gpu(functional)), None, "{functional}");
+        }
+        assert!(
+            gpu_problem("! PBE0 RIJK\n%method UseGPU true RangeSepEXX true end\n")
+                .unwrap()
+                .starts_with("runs RangeSepEXX true, ")
+        );
+        // Without the GPU, a range-separated hybrid is the built-in method.
+        assert_eq!(gpu_problem("! wB97M-V def2-TZVPP TightSCF\n"), None);
+        assert_eq!(gpu_problem("! wB97M-V\n%method UseGPU false end\n"), None);
+    }
+
+    #[test]
+    fn the_gpu_note_names_a_missing_rijk() {
+        let note = gpu_note("! PBE0 def2-SVP\n%method UseGPU true end\n").unwrap();
+        assert!(note.contains("names no RIJK or RI-JK"), "{note}");
+        assert!(note.ends_with("gives every job one"), "{note}");
+        let note = gpu_note("! PBE0 def2-SVP RI-JK\n%method UseGPU true end\n").unwrap();
+        assert!(!note.contains("RIJK or RI-JK"), "{note}");
+        assert_eq!(gpu_note("! PBE0 def2-SVP RI-JK\n"), None);
     }
 }
