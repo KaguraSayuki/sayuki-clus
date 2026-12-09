@@ -406,13 +406,21 @@ fn xtb_error_cause(log: &str) -> Option<String> {
 // geometry is printed under `CARTESIAN COORDINATES (ANGSTROEM)`; the last block is
 // the final structure, also after a frequency calculation.
 //
-// A stability analysis (`%scf STABPerform true end`) ends with a verdict line,
-// `Stability Analysis indicates a stable HF/KS wave function.` or `... an
-// UNSTABLE HF/KS wave function ...` (issue #33, which quotes the unstable one).
-// When ORCA follows an instability it converges the SCF again and analyses that,
-// so the last verdict decides. The wording comes from the report, not yet from a
-// log of ours: a verdict line this reader misses leaves the stability unknown,
-// as before, and one it reads can only hold a structure, never pass one.
+// A stability analysis (`%scf STABPerform true end`, or `! Stab`) ends with a
+// verdict line. ORCA 7.0.0 prints, in a real log (tests/fixtures/orca7):
+//
+//   The lowest eigenvalue of the stability matrix of 2.234e-01 indicates that the wavefunction is stable
+//
+// The unstable wording has not been seen in a log yet. The manual (7.0, section
+// 2.18) defines an instability as a negative eigenvalue of this matrix, so a line
+// that does not say "is stable" is read by its number: negative is unstable, and
+// anything else stays unknown. Issue #33 quoted an older wording, `Stability
+// Analysis indicates an UNSTABLE HF/KS wave function ...` (and `... a stable HF/KS
+// wave function.`), which ORCA 7.0.0 no longer prints; it is still read, for logs
+// of earlier versions. When ORCA follows an instability it converges the SCF again
+// and analyses that, so the last verdict line of either wording decides. A verdict
+// this reader misses leaves the stability unknown, and one it reads can only hold
+// a structure, never pass one.
 const ORCA_NORMAL: &str = "ORCA TERMINATED NORMALLY";
 const ORCA_ERROR: &str = "ORCA finished by error termination";
 const ORCA_OPT_CONVERGED: &str = "THE OPTIMIZATION HAS CONVERGED";
@@ -426,6 +434,8 @@ const ORCA_WAVEFUNCTION_ABORT: &str = "IS NOT FULLY CONVERGED";
 const ORCA_ENERGY: &str = "FINAL SINGLE POINT ENERGY";
 const ORCA_ENERGY_NOT_CONVERGED: &str = "not fully converged";
 const ORCA_STABILITY: &str = "Stability Analysis indicates";
+const ORCA_STABILITY_EIGENVALUE: &str = "The lowest eigenvalue of the stability matrix of";
+const ORCA_STABLE: &str = "indicates that the wavefunction is stable";
 
 fn orca_evidence(log: &str) -> Result<Evidence> {
     let mut evidence = Evidence {
@@ -480,21 +490,37 @@ fn orca_evidence(log: &str) -> Result<Evidence> {
         log,
         &format!(r"Expectation value of <S\*\*2>\s*:\s*({FLOAT_PATTERN})"),
     )?;
-    evidence.stability = log
-        .lines()
-        .rev()
-        .find_map(|line| line.split_once(ORCA_STABILITY).map(|(_, rest)| rest))
-        .and_then(|verdict| {
-            let verdict = verdict.to_ascii_lowercase();
-            if verdict.contains("unstable") {
-                Some(Stability::Unstable)
-            } else if verdict.contains("stable") {
-                Some(Stability::Stable)
-            } else {
-                None
-            }
-        });
+    evidence.stability = log.lines().rev().find_map(orca_stability_line).flatten();
     Ok(evidence)
+}
+
+// `None` for a line that is no stability verdict, `Some(None)` for a verdict line
+// whose outcome this reader cannot tell, which ends the search all the same: an
+// earlier verdict belongs to a wavefunction ORCA has since replaced.
+fn orca_stability_line(line: &str) -> Option<Option<Stability>> {
+    if let Some((_, rest)) = line.split_once(ORCA_STABILITY_EIGENVALUE) {
+        if rest.contains(ORCA_STABLE) {
+            return Some(Some(Stability::Stable));
+        }
+        let eigenvalue = rest
+            .split_whitespace()
+            .next()
+            .and_then(|word| parse_float(word).ok());
+        return Some(
+            eigenvalue
+                .filter(|value| *value < 0.0)
+                .map(|_| Stability::Unstable),
+        );
+    }
+    let (_, rest) = line.split_once(ORCA_STABILITY)?;
+    let verdict = rest.to_ascii_lowercase();
+    Some(if verdict.contains("unstable") {
+        Some(Stability::Unstable)
+    } else if verdict.contains("stable") {
+        Some(Stability::Stable)
+    } else {
+        None
+    })
 }
 
 fn orca_last_termination_is_normal(log: &str) -> bool {
@@ -1098,5 +1124,44 @@ mod tests {
         );
         let none = "SCF CONVERGED AFTER  10 CYCLES\nFINAL SINGLE POINT ENERGY -1.0\n****ORCA TERMINATED NORMALLY****\n";
         assert_eq!(read(Program::Orca, Task::Sp, none).stability, None);
+    }
+
+    // ORCA 7.0.0's verdict line, from a real UHF HF-3c log of the allyl radical
+    // (tests/fixtures/orca7/stability.out). Its unstable wording is not known yet,
+    // so a negative lowest eigenvalue is read as the instability the manual
+    // defines; a later verdict of either wording replaces an earlier one.
+    #[test]
+    fn orca_7_reads_the_lowest_eigenvalue_of_the_stability_matrix() {
+        let stable = "SCF CONVERGED AFTER  12 CYCLES\n                 *** DAVIDSON DONE ***\nThe lowest eigenvalue of the stability matrix of 2.234e-01 indicates that the wavefunction is stable\nFINAL SINGLE POINT ENERGY      -115.703634929279\n                             ****ORCA TERMINATED NORMALLY****\n";
+        assert_eq!(
+            read(Program::Orca, Task::Sp, stable).stability,
+            Some(Stability::Stable)
+        );
+        let negative = stable.replace(
+            "of 2.234e-01 indicates that the wavefunction is stable",
+            "of -4.512e-02 indicates an instability",
+        );
+        assert_eq!(
+            read(Program::Orca, Task::Sp, &negative).stability,
+            Some(Stability::Unstable)
+        );
+        // A positive eigenvalue in words this reader does not know says nothing.
+        let unknown = stable.replace("that the wavefunction is stable", "something else");
+        assert_eq!(read(Program::Orca, Task::Sp, &unknown).stability, None);
+        // ORCA followed the instability and analysed the new solution.
+        let followed = negative.replace(
+            "FINAL SINGLE POINT ENERGY",
+            "The lowest eigenvalue of the stability matrix of 1.100e-01 indicates that the wavefunction is stable\nFINAL SINGLE POINT ENERGY",
+        );
+        assert_eq!(
+            read(Program::Orca, Task::Sp, &followed).stability,
+            Some(Stability::Stable)
+        );
+        // An unreadable last verdict is not replaced by an earlier one.
+        let replaced = format!(
+            "Stability Analysis indicates a stable HF/KS wave function.\n{}",
+            negative.replace("-4.512e-02", "n/a")
+        );
+        assert_eq!(read(Program::Orca, Task::Sp, &replaced).stability, None);
     }
 }
