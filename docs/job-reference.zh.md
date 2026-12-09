@@ -117,7 +117,7 @@ structures = ["gjf", "xyz"]
   - 表中可用的字段：`energy_window`（kcal/mol）、`rmsd`（Å，置换不变 RMSD）、`energy_threshold`（kcal/mol，去重时的能量阈值）、`population`（累计玻尔兹曼布居上限）、`max_structures`。
   - 去重使用 isostat 的 CREGEN 模式，表中没写的阈值取 CREGEN 的默认值。手性结构的镜像不在结构之中时，布居按两个计，和 isostat 一样；所有预设都如此，包括 `all`。
 - `pilot = N`：先运行能量最低的 N 个结构，然后停下等你确认。不论 `advance` 怎么设，都会停；下一次 `go` 运行其余结构。多结构文件的第一步按文件注释行里的能量取最低；没有能量的结构排在后面，保持文件顺序。
-- `cores`、`memory_gb`、`walltime`：这一步每个计算使用的资源，优先于 `[resources]` 和站点设置。
+- `cores`、`memory_gb`、`walltime`：这一步每个计算使用的资源，优先于 `[resources]` 和站点设置。SayukiClus 把它们写进输入：Gaussian 的 `%NProcShared` 和 `%Mem`，ORCA 的 `%pal` 和 `%maxcore`；模板自己写了的除外。ORCA 方法的 `!` 行用 `PALn`（或 ORCA 7 的 `PALn(ixj)`）另设进程数时，会和这一步的核数冲突，`check` 和 `go` 会拒绝；ORCA 7 的进程分组请在模板的 `%pal` 块里写 `nprocs {nproc}` 和 `nprocs_group N`。用 `from-input` 的 `.inp` 则会去掉其中的 `%pal`、`%maxcore` 和 `PALn`。
 - `options`：给 CREST 或 xTB 步骤追加的命令行参数，例如大分子采样要在时限内跑完时写 `options = "-mquick"`。它们加在任务自己设的参数之后，并记进 `methods.txt`。任务自己会设的参数不能写在这里，会提示改哪个字段：电荷和多重度（`--chrg`、`--uhf`）、线程（`-T`、`-P`）、溶剂（`--alpb`、`--gbsa`）、方法级别（`--gfn2`、`--gfnff` 等），以及 xTB 的计算类型（`--opt`、`--ohess` 等）。Gaussian 和 ORCA 的关键词写在 method 里。
 
 ### `[final]`

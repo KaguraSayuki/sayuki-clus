@@ -2758,6 +2758,30 @@ fn paper_notation_in_a_method_is_refused_with_the_native_name() {
     stdout(&sayukiclus(&job, &home, &["check"]));
 }
 
+// ORCA's own process count on a `!` line, `PALn` or ORCA 7's `PALn(ixj)`, would
+// disagree with the %pal SayukiClus writes from the step's cores, which is also
+// what the scheduler gives, so `check` refuses it before anything is queued.
+#[cfg(unix)]
+#[test]
+fn an_orca_process_count_in_a_method_is_refused() {
+    let (home, job) = standard_job("job-orca-pal", |toml| {
+        toml + "\n[[step]]\nname = \"sp\"\nmethod = \"r2SCAN-3c PAL8(4x2) TightSCF\"\n"
+    });
+    let check = sayukiclus(&job, &home, &["check"]);
+    assert!(!check.status.success());
+    let printed = String::from_utf8_lossy(&check.stdout);
+    assert!(
+        printed.contains("FAIL  step sp: method r2SCAN-3c PAL8(4x2) TightSCF writes PAL8(4x2), a process count of its own beside the %pal nprocs SayukiClus writes from the step's cores"),
+        "{printed}"
+    );
+
+    let toml = fs::read_to_string(job.join("job.toml"))
+        .unwrap()
+        .replace(" PAL8(4x2)", "");
+    fs::write(job.join("job.toml"), toml).unwrap();
+    stdout(&sayukiclus(&job, &home, &["check"]));
+}
+
 // A finished job follows job.toml's [thermo] and [final] energy at the next go:
 // the frequency logs are read again at the new temperature before anything is
 // summed, so no sum mixes two temperatures (issue #17), and the final ensemble is

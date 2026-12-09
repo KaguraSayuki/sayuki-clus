@@ -21,6 +21,9 @@
 //! single point with `Opt` would change the geometry it is meant to price.
 //! `check_job_keywords` reports that before anything runs.
 
+mod orca;
+pub use orca::pal_keyword;
+
 use super::site::{Site, SiteMethod};
 use super::spec::{MethodChoice, Step};
 use crate::text_file::read_user_text;
@@ -397,7 +400,8 @@ pub(super) fn input_details(program: Program, input: &str) -> String {
 
 // An `.inp` becomes a template by keeping its ! lines and % blocks, except the
 // %pal and %maxcore that belong to the site, and replacing its coordinates with
-// placeholders.
+// placeholders. A `PALn` word on a ! line is a process count too, and goes with
+// %pal (`orca::is_pal`); a ! line left with no keyword goes as well.
 fn orca_template_from_input(text: &str) -> Result<String> {
     let mut kept = Vec::new();
     let mut lines = text.lines().peekable();
@@ -430,7 +434,28 @@ fn orca_template_from_input(text: &str) -> Result<String> {
             }
             continue;
         }
-        kept.push(line.trim_end());
+        if let Some(keywords) = trimmed.strip_prefix('!') {
+            let (code, comment) = match keywords.split_once('#') {
+                Some((code, comment)) => (code, Some(comment)),
+                None => (keywords, None),
+            };
+            if code.split_whitespace().any(orca::is_pal) {
+                let words = code
+                    .split_whitespace()
+                    .filter(|word| !orca::is_pal(word))
+                    .collect::<Vec<_>>();
+                if !words.is_empty() {
+                    let mut line = format!("! {}", words.join(" "));
+                    if let Some(comment) = comment {
+                        line.push_str(" #");
+                        line.push_str(comment);
+                    }
+                    kept.push(std::borrow::Cow::Owned(line));
+                }
+                continue;
+            }
+        }
+        kept.push(std::borrow::Cow::Borrowed(line.trim_end()));
     }
     if !saw_coordinates {
         return Err(SayukiError::new("has no coordinate block starting with *"));
@@ -882,6 +907,18 @@ mod tests {
             template,
             "! B3LYP D3BJ def2-SVP Opt\n%scf\n  maxiter 300\nend\n%pal nprocs {nproc} end\n%maxcore {maxcore}\n* xyz {charge} {multiplicity}\n{coordinates}\n*\n"
         );
+
+        // PALn goes with %pal, and a ! line of nothing else goes with it.
+        let inp =
+            "! B3LYP D3BJ def2-SVP PAL8(4x2) Opt # from the paper\n!PAL4\n* xyz 0 1\nH 0 0 0\n*\n";
+        let template = orca_template_from_input(inp).unwrap();
+        assert!(
+            template.starts_with(
+                "! B3LYP D3BJ def2-SVP Opt # from the paper\n%pal nprocs {nproc} end\n"
+            ),
+            "{template}"
+        );
+        assert_eq!(pal_keyword(&template), None);
     }
 
     #[test]

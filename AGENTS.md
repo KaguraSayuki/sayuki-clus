@@ -328,7 +328,8 @@ Paths below are relative to the crate that owns them: `core/` stands for
   are not one word; `state.rs` owns `.sayuki/state.json`, structure IDs, the
   molecule the calculations were written for, and the job lock, and reads a state
   only when every step name, ID, and work directory in it is one SayukiClus
-  makes; `method.rs` resolves and fills method templates; `program.rs`
+  makes; `method.rs` resolves and fills method templates, and `method/orca.rs`
+  holds what `check` refuses in an ORCA method from the ORCA 7.0 manual; `program.rs`
   holds the four program adapters; `keep.rs` re-exports core's selection; `check.rs`
   holds the preflight checks. `results.rs` rebuilds `results/` from the state
   alone and decides nothing. `executor.rs` runs a step in batches recorded in
@@ -558,7 +559,10 @@ or compatibility intent.
   `SCRF`, or an ORCA CPCM/SMD/COSMO line, in a job without one, or neither in a
   job with one, unless the template has `{solvent}`). It fails on a method in
   paper notation that the program refuses, Gaussian's `def2-SVP` or `D3(BJ)` in
-  either program (`method::paper_notation`), with the program's own name for it.
+  either program (`method::paper_notation`), with the program's own name for it,
+  and on an ORCA `!` line with `PALn`, a process count beside the `%pal` the
+  step's cores give (`method/orca.rs`, which holds the checks from the ORCA 7.0
+  manual); an `.inp` used `from-input` loses its `PALn` with its `%pal`.
 - `sayukiclus go [jobs...]` runs those checks for the next step, runs its
   calculations as `.sayuki/<step>/<id>/run.sh`, `[resources] parallel` at a time,
   records each structure's state, selects with the step's keep rule, and after
