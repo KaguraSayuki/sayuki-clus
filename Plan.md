@@ -1,12 +1,12 @@
 # SayukiClus Active Plan
 
-Updated: 2026-12-07.
+Updated: 2026-12-09.
 
 This file is the current decision source for active development. The 1.0 overhaul was adopted on 2026-12-05; its design and decisions D1–D14 are in `docs/v1-overhaul.zh.md`, and this file tracks its milestones. The completed alpha3 roadmap was archived to `docs/archive/roadmap-v0.4-alpha3.md`.
 
 ## Current Goal
 
-Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M6 are complete: 1.0.0-beta.1, 1.0.0-beta.2, and 1.0.0-rc.1 were released, the rc.1 validation of 2026-12-09 ran gates 1–4 on the candidate, and 1.0.0 was released on 2026-12-09 from `main` at `4042abd`.
+Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M6 are complete: 1.0.0-beta.1, 1.0.0-beta.2, and 1.0.0-rc.1 were released, the rc.1 validation of 2026-12-09 ran gates 1–4 on the candidate, and 1.0.0 was released on 2026-12-09 from `main` at `4042abd`. Work after 1.0.0 starts with ORCA 7.0 (Phase O7).
 
 ## Development Rules
 
@@ -31,6 +31,23 @@ Rebuild SayukiClus into a 1.0.0 release that group members can run without learn
   `docs/wiki/*.md` with `scripts/sync-wiki-docs.sh` after a user page changes,
   and `docs/command-reference.md` with `sayukiclus dev reference` after a help
   text changes, instead of editing either by hand.
+
+## Active Phase O7: ORCA 7.0
+
+Goal: keep the job model right for groups that move to ORCA 7.0, and choose what 7.0 adds that the group would use. The sources are the ORCA 7.0 manual's change log and its parallel, solvation, GPU, density functional, GOAT, and SURFF pages. The change log names none of the output lines SayukiClus reads as changed, and 7.0 still runs `orca` by its full path without `mpirun`, so the adapter, its scripts, and `%pal`/`%maxcore` stay as they are. The checks below are in 1.0.x; they come from the manual and need no new binary on the server.
+
+- [ ] `check` refuses `PALn`, and 7.0's `PALn(ixj)`, on an ORCA method's `!` line: SayukiClus writes `%pal nprocs` from the step's cores, which is also what it asks the scheduler for, so a second process count either starts ranks the scheduler did not give or leaves the cores idle. An uploaded `.inp` used `from-input` loses the word, as it loses its `%pal` block. Process groups are written as a `%pal` block with `nprocs {nproc}` and `nprocs_group N` in a template.
+- [ ] `check` reads MOIST, 7.0's new solvation library. Its continuum models, `GSOLV`, `SOLVENT(name)`, and a `%moist` block count as a template's own solvent in the solvent comparison. MOIST beside SMD, DRACO, or a `%cpcm` block fails, because ORCA 7 stops on it; that includes a keyword method in a solvent, which SayukiClus writes as SMD in a `%cpcm` block. `{solvent}` beside a MOIST continuum model is warned, because MOIST would add both models' solvation terms.
+- [ ] `check` refuses `UseGPU true` with a range-separated hybrid (the ωB97 family, `wr2SCAN`, CAM-, LC-, LRC-, COACH, the range-separated double hybrids, LibXC's, and `RangeSepEXX`): 7.0.0's manual says those energies are not correct on the GPU, and the run would end normally with a wrong energy. Revisit when a release fixes it. `UseGPU` otherwise gets a warning: only RI-JK runs on the GPU in 7.0.0, it needs ORCA's CUDA build, and SayukiClus asks the scheduler for no GPU.
+- [ ] Docs: 7.0 no longer accepts a partial match of a simple-input keyword, so a template that worked through one stops with `UNRECOGNIZED OR DUPLICATED KEYWORD`, which `diagnose` already explains.
+- [ ] Real ORCA 7 logs, at the cheap level (HF-3c, and `XTB2` through ORCA), for every marker in `core/evidence.rs` and `core/diagnose.rs`, which come from ORCA 6.1.1: normal and error termination, an optimization converged and one stopped at its cycle limit, an SCF that does not converge, the frequency table and the symmetry number, `<S**2>` of an open shell, the stability verdict (still taken from a report, not a log), the MPI failures, and an unknown keyword. A kit in `scripts/` writes the inputs, runs them on the server, and packs the outputs; `sayukiclus dev evidence` prints what SayukiClus reads from each. New wordings get trimmed fixtures as for rc.1, and 1.x claims 7.0 only after this.
+
+Candidates for 1.1, decided after the logs:
+
+- GOAT with SURFF as a sampling step beside CREST. SURFF is 7.0's force field for all elements with a fixed topology, and GOAT writes `Basename.finalensemble.xyz` and `Basename.globalminimum.xyz`. It may suit metal complexes like the rc.1 Cu(I) case, where the coordination check held 8 of GFN-FF's 26 conformers after sampling. It needs a reader for GOAT's ensemble and its convergence evidence from real logs.
+- `!g-xTB` through ORCA as a cheap step between sampling and DFT, for sites without a g-xTB-enabled `xtb`.
+- GPU single points: wait for GPU nodes in the group, a release whose GPU computes range-separated hybrids, and a site setting for the scheduler's GPU request (`--gres`), which SayukiClus does not write.
+- ORCA's property file, which now holds `<S**2>` and the SCF iteration count: the log stays the evidence; read the file only if a log turns out ambiguous.
 
 ## Active Phase V1: 1.0 Overhaul
 
