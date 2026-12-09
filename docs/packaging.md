@@ -19,8 +19,10 @@ Each release carries one archive per platform group members use, and a
 
 The Linux binaries are static and run on any distribution without system
 libraries. Each platform archive contains the binary, `README.md`, `LICENSE`, `docs/`
-without its archive and wiki mirror, `sayuki.toml`, `scripts/smoke-release.sh`, and
-`scripts/server-validation-smoke.sh`.
+without its archive and wiki mirror, `sayuki.toml`, `scripts/smoke-release.sh`,
+`scripts/server-validation-smoke.sh`, and `scripts/orca-check.sh`, which runs
+cheap ORCA calculations on a cluster and reads each output with `sayukiclus dev
+evidence`, to check a new ORCA version before a group moves to it.
 
 The Windows builds are for working with files on a PC: `isostat` and its HTML
 report, `gen`, and `thermo` on logs copied from a server. Commands that

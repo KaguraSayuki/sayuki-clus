@@ -90,6 +90,8 @@ cp examples/sayuki.toml "$stage/sayuki.toml"
 mkdir -p "$stage/scripts"
 cp scripts/smoke-release.sh "$stage/scripts/"
 cp scripts/server-validation-smoke.sh "$stage/scripts/"
+# The ORCA version check runs on the cluster, where the archive is unpacked.
+cp scripts/orca-check.sh "$stage/scripts/"
 
 can_smoke=0
 if [ -z "$target" ] || [ "$target" = "$host_target" ]; then

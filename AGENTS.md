@@ -524,6 +524,12 @@ or compatibility intent.
   `gh` or `GH_TOKEN`, checks the archive against the release's `SHA256SUMS`
   (required from v0.4.0-alpha.6 on), installs the binary, and runs the no-Rust
   smoke test by default.
+- `scripts/orca-check.sh`, also in the archives, checks a new ORCA version on a
+  cluster: cheap HF-3c and tight-binding calculations whose outputs carry each
+  line the job model reads from ORCA, each read with `sayukiclus dev evidence`
+  against the verdict it should give, packed for the maintainer. Its outputs
+  hold paths, user names, and hosts, and stay out of the repository; fixtures
+  from them are trimmed as for rc.1.
 - Release notes under `docs/releases/` should not hard-wrap prose or list
   items. Keep each paragraph or bullet item on one source line unless it is a
   fenced code block or a table. GitHub release pages should be updated from the
