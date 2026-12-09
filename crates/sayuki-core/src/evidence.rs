@@ -139,6 +139,10 @@ pub struct Evidence {
     /// so automatic advance must not retry it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
+    /// The backend computed another method. Retrying convergence cannot repair
+    /// this failure, even when the same log also reports an iteration limit.
+    #[serde(default)]
+    pub method_mismatch: bool,
     pub optimization: Optimization,
     /// The last SCF (or SCC, or coupled-cluster iteration) result in the log.
     pub scf_converged: Option<bool>,
@@ -163,6 +167,18 @@ pub enum Verdict {
     Unconverged(String),
     /// The program stopped on an error or left no result.
     Failed(String),
+}
+
+impl Verdict {
+    /// A converged calculation must supply the geometry its program adapter
+    /// expects. The executor and offline log reader use the same final check.
+    pub fn require_result_geometry(self, program: Program, present: bool) -> Self {
+        if self == Self::Converged && !present {
+            Self::Failed(format!("{} left no result geometry", program.label()))
+        } else {
+            self
+        }
+    }
 }
 
 /// The four states of a structure in a step (section 7.1). The serialized names are
@@ -200,20 +216,24 @@ impl Evidence {
         // ended normally, so only a log without that ending is explained. An
         // ORCA run whose xtb ignored an option ends normally with another
         // method's energy, and is explained either way.
-        let found = if evidence.normal_termination {
-            None
-        } else {
-            diagnose(program, log)
-        };
-        let found = found.or_else(|| match program {
+        let mismatch = match program {
             Program::Orca => orca_ignored_xtb_option(log),
             _ => None,
+        };
+        evidence.method_mismatch = mismatch.is_some();
+        let found = mismatch.or_else(|| {
+            if evidence.normal_termination {
+                None
+            } else {
+                diagnose(program, log)
+            }
         });
         evidence.failure = found.map(|found| found.sentence(program));
         Ok(evidence)
     }
 
-    /// Decides the outcome. Convergence failures come before other errors because
+    /// A method mismatch invalidates even a converged result. For a calculation
+    /// of the requested method, convergence failures precede other errors because
     /// they say what to do next: continue from the last geometry or change the SCF
     /// settings, where an error needs its message read. A known cause (`failure`)
     /// comes before the program's bare error line because it says what to change.
@@ -221,6 +241,9 @@ impl Evidence {
     /// shown by the log.
     pub fn verdict(&self, program: Program, task: Task) -> Verdict {
         let label = program.label();
+        if let Some(reason) = self.failure.as_ref().filter(|_| self.method_mismatch) {
+            return Verdict::Failed(reason.clone());
+        }
         if self.optimization == Optimization::OutOfCycles {
             return Verdict::Unconverged(format!("{label} optimization ran out of cycles"));
         }
@@ -1171,6 +1194,12 @@ mod tests {
         match evidence.verdict(Program::Orca, Task::Sp) {
             Verdict::Failed(reason) => assert!(reason.contains("'--gxtb'"), "{reason}"),
             other => panic!("{other:?}"),
+        }
+        for convergence_failure in [ORCA_OPT_OUT_OF_CYCLES, "SCF NOT CONVERGED AFTER 50 CYCLES"] {
+            let mixed = format!("{convergence_failure}\n{log}");
+            let evidence = read(Program::Orca, Task::Opt, &mixed);
+            assert!(matches!(evidence.verdict(Program::Orca, Task::Opt),
+                Verdict::Failed(reason) if reason.contains("'--gxtb'")));
         }
         let gfn2 = log.replace(
             "-1- prog_main_parseArguments: Unknown option '--gxtb' provided\n",

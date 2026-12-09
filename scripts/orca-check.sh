@@ -26,7 +26,9 @@
 #
 #   sbatch --ntasks=2 --mem=4G --time=00:30:00 --wrap 'module load orca/7.0.0 && sh orca-check.sh'
 #
-# DIR defaults to ./orca-check. NPROCS (default 2) is the parallel case's process
+# DIR defaults to ./orca-check. Use a fresh directory name for each run so that
+# ORCA cannot read old restart files and the archive has only this run's logs.
+# NPROCS (default 2) is the parallel case's process
 # count. When `sayukiclus dev evidence` is available (SAYUKICLUS names the
 # binary), each output is read as the job model would read it and summary.txt
 # says whether the verdict is the one expected; without it, the outputs are only
@@ -35,7 +37,7 @@
 # The outputs name your paths, user name, and host. Send DIR.tar.gz to the
 # maintainer of SayukiClus, not to the repository: fixtures made from it keep
 # only the lines a test needs, with placeholders (AGENTS.md).
-set -u
+set -eu
 
 goat=0
 dir=orca-check
@@ -73,9 +75,18 @@ if "$sayukiclus" dev evidence --help >/dev/null 2>&1; then
   evidence=1
 fi
 
-mkdir -p "$dir"
-cd "$dir" || exit 1
+mkdir -p "$(dirname "$dir")"
+if ! mkdir "$dir"; then
+  echo "cannot create a fresh output directory: $dir; choose a new DIR" >&2
+  exit 1
+fi
+cd "$dir"
 root="$(pwd)"
+if [ -e "$root.tar.gz" ] || [ -L "$root.tar.gz" ]; then
+  echo "archive already exists: $root.tar.gz; choose a new DIR" >&2
+  rmdir "$root"
+  exit 1
+fi
 
 water='O      0.000000    0.000000    0.117300
 H      0.000000    0.757200   -0.469200
@@ -122,11 +133,20 @@ row() {
 : >summary.txt
 row case task expected read match state
 
+# Several cases deliberately fail inside ORCA. Record that exit status while
+# keeping shell and filesystem failures fatal.
+run_orca() (
+  cd "$1"
+  rc=0
+  "$orca" "$1.inp" >"$1.out" 2>&1 || rc=$?
+  echo "$rc" >exit_code
+)
+
 # run NAME TASK MULT EXPECTED: runs NAME/NAME.inp and reads its output.
 run() {
   name="$1"
   echo "running $name"
-  (cd "$name" && "$orca" "$name.inp" >"$name.out" 2>&1; echo $? >exit_code)
+  run_orca "$name"
   read_verdict=-
   state=-
   match=-
@@ -134,7 +154,7 @@ run() {
     # The input is the structure the calculation was given, which a single
     # point keeps and an optimization's bond check starts from.
     "$sayukiclus" dev evidence "$name/$name.out" --program orca --task "$2" \
-      --multiplicity "$3" --input "$name/$name.inp" >"$name/evidence.txt" 2>&1
+      --multiplicity "$3" --input "$name/$name.inp" >"$name/evidence.txt" 2>&1 || echo "could not read evidence for $name; see $name/evidence.txt" >&2
     read_verdict="$(sed -n 's/^verdict: \([a-z]*\).*/\1/p' "$name/evidence.txt")"
     state="$(sed -n 's/^state: \([a-z]*\).*/\1/p' "$name/evidence.txt")"
     if [ "$read_verdict" = "$4" ]; then match=yes; else match=NO; fi
@@ -227,7 +247,7 @@ if [ "$goat" = 1 ]; then
   # it yet, so it is collected without a verdict.
   make_input goat "GOAT SURFF" "%pal nprocs $nprocs end" 0 1 "$ethanol"
   echo "running goat"
-  (cd goat && "$orca" goat.inp >goat.out 2>&1; echo $? >exit_code)
+  run_orca goat
   row goat - - - - -
 fi
 
@@ -236,11 +256,19 @@ grep -h -m1 'Program Version' sp/sp.out >version.txt 2>/dev/null || true
 
 cd .. || exit 1
 base="$(basename "$root")"
-# Outputs, inputs, structures, and readings; not the wavefunction files.
+# Stage the archive on this filesystem. Publish it only after both find and tar
+# succeed; all raw logs remain in the new directory if packaging fails.
+list="$root/files.list"
+archive="$root/archive.tmp"
+trap 'rm -f "$list" "$archive"' EXIT
 find "$base" -type f \( -name '*.inp' -o -name '*.out' -o -name '*.xyz' \
-  -o -name '*.txt' -o -name 'exit_code' \) -print >"$base.files"
-tar czf "$base.tar.gz" -T "$base.files"
-rm -f "$base.files"
+  -o -name '*.txt' -o -name 'exit_code' \) -print >"$list"
+tar czf "$archive" -T "$list"
+if [ -d "$base.tar.gz" ]; then
+  echo "archive destination is a directory: $base.tar.gz" >&2
+  exit 1
+fi
+mv -f "$archive" "$base.tar.gz"
 
 cat "$root/summary.txt"
 if [ "$evidence" = 0 ]; then

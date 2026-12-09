@@ -17,7 +17,8 @@
 //! over a folder of logs reports them all.
 
 use sayuki_core::evidence::{
-    gaussian_path, orca_path, Evidence, Program, StructureState, Task, Verdict,
+    gaussian_last_geometry, gaussian_path, orca_last_geometry, orca_path, Evidence, Program,
+    StructureState, Task, Verdict,
 };
 use sayuki_core::gate::{decide, findings, CheckSettings, GateInput};
 use sayuki_core::thermo::{thermo_frame, ThermoEngine, ThermoModel, ThermoOptions};
@@ -68,21 +69,38 @@ pub fn evidence_report(
     reference: Option<&[Atom]>,
 ) -> Result<EvidenceReport> {
     let evidence = Evidence::read(program, task, log)?;
-    let (verdict, verdict_reason) = match evidence.verdict(program, task) {
-        Verdict::Converged => ("converged", None),
-        Verdict::Unconverged(reason) => ("unconverged", Some(reason)),
-        Verdict::Failed(reason) => ("failed", Some(reason)),
-    };
     let path = match program {
         Program::Orca => orca_path(log),
         Program::Gaussian => gaussian_path(log),
         _ => Vec::new(),
     };
+    let first = path.first().map(|(atoms, _)| atoms.as_slice());
+    let mut verdict = evidence.verdict(program, task);
+    // A path skips unreadable blocks. For an optimization use the adapter's
+    // final-block reader, so an earlier geometry cannot stand in for the last.
+    let optimized = match (task.optimizes(), program) {
+        (true, Program::Orca) => orca_last_geometry(log),
+        (true, Program::Gaussian) => gaussian_last_geometry(log),
+        _ => None,
+    };
+    let result = if task.optimizes() {
+        if matches!(program, Program::Orca | Program::Gaussian) {
+            verdict = verdict.require_result_geometry(program, optimized.is_some());
+        }
+        optimized.as_deref()
+    } else {
+        reference.or_else(|| path.last().map(|(atoms, _)| atoms.as_slice()))
+    };
+    let (label, verdict_reason) = match &verdict {
+        Verdict::Converged => ("converged", None),
+        Verdict::Unconverged(reason) => ("unconverged", Some(reason.clone())),
+        Verdict::Failed(reason) => ("failed", Some(reason.clone())),
+    };
     let mut report = EvidenceReport {
         program,
         task,
         evidence,
-        verdict,
+        verdict: label,
         verdict_reason,
         geometries: path.len(),
         state: None,
@@ -90,14 +108,6 @@ pub fn evidence_report(
         notes: Vec::new(),
         thermo: None,
     };
-    let last = path.last().map(|(atoms, _)| atoms.as_slice());
-    let first = path.first().map(|(atoms, _)| atoms.as_slice());
-    let result = if task.optimizes() {
-        last
-    } else {
-        reference.or(last)
-    };
-    let verdict = report.evidence.verdict(program, task);
     match (&verdict, result, reference.or(first)) {
         (Verdict::Converged, Some(result), Some(reference)) => {
             let input = GateInput {
@@ -372,6 +382,19 @@ FINAL SINGLE POINT ENERGY       -76.100000000000
         let report = evidence_report(Program::Orca, Task::Sp, log, 1, Some(&water)).unwrap();
         assert_eq!(report.state, Some(StructureState::Converged));
         assert!(report.notes.is_empty(), "{:?}", report.notes);
+    }
+
+    #[test]
+    fn missing_final_optimization_geometry_fails_even_with_an_input() {
+        let input = orca_path(OPT).remove(0).0;
+        let missing = "THE OPTIMIZATION HAS CONVERGED\nFINAL SINGLE POINT ENERGY -76.1\n****ORCA TERMINATED NORMALLY****";
+        let truncated = format!("{OPT}\nCARTESIAN COORDINATES (ANGSTROEM)\n----\n");
+        for log in [missing, truncated.as_str()] {
+            let report = evidence_report(Program::Orca, Task::Opt, log, 1, Some(&input)).unwrap();
+            assert_eq!(report.verdict, "failed");
+            assert_eq!(report.state, Some(StructureState::Failed));
+            assert_eq!(report.reasons, ["ORCA left no result geometry"]);
+        }
     }
 
     #[test]

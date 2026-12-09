@@ -1518,9 +1518,7 @@ fn gate_unit(
             None
         }
     };
-    if verdict == Verdict::Converged && geometry.is_none() {
-        verdict = Verdict::Failed(format!("{} left no result geometry", step.program.label()));
-    }
+    verdict = verdict.require_result_geometry(step.program, geometry.is_some());
     let mut found = Vec::new();
     if verdict == Verdict::Converged {
         let atoms = geometry.as_deref().expect("checked above");

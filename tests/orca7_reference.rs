@@ -121,3 +121,57 @@ fn orca_7_thermochemistry_agrees_with_orca_s_own() {
         "{gcorr} {orca_gcorr}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn check_script_keeps_each_run_and_its_archive_together() {
+    use common::job::write_program;
+    let dir = common::temp_dir("orca-check-script");
+    write_program(
+        &dir.join("orca"),
+        "#!/bin/sh\necho 'Program Version stub'\nexit 55\n",
+    );
+    let path = std::env::join_paths(
+        std::iter::once(dir.clone())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new("sh")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/orca-check.sh"))
+            .args(args)
+            .current_dir(&dir)
+            .env("PATH", &path)
+            .env("SAYUKICLUS", "false")
+            .output()
+            .unwrap()
+    };
+    let first = run(&["--goat", "first"]);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("first/goat/exit_code"))
+            .unwrap()
+            .trim(),
+        "55"
+    );
+    let original = fs::read(dir.join("first.tar.gz")).unwrap();
+    assert!(!run(&["first"]).status.success());
+    assert_eq!(fs::read(dir.join("first.tar.gz")).unwrap(), original);
+
+    for tool in ["tar", "find"] {
+        let stub = dir.join(tool);
+        write_program(&stub, "#!/bin/sh\nexit 17\n");
+        let name = format!("failed-{tool}");
+        let failed = run(&[&name]);
+        assert!(!failed.status.success());
+        assert!(!String::from_utf8_lossy(&failed.stdout).contains("packed "));
+        assert!(!dir.join(format!("{name}.tar.gz")).exists());
+        assert!(dir.join(name).join("sp/sp.out").is_file());
+        fs::remove_file(stub).unwrap();
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

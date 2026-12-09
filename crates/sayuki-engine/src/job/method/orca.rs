@@ -9,22 +9,58 @@
 //! fallback to GFN2-xTB; the GPU rules are the manual's alone. Each check reads
 //! only what reaches ORCA: the words of the simple-input (`!`) lines, with `#`
 //! comments cut, the lines that open blocks, and for settings such as `UseGPU`
-//! the words of the whole input. They are word lists, not ORCA's parser: a check
+//! the assignments in the active %method block. They are word lists, not ORCA's parser: a check
 //! names a word it found, so a false alarm is one a person can see and answer,
 //! and a word it does not know passes, as it did before.
 
-/// The words of an ORCA input's `!` lines, as written. ORCA reads every `!` line,
-/// and `#` starts a comment.
-fn simple_words(text: &str) -> Vec<&str> {
+/// ORCA comments end at the next # or at the end of this line. Keep each
+/// comment as one token so an imported ! line can retain it. Quoted strings
+/// may contain whitespace and literal # characters. Only block assignments
+/// treat equals and semicolon as separators; simple keywords retain both.
+fn line_tokens(mut line: &str, block: bool) -> impl Iterator<Item = &str> {
+    let separator = move |ch: char| ch.is_whitespace() || (block && matches!(ch, '=' | ';'));
+    std::iter::from_fn(move || {
+        line = line.trim_start_matches(separator);
+        if line.is_empty() {
+            return None;
+        }
+        let end = if let Some(comment) = line.strip_prefix('#') {
+            comment.find('#').map_or(line.len(), |i| i + 2)
+        } else {
+            let mut quoted = false;
+            line.find(|ch| {
+                if ch == '"' {
+                    quoted = !quoted;
+                }
+                !quoted && (ch == '#' || separator(ch))
+            })
+            .unwrap_or(line.len())
+        };
+        let (token, rest) = line.split_at(end);
+        line = rest;
+        Some(token)
+    })
+}
+
+pub(super) fn simple_words(text: &str) -> Vec<&str> {
     text.lines()
         .filter_map(|line| line.trim_start().strip_prefix('!'))
-        .flat_map(|line| {
-            line.split('#')
-                .next()
-                .unwrap_or_default()
-                .split_whitespace()
-        })
+        .flat_map(|line| line_tokens(line, false))
+        .filter(|word| !word.starts_with('#'))
         .collect()
+}
+
+/// Imports a simple-input line, dropping only active PAL keywords. The rest
+/// stays in order, including the code after a closed inline comment.
+pub(super) fn import_keywords(line: &str) -> Option<std::borrow::Cow<'_, str>> {
+    let tokens = line_tokens(line.trim_start().strip_prefix('!')?, false).collect::<Vec<_>>();
+    if !tokens.iter().any(|word| is_pal(word)) {
+        return Some(line.trim_end().into());
+    }
+    let kept: Vec<_> = tokens.into_iter().filter(|word| !is_pal(word)).collect();
+    kept.iter()
+        .any(|word| !word.starts_with('#'))
+        .then(|| format!("! {}", kept.join(" ")).into())
 }
 
 // ---- Process count ----
@@ -189,17 +225,30 @@ pub fn moist_double(text: &str, solvent: &str) -> Option<String> {
 
 // ---- GPU ----
 
-/// Whether a block setting is switched on: `name` followed by `true` anywhere in
-/// the input, as in `%method UseGPU true end` or a `UseGPU true` line inside a
-/// multi-line `%method` block. ORCA's block keywords are case-insensitive.
+/// The last assignment to a named variable in %method. ORCA also accepts
+/// one-line blocks and optional equals and semicolons between assignments.
+fn method_setting<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let mut in_method = false;
+    let mut value = None;
+    let mut words = text
+        .lines()
+        .flat_map(|line| line_tokens(line, true))
+        .filter(|word| !word.starts_with('#'))
+        .peekable();
+    while let Some(word) = words.next() {
+        if word.starts_with('%') {
+            in_method = word.eq_ignore_ascii_case("%method");
+        } else if word.eq_ignore_ascii_case("end") {
+            in_method = false;
+        } else if in_method && word.eq_ignore_ascii_case(name) {
+            value = words.peek().copied();
+        }
+    }
+    value
+}
+
 fn setting_true(text: &str, name: &str) -> bool {
-    let words = text
-        .split_whitespace()
-        .map(str::to_ascii_lowercase)
-        .collect::<Vec<_>>();
-    words
-        .windows(2)
-        .any(|pair| pair[0] == name && pair[1] == "true")
+    method_setting(text, name).is_some_and(|value| value.eq_ignore_ascii_case("true"))
 }
 
 /// Range-separated hybrids and double hybrids of ORCA 7.0's functional tables:
@@ -214,18 +263,22 @@ const RANGE_SEPARATED: &[&str] = &[
 /// Parts of LibXC names that mean range separation: the ωB97 family, CAM-,
 /// LC- and LRC-, and the screened HSE and HJS functionals.
 const LIBXC_RANGE_SEPARATED: &[&str] = &[
-    "wb97", "wb88", "wpbe", "cam", "lc_", "lcy_", "lrc", "hse", "hjs",
+    "wb97", "wb88", "wpbe", "cam", "lc_", "lc-", "lcy_", "lcy-", "lrc", "hse", "hjs",
 ];
 
 /// The range-separated functional an ORCA input asks for, as written, or
 /// `RangeSepEXX`, the `%method` switch that makes any hybrid one.
 fn range_separated(text: &str) -> Option<String> {
+    let is_libxc_range_separated = |name: &str| {
+        let lower = name.to_ascii_lowercase();
+        LIBXC_RANGE_SEPARATED
+            .iter()
+            .any(|part| lower.contains(part))
+    };
     let found = simple_words(text).into_iter().find(|word| {
         let lower = word.to_ascii_lowercase();
         if let Some(inner) = lower.strip_prefix("libxc(") {
-            return LIBXC_RANGE_SEPARATED
-                .iter()
-                .any(|part| inner.contains(part));
+            return is_libxc_range_separated(inner);
         }
         let mut name = lower.as_str();
         for prefix in ["dlpno-", "scs/sos-", "scs-", "sos-"] {
@@ -238,6 +291,13 @@ fn range_separated(text: &str) -> Option<String> {
     });
     if let Some(word) = found {
         return Some(word.to_string());
+    }
+    for setting in ["Functional", "Exchange"] {
+        if let Some(word) =
+            method_setting(text, setting).filter(|name| is_libxc_range_separated(name))
+        {
+            return Some(word.to_string());
+        }
     }
     setting_true(text, "rangesepexx").then(|| "RangeSepEXX true".to_string())
 }

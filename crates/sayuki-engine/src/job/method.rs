@@ -436,26 +436,9 @@ fn orca_template_from_input(text: &str) -> Result<String> {
             }
             continue;
         }
-        if let Some(keywords) = trimmed.strip_prefix('!') {
-            let (code, comment) = match keywords.split_once('#') {
-                Some((code, comment)) => (code, Some(comment)),
-                None => (keywords, None),
-            };
-            if code.split_whitespace().any(orca::is_pal) {
-                let words = code
-                    .split_whitespace()
-                    .filter(|word| !orca::is_pal(word))
-                    .collect::<Vec<_>>();
-                if !words.is_empty() {
-                    let mut line = format!("! {}", words.join(" "));
-                    if let Some(comment) = comment {
-                        line.push_str(" #");
-                        line.push_str(comment);
-                    }
-                    kept.push(std::borrow::Cow::Owned(line));
-                }
-                continue;
-            }
+        if trimmed.starts_with('!') {
+            kept.extend(orca::import_keywords(line));
+            continue;
         }
         kept.push(std::borrow::Cow::Borrowed(line.trim_end()));
     }
@@ -494,13 +477,7 @@ pub fn check_job_keywords(program: Program, task: Task, text: &str) -> Result<()
             )
         }
         Program::Orca => {
-            let bang = text
-                .lines()
-                .map(str::trim)
-                .filter(|line| line.starts_with('!'))
-                .map(|line| line.trim_start_matches('!'))
-                .collect::<Vec<_>>()
-                .join(" ");
+            let bang = orca::simple_words(text).join(" ");
             let bang_words = words(&bang);
             (
                 // Opt, TightOpt, LooseOpt, VeryTightOpt, COpt, ZOpt, OptTS; not
@@ -554,13 +531,7 @@ pub fn check_job_keywords(program: Program, task: Task, text: &str) -> Result<()
 pub fn paper_notation(program: Program, text: &str) -> Option<String> {
     let keywords = match program {
         Program::Gaussian => gaussian_route(text)?,
-        Program::Orca => text
-            .lines()
-            .map(str::trim)
-            .filter(|line| line.starts_with('!'))
-            .map(|line| line.trim_start_matches('!'))
-            .collect::<Vec<_>>()
-            .join(" "),
+        Program::Orca => orca::simple_words(text).join(" "),
         _ => return None,
     };
     if keywords.to_ascii_lowercase().contains("d3(bj)") {
@@ -921,6 +892,12 @@ mod tests {
             "{template}"
         );
         assert_eq!(pal_keyword(&template), None);
+
+        let inp = "! def2-SVP\n! PAL8 # local cores # CAM-B3LYP # PAL16\n* xyz 0 1\nH 0 0 0\n*\n";
+        let template = orca_template_from_input(inp).unwrap();
+        assert_eq!(orca::simple_words(&template), ["def2-SVP", "CAM-B3LYP"]);
+        assert!(template.contains("# local cores # CAM-B3LYP # PAL16"));
+        assert!(pal_keyword("! HF # note # PAL8").is_some());
     }
 
     #[test]

@@ -2248,6 +2248,45 @@ fn check_refuses_a_range_separated_hybrid_on_the_gpu() {
     );
 }
 
+#[test]
+fn gpu_preflight_reads_active_method_assignments() {
+    let (home, job) = standard_job("orca-gpu-assignments", |toml| {
+        toml + "\n[[step]]\nname = \"sp\"\nmethod = \"sp.inp\"\n"
+    });
+    let cases = [
+        ("CAM-B3LYP", "%method UseGPU = true; end", false),
+        ("CAM-B3LYP", "# UseGPU true", true),
+        (
+            "CAM-B3LYP",
+            "%method # UseGPU false # UseGPU=true; end",
+            false,
+        ),
+        ("CAM-B3LYP", "%method UseGPU=true; UseGPU=false; end", true),
+        (
+            "RIJK",
+            "%method\n Method DFT\n Functional = hyb_gga_xc_cam_b3lyp;\n UseGPU true\nend",
+            false,
+        ),
+        (
+            "RIJK",
+            "%method Functional hyb_gga_xc_b3lyp; UseGPU true end",
+            true,
+        ),
+    ];
+    for (keywords, block, allowed) in cases {
+        let template = format!("! {keywords} def2-SVP\n{block}\n* xyz {{charge}} {{multiplicity}}\n{{coordinates}}\n*\n");
+        fs::write(job.join("sp.inp"), template).unwrap();
+        let output = sayukiclus(&job, &home, &["check"]);
+        let printed = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.success(), allowed, "{block}: {printed}");
+        assert_eq!(
+            printed.contains("not correct on the GPU"),
+            !allowed,
+            "{printed}"
+        );
+    }
+}
+
 // ORCA 7.0.0 with a regular xtb as otool_xtb runs GFN2-xTB for `! g-xTB` and
 // ends normally (tests/fixtures/orca7/gxtb.out), so `check` warns until the site's
 // ORCA load lines name the g-xTB binary through XTBEXE.

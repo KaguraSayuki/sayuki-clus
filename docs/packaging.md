@@ -22,7 +22,8 @@ libraries. Each platform archive contains the binary, `README.md`, `LICENSE`, `d
 without its archive and wiki mirror, `sayuki.toml`, `scripts/smoke-release.sh`,
 `scripts/server-validation-smoke.sh`, and `scripts/orca-check.sh`, which runs
 cheap ORCA calculations on a cluster and reads each output with `sayukiclus dev
-evidence`, to check a new ORCA version before a group moves to it.
+evidence`, to check a new ORCA version before a group moves to it. Give each run
+a fresh directory name. The script keeps the raw outputs there if archiving fails.
 
 The Windows builds are for working with files on a PC: `isostat` and its HTML
 report, `gen`, and `thermo` on logs copied from a server. Commands that

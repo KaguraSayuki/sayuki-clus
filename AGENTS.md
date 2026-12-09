@@ -539,7 +539,8 @@ or compatibility intent.
 - `scripts/orca-check.sh`, also in the archives, checks a new ORCA version on a
   cluster: cheap HF-3c and tight-binding calculations whose outputs carry each
   line the job model reads from ORCA, each read with `sayukiclus dev evidence`
-  against the verdict it should give, packed for the maintainer. Its outputs
+  against the verdict it should give. Each run creates a fresh directory and
+  publishes the archive only after packing succeeds. Its outputs
   hold paths, user names, and hosts, and stay out of the repository; fixtures
   from them are trimmed as for rc.1. The 7.0.0 run is `tests/fixtures/orca7/`.
 - Release notes under `docs/releases/` should not hard-wrap prose or list
