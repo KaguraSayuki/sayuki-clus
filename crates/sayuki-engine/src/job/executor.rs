@@ -1454,7 +1454,13 @@ fn select_step(job: &Job, state: &mut JobState, index: usize) -> Result<()> {
         temperature,
         job.spec.checks.protected_centers.is_empty(),
     )?;
+    // Each reason names the quantity and temperature it was screened at. A
+    // missing G already says both ("no G at T K"), and `stale_g_exclusion`
+    // recognises that prefix, with or without the suffix earlier builds added.
     for reason in selection.dropped.values_mut() {
+        if reason.starts_with("no G at ") {
+            continue;
+        }
         *reason = format!(
             "{reason} ({} at {temperature} K)",
             step.keep.quantity.label()

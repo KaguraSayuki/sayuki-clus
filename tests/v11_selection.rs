@@ -349,6 +349,29 @@ fn go_repairs_a_legacy_no_g_drop_without_repeating_the_calculation() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+// A structure without G at the job's conditions is left out once, in words that
+// already name the quantity and temperature, and comes back when its G does.
+#[test]
+fn a_missing_g_is_named_once_and_selected_again_when_it_returns() {
+    let dir = temp_dir("missing-g-reason");
+    let spec = frequency_pair(&dir, "G", false);
+    run_pair(&dir, &["go"]);
+    let path = dir.join(".sayuki/vib/c001/run.log");
+    let original = fs::read_to_string(&path).unwrap();
+    fs::write(&path, original.replace("350.00 cm", "351.00 cm")).unwrap();
+    fs::write(dir.join("job.toml"), spec.replace("298.15", "450")).unwrap();
+    run_pair(&dir, &["go"]);
+    let step = &state(&dir)["steps"][0];
+    assert_eq!(step["kept"], serde_json::json!(["c002"]), "{step}");
+    assert_eq!(step["dropped"]["c001"], "no G at 450 K");
+    fs::write(&path, original).unwrap();
+    run_pair(&dir, &["go"]);
+    let step = &state(&dir)["steps"][0];
+    assert_eq!(step["kept"].as_array().unwrap().len(), 2, "{step}");
+    assert!(step["dropped"].as_object().is_none_or(|d| d.is_empty()));
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn rebuilding_results_uses_the_recorded_selection_until_go() {
     let dir = temp_dir("recorded-selection");
