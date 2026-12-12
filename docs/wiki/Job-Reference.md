@@ -194,7 +194,9 @@ A failed calculation shows the program's own line for the cause and, for causes 
 
 The free energy includes the electronic entropy R ln M of the job's multiplicity M, which shifts every structure of an open-shell job by the same -RT ln M.
 
-The thermochemistry of each structure records the settings it was computed with. When `[thermo]` changes after a frequency step has run, the next `go` computes it again from the step's logs, so a sum never mixes two temperatures or models, and `status` says when this is waiting. A structure whose old correction cannot be verified is listed as incomplete. Restoring its log and running `go` recovers it.
+When `[thermo]` changes, the next `go` recomputes corrections from the frequency logs before screening. Finishing a pilot or retry and reviewing structures with `accept` or `drop` follow the same order. The job checks each log against the digest saved when the calculation finished. For older jobs without a digest, the log must reproduce the recorded electronic energy and corrections at the old settings. If verification fails, the structure has no G at the new settings and any final sum requiring it is incomplete. Restore its original `run.log` and run `go` again.
+
+`results` rebuilds the files from the saved selection. Until a new selection is made, `methods.txt`, the report's step table and its interactive selection use the recorded rules and energy expression, even after you edit `job.toml`.
 
 ### `[resources]` and `[results]`
 

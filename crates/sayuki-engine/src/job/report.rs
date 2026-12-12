@@ -389,6 +389,12 @@ pub(super) fn next_action(job: &Job, state: &JobState, activity: &Activity) -> S
             record.waiting.len()
         );
     }
+    if record.stale_g_exclusion() {
+        return format!(
+            "Next: step {} excluded a structure whose G is now available. Run `sayukiclus go` to select again.",
+            record.name
+        );
+    }
     if let Some(what) = changed_keep(job, state) {
         return format!(
             "Next: {what} changed in job.toml; run `sayukiclus go` to select again with it."

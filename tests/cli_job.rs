@@ -2626,16 +2626,6 @@ fn site_probe_under_slurm_checks_dependencies_mail_and_submission() {
     );
 }
 
-// The data a results/report.html page embeds, as the page's script reads it.
-fn report_data(page: &str) -> serde_json::Value {
-    let start = page
-        .find("id=\"report-data\">")
-        .map(|at| at + "id=\"report-data\">".len())
-        .expect("report data block");
-    let end = start + page[start..].find("</script>").expect("end of report data");
-    serde_json::from_str(&page[start..end]).expect("report data is JSON")
-}
-
 // `dev bundle` after a step that held two structures: the files a maintainer asks
 // for first, the held calculations' work directories, nothing binary and no link
 // followed, the job left as it was, and a broken job.toml still bundled.
@@ -3202,6 +3192,7 @@ fn an_unreadable_legacy_log_cannot_lend_g_to_a_new_temperature() {
         for unit in old["steps"][1][map].as_object_mut().unwrap().values_mut() {
             if let Some(thermo) = unit["thermo"].as_object_mut() {
                 thermo.remove("basis");
+                thermo.remove("log_sha256");
             }
         }
     }

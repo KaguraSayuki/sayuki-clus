@@ -125,7 +125,8 @@ pub struct StepRecord {
     /// A population cutoff also depends on the Boltzmann temperature.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_at: Option<f64>,
-    /// Thermochemical settings of an intermediate G or E/G selection.
+    /// Thermochemical settings of a frequency step at selection time. An E
+    /// selection also needs them when trying a G window in the offline report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screening_basis: Option<ThermoBasis>,
 }
@@ -230,11 +231,31 @@ impl StepRecord {
     pub fn is_complete(&self) -> bool {
         self.running.is_none() && self.waiting.is_empty()
     }
+
+    /// Earlier 1.1 builds could save a "no G" exclusion and *then* recompute
+    /// that same G. The old reason string is the only record of this case.
+    /// Never undo a manual drop or change the inputs of an existing later step.
+    pub(super) fn stale_g_exclusion(&self) -> bool {
+        let Some(basis) = &self.screening_basis else {
+            return false;
+        };
+        self.dropped.iter().any(|(id, reason)| {
+            reason.starts_with("no G at ")
+                && self.results.get(id).is_some_and(|unit| {
+                    unit.passes()
+                        && unit.thermo.as_ref().and_then(|t| t.basis.as_ref()) == Some(basis)
+                })
+        })
+    }
 }
 
 /// Thermochemistry of one structure from its frequency step, in Hartree.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThermoRecord {
+    /// Identity of the frequency log actually read for this result. Old jobs
+    /// have no digest and must reproduce their stored corrections on first reuse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_sha256: Option<String>,
     pub zpe: f64,
     pub hcorr: f64,
     pub gcorr: f64,
@@ -268,7 +289,8 @@ pub struct FinalRecord {
     pub expression: String,
     pub free_energy: bool,
     pub temperature: f64,
-    /// Basis of the final G at selection time, independent of later job.toml edits.
+    /// Basis of frequency terms at selection time, independent of later job.toml
+    /// edits. Older states only recorded it for sums classified as free energies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thermo_basis: Option<ThermoBasis>,
     /// Kept structures, lowest first.

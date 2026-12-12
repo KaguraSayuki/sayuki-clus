@@ -41,7 +41,9 @@ use super::report::{
     check_word, next_action, records, result_counts, settled, step_line, Activity,
 };
 use super::spec::{preset_name, Advance, KeepRules, Step};
-use super::state::{JobLock, JobState, StepRecord, ThermoBasis, UnitRecord, STATE_DIR};
+use super::state::{
+    JobLock, JobState, StepRecord, ThermoBasis, ThermoRecord, UnitRecord, STATE_DIR,
+};
 use super::Job;
 use sayuki_core::evidence::{gaussian_geometries, Program, Task};
 use sayuki_core::topology::BondRules;
@@ -313,7 +315,7 @@ fn write_summary(
             if has_frequencies(step.task) {
                 cells.push(optional(
                     unit(step)
-                        .and_then(|unit| unit.thermo.as_ref())
+                        .and_then(|unit| reported_thermo(state, unit))
                         .map(|thermo| thermo.g),
                     8,
                 ));
@@ -341,6 +343,19 @@ fn optional(value: Option<f64>, decimals: usize) -> String {
     value
         .map(|value| format!("{value:.decimals$}"))
         .unwrap_or_default()
+}
+
+// A failed refresh retains the old correction so that restoring the basis is
+// reversible. It must not fill a column or an XYZ label at the new conditions.
+fn reported_thermo<'a>(state: &JobState, unit: &'a UnitRecord) -> Option<&'a ThermoRecord> {
+    let basis = state
+        .final_result
+        .as_ref()
+        .and_then(|r| r.thermo_basis.as_ref())
+        .or_else(|| state.steps.last()?.screening_basis.as_ref());
+    unit.thermo
+        .as_ref()
+        .filter(|t| basis.is_none() || t.basis.as_ref() == basis)
 }
 
 fn standard_state_label(basis: &ThermoBasis) -> String {
@@ -502,11 +517,13 @@ fn write_steps(job: &Job, state: &JobState, out: &mut Output<'_>) -> Result<()> 
         if record.kept.is_empty() {
             continue;
         }
+        // A G or union window orders by G. The first kept ID need not have
+        // the lowest electronic energy, which is the reference for dE_kcal.
         let lowest = record
             .kept
-            .first()
-            .and_then(|id| record.results.get(id))
-            .and_then(|unit| unit.energy_hartree);
+            .iter()
+            .filter_map(|id| record.results.get(id)?.energy_hartree)
+            .min_by(f64::total_cmp);
         let frames = record
             .kept
             .iter()
@@ -523,9 +540,7 @@ fn write_steps(job: &Job, state: &JobState, out: &mut Output<'_>) -> Result<()> 
                         ));
                     }
                 }
-                if let Some((thermo, basis)) = unit
-                    .thermo
-                    .as_ref()
+                if let Some((thermo, basis)) = reported_thermo(state, unit)
                     .and_then(|thermo| Some((thermo, thermo.basis.as_ref()?)))
                 {
                     comment.push_str(&format!(
@@ -656,10 +671,12 @@ fn write_logs(job: &Job, state: &JobState, rows: &[Row], out: &mut Output<'_>) -
             else {
                 continue;
             };
-            out.copy(
-                &job.dir.join(&unit.workdir).join(LOG_FILE),
-                &format!("logs/{:0width$}_{}_{}.log", index + 1, row.id, step.name),
-            )?;
+            if unit.thermo.is_none() || reported_thermo(state, unit).is_some() {
+                out.copy(
+                    &job.dir.join(&unit.workdir).join(LOG_FILE),
+                    &format!("logs/{:0width$}_{}_{}.log", index + 1, row.id, step.name),
+                )?;
+            }
         }
     }
     Ok(())
@@ -670,6 +687,19 @@ fn write_logs(job: &Job, state: &JobState, rows: &[Row], out: &mut Output<'_>) -
 // final energy, what each step produced, and every decision made by hand.
 fn write_methods(job: &Job, state: &JobState, out: &mut Output<'_>) -> Result<()> {
     out.write(METHODS_FILE, methods_text(job, state).as_bytes())
+}
+
+// The methods file and the report's step table describe the same decision.
+// Use the plan only for an unstarted step. A legacy state with no saved rule
+// cannot tell us which rule was used.
+fn step_keep<'a>(state: &'a JobState, index: usize, step: &'a Step) -> Option<(&'a str, String)> {
+    let (rules, temperature) = match state.steps.get(index) {
+        Some(record) if !record.results.is_empty() || record.is_complete() => {
+            (record.kept_with.as_ref()?, record.kept_at)
+        }
+        _ => (&step.keep, None),
+    };
+    Some((&rules.name, keep_words(rules, temperature)))
 }
 
 fn methods_text(job: &Job, state: &JobState) -> String {
@@ -705,15 +735,17 @@ fn methods_text(job: &Job, state: &JobState) -> String {
         "Steps".to_string(),
     ];
     for (index, step) in spec.steps.iter().enumerate() {
+        let selection = match step_keep(state, index, step) {
+            Some((name, words)) => format!("Keep \"{name}\": {words}"),
+            None => "Keep rule not recorded".to_string(),
+        };
         lines.push(format!(
-            "{}. {}: {}, {}, {}. Keep \"{}\": {}.",
+            "{}. {}: {}, {}, {}. {selection}.",
             index + 1,
             step.name,
             step.program.label(),
             task_words(step.task),
             step_methods(job, state, index, step),
-            step.keep.name,
-            keep_words(&step.keep)
         ));
     }
     // The final energy and the thermochemistry are described as the state holds
@@ -726,6 +758,10 @@ fn methods_text(job: &Job, state: &JobState) -> String {
         .map_or(spec.final_energy.expression.as_str(), |record| {
             record.expression.as_str()
         });
+    let final_keep = match &state.final_result {
+        Some(record) => record.keep.as_ref(),
+        None => Some(&spec.final_energy.keep),
+    };
     let thermo = state
         .final_result
         .as_ref()
@@ -739,12 +775,13 @@ fn methods_text(job: &Job, state: &JobState) -> String {
         })
         .unwrap_or_else(|| thermo_basis(job));
     lines.push(String::new());
+    let selection = match final_keep {
+        Some(keep) => format!("kept with \"{}\": {}", keep.name, keep_words(keep, None)),
+        None => "keep rule not recorded".to_string(),
+    };
     lines.push(format!(
-        "Final energy: {} = {}, kept with \"{}\": {}.",
-        final_key(job, state),
-        expression,
-        spec.final_energy.keep.name,
-        keep_words(&spec.final_energy.keep)
+        "Final energy: {} = {expression}, {selection}.",
+        final_key(job, state)
     ));
     if spec.steps.iter().any(|step| has_frequencies(step.task)) {
         lines.push(format!(
@@ -936,7 +973,9 @@ fn write_report(
             program: step.program.label().to_string(),
             task: task_words(step.task).to_string(),
             method: step_methods(job, state, index, step),
-            keep: keep_words(&step.keep),
+            keep: step_keep(state, index, step)
+                .map(|(_, words)| words)
+                .unwrap_or_else(|| "keep rule not recorded".to_string()),
             outcome: state.steps.get(index).map(|record| {
                 let mut outcome = format!(
                     "{}; kept {}",
@@ -1007,20 +1046,29 @@ fn report_selection(
     rules: &BondRules,
     pictures: &mut Pictures,
 ) -> Option<ReportSelection> {
-    let temperature = job.spec.thermo.temperature;
     let (target, keep, free_energy, temperature, kept, sums) = match &state.final_result {
-        Some(record) => (
-            "final".to_string(),
-            record.keep.as_ref().unwrap_or(&job.spec.final_energy.keep),
-            record.free_energy,
-            record.temperature,
-            record
-                .entries
-                .iter()
-                .map(|entry| entry.id.clone())
-                .collect(),
-            final_sums(job, state).0,
-        ),
+        Some(record) => {
+            // Include candidates dropped by the *recorded* final rule, so the
+            // page can try a wider window. Edits apply only on the next go.
+            let terms = super::spec::parse_energy_expression(&record.expression).ok()?;
+            let basis = if terms.iter().any(|term| term.quantity.needs_frequencies()) {
+                Some(ensemble_basis(state, record).ok()?)
+            } else {
+                None
+            };
+            (
+                "final".to_string(),
+                record.keep.as_ref()?,
+                record.free_energy,
+                record.temperature,
+                record
+                    .entries
+                    .iter()
+                    .map(|entry| entry.id.clone())
+                    .collect(),
+                final_sums(state, &terms, basis).0,
+            )
+        }
         None => {
             let record = state.steps.last().filter(|record| record.is_complete())?;
             let step = job.spec.steps.get(state.steps.len() - 1)?;
@@ -1032,9 +1080,9 @@ fn report_selection(
                 .collect();
             (
                 step.name.clone(),
-                record.kept_with.as_ref().unwrap_or(&step.keep),
+                record.kept_with.as_ref()?,
                 false,
-                record.kept_at.unwrap_or(temperature),
+                record.kept_at?,
                 record.kept.clone(),
                 sums,
             )
@@ -1043,12 +1091,18 @@ fn report_selection(
     if sums.is_empty() {
         return None;
     }
-    let current_basis = thermo_basis(job);
-    let basis = state
-        .steps
-        .last()
-        .and_then(|s| s.screening_basis.as_ref())
-        .unwrap_or(&current_basis);
+    // Only an intermediate frequency step can switch between E and G. For
+    // legacy E selections recover its basis from the saved frequency records.
+    let step = state.steps.last()?;
+    let basis = step.screening_basis.as_ref().or_else(|| {
+        step.results.values().find_map(|unit| {
+            unit.thermo
+                .as_ref()?
+                .basis
+                .as_ref()
+                .filter(|b| b.temperature == temperature)
+        })
+    });
     let mut left_out = 0;
     let candidates = sums
         .into_iter()
@@ -1060,13 +1114,10 @@ fn report_selection(
                 left_out += 1;
             }
             Some(SelectionCandidate {
-                gibbs_hartree: state
-                    .steps
-                    .last()
-                    .and_then(|s| s.results.get(&id))
-                    .and_then(|u| u.thermo.as_ref())
-                    .filter(|t| t.basis.as_ref() == Some(basis))
-                    .map(|t| t.g),
+                gibbs_hartree: basis.and_then(|b| {
+                    let t = step.results.get(&id)?.thermo.as_ref()?;
+                    (t.basis.as_ref() == Some(b)).then_some(t.g)
+                }),
                 id,
                 energy_hartree,
                 picture: picture?,
@@ -1350,8 +1401,15 @@ pub(super) fn method_parts(job: &Job, step: &Step, method: &Method) -> (String, 
     (description, input_details(step.program, &filled))
 }
 
-fn keep_words(rules: &KeepRules) -> String {
+fn keep_words(rules: &KeepRules, temperature: Option<f64>) -> String {
     let mut words = Vec::new();
+    if rules.quantity != sayuki_core::keep::Screening::E {
+        // Final populations may later be recomputed at another temperature.
+        let at = temperature
+            .map(|t| format!(" at {t} K"))
+            .unwrap_or_default();
+        words.push(format!("screening by {}{at}", rules.quantity.label()));
+    }
     if let Some(window) = rules.energy_window {
         words.push(format!("energy window {window} kcal/mol"));
     }

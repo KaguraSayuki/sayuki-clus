@@ -26,8 +26,8 @@
 //! - `drop` keeps a structure out of the selection, with an optional reason.
 
 use super::executor::{
-    drive, launch_batch, load_state, preflight, prepare_batch, refresh_final, save_and_export,
-    select_step, stale_method_ids,
+    drive, launch_batch, load_state, preflight, prepare_batch, save_and_export,
+    select_after_change, stale_method_ids,
 };
 use super::report::{final_lines, next_action, records, step_lines, Activity};
 use super::state::{JobLock, JobState, UnitRecord};
@@ -312,10 +312,9 @@ fn decide_by_hand(
         }
     }
     let name = record.name.clone();
-    select_step(job, &mut state, index)?;
-    refresh_final(job, &mut state)?;
+    let mut lines = select_after_change(job, &mut state, index)?;
     let warning = save_and_export(job, &state)?;
-    let mut lines = step_lines(job, &state, index);
+    lines.extend(step_lines(job, &state, index));
     if let Some(final_result) = &state.final_result {
         lines.extend(final_lines(final_result));
     }

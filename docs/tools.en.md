@@ -726,6 +726,13 @@ beside it in the comment, such as `E=-27.2 eV` or `G=0.41 kcal/mol`, and in
 Hartree when none is written. Only an electronic energy (`E` or `Energy`) falls
 back to the frame's unlabelled number; a free energy is never taken for one.
 
+The frequency tools write the reference `E` used in `G = E + Gcorr`.
+`thermo combine` takes the temperature and standard state from the correction
+file only. When replacing energies, the tools preserve quoted `original_comment`
+text and remove the old ranking and weights. If an older XYZ lists conflicting
+values for the same energy or temperature, regenerate it from the original
+inputs before ranking it.
+
 `thermo ensemble --degeneracy recorded` uses the positive integer `degeneracy` written by `isostat` for each representative, with a weight of one when the field is absent. It multiplies the Boltzmann factor by this number in both populations and the partition sum. The default `--degeneracy unit` counts every representative once. The report names the convention. Cluster member counts do not enter either calculation.
 
 `thermo ensemble` on free energies uses the temperature they were computed at,

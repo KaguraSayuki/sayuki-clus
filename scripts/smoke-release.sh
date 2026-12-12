@@ -129,9 +129,14 @@ O 0.000 0.000 0.117
 H 0.000 0.757 -0.467
 H 0.000 -0.757 -0.467
 EOF
-"$bin" new "$tmp/water.xyz" --quick -o "$tmp/water-job" | grep -q 'Route: sample (crest sample)'
-"$bin" status "$tmp/water-job" | grep -q 'sample'
-"$bin" </dev/null | grep -q 'sayukiclus new molecule.gjf'
+# Check each command's exit status before its output. A grep -q pipeline can
+# close stdout early and report success even if the CLI panics on a broken pipe.
+"$bin" new "$tmp/water.xyz" --quick -o "$tmp/water-job" >"$tmp/new.txt"
+grep -q 'Route: sample (crest sample)' "$tmp/new.txt"
+"$bin" status "$tmp/water-job" >"$tmp/status.txt"
+grep -q 'sample' "$tmp/status.txt"
+"$bin" </dev/null >"$tmp/usage.txt"
+grep -q 'sayukiclus new molecule.gjf' "$tmp/usage.txt"
 
 # The menu has to start and leave cleanly on a server, with no terminal attached:
 # closed input ends it wherever it is waiting.
@@ -140,6 +145,7 @@ case "$bin" in
   */*) menu_bin=$(cd "$(dirname "$bin")" && pwd)/$(basename "$bin") ;;
   *) menu_bin=$bin ;;
 esac
-(cd "$tmp/menu" && "$menu_bin" menu </dev/null) | grep -q '^SayukiClus '
+(cd "$tmp/menu" && "$menu_bin" menu </dev/null) >"$tmp/menu.txt"
+grep -q '^SayukiClus ' "$tmp/menu.txt"
 
 echo "SayukiClus release smoke test passed."

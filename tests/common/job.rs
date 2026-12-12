@@ -283,3 +283,13 @@ pub fn standard_job(name: &str, edit: impl FnOnce(String) -> String) -> (PathBuf
 pub fn state(job: &Path) -> serde_json::Value {
     serde_json::from_str(&fs::read_to_string(job.join(".sayuki/state.json")).unwrap()).unwrap()
 }
+
+// The data a results/report.html page embeds, as the page's script reads it.
+pub fn report_data(page: &str) -> serde_json::Value {
+    let start = page
+        .find("id=\"report-data\">")
+        .map(|at| at + "id=\"report-data\">".len())
+        .expect("report data block");
+    let end = start + page[start..].find("</script>").expect("end of report data");
+    serde_json::from_str(&page[start..end]).expect("report data is JSON")
+}

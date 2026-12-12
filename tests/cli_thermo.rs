@@ -71,6 +71,9 @@ fn cli_thermo_orca_writes_free_energy_labels() {
     assert!(frames[0].metadata.contains_key("Ucorr"));
     assert!(frames[0].metadata.contains_key("Hcorr"));
     assert!(frames[0].metadata.contains_key("Gcorr"));
+    let number = |key: &str| frames[0].metadata[key].parse::<f64>().unwrap();
+    assert_eq!(number("E"), -76.1);
+    assert!((number("G") - number("E") - number("Gcorr")).abs() < 1e-10);
     assert_eq!(
         frames[0].metadata.get("freq_total").map(String::as_str),
         Some("4")
@@ -412,6 +415,50 @@ fn cli_thermo_import_csv_and_isostat_use_imported_g() {
     assert_eq!(frames[1].energy_hartree, Some(-1.1));
 
     let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn isostat_reimport_changes_the_minimum_and_keeps_the_quoted_provenance() {
+    let dir = temp_dir("thermo-reimport");
+    let run = |args: &[&str]| {
+        let out = Command::new(bin())
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let pair = "2\n0 1 G=-1.0 T=298.15\nH 0 0 0\nH 0 0 0.74\n2\n0 1 G=-0.999 T=298.15\nH 0 0 0\nH 0 0 1.80\n";
+    fs::write(dir.join("input.xyz"), pair).unwrap();
+    fs::write(dir.join("g.csv"), "G\n-1.0\n-1.001\n").unwrap();
+    run(&[
+        "isostat",
+        "-i",
+        "input.xyz",
+        "-o",
+        "rank.xyz",
+        "--mode",
+        "cregen",
+    ]);
+    run(&[
+        "thermo", "import", "-i", "rank.xyz", "--table", "g.csv", "-o", "new.xyz",
+    ]);
+    let report = run(&["thermo", "ensemble", "-i", "new.xyz"]);
+    assert!(report.contains("minimum_frame: 2"), "{report}");
+    assert!(report.contains("0.74252131"), "{report}");
+    let frames = read_xyz(dir.join("new.xyz"), None).unwrap();
+    assert_eq!(
+        frames[1].metadata["original_comment"],
+        "0 1 G=-0.999 T=298.15"
+    );
+    assert!(!frames[1].comment.contains("G = "));
+    assert!(!frames[1].comment.contains("a.u."));
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

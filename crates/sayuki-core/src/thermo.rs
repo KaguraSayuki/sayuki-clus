@@ -8,8 +8,8 @@
 //! browser later (docs/v1-overhaul.zh.md, 10.1).
 
 use crate::xyz::{
-    energy_kind, is_valid_metadata_key, labelled_energy_hartree, parse_float,
-    validate_finite_coordinates, EnergyKind, EnergyUnit, Frame,
+    energy_kind, is_valid_metadata_key, labelled_energy_hartree, parse_comment, parse_float,
+    validate_finite_coordinates, without_metadata, EnergyKind, EnergyUnit, Frame,
 };
 use crate::{Result, SayukiError};
 use regex::Regex;
@@ -462,6 +462,19 @@ pub fn thermo_frame(
     options: &ThermoOptions,
 ) -> Result<(Frame, ThermoProperties)> {
     let log = parse_thermo_log(options.engine, log_text)?;
+    let properties = thermo_properties(frame, &log, options)?;
+    let comment = thermo_comment(&frame.comment, &properties, options);
+    let output_frame = labelled_frame(frame.clone(), comment, "G", properties.g_hartree)?;
+    Ok((output_frame, properties))
+}
+
+/// A checked frequency analysis without writing XYZ labels. The job engine can
+/// replay one parsed log at both the recorded and the requested settings.
+pub fn thermo_properties(
+    frame: &Frame,
+    log: &ThermoLogData,
+    options: &ThermoOptions,
+) -> Result<ThermoProperties> {
     if let Some((found, expected)) = missing_modes(frame.atoms.len(), &log.frequencies_cm) {
         return Err(SayukiError::new(missing_modes_message(
             frame.atoms.len(),
@@ -469,11 +482,28 @@ pub fn thermo_frame(
             expected,
         )));
     }
-    let properties = calculate_rrho(frame, &log, options)?;
-    let mut output_frame = frame.clone();
-    output_frame.energy_hartree = Some(properties.g_hartree);
-    output_frame.comment = thermo_comment(&frame.comment, &properties, options);
-    Ok((output_frame, properties))
+    calculate_rrho(frame, log, options)
+}
+
+// All three writers also return in-memory frames. Re-read the labels just as
+// the next XYZ consumer will, keeping full precision for the computed value.
+// This also rejects a result hidden by an unterminated quote in the input.
+fn labelled_frame(mut frame: Frame, comment: String, key: &str, energy: f64) -> Result<Frame> {
+    let parsed = parse_comment(&comment, Some(&[key.to_string()]))?;
+    if parsed
+        .energy_hartree
+        .is_none_or(|e| (e - energy).abs() > 1e-10)
+    {
+        return Err(SayukiError::new(format!(
+            "frame {}: cannot read back the new {key} from its XYZ comment",
+            frame.source_index
+        )));
+    }
+    frame.comment = comment;
+    frame.energy_key = parsed.energy_key;
+    frame.energy_hartree = Some(energy);
+    frame.metadata = parsed.metadata;
+    Ok(frame)
 }
 
 /// Label frames with energies from an external table. `table_text` is the text
@@ -525,22 +555,16 @@ pub fn import_thermo_frames(
         } else {
             (table[offset].value_hartree, None)
         };
-        let mut output_frame = frame.clone();
-        output_frame.energy_hartree = Some(value_hartree);
-        output_frame
-            .metadata
-            .insert(options.energy_key.clone(), format!("{value_hartree:.12}"));
-        output_frame
-            .metadata
-            .insert("thermo_source".to_string(), "external-import".to_string());
-        output_frame.comment =
-            thermo_import_comment(&frame.comment, &options.energy_key, value_hartree);
+        let comment = thermo_import_comment(&frame.comment, &options.energy_key, value_hartree);
         results.push(ThermoImportFrameResult {
             index: frame.source_index,
             alignment_id,
             value_hartree,
         });
-        outputs.push((output_frame, None));
+        outputs.push((
+            labelled_frame(frame, comment, &options.energy_key, value_hartree)?,
+            None,
+        ));
     }
 
     Ok((outputs, results))
@@ -617,19 +641,8 @@ pub fn combine_thermo_frames(
                 ))
             })?;
         let value = sp_energy + correction;
-        let mut output_frame = sp_frame.clone();
-        output_frame.energy_hartree = Some(value);
-        output_frame
-            .metadata
-            .insert(options.output_key.clone(), format!("{value:.12}"));
-        output_frame
-            .metadata
-            .insert(options.correction_key.clone(), format!("{correction:.12}"));
-        output_frame
-            .metadata
-            .insert("thermo_source".to_string(), "sp-thermo-combine".to_string());
-        output_frame.comment = thermo_combine_comment(
-            &sp_frame.comment,
+        let comment = thermo_combine_comment(
+            &sp_frame,
             options,
             sp_energy,
             correction,
@@ -644,7 +657,10 @@ pub fn combine_thermo_frames(
             correction_hartree: correction,
             value_hartree: value,
         });
-        outputs.push((output_frame, None));
+        outputs.push((
+            labelled_frame(sp_frame, comment, &options.output_key, value)?,
+            None,
+        ));
     }
 
     Ok((outputs, results))
@@ -917,6 +933,14 @@ pub fn validate_combine_options(options: &ThermoCombineOptions) -> Result<()> {
     validate_comment_key("thermo combine --sp-energy-key", &options.sp_energy_key)?;
     validate_comment_key("thermo combine --correction-key", &options.correction_key)?;
     validate_comment_key("thermo combine --output-key", &options.output_key)?;
+    if options.output_key == options.correction_key
+        || options.correction_key == options.sp_energy_key
+        || options.output_key == options.sp_energy_key
+    {
+        return Err(SayukiError::new(
+            "thermo combine needs distinct keys for the single point, correction and output",
+        ));
+    }
     let lower = options.output_key.to_ascii_lowercase();
     if lower == "e" || lower == "energy" {
         return Err(SayukiError::new(
@@ -1396,53 +1420,83 @@ fn scaled_frequency(raw_freq_cm: f64, scale: f64, floor_cm: f64) -> f64 {
     (raw_freq_cm * scale).max(floor_cm)
 }
 
+// The correction owns every condition below. Removing and copying from the
+// same list prevents an absent value (e.g. gas pressure for a molar correction)
+// from surviving on the single-point side. Keep quoted provenance opaque.
+const CONDITION_KEYS: &[&str] = &[
+    "T",
+    "P",
+    "Gstdcorr",
+    "symmetry_number",
+    "symmetry_source",
+    "spin_multiplicity",
+    "standard_state",
+    "concentration_m",
+    "standard_state_reference",
+    "standard_state_correction_model",
+    "standard_pressure_atm",
+    "standard_concentration_m",
+    "standard_state_correction_hartree",
+    "standard_state_correction_kcal_mol",
+    "freq_scale",
+    "zpe_scale",
+    "heat_scale",
+    "entropy_scale",
+    "cv_scale",
+    "freq_floor",
+    "freq_total",
+    "freq_positive",
+    "freq_used",
+    "imag_freqs",
+    "qrrho_freqs",
+    "qrrho_cutoff",
+    "qrrho_alpha",
+];
+
+const SOURCE_KEYS: &[&str] = &[
+    "thermo_source",
+    "thermo_engine",
+    "thermo_model",
+    "thermo_output_key",
+    "thermo_formula",
+    "thermo_formula_detail",
+    "thermo_sp_label",
+    "thermo_correction_label",
+    "thermo_sp_key",
+    "thermo_correction_key",
+    "thermo_correction_source",
+    "thermo_correction_engine",
+    "thermo_correction_model",
+];
+
+// A replacement energy invalidates the old ranking. Structure identifiers,
+// alignment fields and mirror degeneracy still describe the same frame.
+fn comment_prefix(comment: &str, replace: impl Fn(&str) -> bool) -> Vec<String> {
+    let kept = without_metadata(comment, |key| {
+        SOURCE_KEYS.contains(&key)
+            || matches!(
+                key,
+                "DE" | "Boltzmann_w" | "dE_kcal" | "dG_kcal" | "population" | "rank"
+            )
+            || replace(key)
+    });
+    if kept.is_empty() {
+        Vec::new()
+    } else {
+        vec![kept]
+    }
+}
+
 fn thermo_comment(comment: &str, properties: &ThermoProperties, options: &ThermoOptions) -> String {
-    let remove_keys = [
-        "ZPE=",
-        "Ucorr=",
-        "Hcorr=",
-        "Gcorr=",
-        "U=",
-        "H=",
-        "G=",
-        "Gstdcorr=",
-        "S=",
-        "symmetry_number=",
-        "symmetry_source=",
-        "spin_multiplicity=",
-        "T=",
-        "P=",
-        "standard_state=",
-        "concentration_m=",
-        "standard_state_reference=",
-        "standard_state_correction_model=",
-        "standard_pressure_atm=",
-        "standard_concentration_m=",
-        "standard_state_correction_hartree=",
-        "standard_state_correction_kcal_mol=",
-        "freq_scale=",
-        "zpe_scale=",
-        "heat_scale=",
-        "entropy_scale=",
-        "cv_scale=",
-        "freq_floor=",
-        "freq_total=",
-        "freq_positive=",
-        "freq_used=",
-        "imag_freqs=",
-        "qrrho_freqs=",
-        "qrrho_cutoff=",
-        "qrrho_alpha=",
-        "thermo_source=",
-        "thermo_engine=",
-        "thermo_model=",
-    ];
-    let mut tokens = comment
-        .split_whitespace()
-        .filter(|token| !remove_keys.iter().any(|key| token.starts_with(key)))
-        .map(|item| item.to_string())
-        .collect::<Vec<_>>();
+    let mut tokens = comment_prefix(comment, |key| {
+        CONDITION_KEYS.contains(&key)
+            || matches!(key, "ZPE" | "Ucorr" | "Hcorr" | "Gcorr" | "U" | "H" | "S")
+            || matches!(energy_kind(key), EnergyKind::Free | EnergyKind::Electronic)
+    });
+    // The log's reference E can differ from an energy supplied with the input
+    // geometry. Publish the one used to calculate H and G alongside the corrections.
     tokens.extend([
+        format!("E={:.12}", properties.electronic_energy_hartree),
         format!("ZPE={:.12}", properties.zpe_hartree),
         format!("Ucorr={:.12}", properties.u_correction_hartree),
         format!("Hcorr={:.12}", properties.h_correction_hartree),
@@ -1813,18 +1867,15 @@ fn parse_table_line(line: &str, delimiter: char) -> Result<Vec<String>> {
     Ok(fields)
 }
 
+// G takes priority over Gibbs and FreeEnergy on a default read. Replacing
+// any of these labels must not leave an earlier alias ahead of it.
+fn replaces_energy(key: &str, target: &str) -> bool {
+    key == target
+        || (energy_kind(target) == EnergyKind::Free && energy_kind(key) == EnergyKind::Free)
+}
+
 fn thermo_import_comment(comment: &str, energy_key: &str, value_hartree: f64) -> String {
-    let remove_keys = [
-        format!("{energy_key}="),
-        "thermo_source=".to_string(),
-        "thermo_engine=".to_string(),
-        "thermo_model=".to_string(),
-    ];
-    let mut tokens = comment
-        .split_whitespace()
-        .filter(|token| !remove_keys.iter().any(|key| token.starts_with(key)))
-        .map(|item| item.to_string())
-        .collect::<Vec<_>>();
+    let mut tokens = comment_prefix(comment, |key| replaces_energy(key, energy_key));
     tokens.push(format!("{energy_key}={value_hartree:.12}"));
     tokens.push("thermo_source=external-import".to_string());
     tokens.join(" ")
@@ -1851,39 +1902,19 @@ fn hartree_to_kcal_mol(value: f64) -> f64 {
 }
 
 fn thermo_combine_comment(
-    comment: &str,
+    sp: &Frame,
     options: &ThermoCombineOptions,
     sp_energy_hartree: f64,
     correction_hartree: f64,
     value_hartree: f64,
     correction_frame: &Frame,
 ) -> String {
-    let remove_keys = [
-        format!("{}=", options.output_key),
-        format!("{}=", options.correction_key),
-        "thermo_source=".to_string(),
-        "thermo_engine=".to_string(),
-        "thermo_model=".to_string(),
-        "thermo_output_key=".to_string(),
-        "thermo_formula=".to_string(),
-        "thermo_formula_detail=".to_string(),
-        "thermo_sp_label=".to_string(),
-        "thermo_correction_label=".to_string(),
-        "thermo_sp_key=".to_string(),
-        "thermo_correction_key=".to_string(),
-        "thermo_correction_source=".to_string(),
-        "thermo_correction_engine=".to_string(),
-        "thermo_correction_model=".to_string(),
-    ];
-    let mut tokens = comment
-        .split_whitespace()
-        .filter(|token| !remove_keys.iter().any(|key| token.starts_with(key)))
-        .map(|item| item.to_string())
-        .collect::<Vec<_>>();
-    if !tokens
-        .iter()
-        .any(|token| token.starts_with(&format!("{}=", options.sp_energy_key)))
-    {
+    let mut tokens = comment_prefix(&sp.comment, |key| {
+        replaces_energy(key, &options.output_key)
+            || key == options.correction_key
+            || CONDITION_KEYS.contains(&key)
+    });
+    if !sp.metadata.contains_key(&options.sp_energy_key) {
         tokens.push(format!("{}={sp_energy_hartree:.12}", options.sp_energy_key));
     }
     tokens.push(format!(
@@ -1934,30 +1965,7 @@ fn thermo_combine_comment(
     if let Some(model) = correction_frame.metadata.get("thermo_model") {
         tokens.push(format!("thermo_correction_model={model}"));
     }
-    for key in [
-        "T",
-        "P",
-        "Gstdcorr",
-        "symmetry_number",
-        "symmetry_source",
-        "standard_state",
-        "concentration_m",
-        "standard_state_reference",
-        "standard_state_correction_model",
-        "standard_pressure_atm",
-        "standard_concentration_m",
-        "standard_state_correction_hartree",
-        "standard_state_correction_kcal_mol",
-        "freq_scale",
-        "zpe_scale",
-        "heat_scale",
-        "entropy_scale",
-        "cv_scale",
-        "freq_floor",
-        "imag_freqs",
-        "qrrho_cutoff",
-        "qrrho_alpha",
-    ] {
+    for &key in CONDITION_KEYS {
         if let Some(value) = correction_frame.metadata.get(key) {
             tokens.push(format!("{key}={value}"));
         }
@@ -2893,6 +2901,59 @@ NORMAL MODES
         );
         let full = short.replace("1595.00", "1595.00   3657.00   3756.00");
         assert!(thermo_frame(&water_frame(), &full, &options).is_ok());
+    }
+
+    #[test]
+    fn rewriting_frequency_labels_preserves_quoted_fields_and_updates_the_frame() {
+        let input = r#"0 1 G = -2.0 eV T = 123 Gcorr=-0.1 note="G=-1   T=123" original_comment = 'x G=-3 T=77' "#;
+        let frame =
+            &crate::xyz::parse_xyz(&format!("2\n{input}\nH 0 0 0\nH 0 0 0.74\n"), "pair", None)
+                .unwrap()[0];
+        let log = "FINAL SINGLE POINT ENERGY -1.0\nVIBRATIONAL FREQUENCIES\n  1: 4100.00 cm**-1\n";
+        let (out, props) = thermo_frame(frame, log, &ThermoOptions::default()).unwrap();
+        let reread = crate::xyz::parse_comment(&out.comment, None).unwrap();
+        assert_eq!(reread.metadata["T"], "298.15");
+        assert_eq!(reread.metadata["original_comment"], "x G=-3 T=77");
+        assert_eq!(reread.metadata["note"], "G=-1   T=123");
+        assert_eq!(out.metadata, reread.metadata);
+        assert_eq!(out.energy_key, reread.energy_key);
+        assert!(!out.comment.contains("eV"));
+        assert!((reread.energy_hartree.unwrap() - props.g_hartree).abs() < 1e-10);
+    }
+
+    #[test]
+    fn combined_conditions_come_only_from_the_correction() {
+        let frames = |label: &str| {
+            crate::xyz::parse_xyz(&format!("2\n{label}\nH 0 0 0\nH 0 0 0.74\n"), "pair", None)
+                .unwrap()
+        };
+        let sp = frames("E =-27.211386245988 eV T = 298.15 P=1 standard_state=gas standard_pressure_atm=1 G = -2.0 a.u. Gcorr=0");
+        for (conditions, label) in [
+            ("T=450 standard_state=molar standard_concentration_m=1", "G"),
+            ("", "Gibbs"),
+        ] {
+            let corr = frames(&format!("Gcorr=0.010 {conditions}"));
+            let options = ThermoCombineOptions {
+                output_key: label.to_string(),
+                ..ThermoCombineOptions::default()
+            };
+            let (out, _) = combine_thermo_frames(sp.clone(), &corr, &options).unwrap();
+            let frame = &out[0].0;
+            let reread = crate::xyz::parse_comment(&frame.comment, None).unwrap();
+            for key in [
+                "T",
+                "P",
+                "standard_state",
+                "standard_pressure_atm",
+                "standard_concentration_m",
+            ] {
+                assert_eq!(reread.metadata.get(key), corr[0].metadata.get(key), "{key}");
+            }
+            assert_eq!(frame.metadata, reread.metadata);
+            assert_eq!(frame.energy_key.as_deref(), Some(label));
+            assert_eq!(frame.energy_key, reread.energy_key);
+            assert!((reread.energy_hartree.unwrap() + 0.99).abs() < 1e-10);
+        }
     }
 
     // Issue #21: a unit written beside a labelled energy is the unit of that

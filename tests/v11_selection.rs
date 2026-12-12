@@ -4,7 +4,7 @@
 mod common;
 use common::job::*;
 use common::{bin, temp_dir};
-use std::{fs, process::Command};
+use std::{fs, path::Path, process::Command};
 
 fn peroxide(planar: bool) -> Atoms {
     vec![
@@ -182,6 +182,299 @@ keep = "all"
         if final_entries.len() == 2 {
             assert!((final_entries[1]["relative_kcal"].as_f64().unwrap() - 2.80135).abs() < 0.0001);
         }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// c001 has the lower E, c002 the lower G. The logs have no coordinates, so
+// matching them by directory alone cannot detect a swap between conformers.
+fn frequency_pair(dir: &Path, quantity: &str, pilot: bool) -> String {
+    let orca = dir.join("orca");
+    write_program(
+        &orca,
+        r#"#!/bin/sh
+case "$PWD" in
+    */c001) e=-150.0000; lo=350; hi=3500 ;;
+    *)      e=-149.9990; lo=60; hi=3000 ;;
+esac
+echo "FINAL SINGLE POINT ENERGY       $e"
+echo 'VIBRATIONAL FREQUENCIES'
+i=0
+for x in 0 0 0 0 0 0 $lo 700 1200 1400 $hi $hi; do
+    echo " $i:  $x.00 cm**-1"
+    i=$((i+1))
+done
+echo '****ORCA TERMINATED NORMALLY****'
+"#,
+    );
+    write_site(&dir.join("home"), &[("orca", &orca)]);
+    fs::write(
+        dir.join("input.xyz"),
+        xyz(&peroxide(true), "0 1") + &xyz(&peroxide(false), "0 1"),
+    )
+    .unwrap();
+    let pilot = if pilot { "pilot=1" } else { "" };
+    let spec = format!(
+        r#"schema=1
+[molecule]
+structure="input.xyz"
+[route]
+preset="custom"
+[thermo]
+temperature=298.15
+[[step]]
+name="vib"
+kind="freq"
+program="orca"
+method="HF-3c"
+{pilot}
+keep={{preset="all",quantity="{quantity}"}}
+[final]
+energy="vib.E"
+keep="all"
+"#
+    );
+    fs::write(dir.join("job.toml"), &spec).unwrap();
+    spec
+}
+
+fn run_pair(dir: &Path, args: &[&str]) -> String {
+    stdout(&sayukiclus(dir, &dir.join("home"), args))
+}
+
+#[test]
+fn pilot_and_review_screen_after_recomputing_the_whole_frequency_step() {
+    for quantity in ["G", "E_or_G", "E"] {
+        for pilot in [true, false] {
+            let dir = temp_dir("vib-rescreen");
+            let spec = frequency_pair(&dir, quantity, pilot);
+            run_pair(&dir, &["go"]);
+            fs::write(dir.join("job.toml"), spec.replace("298.15", "450")).unwrap();
+            let expected = if pilot {
+                run_pair(&dir, &["go"]);
+                if quantity == "E" {
+                    vec!["c001", "c002"]
+                } else {
+                    vec!["c002", "c001"]
+                }
+            } else {
+                run_pair(&dir, &["drop", "c001", "--reason", "test"]);
+                vec!["c002"]
+            };
+            let s = state(&dir);
+            let step = &s["steps"][0];
+            assert_eq!(
+                step["kept"],
+                serde_json::json!(expected),
+                "{quantity} pilot={pilot}"
+            );
+            assert_eq!(
+                s["final_result"]["entries"].as_array().unwrap().len(),
+                expected.len()
+            );
+            for id in &expected {
+                assert_eq!(step["results"][*id]["thermo"]["temperature"], 450.0);
+            }
+            run_pair(&dir, &["go"]);
+            assert_eq!(state(&dir)["steps"][0]["kept"], step["kept"]);
+            fs::remove_dir_all(dir).unwrap();
+        }
+    }
+}
+
+#[test]
+fn automatic_advance_uses_both_batches_and_retains_their_screening_temperature() {
+    let dir = temp_dir("auto-vib-screen");
+    let spec = frequency_pair(&dir, "G", true)
+        .replace("[route]", "[route]\nadvance='auto'")
+        .replace(
+            "[final]",
+            "[[step]]\nname='sp'\nkind='sp'\nprogram='orca'\nkeep='all'\n[final]",
+        )
+        .replace("vib.E", "sp.E + vib.Gcorr");
+    let file = dir.join("job.toml");
+    fs::write(&file, &spec).unwrap();
+    run_pair(&dir, &["go"]);
+    let warm = spec.replace("298.15", "450");
+    fs::write(&file, &warm).unwrap();
+    run_pair(&dir, &["go"]);
+    let first = state(&dir);
+    assert_eq!(
+        first["steps"][1]["inputs"],
+        serde_json::json!(["c002", "c001"])
+    );
+    // A subsequent change can update final populations, but the set of
+    // structures already sent to the single point was selected at 450 K.
+    fs::write(&file, spec.replace("quantity=\"G\"", "quantity=\"E\"")).unwrap();
+    run_pair(&dir, &["go"]);
+    let after = state(&dir);
+    assert_eq!(after["steps"][1]["inputs"], first["steps"][1]["inputs"]);
+    assert_eq!(after["final_result"]["temperature"], 298.15);
+    let report = report_data(&fs::read_to_string(dir.join("results/report.html")).unwrap());
+    assert!(report["steps"][0]["keep"]
+        .as_str()
+        .unwrap()
+        .contains("G at 450 K"));
+    assert!(report["methods"].as_str().unwrap().contains("G at 450 K"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn go_repairs_a_legacy_no_g_drop_without_repeating_the_calculation() {
+    let dir = temp_dir("legacy-no-g");
+    frequency_pair(&dir, "G", false);
+    run_pair(&dir, &["go"]);
+    let expected = state(&dir);
+    let mut stale = expected.clone();
+    let step = &mut stale["steps"][0];
+    step["kept"] = serde_json::json!(["c002"]);
+    step["dropped"] = serde_json::json!({"c001": "no G at 298.15 K (G at 298.15 K)"});
+    stale["final_result"]["entries"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    fs::write(
+        dir.join(".sayuki/state.json"),
+        serde_json::to_vec(&stale).unwrap(),
+    )
+    .unwrap();
+    fs::remove_file(dir.join("orca")).unwrap();
+    run_pair(&dir, &["go"]);
+    let repaired = state(&dir);
+    assert_eq!(repaired["steps"][0]["kept"], expected["steps"][0]["kept"]);
+    assert_eq!(
+        repaired["final_result"]["entries"],
+        expected["final_result"]["entries"]
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rebuilding_results_uses_the_recorded_selection_until_go() {
+    let dir = temp_dir("recorded-selection");
+    let spec = frequency_pair(&dir, "G", false);
+    run_pair(&dir, &["go"]);
+    let read = |file: &str| fs::read_to_string(dir.join("results").join(file)).unwrap();
+    let before = report_data(&read("report.html"));
+    let methods = read("methods.txt");
+    let csv = read("summary.csv");
+    let frames = sayuki_engine::xyz::read_xyz(dir.join("results/steps/1-vib.xyz"), None).unwrap();
+    assert_eq!(frames[0].metadata["dE_kcal"], "0.628");
+    assert_eq!(frames[1].metadata["dE_kcal"], "0.000");
+    let edited = spec
+        .replace("vib.E", "vib.G")
+        .replace("preset=\"all\"", "preset=\"wide\"")
+        .replace("keep=\"all\"", "keep=\"standard\"");
+    fs::write(dir.join("job.toml"), &edited).unwrap();
+    run_pair(&dir, &["results"]);
+    let after = report_data(&read("report.html"));
+    assert_eq!(after["selection"], before["selection"]);
+    assert_eq!(after["steps"], before["steps"]);
+    assert_eq!(after["methods"], before["methods"]);
+    assert_eq!(read("summary.csv"), csv);
+    assert_eq!(read("methods.txt"), methods);
+    run_pair(&dir, &["go"]);
+    let updated = report_data(&read("report.html"));
+    assert_eq!(updated["selection"]["free_energy"], true);
+    assert_eq!(updated["ensemble"][0]["id"], "c002");
+    assert!(read("methods.txt").contains("kept with \"standard\""));
+    fs::write(dir.join("job.toml"), edited.replace("298.15", "450")).unwrap();
+    run_pair(&dir, &["results"]);
+    assert_eq!(
+        report_data(&read("report.html"))["selection"],
+        updated["selection"]
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn legacy_log_without_a_digest_must_reproduce_the_old_corrections() {
+    let dir = temp_dir("legacy-log-identity");
+    let spec = frequency_pair(&dir, "E", false).replace("vib.E", "vib.G");
+    fs::write(dir.join("job.toml"), &spec).unwrap();
+    run_pair(&dir, &["go"]);
+    let mut s = state(&dir);
+    for map in ["units", "results"] {
+        for unit in s["steps"][0][map].as_object_mut().unwrap().values_mut() {
+            unit["thermo"].as_object_mut().unwrap().remove("log_sha256");
+        }
+    }
+    fs::write(
+        dir.join(".sayuki/state.json"),
+        serde_json::to_vec(&s).unwrap(),
+    )
+    .unwrap();
+    let path = dir.join(".sayuki/vib/c001/run.log");
+    let original = fs::read_to_string(&path).unwrap();
+    fs::write(&path, original.replace("350.00 cm", "351.00 cm")).unwrap();
+    fs::write(
+        dir.join("job.toml"),
+        spec.replace("298.15", "450\nfreq_scale=0.95\nstandard_state='1M'"),
+    )
+    .unwrap();
+    let message = run_pair(&dir, &["go"]);
+    assert!(message.contains("does not reproduce"), "{message}");
+    let latest = state(&dir);
+    assert!(latest["final_result"]["incomplete"]["c001"].is_string());
+    assert!(latest["steps"][0]["results"]["c002"]["thermo"]["log_sha256"].is_string());
+    fs::write(&path, original).unwrap();
+    run_pair(&dir, &["go"]);
+    assert_eq!(
+        state(&dir)["final_result"]["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_replaced_frequency_log_cannot_supply_another_structures_correction() {
+    let dir = temp_dir("vib-log-identity");
+    let spec = frequency_pair(&dir, "E", false).replace("vib.E", "vib.G");
+    fs::write(dir.join("job.toml"), &spec).unwrap();
+    run_pair(&dir, &["go"]);
+    let path = dir.join(".sayuki/vib/c001/run.log");
+    let original = fs::read_to_string(&path).unwrap();
+    let other = fs::read_to_string(dir.join(".sayuki/vib/c002/run.log")).unwrap();
+    fs::write(dir.join("job.toml"), spec.replace("298.15", "450")).unwrap();
+    for wrong in [&other, &other.replace("-149.9990", "-150.0000")] {
+        fs::write(&path, wrong).unwrap();
+        let message = run_pair(&dir, &["go"]);
+        let s = state(&dir);
+        assert!(
+            s["final_result"]["incomplete"]["c001"].is_string(),
+            "{message}"
+        );
+        assert_eq!(
+            s["steps"][0]["results"]["c001"]["thermo"]["temperature"],
+            298.15
+        );
+        assert_eq!(s["final_result"]["entries"][0]["id"], "c002");
+    }
+    // E can still be ranked. Do not publish a stale G in a side column or
+    // copy the mismatched log as if it supported that result.
+    let edited = spec.replace("298.15", "450");
+    fs::write(dir.join("job.toml"), edited.replace("vib.G", "vib.E")).unwrap();
+    run_pair(&dir, &["go"]);
+    let csv = fs::read_to_string(dir.join("results/summary.csv")).unwrap();
+    assert_eq!(csv.lines().nth(1).unwrap().split(',').nth(6), Some(""));
+    let frames = sayuki_engine::xyz::read_xyz(dir.join("results/steps/1-vib.xyz"), None).unwrap();
+    assert!(!frames[0].metadata.contains_key("G"));
+    assert!(!dir.join("results/logs/01_c001_vib.log").exists());
+    fs::write(dir.join("job.toml"), edited).unwrap();
+    fs::write(&path, original).unwrap();
+    run_pair(&dir, &["go"]);
+    let s = state(&dir);
+    assert_eq!(s["final_result"]["entries"].as_array().unwrap().len(), 2);
+    for id in ["c001", "c002"] {
+        let unit = &s["steps"][0]["results"][id];
+        let t = &unit["thermo"];
+        let residual = t["g"].as_f64().unwrap()
+            - unit["energy_hartree"].as_f64().unwrap()
+            - t["gcorr"].as_f64().unwrap();
+        assert!(residual.abs() < 1e-10);
     }
     fs::remove_dir_all(dir).unwrap();
 }

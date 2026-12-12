@@ -58,6 +58,8 @@ A held structure never goes on to the next step.
 
 ## Results
 
+If a frequency log fails verification after a thermochemistry change, restore the original `run.log` for that step and structure before rerunning `go`. Older jobs without a log digest must reproduce their saved corrections. Never substitute another conformer's log. Rebuilding with `results` uses the saved selection, including the rules and final expression in effect at that time.
+
 `results/` is rebuilt from the state after every wrap-up, `retry`, `accept`, and `drop`; `sayukiclus results` rebuilds it by hand. Do not put files in it.
 
 | File | Read it for |

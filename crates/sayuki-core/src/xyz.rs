@@ -264,9 +264,11 @@ fn unescape_quoted_value(raw: &str, quote: u8) -> String {
     out
 }
 
-fn parse_top_level_metadata(comment: &str) -> HashMap<String, String> {
+// Readers and writers must agree on the whole assignment, including whitespace
+// around '=' and quotes with escapes. Return byte spans so a writer can leave
+// unrelated fields (especially an isostat original_comment) exactly as written.
+fn visit_metadata(comment: &str, mut visit: impl FnMut(&str, &str, std::ops::Range<usize>)) {
     let bytes = comment.as_bytes();
-    let mut metadata = HashMap::new();
     let mut idx = 0usize;
 
     while idx < bytes.len() {
@@ -301,42 +303,119 @@ fn parse_top_level_metadata(comment: &str) -> HashMap<String, String> {
             break;
         }
 
-        let (value, next_idx) = if matches!(bytes[cursor], b'\'' | b'"') {
-            let quote = bytes[cursor];
-            let value_start = cursor + 1;
-            let quoted_end = skip_quoted(bytes, cursor);
-            let closed =
-                quoted_end > cursor + 1 && bytes.get(quoted_end.saturating_sub(1)) == Some(&quote);
-            let value_end = if closed {
-                quoted_end.saturating_sub(1)
-            } else {
-                bytes.len()
-            };
-            (
-                unescape_quoted_value(&comment[value_start..value_end], quote),
-                quoted_end,
-            )
+        let value_start = cursor;
+        if matches!(bytes[cursor], b'\'' | b'"') {
+            cursor = skip_quoted(bytes, cursor);
         } else {
-            let value_start = cursor;
             while cursor < bytes.len() && !bytes[cursor].is_ascii_whitespace() {
                 cursor += 1;
             }
-            (
-                comment[value_start..cursor]
-                    .trim_end_matches(',')
-                    .trim_end_matches(';')
-                    .to_string(),
-                cursor,
-            )
-        };
-
-        metadata
-            .entry(comment[key_start..key_end].to_string())
-            .or_insert(value);
-        idx = next_idx;
+        }
+        visit(
+            &comment[key_start..key_end],
+            &comment[value_start..cursor],
+            key_start..cursor,
+        );
+        idx = cursor;
     }
+}
 
-    metadata
+fn parse_top_level_metadata(
+    comment: &str,
+    default_unit: EnergyUnit,
+) -> Result<HashMap<String, String>> {
+    let mut metadata = HashMap::<String, String>::new();
+    let mut first_units = HashMap::new();
+    let mut conflict = None;
+    visit_metadata(comment, |key, raw, span| {
+        let quote = raw.as_bytes()[0];
+        let value = if matches!(quote, b'\'' | b'"') {
+            let inner = &raw[1..];
+            unescape_quoted_value(inner.strip_suffix(quote as char).unwrap_or(inner), quote)
+        } else {
+            raw.trim_end_matches([',', ';']).to_string()
+        };
+        let Some(first) = metadata.get(key) else {
+            metadata.insert(key.to_string(), value);
+            return;
+        };
+        // Older writers could leave both the old and the replacement label.
+        // Guessing which one was intended can reverse an ensemble's ranking.
+        // Restrict this check to physical fields, leaving repeated notes alone.
+        let energy = energy_kind(key) != EnergyKind::Other
+            || matches!(key, "Gcorr" | "Hcorr" | "Ucorr" | "ZPE" | "H" | "U");
+        if !energy
+            && !matches!(
+                key,
+                "T" | "P"
+                    | "standard_state"
+                    | "standard_pressure_atm"
+                    | "standard_concentration_m"
+                    | "concentration_m"
+            )
+        {
+            return;
+        }
+        let same = match (parse_float(first), parse_float(&value)) {
+            (Ok(a), Ok(b)) if energy => {
+                // Look back only once per repeated label, even for long files
+                // with the same assignment many times on one line.
+                let u = first_units.entry(key.to_string()).or_insert_with(|| {
+                    declared_energy_unit(
+                        &mask_quoted_segments(&comment[..span.start]),
+                        Some(key),
+                        first,
+                    )
+                    .unwrap_or(default_unit)
+                });
+                let v = following_unit(&comment[span.end..]).map_or(default_unit, |(unit, _)| unit);
+                (a * u.to_hartree_factor() - b * v.to_hartree_factor()).abs() <= 1e-12
+            }
+            (Ok(a), Ok(b)) => a == b,
+            _ => first.eq_ignore_ascii_case(&value),
+        };
+        if !same {
+            conflict = Some(SayukiError::new(format!(
+                "conflicting {key} labels in XYZ comment; regenerate the frame from its original data"
+            )));
+        }
+    });
+    conflict.map_or(Ok(metadata), Err)
+}
+
+// The length includes the whitespace separating the unit from its value.
+// "eV = ..." is itself an assignment, not a unit of the preceding number.
+fn following_unit(tail: &str) -> Option<(EnergyUnit, usize)> {
+    let rest = tail.trim_start();
+    let token = rest.split_whitespace().next()?;
+    let after = &rest[token.len()..];
+    if token.contains('=') || after.trim_start().starts_with('=') {
+        return None;
+    }
+    let unit = EnergyUnit::parse_label(token.trim_end_matches([',', ';'])).ok()?;
+    Some((unit, tail.len() - after.len()))
+}
+
+/// Remove every occurrence of the selected labels before appending new values.
+/// A recognized energy unit belongs to the number before it. Leaving it behind
+/// could change the unit of a retained neighbour when the file is read again.
+pub(crate) fn without_metadata(comment: &str, remove: impl Fn(&str) -> bool) -> String {
+    let mut kept = String::new();
+    let mut start = 0;
+    visit_metadata(comment, |key, raw, span| {
+        if !remove(key) {
+            return;
+        }
+        kept.push_str(&comment[start..span.start]);
+        start = span.end;
+        if parse_float(raw.trim_matches(['\'', '"'])).is_ok() {
+            if let Some((_, length)) = following_unit(&comment[start..]) {
+                start += length;
+            }
+        }
+    });
+    kept.push_str(&comment[start..]);
+    kept.trim().to_string()
 }
 
 fn mask_quoted_segments(comment: &str) -> String {
@@ -377,9 +456,12 @@ fn declared_energy_unit(comment: &str, key: Option<&str>, value: &str) -> Option
     for (idx, raw) in tokens.iter().enumerate() {
         let token = raw.trim_end_matches([',', ';']);
         let labelled = match token.rsplit_once(['=', ':']) {
-            Some((label, text)) => text == value && label.eq_ignore_ascii_case(key),
-            None => {
-                token == value
+            Some((label, text)) if !label.is_empty() => {
+                text == value && label.eq_ignore_ascii_case(key)
+            }
+            // Both "G = -1" and "G =-1" have their label on an earlier token.
+            _ => {
+                token.trim_start_matches(['=', ':']) == value
                     && tokens[..idx]
                         .iter()
                         .rev()
@@ -539,7 +621,7 @@ impl CommentReader {
     }
 
     pub fn read(&self, comment: &str) -> Result<CommentData> {
-        let metadata = parse_top_level_metadata(comment);
+        let metadata = parse_top_level_metadata(comment, self.default_unit)?;
         let top_level_comment = mask_quoted_segments(comment);
 
         let tokens: Vec<&str> = comment.split_whitespace().collect();
@@ -1014,12 +1096,47 @@ mod tests {
         let close = |left: f64, right: f64| (left - right).abs() < 1e-9;
         assert!(close(hartree("E = -627.5094740631 kcal/mol"), -1.0));
         assert!(close(hartree("E=-27.211386245988 eV source_frame=3"), -1.0));
+        assert!(close(hartree("G =-27.211386245988 eV"), -1.0));
+        assert!(close(hartree("G= -27.211386245988 eV"), -1.0));
         assert!(close(hartree("Energy: -2625.4996394799 kJ/mol"), -1.0));
         assert_eq!(hartree("Energy = -1.5 a.u. DE = 0.0 kcal/mol"), -1.5);
         // A neighbour's unit must not attach to the energy.
         assert_eq!(hartree("DE = -1.5 kcal/mol E = -1.5"), -1.5);
         // xTB follows its energy with other labels, not a unit.
         assert_eq!(hartree(" energy: -1.5 gnorm: 0.0003 xtb: 6.7.1"), -1.5);
+    }
+
+    #[test]
+    fn removes_complete_fields_without_touching_quoted_or_adjacent_keys() {
+        let text = r#"note="a  G=1 \"b\"" G = '-1' a.u. G=-2 eV = 3 other=kept"#;
+        let kept = without_metadata(text, |key| matches!(key, "G" | "eV"));
+        assert!(kept.starts_with(r#"note="a  G=1 \"b\"""#));
+        assert!(kept.ends_with("other=kept"));
+        assert!(!kept.contains("a.u.") && !kept.contains("eV"));
+        assert_eq!(parse_comment(&kept, None).unwrap().metadata.len(), 2);
+    }
+
+    #[test]
+    fn conflicting_legacy_thermochemistry_is_not_silently_ranked() {
+        for text in [
+            "G = -1.0 a.u. G=-1.1",
+            "G=-1 eV G=-1 a.u.",
+            "G=-2 T=298.15 T = 450",
+            "standard_state=gas standard_state=molar",
+        ] {
+            assert!(
+                parse_comment(text, None)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("conflicting"),
+                "{text}"
+            );
+        }
+        assert!(parse_comment(
+            "T=450 T=450.00 G=-1 G=-27.211386245988 eV original_comment='G=-2'",
+            None
+        )
+        .is_ok());
     }
 
     #[test]
