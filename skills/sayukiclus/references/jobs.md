@@ -1,6 +1,6 @@
 # Jobs and settings
 
-Commands run in the job directory unless they name one. Read `job.toml` before changing a job. The full reference of every field is the [job reference](https://github.com/KaguraSayuki/sayuki-clus/blob/v1.0.0/docs/job-reference.en.md), and of every command's options the [command reference](https://github.com/KaguraSayuki/sayuki-clus/blob/v1.0.0/docs/command-reference.md).
+Commands run in the job directory unless they name one. Read `job.toml` before changing a job. The full reference of every field is the [job reference](https://github.com/KaguraSayuki/sayuki-clus/blob/v1.1.0-rc.1/docs/job-reference.en.md), and of every command's options the [command reference](https://github.com/KaguraSayuki/sayuki-clus/blob/v1.1.0-rc.1/docs/command-reference.md).
 
 ## Choose the entry point
 

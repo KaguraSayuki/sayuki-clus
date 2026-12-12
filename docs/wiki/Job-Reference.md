@@ -5,7 +5,7 @@
 Canonical source: [docs/job-reference.en.md](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.en.md)
 
 
-This page lists the commands, `job.toml`, and `site.toml` of 1.0.0. Start with the [quick start](Quick-Start); the [manual](User-Manual) shows the fields in use, task by task.
+This page lists the commands, `job.toml`, and `site.toml` of 1.1.0-rc.1. Start with the [quick start](Quick-Start); the [manual](User-Manual) shows the fields in use, task by task.
 
 What 1.x promises to keep is listed under [The 1.x contract](#the-1x-contract) at the end of this page.
 
@@ -269,7 +269,7 @@ Through every 1.x release, the names below keep their meaning. A name may be add
 - `job.toml` under `schema = 1`:
   - the tables `[molecule]`, `[route]`, `[[step]]`, `[final]`, `[checks]`, `[thermo]`, `[resources]`, and `[results]`, with the fields this page lists for each;
   - the words `preset` takes: `quick`, `standard`, `custom`; `advance`: `review`, `auto`; `kind`: `sample`, `opt`, `freq`, `optfreq`, `sp`; `program`: `crest`, `xtb`, `gaussian`, `orca`; `[thermo] model`: `rrho`, `qrrho`;
-  - the `keep` presets `wide`, `standard`, `final`, and `all`, and the table fields `preset`, `energy_window`, `rmsd`, `energy_threshold`, `population`, and `max_structures`;
+  - the `keep` presets `wide`, `standard`, `final`, and `all`, and the table fields `preset`, `quantity` (`E`, `G`, `E_or_G`), `energy_window`, `rmsd`, `energy_threshold`, `population`, and `max_structures`;
   - the solvent names and their aliases under `[molecule]`, and `gas`.
 - `site.toml` under `schema = 1`: `[scheduler]` with `kind` (`local`, `slurm`, `pbs`), `queue`, `account`, `cores`, `memory_gb`, `walltime`, `max_queued_jobs`, and `notify`; `[programs.NAME]` with `load` and `command`; `[methods]`, whose tables take `program` and `keywords`; and `[default_methods]`. The program names are `crest`, `xtb`, `gaussian`, and `orca`.
 - The four structure states:

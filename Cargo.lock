@@ -273,7 +273,7 @@ checksum = "dc897dd8d9e8bd1ed8cdad82b5966c3e0ecae09fb1907d58efaa013543185d0a"
 
 [[package]]
 name = "sayuki-cli"
-version = "1.1.0-dev"
+version = "1.1.0-rc.1"
 dependencies = [
  "clap",
  "regex",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "sayuki-core"
-version = "1.1.0-dev"
+version = "1.1.0-rc.1"
 dependencies = [
  "regex",
  "serde",
@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "sayuki-engine"
-version = "1.1.0-dev"
+version = "1.1.0-rc.1"
 dependencies = [
  "regex",
  "sayuki-core",
@@ -308,14 +308,14 @@ dependencies = [
 
 [[package]]
 name = "sayuki-wasm"
-version = "1.1.0-dev"
+version = "1.1.0-rc.1"
 dependencies = [
  "sayuki-web",
 ]
 
 [[package]]
 name = "sayuki-web"
-version = "1.1.0-dev"
+version = "1.1.0-rc.1"
 dependencies = [
  "sayuki-core",
  "serde",

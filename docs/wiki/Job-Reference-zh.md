@@ -5,7 +5,7 @@
 正式来源：[docs/job-reference.zh.md](https://github.com/KaguraSayuki/sayuki-clus/blob/dev/docs/job-reference.zh.md)
 
 
-本页是 1.0.0 的命令、`job.toml` 和 `site.toml` 参考。入门请先读[快速开始](Quick-Start-zh)；[手册](User-Manual-zh)按任务演示这些字段的用法。1.x 承诺保留的内容见本页末尾的 [1.x 契约](#1x-契约)。
+本页是 1.1.0-rc.1 的命令、`job.toml` 和 `site.toml` 参考。入门请先读[快速开始](Quick-Start-zh)；[手册](User-Manual-zh)按任务演示这些字段的用法。1.x 承诺保留的内容见本页末尾的 [1.x 契约](#1x-契约)。
 
 ## 命令
 
@@ -105,8 +105,7 @@ structures = ["gjf", "xyz"]
 
 - `name`：步骤名，会出现在目录名、最终能量表达式和文件名里。
 - `kind`：`sample`、`opt`、`freq`、`optfreq` 或 `sp`。
-- ORCA 7 采样可在第一步 `kind = "sample"` 下写 `program = "orca"`，采样默认方法为 `GOAT SURFF`。SayukiClus 将最终构象表与 `input.finalensemble.xyz` 的帧数核对，每帧均须有有限的 Hartree 能量及 `converged=true` 标记。
-- `program`：`crest`、`xtb`、`gaussian` 或 `orca`。
+- `program`：`crest`、`xtb`、`gaussian` 或 `orca`。ORCA 7 采样可在第一步 `kind = "sample"` 下写 `program = "orca"`，采样默认方法为 `GOAT SURFF`。SayukiClus 将最终构象表与 `input.finalensemble.xyz` 的帧数核对，每帧均须有有限的 Hartree 能量及 `converged=true` 标记。
 - `method`：
   - 省略或写 `default`：Gaussian 依次用上传的 `.gjf` 的路由、站点的默认方法、内置的 `PBE1PBE/6-31G(d,p) EmpiricalDispersion=GD3BJ Int=UltraFine`；ORCA 的优化、频率和单点步骤依次用站点的默认方法、内置的 `wB97M-V def2-TZVPP TightSCF`；CREST 和 xTB 用 `gfn2`。
   - 关键词，例如 `"B3LYP/6-31G(d)"` 或 `"r2SCAN-3c"`：SayukiClus 会加上这一步需要的任务关键词（Opt、Freq）和溶剂。这里写程序自己的关键词，不是论文里的写法：Gaussian 写 `B3LYP/Def2SVP EmpiricalDispersion=GD3BJ`，ORCA 写 `B3LYP D3BJ def2-TZVP`。Gaussian 方法里的 `def2-SVP` 和两个程序里的 `D3(BJ)` 会让程序直接停下，`check` 和 `go` 会拒绝它们，并给出程序自己的写法。
@@ -233,7 +232,7 @@ gaussian = "PBE0-D3BJ/6-31G(d,p)"
 - `schema = 1` 的 `job.toml`：
   - 表 `[molecule]`、`[route]`、`[[step]]`、`[final]`、`[checks]`、`[thermo]`、`[resources]`、`[results]`，以及本页为每个表列出的字段；
   - 各字段可取的词：`preset` 取 `quick`、`standard`、`custom`；`advance` 取 `review`、`auto`；`kind` 取 `sample`、`opt`、`freq`、`optfreq`、`sp`；`program` 取 `crest`、`xtb`、`gaussian`、`orca`；`[thermo] model` 取 `rrho`、`qrrho`；
-  - `keep` 的预设 `wide`、`standard`、`final`、`all`，以及表字段 `preset`、`energy_window`、`rmsd`、`energy_threshold`、`population`、`max_structures`；
+  - `keep` 的预设 `wide`、`standard`、`final`、`all`，以及表字段 `preset`、`quantity`（`E`、`G`、`E_or_G`）、`energy_window`、`rmsd`、`energy_threshold`、`population`、`max_structures`；
   - `[molecule]` 下的溶剂名及其别名，以及 `gas`。
 - `schema = 1` 的 `site.toml`：`[scheduler]` 的 `kind`（`local`、`slurm`、`pbs`）、`queue`、`account`、`cores`、`memory_gb`、`walltime`、`max_queued_jobs`、`notify`；`[programs.程序名]` 的 `load` 和 `command`；`[methods]`，其中的表取 `program` 和 `keywords`；以及 `[default_methods]`。程序名是 `crest`、`xtb`、`gaussian`、`orca`。
 - 结构的四种状态：

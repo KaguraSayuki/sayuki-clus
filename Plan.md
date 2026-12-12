@@ -1,12 +1,12 @@
 # SayukiClus Active Plan
 
-Updated: 2026-12-09.
+Updated: 2026-12-12.
 
 This file is the current decision source for active development. The 1.0 overhaul was adopted on 2026-12-05; its design and decisions D1–D14 are in `docs/v1-overhaul.zh.md`, and this file tracks its milestones. The completed alpha3 roadmap was archived to `docs/archive/roadmap-v0.4-alpha3.md`.
 
 ## Current Goal
 
-Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M6 are complete: 1.0.0-beta.1, 1.0.0-beta.2, and 1.0.0-rc.1 were released, the rc.1 validation of 2026-12-09 ran gates 1–4 on the candidate, and 1.0.0 was released on 2026-12-09 from `main` at `4042abd`. The development version is 1.1.0-dev. The current milestone covers conformer selection, stable installation and the ORCA 7 sampling and refinement routes below.
+Rebuild SayukiClus into a 1.0.0 release that group members can run without learning the commands or the task files, following `docs/v1-overhaul.zh.md`. Feature work on 0.4 is frozen: the generator (G1–G14) and the other 0.4 surfaces only get bug fixes. M0 through M6 are complete: 1.0.0-beta.1, 1.0.0-beta.2, and 1.0.0-rc.1 were released, the rc.1 validation of 2026-12-09 ran gates 1–4 on the candidate, and 1.0.0 was released on 2026-12-09 from `main` at `4042abd`. The current milestone, 1.1, covers conformer selection, stable installation and the ORCA 7 sampling and refinement routes below. 1.1.0-rc.1 is prepared with its version and release notes; the tag is the maintainer's. It was prepared without a release validation on a real cluster, because the test server was full, so 1.1.0 waits for the runs listed under 1.1 development.
 
 ## Development Rules
 
@@ -59,6 +59,8 @@ Goal: keep the job model right for groups that move to ORCA 7.0, and choose what
 - [x] Gas-phase `! g-xTB` single points and optimizations using the dedicated g-xTB 2.0.1 executable through `XTBEXE`. Water converged at −76.437513740590 Eh (single point) and −76.437641570810 Eh (optimized). The ordinary xtb fallback fixture must still fail. Solvated g-xTB is refused during preflight.
 - [x] GPU single-point validation on water with ORCA 7.0.0 CUDA 13. PBE0/def2-SVP with RI-JK, `def2/JKsmall` and TightSCF took 11 SCF cycles with either setting of `UseGPU`. The energies were −76.276278628998 Eh on CPU and −76.276278629394 Eh on GPU. ORCA initialized a GPU DFIntPlan and the SCF process appeared in device telemetry. With a GPU reserved by Slurm and a local site executor, `go` also kept the structure and wrote the GPU energy to the final results. Native GPU requests in generated scheduler submissions remain open. The 7.0.0 guard on range-separated hybrids still applies.
 - ORCA's property file, which now holds `<S**2>` and the SCF iteration count: the log stays the evidence; read the file only if a log turns out ambiguous.
+- [x] 1.1.0-rc.1 prepared on 2026-12-12: the version, `docs/releases/v1.1.0-rc.1.md`, the job references' 1.x contract with `quantity`, and the skill. A review of `dev` found one problem, fixed: a structure without G was left out as `no G at T K (G at T K)`. The energy check of 2026-12-11 was compared offline with the real Gaussian and ORCA 7.0.0 frequency logs among the fixtures, which give identical energies both ways.
+- [ ] Before 1.1.0, on a real cluster: the standard route in review mode with a chiral molecule, `quantity = "E_or_G"` on the Gaussian step, and its stereocenter in `protected_centers`; and a job started with 1.0.0 and stopped partway, carried on with the candidate. The G screening (#36), protected stereocenters (#32), recorded degeneracy (#43), and the consistency changes of 2026-12-11 have run only against fake programs. Close #32, #36, and #43 with 1.1.0.
 
 ## Active Phase V1: 1.0 Overhaul
 
